@@ -1579,7 +1579,7 @@ jobs:
       - name: Install the reference compressors and installer readers
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends gzip bzip2 xz-utils lzip zstd brotli ncompress msitools cabextract innoextract
+          sudo apt-get install -y -qq --no-install-recommends gzip bzip2 xz-utils lzip zstd lz4 brotli ncompress msitools cabextract innoextract
       - name: Build the headless CLI
         run: cargo build --locked -p arcforge-cli
       - name: Decode ArcForge streams with the reference tools and read theirs back

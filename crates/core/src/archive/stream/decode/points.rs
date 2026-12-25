@@ -8,7 +8,7 @@ use super::inflate::Restart;
 
 /// The least decoded data between two points.
 const SPACING: u64 = 4 << 20;
-/// The most points with 32 KiB of data each: 8 MiB of memory.
+/// The most data that the points hold, in units of 32 KiB: 8 MiB of memory.
 const MOST_WITH_DATA: usize = 256;
 /// The most points of a format that needs a few bytes for each.
 const MOST: usize = 4096;
@@ -27,7 +27,7 @@ pub(in crate::archive) struct Point {
 // A build without the other formats makes only the first two.
 #[cfg_attr(arcforge_variant = "unpacker-free", allow(dead_code))]
 pub(super) enum Place {
-    /// A gzip or lzip member or a Zstandard frame starts here.
+    /// A gzip or lzip member or a Zstandard or LZ4 frame starts here.
     Member,
     /// A Deflate block of a gzip member.
     Deflate(Box<Restart>),
@@ -35,6 +35,21 @@ pub(super) enum Place {
     Bzip2 { bit: u8, level: u8, crc: u32 },
     /// An XZ block, the first after `blocks` others of its stream.
     Xz { check: u8, blocks: usize },
+    /// A block of an LZ4 frame.
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
+    Lz4(Box<super::codecs::Lz4Block>),
+}
+
+impl Place {
+    /// The data it holds, in units of 32 KiB.
+    fn data(&self) -> usize {
+        match self {
+            Self::Deflate(_) => 1,
+            #[cfg(not(arcforge_variant = "unpacker-free"))]
+            Self::Lz4(block) => block.history().div_ceil(32 * 1024),
+            Self::Member | Self::Bzip2 { .. } | Self::Xz { .. } => 0,
+        }
+    }
 }
 
 /// The points of one stream, in order.
@@ -68,8 +83,8 @@ impl Kept {
             return;
         }
         self.points.push(point);
-        let data = (self.points.iter()).filter(|point| matches!(point.place, Place::Deflate(_)));
-        if self.points.len() <= MOST && data.count() <= MOST_WITH_DATA {
+        let data: usize = self.points.iter().map(|point| point.place.data()).sum();
+        if self.points.len() <= MOST && data <= MOST_WITH_DATA {
             return;
         }
         // Twice the distance leaves about half of them.

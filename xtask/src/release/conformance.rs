@@ -405,13 +405,14 @@ fn tar_references() -> Result<Vec<Reference>> {
 }
 
 /// One reference-tool stream per stream format: the row and its format.
-const STREAM_READS: [(&str, &str, Check); 11] = [
+const STREAM_READS: [(&str, &str, Check); 12] = [
     ("gzip/no-name.gz", "gzip", Check::Verified),
     ("zlib/text.zz", "zlib", Check::Verified),
     ("bzip2/text.bz2", "bzip2", Check::Verified),
     ("xz/crc64.xz", "xz", Check::Verified),
     ("lzma/text.lzma", "lzma-alone", Check::Unverified),
     ("lzip/text.lz", "lzip", Check::Verified),
+    ("lz4/checksums.lz4", "lz4", Check::Verified),
     ("zstd/checksum.zst", "zstd", Check::Verified),
     ("brotli/text.br", "brotli", Check::Unverified),
     ("compress/text.Z", "compress", Check::Unverified),

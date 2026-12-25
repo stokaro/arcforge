@@ -168,6 +168,7 @@ SCENES = [
     ("Readme.txt.lzma", "Complete"),
     ("Readme.txt.zz", "Complete"),
     ("Readme.txt.Z", "Complete"),
+    ("Readme.txt.lz4", "Complete"),
 ]
 
 STAMP = (2024, 1, 2, 3, 4, 6)
@@ -261,6 +262,13 @@ def write_fixtures(directory: Path, cli: Path) -> None:
         )
         with open(directory / "Readme.txt.Z", "wb") as compressed:
             subprocess.run(["/usr/bin/compress", "-c", str(readme)], stdout=compressed, check=True)
+        # ArcForge does not write LZ4. A frame with one stored block and no
+        # checksum of the data needs no other program.
+        text = readme.read_bytes()
+        (directory / "Readme.txt.lz4").write_bytes(
+            bytes.fromhex("04224d18604082") + (len(text) | 1 << 31).to_bytes(4, "little")
+            + text + bytes(4)
+        )
 
 
 def providers() -> list:

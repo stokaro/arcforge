@@ -158,8 +158,7 @@ impl TarStream {
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
             Some(
-                StreamFormat::from_signature(&head)
-                    .or_else(|| StreamFormat::from_name(&name, &head))
+                StreamFormat::detect(&name, &head)
                     .ok_or_else(|| ArchiveError::InvalidArchive("not a TAR archive".into()))?,
             )
         };

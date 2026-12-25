@@ -18,6 +18,8 @@ pkg com.apple.installer-package-archive
 rar com.rarlab.rar-archive
 zst com.facebook.zst-archive
 tzst com.facebook.tar-zst-archive
+lz4 public.lz4-archive
+tlz4 public.lz4-tar-archive
 br com.google.br-archive
 lz org.nongnu.lzip-archive
 lzma org.tukaani.lzma-archive

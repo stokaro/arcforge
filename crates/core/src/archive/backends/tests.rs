@@ -135,6 +135,7 @@ fn the_known_answers_are_the_corpus_rows_reference_tools_wrote() {
         ("lzma/text.lzma", LZMA),
         ("lzip/text.lz", LZIP),
         ("zstd/checksum.zst", ZSTD),
+        ("lz4/checksums.lz4", LZ4),
         ("brotli/text.br", BROTLI),
     ] {
         assert_eq!(hex, corpus_row(name), "{name}");

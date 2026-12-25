@@ -19,6 +19,8 @@ mod codecs;
 mod inflate;
 mod points;
 
+#[cfg(all(test, not(arcforge_variant = "unpacker-free")))]
+pub(in crate::archive) use codecs::lz4_tests;
 use points::Place;
 pub(in crate::archive) use points::{Point, Points};
 
@@ -172,7 +174,8 @@ pub struct Decoded {
     pub members: u64,
     /// Every decoded byte is covered by a check the format records.
     pub checked: bool,
-    /// Zstandard skippable frames, whose data is not part of the payload.
+    /// Zstandard and LZ4 skippable frames, whose data is not part of the
+    /// payload.
     pub skipped: u64,
     /// Where data that is no part of the stream follows it, except padding.
     /// [`decode`] fails with [`StreamFailure::TrailingData`] for both.
@@ -298,7 +301,7 @@ struct Input<'a> {
     budget: DecodeBudget<'a>,
     /// Why the last refill failed, when a limit or the source stopped it.
     stop: Option<StreamFailure>,
-    /// Zstandard skippable frames passed over.
+    /// Zstandard and LZ4 skippable frames passed over.
     skipped: u64,
     /// Where other data follows the stream.
     after: Option<After>,
@@ -335,6 +338,16 @@ impl<'a> Input<'a> {
             skipped: 0,
             after: None,
         }
+    }
+
+    /// Room to [`peek`](Self::peek) at `count` bytes. A buffer that grows by
+    /// itself takes up to twice as much.
+    #[cfg_attr(arcforge_variant = "unpacker-free", allow(dead_code))]
+    fn reserve(&mut self, count: usize) {
+        let more = count
+            .next_multiple_of(CHUNK)
+            .saturating_sub(self.buffer.len());
+        self.buffer.reserve_exact(more);
     }
 
     fn stopped(&mut self, failure: StreamFailure) -> io::Error {
@@ -763,6 +776,7 @@ fn decode_from(
         | StreamFormat::Zstd
         | StreamFormat::Brotli
         | StreamFormat::Lzip
+        | StreamFormat::Lz4
         | StreamFormat::DeflateRaw
         | StreamFormat::Lzma2Raw
         | StreamFormat::Compress => codecs::decode(format, input, output, options, from)?,
@@ -1187,6 +1201,133 @@ pub(super) fn zstd_memory(window: u64) -> u64 {
     buffer.saturating_add(ZSTD_TABLES)
 }
 
+// LZ4 -------------------------------------------------------------------
+
+const LZ4_MAGIC: u32 = 0x184d_2204;
+/// The frame that `lz4 -l` writes. Linux kernels have it.
+const LZ4_LEGACY_MAGIC: u32 = 0x184c_2102;
+/// The data of every block of a legacy frame except the last one.
+const LZ4_LEGACY_BLOCK: usize = 8 << 20;
+/// How far a block can refer back.
+const LZ4_HISTORY: usize = 64 * 1024;
+
+/// The most bytes that a legacy block takes: LZ4's own bound for data that
+/// does not compress.
+const LZ4_LEGACY_PACKED: usize = LZ4_LEGACY_BLOCK + LZ4_LEGACY_BLOCK / 255 + 16;
+
+/// Whether `rest` can follow the magic number of a legacy LZ4 frame: the end
+/// of the file, or the size of a block.
+pub(super) fn lz4_legacy_start(rest: &[u8]) -> bool {
+    rest.first_chunk().is_none_or(|&size| {
+        matches!(u32::from_le_bytes(size) as usize, 1..=LZ4_LEGACY_PACKED)
+            || is_lz4_frame(u32::from_le_bytes(size))
+    })
+}
+
+/// Whether a frame with this magic number can be in an LZ4 file.
+fn is_lz4_frame(magic: u32) -> bool {
+    matches!(
+        magic,
+        LZ4_MAGIC | LZ4_LEGACY_MAGIC | 0x184d_2a50..=0x184d_2a5f
+    )
+}
+
+/// What an LZ4 frame header declares (LZ4 frame format 1.6.4).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Lz4Frame {
+    /// The header's length, from the magic number to its check byte.
+    length: usize,
+    /// The most data of a block.
+    block: usize,
+    /// No block refers to the data of another one.
+    independent: bool,
+    block_checks: bool,
+    content_check: bool,
+    content_size: Option<u64>,
+    /// The dictionary that the frame names; zero names none.
+    dictionary_id: Option<u32>,
+    /// Version 1 of the format gives every field a meaning.
+    defined: bool,
+}
+
+impl Lz4Frame {
+    /// The longest header: magic, flags, block size, an 8-byte content size, a
+    /// 4-byte dictionary ID and the check byte.
+    const MAX_LENGTH: usize = 19;
+
+    /// The header that starts `bytes`, or `None` when they end before it does
+    /// or it is not a frame header. The decoder compares its check byte.
+    fn parse(bytes: &[u8]) -> Option<Self> {
+        let (magic, rest) = bytes.split_first_chunk()?;
+        let &[flags, sizes, ref rest @ ..] = rest else {
+            return None;
+        };
+        if u32::from_le_bytes(*magic) != LZ4_MAGIC {
+            return None;
+        }
+        let set = |bit: u8| flags & bit != 0;
+        let (content_size, rest) = if set(0x08) {
+            let (size, rest) = rest.split_first_chunk()?;
+            (Some(u64::from_le_bytes(*size)), rest)
+        } else {
+            (None, rest)
+        };
+        let (dictionary_id, rest) = if set(0x01) {
+            let (id, rest) = rest.split_first_chunk()?;
+            (Some(u32::from_le_bytes(*id)), rest)
+        } else {
+            (None, rest)
+        };
+        Some(Self {
+            length: bytes.len() - rest.split_first()?.1.len(),
+            block: 1 << (8 + 2 * (sizes >> 4 & 7)),
+            independent: set(0x20),
+            block_checks: set(0x10),
+            content_check: set(0x04),
+            content_size,
+            dictionary_id: dictionary_id.filter(|&id| id != 0),
+            defined: flags & 0xc2 == 0x40 && sizes & 0x8f == 0 && sizes >= 0x40,
+        })
+    }
+
+    /// What the frame checks, in words.
+    fn check(self) -> Option<&'static str> {
+        match (self.content_check, self.block_checks) {
+            (true, true) => Some("XXH32 content checksum of each frame and XXH32 of each block"),
+            (true, false) => Some("XXH32 content checksum of each frame"),
+            (false, true) => Some("XXH32 of each block, none of the whole content"),
+            (false, false) => None,
+        }
+    }
+}
+
+/// The data that a decoder keeps for blocks of at most `block` bytes: the
+/// block, what it can refer to, and as much again, so that the data before a
+/// block moves less often.
+fn lz4_window(block: usize) -> usize {
+    2 * LZ4_HISTORY + block
+}
+
+/// The memory for blocks of at most `block` bytes that take `packed` bytes in
+/// the file.
+fn lz4_memory(block: usize, packed: usize) -> u64 {
+    (lz4_window(block) + (packed + 8).next_multiple_of(CHUNK)) as u64
+}
+
+/// Where the first frame with data starts, after any skippable frames.
+fn lz4_first_frame(
+    file: &mut (impl Read + Seek),
+    length: u64,
+    budget: &DecodeBudget<'_>,
+) -> Result<u64, StreamFailure> {
+    let mut reader = FactReader::new(file, length, budget);
+    let mut at = 0_u64;
+    while let Some(&[0x50..=0x5f, 0x2a, 0x4d, 0x18, a, b, c, d]) = reader.bytes(at, 8)? {
+        at += 8 + u64::from(u32::from_le_bytes([a, b, c, d]));
+    }
+    Ok(at)
+}
+
 // Facts -----------------------------------------------------------------
 
 /// Whether `prefix` can start a stream of a format without a signature.
@@ -1371,6 +1512,23 @@ pub(in crate::archive) fn read_facts_with_xz_windows(
                     }
                     facts.decoder_memory = Some(frame.memory());
                 }
+            }
+        }
+        StreamFormat::Lz4 => {
+            let start = lz4_first_frame(file, length, budget)?;
+            head.clear();
+            file.seek(SeekFrom::Start(start)).map_err(io)?;
+            (&mut *file)
+                .take(Lz4Frame::MAX_LENGTH as u64)
+                .read_to_end(&mut head)
+                .map_err(io)?;
+            if let Some(frame) = Lz4Frame::parse(&head).filter(|frame| frame.defined) {
+                facts.check = frame.check();
+                facts.window_bytes = Some(frame.block as u64);
+                facts.decoder_memory = Some(lz4_memory(frame.block, frame.block));
+            } else if head.starts_with(&LZ4_LEGACY_MAGIC.to_le_bytes()) {
+                facts.window_bytes = Some(LZ4_LEGACY_BLOCK as u64);
+                facts.decoder_memory = Some(lz4_memory(LZ4_LEGACY_BLOCK, LZ4_LEGACY_PACKED));
             }
         }
         StreamFormat::Brotli => {
@@ -1920,14 +2078,7 @@ fn zstd_frames(
     length: u64,
     budget: &DecodeBudget<'_>,
 ) -> Result<Option<u64>, StreamFailure> {
-    let mut reader = FactReader {
-        file,
-        length,
-        budget,
-        reads: 0,
-        buffer: Vec::new(),
-        start: 0,
-    };
+    let mut reader = FactReader::new(file, length, budget);
     let mut at = 0_u64;
     let mut most = None;
     while at < length {
@@ -1991,8 +2142,19 @@ struct FactReader<'a, F> {
     start: u64,
 }
 
-impl<F: Read + Seek> FactReader<'_, F> {
+impl<'a, F: Read + Seek> FactReader<'a, F> {
     const READ: u64 = 4096;
+
+    fn new(file: &'a mut F, length: u64, budget: &'a DecodeBudget<'a>) -> Self {
+        Self {
+            file,
+            length,
+            budget,
+            reads: 0,
+            buffer: Vec::new(),
+            start: 0,
+        }
+    }
 
     /// The `count` bytes at `offset`, or fewer where the file ends before
     /// them; `None` when the file ends there or cannot supply them.

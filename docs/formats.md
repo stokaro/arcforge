@@ -23,8 +23,8 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | --- | --- | --- | --- | --- | --- | --- |
 | `zip-rs` | 9.10.1 | native Rust | bundled | `arcforge-zip 9.10.1+arcforge` (aes-crypto, deflate-flate2-zlib-rs, deflate-miniz-oxide), `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `miniz_oxide 0.9.1` (with-alloc), `crc32fast 1.5.6`, `deflate64 0.1.10`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz), `ruzstd 0.9.1` (std, hash), `ppmd-rust 1.5.0`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `pbkdf2 0.13.0`, `getrandom 0.4.3` (std) | all six release targets | registered: opening a file whose first bytes are a ZIP signature |
 | `zip-scan` | 0.3.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9` | all six release targets | explicit: Scan for Entries on a ZIP whose directory is missing or damaged |
-| `stream-rs` | 0.3.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `miniz_oxide 0.9.1` (with-alloc), `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `arcforge-lzma-rust2 0.27.0+arcforge` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `zstd-codec 0.10.2` (std), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: a stream signature, a .br, .zz or .lzma name when no signature matches, or explicit selection of raw Deflate or raw LZMA2 |
-| `tar-rs` | 0.3.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `miniz_oxide 0.9.1` (with-alloc), `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `arcforge-lzma-rust2 0.27.0+arcforge` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `zstd-codec 0.10.2` (std), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: opening a file whose first 512 bytes are a TAR header with a valid checksum, or a compressed stream whose first 512 decoded bytes are |
+| `stream-rs` | 0.3.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `miniz_oxide 0.9.1` (with-alloc), `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `arcforge-lzma-rust2 0.27.0+arcforge` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `zstd-codec 0.10.2` (std), `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `twox-hash 2.1.5` (xxhash32), `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: a stream signature, a .br, .zz or .lzma name when no signature matches, or explicit selection of raw Deflate or raw LZMA2 |
+| `tar-rs` | 0.3.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `miniz_oxide 0.9.1` (with-alloc), `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `arcforge-lzma-rust2 0.27.0+arcforge` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `zstd-codec 0.10.2` (std), `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `twox-hash 2.1.5` (xxhash32), `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: opening a file whose first 512 bytes are a TAR header with a valid checksum, or a compressed stream whose first 512 decoded bytes are |
 | `container-rs` | 0.3.0-dev | native Rust | bundled | `ferrosys-lzfse 0.9.0`, `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9`, `sha3 0.10.8` | all six release targets | registered: opening a file that starts with an ar, Apple Archive or XAR signature or a valid CPIO header, or a compressed stream whose decoded start is a CPIO header |
 | `package-rs` | 0.3.0-dev | native Rust | bundled | `ferrosys-lzfse 0.9.0`, `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9`, `sha3 0.10.8` | all six release targets | registered: opening a file that starts with the RPM signature or an old DEB's version line, an ar archive whose first member is debian-binary, or a XAR whose table of contents names PackageInfo or Distribution |
 | `cab-rs` | 0.3.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `lzxd 0.2.7` | all six release targets | registered: opening a file that starts with MSCF and four zero bytes |
@@ -247,6 +247,7 @@ Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. Also: ust
 | lzma | partial | partial |  | lzip around the TAR; .tar.lzma is read only. |
 | zstd | partial | partial |  | Zstandard around the TAR, at its stream levels. A save writes level 1, and its review names a window that changes. |
 | brotli | partial | partial |  | Brotli around the TAR, at its stream levels. |
+| lz4 | partial | unsupported |  | LZ4 around the TAR is read only. |
 | lzw | partial | unsupported |  | Unix compress around the TAR is read only. |
 
 ### TAR (PAX) (`tar-pax`)
@@ -284,6 +285,7 @@ Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. Also: pax
 | lzma | partial | partial |  | lzip around the TAR; .tar.lzma is read only. |
 | zstd | partial | partial |  | Zstandard around the TAR, at its stream levels. A save writes level 1, and its review names a window that changes. |
 | brotli | partial | partial |  | Brotli around the TAR, at its stream levels. |
+| lz4 | partial | unsupported |  | LZ4 around the TAR is read only. |
 | lzw | partial | unsupported |  | Unix compress around the TAR is read only. |
 
 ### TAR (GNU) (`tar-gnu`)
@@ -321,6 +323,7 @@ Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. Also: gnu
 | lzma | partial | partial |  | lzip around the TAR; .tar.lzma is read only. |
 | zstd | partial | partial |  | Zstandard around the TAR, at its stream levels. A save writes level 1, and its review names a window that changes. |
 | brotli | partial | partial |  | Brotli around the TAR, at its stream levels. |
+| lz4 | partial | unsupported |  | LZ4 around the TAR is read only. |
 | lzw | partial | unsupported |  | Unix compress around the TAR is read only. |
 
 ### gzip stream (`gzip`)
@@ -563,6 +566,36 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | --- | --- | --- | --- | --- |
 | lzma | partial | partial |  | Within the decoder's output, input and time budgets, with the memory its window needs. |
 
+### LZ4 stream (`lz4`)
+
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate Outputs writes one stream per selected file (#379).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Signature 04 22 4D 18, or 02 21 4C 18 of the legacy frame that lz4 -l and Linux kernels have. Skippable frames can stand before it. |
+| list | partial |  | One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used. |
+| metadata | partial |  | Block size and checks of the first frame. The size is unknown until the stream is read, because a file can hold several frames. |
+| read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
+| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits, with the decoder memory the data needs. |
+| transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
+| test | partial |  | Decodes every frame and checks its header, block and content checksums and its content size. Without a content checksum in each frame the test is reported unverified. A legacy frame has no check and no end mark, so a file cut after a whole block of 8 MiB reads as a shorter one. |
+| create | unsupported |  | Read only: writing LZ4 is not implemented. Zstandard, which ArcForge writes, makes smaller files. |
+| rewrite | unsupported |  | A stream holds one file; a changed file is a new stream, made with New Archive. |
+| repair | unsupported |  | Damage is reported by kind; recovering the readable part is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | unsupported |  | A stream compresses one file. |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| lz4 | partial | unsupported |  | Within the decoder's output, input and time budgets, with the memory its window needs. |
+
 ### Unix compress (.Z) stream (`compress`)
 
 Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate Outputs writes one stream per selected file (#379).
@@ -754,6 +787,7 @@ Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `container-rs`. One archive. Ar
 | lzma | partial | unsupported |  | lzip or .lzma around the CPIO. |
 | zstd | partial | unsupported |  | Zstandard around the CPIO. |
 | brotli | partial | unsupported |  | Brotli around the CPIO, with a .br name. |
+| lz4 | partial | unsupported |  | LZ4 around the CPIO, as in the images that start Linux. |
 | lzw | partial | unsupported |  | Unix compress around the CPIO. |
 
 ### Apple Archive (`aar`)
@@ -3480,7 +3514,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | IMP, AIN, UC2, RK, LIMIT and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #6 | The known decoders have terms or origins that ArcForge cannot take, or none was found. An old .j archive is not a Java JAR. See [old archives and classic Mac files](research/legacy-archives.md). |
 | Plugin formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-122 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+123 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 
 ## Other extensions
 
@@ -3518,5 +3552,5 @@ Extensions of the system file browser that show an archive's hierarchy in its pr
 
 | Host | Status | Source | Targets | Formats | Issues | Boundary |
 | --- | --- | --- | --- | --- | --- | --- |
-| Quick Look extension (`quicklook`) | partial | path | x86_64-apple-darwin, aarch64-apple-darwin | zip, 7z, tar-ustar, gzip, zlib, bzip2, xz, lzma-alone, zstd, brotli, lzip, compress, rar, cpio, xar, deb, rpm, pkg, cab, wim, lha, arj, chm, binhex, stuffit |  | Read only, in the extension's sandbox: the previewed file alone is readable, so the other volumes of a multi-volume archive are not. |
-| Explorer preview handler (`explorer-preview`) | partial | stream | x86_64-pc-windows-msvc, aarch64-pc-windows-msvc | zip, 7z, tar-ustar, gzip, zlib, bzip2, xz, lzma-alone, zstd, brotli, lzip, compress, rar, ar, cpio, aar, xar, deb, rpm, pkg, cab, wim, lha, arj, chm, msi, iso9660, cue, nrg, mds, isz, raw-disk, vdi, vhd, vhdx, vmdk, qcow, qcow2, dmg, fat, ntfs, ext2, ext3, ext4, hfs, hfsplus, hfsx, apfs, cramfs, squashfs, exfat, ihex, uefi, ole-cfb, eml, mht, mbox, tnef, binhex, macbinary, stuffit |  | Read only, at low integrity: ZIP is read in place; other formats are copied privately up to 256 MiB, and a larger stream shows the limit. |
+| Quick Look extension (`quicklook`) | partial | path | x86_64-apple-darwin, aarch64-apple-darwin | zip, 7z, tar-ustar, gzip, zlib, bzip2, xz, lzma-alone, zstd, brotli, lzip, lz4, compress, rar, cpio, xar, deb, rpm, pkg, cab, wim, lha, arj, chm, binhex, stuffit |  | Read only, in the extension's sandbox: the previewed file alone is readable, so the other volumes of a multi-volume archive are not. |
+| Explorer preview handler (`explorer-preview`) | partial | stream | x86_64-pc-windows-msvc, aarch64-pc-windows-msvc | zip, 7z, tar-ustar, gzip, zlib, bzip2, xz, lzma-alone, zstd, brotli, lzip, lz4, compress, rar, ar, cpio, aar, xar, deb, rpm, pkg, cab, wim, lha, arj, chm, msi, iso9660, cue, nrg, mds, isz, raw-disk, vdi, vhd, vhdx, vmdk, qcow, qcow2, dmg, fat, ntfs, ext2, ext3, ext4, hfs, hfsplus, hfsx, apfs, cramfs, squashfs, exfat, ihex, uefi, ole-cfb, eml, mht, mbox, tnef, binhex, macbinary, stuffit |  | Read only, at low integrity: ZIP is read in place; other formats are copied privately up to 256 MiB, and a larger stream shows the limit. |

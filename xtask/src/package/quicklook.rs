@@ -48,7 +48,7 @@ const APP_STORE_ENTITLEMENTS: [(&str, &str); 2] = [
 /// The app imports the rest, see [`IMPORTED_TYPES`]. A static library, `.a`,
 /// has no type in macOS, and ArcForge does not give it one: it opens by
 /// content from the open panel.
-pub(crate) const CONTENT_TYPES: [&str; 31] = [
+pub(crate) const CONTENT_TYPES: [&str; 33] = [
     "public.zip-archive",
     "com.pkware.zip-archive",
     "org.7-zip.7-zip-archive",
@@ -70,6 +70,8 @@ pub(crate) const CONTENT_TYPES: [&str; 31] = [
     "com.rarlab.rar-archive",
     "com.facebook.zst-archive",
     "com.facebook.tar-zst-archive",
+    "public.lz4-archive",
+    "public.lz4-tar-archive",
     "com.google.br-archive",
     "org.nongnu.lzip-archive",
     "org.tukaani.lzma-archive",
@@ -124,14 +126,14 @@ pub(crate) fn preview_types() -> Vec<&'static str> {
 
 /// Types macOS 27.2 does not declare: their extensions get a dynamic type,
 /// which no Quick Look extension can name. The app imports them, so they
-/// stay owned by their formats. RAR, Zstandard and Brotli use the
+/// stay owned by their formats. RAR, Zstandard, LZ4 and Brotli use the
 /// identifiers other archive apps import. Neither `.taz` nor `.tlz` is
 /// declared: `.tar.Z` and `.tar.lz` take the type of their last suffix.
 /// The RPM, Debian package, LHA, ARJ, CHM, VHD and VMDK types are the
 /// identifiers other apps declare. For WIM, VHDX, VDI and QCOW2 every app
 /// has its own.
 /// (identifier, description, extensions, MIME type)
-pub(crate) const IMPORTED_TYPES: [(&str, &str, &[&str], Option<&str>); 20] = [
+pub(crate) const IMPORTED_TYPES: [(&str, &str, &[&str], Option<&str>); 22] = [
     (
         "com.rarlab.rar-archive",
         "RAR Archive",
@@ -148,6 +150,18 @@ pub(crate) const IMPORTED_TYPES: [(&str, &str, &[&str], Option<&str>); 20] = [
         "com.facebook.tar-zst-archive",
         "Zstandard Compressed TAR Archive",
         &["tzst"],
+        None,
+    ),
+    (
+        "public.lz4-archive",
+        "LZ4 Archive",
+        &["lz4"],
+        Some("application/x-lz4"),
+    ),
+    (
+        "public.lz4-tar-archive",
+        "LZ4 Compressed TAR Archive",
+        &["tlz4"],
         None,
     ),
     ("com.google.br-archive", "Brotli Archive", &["br"], None),

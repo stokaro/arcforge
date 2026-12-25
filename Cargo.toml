@@ -89,6 +89,8 @@ lz4_flex = { version = "0.14.2", default-features = false, features = ["std", "s
 # Bound XZ dictionaries by the largest block window the indexes and headers describe.
 lzma-rust2 = { package = "arcforge-lzma-rust2", path = "vendor/lzma-rust2", version = "=0.27.0", default-features = false, features = ["std", "encoder", "lzip", "xz"] }
 ruzstd = { version = "0.9.1", default-features = false, features = ["std", "hash"] }
+# The checksums of LZ4 frames (#1082). ruzstd uses the same crate.
+twox-hash = { version = "2.1.5", default-features = false, features = ["xxhash32"] }
 # The Zstandard encoder (#380): pure Rust, no unsafe code and no dependencies,
 # with frames that depend only on the input, the level and the settings.
 zstd-codec = { version = "0.10.2", default-features = false, features = ["std"] }

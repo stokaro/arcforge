@@ -607,6 +607,23 @@ fn ar_members_of_one_name_are_both_written_or_refused_together() {
     assert_eq!(written, wanted.map(|(name, size)| (name.to_owned(), size)));
 }
 
+/// The images that start Linux are a CPIO in the legacy LZ4 frame (#1082).
+#[test]
+fn a_cpio_in_lz4_opens_as_the_cpio() {
+    use super::super::super::stream::lz4_tests;
+    let folder = Folder::new();
+    let cpio = fixture("newc.cpio");
+    let plain = open_bytes(&folder, "newc.cpio", &cpio).unwrap();
+    for (name, packed) in [
+        ("initrd.img", lz4_tests::legacy(&cpio)),
+        ("frame.cpio.lz4", lz4_tests::Writer::default().frame(&cpio)),
+    ] {
+        let snapshot = open_bytes(&folder, name, &packed).unwrap();
+        assert_eq!(snapshot.capabilities().format.id, "cpio", "{name}");
+        assert!(found(&snapshot) == found(&plain), "{name}");
+    }
+}
+
 /// Extraction to disk writes what the reference tools do, and leaves the
 /// devices, owners and scripts alone.
 #[test]

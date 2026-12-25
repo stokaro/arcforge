@@ -607,7 +607,7 @@ fn payloads(
     let [inner] = inner.as_slice() else {
         return Ok(());
     };
-    let evidence = format!("the first block its {} stream decodes to", outer.label);
+    let evidence = format!("the first block its {} decodes to", outer.label);
     interpretations.push(whole(
         inner,
         inner.format_of(name, &decoded),
