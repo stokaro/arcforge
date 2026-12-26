@@ -494,7 +494,7 @@ fn open(
             loader.ok_or(ArchiveError::SourceChanged)?,
         ),
     }?;
-    cancel.check()?;
+    opening.check()?;
     progress.finish(OpenProgress {
         entries: contents.len(),
         ..OpenProgress::bytes(OpenPhase::Reading, stamp.length, Some(stamp.length))

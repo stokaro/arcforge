@@ -397,6 +397,16 @@ pub(super) fn check_signed(signed: &[u8], unsigned: &[u8], other: bool) {
         ("is cut", signed[..signed.len() - 8].to_vec()),
         ("is missing", table(unsigned, at, size)),
     ];
+    // A table right at the end of the data, without the zeros in front.
+    if !unsigned.len().is_multiple_of(8) {
+        let near = [unsigned, &signed[at as usize..]].concat();
+        let near = table(&near, unsigned.len() as u32, size);
+        if other {
+            assert!(fact(&near).starts_with("Present"));
+        } else {
+            wrong.push(("starts without the zeros", near));
+        }
+    }
     if other {
         for (case, bytes) in around {
             let doc = open(&bytes).unwrap();
@@ -833,7 +843,7 @@ fn an_ordinary_script_shows_every_file_with_its_variables_and_the_uninstaller() 
         assert_eq!(fact(&doc, "Format").unwrap(), "NSIS 3 Unicode");
         assert_eq!(fact(&doc, "Addresses").unwrap(), addresses);
         assert_eq!(fact(&doc, "Layout").unwrap(), layout);
-        assert_eq!(fact(&doc, "Languages").unwrap(), "1036, 1033");
+        assert_eq!(fact(&doc, "Languages").unwrap(), "1033, 1036");
         assert_eq!(
             fact(&doc, "Data without a file record").unwrap(),
             "1 blocks, listed in Installer data"
@@ -898,36 +908,97 @@ fn ansi_names_are_read_in_the_code_page_of_the_language_or_as_the_user_says() {
         let found = entry(&doc);
         assert_eq!(found.encoding, Some(FilenameEncoding::Windows1251));
         assert_eq!(found.provenance, NameProvenance::DetectedEncoding);
-        assert_eq!(found.state, NameState::Resolved);
+        // The script has English too.
+        assert_eq!(found.state, NameState::Provisional);
         assert!(found.diagnostics[0].contains("1251"), "{found:?}");
-        let out = file.directory.join("extracted");
-        assert_eq!(extract(&doc, &out), ExtractionStatus::Completed);
-        assert!(out.join(name).is_file());
-
-        let names = FilenamePolicy {
-            archive: FilenameChoice {
-                encoding: Some(FilenameEncoding::Windows1252),
+        let choose = |encoding| {
+            let names = FilenamePolicy {
+                archive: FilenameChoice {
+                    encoding: Some(encoding),
+                    ..Default::default()
+                },
                 ..Default::default()
-            },
-            ..Default::default()
+            };
+            let cancel = CancellationToken::new();
+            open_archive(&file.path, &names, &Default::default(), &cancel).unwrap()
         };
-        let cancel = CancellationToken::new();
-        let chosen = open_archive(&file.path, &names, &Default::default(), &cancel).unwrap();
-        let found = entry(&chosen);
+        let confirmed = choose(FilenameEncoding::Windows1251);
+        let out = file.directory.join("extracted");
+        assert_eq!(extract(&confirmed, &out), ExtractionStatus::Completed);
+        assert!(out.join(name).is_file());
+        let found = entry(&choose(FilenameEncoding::Windows1252));
         assert!(found.display.starts_with("Ïèñüìî.txt"), "{found:?}");
         assert_eq!(found.provenance, NameProvenance::UserFallback);
     }
-    // English is in every script that names no language.
-    let english = Solid::of(reference!("script-codes-2.bin")).with(|solid| {
-        let languages = solid.table(4);
-        solid.stream[languages..languages + 2].copy_from_slice(&1033_u16.to_le_bytes());
-    });
-    let doc = read(&TempArchive::new(&english), &Default::default()).unwrap();
-    let mut names = doc.entries.iter().map(|entry| &entry.name);
-    let found = names
-        .find(|name| name.display.starts_with("Ïèñüìî"))
-        .unwrap();
-    assert_eq!(found.state, NameState::Provisional);
+}
+
+/// The first language of a script that is not English is the best sign of
+/// where its author wrote the names. A name is provisional unless all
+/// languages have one code page, or no one can choose this page to confirm it.
+#[test]
+fn the_code_page_of_ansi_names_follows_the_languages_in_the_order_of_the_script() {
+    for (data, languages, page, name, state) in [
+        (
+            reference!("ansi-russian-english.bin"),
+            "1049, 1033",
+            "1251",
+            "Привет.txt",
+            NameState::Provisional,
+        ),
+        (
+            reference!("ansi-english-russian.bin"),
+            "1033, 1049",
+            "1251",
+            "Привет.txt",
+            NameState::Provisional,
+        ),
+        (
+            reference!("ansi-french-greek.bin"),
+            "1036, 1032",
+            "1252",
+            "Été.txt",
+            NameState::Provisional,
+        ),
+        (
+            reference!("ansi-greek-french.bin"),
+            "1032, 1036",
+            "1253",
+            "Γεια.txt",
+            NameState::Resolved,
+        ),
+    ] {
+        let doc = read(&TempArchive::new(data), &Default::default()).unwrap();
+        assert_eq!(fact(&doc, "Languages").unwrap(), languages);
+        let found = &doc.entries.last().unwrap().name;
+        assert_eq!(found.display, name, "{languages}");
+        assert_eq!(found.state, state, "{languages}");
+        assert!(found.diagnostics[0].contains(page), "{found:?}");
+        assert!(found.diagnostics[0].contains("one of the languages"));
+    }
+
+    let with = |second: u16, first: u16| {
+        let data = Solid::of(reference!("ansi-russian-english.bin")).with(|solid| {
+            // The compiler writes the last language first.
+            let at = solid.table(4);
+            let size = (solid.table(5) - at) / 2;
+            solid.stream[at..at + 2].copy_from_slice(&second.to_le_bytes());
+            solid.stream[at + size..at + size + 2].copy_from_slice(&first.to_le_bytes());
+        });
+        let doc = read(&TempArchive::new(&data), &Default::default()).unwrap();
+        doc.entries.last().unwrap().name.clone()
+    };
+    for (first, second, display, state) in [
+        (1049, 1058, "Привет.txt", NameState::Resolved),
+        (1036, 1033, "Ïðèâåò.txt", NameState::Resolved),
+        // English is in every script that names no language, and nothing is
+        // known about the last one.
+        (1033, 1033, "Ïðèâåò.txt", NameState::Provisional),
+        (9998, 1033, "Ïðèâåò.txt", NameState::Provisional),
+    ] {
+        let found = with(second, first);
+        assert_eq!(found.display, display, "{first}, {second}");
+        assert_eq!(found.state, state, "{first}, {second}");
+    }
 }
 
 /// A solid installer with Deflate, taken apart to change it.
@@ -1224,4 +1295,375 @@ fn cut_and_changed_data_without_a_crc_never_panics() {
             try_all(&cut);
         }
     }
+}
+
+/// Variables and a folder as they are in a string: a code, and the number in
+/// the lower seven bits of each byte.
+const INSTDIR: &str = "\u{3}\u{8095}";
+const OUTDIR: &str = "\u{3}\u{8096}";
+const TEMP: &str = "\u{3}\u{8099}";
+const KEPT: &str = "\u{3}\u{809f}";
+
+/// What a test adds to an installer, with its name.
+type Case<'a> = (&'a str, &'a dyn Fn(&mut Made));
+
+/// An installer with the instructions and the strings of a test.
+#[derive(Default)]
+struct Made {
+    /// Without the empty string that every table starts with.
+    strings: Vec<u16>,
+    records: Vec<[u32; 7]>,
+    blocks: Vec<u8>,
+}
+
+impl Made {
+    fn text(&mut self, text: &str) -> u32 {
+        let at = self.strings.len() as u32 + 1;
+        self.strings.extend(text.encode_utf16().chain([0]));
+        at
+    }
+
+    fn run(&mut self, number: u32, operands: &[u32]) {
+        let mut record = [0; 7];
+        record[0] = number;
+        record[1..=operands.len()].copy_from_slice(operands);
+        self.records.push(record);
+    }
+
+    fn folder(&mut self, text: &str) {
+        let text = self.text(text);
+        self.run(11, &[text, 1]);
+    }
+
+    fn push(&mut self, text: &str) {
+        let text = self.text(text);
+        self.run(31, &[text]);
+    }
+
+    fn pop(&mut self, variable: u32) {
+        self.run(31, &[variable, 1]);
+    }
+
+    fn file(&mut self, name: &str) {
+        let at = self.blocks.len() as u32;
+        self.blocks.extend(1_u32.to_le_bytes());
+        self.blocks.push(b'x');
+        let name = self.text(name);
+        self.run(20, &[0, name, at]);
+    }
+
+    fn pack(&self) -> Vec<u8> {
+        const CODE: usize = 68 + 24;
+        let count = self.records.len();
+        let strings = CODE + 28 * count;
+        let end = strings + 2 * (self.strings.len() + 1);
+        let mut words = vec![0];
+        for (offset, number) in [(68, 0), (68, 1), (CODE, count), (strings, 0)] {
+            words.extend([offset, number]);
+        }
+        words.extend([end, 0].repeat(4));
+        // One section with all the instructions.
+        words.extend([0, 0, 0, 0, count, 0]);
+        let mut header: Vec<u8> = words
+            .into_iter()
+            .flat_map(|word| (word as u32).to_le_bytes())
+            .collect();
+        header.extend(self.records.iter().flatten().flat_map(|n| n.to_le_bytes()));
+        header.extend([0, 0]);
+        header.extend(self.strings.iter().flat_map(|unit| unit.to_le_bytes()));
+        assert_eq!(header.len(), end);
+        let mut solid = Solid::of(reference!("script.bin"));
+        let size = (header.len() as u32).to_le_bytes();
+        let field = solid.head.len() - 8;
+        solid.head[field..field + 4].copy_from_slice(&size);
+        solid.stream = [&size[..], &header, &self.blocks].concat();
+        solid.pack()
+    }
+
+    fn open(&self) -> Result<ArchiveSnapshot, ArchiveError> {
+        read(
+            &TempArchive::new(&self.pack()),
+            &ArchiveLimits::user_started(),
+        )
+    }
+
+    /// The paths of the list, without the header.
+    fn paths(&self) -> Vec<String> {
+        let doc = self.open().unwrap();
+        let names = doc.entries.iter().map(|entry| entry.name.display.clone());
+        names.skip(1).collect()
+    }
+}
+
+/// `StrCpy $OUTDIR "$OUTDIR\…"` makes a longer folder each time.
+#[test]
+fn a_folder_that_grows_with_each_instruction_has_a_longest_path() {
+    let mut script = Made::default();
+    let longer = script.text(&format!("{OUTDIR}\\{}", "a".repeat(6000)));
+    for _ in 0..500 {
+        script.run(25, &[22, longer]);
+    }
+    let result = script.open();
+    assert!(
+        matches!(result, Err(ArchiveError::InvalidArchive(_))),
+        "{:?}",
+        result.as_ref().err()
+    );
+}
+
+/// A file of 100 KB can name one long string in a million instructions. An
+/// open without limits for the user has to end too.
+#[test]
+fn a_long_string_that_many_instructions_share_reaches_a_limit() {
+    let long = "a".repeat(60_000);
+    let set_folder = |script: &mut Made| {
+        script.folder(&long);
+        script.records = script.records.repeat(20_000);
+    };
+    let copy_folder = |script: &mut Made| {
+        script.folder(&long);
+        let same = script.text(&format!("{OUTDIR}\\"));
+        for _ in 0..20_000 {
+            script.run(11, &[same, 1]);
+        }
+    };
+    // The list would hold each path several times.
+    let files = |script: &mut Made| {
+        script.file(&long);
+        script.records = script.records.repeat(1500);
+        for (index, record) in script.records.iter_mut().enumerate() {
+            record[3] = 5 * index as u32;
+        }
+        script.blocks = script.blocks.repeat(1500);
+    };
+    let cases: &[Case<'_>] = &[
+        ("SetOutPath", &set_folder),
+        ("SetOutPath $OUTDIR", &copy_folder),
+        ("File", &files),
+    ];
+    for &(case, fill) in cases {
+        let mut script = Made::default();
+        fill(&mut script);
+        let result = script.open();
+        assert!(
+            matches!(&result, Err(ArchiveError::LimitExceeded(what)) if what == "NSIS path bytes"),
+            "{case}: {:?}",
+            result.as_ref().err()
+        );
+    }
+}
+
+/// What the script restores is known when nothing between can change it.
+#[test]
+fn a_folder_that_the_script_keeps_on_the_stack_comes_back() {
+    let restored = |between: &dyn Fn(&mut Made)| {
+        let mut script = Made::default();
+        script.folder(&format!("{INSTDIR}\\Guides"));
+        script.push(OUTDIR);
+        script.folder(&format!("{TEMP}\\Helper"));
+        script.file("b.txt");
+        between(&mut script);
+        script.pop(22);
+        script.folder(OUTDIR);
+        script.file("c.txt");
+        let paths = script.paths();
+        assert_eq!(paths[0], "$TEMP/Helper/b.txt");
+        paths[1].clone()
+    };
+    assert_eq!(restored(&|_| {}), "Guides/c.txt");
+    assert_eq!(
+        restored(&|script| {
+            script.push("other");
+            script.pop(0);
+        }),
+        "Guides/c.txt"
+    );
+    let unknown: &[Case<'_>] = &[
+        ("Push", &|script| script.push("other")),
+        ("Pop", &|script| script.pop(0)),
+        ("Exch", &|script| script.run(31, &[0, 0, 1])),
+        ("Call", &|script| script.run(5, &[1])),
+        ("plug-in", &|script| script.run(44, &[1])),
+        ("StrCmp", &|script| script.run(26, &[1, 1, 1])),
+    ];
+    for &(case, between) in unknown {
+        assert_eq!(restored(between), "$OUTDIR/c.txt", "{case}");
+    }
+}
+
+#[test]
+fn every_instruction_that_writes_the_folder_makes_it_unknown() {
+    // The numbers are those of NSIS 3.11, and 22 is $OUTDIR.
+    let writes: [&[u32]; 34] = [
+        &[15, 22, 1],
+        &[17, 1, 22],
+        &[18, 22, 1],
+        &[19, 22, 1],
+        &[24, 22, 1],
+        &[25, 22, 1, 1],
+        &[27, 22, 1, 1],
+        &[29, 22, 1, 1],
+        &[30, 22, 1, 1],
+        &[31, 22, 1],
+        &[32, 22, 1, 1],
+        &[33, 22, 1, 1],
+        &[35, 22, 1, 1],
+        &[37, 22, 1, 1],
+        &[38, 22, 1, 1],
+        &[41, 1, 22, 1],
+        &[42, 22, 1, 1],
+        &[42, 1, 22, 1],
+        &[43, 22, 1, 1],
+        &[43, 1, 22, 1],
+        &[49, 22, 1, 1, 1],
+        &[52, 22, 1, 1, 1],
+        &[53, 22, 1, 1, 1],
+        &[55, 22, 1, 1, 1],
+        &[57, 1, 22, 1],
+        &[58, 1, 22, 1],
+        &[60, 22, 1],
+        &[61, 22, 1, 1],
+        &[61, 1, 22, 1],
+        &[63, 1, 22, 1],
+        &[64, 1, 22],
+        &[65, 1, 22, 1],
+        &[69, 1, 22, 1],
+        // The same one in a build that logs.
+        &[70, 1, 22, 1],
+    ];
+    let folder = |record: &[u32]| {
+        let mut script = Made::default();
+        script.folder(&format!("{INSTDIR}\\Known"));
+        script.run(record[0], &record[1..]);
+        script.file("a.txt");
+        script.paths().remove(0)
+    };
+    for record in writes {
+        assert_eq!(folder(record), "$OUTDIR/a.txt", "{record:?}");
+        let other: Vec<_> = record
+            .iter()
+            .map(|word| if *word == 22 { 9 } else { *word })
+            .collect();
+        assert_eq!(folder(&other), "Known/a.txt", "{other:?}");
+    }
+    for record in [
+        // A program without its result, a folder that is only made, and a
+        // text that starts at 22.
+        [41, 1, 22, 0],
+        [11, 1, 0, 0],
+        [56, 1, 22, 0],
+    ] {
+        assert_eq!(folder(&record), "Known/a.txt", "{record:?}");
+    }
+}
+
+/// `File /r` keeps the folder in a variable. Another value there is unknown.
+#[test]
+fn the_kept_folder_ends_with_the_next_value_of_its_variable() {
+    let paths = |change: &dyn Fn(&mut Made)| {
+        let mut script = Made::default();
+        script.folder(&format!("{INSTDIR}\\Tree"));
+        let folder = script.text(OUTDIR);
+        script.run(25, &[31, folder]);
+        change(&mut script);
+        script.folder(&format!("{KEPT}\\Deep"));
+        script.file("a.txt");
+        script.paths().remove(0)
+    };
+    assert_eq!(paths(&|_| {}), "Tree/Deep/a.txt");
+    let changes: &[Case<'_>] = &[
+        ("StrCpy", &|script| {
+            let text = script.text("D:\\Other");
+            script.run(25, &[31, text]);
+        }),
+        ("StrCpy with a length", &|script| {
+            let folder = script.text(OUTDIR);
+            script.run(25, &[31, folder, folder]);
+        }),
+        ("ReadEnvStr", &|script| script.run(27, &[31, 1, 1])),
+        ("Pop", &|script| script.pop(31)),
+    ];
+    for &(case, change) in changes {
+        assert_eq!(paths(change), "$_OUTDIR/Deep/a.txt", "{case}");
+    }
+}
+
+/// The script keeps a folder on the stack, reads another one from the
+/// registry, and has a function that nothing calls.
+#[test]
+fn a_compiled_script_with_changed_folders_and_an_unused_function_says_what_it_knows() {
+    let file = TempArchive::new(reference!("folders.bin"));
+    let doc = read(&file, &Default::default()).unwrap();
+    let names: Vec<_> = doc.entries.iter().map(|e| &*e.name.display).collect();
+    assert_eq!(
+        names,
+        [
+            "Installer data/Header.bin",
+            "Installer data/Block at 0.bin",
+            "Guides/First.txt",
+            "$TEMP/Helper/Second.txt",
+            "Guides/Read me.txt",
+            "$OUTDIR/Extra.txt",
+        ]
+    );
+    assert_eq!(
+        bytes(&doc, "Installer data/Block at 0.bin"),
+        b"No instruction writes this data.\n"
+    );
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+    let removed = fact(&doc, "Unused functions").unwrap();
+    assert!(removed.contains("Installer data"), "{removed}");
+    let used = read(
+        &TempArchive::new(reference!("script.bin")),
+        &Default::default(),
+    )
+    .unwrap();
+    assert_eq!(fact(&used, "Unused functions"), None);
+}
+
+/// The installer copies its own program, with the place of its signature,
+/// into the uninstaller.
+#[test]
+fn the_uninstaller_of_a_signed_installer_opens_without_that_signature() {
+    let plain = reference!("script.bin");
+    let field = certificate_field(plain);
+    let signed = |at: usize, padding: usize| {
+        let mut data = [plain, &vec![0; padding], &[7; 64]].concat();
+        data[field..field + 4].copy_from_slice(&(at as u32).to_le_bytes());
+        data[field + 4..field + 8].copy_from_slice(&64_u32.to_le_bytes());
+        data
+    };
+    let end = plain.len().next_multiple_of(8);
+    let file = TempArchive::new(&signed(end, end - plain.len()));
+    let doc = read(&file, &Default::default()).unwrap();
+    assert_eq!(
+        fact(&doc, "Authenticode signature").unwrap(),
+        "Present, not checked (64 bytes after the installer data)"
+    );
+    let uninstaller = bytes(&doc, "Uninstall.exe");
+    let naming = |at: u32| {
+        let mut data = uninstaller.clone();
+        data[field..field + 4].copy_from_slice(&at.to_le_bytes());
+        data
+    };
+    for (case, data) in [
+        ("as it is", &uninstaller),
+        ("a place in the data", &naming(1024)),
+        ("a place behind the file", &naming(1 << 20)),
+    ] {
+        let file = TempArchive::new(data);
+        let inner =
+            read(&file, &Default::default()).unwrap_or_else(|error| panic!("{case}: {error:?}"));
+        assert_eq!(fact(&inner, "Installer CRC32").unwrap(), "Correct");
+        assert_eq!(fact(&inner, "Data after the installer"), None);
+        let signature = fact(&inner, "Authenticode signature").unwrap();
+        assert!(signature.contains("not in this file"), "{signature}");
+        assert_eq!(bytes(&inner, "Third.txt"), THIRD.repeat(4));
+    }
+    // An installer keeps its signature, so there it is damage.
+    let result = read(
+        &TempArchive::new(&signed(end + 4096, 0)),
+        &Default::default(),
+    );
+    assert!(matches!(result, Err(ArchiveError::InvalidArchive(_))));
 }

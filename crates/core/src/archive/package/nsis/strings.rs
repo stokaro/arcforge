@@ -120,6 +120,13 @@ pub(super) struct Text {
     pub lossy: bool,
 }
 
+impl Text {
+    /// Whether it is this variable and nothing else.
+    pub(super) fn is(&self, variable: u16) -> bool {
+        self.first == First::Variable(variable) && self.bytes.len() == self.prefix
+    }
+}
+
 pub(super) struct Strings<'a> {
     table: &'a [u8],
     unicode: bool,
@@ -261,8 +268,9 @@ impl<'a> Strings<'a> {
     }
 
     /// The string that an instruction names. A negative number is a text of
-    /// the language.
-    pub(super) fn text(&self, address: u32) -> Result<Text, ArchiveError> {
+    /// the language. `read` counts the characters that this goes through,
+    /// also for a string that turns out to be none.
+    pub(super) fn text(&self, address: u32, read: &mut u64) -> Result<Text, ArchiveError> {
         let mut text = Text {
             bytes: Vec::new(),
             first: First::Text,
@@ -275,7 +283,7 @@ impl<'a> Strings<'a> {
             text.first = First::Language;
             return Ok(text);
         }
-        let mut units = self.units(address as usize)?;
+        let mut units = self.units(address as usize)?.inspect(|_| *read += 1);
         let unterminated = || bad("unterminated string");
         let mut plain: Vec<u16> = Vec::new();
         loop {
@@ -351,7 +359,7 @@ mod tests {
     }
 
     fn at(strings: &Strings<'_>, address: u32) -> String {
-        String::from_utf8(strings.text(address).unwrap().bytes).unwrap()
+        String::from_utf8(strings.text(address, &mut 0).unwrap().bytes).unwrap()
     }
 
     #[test]
@@ -359,11 +367,14 @@ mod tests {
         let old = ansi(b"\0\xfe\x81\x20\\Common Files\0\xfd\x95\x80\\bin\0\xfc\xfe\0");
         assert_eq!(old.label(), "NSIS 2 ANSI");
         assert_eq!(at(&old, 18), "$INSTDIR\\bin");
-        assert_eq!(old.text(26).unwrap().bytes, [0xfe]);
+        assert_eq!(old.text(26, &mut 0).unwrap().bytes, [0xfe]);
         // The last Cyrillic letters of Windows-1251 are the codes of NSIS 2.
         let new = ansi(b"\0\xfd\xfe\xff\0\x03\x95\x80\\\xfd\xfe\xff\0");
         assert_eq!(new.label(), "NSIS 3 ANSI");
-        assert_eq!(new.text(5).unwrap().bytes, b"$INSTDIR\\\xfd\xfe\xff");
+        assert_eq!(
+            new.text(5, &mut 0).unwrap().bytes,
+            b"$INSTDIR\\\xfd\xfe\xff"
+        );
         // Without the default folders, a variable shows the version.
         assert_eq!(ansi(b"\0\xfd\x95\x80\0").label(), "NSIS 2 ANSI");
         assert_eq!(ansi(b"\0Name\0").label(), "NSIS 3 ANSI");
@@ -402,16 +413,16 @@ mod tests {
     fn broken_strings_are_errors() {
         let strings = ansi(b"\0abc\x03\x95\0\x04\0\x03\x80");
         for address in [1, 7, 9, 10, 11, 12, i32::MAX as u32] {
-            let found = strings.text(address);
+            let found = strings.text(address, &mut 0);
             assert!(
                 matches!(found, Err(ArchiveError::InvalidArchive(_))),
                 "{address}: {found:?}"
             );
         }
         let long = [b"\0".as_slice(), &[b'a'; 70_000], b"\0"].concat();
-        assert!(ansi(&long).text(1).is_err());
+        assert!(ansi(&long).text(1, &mut 0).is_err());
         let half = Strings::new(&[0, 0, 0x00, 0xd8, b'a', 0, 0, 0], false).unwrap();
-        let text = half.text(1).unwrap();
+        let text = half.text(1, &mut 0).unwrap();
         assert_eq!((text.bytes, text.lossy), ("\u{fffd}a".into(), true));
     }
 

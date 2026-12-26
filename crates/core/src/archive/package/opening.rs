@@ -13,6 +13,11 @@ use super::super::{
 };
 use super::input::{Part, PartInput, Window, open_part};
 
+const TIME_LIMIT: &str = "package listing time";
+/// How much work on data in memory passes between two looks at Cancel and the
+/// time limit: a few milliseconds.
+const WORK_STEP: u64 = 1024 * 1024;
+
 pub(super) struct Opening<'a> {
     pub file: Arc<File>,
     pub length: u64,
@@ -27,6 +32,8 @@ pub(super) struct Opening<'a> {
     deadline: Option<Instant>,
     metadata_left: Cell<u64>,
     members: Cell<u64>,
+    /// Work since the last look at Cancel and the time limit.
+    work: Cell<u64>,
 }
 
 impl<'a> Opening<'a> {
@@ -50,7 +57,32 @@ impl<'a> Opening<'a> {
             deadline: Instant::now().checked_add(limits.operation_timeout),
             metadata_left: Cell::new(limits.max_metadata_bytes),
             members: Cell::new(0),
+            work: Cell::new(0),
         }
+    }
+
+    /// Stop after Cancel or past the time limit. Every read does this too.
+    pub(super) fn check(&self) -> Result<(), ArchiveError> {
+        self.cancel.check()?;
+        if self
+            .deadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
+        {
+            return Err(ArchiveError::LimitExceeded(TIME_LIMIT.into()));
+        }
+        Ok(())
+    }
+
+    /// [`Self::check`] now and then in a loop that reads nothing. `bytes` is
+    /// about what one step of it goes through.
+    pub(super) fn work(&self, bytes: u64) -> Result<(), ArchiveError> {
+        let done = self.work.get().saturating_add(bytes);
+        if done < WORK_STEP {
+            self.work.set(done);
+            return Ok(());
+        }
+        self.work.set(0);
+        self.check()
     }
 
     pub(super) fn budget(&self) -> ReadBudget {
@@ -61,7 +93,7 @@ impl<'a> Opening<'a> {
                 .saturating_sub(self.meter.total()),
             read_limit: "package input bytes".into(),
             deadline: self.deadline,
-            time_limit: "package listing time".into(),
+            time_limit: TIME_LIMIT.into(),
             cancel: self.cancel.clone(),
             memory: self.limits.decoder_memory,
             recorded_size: None,

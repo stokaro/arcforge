@@ -90,6 +90,50 @@ SCRIPT_FILES = {
 }
 ICONS = b"The icons of the uninstaller go here."
 
+# Instructions other than `SetOutPath` that write $OUTDIR, and a function that
+# nothing calls. makensis writes zeros in its place and keeps its data.
+FOLDERS = r"""Unicode true
+Target x86-unicode
+SetCompress off
+Name "Reading notes"
+OutFile "script.exe"
+Function Unused
+    File "Reserved.txt"
+FunctionEnd
+Section "Notes"
+    SetOutPath "$INSTDIR\Guides"
+    File "First.txt"
+    Push $OUTDIR
+    SetOutPath "$TEMP\Helper"
+    File "Second.txt"
+    Pop $OUTDIR
+    SetOutPath $OUTDIR
+    File "Read me.txt"
+    ReadRegStr $OUTDIR HKCU "Software\Reading notes" "Folder"
+    File "Extra.txt"
+SectionEnd
+"""
+# The languages of a script, in its order, and a name in the code page of one
+# of them.
+LANGUAGES = {
+    "ansi-russian-english.bin": (1049, 1033, "Привет.txt", "cp1251"),
+    "ansi-english-russian.bin": (1033, 1049, "Привет.txt", "cp1251"),
+    "ansi-french-greek.bin": (1036, 1032, "Été.txt", "cp1252"),
+    "ansi-greek-french.bin": (1032, 1036, "Γεια.txt", "cp1253"),
+}
+ANSI = r"""Unicode false
+Target x86-ansi
+SetCompress off
+Name "Reading notes"
+OutFile "script.exe"
+LangString Greeting {} "One"
+LangString Greeting {} "Two"
+Section "$(Greeting)"
+    SetOutPath "$INSTDIR"
+    File "/oname={}" "First.txt"
+SectionEnd
+"""
+
 
 class Installer:
     """The header and the blocks of an installer that is not compressed."""
@@ -169,9 +213,8 @@ def own_uninstaller(installer, stub):
     installer.blocks[index + 1][1] = data + struct.pack("<I", crc)
 
 
-def compile_script(directory, unicode, target):
-    (directory / "script.nsi").write_text(
-        SCRIPT.format(unicode=unicode, target=target), encoding="utf-8")
+def compile_script(directory, text):
+    (directory / "script.nsi").write_text(text, encoding="utf-8")
     subprocess.run(["makensis", "-NOCONFIG", "-V1", "script.nsi"], cwd=directory,
                    env={**os.environ, "SOURCE_DATE_EPOCH": "1700000000"}, check=True)
     data = (directory / "script.exe").read_bytes()
@@ -196,11 +239,11 @@ def scripts(directory, objects, dest):
         os.utime(local, (1700000000, 1700000000))
     stub = (objects / "program.bin").read_bytes()
     small = (objects / "library32.bin").read_bytes()
-    unicode = compile_script(directory, "true", "x86-unicode")
+    unicode = compile_script(directory, SCRIPT.format(unicode="true", target="x86-unicode"))
     own_uninstaller(unicode, small)
-    wide = compile_script(directory, "true", "amd64-unicode")
+    wide = compile_script(directory, SCRIPT.format(unicode="true", target="amd64-unicode"))
     own_uninstaller(wide, stub)
-    ansi = compile_script(directory, "false", "x86-ansi")
+    ansi = compile_script(directory, SCRIPT.format(unicode="false", target="x86-ansi"))
     own_uninstaller(ansi, small)
     # makensis for Linux writes only names in Windows-1252. The first
     # language becomes Russian, as in an installer from Windows.
@@ -235,6 +278,30 @@ def scripts(directory, objects, dest):
     for hashes in found:
         if not wanted <= set(hashes) or len(hashes) != 14:
             raise ValueError(f"7-Zip disagrees with the source files: {len(hashes)}")
+    small_scripts(directory, small, dest)
+
+
+def small_scripts(directory, stub, dest):
+    results = {"folders.bin": (compile_script(directory, FOLDERS),
+                               ["First.txt", "Second.txt", "Read me.txt", "Extra.txt"])}
+    for output, (first, second, name, page) in LANGUAGES.items():
+        # makensis for Linux converts to Windows-1252 only.
+        raw = name.encode(page)
+        plain = b"N" * (len(raw) - 4) + b".txt"
+        ansi = compile_script(directory, ANSI.format(first, second, plain.decode()))
+        if ansi.header.count(plain + b"\0") != 1:
+            raise ValueError("the name is not once in the ANSI header")
+        ansi.header = ansi.header.replace(plain, raw)
+        results[output] = ansi, ["First.txt"]
+    known = {Path(path).name: body for path, body in SCRIPT_FILES.items()}
+    for name, (installer, files) in results.items():
+        data = installer.pack(stub, deflate, True)
+        output = dest / name
+        output.write_bytes(data)
+        print(name, len(data), hashlib.sha256(data).hexdigest())
+        if contents(directory, output, output.stem) != sorted(
+                hashlib.sha256(known[file]).hexdigest() for file in files):
+            raise ValueError(f"{name}: 7-Zip disagrees with the source files")
 
 
 def old_codes(table):

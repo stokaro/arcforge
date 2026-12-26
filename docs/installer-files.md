@@ -31,6 +31,11 @@ installer ends there, apart from zeros up to a multiple of eight bytes. A
 table that overlaps the data or ends outside the file is an error. Other bytes
 around it are an error for Inno Setup, and Info counts them for NSIS.
 
+The uninstaller of a signed NSIS installer has a copy of the installer's
+program, which still names the place of the signature in the installer. When no
+table can be there, the uninstaller opens, and Info says that the signature is
+not in this file.
+
 **Info** says whether there is a signature. ArcForge does not check it, so
 neither opening nor testing says who signed the program.
 
@@ -66,6 +71,11 @@ conditions and jumps: both sides of a condition are listed.
 - A path starts at the folder that the last **SetOutPath** before the file
   names. The sections share this folder, as they run one after another. A
   function starts with an unknown one, shown as `$OUTDIR`.
+- The folder is unknown again after an instruction that writes something else
+  to `$OUTDIR`, such as a value of the registry. **Push $OUTDIR** and
+  **Pop $OUTDIR** bring it back when there is no jump, call or plug-in between
+  them. Calls are not followed: files after a call are listed in the folder
+  from before it, even if the function sets another one.
 - A file in `$INSTDIR` has no folder in front of its path. Any other folder
   keeps the name of its variable: `$PLUGINSDIR/System.dll`, `$0/notes.txt`,
   `$SMPROGRAMS/Notes.lnk`. A variable that the script declares has a number,
@@ -86,17 +96,23 @@ conditions and jumps: both sides of a condition are listed.
   string tables. It cannot reproduce the author's source code. A block that no
   instruction names, for example from **ReserveFile**, is
   `Installer data/Block at N.bin`, where N is its place in the data area.
+- The compiler writes zeros over a function that nothing calls and keeps the
+  data of its files. Info says so, and this data is listed without a name too.
 
 **Info** shows the version and the characters of the strings, the width of
 addresses, the layout, the languages, the number of file records and of blocks
 without one, and for each file its path in the script, its block and its date.
 
 **Names in ANSI installers** have no recorded encoding. ArcForge uses the
-Windows code page of the first language in the installer, for example
-Windows-1251 for Russian. Every script has English unless it names another
-language, so in an English installer a name with other letters is only a guess
-in Windows-1252 and is marked as provisional. You can choose another filename
-encoding, as for a ZIP.
+Windows code page of the first language in the script that is not English. Every
+script has English unless it names another language, so English says little
+about the author. English and Russian give Windows-1251, French and Greek give
+Windows-1252, and English alone gives Windows-1252. A name with letters outside
+ASCII is marked as provisional, unless all languages of the installer have the
+same code page and one of them is not English. As for a ZIP, you choose a
+filename encoding for a provisional name before it is extracted. Windows-1250
+and a few other code pages are not among these encodings, so a name in one of
+them is not marked. Info still says that it is a guess.
 
 **Checks.** An installer has at most one CRC32, from byte 512 to the end of its
 data. Files have no checksum, and the bzip2 of NSIS leaves out the checksums of
@@ -115,8 +131,13 @@ The files of a solid installer are listed in the order of the data, so reading
 them in order decodes it once more. A file that a script writes to several
 places is kept in memory for the next entry, up to 64 MiB. Reading an earlier
 file restarts the decoder. A header has at most 64 MiB, and an installer
-1,048,576 blocks and as many file records. The read, output, memory, time and
-cancellation limits apply to every pass, and a change to the source during a
+1,048,576 blocks and as many file records. A path has at most 64 KiB. The
+characters read from strings and the paths made of them, which count twice when
+they are listed, have 128 MiB together. An installer of half a million files is
+near that, and a small file gets there when many instructions name one long
+string. The read, output, memory, time and cancellation limits apply to every
+pass over the data, the header and the instructions. Making the list from what
+was read can be canceled and has no time limit. A change to the source during a
 read discards its result.
 
 ### NSIS evidence
@@ -159,6 +180,14 @@ with Deflate.
 | `script-ansi.bin` | ANSI, with a name in Windows-1251 | The same | The same 14 files |
 | `script-codes-2.bin` | The same with the string codes of NSIS 2, solid | The same | The same 14 files, as NSIS 2 |
 
+Five smaller samples have one section each, in 32-bit solid Deflate:
+
+| Sample | Script | ArcForge | 7-Zip with `-tnsis` |
+| --- | --- | --- | --- |
+| `folders.bin` | **Push** and **Pop** of `$OUTDIR`, **ReadRegStr** into it, and a function that nothing calls | Four files, the header and the block of the function | The same four files. It puts the two after **Pop** in `$TEMP/Helper`, where the script does not put them |
+| `ansi-russian-english.bin`, `ansi-english-russian.bin` | ANSI with two languages in this order and a name in Windows-1251 | One file, with its name | The same file |
+| `ansi-french-greek.bin`, `ansi-greek-french.bin` | The same with a name in the code page of the first language | One file, with its name | The same file |
+
 Installers with the programs of NSIS in them are not stored here. 358 of them
 were built with makensis 3.11 and compared per file by SHA-256: 60 from ten of
 its example scripts, 251 from all examples for x86-ansi, x86-unicode and
@@ -175,8 +204,10 @@ originals.
 
 **Not confirmed by a real sample.** No compiler of NSIS 2 made
 `script-codes-2.bin`: the generator changes only the codes in the strings. The
-source of NSIS 3.11 does not have the codes of NSIS 2. An installer that a
-released product ships was not compared either.
+source of NSIS 3.11 does not have the codes of NSIS 2. It writes the tables of
+the languages in reverse, and whether NSIS 2 did so is not known. That matters
+only for the code page of an installer with several languages. An installer that
+a released product ships was not compared either.
 
 The standalone [nsis 0.6.3](https://docs.rs/nsis/0.6.3/nsis/) trial compared
 all seven layouts with each of the two resource-only wrappers. All 21 paths

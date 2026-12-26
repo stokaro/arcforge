@@ -174,8 +174,18 @@ impl Owner {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct CodePage {
     pub number: u32,
-    /// Nothing but its being the most common one speaks for it.
-    pub guess: bool,
+    pub reason: CodePageReason,
+}
+
+/// What speaks for a code page.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum CodePageReason {
+    /// Only that it is the most common one.
+    MostCommon,
+    /// One of the languages of the archive. Others have another one.
+    OneLanguage,
+    /// Every language of the archive.
+    Languages,
 }
 
 /// A run of the file itself, with changes: what an installer copies from its
@@ -543,29 +553,34 @@ fn in_code_page(raw: &[u8], page: CodePage) -> Option<NameResolution> {
     let display = code_page::encoding(number)?
         .decode_without_bom_handling_and_without_replacement(raw)?
         .into_owned();
+    let encoding = match number {
+        932 => Some(FilenameEncoding::ShiftJis),
+        936 => Some(FilenameEncoding::Gbk),
+        949 => Some(FilenameEncoding::EucKr),
+        950 => Some(FilenameEncoding::Big5),
+        1251 => Some(FilenameEncoding::Windows1251),
+        1252 => Some(FilenameEncoding::Windows1252),
+        _ => None,
+    };
+    // Extraction waits until the user confirms a provisional name by choosing
+    // its encoding. That is not possible for one that nobody can choose.
+    let certain = page.reason == CodePageReason::Languages || encoding.is_none();
     Some(NameResolution {
         display,
-        encoding: match number {
-            932 => Some(FilenameEncoding::ShiftJis),
-            936 => Some(FilenameEncoding::Gbk),
-            949 => Some(FilenameEncoding::EucKr),
-            950 => Some(FilenameEncoding::Big5),
-            1251 => Some(FilenameEncoding::Windows1251),
-            1252 => Some(FilenameEncoding::Windows1252),
-            _ => None,
-        },
+        encoding,
         provenance: NameProvenance::DetectedEncoding,
-        state: if page.guess {
-            NameState::Provisional
-        } else {
+        state: if certain {
             NameState::Resolved
+        } else {
+            NameState::Provisional
         },
         diagnostics: vec![format!(
             "The archive does not say how its names are encoded. This one is read in Windows code page {number}, {}. If it is wrong, select a filename encoding.",
-            if page.guess {
-                "the most common one"
-            } else {
-                "which belongs to the language of the archive"
+            match page.reason {
+                CodePageReason::MostCommon => "the most common one",
+                CodePageReason::OneLanguage =>
+                    "which belongs to one of the languages of the archive",
+                CodePageReason::Languages => "which belongs to the language of the archive",
             }
         )],
         candidates: Vec::new(),

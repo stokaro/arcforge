@@ -431,11 +431,12 @@ impl Rows<'_> {
         let Origin { block, icons } = origin;
         self.used[block] = true;
         let key = (file.path, origin);
+        let opening = self.data.opening;
+        opening.work((size_of::<Row>() + key.0.len()) as u64)?;
         if let Some(&row) = self.known.get(&key) {
             self.rows[row].again += 1;
             return Ok(());
         }
-        let opening = self.data.opening;
         opening.member()?;
         opening.charge((size_of::<Row>() + 2 * key.0.len()) as u64)?;
         let found = self.data.blocks[block];
@@ -559,7 +560,9 @@ pub(super) fn open(opening: &Opening<'_>, start: u64) -> Result<Contents, Archiv
     if checked {
         verify(opening, end)?;
     }
-    let behind = trailer(opening, archive_end, bad)?;
+    // The installer copies its own program into the uninstaller.
+    let copied = flags & UNINSTALLER != 0;
+    let behind = trailer(opening, archive_end, copied, bad)?;
     opening.member()?;
     if size > MAX_HEADER {
         return Err(ArchiveError::LimitExceeded("NSIS header bytes".into()));
@@ -578,6 +581,7 @@ pub(super) fn open(opening: &Opening<'_>, start: u64) -> Result<Contents, Archiv
     let (bytes, rest) = data.header(range, size)?;
     let solid = matches!(rest, Rest::Solid { .. });
     let header = Header::read(&bytes)?;
+    opening.check()?;
     let script = Script::read(opening, &header)?;
     let mut icons: BTreeMap<u64, Option<Vec<u8>>> = script
         .files
@@ -634,6 +638,7 @@ pub(super) fn open(opening: &Opening<'_>, start: u64) -> Result<Contents, Archiv
         if used[index] {
             continue;
         }
+        opening.work(size_of::<Row>() as u64)?;
         opening.member()?;
         unnamed += 1;
         let name = format!("{OWN}Block at {}.bin", block.offset);
@@ -731,6 +736,15 @@ pub(super) fn open(opening: &Opening<'_>, start: u64) -> Result<Contents, Archiv
     }
     if !unicode {
         contents.code_page = Some(header.code_page());
+    }
+    if script.removed > 0 {
+        contents.fact(
+            "Unused functions",
+            format!(
+                "Removed by the compiler, which left {} empty instructions. If one of them wrote a file, its data is listed in Installer data without the name.",
+                script.removed
+            ),
+        );
     }
     if script.unknown > 0 {
         contents.warnings.push(format!(
