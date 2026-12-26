@@ -112,7 +112,7 @@ impl ArchiveKind {
             Self::Zip => "Every computer and phone opens it.",
             Self::SevenZip => "Packs tighter than ZIP. Needs ArcForge, 7-Zip or a similar program.",
             Self::SevenZipSfx => "A program for Windows that unpacks its files.",
-            Self::Rar => "Can be split into parts and repaired.",
+            Self::Rar => "Can hold data that repairs a damaged copy.",
             Self::Cab => "For setup programs of Windows. Not compressed.",
             Self::Wim => "An image for Windows tools such as DISM.",
             Self::Tar(None) => "For Linux and macOS. Not compressed.",
