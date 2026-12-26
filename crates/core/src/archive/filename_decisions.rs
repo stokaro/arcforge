@@ -337,7 +337,7 @@ pub fn preview_filename_policy_with_progress(
         if new.state != NameState::Resolved {
             let message = match new.state {
                 NameState::Provisional => {
-                    "Choose an explicit encoding, including CP437 to accept the current interpretation."
+                    "Choose an explicit encoding. The one that the name is read in now accepts this interpretation."
                 }
                 NameState::Conflict => {
                     "Conflicting declarations require a concrete header-qualified choice or valid recovery."
