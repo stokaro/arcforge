@@ -1207,6 +1207,9 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/apple-archive/plain.aar" => {
             include_bytes!("../../../tests/fixtures/apple-archive/plain.aar")
         }
+        "tests/fixtures/inno/encrypted.bin" => {
+            include_bytes!("../../../tests/fixtures/inno/encrypted.bin")
+        }
         "tests/fixtures/inno/solid-zip.bin" => {
             include_bytes!("../../../tests/fixtures/inno/solid-zip.bin")
         }

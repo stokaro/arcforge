@@ -342,8 +342,10 @@ fn compress(data: &[u8], codec: u8, dictionary: u32) -> Vec<u8> {
             let property = (0..40)
                 .find(|byte| size(*byte) >= u64::from(dictionary))
                 .unwrap();
-            let mut options = lzma_rust2::Lzma2Options::default();
-            options.lzma_options = lzma_rust2::LzmaOptions::with_preset(1);
+            let options = lzma_rust2::Lzma2Options {
+                lzma_options: lzma_rust2::LzmaOptions::with_preset(1),
+                ..Default::default()
+            };
             let mut encoder = lzma_rust2::Lzma2Writer::new(vec![property], options);
             encoder.write_all(data).unwrap();
             encoder.finish().unwrap()
