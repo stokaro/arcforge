@@ -506,6 +506,13 @@ fn open_named_part(
             Err(split_error)
         }
         Ok(snapshot) => Ok(offer(snapshot, offered)),
+        // The bytes of a part can start as a split ZIP does. Its files have
+        // other names.
+        Err(ArchiveError::UnsupportedLayout(UnsupportedLayout::SplitZip))
+            if matches!(split_error, ArchiveError::MissingSidecar { .. }) =>
+        {
+            Err(split_error)
+        }
         Err(error) if not_an_archive(&error) => Err(split_error),
         Err(error) => Err(error),
     }

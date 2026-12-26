@@ -896,6 +896,7 @@ fn a_set_keeps_the_reserve_of_its_volume_free() {
         holds_only(&place.out(), &[], name);
     }
     // Stored files say what they need before anything is written.
+    let (tree, single) = (place.tree(), place.file("s.bin", &noise(8, 200_000)));
     let _space = test_space::set(FREE_SPACE_RESERVE + 100_000);
     let zip = CreateOptions {
         compression: CreateCompression::Stored,
@@ -908,7 +909,9 @@ fn a_set_keeps_the_reserve_of_its_volume_free() {
         ("a.tar", options(tar(None), VolumeKind::Numbered)),
         ("a.cab", options(CreateFormat::Cab, VolumeKind::Numbered)),
     ] {
-        let error = create(&place.tree(), &place.out().join(name), &options, None).unwrap_err();
+        // A CAB has no empty folder.
+        let inputs = if name == "a.cab" { &single } else { &tree };
+        let error = create(inputs, &place.out().join(name), &options, None).unwrap_err();
         assert!(
             matches!(error, ArchiveError::InsufficientSpace { needed: Some(needed), .. } if needed > 200_000),
             "{name}: {error}"
@@ -1004,4 +1007,36 @@ fn a_volume_that_changes_while_others_are_read_is_found() {
         !matches!(&result, Ok(report) if report.damaged == 0),
         "{result:?}"
     );
+}
+
+/// A part starts with any bytes, also with those that start a split ZIP.
+/// The part that is missing is still the one that is named.
+#[test]
+fn a_missing_part_is_named_from_a_part_that_looks_like_a_split_zip() {
+    let place = Place::new();
+    let marks = b"PK\x07\x08PK\x03\x04".repeat(30_000);
+    let created = create(
+        &place.file("marks.bin", &marks),
+        &place.out().join("a.tar"),
+        &options(tar(None), VolumeKind::Numbered),
+        None,
+    )
+    .unwrap();
+    let volumes = created.report.volumes.clone();
+    drop(created);
+    assert!(fs::read(&volumes[2]).unwrap().starts_with(&marks[..8]));
+    fs::remove_file(&volumes[1]).unwrap();
+    for part in [&volumes[0], &volumes[2]] {
+        let error = open_archive(
+            part,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(&error, ArchiveError::MissingSidecar { reference, .. } if reference == "a.tar.002"),
+            "{error}"
+        );
+    }
 }

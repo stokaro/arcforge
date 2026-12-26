@@ -1612,8 +1612,9 @@ that `zip -s` wrote. ArcForge ends such a volume one byte earlier. An archive
 that needs one volume is `name.zip`: an ordinary ZIP if ArcForge knows that
 before it writes, and otherwise one with the four bytes `PK00` in front, which
 APPNOTE has for this case. ArcForge opens both, and a set of one volume from
-`zip -s`. Numbered files are the bytes of the archive as one file, cut, and
-`cat name.7z.* > name.7z` joins them.
+`zip -s`. Numbered files are the bytes of the archive as one file, cut. 7-Zip
+opens them as they are, for each of the formats. For GNU tar, `cabextract`,
+`wimlib-imagex` and others, `cat name.tar.* > name.tar` joins them.
 
 All volumes go into a private stage beside the destination, are read there as
 the archive they are and compared with the files on the disk. Then they get
