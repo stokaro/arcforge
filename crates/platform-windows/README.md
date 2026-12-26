@@ -113,8 +113,12 @@ and COM interfaces on the same thread.
   revision. The dialog shows the full review notice in a scrollable,
   read-only edit field. [Virtual list-view controls](https://learn.microsoft.com/en-us/windows/win32/controls/list-view-controls-overview)
 
-- Settings, Activity, Find a Command and Select by Filter show an
-  `arcforge-form` `Form` in a resizable dialog with system controls.
+- Settings, Activity, Find a Command, Select by Filter and New archive show an
+  `arcforge-form` `Form` in a resizable dialog with system controls. The steps
+  of New archive are a list view whose rows `steps.rs` draws with the theme,
+  because the system has none with two lines that is dark too. The new password
+  is in two edit controls with `ES_PASSWORD`. Their text is read into memory
+  that is wiped, and goes out only when both are the same.
   `FormWindow` runs each one on a thread of its own with its own message loop.
   The archive window leaves a new form in a mailbox and posts a message.
   Nothing waits for the other thread, except `close`, which returns when the

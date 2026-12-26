@@ -260,9 +260,17 @@ Options
           Compress files together: RAR as one stream, 7z in blocks up to 256
           MiB.
       --volume-size <size>
-          Split a RAR into volumes of at most this size. Bytes, or a number with
-          k, m, g, KiB, MiB or GiB. RAR 5 names them name.part01.rar and on, RAR
-          4 name.rar, name.r00 and on.
+          Write the archive in volumes of at most this size. Bytes, or a number
+          with k, m, g, KiB, MiB or GiB, from 64 KiB on. A ZIP becomes name.z01,
+          name.z02 and name.zip, a RAR 5 name.part01.rar and on, a RAR 4
+          name.rar, name.r00 and on, and any other format name.7z.001,
+          name.7z.002 and on. RAR takes a smaller size too.
+      --volume-kind <kind>
+          Names and layout of the volumes of a ZIP. native is a split ZIP
+          (name.z01, name.zip), the default. numbered cuts the ZIP into
+          name.zip.001, name.zip.002 and on, as 7-Zip does. Needs --volume-size.
+          native      name.z01, name.z02 and name.zip (default)
+          numbered    name.zip.001, name.zip.002 and on
       --recovery-record <percent>
           Add a recovery record to a RAR, in percent of its size. From 1 to 100.
           It repairs damage of about that size.
@@ -4837,7 +4845,7 @@ The source stays. The length of every part and the SHA-256 of all of them are
 checked. ArcForge, 7-Zip and others open the first part of a split archive
 directly.
 
-These are plain byte parts. For RAR volumes use 'afc create --volume-size'.
+To create an archive in parts at once use 'afc create --volume-size'.
 
 Arguments
   <file>

@@ -10,7 +10,7 @@ use arcforge_core::archive::rar::RarRecoveryVolumes;
 use arcforge_core::archive::tar::TarVariant;
 use arcforge_core::archive::{
     AppleDoubleChoice, ConflictChoice, ConversionFormat, EntryId, FilenameEncoding, FilterKind,
-    ListingFormat, NameCandidateId, NameChoice, UpdateMode, ZipSizeMode,
+    ListingFormat, NameCandidateId, NameChoice, UpdateMode, VolumeKind, ZipSizeMode,
 };
 use arcforge_core::settings::ZipWriteProfile;
 use clap::builder::{OsStringValueParser, PossibleValue, PossibleValuesParser, TypedValueParser};
@@ -249,6 +249,19 @@ pub(super) fn zip_size() -> impl TypedValueParser<Value = ZipSizeMode> {
         (
             word("classic").help("Fail instead of using ZIP64"),
             ZipSizeMode::Classic,
+        ),
+    ])
+}
+
+pub(super) fn volume_kind() -> impl TypedValueParser<Value = VolumeKind> {
+    words(vec![
+        (
+            word(VolumeKind::Native.name()).help("name.z01, name.z02 and name.zip (default)"),
+            VolumeKind::Native,
+        ),
+        (
+            word(VolumeKind::Numbered.name()).help("name.zip.001, name.zip.002 and on"),
+            VolumeKind::Numbered,
         ),
     ])
 }

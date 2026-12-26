@@ -19,6 +19,7 @@ pub(crate) fn applies(option: &str, format: PresetFormat) -> bool {
         "threads" => format.takes(Setting::Threads),
         "solid-block-size" => format.takes(Setting::SolidBlockSize),
         "volume-size" => format.takes(Setting::VolumeSize),
+        "volume-kind" => format.takes(Setting::VolumeKind),
         "recovery-record" => format.takes(Setting::RecoveryRecord),
         "recovery-volumes" => format.takes(Setting::RecoveryVolumes),
         "ask-password" | "password-stdin" => format.takes(Setting::Password),

@@ -73,7 +73,7 @@ Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits; Extended ZIP codecs/AES-256 r
 | content_encryption | partial |  | Files encrypted with WinZip AES (AE-1 and AE-2 with 128, 192 and 256 bits) or the old, weak ZipCrypto are previewed, tested, hashed and extracted with the password given once for the session; a file counts as verified only after its authentication code or CRC-32 matched. A missing password, a wrong one, encryption ArcForge does not read and damage are four outcomes. New archives, files added to an encrypted archive and a changed password use AES-256 (AE-2) with a random salt for each file; ZipCrypto is never written. A save copies unchanged encrypted files byte for byte after it checked the password with each, and an archive whose files have different passwords is saved only without the files the given one does not open. PKWARE's strong encryption is listed and refused. |
 | header_encryption | unsupported |  | Only PKWARE's strong encryption hides names, and an archive that uses it is refused. The names, sizes and times in any other encrypted ZIP are readable without the password. |
 | solid_streams | unsupported |  | ZIP compresses every entry on its own. |
-| volumes | verified |  | A split ZIP, name.z01, name.z02, … name.zip, as Info-ZIP's `zip -s` and zip4j write it, opens from any of its files (#491), ZIP64 sets and a central directory that runs from one file into the next included. The other files are found by name in the opened file's folder, in other capitals too, or chosen with Choose File… in the alert or `--sidecar NAME=PATH`; a missing file exits 17 and a refused one 18. The files are read where they are, as one archive, and never copied. Before an entry is listed, the end records must say how many files the set has, the directory must end where they say, and every local header must be where the directory places it; a file that is missing, out of order, a copy of another or cut short is named, and one replaced or changed during the open or an operation fails it as a changed file, at the latest at the operation's end or through the entry's CRC. Entries preview, test and extract; Info lists the files and their total size. A split ZIP is read only: editing and Save As are turned off, and ArcForge does not write one. Two files of one length that hold only the middle of one entry's data are not told apart when swapped: the entry's CRC-32 finds them when it is tested or extracted. A split ZIP's file inside another archive, or named otherwise than its set names it, is refused as a split ZIP (exit code 7), and its files joined end to end ask for the set's files by the joined file's name. A ZIP64 archive whose locator counts 0 or 1 disks is one file, and two ZIPs end to end, damaged disk fields and entry counts that disagree are refused as damaged with Scan for Entries offered, never taken for a split ZIP. A byte split of a ZIP (name.zip.001, …) is not a ZIP layout: the shared split reader opens it from any part as the joined ZIP (#84). |
+| volumes | verified |  | A split ZIP, name.z01, name.z02, … name.zip, as Info-ZIP's `zip -s` and zip4j write it, opens from any of its files (#491), ZIP64 sets and a central directory that runs from one file into the next included. The other files are found by name in the opened file's folder, in other capitals too, or chosen with Choose File… in the alert or `--sidecar NAME=PATH`; a missing file exits 17 and a refused one 18. The files are read where they are, as one archive, and never copied. Before an entry is listed, the end records must say how many files the set has, the directory must end where they say, and every local header must be where the directory places it; a file that is missing, out of order, a copy of another or cut short is named, and one replaced or changed during the open or an operation fails it as a changed file, at the latest at the operation's end or through the entry's CRC. Entries preview, test and extract; Info lists the files and their total size. A split ZIP is read only: editing and Save As are turned off. New Archive and `create --volume-size` write one, or with `--volume-kind numbered` a ZIP cut into name.zip.001 and on (#1125). Two files of one length that hold only the middle of one entry's data are not told apart when swapped: the entry's CRC-32 finds them when it is tested or extracted. A split ZIP's file inside another archive, or named otherwise than its set names it, is refused as a split ZIP (exit code 7), and its files joined end to end ask for the set's files by the joined file's name. A ZIP64 archive whose locator counts 0 or 1 disks is one file, and two ZIPs end to end, damaged disk fields and entry counts that disagree are refused as damaged with Scan for Entries offered, never taken for a split ZIP. A byte split of a ZIP (name.zip.001, …) is not a ZIP layout: the shared split reader opens it from any part as the joined ZIP (#84). |
 | comments | verified |  | Archive comments are read, edited and written; entry comments are kept on rewrite. |
 | metadata_preservation | partial |  | The metadata policies in docs/zip-browser.md list what create, rewrite and extraction keep, convert or drop. AppleDouble files beside their items or under __MACOSX follow the macOS metadata choice of docs/apple-double.md. |
 
@@ -120,7 +120,7 @@ Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits. Provider: `zip-rs`. The varia
 | content_encryption | partial |  | Files encrypted with WinZip AES (AE-1 and AE-2 with 128, 192 and 256 bits) or the old, weak ZipCrypto are previewed, tested, hashed and extracted with the password given once for the session; a file counts as verified only after its authentication code or CRC-32 matched. A missing password, a wrong one, encryption ArcForge does not read and damage are four outcomes. New archives, files added to an encrypted archive and a changed password use AES-256 (AE-2) with a random salt for each file; ZipCrypto is never written. A save copies unchanged encrypted files byte for byte after it checked the password with each, and an archive whose files have different passwords is saved only without the files the given one does not open. PKWARE's strong encryption is listed and refused. |
 | header_encryption | unsupported |  | Only PKWARE's strong encryption hides names, and an archive that uses it is refused. The names, sizes and times in any other encrypted ZIP are readable without the password. |
 | solid_streams | unsupported |  | ZIP compresses every entry on its own. |
-| volumes | verified |  | A split ZIP, name.z01, name.z02, … name.zip, as Info-ZIP's `zip -s` and zip4j write it, opens from any of its files (#491), ZIP64 sets and a central directory that runs from one file into the next included. The other files are found by name in the opened file's folder, in other capitals too, or chosen with Choose File… in the alert or `--sidecar NAME=PATH`; a missing file exits 17 and a refused one 18. The files are read where they are, as one archive, and never copied. Before an entry is listed, the end records must say how many files the set has, the directory must end where they say, and every local header must be where the directory places it; a file that is missing, out of order, a copy of another or cut short is named, and one replaced or changed during the open or an operation fails it as a changed file, at the latest at the operation's end or through the entry's CRC. Entries preview, test and extract; Info lists the files and their total size. A split ZIP is read only: editing and Save As are turned off, and ArcForge does not write one. Two files of one length that hold only the middle of one entry's data are not told apart when swapped: the entry's CRC-32 finds them when it is tested or extracted. A split ZIP's file inside another archive, or named otherwise than its set names it, is refused as a split ZIP (exit code 7), and its files joined end to end ask for the set's files by the joined file's name. A ZIP64 archive whose locator counts 0 or 1 disks is one file, and two ZIPs end to end, damaged disk fields and entry counts that disagree are refused as damaged with Scan for Entries offered, never taken for a split ZIP. A byte split of a ZIP (name.zip.001, …) is not a ZIP layout: the shared split reader opens it from any part as the joined ZIP (#84). |
+| volumes | verified |  | A split ZIP, name.z01, name.z02, … name.zip, as Info-ZIP's `zip -s` and zip4j write it, opens from any of its files (#491), ZIP64 sets and a central directory that runs from one file into the next included. The other files are found by name in the opened file's folder, in other capitals too, or chosen with Choose File… in the alert or `--sidecar NAME=PATH`; a missing file exits 17 and a refused one 18. The files are read where they are, as one archive, and never copied. Before an entry is listed, the end records must say how many files the set has, the directory must end where they say, and every local header must be where the directory places it; a file that is missing, out of order, a copy of another or cut short is named, and one replaced or changed during the open or an operation fails it as a changed file, at the latest at the operation's end or through the entry's CRC. Entries preview, test and extract; Info lists the files and their total size. A split ZIP is read only: editing and Save As are turned off. New Archive and `create --volume-size` write one, or with `--volume-kind numbered` a ZIP cut into name.zip.001 and on (#1125). Two files of one length that hold only the middle of one entry's data are not told apart when swapped: the entry's CRC-32 finds them when it is tested or extracted. A split ZIP's file inside another archive, or named otherwise than its set names it, is refused as a split ZIP (exit code 7), and its files joined end to end ask for the set's files by the joined file's name. A ZIP64 archive whose locator counts 0 or 1 disks is one file, and two ZIPs end to end, damaged disk fields and entry counts that disagree are refused as damaged with Scan for Entries offered, never taken for a split ZIP. A byte split of a ZIP (name.zip.001, …) is not a ZIP layout: the shared split reader opens it from any part as the joined ZIP (#84). |
 | comments | verified |  | Archive comments are read, edited and written; entry comments are kept on rewrite. |
 | metadata_preservation | partial |  | The metadata policies in docs/zip-browser.md list what create, rewrite and extraction keep, convert or drop. AppleDouble files beside their items or under __MACOSX follow the macOS metadata choice of docs/apple-double.md. |
 
@@ -198,7 +198,7 @@ Epic #6 row: 7z, solid/non-solid, codecs/filters, encrypted headers/content; 7z 
 | content_encryption | partial |  | AES-256 with the archive's one password: read, written on create and kept by a save. 7z has no password check value, so a wrong password shows as a CRC mismatch, reported as Wrong password. Set Password rewrites content with a new AES-256 key or removes encryption. A password change refuses blocks that need recoding if ArcForge cannot decode them or cannot check the retained data against file or block CRCs. |
 | header_encryption | partial |  | An encrypted header is read with the password, written on create when the names are to be encrypted, and changed explicitly with Set Password. |
 | solid_streams | partial |  | Reads solid blocks of one packed stream, keeping decoder and filter state across members; creates solid blocks of up to 256 MiB; a save codes a block again when it loses or replaces a file, or when changing its encryption. |
-| volumes | unsupported |  | The format has no volume layout of its own: 7-Zip writes volumes as numbered byte splits of one archive (name.7z.001, name.7z.002, …), which the shared split reader opens from any part as the joined 7z, naming a missing or short part, and which `afc split` writes from a 7z (#84). Swapped or repeated parts are refused by the 7z they make, its signature or checksums. New Archive does not offer 7z volumes. |
+| volumes | unsupported |  | The format has no volume layout of its own: 7-Zip writes volumes as numbered byte splits of one archive (name.7z.001, name.7z.002, …), which the shared split reader opens from any part as the joined 7z, naming a missing or short part, and which `afc split` writes from a 7z (#84). Swapped or repeated parts are refused by the 7z they make, its signature or checksums. New Archive and `create --volume-size` write them (#1125). |
 | comments | unsupported |  | 7z has no archive comment. A header with entry comments, which some writers add as a file property, lists, and is not edited, as a save would lose them. |
 | metadata_preservation | partial |  | The explicit metadata option restores recorded UTC modification times on verified outputs. A save keeps every entry's names, times, attributes and anti-item flag. AppleDouble files (._name) follow the macOS metadata choice of docs/apple-double.md. |
 
@@ -348,7 +348,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | content_encryption | unsupported |  | The format has no encryption. |
 | header_encryption | unsupported |  | The format has no encryption. |
 | solid_streams | unsupported |  | A stream compresses one file. |
-| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84), and `create --volume-size` writes one where the format is written (#1125). |
 | comments | unsupported |  | A header comment is shown in Info and never written. |
 | metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
 
@@ -378,7 +378,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | content_encryption | unsupported |  | The format has no encryption. |
 | header_encryption | unsupported |  | The format has no encryption. |
 | solid_streams | unsupported |  | A stream compresses one file. |
-| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84), and `create --volume-size` writes one where the format is written (#1125). |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
 
@@ -408,7 +408,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | content_encryption | unsupported |  | The format has no encryption. |
 | header_encryption | unsupported |  | The format has no encryption. |
 | solid_streams | unsupported |  | A stream compresses one file. |
-| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84), and `create --volume-size` writes one where the format is written (#1125). |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
 
@@ -438,7 +438,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | content_encryption | unsupported |  | The format has no encryption. |
 | header_encryption | unsupported |  | The format has no encryption. |
 | solid_streams | unsupported |  | A stream compresses one file. |
-| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84), and `create --volume-size` writes one where the format is written (#1125). |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
 
@@ -468,7 +468,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | content_encryption | unsupported |  | The format has no encryption. |
 | header_encryption | unsupported |  | The format has no encryption. |
 | solid_streams | unsupported |  | A stream compresses one file. |
-| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84), and `create --volume-size` writes one where the format is written (#1125). |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
 
@@ -498,7 +498,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | content_encryption | unsupported |  | The format has no encryption. |
 | header_encryption | unsupported |  | The format has no encryption. |
 | solid_streams | unsupported |  | A stream compresses one file. |
-| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84), and `create --volume-size` writes one where the format is written (#1125). |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
 
@@ -528,7 +528,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | content_encryption | unsupported |  | The format has no encryption. |
 | header_encryption | unsupported |  | The format has no encryption. |
 | solid_streams | unsupported |  | A stream compresses one file. |
-| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84), and `create --volume-size` writes one where the format is written (#1125). |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
 
@@ -558,7 +558,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | content_encryption | unsupported |  | The format has no encryption. |
 | header_encryption | unsupported |  | The format has no encryption. |
 | solid_streams | unsupported |  | A stream compresses one file. |
-| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84), and `create --volume-size` writes one where the format is written (#1125). |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
 
@@ -588,7 +588,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | content_encryption | unsupported |  | The format has no encryption. |
 | header_encryption | unsupported |  | The format has no encryption. |
 | solid_streams | unsupported |  | A stream compresses one file. |
-| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84), and `create --volume-size` writes one where the format is written (#1125). |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
 
@@ -618,7 +618,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | content_encryption | unsupported |  | The format has no encryption. |
 | header_encryption | unsupported |  | The format has no encryption. |
 | solid_streams | unsupported |  | A stream compresses one file. |
-| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84), and `create --volume-size` writes one where the format is written (#1125). |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
 
@@ -648,7 +648,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | content_encryption | unsupported |  | The format has no encryption. |
 | header_encryption | unsupported |  | The format has no encryption. |
 | solid_streams | unsupported |  | A stream compresses one file. |
-| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84), and `create --volume-size` writes one where the format is written (#1125). |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
 
@@ -678,7 +678,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | content_encryption | unsupported |  | The format has no encryption. |
 | header_encryption | unsupported |  | The format has no encryption. |
 | solid_streams | unsupported |  | A stream compresses one file. |
-| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84), and `create --volume-size` writes one where the format is written (#1125). |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
 

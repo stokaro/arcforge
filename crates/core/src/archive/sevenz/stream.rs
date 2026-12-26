@@ -58,6 +58,12 @@ impl Session {
         cancel: &CancellationToken,
     ) -> Result<BudgetReader, ArchiveError> {
         cancel.check()?;
+        if let Binding::Parts(source) = binding {
+            let mut reader =
+                BudgetReader::over_source(std::sync::Arc::clone(source), meter, limits, cancel);
+            self.verify(&mut reader, binding, limits)?;
+            return Ok(reader);
+        }
         let file = binding.open()?;
         if SourceStamp::read(&file)? != self.stamp
             || same_file::Handle::from_file(file.try_clone()?)? != self.identity

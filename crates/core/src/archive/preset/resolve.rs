@@ -24,7 +24,7 @@ use crate::archive::tar::{TarVariant, TarWriteOptions};
 use crate::archive::wim::WimWriteOptions;
 use crate::archive::{
     AppleDoubleChoice, ConflictChoice, CreateCompression, CreateFormat, CreateOptions,
-    ExtractionOptions, FilterRule, FilterRules, Placement, ZipSizeMode,
+    ExtractionOptions, FilterRule, FilterRules, Placement, VolumeKind, VolumeOptions, ZipSizeMode,
 };
 use crate::settings::{AppleDoublePolicy, Settings, ZipWriteProfile};
 
@@ -210,6 +210,7 @@ fn fitting(explicit: &CreatePreset, preset: &CreatePreset) -> CreatePreset {
         preset.threads = None;
         preset.solid_block_size = None;
         preset.volume_size = None;
+        preset.volume_kind = None;
         preset.recovery_record = None;
         preset.recovery_volumes = None;
     }
@@ -254,6 +255,7 @@ pub fn resolve_create(request: &CreateRequest<'_>, settings: &Settings) -> Resol
     let threads = layers.pick(|layer| &layer.threads);
     let solid_block_size = layers.pick(|layer| &layer.solid_block_size);
     let volume_size = layers.pick(|layer| &layer.volume_size);
+    let volume_kind = layers.pick(|layer| &layer.volume_kind);
     let recovery_record = layers.pick(|layer| &layer.recovery_record);
     let recovery_volumes = layers.pick(|layer| &layer.recovery_volumes);
     let stored = compression
@@ -271,6 +273,7 @@ pub fn resolve_create(request: &CreateRequest<'_>, settings: &Settings) -> Resol
         threads: threads.as_ref().map(|picked| picked.value),
         solid_block_size: solid_block_size.as_ref().map(|picked| picked.value),
         volume_size: volume_size.as_ref().map(|picked| picked.value),
+        volume_kind: volume_kind.as_ref().map(|picked| picked.value),
         recovery_record: recovery_record.as_ref().map(|picked| picked.value),
         recovery_volumes: recovery_volumes.as_ref().map(|picked| picked.value),
         ..CreatePreset::default()
@@ -475,6 +478,25 @@ pub fn resolve_create(request: &CreateRequest<'_>, settings: &Settings) -> Resol
                 rar.recovery_volumes
                     .map_or_else(|| "None".into(), |volumes| volumes.label()),
                 origin(&recovery_volumes),
+            );
+        }
+    }
+    if let Some(volumes) = options.volumes {
+        values.add(
+            PresetSetting::VolumeSize,
+            json!(volumes.size),
+            volume_size_label(volumes.size),
+            origin(&volume_size),
+        );
+        if takes(PresetSetting::VolumeKind) {
+            values.add(
+                PresetSetting::VolumeKind,
+                json!(volumes.kind.name()),
+                match volumes.kind {
+                    VolumeKind::Native => "Split ZIP (.z01, .z02, .zip)",
+                    VolumeKind::Numbered => "Numbered (.zip.001, .zip.002)",
+                },
+                origin(&volume_kind),
             );
         }
     }
@@ -894,7 +916,7 @@ pub(super) fn create_options(resolved: &CreatePreset) -> CreateOptions {
         level: wide,
     };
     let defaults = CreateOptions::default();
-    CreateOptions {
+    let mut options = CreateOptions {
         format: match format {
             PresetFormat::Zip => CreateFormat::Zip,
             PresetFormat::Cab => CreateFormat::Cab,
@@ -944,7 +966,17 @@ pub(super) fn create_options(resolved: &CreatePreset) -> CreateOptions {
         },
         skip_problems: false,
         volumes: None,
+    };
+    if !matches!(format, PresetFormat::Rar(_))
+        && let Some(size) = resolved.volume_size
+        && let Some(&default) = options.format.volume_kinds().first()
+    {
+        options.volumes = Some(VolumeOptions {
+            size,
+            kind: resolved.volume_kind.unwrap_or(default),
+        });
     }
+    options
 }
 
 /// The value of one setting as `preset`'s JSON has it.

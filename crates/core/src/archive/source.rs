@@ -150,6 +150,14 @@ pub trait ReadSource: fmt::Debug + Send + Sync {
     /// from, is no longer the one that was opened.
     fn check_unchanged(&self) -> Result<(), ArchiveError>;
 
+    /// [`Self::check_unchanged`] for the files that hold `length` bytes from
+    /// `offset`, between the entries of one pass: a set of many files is not
+    /// checked whole for each entry. The pass checks all of them where it
+    /// starts and where it ends.
+    fn check_unchanged_in(&self, _offset: u64, _length: u64) -> Result<(), ArchiveError> {
+        self.check_unchanged()
+    }
+
     /// Check only a private, already materialized copy. Saving it as a new
     /// file can recover edits even when its enclosing file was replaced.
     fn check_private_copy(&self) -> Result<(), ArchiveError> {
@@ -440,6 +448,18 @@ impl HostFile {
         slot: Option<sidecar::HandleSlot>,
         follow: bool,
     ) -> Result<Self, ArchiveError> {
+        let evidence = Evidence::of(&file, SourceStamp::of(&file)?);
+        Self::with_evidence(path, file, slot, follow, evidence)
+    }
+
+    /// [`Self::from_open`] with the evidence just taken of `file`.
+    fn with_evidence(
+        path: PathBuf,
+        file: File,
+        slot: Option<sidecar::HandleSlot>,
+        follow: bool,
+        evidence: Evidence,
+    ) -> Result<Self, ArchiveError> {
         let metadata = file.metadata()?;
         if !metadata.is_file() {
             return Err(ArchiveError::Unsupported(
@@ -447,7 +467,6 @@ impl HostFile {
             ));
         }
         let length = metadata.len();
-        let evidence = Evidence::of(&file, SourceStamp::of(&file)?);
         #[cfg(test)]
         nested::opened_host_file(&path);
         let handle = Handle::from_file(file.try_clone()?)?;

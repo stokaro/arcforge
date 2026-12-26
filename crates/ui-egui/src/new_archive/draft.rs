@@ -343,6 +343,7 @@ impl Draft {
     pub fn to_remember(&self) -> CreatePreset {
         CreatePreset {
             volume_size: None,
+            volume_kind: None,
             recovery_record: None,
             recovery_volumes: None,
             destination: self.folder.clone().map(DestinationPolicy::Folder),

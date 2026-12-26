@@ -2,6 +2,8 @@
 
 mod batch;
 mod controls;
+mod cut;
+pub(in crate::archive) mod parts;
 mod volumes;
 
 pub use batch::*;
@@ -350,8 +352,9 @@ pub struct CreateReport {
     pub skipped: usize,
     pub bytes_written: u64,
     pub post_commit_warnings: Vec<String>,
-    /// Every volume of a new volume set, the first one the destination;
-    /// empty for one file. JSON gives each as a display path and its native
+    /// Every file of an archive in several, in order; empty for one file.
+    /// `destination` is the one that opens it: the first, or the last of a
+    /// split ZIP. JSON gives each as a display path and its native
     /// bytes, as the inventory's `source` does.
     #[serde(
         skip_serializing_if = "Vec::is_empty",
@@ -466,6 +469,9 @@ pub fn check_creation(
 ) -> Result<(), ArchiveError> {
     super::capabilities::require_creating()?;
     check_creation_options(inputs, options, encrypted, limits, cancel)?;
+    if options.volumes.is_some() {
+        return parts::PartsTarget::new(destination, options).map(|_| ());
+    }
     match options.format {
         CreateFormat::Zip => super::provider::new_zip_destination(destination).map(|_| ()),
         CreateFormat::Cab => super::cab::new_destination(destination).map(|_| ()),
@@ -502,11 +508,6 @@ fn check_volumes(options: &CreateOptions) -> Result<(), ArchiveError> {
     if let Some(problem) = options.volumes_problem() {
         return Err(ArchiveError::Unsupported(problem));
     }
-    if options.volumes.is_some() {
-        return Err(ArchiveError::Unsupported(
-            "ArcForge writes only RAR archives in parts so far".into(),
-        ));
-    }
     Ok(())
 }
 
@@ -522,6 +523,16 @@ fn check_encryption(
     }
 }
 
+/// What [`create_archive_files`] wrote.
+#[derive(Debug)]
+pub struct CreatedFiles {
+    pub report: CreateReport,
+    pub metadata_policy: super::MetadataPolicy,
+    /// The new archive, open. `None` for numbered parts: they are read as
+    /// one file through a private copy of all of them.
+    pub snapshot: Option<ArchiveSnapshot>,
+}
+
 /// [`create_archive`], encrypting the new archive with `encryption` when it
 /// is given. The formats that take one are those whose provider writes
 /// encrypted entries ([`CreateFormat::encrypts`]). The new archive's snapshot
@@ -535,9 +546,175 @@ pub fn create_archive_encrypted(
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(CreateProgress),
 ) -> Result<CreatedArchive, ArchiveError> {
+    let CreatedFiles {
+        report,
+        metadata_policy,
+        snapshot,
+    } = create_archive_files(
+        inputs,
+        destination,
+        options,
+        encryption,
+        limits,
+        cancel,
+        progress,
+    )?;
+    match snapshot {
+        Some(snapshot) => Ok(CreatedArchive {
+            report,
+            metadata_policy,
+            snapshot,
+        }),
+        None => parts::open(
+            report,
+            metadata_policy,
+            encryption.map(|encryption| &encryption.password),
+        ),
+    }
+}
+
+/// [`create_archive_encrypted`] for a caller that needs the files and not
+/// always the document: numbered parts are read back and checked in the
+/// stage, as any new archive is, and are not opened again under their names.
+pub fn create_archive_files(
+    inputs: &NewArchiveInputs,
+    destination: &Path,
+    options: &CreateOptions,
+    encryption: Option<&NewArchiveEncryption>,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(CreateProgress),
+) -> Result<CreatedFiles, ArchiveError> {
     super::capabilities::require_creating()?;
     check_encryption(options, encryption)?;
     check_volumes(options)?;
+    if options.volumes.is_some() {
+        return create_in_parts(
+            inputs,
+            destination,
+            options,
+            encryption,
+            limits,
+            cancel,
+            progress,
+        );
+    }
+    create_one_file(
+        inputs,
+        destination,
+        options,
+        encryption,
+        limits,
+        cancel,
+        progress,
+    )
+    .map(|created| CreatedFiles {
+        report: created.report,
+        metadata_policy: created.metadata_policy,
+        snapshot: Some(created.snapshot),
+    })
+}
+
+/// Create an archive in parts. ZIP, 7z and single-file streams are written
+/// into their parts; the other formats are written as one file and cut.
+fn create_in_parts(
+    inputs: &NewArchiveInputs,
+    destination: &Path,
+    options: &CreateOptions,
+    encryption: Option<&NewArchiveEncryption>,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(CreateProgress),
+) -> Result<CreatedFiles, ArchiveError> {
+    let started = std::time::Instant::now();
+    let place = parts::PartsTarget::new(destination, options)?;
+    let written = &*inputs.for_format(&options.format);
+    let files = |report, metadata_policy| CreatedFiles {
+        report,
+        metadata_policy,
+        snapshot: None,
+    };
+    match &options.format {
+        CreateFormat::Zip => {
+            super::provider::check_zip_creation(
+                written,
+                options,
+                encryption.is_some(),
+                limits,
+                cancel,
+            )?;
+            let policy = super::zip_metadata::policy::CREATE_POLICY;
+            let (report, snapshot, _) = super::provider::create_zip_parts(
+                written, &place, options, encryption, limits, started, cancel, progress,
+            )?;
+            let split = options
+                .volumes
+                .is_some_and(|volumes| volumes.kind == VolumeKind::Native);
+            match snapshot {
+                Some(snapshot) => Ok(CreatedFiles {
+                    snapshot: Some(snapshot),
+                    ..files(report, policy)
+                }),
+                // A split ZIP is read where its parts are.
+                None if split => parts::open(
+                    report,
+                    policy,
+                    encryption.map(|encryption| &encryption.password),
+                )
+                .map(|created| CreatedFiles {
+                    snapshot: Some(created.snapshot),
+                    ..files(created.report, policy)
+                }),
+                None => Ok(files(report, policy)),
+            }
+        }
+        CreateFormat::SevenZip(sevenz) => super::sevenz::create_parts(
+            written,
+            &place,
+            sevenz,
+            encryption,
+            options.skip_problems,
+            limits,
+            cancel,
+            progress,
+        )
+        .map(|report| files(report, super::sevenz::SEVENZ_CREATE_POLICY)),
+        CreateFormat::Stream(stream) => super::stream::create_stream_parts(
+            written,
+            &place,
+            stream,
+            options.skip_problems,
+            cancel,
+            progress,
+        )
+        .map(|report| files(report, super::stream::STREAM_CREATE_POLICY)),
+        CreateFormat::Cab | CreateFormat::Wim(_) | CreateFormat::Tar(_) | CreateFormat::Rar(_) => {
+            if !options.compresses() {
+                parts::check_room(&place.target, written.preview().summary().bytes)?;
+            }
+            let one_file = CreateOptions {
+                volumes: None,
+                ..options.clone()
+            };
+            cut::create_and_cut(&place, cancel, progress, |path, progress| {
+                create_one_file(
+                    inputs, path, &one_file, encryption, limits, cancel, progress,
+                )
+            })
+            .map(|(report, policy)| files(report, policy))
+        }
+    }
+}
+
+fn create_one_file(
+    inputs: &NewArchiveInputs,
+    destination: &Path,
+    options: &CreateOptions,
+    encryption: Option<&NewArchiveEncryption>,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(CreateProgress),
+) -> Result<CreatedArchive, ArchiveError> {
     // A format that does not store links leaves them out, and its report
     // counts them as skipped.
     let inputs = &*inputs.for_format(&options.format);

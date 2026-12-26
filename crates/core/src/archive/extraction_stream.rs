@@ -167,7 +167,10 @@ pub fn extract_archive_streaming(
         ));
     }
     let file = HostFile::open_selected(path)?;
-    if tar::volumes::is_volume(path, &file, request.sidecars, request.budget)? {
+    // An open says what is wrong with a set.
+    let unknown = tar::volumes::Ending::Unknown;
+    let set = tar::volumes::open_set(path, &file, unknown, request.sidecars, request.budget);
+    if !matches!(set, Ok(None)) || tar::volumes::has_later_label(&file)? {
         return Ok(StreamedExtraction::NotStreamed(
             "the file is one of several volumes",
         ));
@@ -378,6 +381,9 @@ fn stream_tar(
         report.archive_damage = Some(damage_warning(*offset, reason, ended.doubt));
         report.contents_in_doubt = ended.doubt;
         report.warnings.extend(report.archive_damage.clone());
+    }
+    if ended.as_ref().is_some_and(|ended| ended.no_end_marker) {
+        report.warnings.push(tar::NO_END_MARKER.into());
     }
     ledger.settle(&mut report);
     report.relative_paths = written_below(&relative, &report);

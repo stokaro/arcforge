@@ -161,12 +161,14 @@ fn read_local_parts(
 /// Validate the bounded allocation boundary before the dependency sees ZIP64.
 /// This first slice accepts a single volume with absolute offsets, contiguous
 /// central directory/footer, and an EOCD whose comment ends at physical EOF.
+/// A split ZIP that has one volume starts with the mark of a split ZIP,
+/// which `window` then has before its first entry.
 pub(super) fn preflight(
     reader: &mut BudgetReader,
-    window: SourceWindow,
+    window: &mut SourceWindow,
     limits: &ArchiveLimits,
 ) -> Result<Footer, ArchiveError> {
-    let footer = read_footer(reader, window, limits)?;
+    let footer = read_footer(reader, *window, limits)?;
     if window.first_entry != 0 {
         // Something else is at the start. Detection found an entry where the
         // directory says, and opening reads the header of each one.
@@ -177,6 +179,12 @@ pub(super) fn preflight(
     } else {
         let mut signature = [0; 4];
         reader.read_at(0, &mut signature)?;
+        if signature == *b"PK\x07\x08" || signature == *b"PK00" {
+            // Info-ZIP leaves the mark of several volumes, and APPNOTE 8.5.8
+            // has another one for a ZIP that needed only one.
+            reader.read_at(4, &mut signature)?;
+            window.first_entry = 4;
+        }
         if signature != *b"PK\x03\x04" {
             return unsupported("self-extracting or prefixed ZIP archives");
         }
@@ -201,6 +209,23 @@ pub(super) struct Behind {
     pub only_zeros: bool,
 }
 
+impl Behind {
+    /// How many bytes follow the archive that are no padding.
+    pub fn other_data(self) -> Option<u64> {
+        (self.bytes != 0 && !self.only_zeros).then_some(self.bytes)
+    }
+
+    /// What a list, a test and an extraction say of them.
+    pub fn caution(self) -> Option<String> {
+        self.other_data().map(|count| {
+            format!(
+                "The file has {} of other data behind the ZIP archive. ArcForge does not read it.",
+                super::bytes(count)
+            )
+        })
+    }
+}
+
 /// No end record ends the file.
 pub(in crate::archive) fn no_end_record() -> ArchiveError {
     ArchiveError::Unsupported("no ZIP EOCD that fits the archive is at its end".into())
@@ -216,6 +241,10 @@ pub(super) fn before_other_data(
     limits: &ArchiveLimits,
 ) -> Result<Option<(SourceWindow, Behind)>, ArchiveError> {
     let file_len = window.len();
+    if let Some(record) = window.end_record {
+        // Detection found the archive behind a script or a header.
+        return behind_record(reader, window, record).map(Some);
+    }
     if window != SourceWindow::new(window.start(), file_len)? || file_len < 22 {
         return Ok(None);
     }
@@ -260,7 +289,7 @@ pub(super) fn before_other_data(
         let mut part = window.narrow(0, end)?;
         part.end_record = Some(record);
         reader.show_only(end);
-        let checked = preflight(reader, part, limits).and_then(|footer| {
+        let checked = preflight(reader, &mut part, limits).and_then(|footer| {
             let mut signature = [0; 4];
             reader.read_at(footer.directory_offset, &mut signature)?;
             Ok(footer.count == 0 || signature == *b"PK\x01\x02")
@@ -288,6 +317,34 @@ pub(super) fn before_other_data(
         }
     }
     Ok(None)
+}
+
+/// The part of `window` that ends with the end record at `record`, and what is
+/// behind it.
+fn behind_record(
+    reader: &mut BudgetReader,
+    window: SourceWindow,
+    record: u64,
+) -> Result<(SourceWindow, Behind), ArchiveError> {
+    let mut fixed = [0; 22];
+    reader.read_at(record, &mut fixed)?;
+    let end = record + 22 + u64::from(u16_at(&fixed, 20));
+    let mut part = window.narrow(0, end)?;
+    part.end_record = Some(record);
+    part.first_entry = window.first_entry;
+    let bytes = window.len() - end;
+    let mut only_zeros = bytes <= PADDING_LIMIT;
+    let mut at = end;
+    let mut chunk = vec![0; 64 * 1024];
+    while only_zeros && at < window.len() {
+        reader.check()?;
+        let size = (window.len() - at).min(chunk.len() as u64);
+        let part = &mut chunk[..size as usize];
+        reader.read_at(at, part)?;
+        only_zeros = part.iter().all(|&byte| byte == 0);
+        at += size;
+    }
+    Ok((part, Behind { bytes, only_zeros }))
 }
 
 /// [`preflight`] for a ZIP that can have a program before its first entry.

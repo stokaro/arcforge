@@ -74,7 +74,8 @@ impl DestinationParent {
     }
 
     /// Use another validated filename in the same opened directory.
-    pub fn sibling(&self, filename: &str) -> Result<Self, ArchiveError> {
+    pub fn sibling(&self, filename: impl AsRef<std::ffi::OsStr>) -> Result<Self, ArchiveError> {
+        let filename = filename.as_ref();
         let parent = self.parent.try_clone()?;
         let identity = directory_identity(&parent)?;
         Ok(Self {

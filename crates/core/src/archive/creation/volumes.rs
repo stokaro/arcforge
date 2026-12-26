@@ -11,6 +11,7 @@ use super::{CreateCompression, CreateFormat, CreateOptions};
 use crate::archive::destination::DestinationParent;
 use crate::archive::extraction::portable_collision_key;
 use crate::archive::source::SplitName;
+use crate::archive::source::split::os_string_from_bytes;
 use crate::archive::source::split_zip::SetName;
 use crate::archive::{ArchiveError, NewArchiveInputs};
 
@@ -199,6 +200,28 @@ impl CreateOptions {
         }
     }
 
+    /// Take the parts along to another format, which was just set: with its
+    /// own names where it does not have the chosen ones, and as one file
+    /// where it has no parts of this size.
+    pub fn refit_volumes(&mut self) {
+        let Some(volumes) = self.volumes.take() else {
+            return;
+        };
+        if let CreateFormat::Rar(rar) = &mut self.format {
+            rar.volume_size = rar.volume_size.or(Some(volumes.size));
+            return;
+        }
+        let kinds = self.format.volume_kinds();
+        let kind = if kinds.contains(&volumes.kind) {
+            Some(volumes.kind)
+        } else {
+            kinds.first().copied()
+        };
+        self.volumes = kind
+            .map(|kind| VolumeOptions { kind, ..volumes })
+            .filter(|volumes| self.format.volume_problem(*volumes).is_none());
+    }
+
     /// Why the chosen parts are not possible.
     pub fn volumes_problem(&self) -> Option<String> {
         if self.volumes.is_some() && matches!(self.format, CreateFormat::Rar(_)) {
@@ -234,7 +257,7 @@ impl CreateOptions {
         }
     }
 
-    fn compresses(&self) -> bool {
+    pub(super) fn compresses(&self) -> bool {
         match self.format {
             CreateFormat::Zip => self.compression != CreateCompression::Stored,
             CreateFormat::Stream(_) => true,
@@ -343,6 +366,14 @@ impl VolumeSet {
             Self::SplitZip(name) if index >= total => name.last(),
             Self::SplitZip(name) => name.part_number(index),
             Self::Numbered(first) => first.part(index),
+        }
+    }
+
+    /// The file name of the archive as one file.
+    pub(in crate::archive) fn archive(&self) -> OsString {
+        match self {
+            Self::SplitZip(name) => name.last(),
+            Self::Numbered(first) => os_string_from_bytes(first.joined_bytes().to_vec()),
         }
     }
 
@@ -551,6 +582,40 @@ mod tests {
         assert!(found("a.zip", &zip(VolumeKind::Numbered, MIN_VOLUME_SIZE)).is_empty());
         assert!(found("a.zip", &CreateOptions::default()).is_empty());
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn another_format_takes_the_parts_along_where_it_has_them() {
+        let sevenz = |self_extracting| {
+            CreateFormat::SevenZip(SevenZipWriteOptions {
+                self_extracting,
+                ..SevenZipWriteOptions::default()
+            })
+        };
+        let numbered = |size| {
+            Some(VolumeOptions {
+                size,
+                kind: VolumeKind::Numbered,
+            })
+        };
+        let refit = |options: &CreateOptions, format| {
+            let mut options = options.clone();
+            options.format = format;
+            options.refit_volumes();
+            assert_eq!(options.volumes_problem(), None);
+            options.volumes()
+        };
+        let split = zip(VolumeKind::Native, 1 << 20);
+        assert_eq!(refit(&split, sevenz(false)), numbered(1 << 20));
+        assert_eq!(refit(&split, sevenz(true)), None);
+        assert_eq!(
+            refit(&split, CreateFormat::Rar(RarWriteOptions::default())),
+            split.volumes
+        );
+        let mut large = split;
+        large.format = sevenz(false);
+        large.volumes = numbered(5 << 30);
+        assert_eq!(refit(&large, CreateFormat::Zip), numbered(5 << 30));
     }
 
     #[test]

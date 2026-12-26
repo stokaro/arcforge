@@ -27,6 +27,8 @@ use super::super::{
     StreamProgress, UnsupportedLayout, tar,
 };
 use super::detect::{Confidence, Route};
+use tar::volumes::Ending;
+
 use super::{
     Detection, FileKey, HostFile, Interpretation, ReadMeter, ReadSource, SidecarAccess,
     SidecarPolicy, SidecarResolver, SourceCursor, SourceIdentity, SourceLayer, SourceSlice,
@@ -297,10 +299,16 @@ fn open_file(
         };
     let opened = if numbered {
         Err(ArchiveError::UnsupportedLayout(UnsupportedLayout::SplitZip))
-    } else if let Some(set) = tar_volumes(&path, &source, request)? {
+    } else if tar::volumes::is_later_volume(&*source)?
+        && let Some(set) = tar_volumes(&path, &source, Ending::Unknown, request)?
+    {
         open_tar_volumes(registry, set, &name, &path, request)
     } else {
-        open_detected(registry, source, &name, &path, None, request)
+        let alone = open_detected(registry, Arc::clone(&source), &name, &path, None, request);
+        match other_volumes(&path, &source, &alone, request)? {
+            Some(set) => open_tar_volumes(registry, set, &name, &path, request),
+            None => alone,
+        }
     };
     match opened {
         Err(ArchiveError::UnsupportedLayout(UnsupportedLayout::SplitZip)) => {
@@ -310,20 +318,36 @@ fn open_file(
     }
 }
 
+/// The volumes that go with the selected file, which `alone` is without them: a
+/// TAR that lacks its end, or that can be the last volume, or no archive.
+fn other_volumes(
+    path: &Path,
+    source: &Arc<dyn ReadSource>,
+    alone: &Result<ArchiveSnapshot, ArchiveError>,
+    request: &OpenRequest<'_>,
+) -> Result<Option<tar::volumes::VolumeSet>, ArchiveError> {
+    let ending = match alone {
+        Ok(snapshot) if snapshot.capabilities.provider != tar::TAR_PROVIDER => return Ok(None),
+        Ok(snapshot) if snapshot.session.unlisted_part().is_none() => Ending::There,
+        Ok(_) => Ending::Missing,
+        Err(ArchiveError::Cancelled) => return Ok(None),
+        Err(_) => Ending::Unknown,
+    };
+    tar_volumes(path, source, ending, request)
+}
+
 /// The volumes of the TAR that the selected file is one of (#1113), unless the
 /// request says how to read the file itself.
 fn tar_volumes(
     path: &Path,
     source: &Arc<dyn ReadSource>,
+    ending: Ending,
     request: &OpenRequest<'_>,
 ) -> Result<Option<tar::volumes::VolumeSet>, ArchiveError> {
-    if request.open_as.is_some()
-        || !BuildVariant::CURRENT.has(EditionFeature::EveryFormat)
-        || !tar::volumes::is_volume(path, &**source, request.sidecars, request.budget)?
-    {
+    if request.open_as.is_some() || !BuildVariant::CURRENT.has(EditionFeature::EveryFormat) {
         return Ok(None);
     }
-    tar::volumes::open_set(path, &**source, request.sidecars, request.budget)
+    tar::volumes::open_set(path, &**source, ending, request.sidecars, request.budget)
 }
 
 /// Open the volumes `set` as the one archive that they are.
@@ -345,6 +369,13 @@ fn open_tar_volumes(
             "The first of {} volumes that `tar --multi-volume` wrote. They are read as one archive.",
             set.volumes
         );
+    }
+    snapshot.volumes = u32::try_from(set.volumes).ok();
+    if let Some(volume) = &set.by_name {
+        snapshot.add_caution(format!(
+            "Nothing in the volume “{}” says that it belongs to this archive. It is read as the next one because of its name.",
+            volume.to_string_lossy()
+        ));
     }
     Ok(snapshot)
 }
@@ -437,9 +468,13 @@ fn open_named_part(
                     // An archive that ends inside the selected file reads
                     // the same alone: the files after it are not its
                     // parts, so the file opens alone, editable, and the
-                    // parts joined stay an Open As choice.
+                    // parts joined stay an Open As choice. A format that
+                    // starts with its list of files lists the same from
+                    // the first part of a split, and says that it is cut.
                     match open_file(registry, path, request) {
-                        Ok(alone) if same_entries(&alone, &snapshot) => {
+                        Ok(alone)
+                            if ends_in_the_file(&alone) && same_entries(&alone, &snapshot) =>
+                        {
                             return Ok(offer(alone, Some(offered)));
                         }
                         Err(ArchiveError::Cancelled) => return Err(ArchiveError::Cancelled),
@@ -462,6 +497,14 @@ fn open_named_part(
         Err(error) => return Err(error),
     };
     match open_file(registry, path, request) {
+        // The first part of a compressed stream opens by itself, up to where
+        // the missing part starts.
+        Ok(snapshot)
+            if matches!(split_error, ArchiveError::MissingSidecar { .. })
+                && !ends_in_the_file(&snapshot) =>
+        {
+            Err(split_error)
+        }
         Ok(snapshot) => Ok(offer(snapshot, offered)),
         Err(error) if not_an_archive(&error) => Err(split_error),
         Err(error) => Err(error),
@@ -490,6 +533,14 @@ fn file_interpretations(
         Err(ArchiveError::Cancelled) => Err(ArchiveError::Cancelled),
         Err(_) => Ok(Vec::new()),
     }
+}
+
+/// Whether an archive that opened from a file alone is known to end there.
+/// A compressed stream opens by its first bytes, wherever it ends, and an
+/// archive that starts with its list says that it is cut.
+fn ends_in_the_file(alone: &ArchiveSnapshot) -> bool {
+    alone.capabilities().provider != crate::archive::stream::STREAM_PROVIDER
+        && alone.session.damage().is_none()
 }
 
 /// Whether two openings list the same records: the same raw names,

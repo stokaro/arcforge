@@ -128,8 +128,8 @@ RAR.
 ### Save
 
 **Name**, **Folder**, **One archive for each item**, then under **Afterward**
-what happens to the files, whether the folder opens and whether a
-notification comes. **Summary** says all of it in sentences. **Save as
+what happens to the files, whether the file manager shows the archive and
+whether a notification comes. **Summary** says all of it in sentences. **Save as
 Preset…** keeps the choices.
 
 ## What is not possible
@@ -185,10 +185,10 @@ is open there, so that window has to wait, as it did for the alerts. A sheet
 says this on macOS without a word. A separate window beside an archive window
 that does not answer would not. Other archive windows go on working beside it.
 
-When the assistant starts without an archive window, as with Compress in the
-Finder or after the last window was closed, it is a window of its own on
-macOS. No empty archive window opens behind it. The archive window comes when
-there is something to show in it.
+With Compress in the Finder the assistant is a window of its own on macOS. No
+empty archive window opens behind it, also when the Finder has to start
+ArcForge first. The archive window comes when the archive is being written.
+Cancel leaves no window behind, and ends ArcForge if there was none before.
 
 ## Options
 

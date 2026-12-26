@@ -381,6 +381,13 @@ pub struct ArchiveSnapshot {
     /// copy a save wrote and for a recovered listing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub location: Option<SourceLocation>,
+    /// What an extraction has to say about the archive itself, although its
+    /// session does not know it.
+    #[serde(skip)]
+    cautions: Vec<String>,
+    /// How many files the archive was joined from before its provider read it.
+    #[serde(skip)]
+    volumes: Option<u32>,
     #[serde(skip)]
     path: PathBuf,
     #[serde(skip)]
@@ -451,6 +458,8 @@ impl ArchiveSnapshot {
             policy,
             capabilities,
             location: None,
+            cautions: Vec::new(),
+            volumes: None,
             path,
             session,
             origin: None,
@@ -465,6 +474,35 @@ impl ArchiveSnapshot {
             .iter()
             .map(String::as_str)
             .filter(|warning| !provider::ZIP_NOTES.contains(warning))
+    }
+
+    /// This archive with other `entries`, which stand for the same ones.
+    fn with_entries(&self, entries: Vec<ArchiveEntry>) -> Self {
+        Self {
+            id: self.id.clone(),
+            metadata_revision: self.metadata_revision.clone(),
+            source: self.source.clone(),
+            entries,
+            compressed_size: self.compressed_size,
+            uncompressed_size: self.uncompressed_size,
+            comment_hex: self.comment_hex.clone(),
+            warnings: self.warnings.clone(),
+            policy: self.policy.clone(),
+            capabilities: self.capabilities.clone(),
+            location: self.location.clone(),
+            cautions: self.cautions.clone(),
+            volumes: self.volumes,
+            path: self.path.clone(),
+            session: Arc::clone(&self.session),
+            origin: self.origin.clone(),
+            apple_double_state: self.apple_double_state.clone(),
+        }
+    }
+
+    /// Warn of `caution` in the list and in the report of an extraction.
+    fn add_caution(&mut self, caution: String) {
+        self.warnings.push(caution.clone());
+        self.cautions.push(caution);
     }
 
     /// This snapshot read from `origin` at `location`.
@@ -670,11 +708,36 @@ impl ArchiveSnapshot {
 }
 
 impl ArchiveEntry {
+    /// This entry as `name`, with only what an extraction reads. The records of
+    /// the format, the other readings of its name and its warnings take most of
+    /// the memory of a list.
+    fn for_extraction(&self, name: String) -> Self {
+        Self {
+            name: NameResolution {
+                display: name,
+                diagnostics: Vec::new(),
+                candidates: Vec::new(),
+                ..self.name
+            },
+            raw_name_hex: String::new(),
+            raw_extra_hex: String::new(),
+            raw_comment_hex: String::new(),
+            raw_local_name_hex: String::new(),
+            raw_local_extra_hex: String::new(),
+            modified: self.modified.clone(),
+            warnings: Vec::new(),
+            container: self.container.clone(),
+            link: self.link.clone(),
+            ..*self
+        }
+    }
+
     /// Whether this is the folder that the archive was made in, `./`, which
     /// some programs store. It is the place the archive is extracted to and no
-    /// item of its own.
+    /// item of its own. One that has data is an item: something would be lost.
     pub fn is_top_folder(&self) -> bool {
         self.is_directory
+            && self.size == 0
             && self
                 .name
                 .display
@@ -1560,6 +1623,10 @@ fn refused_by_decoder(error: &std::io::Error) -> bool {
     }
 }
 
+/// What a write says when the file system has no room for so large a file.
+const FILE_TOO_LARGE: &str =
+    "the file system of the destination holds no file this large; FAT32 ends at 4 GiB";
+
 impl From<std::io::Error> for ArchiveError {
     fn from(error: std::io::Error) -> Self {
         if let Some(typed) = error
@@ -1572,6 +1639,7 @@ impl From<std::io::Error> for ArchiveError {
             std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::InvalidData => {
                 Self::InvalidArchive(error.to_string())
             }
+            std::io::ErrorKind::FileTooLarge => Self::Io(FILE_TOO_LARGE.into()),
             _ => Self::Io(error.to_string()),
         }
     }

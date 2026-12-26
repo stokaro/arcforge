@@ -26,6 +26,7 @@ use super::*;
 
 mod add_files;
 mod archive_comment;
+mod archives_in_parts;
 mod byte_splits;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod compound;

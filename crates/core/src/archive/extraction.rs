@@ -79,6 +79,7 @@ use disk_names::DiskNames;
 pub(in crate::archive) use names::test_rules;
 pub use names::{
     ChangedName, NameChoice, NameProblem, WrittenNames, is_local_file_name, local_file_name,
+    path_below,
 };
 use names::{NameRules, Namer, Numbers, check_not_a_stage};
 pub(in crate::archive) use names::{below_destination, check_reach};
@@ -709,7 +710,7 @@ pub fn plan_extraction_paths(
     cancel: &CancellationToken,
 ) -> Result<ExtractionPlan, ArchiveError> {
     prepare_plan(
-        &Below::of(snapshot, NameChoice::Change).snapshot,
+        &Below::of(snapshot, selection, NameChoice::Change).snapshot,
         selection,
         limits,
         cancel,
@@ -731,7 +732,7 @@ pub(super) fn plan_conversion_paths(
     cancel: &CancellationToken,
 ) -> Result<ExtractionPlan, ArchiveError> {
     prepare_plan(
-        &Below::of(snapshot, NameChoice::Change).snapshot,
+        &Below::of(snapshot, &ExtractionSelection::All, NameChoice::Change).snapshot,
         &ExtractionSelection::All,
         limits,
         cancel,
@@ -756,7 +757,7 @@ pub(crate) fn plan_with_apple_double(
     cancel: &CancellationToken,
 ) -> Result<ExtractionPlan, ArchiveError> {
     let started = Instant::now();
-    let below = Below::of(snapshot, NameChoice::Change);
+    let below = Below::of(snapshot, selection, NameChoice::Change);
     let snapshot = &*below.snapshot;
     let layout = Layout {
         apple_double,
@@ -1415,31 +1416,48 @@ impl<'a> Below<'a> {
     /// The paths of `snapshot`, brought below the destination unless `names`
     /// asks for those of the archive. One that leads out of the destination
     /// stays and is refused by the plan.
-    fn of(snapshot: &'a ArchiveSnapshot, names: NameChoice) -> Self {
-        let mut found = Vec::new();
+    ///
+    /// The archive is used as it is when no entry of `selection` has another
+    /// path. Otherwise its list is copied without what an extraction does not
+    /// read, which is most of it.
+    fn of(
+        snapshot: &'a ArchiveSnapshot,
+        selection: &ExtractionSelection,
+        names: NameChoice,
+    ) -> Self {
+        let mut changed = HashMap::new();
         if names == NameChoice::Change {
-            for (index, entry) in snapshot.entries.iter().enumerate() {
-                found.extend(relative_name(entry).map(|name| (index, name)));
+            let mut look = |entry: &ArchiveEntry| {
+                changed.extend(relative_name(entry).map(|name| (entry.id, name)));
+            };
+            match selection {
+                // One item of many, as a drag asks for.
+                ExtractionSelection::ExactEntries(ids) => ids
+                    .iter()
+                    .filter_map(|&id| snapshot.entry(id))
+                    .for_each(look),
+                _ => snapshot.entries.iter().for_each(&mut look),
             }
         }
-        if found.is_empty() {
+        if changed.is_empty() {
             return Self {
                 snapshot: Cow::Borrowed(snapshot),
                 changed: HashSet::new(),
             };
         }
-        let mut below = snapshot.clone();
-        let changed = found
-            .into_iter()
-            .map(|(index, name)| {
-                let entry = &mut below.entries[index];
-                entry.name.display = name;
-                entry.id
+        let mut ids = HashSet::with_capacity(changed.len());
+        let entries = (snapshot.entries.iter())
+            .map(|entry| {
+                let name = changed.remove(&entry.id);
+                if name.is_some() {
+                    ids.insert(entry.id);
+                }
+                entry.for_extraction(name.unwrap_or_else(|| entry.name.display.clone()))
             })
             .collect();
         Self {
-            snapshot: Cow::Owned(below),
-            changed,
+            snapshot: Cow::Owned(snapshot.with_entries(entries)),
+            changed: ids,
         }
     }
 
@@ -1479,6 +1497,11 @@ fn written_below(changed: &HashSet<EntryId>, report: &ExtractionReport) -> u64 {
         .count() as u64
 }
 
+/// Whether `entry` has another path below a folder than in the archive.
+pub(super) fn has_relative_name(entry: &ArchiveEntry) -> bool {
+    relative_name(entry).is_some()
+}
+
 /// The name of `entry` below a destination, when it is not that of the archive.
 fn relative_name(entry: &ArchiveEntry) -> Option<String> {
     let name = &*entry.name.display;
@@ -1492,7 +1515,8 @@ fn relative_name(entry: &ArchiveEntry) -> Option<String> {
     match &*below {
         // A file without a name has none below the destination either.
         "" if !directory => None,
-        "" => (!entry.is_top_folder()).then(|| "./".to_owned()),
+        "" if !matches!(path, "" | ".") => Some("./".to_owned()),
+        "" => None,
         below if below == path => None,
         below if directory => Some(format!("{below}/")),
         below => Some(below.to_owned()),
@@ -1788,7 +1812,18 @@ fn build_plan(
             }
             apple_double.push((id, of));
         }
-        if let Some(reason) = output_kind(entry) {
+        // A streamed TAR has passed the data of that file when the link comes.
+        let names_nothing = change_names
+            && matches!(entry.link, Some(EntryLink::HardLink { source })
+            if snapshot.entry(source).is_some_and(|file| {
+                check_reach(source, entry_path(file), limits).is_err()
+            }));
+        let reason = if names_nothing {
+            Some(SkipReason::LinkUnresolved)
+        } else {
+            output_kind(entry)
+        };
+        if let Some(reason) = reason {
             plan.skipped.push(SkippedOutput {
                 entry_id: Some(id),
                 path: entry.name.display.clone(),
@@ -3099,14 +3134,14 @@ fn extract_promised_in(
     let started = Instant::now();
     progress(checking());
     check_options(&options)?;
-    let below = Below::of(snapshot, options.names);
+    let selection = ExtractionSelection::ExactEntries(promise.entries.to_vec());
+    let below = Below::of(snapshot, &selection, options.names);
     let snapshot = &*below.snapshot;
     let archive_path = below_destination(root.archive_path, root.directory);
     let root = PromisedRoot {
         archive_path: archive_path.as_deref().unwrap_or(root.archive_path),
         ..root
     };
-    let selection = ExtractionSelection::ExactEntries(promise.entries.to_vec());
     let Selected {
         selection,
         warnings,
@@ -3392,7 +3427,7 @@ pub fn extract_archive_reviewed(
     }
     check_options(&options)?;
     let archive = snapshot;
-    let below = Below::of(archive, options.names);
+    let below = Below::of(archive, selection, options.names);
     let snapshot = &*below.snapshot;
     let mut target = spool_target(destination, &options);
     // Each answer but Leave Out reads the members again.
@@ -3556,7 +3591,7 @@ pub fn preview_extraction_with_progress(
 ) -> Result<ExtractionPreview, ArchiveError> {
     let started = Instant::now();
     check_options(options)?;
-    let below = Below::of(snapshot, options.names);
+    let below = Below::of(snapshot, selection, options.names);
     let snapshot = &*below.snapshot;
     let layout = Layout::from(options);
     let Selected {
@@ -3607,6 +3642,8 @@ fn extraction_notes<'a>(
         .filter_map(|entry| snapshot.session.extraction_note(entry.entry_id))
         .filter(move |note| seen.insert(*note))
         .map(str::to_owned)
+        .chain(snapshot.cautions.iter().cloned())
+        .chain(snapshot.session.cautions())
         .chain(unread_notes(snapshot, plan))
         .chain(path_notes(&plan.skipped, limits))
 }
@@ -4451,7 +4488,7 @@ fn extract_impl(
     let started = Instant::now();
     progress(checking());
     check_options(options)?;
-    let below = Below::of(snapshot, options.names);
+    let below = Below::of(snapshot, selection, options.names);
     let snapshot = &*below.snapshot;
     let Selected {
         selection,

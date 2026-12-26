@@ -943,7 +943,7 @@ fn a_new_archive_asks_once_for_the_folder_beside_its_files() {
         asked(),
         [(
             folder.clone(),
-            "Allow ArcForge to use “Trip” to save “notes.zip” there.".to_owned()
+            "Allow ArcForge to use “Trip” to save “notes.txt.zip” there.".to_owned()
         )]
     );
     let form = workspace.new_archive_form().expect("the window stays");
@@ -957,14 +957,18 @@ fn a_new_archive_asks_once_for_the_folder_beside_its_files() {
     answer(Answer::Allow);
     send(&mut workspace, FormEvent::Finish);
     assert_eq!(asked().len(), 1);
-    assert!(folder.join("notes.zip").exists(), "{:?}", workspace.error);
+    assert!(
+        folder.join("notes.txt.zip").exists(),
+        "{:?}",
+        workspace.error
+    );
     // The name is taken now. Another one in the same folder needs no question.
     script_alerts(&mut workspace, &[NativeAlertAnswer::Action(0)]);
     workspace.set_native_file_picker(panel);
     create(&mut workspace);
     assert_eq!(asked(), []);
     assert!(
-        folder.join("notes (1).zip").exists(),
+        folder.join("notes.txt (1).zip").exists(),
         "{:?}",
         workspace.error
     );

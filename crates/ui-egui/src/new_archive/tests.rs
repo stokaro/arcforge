@@ -971,6 +971,58 @@ fn parts_of_an_earlier_archive_are_named_before_anything_is_written() {
     assert!(window.path("notes.txt.part02.rar").exists());
 }
 
+/// Every format but the self-extracting one is written in parts, and the new
+/// archive opens from them.
+#[test]
+fn an_archive_in_parts_is_written_and_opens() {
+    // Bytes that do not compress, so that there are several parts.
+    let mut state = 0x2545_f491_u32;
+    let noise: Vec<u8> = (0..200_000)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state as u8
+        })
+        .collect();
+    for (kind, first, last) in [
+        ("ZIP", "Shots.z01", "Shots.zip"),
+        ("7z", "Shots.7z.001", "Shots.7z.003"),
+        (
+            "TAR with Zstandard",
+            "Shots.tar.zst.001",
+            "Shots.tar.zst.003",
+        ),
+    ] {
+        let mut window = Window::new();
+        window.write("Shots/photo.raw", &noise);
+        window
+            .workspace
+            .dispatch_command(WorkspaceCommand::NewArchive, &window.context);
+        window.send(FormEvent::Files(vec![window.path("Shots")]));
+        window.settle();
+        window.kind(kind);
+        window.choose(Step::Parts, key::PARTS, "Several parts");
+        window.choose(Step::Parts, key::PART_SIZE, "Another size");
+        window.send(FormEvent::Edit {
+            row: key::OWN_SIZE,
+            text: "80 KB".into(),
+        });
+        window.create();
+        assert!(
+            window.path(first).exists(),
+            "{kind}: {:?}",
+            window.workspace.error
+        );
+        assert!(window.path(last).exists(), "{kind}");
+        assert_eq!(
+            window.entries().last().unwrap(),
+            "Shots/photo.raw",
+            "{kind}"
+        );
+    }
+}
+
 #[test]
 fn each_item_becomes_an_archive_of_its_own() {
     let mut window = Window::new();

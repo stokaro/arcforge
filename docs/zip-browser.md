@@ -1142,6 +1142,8 @@ afc comment archive.zip --text "Release 2.1" --output commented.zip --json
 afc comment archive.zip --text-file notes.txt --in-place
 afc comment archive.zip --clear --output plain.zip
 afc create Photos.rar Photos --volume-size 700m --recovery-record 3% --recovery-volumes 10%
+afc create Photos.zip Photos --volume-size 100m --dry-run
+afc create Photos.7z Photos --volume-size 2g
 afc create --preset Release --preset-destination Photos --dry-run
 afc extract archive.zip --preset Inbox
 afc preset list
@@ -1543,6 +1545,55 @@ password is offered for RAR only; see
 [encrypted RAR archives](#encrypted-rar-archives).
 
 <a id="rar-volume-sets"></a>
+<a id="archives-in-volumes"></a>
+#### Archives in volumes
+
+**Several parts** on the page Parts of New Archive, the **Volume size** of a
+creation preset, or `create --volume-size SIZE` writes a new archive in files
+of at most that size ([#1125](https://github.com/stokaro/arcforge/issues/1125)).
+
+| Format | Files |
+| --- | --- |
+| ZIP | `name.z01`, `name.z02` and on, and `name.zip` for the last one. With `--volume-kind numbered`: `name.zip.001` and on |
+| 7z, TAR, compressed TAR, CAB, WIM, single-file streams | `name.7z.001`, `name.7z.002` and on |
+| RAR | `name.part01.rar` and on, or `name.rar`, `name.r00` and on for RAR 4: [RAR volume sets](#rar-volume-sets-and-byte-splits) |
+| Self-extracting 7z | Not possible: a program cannot run in parts |
+
+After `.999` the numbers go on with `.1000`, and after `.z99` with `.z100`. A
+size is any number of bytes from 64 KiB on. Volumes of a split ZIP have at most
+4,294,967,295 bytes, the limit of the ZIP format, so the size for a DVD or a
+Blu-ray disc needs numbered files. The settings of the format stay as they
+are: levels, passwords, hidden names in 7z, solid blocks and ZIP64.
+
+A split ZIP follows APPNOTE 8.5. No header, descriptor or end record goes over
+the end of a volume, only data does, so a volume can be some bytes shorter than
+the size. `zip -s 0` of Info-ZIP 3.0, which joins such a set, loses the rest of
+an entry when a volume holds a multiple of 16 KiB of its data, also in sets
+that `zip -s` wrote. ArcForge ends such a volume one byte earlier. An archive
+that needs one volume is `name.zip`: an ordinary ZIP if ArcForge knows that
+before it writes, and otherwise one with the four bytes `PK00` in front, which
+APPNOTE has for this case. ArcForge opens both, and a set of one volume from
+`zip -s`. Numbered files are the bytes of the archive as one file, cut, and
+`cat name.7z.* > name.7z` joins them.
+
+All volumes go into a private stage beside the destination, are read there as
+the archive they are and compared with the files on the disk. Then they get
+their names together. If that fails, or after Cancel, none of them stays. ZIP,
+7z and single-file streams are written into their volumes directly, so a FAT32
+disk takes an archive of any size. TAR, CAB and WIM are written as one file
+first. Their volumes are then taken off its end, which needs the space of one
+more volume and a file system that holds the whole archive in one file. The
+stage leaves the [reserve](#creating-an-archive) of 256 MiB free. Stored files
+are measured before anything is written.
+
+A file in the folder that has a name of the set, such as `name.7z.004` of an
+earlier one, stops the create before it starts and is named. It is not
+replaced, and it would be read as the next volume. `create --dry-run` says
+about how many volumes there will be, with their names. The JSON of a create
+lists all of them in `report.volumes`. `snapshot_id` and `metadata_revision` are
+`null` for numbered files, which `create` checks and does not open again: a
+numbered set is read through a private copy of all its files.
+
 #### RAR volume sets and byte splits
 
 A RAR volume set opens from any of its volumes: `name.part1.rar`,
@@ -1578,8 +1629,7 @@ them, is not an archive (exit code 6). At most 32 volumes are held open at once;
 others are opened again when they are read, and each must still be the file
 that was checked.
 
-**Several parts** on the page Parts of New Archive for a RAR archive, or
-`create --volume-size SIZE`, writes a volume set: RAR 5 names it
+A RAR archive in volumes is a volume set: RAR 5 names it
 `name.part01.rar` on, RAR 4 `name.rar`, `name.r00` on. Every volume is
 written into a private stage beside the destination, the set is opened from
 its first volume with the checks above and every file decoded and compared
@@ -1935,10 +1985,10 @@ ArcForge never follows a link while it creates an archive:
   content"); the stage is removed and nothing is published.
 - The target is stored in Unicode NFC with `/` between its parts, as names
   are; a Windows target's `\` becomes `/`. A target that is not valid
-  Unicode, holds a NUL or another control character, starts with a drive
-  letter as in `C:name`, or is longer than the path limits is a problem,
-  as an unreadable file is. On Windows so is a target with a name that
-  Windows does not allow. The creation stops unless
+  Unicode, holds a NUL or another control character, or is longer than the
+  path limits is a problem, as an unreadable file is. On Windows so is a
+  target with a name that Windows does not allow, or with a drive letter as
+  in `C:name`, which is an ordinary name elsewhere. The creation stops unless
   `--skip-problems`, or **Create Anyway** in New Archive, leaves it
   out. Where a target leads is decided first: an absolute target, or one
   whose leading `..` leave the archive, skips the checks of its names and
@@ -2260,8 +2310,8 @@ Cancellation/deadline checks run between bounded reads and metadata records; the
 
 The provider reads a ZIP with a contiguous central directory and footer. What is around it can be something else ([#1114](https://github.com/stokaro/arcforge/issues/1114)):
 
-- **Behind it**: bsdtar fills its last block with zeros when it writes to a pipe, and other programs add data of their own. When no end record is at the end of the file, the last one that fits the directory before it is taken, with up to 64 MiB of zeros and 1 MiB of other data behind it. Info counts these bytes under **Data behind the archive**. They are no damage.
-- **In front of it**: a file that starts with `#!`, such as one of Python's `zipapp`, a Chrome extension (`.crx`) and a module of a JDK (`.jmod`) open directly as the ZIP in them, as the programs that read them do. The offsets can count from the start of the ZIP or, as `zip -A` and `zipapp` write them, from the start of the file. A program for Windows, Linux or macOS keeps its own view, and [Open As](#archives-inside-files) offers the ZIP. Any other start, such as a picture, asks how to read the file.
+- **Behind it**: bsdtar fills its last block with zeros when it writes to a pipe, and other programs add data of their own. When no end record is at the end of the file, the last one that fits the directory before it is taken, with up to 64 MiB of zeros and 1 MiB of other data behind it. Info counts these bytes under **Data behind the archive**. They are no damage. A list and an extraction also warn of data that is not all zeros.
+- **In front of it**: a file that starts with `#!`, such as one of Python's `zipapp`, a Chrome extension (`.crx`) and a module of a JDK (`.jmod`) open directly as the ZIP in them, as the programs that read them do. The offsets can count from the start of the ZIP or, as `zip -A` and `zipapp` write them, from the start of the file. A program for Windows, Linux or macOS keeps its own view, and [Open As](#archives-inside-files) offers the ZIP. Any other start, such as a picture, asks how to read the file. Zeros and other data can be behind such a ZIP as well.
 
 Such a ZIP is read only, because a save writes the archive alone and would lose the data around it. The message says how many bytes that are. A folder `./` in front of each name, as in `bsdtar -a -cf x.zip .`, is left out of the names. The sizes behind the data of an entry can have 8 bytes also when nothing in the headers says so.
 
@@ -2489,7 +2539,7 @@ Copy and Cut in a saved archive also name the rows for other ArcForge windows an
 
 A Cut moves rows only between ArcForge windows. The source keeps its rows until the window that pasted them saves. That window then records which of the items its save wrote, and the source stages the removal of exactly those entries, a folder entry only when everything in it moved, as one Undo step that its next Save writes; the status line says so. A failed or canceled save, or an Add that was not staged, removes nothing. Rows of an archive the window no longer shows, or that changed, are not removed, and neither are rows of an archive with edits staged since the Cut, which the removal of a folder could discard; the status line says so. A file manager gets copies after Cut, and the source keeps its rows; the status line says this at Cut.
 
-An archive with staged edits keeps Cut and Copy within the archive, because the rows are not on disk yet; the status line asks to save first. Rows that need a password ask for it at Copy, while the user is in that window; without it they stay for Paste within the archive, and another window that asks for them is told to enter the password there, where the prompt opens again; with it the next paste gets them. In an archive whose names are encrypted, or one opened from inside an encrypted archive, the clipboard text says how many items were copied and from which archive, without their names, and by default the rows go only to other ArcForge windows: nothing is extracted when ArcForge loses focus and no file path, which would carry the names, goes on the clipboard. Extract writes them to disk for other apps. Files from an archive that needs a password go on the clipboard marked for clipboard histories and cloud clipboards to leave out: `org.nspasteboard.ConcealedType` on macOS, the Windows clipboard's formats that keep an item out of the clipboard history and the cloud clipboard, and `x-kde-passwordManagerHint` on X11. Prepared files stay until ArcForge quits, because an app may read them after the paste; decrypted ones go when their archive closes or its password is forgotten. Quitting first takes ArcForge's files off the clipboard if they are still there, then removes their folders before the session ends, so the next start does not offer them for deletion as if ArcForge had crashed.
+Other apps get all of the copied rows or none: when a device, a pipe or a link that leads out of the copied folder would be missing, nothing is put on the clipboard and the status line names the item. An archive with staged edits keeps Cut and Copy within the archive, because the rows are not on disk yet; the status line asks to save first. Rows that need a password ask for it at Copy, while the user is in that window; without it they stay for Paste within the archive, and another window that asks for them is told to enter the password there, where the prompt opens again; with it the next paste gets them. In an archive whose names are encrypted, or one opened from inside an encrypted archive, the clipboard text says how many items were copied and from which archive, without their names, and by default the rows go only to other ArcForge windows: nothing is extracted when ArcForge loses focus and no file path, which would carry the names, goes on the clipboard. Extract writes them to disk for other apps. Files from an archive that needs a password go on the clipboard marked for clipboard histories and cloud clipboards to leave out: `org.nspasteboard.ConcealedType` on macOS, the Windows clipboard's formats that keep an item out of the clipboard history and the cloud clipboard, and `x-kde-passwordManagerHint` on X11. Prepared files stay until ArcForge quits, because an app may read them after the paste; decrypted ones go when their archive closes or its password is forgotten. Quitting first takes ArcForge's files off the clipboard if they are still there, then removes their folders before the session ends, so the next start does not offer them for deletion as if ArcForge had crashed.
 
 On Linux ArcForge reads and writes the clipboard's files through the X server, Xwayland in a Wayland session, as `text/uri-list`, which file managers that read that list from the clipboard paste. A session without an X server keeps Paste of archive rows between ArcForge windows, through the text, and the status line at Copy and Cut says that other apps cannot get them and why. Where ArcForge reads the clipboard's files, Ctrl+V reaches the archive also when the clipboard holds files and no text, which the window layer would drop; without an X server Ctrl+V pastes the window layer's text, as before.
 
@@ -2939,7 +2989,7 @@ On Windows the download mark is written through the file's path, which passes ex
 
 ### Links
 
-A symbolic link is created as a link when its target stays inside the destination. The target is taken as the archive records it, with `\` read as `/` for a link made on Windows, and resolved from the folder that holds the link; in a `--flat` extraction that is the destination itself. It may begin with `..` up to the link's depth and then name folders and files; a `..` after a name is refused, because an earlier link of the same extraction could make the name lead elsewhere. An absolute target, a drive or UNC path, or one that leads out of the destination is never created, followed or written as a file: the entry is listed in `skipped` with `link_target_outside` and a warning names the link and its target. A target that is not text, has a control character, starts with a drive letter as in `C:name`, or exceeds the path limits is skipped, and on Windows so is one with a name that Windows does not allow; it is listed with `link_target_unsupported`. A RAR or ZIP link whose target is stored as its data has that target read and checked against the entry's CRC first; the bytes are not counted as written.
+A symbolic link is created as a link when its target stays inside the destination. The target is taken as the archive records it, with `\` read as `/` for a link made on Windows, and resolved from the folder that holds the link; in a `--flat` extraction that is the destination itself. It may begin with `..` up to the link's depth and then name folders and files; a `..` after a name is refused, because an earlier link of the same extraction could make the name lead elsewhere. An absolute target, a drive or UNC path, or one that leads out of the destination is never created, followed or written as a file: the entry is listed in `skipped` with `link_target_outside` and a warning names the link and its target. A target that is not text, has a control character, or exceeds the path limits is skipped, and on Windows so is one that starts with a drive letter as in `C:name` or has a name that Windows does not allow; it is listed with `link_target_unsupported`. A RAR or ZIP link whose target is stored as its data has that target read and checked against the entry's CRC first; the bytes are not counted as written.
 
 Links, and the hard links and file copies of files the extraction writes, are made after every other file and folder has been written, or, with `--preserve-metadata`, after the other files of the folder that holds them and just before that folder's time is set. Nothing is written through a link: the plan refuses any entry whose path runs below a link, in any case or Unicode form, every folder is opened without following links, and every output is created under a new name or renamed over the old one, never opened through an existing name. An existing item at a link's path gets the file choices: Replace renames the new link over the old name (never following an old link), Keep both creates it under the next free name, Skip leaves the old item.
 

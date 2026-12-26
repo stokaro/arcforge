@@ -693,7 +693,7 @@ pub(crate) const PAGES: &[Page] = &[
         more: "",
         detail: &[
             "The source stays. The length of every part and the SHA-256 of all of them are checked. ArcForge, 7-Zip and others open the first part of a split archive directly.",
-            "These are plain byte parts. For RAR volumes use 'afc create --volume-size'.",
+            "To create an archive in parts at once use 'afc create --volume-size'.",
         ],
         topics: &[],
     },

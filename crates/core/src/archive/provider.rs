@@ -17,7 +17,7 @@ mod entry_data;
 
 pub(super) use create::{
     check_zip_creation, check_zip_destination, create_guarded as create_zip_guarded, create_zip,
-    create_zip_at, new_zip_destination,
+    create_zip_at, create_zip_parts, new_zip_destination,
 };
 mod file_metadata;
 mod headers;
@@ -201,7 +201,7 @@ impl super::ArchiveProvider for ZipProvider {
     fn recognizes(&self, prefix: &[u8]) -> bool {
         matches!(
             prefix.get(..4),
-            Some(b"PK\x03\x04" | b"PK\x05\x06" | b"PK\x06\x06" | b"PK\x07\x08")
+            Some(b"PK\x03\x04" | b"PK\x05\x06" | b"PK\x06\x06" | b"PK\x07\x08" | b"PK00")
         )
     }
 
@@ -879,6 +879,35 @@ struct ZipOrigin {
     set: Option<Arc<dyn ReadSource>>,
 }
 
+/// Read the new ZIP in the stage whose parts are `set`, the first of them
+/// `first` at `path`.
+fn read_zip_set(
+    path: PathBuf,
+    first: std::fs::File,
+    set: &Arc<dyn ReadSource>,
+    policy: &FilenamePolicy,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+) -> Result<OpenedZip, ArchiveError> {
+    let origin = ZipOrigin {
+        path,
+        stamp: KeptStamp::bare(SourceStamp::of(&first)?),
+        identity: Some(Handle::from_file(first)?),
+        window: super::source::SourceWindow::whole(set.len()),
+        set: Some(Arc::clone(set)),
+    };
+    read_zip_from(
+        origin,
+        BudgetReader::over_source(Arc::clone(set), None, limits, cancel),
+        policy,
+        limits,
+        cancel,
+        &OpenProgressSink::default(),
+        #[cfg(test)]
+        None,
+    )
+}
+
 /// Read the ZIP that `reader` reads, from `origin`.
 /// Whether the space between the last entry and the directory ends as the
 /// signing block of an Android package does.
@@ -913,13 +942,13 @@ fn read_zip_from(
         set,
     } = origin;
     let mut behind = Behind::default();
-    let mut footer = preflight(&mut reader, window, limits);
+    let mut footer = preflight(&mut reader, &mut window, limits);
     if footer == Err(no_end_record())
         && let Some((part, rest)) = before_other_data(&mut reader, window, limits)?
     {
         (window, behind) = (part, rest);
         reader.show_only(window.len());
-        footer = preflight(&mut reader, window, limits);
+        footer = preflight(&mut reader, &mut window, limits);
     }
     let footer = footer?;
     validate_policy(policy, Some(footer.count))?;
@@ -955,7 +984,7 @@ fn read_zip_from(
     // Checking the live file once is insufficient: it may change between that
     // check and a dependency allocation. Validate exactly the immutable bytes
     // that the dependency will see, then reject any changed directory layout.
-    if preflight(&mut reader, window, limits)? != footer {
+    if preflight(&mut reader, &mut window, limits)? != footer {
         return Err(ArchiveError::SourceChanged);
     }
     check_source_identity(&reader, &path, identity.as_ref(), &stamp)?;
@@ -1105,7 +1134,9 @@ fn read_zip_from(
             compressed_size,
             uncompressed_size,
             comment_hex: hex(&footer.comment),
-            warnings: ZIP_NOTES.map(str::to_owned).to_vec(),
+            warnings: (ZIP_NOTES.map(str::to_owned).into_iter())
+                .chain(behind.caution())
+                .collect(),
         },
         source: SourceState {
             path,
@@ -1233,13 +1264,16 @@ impl ArchiveSession for SourceState {
         ))
     }
 
+    fn cautions(&self) -> Vec<String> {
+        self.behind.caution().into_iter().collect()
+    }
+
     fn unlisted_part(&self) -> Option<String> {
-        let Behind {
-            bytes: count,
-            only_zeros,
-        } = self.behind;
-        (count != 0 && !only_zeros)
-            .then(|| format!("its file also has {} behind the archive", bytes(count)))
+        let count = self.behind.other_data()?;
+        Some(format!(
+            "its file also has {} behind the archive",
+            bytes(count)
+        ))
     }
 
     fn source_length(&self) -> Option<u64> {
@@ -2267,7 +2301,8 @@ fn check_session_source(
 /// and each entry's local header, read again after its data, and CRC cover
 /// what is read. A stamp that differs takes the full check, which can tell a
 /// change of the file's status alone; a split ZIP's set checks each of its
-/// files, as the full check does.
+/// files, as the full check does, and for an entry only the files that hold
+/// it ([`super::source::ReadSource::check_unchanged_in`]).
 fn check_session_handle(
     reader: &mut BudgetReader,
     source: &SourceState,
