@@ -517,6 +517,14 @@ impl Walk<'_> {
             let Ok(file) = apart(File::read(ix, self.shape, self.master, id))? else {
                 continue;
             };
+            // A file that was deleted while a program had it open goes to a
+            // hidden folder, and can have a name elsewhere as well.
+            let names = file
+                .values(0x30)
+                .filter_map(|key| directory::name(key).ok());
+            if id >= FIRST_USER && names.filter(|(_, form)| *form != directory::SHORT).count() > 1 {
+                continue;
+            }
             let owner = if id == ROOT { ROOT } else { SYSTEM_OWNER };
             self.claim(ix, &file, owner, SYSTEM_OWNER)?;
             // The folder $Extend has more of them, and folders.

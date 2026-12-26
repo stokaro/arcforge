@@ -647,6 +647,26 @@ fn an_ntfs_file_with_clusters_of_the_file_system_is_marked() {
     }
 }
 
+#[test]
+fn a_file_with_a_name_among_the_deleted_ones_is_read() {
+    let mut b = image(FEATURES);
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    let number = detail(&doc, "Palette.bin", "MFT record").unwrap();
+    let number = number.parse::<u16>().unwrap().to_le_bytes();
+    // A name in the hidden folder $Extend becomes one of this file, which has
+    // three others. Windows keeps a deleted file there while it is open.
+    let hidden = MFT + 11 * 1024;
+    let raw: Vec<u8> = "$Quota".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let at = b[hidden..hidden + 1024]
+        .windows(raw.len())
+        .position(|part| part == raw)
+        .unwrap();
+    b[hidden + at - 82..hidden + at - 80].copy_from_slice(&number);
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    let palette = read_entry(&doc, entry(&doc, "Palette.bin")).unwrap();
+    assert_eq!(palette.len(), 102_400);
+}
+
 /// Put one more attribute at the end of the file record at `at`.
 fn add_attribute(b: &mut [u8], at: usize, bytes: &[u8]) {
     sequence(b, at, false);
