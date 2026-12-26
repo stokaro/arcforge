@@ -38,7 +38,7 @@ pub(super) fn entries(
         let mut entry = entry(set, file, id, policy);
         match seen.get(&entry.name.display) {
             Some(earlier) => entry.warnings.push(format!(
-                "The name also occurs at entry {earlier}. Neither replaces the other: extracting both to one folder is refused, so extract them one at a time."
+                "The name also occurs at entry {earlier}. Neither replaces the other: extracting both to one folder gives one of them a new name."
             )),
             None => {
                 seen.insert(entry.name.display.clone(), id);

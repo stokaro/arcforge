@@ -463,7 +463,7 @@ pub(super) fn build(
                             "The name also occurs at entry {earlier}; extracting both writes the later one."
                         )),
                         Some(earlier) => entry.warnings.push(format!(
-                            "The name also occurs at entry {earlier}. Neither replaces the other: extracting both to one folder is refused, so extract them one at a time."
+                            "The name also occurs at entry {earlier}. Neither replaces the other: extracting both to one folder gives one of them a new name."
                         )),
                         None => {
                             seen.insert(entry.name.display.clone(), id);
