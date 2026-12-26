@@ -1,7 +1,8 @@
 //! The forms of the tests and pictures.
 
 use arcforge_form::{
-    Accept, Column, Control, Form, Page, Row, Search, Table, TableButton, TableRow,
+    Accept, Assistant, Column, Control, Form, NewPassword, Page, RadioOption, Row, Search, Secret,
+    Suggestion, Table, TableButton, TableRow,
 };
 
 pub(crate) const THEME: u16 = 1;
@@ -97,6 +98,7 @@ pub(crate) fn settings() -> Form {
         search_hint: "Search settings".into(),
         page: 0,
         accept: None,
+        assistant: None,
         edits: 0,
         pages: vec![
             Page {
@@ -134,6 +136,7 @@ pub(crate) fn settings() -> Form {
                         button("Reset Settings…"),
                     ),
                 ],
+                ..Page::default()
             },
             Page {
                 title: "Extracting".into(),
@@ -153,6 +156,7 @@ pub(crate) fn settings() -> Form {
                         choice(&["Ask", "Replace it", "Keep both", "Skip it"], 0),
                     ),
                 ],
+                ..Page::default()
             },
             formats_page(),
             Page {
@@ -164,6 +168,7 @@ pub(crate) fn settings() -> Form {
                     "They are in your keychain.",
                     button("Forget All…"),
                 )],
+                ..Page::default()
             },
         ],
     }
@@ -228,6 +233,7 @@ pub(crate) fn formats_page() -> Page {
                 }),
             ),
         ],
+        ..Page::default()
     }
 }
 
@@ -347,6 +353,7 @@ pub(crate) fn rules() -> Form {
                     }),
                 ),
             ],
+            ..Page::default()
         }],
         ..Form::default()
     }
@@ -379,6 +386,7 @@ pub(crate) fn activity(count: u32) -> Form {
         search_hint: "Search activity".into(),
         page: 0,
         accept: None,
+        assistant: None,
         edits: 0,
         pages: vec![Page {
             title: "Activity".into(),
@@ -402,6 +410,7 @@ pub(crate) fn activity(count: u32) -> Form {
                     ..Table::default()
                 }),
             )],
+            ..Page::default()
         }],
     }
 }
@@ -430,4 +439,234 @@ pub(crate) fn chooser() -> Form {
     table.selected = Some(0);
     table.buttons[0].enabled = true;
     form
+}
+
+pub(crate) const FILES: u16 = 60;
+pub(crate) const PURPOSE: u16 = 61;
+pub(crate) const LEVEL: u16 = 62;
+pub(crate) const ADVANCED: u16 = 63;
+pub(crate) const PROTECT: u16 = 64;
+pub(crate) const PASSWORD: u16 = 65;
+pub(crate) const NO_NAMES: u16 = 66;
+pub(crate) const NAME: u16 = 67;
+pub(crate) const REMOVE: u16 = 3;
+pub(crate) const SUGGESTED: &str = "six words to write down";
+
+fn radio(options: &[(&str, &str, bool)], selected: usize) -> Control {
+    Control::Radio {
+        options: options
+            .iter()
+            .map(|(title, detail, enabled)| RadioOption {
+                title: (*title).into(),
+                detail: (*detail).into(),
+                enabled: *enabled,
+            })
+            .collect(),
+        selected: Some(selected),
+    }
+}
+
+fn step(title: &str, state: &str, question: &str, symbol: &'static str, rows: Vec<Row>) -> Page {
+    Page {
+        title: title.into(),
+        symbol,
+        state: state.into(),
+        question: question.into(),
+        rows,
+    }
+}
+
+/// An assistant with every kind of row that only it has.
+pub(crate) fn assistant() -> Form {
+    let files = Table {
+        columns: columns(&[("Name", 52), ("Size", 18), ("Kind", 30)]),
+        rows: (0..3)
+            .map(|key| TableRow {
+                key,
+                cells: vec![
+                    format!("Photo {key}.jpg"),
+                    "2.4 MB".into(),
+                    "JPG file".into(),
+                ],
+                detail: format!("/Users/ada/Pictures/Photo {key}.jpg"),
+                enabled: true,
+                ..TableRow::default()
+            })
+            .collect(),
+        selected: Some(0),
+        filters: ["Chosen", "All Contents", "Left Out"]
+            .map(Into::into)
+            .to_vec(),
+        buttons: buttons(&[
+            (1, "Add Files…", true),
+            (2, "Add Folders…", true),
+            (REMOVE, "Remove", true),
+        ]),
+        shows_detail: true,
+        short: true,
+        delete: Some(REMOVE),
+        ..Table::default()
+    };
+    let way_out = |warning| Control::Note {
+        warning,
+        button: Some("Use 7z".into()),
+    };
+    Form {
+        title: "New Archive".into(),
+        pages: vec![
+            step(
+                "Files",
+                "3 files, 7.2 MB",
+                "What goes into the archive?",
+                "doc.on.doc",
+                vec![
+                    row(FILES, "Files", "", Control::Table(files)),
+                    row(
+                        6,
+                        "1 item cannot be packed. The rest can.",
+                        "",
+                        way_out(true),
+                    ),
+                    row(7, "Leave Files Out", "", Control::Disclosure(false)),
+                ],
+            ),
+            step(
+                "Purpose",
+                "ZIP",
+                "What is the archive for?",
+                "questionmark.circle",
+                vec![row(
+                    PURPOSE,
+                    "What is the archive for?",
+                    "",
+                    radio(
+                        &[
+                            (
+                                "Send it to anyone",
+                                "ZIP. Every computer and phone opens it.",
+                                true,
+                            ),
+                            (
+                                "As small as possible",
+                                "7z. Packs tighter than ZIP. Opening it needs ArcForge, 7-Zip or a similar program.",
+                                true,
+                            ),
+                            (
+                                "A backup that can be repaired",
+                                "This needs RAR, which ArcForge Free does not write.",
+                                false,
+                            ),
+                        ],
+                        0,
+                    ),
+                )],
+            ),
+            step(
+                "Compression",
+                "Normal",
+                "Fast or small?",
+                "gauge",
+                vec![
+                    row(
+                        LEVEL,
+                        "Compression",
+                        "Good for most files.",
+                        Control::Scale {
+                            stops: (0..10).map(|level| format!("Level {level}")).collect(),
+                            selected: 6,
+                            ends: ["Faster".into(), "Smaller".into()],
+                        },
+                    ),
+                    row(ADVANCED, "Advanced", "", Control::Disclosure(true)),
+                    row(
+                        8,
+                        "ZIP64",
+                        "For files over 4 GB.",
+                        choice(&["When it is needed", "Never"], 0),
+                    ),
+                ],
+            ),
+            step(
+                "Protection",
+                "No password yet",
+                "Does it need a password?",
+                "lock",
+                vec![
+                    row(
+                        PROTECT,
+                        "Does it need a password?",
+                        "",
+                        radio(
+                            &[
+                                (
+                                    "No password",
+                                    "Anyone who has the archive can open it.",
+                                    true,
+                                ),
+                                (
+                                    "A password for the files",
+                                    "The names of the files stay readable.",
+                                    true,
+                                ),
+                            ],
+                            1,
+                        ),
+                    ),
+                    row(
+                        NO_NAMES,
+                        "ZIP cannot hide names. 7z and RAR can.",
+                        "",
+                        way_out(false),
+                    ),
+                    row(
+                        PASSWORD,
+                        "Password",
+                        "A forgotten password cannot be recovered.",
+                        Control::NewPassword(NewPassword {
+                            field: "Password".into(),
+                            repeat: "Verify".into(),
+                            reveal: "Show Password".into(),
+                            suggest: "Suggest Password".into(),
+                            matching: "The passwords match.".into(),
+                            differing: "The passwords do not match.".into(),
+                            button: "Set Password…".into(),
+                            suggestion: Suggestion::new(|| Some(Secret::new(SUGGESTED.into()))),
+                        }),
+                    ),
+                ],
+            ),
+            step(
+                "Save",
+                "Desktop",
+                "Where does it go?",
+                "folder",
+                vec![
+                    row(NAME, "Name", "", value("Photos.zip", "")),
+                    row(
+                        9,
+                        "Folder",
+                        "/Users/ada/Desktop",
+                        choice(&["Desktop", "Choose Folder…"], 0),
+                    ),
+                    row(
+                        10,
+                        "3 files, 7.2 MB, in “Photos.zip” in Desktop. Normal compression. No password.",
+                        "",
+                        Control::Note {
+                            warning: false,
+                            button: None,
+                        },
+                    ),
+                ],
+            ),
+        ],
+        assistant: Some(Assistant {
+            status: "1 item cannot be packed.".into(),
+            back: "Back".into(),
+            forward: "Continue".into(),
+            finish: "Create".into(),
+            can_finish: true,
+        }),
+        ..Form::default()
+    }
 }

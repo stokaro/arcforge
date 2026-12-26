@@ -758,7 +758,7 @@ fn nothing_overlaps_or_is_cut_off(_: MainThreadMarker) {
     }
 }
 
-fn nothing_overlaps_in(mut form: Form) {
+pub(crate) fn nothing_overlaps_in(mut form: Form) {
     let driven = Driven::new(form.clone());
     let least = driven.window.contentMinSize();
     for page in 0..form.pages.len() {

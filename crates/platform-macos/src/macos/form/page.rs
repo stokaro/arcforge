@@ -4,6 +4,7 @@
 //! out over plain `NSBox` groups.
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use arcforge_form::{Accept, Control, Form, FormEvent, Page, Row};
 use objc2::rc::Retained;
@@ -17,7 +18,9 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{MainThreadMarker, NSRange, NSRect, NSSize};
 
+use super::blocks::Block;
 use super::host::FormHost;
+use super::password::PasswordPane;
 use super::table::TablePane;
 use super::{rect, tag_of, text};
 
@@ -47,12 +50,17 @@ const SHORT_LIST_HEIGHT: f64 = 122.0;
 /// The last list with its title and buttons gets smaller than this only with
 /// the page. The notes of the rows above it take up to three lines.
 const LEAST_PANE: f64 = 170.0;
+/// The question of an assistant's page: as large as a second title of macOS.
+const QUESTION_SIZE: f64 = 17.0;
+const UNDER_QUESTION: f64 = 14.0;
 
 /// The views of the page on screen.
 pub(super) struct Shown {
     /// The page's position, or None for the results of a search.
     pub(super) place: Option<usize>,
     accept: Option<Accept>,
+    /// The question of an assistant's page, over its rows.
+    question: Option<Retained<NSTextField>>,
     rows: Vec<RowViews>,
     groups: Vec<Group>,
 }
@@ -61,6 +69,7 @@ pub(super) enum RowViews {
     Heading(Labels),
     Setting(Box<Setting>),
     Table(Box<TablePane>),
+    Block(Box<Block>),
 }
 
 /// The surface behind rows that follow each other without a heading.
@@ -113,9 +122,14 @@ struct Edit {
 /// The selected option of `row`.
 pub(super) fn chosen(row: &Row) -> Option<usize> {
     match &row.control {
-        Control::Choice { selected, .. } => Some(*selected),
+        Control::Choice { selected, .. } | Control::Scale { selected, .. } => Some(*selected),
         _ => None,
     }
+}
+
+/// Whether the rows of a disclosure are shown.
+pub(super) fn is_open(row: &Row) -> bool {
+    matches!(row.control, Control::Disclosure(true))
 }
 
 impl Shown {
@@ -130,7 +144,9 @@ impl Shown {
         let mtm = host.mtm();
         let mut groups: Vec<Group> = Vec::new();
         for (index, row) in page.rows.iter().enumerate() {
-            if matches!(row.control, Control::Heading | Control::Table(_)) {
+            if matches!(row.control, Control::Heading | Control::Table(_))
+                || !Block::is_grouped(&row.control)
+            {
                 continue;
             }
             match groups.last_mut().filter(|group| group.rows.end == index) {
@@ -169,6 +185,12 @@ impl Shown {
                     RowViews::Table(Box::new(pane))
                 }
                 _ => {
+                    if let Some(block) = Block::new(host, row) {
+                        for view in block.views() {
+                            document.addSubview(&view);
+                        }
+                        return RowViews::Block(Box::new(block));
+                    }
                     let setting = Setting::new(host, row);
                     setting.labels.add_to(document);
                     document.addSubview(setting.control.view());
@@ -176,9 +198,18 @@ impl Shown {
                 }
             })
             .collect();
+        let question = form.assistant.as_ref().map(|_| {
+            let label = NSTextField::wrappingLabelWithString(&text(&page.question), mtm);
+            label.setSelectable(false);
+            label.setFont(Some(&NSFont::boldSystemFontOfSize(QUESTION_SIZE)));
+            label.setAccessibilityRole(Some(&text("AXHeading")));
+            document.addSubview(&label);
+            label
+        });
         Self {
             place,
             accept: form.accept.clone(),
+            question,
             rows,
             groups,
         }
@@ -197,6 +228,7 @@ impl Shown {
                     RowViews::Heading(_) => matches!(row.control, Control::Heading),
                     RowViews::Setting(setting) => setting.fits(row),
                     RowViews::Table(pane) => pane.fits(row),
+                    RowViews::Block(block) => block.fits(row),
                 })
     }
 
@@ -206,8 +238,15 @@ impl Shown {
     pub(super) fn apply(&self, page: &Page, form: &Form, query: &str, answered: bool) -> bool {
         let mut moved = false;
         let mut above = page.title.as_str();
+        if let Some(question) = &self.question
+            && question.stringValue().to_string() != page.question
+        {
+            question.setStringValue(&text(&page.question));
+            moved = true;
+        }
         for (views, row) in self.rows.iter().zip(&page.rows) {
             moved |= match views {
+                RowViews::Block(block) => block.apply(row),
                 RowViews::Heading(labels) => labels.apply(row),
                 RowViews::Setting(setting) => setting.apply(row, answered),
                 RowViews::Table(pane) => {
@@ -231,6 +270,18 @@ impl Shown {
         })
     }
 
+    pub(super) fn blocks(&self) -> impl Iterator<Item = &Block> {
+        self.rows.iter().filter_map(|views| match views {
+            RowViews::Block(block) => Some(&**block),
+            _ => None,
+        })
+    }
+
+    /// The fields for a new password, when they are on this page.
+    pub(super) fn password(&self) -> Option<&Rc<PasswordPane>> {
+        self.blocks().find_map(Block::password)
+    }
+
     fn settings(&self) -> impl Iterator<Item = &Setting> {
         self.rows.iter().filter_map(|views| match views {
             RowViews::Setting(setting) => Some(&**setting),
@@ -241,17 +292,39 @@ impl Shown {
     /// Lay the page out `width` wide over a window part `height` high.
     /// Returns the height the page takes.
     pub(super) fn lay_out(&self, width: f64, height: f64, under_bar: bool) -> f64 {
+        // The last list takes what the page leaves, also when rows follow
+        // it. Their height is known only after they were laid out once.
+        let used = self.lay_out_with(width, height, under_bar, 0.0);
+        match self.rows.iter().rposition(is_table) {
+            Some(at) if at + 1 < self.rows.len() => {
+                let least = self.lay_out_with(width, 0.0, under_bar, 0.0);
+                self.lay_out_with(width, height, under_bar, (height - least).max(0.0))
+            }
+            _ => used,
+        }
+    }
+
+    /// `spare` is what the last list gets more than its least height when
+    /// rows follow it.
+    fn lay_out_with(&self, width: f64, height: f64, under_bar: bool, spare: f64) -> f64 {
         let table = self.panes().next().is_some();
         let space = (width - 2.0 * MARGIN).max(0.0);
         let inner = if table { space } else { space.min(WIDEST) };
         let left = ((width - inner) / 2.0).floor();
         // A toolbar over the page brings its own space.
         let mut top = if under_bar { 16.0 } else { MARGIN };
+        if let Some(question) = &self.question {
+            let height = text_size(question, inner).height;
+            place(question, rect(left, top, inner, height));
+            top += height + UNDER_QUESTION;
+        }
+        let last_table = self.rows.iter().rposition(is_table);
         let mut groups = self.groups.iter();
         let mut index = 0;
         while let Some(views) = self.rows.get(index) {
             if index > 0 {
-                let after_heading = matches!(self.rows[index - 1], RowViews::Heading(_));
+                let after_heading = matches!(self.rows[index - 1], RowViews::Heading(_))
+                    || is_disclosure(&self.rows[index - 1]);
                 top += if after_heading {
                     UNDER_HEADING
                 } else {
@@ -274,13 +347,22 @@ impl Shown {
                         } else {
                             LIST_HEIGHT
                         };
-                        pane.height(list, inner)
+                        let least = pane.height(list, inner);
+                        if last_table == Some(index) {
+                            least + spare
+                        } else {
+                            least
+                        }
                     };
                     pane.lay_out(rect(left, top, inner, tall));
                     top += tall;
                     index += 1;
                 }
-                RowViews::Setting(_) => {
+                RowViews::Block(block) if is_disclosure(views) => {
+                    top += block.lay_out(left + INSET, top, inner - 2.0 * INSET);
+                    index += 1;
+                }
+                RowViews::Setting(_) | RowViews::Block(_) => {
                     let group = groups.next().expect("each run of settings has a group");
                     top = self.lay_out_group(group, left, top, inner);
                     index = group.rows.end;
@@ -299,9 +381,13 @@ impl Shown {
                     rect(left + INSET, bottom, width - 2.0 * INSET, 1.0),
                 );
             }
-            if let RowViews::Setting(setting) = views {
-                bottom += setting.lay_out(left + INSET, bottom, width - 2.0 * INSET);
-            }
+            bottom += match views {
+                RowViews::Setting(setting) => {
+                    setting.lay_out(left + INSET, bottom, width - 2.0 * INSET)
+                }
+                RowViews::Block(block) => block.lay_out(left + INSET, bottom, width - 2.0 * INSET),
+                RowViews::Heading(_) | RowViews::Table(_) => 0.0,
+            };
         }
         place(&group.back, rect(left, top, width, bottom - top));
         bottom
@@ -320,8 +406,10 @@ impl Shown {
             views.push(super::view(&group.back));
             views.extend(group.lines.iter().map(|line| super::view(line)));
         }
+        views.extend(self.question.iter().map(|label| super::view(&**label)));
         for row in &self.rows {
             match row {
+                RowViews::Block(block) => views.extend(block.views()),
                 RowViews::Heading(labels) => views.extend(labels.views()),
                 RowViews::Setting(setting) => {
                     views.extend(setting.labels.views());
@@ -407,6 +495,7 @@ impl Shown {
             .iter()
             .flat_map(|views| match views {
                 RowViews::Heading(_) => Vec::new(),
+                RowViews::Block(block) => block.stops(),
                 RowViews::Setting(setting) => vec![super::view(setting.control.view())],
                 RowViews::Table(pane) => pane.stops(),
             })
@@ -422,6 +511,15 @@ impl Shown {
                 && stop
                     .downcast_ref::<NSControl>()
                     .is_none_or(NSControl::isEnabled)
+        })
+    }
+
+    /// The first field to type in, for a page that the user came to with
+    /// the button that goes on.
+    pub(super) fn first_text(&self) -> Option<Retained<NSView>> {
+        self.stops().into_iter().find(|stop| {
+            stop.downcast_ref::<NSTextField>()
+                .is_some_and(|field| field.isEnabled())
         })
     }
 
@@ -492,6 +590,14 @@ impl Shown {
             }
         }
     }
+}
+
+fn is_table(views: &RowViews) -> bool {
+    matches!(views, RowViews::Table(_))
+}
+
+fn is_disclosure(views: &RowViews) -> bool {
+    matches!(views, RowViews::Block(block) if block.is_disclosure())
 }
 
 impl Edit {
@@ -583,6 +689,23 @@ impl Labels {
             bottom += height;
         }
         bottom
+    }
+
+    /// The title alone. Returns its bottom.
+    pub(super) fn lay_out_title(&self, left: f64, top: f64, width: f64) -> f64 {
+        let height = text_size(&self.title, width).height;
+        place(&self.title, rect(left, top, width, height));
+        top + height
+    }
+
+    /// The explanation alone, where it does not stand under the title.
+    pub(super) fn lay_out_detail(&self, left: f64, top: f64, width: f64) -> f64 {
+        if self.detail.isHidden() {
+            return top;
+        }
+        let height = text_size(&self.detail, width).height;
+        place(&self.detail, rect(left, top, width, height));
+        top + height
     }
 
     pub(super) fn height(&self, width: f64) -> f64 {
@@ -756,14 +879,13 @@ impl ControlView {
                         settled: RefCell::new(String::new()),
                     }
                 }
-                Control::Button { .. } | Control::Heading | Control::Table(_) => {
-                    Self::Button(NSButton::buttonWithTitle_target_action(
-                        &text(""),
-                        Some(host),
-                        Some(sel!(formPress:)),
-                        mtm,
-                    ))
-                }
+                // The others have views of their own.
+                _ => Self::Button(NSButton::buttonWithTitle_target_action(
+                    &text(""),
+                    Some(host),
+                    Some(sel!(formPress:)),
+                    mtm,
+                )),
             }
         }
     }

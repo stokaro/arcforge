@@ -460,6 +460,7 @@ impl ArchiveWorkspace {
                 title,
                 symbol: "line.3.horizontal.decrease.circle",
                 rows,
+                ..Page::default()
             }],
             ..Form::default()
         })

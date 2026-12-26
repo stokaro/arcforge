@@ -194,6 +194,7 @@ impl ArchiveWorkspace {
                         ..Table::default()
                     }),
                 }],
+                ..Page::default()
             }],
             page: 0,
             search_hint: "Type what you want to do".into(),

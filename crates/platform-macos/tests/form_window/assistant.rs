@@ -1,0 +1,310 @@
+//! An assistant: steps with their state, a question on each page, and the
+//! buttons under them.
+
+use arcforge_form::{Control, Form, FormEvent, PasswordEntry, Secret};
+use objc2::rc::Retained;
+use objc2::{MainThreadMarker, sel};
+use objc2_app_kit::{
+    NSAccessibility, NSButton, NSControlStateValueOff, NSControlStateValueOn, NSSecureTextField,
+    NSSlider, NSTableView, NSTextField,
+};
+
+use super::Test;
+use super::drive::{Driven, labels, send, wait};
+use super::forms::{
+    self, ADVANCED, FILES, LEVEL, NAME, NO_NAMES, PASSWORD, PURPOSE, REMOVE, SUGGESTED,
+};
+use super::pages::nothing_overlaps_in;
+
+pub(crate) const TESTS: &[Test] = &[
+    ("an_assistant_has_steps", an_assistant_has_steps),
+    ("return_goes_on_and_creates_at_the_end", return_goes_on),
+    ("the_steps_and_buttons_open_pages", steps_and_buttons),
+    ("create_works_when_the_form_says_so", create_works),
+    ("a_choice_of_radio_buttons_is_reported", radio_buttons),
+    ("the_slider_reports_its_stop", slider),
+    ("a_disclosure_and_a_way_out_are_buttons", way_out),
+    ("a_password_counts_when_both_are_the_same", password),
+    (
+        "a_password_stays_while_another_page_is_shown",
+        password_stays,
+    ),
+    ("a_suggested_password_is_shown", suggestion),
+    ("nothing_overlaps_in_an_assistant", overlaps),
+    ("delete_removes_the_selected_file", delete),
+    ("escape_leaves_an_assistant_once", escape),
+];
+
+fn on(page: usize) -> Form {
+    Form {
+        page,
+        ..forms::assistant()
+    }
+}
+
+fn name(key: u16) -> String {
+    format!("row.{key}")
+}
+
+fn button(driven: &Driven, name: &str) -> Retained<NSButton> {
+    driven.view(name)
+}
+
+fn an_assistant_has_steps(_: MainThreadMarker) {
+    let driven = Driven::new(on(1));
+    let list = driven.view::<NSTableView>("pages");
+    assert_eq!(list.numberOfRows(), 5);
+    assert_eq!(list.selectedRow(), 1);
+    assert_eq!(
+        list.accessibilityLabel().unwrap().to_string(),
+        "Steps",
+        "a screen reader hears what the list is"
+    );
+    let shown = labels(&driven.window.contentView().unwrap());
+    for text in [
+        "3 files, 7.2 MB",
+        "No password yet",
+        "What is the archive for?",
+        "1 item cannot be packed.",
+    ] {
+        assert!(shown.iter().any(|label| label == text), "{text}: {shown:?}");
+    }
+    assert!(driven.find("search").is_none(), "steps have no search");
+
+    let mut form = on(1);
+    form.pages[1].state = "7z".into();
+    driven.update(form);
+    driven.window.layoutIfNeeded();
+    let shown = labels(&driven.window.contentView().unwrap());
+    assert!(shown.iter().any(|label| label == "7z"), "{shown:?}");
+}
+
+fn return_goes_on(_: MainThreadMarker) {
+    let driven = Driven::new(on(0));
+    let key = |name: &str| button(&driven, name).keyEquivalent().to_string();
+    assert_eq!(
+        (key("forward").as_str(), key("finish").as_str()),
+        ("\r", "")
+    );
+    driven.update(on(4));
+    assert_eq!(
+        (key("forward").as_str(), key("finish").as_str()),
+        ("", "\r")
+    );
+    assert!(!button(&driven, "forward").isEnabled());
+    // Command-Return creates on every page.
+    driven.update(on(1));
+    assert!(driven.shortcut("\r"));
+    assert_eq!(driven.events(), [FormEvent::Finish]);
+}
+
+fn steps_and_buttons(_: MainThreadMarker) {
+    let driven = Driven::new(on(0));
+    assert!(!button(&driven, "back").isEnabled());
+    driven.click("forward");
+    assert_eq!(driven.events(), [FormEvent::Page(1)]);
+    // The page is there before the workspace answers.
+    assert!(driven.find(&format!("row.{PURPOSE}.option.0")).is_some());
+    driven.click("back");
+    driven.select("pages", 4);
+    assert_eq!(driven.events(), [FormEvent::Page(0), FormEvent::Page(4)]);
+    // The button that goes on puts the keyboard in the first field.
+    driven.click("back");
+    driven.click("forward");
+    assert_eq!(driven.editor().string().to_string(), "Photos.zip");
+    driven.events();
+}
+
+fn create_works(_: MainThreadMarker) {
+    let mut form = on(2);
+    let driven = Driven::new(form.clone());
+    driven.click("finish");
+    assert_eq!(driven.events(), [FormEvent::Finish]);
+    form.assistant.as_mut().unwrap().can_finish = false;
+    driven.update(form);
+    assert!(!button(&driven, "finish").isEnabled());
+    assert!(driven.shortcut("\r"), "the key does not go to the menu");
+    assert_eq!(driven.events(), []);
+
+    // A name that is being typed counts.
+    let driven = Driven::new(on(4));
+    driven.focus(&name(NAME));
+    driven.type_text("Beach.zip");
+    driven.click("finish");
+    assert_eq!(
+        driven.events(),
+        [
+            FormEvent::Edit {
+                row: NAME,
+                text: "Beach.zip".into()
+            },
+            FormEvent::Finish
+        ]
+    );
+}
+
+fn radio_buttons(_: MainThreadMarker) {
+    let driven = Driven::new(on(1));
+    let option = |index| button(&driven, &format!("row.{PURPOSE}.option.{index}"));
+    assert_eq!(option(0).state(), NSControlStateValueOn);
+    assert!(!option(2).isEnabled(), "what is not possible is off");
+    driven.click(&format!("row.{PURPOSE}.option.1"));
+    assert_eq!(
+        driven.events(),
+        [FormEvent::Choose {
+            row: PURPOSE,
+            option: 1
+        }]
+    );
+    assert_eq!(option(0).state(), NSControlStateValueOff);
+    // The workspace refuses.
+    driven.update(on(1));
+    assert_eq!(option(0).state(), NSControlStateValueOn);
+    assert_eq!(
+        option(1).accessibilityHelp().unwrap().to_string(),
+        "7z. Packs tighter than ZIP. Opening it needs ArcForge, 7-Zip or a similar program."
+    );
+}
+
+fn slider(_: MainThreadMarker) {
+    let driven = Driven::new(on(2));
+    let slider = driven.view::<NSSlider>(&name(LEVEL));
+    assert_eq!(
+        (slider.numberOfTickMarks(), slider.doubleValue()),
+        (10, 6.0)
+    );
+    slider.setDoubleValue(9.0);
+    send(&slider);
+    send(&slider);
+    let sent = FormEvent::Choose {
+        row: LEVEL,
+        option: 9,
+    };
+    assert_eq!(driven.events(), [sent.clone(), sent], "until the answer");
+    let mut form = on(2);
+    if let Control::Scale { selected, .. } = &mut form.pages[2].rows[0].control {
+        *selected = 9;
+    }
+    driven.update(form);
+    let shown = labels(&driven.window.contentView().unwrap());
+    assert!(shown.iter().any(|label| label == "Level 9"), "{shown:?}");
+    assert_eq!(driven.events(), []);
+}
+
+fn way_out(_: MainThreadMarker) {
+    let driven = Driven::new(on(2));
+    driven.click(&name(ADVANCED));
+    assert_eq!(
+        driven.events(),
+        [FormEvent::Toggle {
+            row: ADVANCED,
+            on: false
+        }]
+    );
+    driven.update(on(3));
+    driven.click(&name(NO_NAMES));
+    assert_eq!(driven.events(), [FormEvent::Press { row: NO_NAMES }]);
+}
+
+/// Type `text` into one of the password fields.
+fn type_password(driven: &Driven, field: usize, text: &str) {
+    let name = format!("row.{PASSWORD}.secure.{field}");
+    driven.focus(&name);
+    driven.type_text(text);
+}
+
+fn entry(entry: PasswordEntry) -> FormEvent {
+    FormEvent::Password {
+        row: PASSWORD,
+        entry,
+    }
+}
+
+fn same(text: &str) -> FormEvent {
+    entry(PasswordEntry::Same(Secret::new(text.into())))
+}
+
+fn password(_: MainThreadMarker) {
+    let driven = Driven::new(on(3));
+    let field = driven.view::<NSSecureTextField>(&format!("row.{PASSWORD}.secure.0"));
+    assert_eq!(field.accessibilityLabel().unwrap().to_string(), "Password");
+    type_password(&driven, 0, "tree frog");
+    assert_eq!(driven.events(), [entry(PasswordEntry::Differs)]);
+    type_password(&driven, 1, "tree frog");
+    assert_eq!(driven.events(), [same("tree frog")]);
+    let shown = labels(&driven.window.contentView().unwrap());
+    assert!(shown.iter().any(|label| label == "The passwords match."));
+    type_password(&driven, 1, "!");
+    assert_eq!(driven.events().last(), Some(&entry(PasswordEntry::Differs)));
+}
+
+fn password_stays(_: MainThreadMarker) {
+    let driven = Driven::new(on(3));
+    type_password(&driven, 0, "tree frog");
+    type_password(&driven, 1, "tree frog");
+    driven.events();
+    driven.click("back");
+    driven.click("forward");
+    assert_eq!(driven.events(), [FormEvent::Page(2), FormEvent::Page(3)]);
+    let typed = |field: usize| driven.value(&format!("row.{PASSWORD}.secure.{field}"));
+    assert_eq!([typed(0), typed(1)], ["tree frog", "tree frog"]);
+
+    // Without a password on this page the fields are emptied.
+    let mut form = on(3);
+    form.pages[3].rows.retain(|row| row.key != PASSWORD);
+    driven.update(form);
+    driven.update(on(3));
+    assert_eq!([typed(0), typed(1)], ["", ""]);
+    assert_eq!(driven.events(), []);
+}
+
+fn suggestion(_: MainThreadMarker) {
+    let driven = Driven::new(on(3));
+    driven.click(&format!("row.{PASSWORD}.suggest"));
+    assert_eq!(driven.events(), [same(SUGGESTED)]);
+    let plain = driven.view::<NSTextField>(&format!("row.{PASSWORD}.plain.0"));
+    assert!(!plain.isHidden(), "it is there to be written down");
+    assert_eq!(plain.stringValue().to_string(), SUGGESTED);
+    // Hiding it again keeps it.
+    driven.click(&format!("row.{PASSWORD}.reveal"));
+    assert!(plain.isHidden());
+    assert_eq!(
+        plain.stringValue().to_string(),
+        "",
+        "no readable copy stays"
+    );
+    let hidden = driven.value(&format!("row.{PASSWORD}.secure.1"));
+    assert_eq!(hidden, SUGGESTED);
+}
+
+fn overlaps(_: MainThreadMarker) {
+    // The views of a radio group count from its own bottom, so the pages
+    // are looked at one by one.
+    for page in [0, 2, 4] {
+        let mut form = forms::assistant();
+        form.pages = vec![form.pages[page].clone(), form.pages[page].clone()];
+        nothing_overlaps_in(form);
+    }
+}
+
+fn delete(_: MainThreadMarker) {
+    let driven = Driven::new(on(0));
+    driven.focus(&name(FILES));
+    driven.key("\u{7f}", 51);
+    assert_eq!(
+        driven.events(),
+        [FormEvent::TableButton {
+            row: FILES,
+            button: REMOVE,
+            item: Some(0)
+        }]
+    );
+}
+
+fn escape(_: MainThreadMarker) {
+    let driven = Driven::new(on(3));
+    driven.focus(&format!("row.{PASSWORD}.secure.0"));
+    driven.command(sel!(cancelOperation:));
+    wait();
+    assert_eq!(driven.events(), [FormEvent::Closed]);
+}

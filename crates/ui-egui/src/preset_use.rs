@@ -57,7 +57,7 @@ pub const EDIT_PRESETS: &str = "Edit Presets…";
 pub(super) struct Used<T> {
     pub name: String,
     pub values: T,
-    approved: bool,
+    pub approved: bool,
 }
 
 impl<T> Used<T> {
@@ -132,33 +132,34 @@ pub(super) fn filter_sentence(
     }
 }
 
-/// What the worker does for the preset of a new archive while it plans the
-/// inputs: it looks at the folder, and into the credential store.
-pub(super) struct CreationCheck {
-    pub resolved: ResolvedCreate,
+/// What the worker does for a new archive while it plans the inputs: it
+/// looks at the folder, and into the credential store.
+pub(super) struct CreationLook {
+    pub folder: Option<PathBuf>,
     /// Where the password of the archive is, when it needs one now.
     pub password: Option<(RememberedPasswords, CredentialId)>,
 }
 
-/// What the worker found for the preset of a new archive.
+/// What the worker found for a new archive.
 #[derive(Default)]
 pub(super) struct CreationFindings {
-    /// The folder of the preset cannot be used.
+    /// Why the folder cannot be used.
     pub folder: Option<String>,
     pub password: Option<ArchivePassword>,
     /// Why there is no password from the store.
     pub no_password: Option<String>,
 }
 
-impl CreationCheck {
+impl CreationLook {
     pub fn run(&self) -> CreationFindings {
+        let gone = self.folder.as_ref().filter(|folder| !folder.is_dir());
         let mut found = CreationFindings {
-            folder: self
-                .resolved
-                .problems(None)
-                .into_iter()
-                .find(|problem| problem.setting == PresetSetting::Destination)
-                .map(|problem| problem.to_string()),
+            folder: gone.map(|folder| {
+                format!(
+                    "The folder {} is not there. The archive goes to the folder of the files.",
+                    super::native_path::display(folder)
+                )
+            }),
             ..CreationFindings::default()
         };
         if let Some((store, id)) = &self.password {
@@ -404,6 +405,52 @@ impl ArchiveWorkspace {
         menu
     }
 
+    /// The preset for new archives at `index` in the menus, ready to fill in
+    /// the pages, or why it cannot be used.
+    pub(super) fn usable_creation_preset(
+        &self,
+        index: usize,
+    ) -> Option<Result<Used<CreatePreset>, String>> {
+        if !self.has(EditionFeature::Automation) {
+            return None;
+        }
+        let (item, preset) = self.listed_presets(PresetKind::Create).nth(index)?;
+        let Preset::Create(values) = preset else {
+            return None;
+        };
+        let used = Used {
+            name: item.name.clone(),
+            values: values.clone(),
+            approved: self.stored.preset_programs_approved(item),
+        };
+        Some(match self.creation_preset_problem(&used) {
+            None => Ok(used),
+            Some((reason, _)) => Err(format!(
+                "The preset “{}” cannot be used. {reason}",
+                escape_display(&used.name)
+            )),
+        })
+    }
+
+    /// The names of the presets of `kind`, as a menu has them.
+    pub(super) fn preset_names(&self, kind: PresetKind) -> Vec<String> {
+        if !self.has(EditionFeature::Automation) {
+            return Vec::new();
+        }
+        self.listed_presets(kind)
+            .map(|(item, _)| escape_display(&item.name))
+            .collect()
+    }
+
+    fn creation_preset_problem(&self, used: &Used<CreatePreset>) -> Option<(String, bool)> {
+        let plan = used.resolve(CreatePreset::default(), &[], &self.stored);
+        unusable(
+            plan.static_problems(),
+            plan.filter.as_ref(),
+            !plan.unapproved_programs.is_empty(),
+        )
+    }
+
     /// The preset for an operation: the one of `choice`, or the default.
     /// One that cannot be used opens in its window with the reason, unless
     /// it is the default: that one must not keep the user from working.
@@ -466,14 +513,7 @@ impl ArchiveWorkspace {
                 Preset::Create(values) => Some(values.clone()),
                 Preset::Extract(_) => None,
             },
-            |workspace, used| {
-                let plan = used.resolve(CreatePreset::default(), &[], &workspace.stored);
-                unusable(
-                    plan.static_problems(),
-                    plan.filter.as_ref(),
-                    !plan.unapproved_programs.is_empty(),
-                )
-            },
+            Self::creation_preset_problem,
         )
     }
 

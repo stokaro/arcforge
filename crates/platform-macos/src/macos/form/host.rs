@@ -12,11 +12,11 @@ use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibility, NSButton, NSControl, NSControlStateValueOn, NSControlTextEditingDelegate,
-    NSPopUpButton, NSSearchField, NSSearchFieldDelegate, NSSegmentedControl, NSSwitch,
-    NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate, NSTextField,
-    NSTextFieldDelegate, NSTextView, NSToolbar, NSToolbarDelegate, NSToolbarItemIdentifier,
-    NSUserInterfaceItemIdentification, NSView, NSWindow, NSWindowCollectionBehavior,
-    NSWindowDelegate, NSWindowStyleMask, NSWindowTabbingMode,
+    NSPasteboardTypeFileURL, NSPopUpButton, NSSearchField, NSSearchFieldDelegate,
+    NSSegmentedControl, NSSlider, NSSwitch, NSTableColumn, NSTableView, NSTableViewDataSource,
+    NSTableViewDelegate, NSTextField, NSTextFieldDelegate, NSTextView, NSToolbar,
+    NSToolbarDelegate, NSToolbarItemIdentifier, NSUserInterfaceItemIdentification, NSView,
+    NSWindow, NSWindowCollectionBehavior, NSWindowDelegate, NSWindowStyleMask, NSWindowTabbingMode,
 };
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect,
@@ -24,7 +24,8 @@ use objc2_foundation::{
 };
 
 use super::page::{self, Shown};
-use super::root::{Kind, Root, toolbar_items};
+use super::password::PasswordPane;
+use super::root::{self, Kind, Root, toolbar_items};
 use super::table::{self, TablePane};
 use super::{FormPanel, PAGES_TAG, row_key, tag_of, text, view};
 
@@ -52,6 +53,11 @@ pub(in crate::macos) struct HostState {
     /// Content views that a form of another kind replaced. A window handle
     /// may still name one.
     pub(super) retired: RefCell<Vec<Retained<NSView>>>,
+    /// The window that this one is a sheet on.
+    pub(super) parent: Option<Retained<NSWindow>>,
+    /// The fields for a new password. They keep their text while another
+    /// page is on screen.
+    password: RefCell<Option<Rc<PasswordPane>>>,
 }
 
 define_class!(
@@ -74,6 +80,7 @@ define_class!(
                 return;
             }
             self.commit_edits();
+            self.clear_password();
             self.notify(FormEvent::Closed);
         }
     }
@@ -224,6 +231,62 @@ define_class!(
             }
         }
 
+        #[unsafe(method(formRadio:))]
+        fn radio(&self, sender: &NSButton) {
+            let option = self.shown().and_then(|shown| {
+                shown.blocks().find_map(|block| Some((block.key, block.option(sender)?)))
+            });
+            if let Some((row, option)) = option {
+                self.notify(FormEvent::Choose { row, option });
+            }
+        }
+
+        #[unsafe(method(formScale:))]
+        fn scale(&self, sender: &NSSlider) {
+            if let Some(row) = row_key(sender) {
+                let option = sender.doubleValue().round().max(0.0) as usize;
+                let now = self.form().row(row).and_then(page::chosen);
+                if now != Some(option) {
+                    self.notify(FormEvent::Choose { row, option });
+                }
+            }
+        }
+
+        // SAFETY: Both buttons of a disclosure send this. The title does not
+        // change its own state, so the form says what the new one is.
+        #[unsafe(method(formDisclose:))]
+        fn disclose(&self, sender: &NSButton) {
+            if let Some(row) = row_key(sender) {
+                let open = self.form().row(row).is_some_and(page::is_open);
+                self.notify(FormEvent::Toggle { row, on: !open });
+            }
+        }
+
+        #[unsafe(method(formReveal:))]
+        fn reveal_password(&self, _sender: &NSButton) {
+            if let Some(pane) = self.password() {
+                self.quietly(|| pane.reveal());
+            }
+        }
+
+        #[unsafe(method(formSuggest:))]
+        fn suggest_password(&self, _sender: &NSButton) {
+            let Some(pane) = self.password() else {
+                return;
+            };
+            if self.quietly(|| pane.suggest()) {
+                self.password_typed(&pane);
+            } else {
+                super::super::password::beep();
+            }
+        }
+
+        // SAFETY: The buttons under an assistant send this.
+        #[unsafe(method(formStep:))]
+        fn step(&self, sender: &NSButton) {
+            self.press_step(sender.tag());
+        }
+
         #[unsafe(method(formPress:))]
         fn press(&self, sender: &NSButton) {
             if let Some(row) = row_key(sender) {
@@ -301,8 +364,10 @@ impl FormHost {
         mtm: MainThreadMarker,
         identifier: &str,
         form: Form,
+        parent: Option<Retained<NSWindow>>,
         notify: Box<dyn Fn(FormEvent)>,
     ) -> Retained<Self> {
+        let takes_files = form.assistant.is_some();
         let sent_edits = Cell::new(form.edits);
         let allocated = Self::alloc(mtm).set_ivars(HostState {
             notify,
@@ -318,6 +383,8 @@ impl FormHost {
             sent_edits,
             held: Cell::new(false),
             retired: RefCell::new(Vec::new()),
+            parent,
+            password: RefCell::new(None),
         });
         // SAFETY: NSObject's initializer takes no arguments.
         let host: Retained<Self> = unsafe { msg_send![super(allocated), init] };
@@ -337,6 +404,11 @@ impl FormHost {
         );
         panel.setAutorecalculatesKeyViewLoop(true);
         panel.setDelegate(Some(ProtocolObject::from_ref(&*host)));
+        if takes_files {
+            // SAFETY: AppKit exports this constant.
+            let kind = unsafe { NSPasteboardTypeFileURL };
+            panel.registerForDraggedTypes(&NSArray::from_slice(&[kind]));
+        }
         let _ = host.ivars().window.set(panel);
         host
     }
@@ -368,8 +440,11 @@ impl FormHost {
                 .map(|field| view(field));
             let table = self
                 .shown()
-                .filter(|_| root.kind == Kind::Table)
+                .filter(|_| matches!(root.kind, Kind::Table | Kind::Assistant))
                 .and_then(|shown| shown.panes().next().map(|pane| view(&pane.table)));
+            if root.kind == Kind::Assistant {
+                return table.or(list);
+            }
             list.or(search).or(table)
         });
         window.setInitialFirstResponder(first.as_deref());
@@ -458,13 +533,145 @@ impl FormHost {
         let field = notification
             .object()
             .and_then(|object| object.downcast::<NSTextField>().ok());
-        if let Some(field) = field
-            && let Some(shown) = self.shown()
-            && let Some(event) = shown.type_text(&field, &self.form())
-        {
-            self.notify(event);
+        if let Some(field) = field {
+            let pane = self.password().filter(|pane| pane.owns(&field));
+            if let Some(pane) = pane {
+                self.password_typed(&pane);
+            } else if let Some(shown) = self.shown()
+                && let Some(event) = shown.type_text(&field, &self.form())
+            {
+                self.notify(event);
+            }
         }
         self.release_soon();
+    }
+
+    /// Take the text of `field` from its delegate callbacks.
+    pub(super) fn follow_text(&self, field: &NSTextField) {
+        // SAFETY: The host outlives the window's use of the field, which
+        // holds its delegate weakly.
+        unsafe { field.setDelegate(Some(ProtocolObject::from_ref(self))) };
+    }
+
+    /// The fields for a new password, made once for the window.
+    pub(super) fn password_pane(
+        &self,
+        key: u16,
+        fields: &arcforge_form::NewPassword,
+    ) -> Rc<PasswordPane> {
+        let kept = self.password().filter(|pane| pane.key == key);
+        kept.unwrap_or_else(|| {
+            let pane = Rc::new(PasswordPane::new(self, key, fields));
+            self.ivars().password.replace(Some(pane.clone()));
+            pane
+        })
+    }
+
+    fn password(&self) -> Option<Rc<PasswordPane>> {
+        self.ivars().password.borrow().clone()
+    }
+
+    fn password_typed(&self, pane: &PasswordPane) {
+        let entry = pane.entry();
+        self.notify(FormEvent::Password {
+            row: pane.key,
+            entry,
+        });
+    }
+
+    /// Take the typed password out of the controls.
+    pub(super) fn clear_password(&self) {
+        if let Some(pane) = self.password() {
+            self.quietly(|| pane.clear());
+        }
+    }
+
+    pub(super) fn takes_files(&self) -> bool {
+        self.form().assistant.is_some() && self.window().attachedSheet().is_none()
+    }
+
+    pub(super) fn files_dropped(&self, files: Vec<std::path::PathBuf>) {
+        self.commit_edits();
+        self.notify(FormEvent::Files(files));
+    }
+
+    /// Press the button of an assistant that starts the work. False when the
+    /// window is no assistant.
+    pub(super) fn finish(&self) -> bool {
+        let form = self.form();
+        let Some(assistant) = &form.assistant else {
+            return false;
+        };
+        if assistant.can_finish {
+            self.commit_edits();
+            self.notify(FormEvent::Finish);
+        }
+        true
+    }
+
+    /// One of the buttons under an assistant was pressed.
+    fn press_step(&self, button: isize) {
+        let form = self.form();
+        match button {
+            root::CANCEL => self.leave(),
+            root::BACK => {
+                if let Some(page) = form.page.checked_sub(1) {
+                    self.go_to(page);
+                }
+            }
+            root::FORWARD => {
+                if let Some(page) = form.next_page() {
+                    self.go_to(page);
+                }
+            }
+            _ => {
+                self.finish();
+            }
+        }
+    }
+
+    /// Open `page` and put the keyboard in its first field.
+    fn go_to(&self, page: usize) {
+        self.show_page(page);
+        let field = self.shown().and_then(|shown| shown.first_text());
+        if let Some(field) = field {
+            self.window().makeFirstResponder(Some(&field));
+        }
+        self.notify(FormEvent::Page(page));
+    }
+
+    /// Show `page` at once; the workspace's answer confirms it.
+    fn show_page(&self, page: usize) {
+        self.commit_edits();
+        let mut form = (*self.form()).clone();
+        form.page = page;
+        *self.ivars().form.borrow_mut() = Rc::new(form);
+        self.refresh();
+    }
+
+    /// Close the window as the user does.
+    pub(super) fn leave(&self) {
+        if self.ivars().parent.is_none() {
+            self.window().performClose(None);
+            return;
+        }
+        if !self.ivars().open.replace(false) {
+            return;
+        }
+        self.commit_edits();
+        self.clear_password();
+        self.leave_parent();
+        self.window().orderOut(None);
+        self.notify(FormEvent::Closed);
+    }
+
+    /// End the sheet that this window is.
+    pub(super) fn leave_parent(&self) {
+        if let Some(parent) = &self.ivars().parent
+            && self.window().sheetParent().is_some()
+        {
+            parent.endSheet(self.window());
+        }
     }
 
     /// Make the views that waited for an input method, when AppKit is done
@@ -609,6 +816,7 @@ impl FormHost {
     fn rebuild(&self, root: &Root, place: Option<usize>, page: &Page, form: &Form, query: &str) {
         let old = self.ivars().shown.replace(None);
         let same_place = old.as_ref().is_some_and(|old| old.place == place);
+        let had_password = old.as_ref().is_some_and(|old| old.password().is_some());
         let focus = old.as_ref().and_then(|old| old.focus(self.window()));
         if !same_place {
             self.ivars().parked.replace(None);
@@ -630,6 +838,10 @@ impl FormHost {
         let search = root.search.as_deref().filter(|_| root.kind == Kind::Table);
         let shown = Rc::new(Shown::new(self, place, page, form, search, &root.document));
         self.ivars().shown.replace(Some(shown.clone()));
+        if same_place && had_password && shown.password().is_none() {
+            // The user wants no password anymore.
+            self.clear_password();
+        }
         shown.apply(page, form, query, true);
         self.lay_out_content();
         let clip = root.scroll.contentView();
@@ -737,7 +949,7 @@ impl FormHost {
         if !self.query().is_empty() {
             self.clear_search();
         } else if !self.clear_table_search() {
-            self.window().performClose(None);
+            self.leave();
         }
     }
 
@@ -748,12 +960,8 @@ impl FormHost {
         };
         let form = self.form();
         let changed = page != form.page;
-        // The page comes at once; the workspace's answer confirms it.
         if changed {
-            self.commit_edits();
-            let mut form = (*self.form()).clone();
-            form.page = page;
-            *self.ivars().form.borrow_mut() = Rc::new(form);
+            self.show_page(page);
         }
         if let Some(root) = self.root()
             && let Some(field) = &root.search
@@ -783,6 +991,23 @@ impl FormHost {
             .with_pane(tag_of(row), TablePane::selected_item)
             .flatten();
         self.notify(FormEvent::TableButton { row, button, item });
+    }
+
+    /// The Delete key on a row: press the button of the table that takes it
+    /// away.
+    pub(super) fn delete_row(&self, tag: isize) -> bool {
+        let form = self.form();
+        let row = u16::try_from(tag).ok().and_then(|key| form.row(key));
+        let button = row.and_then(|row| {
+            let table = table::of(row)?;
+            let delete = table.delete?;
+            let button = table.buttons.iter().find(|button| button.key == delete)?;
+            button.enabled.then_some((row.key, delete))
+        });
+        if let Some((row, button)) = button {
+            self.press_table_button(row, button);
+        }
+        button.is_some()
     }
 
     /// Return or a double click on a row: press the button that the default

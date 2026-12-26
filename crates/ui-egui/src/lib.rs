@@ -598,9 +598,8 @@ enum NativePickerPurpose {
     CreateSources {
         folders: bool,
     },
-    CreateDestination {
-        separate: bool,
-    },
+    /// The folder of the new archive, or of several.
+    CreateFolder,
     /// macOS Open With > Other…: an application to open the entry with.
     Application(EntryId),
     SaveAs,
@@ -3476,7 +3475,7 @@ impl ArchiveWorkspace {
         self.service_message_export(parent, context);
         self.service_add_alert(parent, context);
         self.service_cleanup_review(parent, context);
-        self.service_creation_alert(parent, context);
+        self.service_creation(parent, context);
         self.service_conversion_review(parent, context);
         self.service_write_limits(parent, context);
         self.service_mac_metadata(parent, context);
@@ -3523,13 +3522,6 @@ impl ArchiveWorkspace {
                 if purpose == NativePickerPurpose::ExportMessages {
                     self.message_export.forget();
                 }
-                if matches!(
-                    purpose,
-                    NativePickerPurpose::CreateSources { .. }
-                        | NativePickerPurpose::CreateDestination { .. }
-                ) {
-                    self.cancel_new_archive();
-                }
                 return;
             }
             if let Err(error) = parent
@@ -3542,13 +3534,6 @@ impl ArchiveWorkspace {
                 }
                 if purpose == NativePickerPurpose::ExportMessages {
                     self.message_export.forget();
-                }
-                if matches!(
-                    purpose,
-                    NativePickerPurpose::CreateSources { .. }
-                        | NativePickerPurpose::CreateDestination { .. }
-                ) {
-                    self.cancel_new_archive();
                 }
                 self.report_native_picker_failure(&error.to_string());
                 return;
@@ -3572,18 +3557,7 @@ impl ArchiveWorkspace {
                 NativePickerPurpose::CreateSources { folders: true } => {
                     "Choose Folders for New Archive".into()
                 }
-                NativePickerPurpose::CreateDestination { separate: false } => {
-                    self.new_archive.as_ref().map_or_else(
-                        || "Create Archive".into(),
-                        |creation| creation.destination_request().0,
-                    )
-                }
-                NativePickerPurpose::CreateDestination { separate: true } => {
-                    self.new_archive.as_ref().map_or_else(
-                        || "Choose Folder for New ZIP Archives".into(),
-                        new_archive::NewArchive::folder_panel_title,
-                    )
-                }
+                NativePickerPurpose::CreateFolder => "Choose Folder for New Archive".into(),
                 NativePickerPurpose::Add(ref target) => match (target.mode, target.folder_picker) {
                     (UpdateMode::AddReplace, false) => "Add Files",
                     (UpdateMode::AddReplace, true) => "Add Folder",
@@ -3667,7 +3641,6 @@ impl ArchiveWorkspace {
             use FilePickerMode::{Files, Folders, Save};
             let mut filter = None;
             let mut formats = None;
-            let mut panel_folder = None;
             let mode = match &purpose {
                 NativePickerPurpose::OpenArchive | NativePickerPurpose::Sidecar => {
                     Files { multiple: false }
@@ -3676,9 +3649,7 @@ impl ArchiveWorkspace {
                 | NativePickerPurpose::ExtractionParent { .. }
                 | NativePickerPurpose::MoveFolder
                 | NativePickerPurpose::RebuildFolder
-                | NativePickerPurpose::CreateDestination { separate: true } => {
-                    Folders { multiple: false }
-                }
+                | NativePickerPurpose::CreateFolder => Folders { multiple: false },
                 NativePickerPurpose::ExportMessages => match self.message_export.requested() {
                     None => return,
                     Some((1, name)) => {
@@ -3707,19 +3678,6 @@ impl ArchiveWorkspace {
                 NativePickerPurpose::Application(_) => {
                     filter = Some(("Applications".into(), "app".into()));
                     Files { multiple: false }
-                }
-                // The panel chooses the new archive's type (#502).
-                NativePickerPurpose::CreateDestination { separate: false } => {
-                    let Some((_, name, folder, types)) = self
-                        .new_archive
-                        .as_ref()
-                        .map(new_archive::NewArchive::destination_request)
-                    else {
-                        return;
-                    };
-                    panel_folder = folder;
-                    formats = Some(types);
-                    Save { name }
                 }
                 NativePickerPurpose::SaveAs => {
                     let (Some(document), Some(format)) = (&self.document, save_format) else {
@@ -3812,7 +3770,7 @@ impl ArchiveWorkspace {
             };
             let request = FilePickerRequest {
                 title,
-                directory: panel_folder.or_else(|| directory.map(Path::to_path_buf)),
+                directory: directory.map(Path::to_path_buf),
                 mode,
                 filter,
                 formats,
@@ -3875,13 +3833,6 @@ impl ArchiveWorkspace {
                         if purpose == NativePickerPurpose::ExportMessages {
                             self.message_export.forget();
                         }
-                        if matches!(
-                            purpose,
-                            NativePickerPurpose::CreateSources { .. }
-                                | NativePickerPurpose::CreateDestination { .. }
-                        ) {
-                            self.cancel_new_archive();
-                        }
                         self.report_native_picker_failure(&error);
                         return;
                     }
@@ -3900,9 +3851,7 @@ impl ArchiveWorkspace {
                 match (purpose, path) {
                     (NativePickerPurpose::OpenArchive, Some(path)) => self.open(path, context),
                     (NativePickerPurpose::Favorite, Some(path)) => self.add_favorite(path, context),
-                    (NativePickerPurpose::CreateDestination { .. }, path) => {
-                        self.creation_destination_picked(path, format, context)
-                    }
+                    (NativePickerPurpose::CreateFolder, path) => self.creation_folder_picked(path),
                     (NativePickerPurpose::Application(entry), Some(path)) => {
                         self.open_with_picked(entry, &path, context)
                     }
@@ -4777,7 +4726,7 @@ impl ArchiveWorkspace {
             Ok(Completed::CreationPlanned(inputs, summary, preset)) => {
                 self.creation_plan_ready(inputs, summary, preset)
             }
-            Ok(Completed::CreationChecked) => self.creation_checked(),
+            Ok(Completed::CreationChecked(found)) => self.creation_checked(found),
             // Creations run as queued operations (#46).
             Ok(Completed::CreatedBatch(_) | Completed::Created { .. }) => {}
             Ok(Completed::Conversion(completed)) => self.finish_conversion(*completed, conversion),

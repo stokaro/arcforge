@@ -70,12 +70,14 @@ pub const TAR_PROVIDER: &str = "tar-rs";
 
 /// A TAR header layout family. The IDs are the support record IDs in
 /// `docs/formats.md`.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum TarVariant {
     /// POSIX.1-1988 USTAR, and Seventh Edition archives without a magic.
     Ustar,
     /// POSIX.1-2001 PAX interchange: USTAR headers with extended records.
+    /// New archives have it unless something else is asked for.
+    #[default]
     Pax,
     /// GNU tar's format: long-name records, base-256 numbers, sparse maps.
     Gnu,

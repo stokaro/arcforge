@@ -1,5 +1,5 @@
 //! The secondary windows: Settings (#142, #144), Activity (#147), Find a
-//! Command (#146) and Select by Filter (#47).
+//! Command (#146), Select by Filter (#47) and New Archive (#1124).
 //!
 //! The workspace describes an open window as an [`arcforge_form::Form`]. The
 //! macOS and Windows shells show it with their own controls; elsewhere the
@@ -29,6 +29,12 @@ pub(super) use drawn::show_detail_end;
 use super::row_menu::MenuCommand;
 use super::{ArchiveWorkspace, WorkspaceCommand};
 
+/// What a form of another module is made of.
+pub(crate) mod rows {
+    pub(crate) use super::preset::binary_size;
+    pub(crate) use super::settings::{column, press, row, table_button};
+}
+
 pub use filter::FilterStart;
 pub(super) use presets::{PresetPath, PresetWork};
 pub use settings::SettingsPage;
@@ -41,21 +47,25 @@ pub enum FormWindow {
     Filter,
     /// One saved preset (#48), opened from Settings.
     Preset,
+    /// What a new archive is made of (#1124). It holds the archive window
+    /// that the archive will open in.
+    NewArchive,
 }
 
 impl FormWindow {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Settings,
         Self::Activity,
         Self::Commands,
         Self::Filter,
         Self::Preset,
+        Self::NewArchive,
     ];
 }
 
 /// A row's key made from what the row stands for (FNV-1a), so an event for
 /// it never reaches the row that took its position.
-fn table_key(bytes: impl IntoIterator<Item = u8>) -> u32 {
+pub(super) fn table_key(bytes: impl IntoIterator<Item = u8>) -> u32 {
     bytes.into_iter().fold(0x811c_9dc5, |hash, byte| {
         (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
     })
@@ -67,7 +77,8 @@ pub enum FormHost {
     /// The workspace draws them in windows of their own.
     #[default]
     Drawn,
-    /// The platform, beside the archive window: macOS.
+    /// The platform, beside the archive window: macOS. New Archive is a
+    /// sheet on it.
     Modeless,
     /// The platform. Settings, Find a Command and Select by Filter hold the
     /// archive window until they close, as Windows dialogs do; Activity
@@ -97,6 +108,8 @@ pub(super) struct Forms {
     commands: Option<commands::State>,
     filter: Option<filter::State>,
     preset: Option<preset::State>,
+    /// New Archive has its own state and says when its window is open.
+    new_archive: bool,
     /// The rules of Select by Filter when it closed.
     last_filter: Option<filter::Rules>,
     /// Rules that are not saved, of the filters the window does not show.
@@ -131,11 +144,16 @@ impl Forms {
             FormWindow::Commands => self.commands.is_some(),
             FormWindow::Filter => self.filter.is_some(),
             FormWindow::Preset => self.preset.is_some(),
+            FormWindow::NewArchive => self.new_archive,
         }
     }
 
     fn is_modal(&self, window: FormWindow) -> bool {
-        self.host == FormHost::Modal && window != FormWindow::Activity
+        match window {
+            FormWindow::Activity => false,
+            FormWindow::NewArchive => self.host != FormHost::Drawn,
+            _ => self.host == FormHost::Modal,
+        }
     }
 
     /// The next question belongs to the archive window.
@@ -154,6 +172,7 @@ impl Forms {
                 }
             }
             FormWindow::Preset => self.preset = None,
+            FormWindow::NewArchive => self.new_archive = false,
         }
         self.queries[window as usize].clear();
     }
@@ -163,10 +182,12 @@ impl Forms {
         self.preset.as_mut().or(self.waiting_preset.as_mut())
     }
 
-    /// A window holds the archive window.
+    /// A window holds the archive window. New Archive does so itself, as it
+    /// did before it had a window.
     pub(super) fn modal_open(&self) -> bool {
         FormWindow::ALL
             .into_iter()
+            .filter(|window| *window != FormWindow::NewArchive)
             .any(|window| self.is_modal(window) && self.is_open(window))
     }
 
@@ -204,6 +225,10 @@ impl ArchiveWorkspace {
         }
         if self.clear_log.is_some() {
             return Some(FormWindow::Activity);
+        }
+        if let Some(creation) = self.new_archive.as_ref().filter(|it| it.window_open()) {
+            let asks = creation.asking() || self.native_picker_pending();
+            return asks.then_some(FormWindow::NewArchive);
         }
         let asks = self.write_limits_dialog.is_some()
             || self.mac_metadata_dialog.is_some()
@@ -305,6 +330,7 @@ impl ArchiveWorkspace {
             FormWindow::Commands => self.commands_form(context),
             FormWindow::Filter => self.filter_form(context),
             FormWindow::Preset => self.preset_form(),
+            FormWindow::NewArchive => self.new_archive_form(),
         }?;
         Some(Form {
             edits: self.forms.edits[window as usize],
@@ -319,6 +345,7 @@ impl ArchiveWorkspace {
         if self.forms.host == FormHost::Drawn {
             return updates;
         }
+        self.sync_new_archive_window();
         // A window that holds the archive window closes first, and the host
         // hears of that at the end of this call.
         if self.forms.holds_archive_window() {
@@ -360,6 +387,14 @@ impl ArchiveWorkspace {
         updates
     }
 
+    /// New Archive opens and closes its window with its own steps.
+    fn sync_new_archive_window(&mut self) {
+        self.forms.new_archive = self
+            .new_archive
+            .as_ref()
+            .is_some_and(super::new_archive::NewArchive::window_open);
+    }
+
     /// The platform could not open `window`.
     pub fn form_window_failed(
         &mut self,
@@ -369,12 +404,16 @@ impl ArchiveWorkspace {
     ) {
         self.forms.close(window);
         self.forms.shown[window as usize] = None;
+        if window == FormWindow::NewArchive {
+            self.cancel_new_archive();
+        }
         let name = match window {
             FormWindow::Settings => "Settings",
             FormWindow::Activity => "the activity log",
             FormWindow::Commands => "the list of commands",
             FormWindow::Filter => "Select by Filter",
             FormWindow::Preset => "the preset",
+            FormWindow::NewArchive => "New Archive",
         };
         self.error = Some(arcforge_core::archive::escape_display(&format!(
             "Could not open {name}: {reason}"
@@ -389,6 +428,7 @@ impl ArchiveWorkspace {
         event: FormEvent,
         context: &egui::Context,
     ) {
+        self.sync_new_archive_window();
         // A platform window can still send an event while it closes.
         if !self.forms.is_open(window) {
             return;
@@ -397,6 +437,9 @@ impl ArchiveWorkspace {
             self.forms.close(window);
             // The window is gone already.
             self.forms.shown[window as usize] = None;
+            if window == FormWindow::NewArchive {
+                self.cancel_new_archive();
+            }
         } else {
             if event.is_text() {
                 self.forms.edits[window as usize] += 1;
@@ -407,6 +450,7 @@ impl ArchiveWorkspace {
                 FormWindow::Commands => self.apply_commands_event(event, context),
                 FormWindow::Filter => self.apply_filter_event(event, context),
                 FormWindow::Preset => self.apply_preset_event(event, context),
+                FormWindow::NewArchive => self.apply_new_archive_event(event, context),
             }
             self.forms.answer[window as usize] = true;
         }

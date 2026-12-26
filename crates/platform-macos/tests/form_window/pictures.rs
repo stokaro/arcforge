@@ -64,6 +64,11 @@ pub(crate) fn write(mtm: MainThreadMarker, directory: &Path) {
         save(forms::activity(0), "activity-empty", &|_| {});
         save(forms::chooser(), "chooser", &|_| {});
         save(forms::rules(), "rules", &|_| {});
+        for page in 0..forms::assistant().pages.len() {
+            let mut steps = forms::assistant();
+            steps.page = page;
+            save(steps, &format!("assistant-{page}"), &|_| {});
+        }
     }
 }
 

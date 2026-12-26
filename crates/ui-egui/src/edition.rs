@@ -256,9 +256,7 @@ pub(super) fn check(edition: BuildVariant, task: &Task) -> Result<(), ArchiveErr
         }
         Task::Unlock { .. } => edition.has(Passwords),
         Task::Filter { select, .. } => select.is_none() || edition.has(Automation),
-        Task::PlanCreation { filter, preset, .. } => {
-            (filter.is_none() && preset.is_none()) || edition.has(Automation)
-        }
+        Task::PlanCreation { filter, .. } => filter.is_none() || edition.has(Automation),
         Task::CheckCreation {
             options, encrypted, ..
         } => edition.creates(options.format) && (!encrypted || edition.has(ProtectedArchives)),

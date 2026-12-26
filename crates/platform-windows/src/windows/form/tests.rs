@@ -692,6 +692,7 @@ fn settings() -> Form {
                     ),
                     button_row(RESET, "Reset workspace settings…"),
                 ],
+                ..Page::default()
             },
             Page {
                 title: "Extracting".into(),
@@ -706,11 +707,13 @@ fn settings() -> Form {
                     ),
                     row(FORMATS, "Formats", "", Value::Table(formats())),
                 ],
+                ..Page::default()
             },
         ],
         page: 0,
         search_hint: "Search settings".into(),
         accept: None,
+        assistant: None,
         edits: 0,
     }
 }
@@ -727,6 +730,7 @@ fn table_window(rows: Vec<TableRow>) -> Form {
             title: "Activity".into(),
             symbol: "",
             rows: vec![row(FORMATS, "Activity", "", Value::Table(table))],
+            ..Page::default()
         }],
         search_hint: "Filter".into(),
         ..Form::default()
@@ -848,6 +852,7 @@ fn rules_window() -> Form {
                     }),
                 ),
             ],
+            ..Page::default()
         }],
         ..Form::default()
     }

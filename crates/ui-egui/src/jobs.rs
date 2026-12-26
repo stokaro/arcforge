@@ -1238,14 +1238,18 @@ pub(super) enum Task {
         /// Which of the files go in, with what Git ignores left out or not.
         filter: Option<arcforge_core::archive::FilterRules>,
         gitignore: bool,
+        /// Decorates the names of separate outputs.
+        name_pattern: Option<arcforge_core::archive::preset::NamePattern>,
         /// What to look up for the preset it uses.
-        preset: Option<Box<super::preset_use::CreationCheck>>,
+        look: Option<Box<super::preset_use::CreationLook>>,
     },
     CheckCreation {
         inputs: CreationPlan,
         options: CreateOptions,
         /// Whether the archive will be written with a password.
         encrypted: bool,
+        /// Where it goes.
+        place: Option<Box<super::new_archive::PlaceCheck>>,
     },
     Create {
         inputs: CreationPlan,
@@ -1607,7 +1611,7 @@ pub(super) enum Completed {
         PlanSummary,
         super::preset_use::CreationFindings,
     ),
-    CreationChecked,
+    CreationChecked(super::new_archive::PlaceFindings),
     CreatedBatch(CreatedArchiveBatch),
     Created {
         report: CreateReport,
@@ -2665,18 +2669,9 @@ pub(super) fn execute(
             names,
             filter,
             gitignore,
-            preset,
+            name_pattern,
+            look,
         } => {
-            // A rule that expands to an invalid name must never fall back
-            // to a different file in the save panel.
-            let resolved = preset.as_ref().map(|preset| &preset.resolved);
-            if let Some(problem) = resolved.and_then(|plan| {
-                plan.static_problems().iter().find(|problem| {
-                    problem.setting == arcforge_core::archive::preset::PresetSetting::NamePattern
-                })
-            }) {
-                return Err(ArchiveError::InvalidDestination(problem.to_string()));
-            }
             let filter = super::preset_use::input_filter(filter.as_ref(), *gitignore)?;
             let filter = filter.as_ref();
             let input_limits = if *unlimited {
@@ -2688,7 +2683,7 @@ pub(super) fn execute(
                 let batch = plan_create_batch_with_names(
                     sources,
                     output,
-                    resolved.and_then(|plan| plan.name_pattern.as_ref()),
+                    name_pattern.as_ref(),
                     filter,
                     &input_limits,
                     &request.cancel,
@@ -2708,7 +2703,7 @@ pub(super) fn execute(
                 let summary = inputs.preview().summary();
                 (CreationPlan::Combined(Arc::new(inputs)), summary)
             };
-            let found = preset.as_ref().map(|preset| preset.run());
+            let found = look.as_ref().map(|look| look.run());
             Ok(Completed::CreationPlanned(
                 plan,
                 summary,
@@ -2719,6 +2714,7 @@ pub(super) fn execute(
             inputs,
             options,
             encrypted,
+            place,
         } => {
             // The ZIP write profile covers a ZIP only: another format has no
             // limits here.
@@ -2742,7 +2738,10 @@ pub(super) fn execute(
                     &request.cancel,
                 ),
             }?;
-            Ok(Completed::CreationChecked)
+            let found = place.as_ref().map(|place| place.run());
+            Ok(Completed::CreationChecked(
+                found.transpose()?.unwrap_or_default(),
+            ))
         }
         Task::Create {
             inputs,

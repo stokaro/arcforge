@@ -148,7 +148,7 @@ impl State {
     }
 }
 
-pub(super) fn row(key: u16, label: &str, detail: impl Into<String>, control: Control) -> Row {
+pub(crate) fn row(key: u16, label: &str, detail: impl Into<String>, control: Control) -> Row {
     Row {
         key,
         label: label.into(),
@@ -174,13 +174,13 @@ pub(super) fn choice<T: PartialEq>(
     }
 }
 
-pub(super) fn press(title: &str) -> Control {
+pub(crate) fn press(title: &str) -> Control {
     Control::Button {
         title: platform_case(title),
     }
 }
 
-pub(super) fn table_button(key: u16, title: &str, enabled: bool) -> TableButton {
+pub(crate) fn table_button(key: u16, title: &str, enabled: bool) -> TableButton {
     TableButton {
         key,
         title: platform_case(title),
@@ -188,7 +188,7 @@ pub(super) fn table_button(key: u16, title: &str, enabled: bool) -> TableButton 
     }
 }
 
-pub(super) fn column(title: &str, width: u8) -> Column {
+pub(crate) fn column(title: &str, width: u8) -> Column {
     Column {
         title: platform_case(title),
         width,
@@ -337,6 +337,7 @@ impl ArchiveWorkspace {
             title: platform_case(title),
             symbol,
             rows,
+            ..Page::default()
         }
     }
 

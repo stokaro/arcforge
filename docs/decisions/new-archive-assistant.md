@@ -30,8 +30,10 @@ each name what was chosen there.
 
 **Create** works on every page as soon as there is something to pack and a
 place for it. The place is the folder of the first item, as Finder and
-Explorer do it. So someone who only wants a ZIP adds the files and presses
-Create, and someone who wants to see everything presses Continue five times.
+Explorer do it. So someone who drops files and wants a ZIP finds the first
+page filled in and Create on: one click ends it. Someone who wants to see
+everything presses Continue five times. When the name is taken, the question
+comes at that moment, with the next free name as its answer.
 
 ### Buttons and keys
 
@@ -75,8 +77,7 @@ Zstandard or gzip. The fifth opens the list of formats, each with one line.
 A format for a single file is in the list also when there are more files, and
 says that it is not for them.
 
-**What the Format Keeps** is a disclosure with the metadata policy. A
-**Preset** pop-up is on this page when there are presets.
+A **Preset** pop-up is on this page when there are presets.
 
 In the free edition the second choice is TAR with XZ, and the third is off
 and says that the edition does not write RAR.
@@ -88,7 +89,9 @@ format. The name of the stop is beside it: No compression, Fastest, Normal,
 Smallest, and "Level 7" for one between them. **Advanced** holds the settings
 that only some people know: ZIP64 and the write limits of a ZIP, the version
 and solid mode of a RAR, solid blocks, dictionary, threads and the processor
-of a self-extracting 7z, the header format of a TAR.
+of a self-extracting 7z, the header format of a TAR. The last line there says
+what the format keeps of a file besides its contents. The summary on the last
+page names what is lost only when the files have it.
 
 ### Protection
 
@@ -161,7 +164,7 @@ of GTK, KDialog or zenity as before, and says whether a password is set.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
-| Window | A sheet on the archive window, as Xcode's assistant for a new project | A dialog over the archive window | A window of its own that ArcForge draws; the archive window waits |
+| Window | A sheet on the archive window, as Xcode's assistant for a new project; without an archive window a window of its own | A dialog over the archive window | A window of its own that ArcForge draws; the archive window waits |
 | Steps | Source list with the state as a second line | List view with the state as a second line | Drawn list, a list of tabs for a screen reader |
 | Buttons | Cancel at the left, Back, Continue, Create at the right | Back, Next, Create, Cancel at the right | Cancel at the left, Back, Next, Create at the right |
 | Capitals | Title case | Sentence case | Title case |
@@ -170,7 +173,12 @@ of GTK, KDialog or zenity as before, and says whether a password is set.
 The new archive belongs to the window where it was started and replaces what
 is open there, so that window has to wait, as it did for the alerts. A sheet
 says this on macOS without a word. A separate window beside an archive window
-that does not answer would not.
+that does not answer would not. Other archive windows go on working beside it.
+
+When the assistant starts without an archive window, as with Compress in the
+Finder or after the last window was closed, it is a window of its own on
+macOS. No empty archive window opens behind it. The archive window comes when
+there is something to show in it.
 
 ## Options
 

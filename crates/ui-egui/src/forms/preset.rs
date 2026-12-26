@@ -425,6 +425,7 @@ impl ArchiveWorkspace {
                     title: platform_case(section.title),
                     symbol: section.symbol,
                     rows: section.lines.into_iter().map(|line| line.row).collect(),
+                    ..Page::default()
                 })
                 .collect(),
             search_hint: if cfg!(windows) {
@@ -1404,7 +1405,7 @@ fn extraction_lines(values: &Values<'_, ExtractPreset>) -> Vec<Line> {
 
 /// Binary choices must stay exact even with decimal display units. Keep any
 /// byte count from an imported profile unrounded.
-fn binary_size(bytes: u64) -> String {
+pub(crate) fn binary_size(bytes: u64) -> String {
     if bytes.is_multiple_of(1 << 20) {
         format!("{} MiB", bytes >> 20)
     } else if bytes.is_multiple_of(1 << 10) {

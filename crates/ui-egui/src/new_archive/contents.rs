@@ -1,0 +1,281 @@
+//! The rows of the page Files: the chosen items, everything in them, and
+//! what will not be packed.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use arcforge_core::archive::{InputAction, InputPlan, PlannedInput, escape_display};
+use arcforge_form::TableRow;
+
+use super::CreationPlan;
+use crate::{counted, display, forms, native_path};
+
+/// The form with these rows is made again in each frame, so a list has no
+/// more than this. The number of all of them is over the list.
+const SHOWN: usize = 1000;
+
+/// What the plan says about the chosen items. Made once for each plan.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Contents {
+    pub files: usize,
+    pub folders: usize,
+    /// Only the files that will be packed.
+    pub bytes: u64,
+    /// Left out although they exist and were asked for.
+    pub problems: usize,
+    chosen: HashMap<PathBuf, Chosen>,
+    all: List,
+    left_out: List,
+}
+
+#[derive(Clone, Debug, Default)]
+struct List {
+    rows: Vec<TableRow>,
+    count: usize,
+}
+
+impl List {
+    fn add(&mut self, row: impl FnOnce(u32) -> TableRow) {
+        if self.rows.len() < SHOWN {
+            let key = u32::try_from(self.count).unwrap_or(u32::MAX);
+            self.rows.push(row(key));
+        }
+        self.count += 1;
+    }
+}
+
+/// One chosen file or folder with everything in it.
+#[derive(Clone, Debug, Default)]
+struct Chosen {
+    bytes: u64,
+    /// Files and folders in it that will be packed.
+    items: usize,
+    kind: String,
+    detail: String,
+}
+
+/// The views over the list of files.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(super) enum View {
+    #[default]
+    Chosen,
+    All,
+    LeftOut,
+}
+
+impl View {
+    pub(super) const ALL: [Self; 3] = [Self::Chosen, Self::All, Self::LeftOut];
+}
+
+impl Contents {
+    pub(super) fn of(plan: &CreationPlan, sources: &[PathBuf], zip: bool) -> Self {
+        let mut contents = Self {
+            chosen: sources
+                .iter()
+                .map(|source| (source.clone(), Chosen::default()))
+                .collect(),
+            ..Self::default()
+        };
+        plan.for_each(&mut |plan| contents.add_plan(plan, zip));
+        contents
+    }
+
+    fn add_plan(&mut self, plan: &InputPlan, zip: bool) {
+        for item in &plan.items {
+            let packed = item.action == InputAction::Add;
+            let detail = detail(item, zip);
+            if packed {
+                if item.directory {
+                    self.folders += 1;
+                } else {
+                    self.files += 1;
+                    self.bytes += item.size;
+                }
+            }
+            if let InputAction::Skip { reason } = &item.action {
+                self.problems += usize::from(reason.is_problem());
+                self.left_out.add(|key| TableRow {
+                    key,
+                    cells: vec![name(item), size(item), sentence(&reason.to_string())],
+                    detail: detail.clone(),
+                    enabled: true,
+                    ..TableRow::default()
+                });
+            }
+            if packed {
+                self.all.add(|key| TableRow {
+                    key,
+                    cells: vec![name(item), size(item), kind(item)],
+                    detail: detail.clone(),
+                    enabled: true,
+                    ..TableRow::default()
+                });
+            }
+            let Some(source) = item.source.as_deref() else {
+                continue;
+            };
+            let root = source
+                .ancestors()
+                .find(|folder| self.chosen.contains_key(*folder))
+                .map(Path::to_path_buf);
+            if let Some(chosen) =
+                root.and_then(|root| self.chosen.get_mut(&root).map(|it| (root, it)))
+            {
+                let (root, chosen) = chosen;
+                if root == source {
+                    chosen.kind = kind(item);
+                    chosen.detail = detail;
+                } else if packed {
+                    chosen.items += 1;
+                }
+                if packed && !item.directory {
+                    chosen.bytes += item.size;
+                }
+            }
+        }
+    }
+
+    pub(super) fn count(&self, view: View) -> usize {
+        match view {
+            View::Chosen => self.chosen.len(),
+            View::All => self.all.count,
+            View::LeftOut => self.left_out.count,
+        }
+    }
+
+    /// "12 files, 48 MB".
+    pub(super) fn summary(&self) -> String {
+        let size = display::format_bytes(self.bytes);
+        match (self.files, self.folders) {
+            (0, 0) => "Nothing to pack".into(),
+            (0, folders) => counted(folders as u64, "folder", "folders"),
+            (files, _) => format!("{}, {size}", counted(files as u64, "file", "files")),
+        }
+    }
+
+    /// The rows of a view. Before the first plan the chosen items have only
+    /// their names.
+    pub(super) fn rows(&self, view: View, sources: &[PathBuf]) -> Vec<TableRow> {
+        match view {
+            View::All => self.all.rows.clone(),
+            View::LeftOut => self.left_out.rows.clone(),
+            View::Chosen => sources
+                .iter()
+                .take(SHOWN)
+                .map(|source| {
+                    let chosen = self.chosen.get(source);
+                    let known = chosen.filter(|chosen| !chosen.kind.is_empty());
+                    let kind = known.map_or_else(String::new, |chosen| match chosen.items {
+                        0 => chosen.kind.clone(),
+                        items => format!(
+                            "{}, {}",
+                            chosen.kind,
+                            counted(items as u64, "item", "items")
+                        ),
+                    });
+                    TableRow {
+                        key: key(source),
+                        cells: vec![
+                            source.file_name().map_or_else(
+                                || native_path::bounded(source),
+                                |name| native_path::bounded(Path::new(name)),
+                            ),
+                            known.map_or_else(String::new, |chosen| {
+                                display::format_bytes(chosen.bytes)
+                            }),
+                            kind,
+                        ],
+                        detail: known.map_or_else(
+                            || native_path::display(source),
+                            |chosen| chosen.detail.clone(),
+                        ),
+                        enabled: true,
+                        ..TableRow::default()
+                    }
+                })
+                .collect(),
+        }
+    }
+
+    /// Why the list is shorter than its number, or nothing.
+    pub(super) fn shortened(&self, view: View) -> Option<String> {
+        let count = self.count(view);
+        (count > SHOWN).then(|| format!("The list shows the first {SHOWN} of {count}."))
+    }
+}
+
+/// Names a chosen item, whatever its position.
+pub(super) fn key(source: &Path) -> u32 {
+    forms::table_key(source.as_os_str().as_encoded_bytes().iter().copied())
+}
+
+fn name(item: &PlannedInput) -> String {
+    if item.path.is_empty() {
+        item.source
+            .as_deref()
+            .map_or_else(String::new, native_path::bounded)
+    } else {
+        crate::bounded_display(&item.path)
+    }
+}
+
+fn size(item: &PlannedInput) -> String {
+    if item.directory {
+        String::new()
+    } else {
+        display::format_bytes(item.size)
+    }
+}
+
+fn kind(item: &PlannedInput) -> String {
+    if item.link.is_some() {
+        return "Link".into();
+    }
+    if item.directory {
+        return "Folder".into();
+    }
+    let suffix = Path::new(&item.path)
+        .extension()
+        .and_then(|suffix| suffix.to_str())
+        .filter(|suffix| {
+            suffix.len() <= 8
+                && suffix
+                    .chars()
+                    .all(|character| character.is_ascii_alphanumeric())
+        });
+    suffix.map_or_else(
+        || "File".into(),
+        |suffix| format!("{} file", suffix.to_ascii_uppercase()),
+    )
+}
+
+/// The full text of a row: where the file is, its time and permissions, and
+/// what the user should know about a link.
+fn detail(item: &PlannedInput, zip: bool) -> String {
+    let mut lines = Vec::new();
+    if let Some(source) = &item.source {
+        lines.push(native_path::display(source));
+    }
+    if let InputAction::Skip { reason } = &item.action {
+        lines.push(sentence(&reason.to_string()));
+    }
+    if let Some(link) = &item.link {
+        lines.push(format!("Link to {}", escape_display(&link.target)));
+    }
+    if let Some(warning) = item.link_warning() {
+        lines.push(escape_display(&warning).to_string());
+    }
+    if let Some(metadata) = item.metadata() {
+        lines.push(if zip {
+            metadata.to_string()
+        } else {
+            metadata.modification_time.to_string()
+        });
+    }
+    lines.join("\n")
+}
+
+/// A reason of the core as a sentence of its own: "Does not exist."
+pub(super) fn sentence(reason: &str) -> String {
+    crate::sentences(&[reason.to_owned()])
+}
