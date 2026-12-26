@@ -33,10 +33,10 @@ use super::*;
 const LOCAL: &[u8; 4] = b"PK\x03\x04";
 const DESCRIPTOR: &[u8; 4] = b"PK\x07\x08";
 const CENTRAL: &[u8; 4] = b"PK\x01\x02";
-/// The start of the first part of a split ZIP.
+/// The mark at the start of a split ZIP.
 const SPANNED: &[u8; 4] = DESCRIPTOR;
-/// What it becomes when one part held everything (APPNOTE 8.5.8).
-const SPANNED_ONE_PART: &[u8; 4] = b"PK00";
+/// An extra field that only takes room.
+const PADDING_FIELD: u16 = 0xa11e;
 /// The length of a data descriptor with sizes of 8 bytes, the longer one.
 const LONGEST_DESCRIPTOR: usize = 24;
 /// The flag of an entry with a data descriptor.
@@ -92,6 +92,8 @@ pub(super) struct ZipParts<'s, 'a> {
     data_start: (u64, u64),
     /// The part, from 0, and the offset in it of each local header.
     places: Vec<(u32, u32)>,
+    /// The first local header, which comes after the mark.
+    first: Vec<u8>,
     entries: usize,
     directory: Directory,
     zip64: bool,
@@ -120,6 +122,7 @@ impl<'s, 'a> ZipParts<'s, 'a> {
             data: 0,
             data_start: (0, 0),
             places: Vec::new(),
+            first: Vec::new(),
             entries: 0,
             directory: Directory::default(),
             zip64: false,
@@ -190,7 +193,13 @@ impl<'s, 'a> ZipParts<'s, 'a> {
         if self.is_without_date(self.entries)? {
             record[10..14].fill(0);
         }
-        let (part, offset) = self.write_record(record)?;
+        let described = u16_at(record, 6) & DESCRIBED != 0;
+        if self.split && self.entries == 0 {
+            self.first = record.to_vec();
+        }
+        // `zip -s 0` loses the data of an entry that all comes after the
+        // part with its header, as it does after a multiple of its buffer.
+        let (part, offset) = self.write_record_before(record, u64::from(described))?;
         if self.split {
             self.check_count(part)?;
             self.places.push((
@@ -202,7 +211,7 @@ impl<'s, 'a> ZipParts<'s, 'a> {
         self.entries += 1;
         self.data = 0;
         self.data_start = self.parts.place();
-        if u16_at(record, 6) & DESCRIBED != 0 {
+        if described {
             self.next = Next::Data;
         } else if u32_at(record, 18) != 0 {
             return Err(io::Error::other("a new ZIP entry has no data descriptor"));
@@ -318,8 +327,14 @@ impl<'s, 'a> ZipParts<'s, 'a> {
     /// Write one record, whole in one part of a split ZIP. Returns the part
     /// and the offset in it.
     fn write_record(&mut self, record: &[u8]) -> io::Result<(u64, u64)> {
-        if self.split && self.parts.room() < record.len() as u64 {
-            if record.len() as u64 > self.size {
+        self.write_record_before(record, 0)
+    }
+
+    /// [`Self::write_record`], with room for `more` bytes after it.
+    fn write_record_before(&mut self, record: &[u8], more: u64) -> io::Result<(u64, u64)> {
+        let length = record.len() as u64 + more;
+        if self.split && self.parts.room() < length {
+            if length > self.size {
                 return Err(io::Error::other("a ZIP record is larger than a part"));
             }
             self.parts.start_part()?;
@@ -402,8 +417,7 @@ impl<'s, 'a> ZipParts<'s, 'a> {
             }
             self.parts.write_all(&footer)?;
             if self.parts.place().0 == 0 {
-                self.parts.seek(SeekFrom::Start(0))?;
-                self.parts.write_all(SPANNED_ONE_PART)?;
+                self.drop_mark()?;
             }
         } else {
             let end = self.position()?;
@@ -417,6 +431,30 @@ impl<'s, 'a> ZipParts<'s, 'a> {
             self.parts.write_all(&footer)?;
         }
         Ok((self.parts.finish(cancel)?, self.zip64))
+    }
+
+    /// One part held everything, so the archive is an ordinary ZIP. The mark
+    /// goes: the first header moves over it, and an extra field without
+    /// data fills its last four bytes.
+    fn drop_mark(&mut self) -> io::Result<()> {
+        let (Some((_, directory)), false) = (self.directory.start, self.first.is_empty()) else {
+            return Ok(());
+        };
+        let mut header = std::mem::take(&mut self.first);
+        let extra = 30 + usize::from(u16_at(&header, 26));
+        let length = u16_at(&header, 28)
+            .checked_add(4)
+            .ok_or_else(|| io::Error::other("the first ZIP header has no room for a field"))?;
+        header[28..30].copy_from_slice(&length.to_le_bytes());
+        header.splice(
+            extra..extra,
+            PADDING_FIELD.to_le_bytes().into_iter().chain([0, 0]),
+        );
+        self.parts.seek(SeekFrom::Start(0))?;
+        self.parts.write_all(&header)?;
+        // The first record of the directory is that of the first entry.
+        self.parts.seek(SeekFrom::Start(directory + 42))?;
+        self.parts.write_all(&[0; 4])
     }
 
     /// The end records of a split ZIP, which all go to its last part.

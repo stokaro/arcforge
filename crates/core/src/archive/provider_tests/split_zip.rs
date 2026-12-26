@@ -1062,7 +1062,7 @@ fn damaged_disk_fields_or_entry_counts_are_damage_that_the_scan_reads_past() {
 /// record names only its own disk is not a split ZIP. `zip -s` writes one
 /// when everything fits into one volume, and it opens as a ZIP with four
 /// bytes before its first entry, as does one with the mark that APPNOTE
-/// 8.5.8 has for this. Without an end record, a file that starts so is a
+/// 8.5.4 has for this. Without an end record, a file that starts so is a
 /// split ZIP's first file, which named `.zip` is not taken for a set's last
 /// file.
 #[test]
@@ -1090,8 +1090,14 @@ fn a_zip_that_starts_with_the_spanning_signature_and_names_one_disk_is_not_split
         assert_eq!(opened.entries.len(), 1);
         assert_eq!(opened.entries[0].name.display, "notes.txt");
         assert_eq!(preview(&opened, 0).bytes, data);
-        // A save would lose what is in front of the first entry.
-        assert!(!opened.capabilities().supports(ArchiveCapability::Rename));
+        // A save leaves the mark out, as the ZIP has one volume.
+        assert!(opened.capabilities().supports(ArchiveCapability::Rename));
+        let saved = archive.path.with_extension("saved.zip");
+        let renamed = save_test_rename(&opened, &saved).unwrap().snapshot;
+        assert!(fs::read(&saved).unwrap().starts_with(b"PK\x03\x04"));
+        assert_eq!(renamed.entries[0].name.display, "new-name.txt");
+        assert_eq!(preview(&renamed, 0).bytes, data);
+        fs::remove_file(&saved).unwrap();
     }
     bytes[..4].copy_from_slice(b"PK\x07\x08");
     // Any other bytes in front are still another file with a ZIP in it.

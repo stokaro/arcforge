@@ -585,7 +585,12 @@ fn prepare_rewrite<'a>(
     // directory ordering and IDs are independent of that order.
     let mut physical: Vec<_> = (0..source.records.len()).collect();
     physical.sort_unstable_by_key(|&index| source.records[index].raw.local_offset);
-    let mut expected_start = 0;
+    // The mark of a split ZIP goes. Nothing else is before the first entry.
+    let mut expected_start = if source.window.split_mark {
+        source.window.first_entry
+    } else {
+        0
+    };
     let mut retained_bytes = 0_u64;
     let mut regions = vec![None; physical.len()];
     // The entries whose own data the output keeps.
@@ -2246,7 +2251,7 @@ pub(in crate::archive) use publish::{Published, names, place_new};
 const MAX_HELD_PUBLICATIONS: usize = super::super::source::MAX_OPEN_PARTS;
 #[cfg(test)]
 pub(in crate::archive) use publish::{
-    INTRUDE_AFTER_LINK, INTRUDE_BEFORE_RENAME, Placement, test_file_system,
+    BEFORE_PLACE, INTRUDE_AFTER_LINK, INTRUDE_BEFORE_RENAME, Placement, test_file_system,
 };
 
 pub(in crate::archive) struct StagingZip<'a> {
@@ -2535,8 +2540,8 @@ impl<'a> StagingZip<'a> {
     /// be. A file already there is never replaced. A linked file is held by
     /// the stage; a file moved out of the stage is held open, at most
     /// [`MAX_HELD_PUBLICATIONS`] at once, so a split of many parts does
-    /// not run out of descriptors, and one published past them is left
-    /// where it is and named if the rest fail.
+    /// not run out of descriptors. One published past them is removed only
+    /// if it is still the same by its length, time and data.
     pub(in crate::archive) fn publish_all(
         &self,
         files: &[(PathBuf, FileKey)],

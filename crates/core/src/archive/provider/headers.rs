@@ -180,10 +180,11 @@ pub(super) fn preflight(
         let mut signature = [0; 4];
         reader.read_at(0, &mut signature)?;
         if signature == *b"PK\x07\x08" || signature == *b"PK00" {
-            // Info-ZIP leaves the mark of several volumes, and APPNOTE 8.5.8
+            // Info-ZIP leaves the mark of several volumes, and APPNOTE 8.5.4
             // has another one for a ZIP that needed only one.
             reader.read_at(4, &mut signature)?;
             window.first_entry = 4;
+            window.split_mark = true;
         }
         if signature != *b"PK\x03\x04" {
             return unsupported("self-extracting or prefixed ZIP archives");
