@@ -187,6 +187,9 @@ pub(super) struct Item {
     pub packed: Option<u64>,
     pub mode: Option<u32>,
     pub modified: Option<i64>,
+    /// The time on the clock of the packager, as if it were UTC, for a format
+    /// that does not record the zone.
+    pub clock: Option<i64>,
     pub owner: Owner,
     pub group: Owner,
     pub device: Option<(u32, u32)>,
@@ -202,6 +205,10 @@ pub(super) struct Item {
     /// The data was compared when the archive was opened, as part of
     /// something larger that a digest covers.
     pub compared: bool,
+    /// The call filter of Inno Setup is to be undone.
+    pub calls: bool,
+    /// Another member has the same data.
+    pub repeated: bool,
     /// Facts of this format besides those above.
     pub facts: Vec<(&'static str, String)>,
     pub warnings: Vec<String>,
@@ -220,6 +227,7 @@ impl Item {
             packed: None,
             mode: None,
             modified: None,
+            clock: None,
             owner: Owner::default(),
             group: Owner::default(),
             device: None,
@@ -229,6 +237,8 @@ impl Item {
             check: None,
             attested: false,
             compared: false,
+            calls: false,
+            repeated: false,
             facts: Vec::new(),
             warnings: Vec::new(),
         }
@@ -294,6 +304,8 @@ pub(super) struct Contents {
     pub index_digest: Option<[u8; 32]>,
     /// Thin AR members or installer chunks read from companion files.
     pub external: Option<Box<super::external::Files>>,
+    /// The password of an installer with encrypted files.
+    pub protection: Option<Box<super::inno::Protection>>,
     pub parts: Vec<Part>,
     pub sections: Vec<Section>,
     /// What Info shows for the document.
@@ -405,7 +417,7 @@ pub(super) fn build(
                     .last()
                     .and_then(|layer| match layer {
                         Layer::Stream(format) => Some(*format),
-                        Layer::Apple(_) | Layer::SetupLzma => None,
+                        Layer::Apple(_) | Layer::SetupLzma | Layer::SetupLzma2 => None,
                     });
                 let first = built.entries.len() as EntryId;
                 let TarPartEntries {
@@ -563,12 +575,12 @@ fn entry(
             .then_some(permissions)
             .flatten(),
         is_directory: kind == EntryKind::Directory,
-        encrypted: false,
+        encrypted: matches!(item.body, Body::Range { part, .. } if contents.parts[part].encrypted),
         local_header_offset: item.offset,
-        modified: item.modified.and_then(part::utc_text),
+        modified: item.modified.or(item.clock).and_then(part::utc_text),
         modified_time: ModifiedTime {
             utc_seconds: item.modified,
-            dos_seconds: None,
+            dos_seconds: item.clock,
         },
         warnings: item.warnings.clone(),
         container: EntryFacts {

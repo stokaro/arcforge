@@ -1,0 +1,87 @@
+# Written by research/installer-fixtures/inno-records.py from the structure units of
+# Inno Setup. NAME:s is a String, NAME:a an AnsiString and NAME:4 a field of 4 bytes.
+# 9s, 2a and +12 are fields without a use in the tests. A section has only the records
+# that differ from the ones of the section behind the <.
+[5.5.0]
+Header AppName:s 8s AppVersion:s 17s 3a CompiledCodeText:a NumLanguageEntries:4 NumCustomMessageEntries:4 NumPermissionEntries:4 NumTypeEntries:4 NumComponentEntries:4 NumTaskEntries:4 NumDirEntries:4 NumFileEntries:4 NumFileLocationEntries:4 NumIconEntries:4 NumIniEntries:4 NumRegistryEntries:4 NumInstallDeleteEntries:4 NumUninstallDeleteEntries:4 NumRunEntries:4 NumUninstallRunEntries:4 MinVersion:10 OnlyBelowVersion:10 +12 PasswordHash:20 PasswordSalt:8 +8 SlicesPerDisk:4 +5 CompressMethod:1 +12 Options:6
+LanguageEntry 6s 4a +21
+CustomMessageEntry 2s +4
+PermissionEntry 1a
+TypeEntry 2s Languages:s Check:s MinVersion:10 OnlyBelowVersion:10 Options:1 +9
+ComponentEntry 3s Languages:s Check:s +13 MinVersion:10 OnlyBelowVersion:10 Options:1 +8
+TaskEntry 3s Components:s Languages:s Check:s +5 MinVersion:10 OnlyBelowVersion:10 Options:1
+DirEntry 1s Components:s Tasks:s Languages:s Check:s AfterInstall:s BeforeInstall:s Attribs:4 MinVersion:10 OnlyBelowVersion:10 +2 Options:1
+FileEntry SourceFilename:s DestName:s 2s Components:s Tasks:s Languages:s Check:s AfterInstall:s BeforeInstall:s MinVersion:10 OnlyBelowVersion:10 LocationEntry:4 Attribs:4 +10 Options:4 FileType:1
+FileLocationEntry FirstSlice:4 LastSlice:4 StartOffset:4 ChunkSuboffset:8 OriginalSize:8 ChunkCompressedSize:8 SHA1Sum:20 TimeStamp:8 FileVersionMS:4 FileVersionLS:4 Flags:2
+IconEntry 6s Components:s Tasks:s Languages:s Check:s AfterInstall:s BeforeInstall:s 1s MinVersion:10 OnlyBelowVersion:10 +11 Options:1
+IniEntry 4s Components:s Tasks:s Languages:s Check:s AfterInstall:s BeforeInstall:s MinVersion:10 OnlyBelowVersion:10 Options:1
+RegistryEntry 3s Components:s Tasks:s Languages:s Check:s AfterInstall:s BeforeInstall:s MinVersion:10 OnlyBelowVersion:10 +7 Options:2
+DeleteEntry 1s Components:s Tasks:s Languages:s Check:s AfterInstall:s BeforeInstall:s MinVersion:10 OnlyBelowVersion:10 +1
+RunEntry 7s Components:s Tasks:s Languages:s Check:s AfterInstall:s BeforeInstall:s MinVersion:10 OnlyBelowVersion:10 +5 Options:2
+HeaderBits shPassword=10 shEncryptionUsed=37
+FileBits foDontCopy=19 fo32Bit=26 fo64Bit=27
+LocationBits VersionInfoValid=0 VersionInfoNotValid=1 TimeStampInUTC=2 IsUninstExe=3 CallInstructionOptimized=4 Touch=5 ChunkEncrypted=6 ChunkCompressed=7 SolidBreak=8
+[5.5.0 ANSI < 5.5.0]
+Header AppName:s 8s AppVersion:s 17s 3a CompiledCodeText:a LeadBytes:32 NumLanguageEntries:4 NumCustomMessageEntries:4 NumPermissionEntries:4 NumTypeEntries:4 NumComponentEntries:4 NumTaskEntries:4 NumDirEntries:4 NumFileEntries:4 NumFileLocationEntries:4 NumIconEntries:4 NumIniEntries:4 NumRegistryEntries:4 NumInstallDeleteEntries:4 NumUninstallDeleteEntries:4 NumRunEntries:4 NumUninstallRunEntries:4 MinVersion:10 OnlyBelowVersion:10 +12 PasswordHash:20 PasswordSalt:8 +8 SlicesPerDisk:4 +5 CompressMethod:1 +12 Options:6
+LanguageEntry 6s 4a +25
+[5.5.6 < 5.5.0]
+Header AppName:s 8s AppVersion:s 18s 3a CompiledCodeText:a NumLanguageEntries:4 NumCustomMessageEntries:4 NumPermissionEntries:4 NumTypeEntries:4 NumComponentEntries:4 NumTaskEntries:4 NumDirEntries:4 NumFileEntries:4 NumFileLocationEntries:4 NumIconEntries:4 NumIniEntries:4 NumRegistryEntries:4 NumInstallDeleteEntries:4 NumUninstallDeleteEntries:4 NumRunEntries:4 NumUninstallRunEntries:4 MinVersion:10 OnlyBelowVersion:10 +12 PasswordHash:20 PasswordSalt:8 +8 SlicesPerDisk:4 +5 CompressMethod:1 +12 Options:6
+[5.5.6 ANSI < 5.5.6]
+Header AppName:s 8s AppVersion:s 18s 3a CompiledCodeText:a LeadBytes:32 NumLanguageEntries:4 NumCustomMessageEntries:4 NumPermissionEntries:4 NumTypeEntries:4 NumComponentEntries:4 NumTaskEntries:4 NumDirEntries:4 NumFileEntries:4 NumFileLocationEntries:4 NumIconEntries:4 NumIniEntries:4 NumRegistryEntries:4 NumInstallDeleteEntries:4 NumUninstallDeleteEntries:4 NumRunEntries:4 NumUninstallRunEntries:4 MinVersion:10 OnlyBelowVersion:10 +12 PasswordHash:20 PasswordSalt:8 +8 SlicesPerDisk:4 +5 CompressMethod:1 +12 Options:6
+LanguageEntry 6s 4a +25
+[5.5.7 < 5.5.6]
+Header AppName:s 8s AppVersion:s 18s 3a CompiledCodeText:a NumLanguageEntries:4 NumCustomMessageEntries:4 NumPermissionEntries:4 NumTypeEntries:4 NumComponentEntries:4 NumTaskEntries:4 NumDirEntries:4 NumFileEntries:4 NumFileLocationEntries:4 NumIconEntries:4 NumIniEntries:4 NumRegistryEntries:4 NumInstallDeleteEntries:4 NumUninstallDeleteEntries:4 NumRunEntries:4 NumUninstallRunEntries:4 MinVersion:10 OnlyBelowVersion:10 +9 PasswordHash:20 PasswordSalt:8 +8 SlicesPerDisk:4 +5 CompressMethod:1 +12 Options:6
+LocationBits VersionInfoValid=0 VersionInfoNotValid=1 TimeStampInUTC=2 IsUninstExe=3 CallInstructionOptimized=4 ApplyTouchDateTime=5 ChunkEncrypted=6 ChunkCompressed=7 SolidBreak=8 Sign=9 SignOnce=10
+[5.5.7 ANSI < 5.5.7]
+Header AppName:s 8s AppVersion:s 18s 3a CompiledCodeText:a LeadBytes:32 NumLanguageEntries:4 NumCustomMessageEntries:4 NumPermissionEntries:4 NumTypeEntries:4 NumComponentEntries:4 NumTaskEntries:4 NumDirEntries:4 NumFileEntries:4 NumFileLocationEntries:4 NumIconEntries:4 NumIniEntries:4 NumRegistryEntries:4 NumInstallDeleteEntries:4 NumUninstallDeleteEntries:4 NumRunEntries:4 NumUninstallRunEntries:4 MinVersion:10 OnlyBelowVersion:10 +9 PasswordHash:20 PasswordSalt:8 +8 SlicesPerDisk:4 +5 CompressMethod:1 +12 Options:6
+LanguageEntry 6s 4a +25
+[6.0.0 < 5.5.7]
+Header AppName:s 8s AppVersion:s 20s 3a CompiledCodeText:a NumLanguageEntries:4 NumCustomMessageEntries:4 NumPermissionEntries:4 NumTypeEntries:4 NumComponentEntries:4 NumTaskEntries:4 NumDirEntries:4 NumFileEntries:4 NumFileLocationEntries:4 NumIconEntries:4 NumIniEntries:4 NumRegistryEntries:4 NumInstallDeleteEntries:4 NumUninstallDeleteEntries:4 NumRunEntries:4 NumUninstallRunEntries:4 MinVersion:10 OnlyBelowVersion:10 +18 PasswordHash:20 PasswordSalt:8 +8 SlicesPerDisk:4 +6 CompressMethod:1 +12 Options:6
+HeaderBits shPassword=10 shEncryptionUsed=36
+[6.1.0 < 6.0.0]
+IconEntry 6s Components:s Tasks:s Languages:s Check:s AfterInstall:s BeforeInstall:s 1s +16 MinVersion:10 OnlyBelowVersion:10 +11 Options:1
+[6.3.0 < 6.1.0]
+Header AppName:s 8s AppVersion:s 22s 3a CompiledCodeText:a NumLanguageEntries:4 NumCustomMessageEntries:4 NumPermissionEntries:4 NumTypeEntries:4 NumComponentEntries:4 NumTaskEntries:4 NumDirEntries:4 NumFileEntries:4 NumFileLocationEntries:4 NumIconEntries:4 NumIniEntries:4 NumRegistryEntries:4 NumInstallDeleteEntries:4 NumUninstallDeleteEntries:4 NumRunEntries:4 NumUninstallRunEntries:4 MinVersion:10 OnlyBelowVersion:10 +18 PasswordHash:20 PasswordSalt:8 +8 SlicesPerDisk:4 +6 CompressMethod:1 +10 Options:7
+FileLocationEntry FirstSlice:4 LastSlice:4 StartOffset:4 ChunkSuboffset:8 OriginalSize:8 ChunkCompressedSize:8 SHA1Sum:20 TimeStamp:8 FileVersionMS:4 FileVersionLS:4 Flags:2 Sign:1
+LocationBits VersionInfoValid=0 VersionInfoNotValid=1 TimeStampInUTC=2 IsUninstExe=3 CallInstructionOptimized=4 ApplyTouchDateTime=5 ChunkEncrypted=6 ChunkCompressed=7 SolidBreak=8
+[6.4.0.1 < 6.3.0]
+Header AppName:s 8s AppVersion:s 22s 3a CompiledCodeText:a NumLanguageEntries:4 NumCustomMessageEntries:4 NumPermissionEntries:4 NumTypeEntries:4 NumComponentEntries:4 NumTaskEntries:4 NumDirEntries:4 NumFileEntries:4 NumFileLocationEntries:4 NumIconEntries:4 NumIniEntries:4 NumRegistryEntries:4 NumInstallDeleteEntries:4 NumUninstallDeleteEntries:4 NumRunEntries:4 NumUninstallRunEntries:4 MinVersion:10 OnlyBelowVersion:10 +10 PasswordTest:4 EncryptionKDFSalt:16 EncryptionKDFIterations:4 EncryptionBaseNonce:24 +8 SlicesPerDisk:4 +6 CompressMethod:1 +10 Options:6
+FileLocationEntry FirstSlice:4 LastSlice:4 StartOffset:4 ChunkSuboffset:8 OriginalSize:8 ChunkCompressedSize:8 SHA256Sum:32 TimeStamp:8 FileVersionMS:4 FileVersionLS:4 Flags:2 Sign:1
+HeaderBits shPassword=6 shEncryptionUsed=31
+[6.4.2 < 6.4.0.1]
+Header AppName:s 8s AppVersion:s 23s 3a CompiledCodeText:a NumLanguageEntries:4 NumCustomMessageEntries:4 NumPermissionEntries:4 NumTypeEntries:4 NumComponentEntries:4 NumTaskEntries:4 NumDirEntries:4 NumFileEntries:4 NumFileLocationEntries:4 NumIconEntries:4 NumIniEntries:4 NumRegistryEntries:4 NumInstallDeleteEntries:4 NumUninstallDeleteEntries:4 NumRunEntries:4 NumUninstallRunEntries:4 MinVersion:10 OnlyBelowVersion:10 +10 PasswordTest:4 EncryptionKDFSalt:16 EncryptionKDFIterations:4 EncryptionBaseNonce:24 +8 SlicesPerDisk:4 +6 CompressMethod:1 +10 Options:6
+[6.4.3 < 6.4.2]
+FileLocationEntry FirstSlice:4 LastSlice:4 StartOffset:4 ChunkSuboffset:8 OriginalSize:8 ChunkCompressedSize:8 SHA256Sum:32 TimeStamp:8 FileVersionMS:4 FileVersionLS:4 Flags:1
+LocationBits VersionInfoValid=0 TimeStampInUTC=1 CallInstructionOptimized=2 ChunkEncrypted=3 ChunkCompressed=4
+[6.5.0 < 6.4.3]
+Header AppName:s 8s AppVersion:s 23s SevenZipLibraryName:s 3a CompiledCodeText:a NumLanguageEntries:4 NumCustomMessageEntries:4 NumPermissionEntries:4 NumTypeEntries:4 NumComponentEntries:4 NumTaskEntries:4 NumDirEntries:4 NumISSigKeyEntries:4 NumFileEntries:4 NumFileLocationEntries:4 NumIconEntries:4 NumIniEntries:4 NumRegistryEntries:4 NumInstallDeleteEntries:4 NumUninstallDeleteEntries:4 NumRunEntries:4 NumUninstallRunEntries:4 MinVersion:10 OnlyBelowVersion:10 +18 SlicesPerDisk:4 +6 CompressMethod:1 +10 Options:6
+EncryptionHeader EncryptionUse:1 +44 PasswordTest:4
+TypeEntry 2s Languages:s 1s MinVersion:10 OnlyBelowVersion:10 Options:1 +9
+ComponentEntry 3s Languages:s 1s +13 MinVersion:10 OnlyBelowVersion:10 Options:1 +8
+ISSigKeyEntry 3s
+FileEntry SourceFilename:s DestName:s 2s Components:s Tasks:s Languages:s Check:s AfterInstall:s BeforeInstall:s 5s 1a +33 MinVersion:10 OnlyBelowVersion:10 LocationEntry:4 Attribs:4 +10 Options:5 FileType:1
+HeaderBits shPassword=6
+FileBits foDontCopy=19 fo32Bit=26 fo64Bit=27 foDownload=32 foExtractArchive=33
+[6.5.2 < 6.5.0]
+Header AppName:s 8s AppVersion:s 23s SevenZipLibraryName:s 3a CompiledCodeText:a NumLanguageEntries:4 NumCustomMessageEntries:4 NumPermissionEntries:4 NumTypeEntries:4 NumComponentEntries:4 NumTaskEntries:4 NumDirEntries:4 NumISSigKeyEntries:4 NumFileEntries:4 NumFileLocationEntries:4 NumIconEntries:4 NumIniEntries:4 NumRegistryEntries:4 NumInstallDeleteEntries:4 NumUninstallDeleteEntries:4 NumRunEntries:4 NumUninstallRunEntries:4 MinVersion:10 OnlyBelowVersion:10 +26 SlicesPerDisk:4 +6 CompressMethod:1 +10 Options:6
+FileLocationEntry FirstSlice:4 LastSlice:4 StartOffset:8 ChunkSuboffset:8 OriginalSize:8 ChunkCompressedSize:8 SHA256Sum:32 TimeStamp:8 FileVersionMS:4 FileVersionLS:4 Flags:1
+[6.6.0 < 6.5.2]
+Header AppName:s 8s AppVersion:s 23s SevenZipLibraryName:s 3a CompiledCodeText:a NumLanguageEntries:4 NumCustomMessageEntries:4 NumPermissionEntries:4 NumTypeEntries:4 NumComponentEntries:4 NumTaskEntries:4 NumDirEntries:4 NumISSigKeyEntries:4 NumFileEntries:4 NumFileLocationEntries:4 NumIconEntries:4 NumIniEntries:4 NumRegistryEntries:4 NumInstallDeleteEntries:4 NumUninstallDeleteEntries:4 NumRunEntries:4 NumUninstallRunEntries:4 MinVersion:10 OnlyBelowVersion:10 +34 SlicesPerDisk:4 +6 CompressMethod:1 +10 Options:6
+LanguageEntry 4s 4a +19
+[6.6.1 < 6.6.0]
+Header AppName:s 8s AppVersion:s 23s SevenZipLibraryName:s 3a CompiledCodeText:a NumLanguageEntries:4 NumCustomMessageEntries:4 NumPermissionEntries:4 NumTypeEntries:4 NumComponentEntries:4 NumTaskEntries:4 NumDirEntries:4 NumISSigKeyEntries:4 NumFileEntries:4 NumFileLocationEntries:4 NumIconEntries:4 NumIniEntries:4 NumRegistryEntries:4 NumInstallDeleteEntries:4 NumUninstallDeleteEntries:4 NumRunEntries:4 NumUninstallRunEntries:4 MinVersion:10 OnlyBelowVersion:10 +35 SlicesPerDisk:4 +6 CompressMethod:1 +10 Options:6
+[6.7.0 < 6.6.1]
+Header AppName:s 8s AppVersion:s 23s SevenZipLibraryName:s 5s 3a CompiledCodeText:a NumLanguageEntries:4 NumCustomMessageEntries:4 NumPermissionEntries:4 NumTypeEntries:4 NumComponentEntries:4 NumTaskEntries:4 NumDirEntries:4 NumISSigKeyEntries:4 NumFileEntries:4 NumFileLocationEntries:4 NumIconEntries:4 NumIniEntries:4 NumRegistryEntries:4 NumInstallDeleteEntries:4 NumUninstallDeleteEntries:4 NumRunEntries:4 NumUninstallRunEntries:4 MinVersion:10 OnlyBelowVersion:10 +45 SlicesPerDisk:4 +6 CompressMethod:1 +10 Options:8
+ComponentEntry 3s Languages:s 1s +10 MinVersion:10 OnlyBelowVersion:10 Options:1 +8
+TaskEntry 3s Components:s Languages:s Check:s +2 MinVersion:10 OnlyBelowVersion:10 Options:1
+FileEntry SourceFilename:s DestName:s 2s Components:s Tasks:s Languages:s Check:s AfterInstall:s BeforeInstall:s 5s 1a +33 MinVersion:10 OnlyBelowVersion:10 LocationEntry:4 Attribs:4 +10 Options:8 FileType:1
+[7.0.0.1 < 6.7.0]
+RunEntry 7s Components:s Tasks:s Languages:s Check:s AfterInstall:s BeforeInstall:s 1s MinVersion:10 OnlyBelowVersion:10 +5 Options:2
+[7.0.0.3 < 7.0.0.1]
+Header AppName:s 8s AppVersion:s 23s SevenZipLibraryName:s 5s 3a CompiledCodeText:a NumLanguageEntries:4 NumCustomMessageEntries:4 NumPermissionEntries:4 NumTypeEntries:4 NumComponentEntries:4 NumTaskEntries:4 NumDirEntries:4 NumISSigKeyEntries:4 NumFileEntries:4 NumFileLocationEntries:4 NumIconEntries:4 NumIniEntries:4 NumRegistryEntries:4 NumInstallDeleteEntries:4 NumUninstallDeleteEntries:4 NumRunEntries:4 NumUninstallRunEntries:4 +4 MinVersion:10 OnlyBelowVersion:10 +45 SlicesPerDisk:4 +6 CompressMethod:1 +10 Options:8
+FileEntry SourceFilename:s DestName:s 2s Components:s Tasks:s Languages:s Check:s AfterInstall:s BeforeInstall:s 5s 1a +33 MinVersion:10 OnlyBelowVersion:10 LocationEntry:4 Attribs:4 +10 Bitness:1 Options:8 FileType:1
+RegistryEntry 3s Components:s Tasks:s Languages:s Check:s AfterInstall:s BeforeInstall:s MinVersion:10 OnlyBelowVersion:10 +7 Bitness:1 Options:2
+RunEntry 7s Components:s Tasks:s Languages:s Check:s AfterInstall:s BeforeInstall:s 1s MinVersion:10 OnlyBelowVersion:10 +5 Bitness:1 Options:2
+FileBits foDontCopy=19 foDownload=30 foExtractArchive=31
+[7.1.1 < 7.0.0.3]
+Header AppName:s 8s AppVersion:s 22s SevenZipLibraryName:s 5s 3a CompiledCodeText:a NumLanguageEntries:4 NumCustomMessageEntries:4 NumPermissionEntries:4 NumTypeEntries:4 NumComponentEntries:4 NumTaskEntries:4 NumDirEntries:4 NumISSigKeyEntries:4 NumFileEntries:4 NumFileLocationEntries:4 NumIconEntries:4 NumIniEntries:4 NumRegistryEntries:4 NumInstallDeleteEntries:4 NumUninstallDeleteEntries:4 NumRunEntries:4 NumUninstallRunEntries:4 +4 MinVersion:10 OnlyBelowVersion:10 +45 SlicesPerDisk:4 +6 CompressMethod:1 +10 Options:8
