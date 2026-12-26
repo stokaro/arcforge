@@ -194,11 +194,11 @@ impl Packed {
         };
         let unit = self.unit();
         let count = self.size.div_ceil(unit);
-        let width = if self.size > u64::from(u32::MAX) {
-            8
-        } else {
-            4
-        };
+        let mut head = [0; 8];
+        if self.size > u64::from(u32::MAX) {
+            self.read(source, 0, &mut head, &mut totals.bytes_read)?;
+        }
+        let width = entry_width(self.size, head);
         let base = count.saturating_sub(1) * width;
         let mut table = Vec::new();
         let mut input = vec![0; unit as usize];
@@ -243,7 +243,19 @@ impl Packed {
     }
 }
 
-/// Decode LZNT1 as [MS-XCA] section 2.5 describes it. Every chunk stands for
+/// The size of an entry in the table of a file of `size` bytes, which starts
+/// with `head`. Over 4 GiB the entries can have 8 bytes, as in a WIM file. No
+/// chunk is empty, so the second half of the first one tells.
+fn entry_width(size: u64, head: [u8; 8]) -> u64 {
+    let wide = le32(&head, 0) != 0 && le32(&head, 4) == 0;
+    if size > u64::from(u32::MAX) && wide {
+        8
+    } else {
+        4
+    }
+}
+
+/// Decode LZNT1 as Microsoft describes it in [MS-XCA]. Every chunk stands for
 /// 4 KiB; `output` is zero where the data ends early. `None` for data that
 /// is no LZNT1.
 fn lznt1(mut input: &[u8], output: &mut [u8]) -> Option<()> {
@@ -297,4 +309,39 @@ fn lznt1(mut input: &[u8], output: &mut [u8]) -> Option<()> {
         }
     }
     Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_file_can_have_a_table_of_either_width() {
+        let narrow = [1, 2, 0, 0, 9, 3, 0, 0];
+        let wide = [1, 2, 0, 0, 0, 0, 0, 0];
+        assert_eq!(entry_width(5 << 30, wide), 8);
+        assert_eq!(entry_width(5 << 30, narrow), 4);
+        assert_eq!(entry_width(1 << 32, wide), 8);
+        assert_eq!(entry_width((1 << 32) - 1, wide), 4);
+    }
+
+    #[test]
+    fn lznt1_decodes_the_example_of_its_specification() {
+        // The example named LZNT1 in [MS-XCA].
+        let packed = [
+            0x38, 0xb0, 0x88, 0x46, 0x23, 0x20, 0x00, 0x20, 0x47, 0x20, 0x41, 0x00, 0x10, 0xa2,
+            0x47, 0x01, 0xa0, 0x45, 0x20, 0x44, 0x00, 0x08, 0x45, 0x01, 0x50, 0x79, 0x00, 0xc0,
+            0x45, 0x20, 0x05, 0x24, 0x13, 0x88, 0x05, 0xb4, 0x02, 0x4a, 0x44, 0xef, 0x03, 0x58,
+            0x02, 0x8c, 0x09, 0x16, 0x01, 0x48, 0x45, 0x00, 0xbe, 0x00, 0x9e, 0x00, 0x04, 0x01,
+            0x18, 0x90, 0x00,
+        ];
+        let text = b"F# F# G A A G F# E D D E F# F# E E F# F# G A A G F# E D D E F# E D D E E F# D E F# G F# D E F# G F# E D E A F# F# G A A G F# E D D E F# E D D\0";
+        let mut output = vec![0; 4096];
+        lznt1(&packed, &mut output).unwrap();
+        assert_eq!(&output[..text.len()], text);
+        assert!(output[text.len()..].iter().all(|&byte| byte == 0));
+        // A distance before the start, and a chunk that is cut.
+        assert!(lznt1(&[0x02, 0xb0, 0x01, 0x00, 0x00], &mut output).is_none());
+        assert!(lznt1(&packed[..20], &mut output).is_none());
+    }
 }
