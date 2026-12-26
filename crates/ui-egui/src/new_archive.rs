@@ -14,8 +14,8 @@ use arcforge_core::archive::preset::{
 };
 use arcforge_core::archive::rar::{
     RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_RECOVERY_RECORDS, RAR_RECOVERY_VOLUMES,
-    RAR_SMALLEST_CHOICE, RAR_SMALLEST_LEVEL, RAR_VOLUME_SIZES, RAR4_RECOVERY_RECORD_VOLUMES,
-    RarRecoveryVolumes, RarVersion, RarWriteOptions,
+    RAR_SMALLEST_CHOICE, RAR_SMALLEST_LEVEL, RAR4_RECOVERY_RECORD_VOLUMES, RarRecoveryVolumes,
+    RarVersion, RarWriteOptions,
 };
 use arcforge_core::archive::sevenz::{
     SEVENZ_CREATE_POLICY, SEVENZ_DEFAULT_LEVEL, SevenZipWriteOptions,
@@ -27,7 +27,8 @@ use arcforge_core::archive::{
     ArchiveError, BatchOutput, CreateBatchPlan, CreateCompression, CreateFormat, CreateOptions,
     CreatePhase, CreateProgress, CreateReport, CreatedArchiveBatch, InputAction, InputPlan,
     InputSkip, MetadataPolicy, NewArchiveEncryption, NewArchiveInputs, PlanSummary, PlannedInput,
-    StoredNames, ZipSizeMode, escape_display, password_formats,
+    StoredNames, VolumeKind, VolumeOptions, ZipSizeMode, escape_display, password_formats,
+    volume_size_label,
 };
 use arcforge_core::settings::{Settings, ZipWriteProfile};
 use arcforge_core::{BuildVariant, EditionFeature};
@@ -94,7 +95,7 @@ enum Step {
     TarLevel(TarVariant, StreamFormat, u32),
     /// One file, or a volume set of a preset size, three sizes at a time
     /// from this index, a page at a time (#84).
-    RarVolumes(usize),
+    Volumes(usize),
     /// No recovery record, or one of a preset size, a page from this
     /// offset (#83).
     RarRecoveryRecord(u32),
@@ -972,6 +973,26 @@ impl NewArchive {
         }
     }
 
+    /// How the archive is cut into volumes: as chosen, or the default of
+    /// its format.
+    fn volume_kind(&self) -> VolumeKind {
+        self.options
+            .volumes()
+            .map(|volumes| volumes.kind)
+            .or_else(|| self.options.format.volume_kinds().first().copied())
+            .unwrap_or(VolumeKind::Numbered)
+    }
+
+    /// "Volumes of at most 100 MB.", for an archive in several files other
+    /// than a RAR, whose settings say it.
+    fn volumes_line(&self) -> Option<String> {
+        let volumes = self.options.volumes?;
+        Some(format!(
+            "Volumes of at most {}.",
+            volume_size_label(volumes.size)
+        ))
+    }
+
     /// Whether the archive is written with a password, in editions that offer it.
     fn encryption_line(&self) -> Option<&'static str> {
         if !self.edition().has(EditionFeature::ProtectedArchives) {
@@ -1035,8 +1056,10 @@ impl NewArchive {
             items.push(("Password…", 'P', Choice::Passwords));
         }
         if can_choose_destination && rar {
-            items.push(("Volumes…", 'V', Choice::RarVolumeSizes(0)));
+            items.push(("Volumes…", 'V', Choice::VolumeSizes(0)));
             items.push(("Recovery…", 'R', Choice::RarRecovery));
+        } else if can_choose_destination && !self.options.format.volume_kinds().is_empty() {
+            items.push(("Volumes…", 'V', Choice::VolumeSizes(0)));
         }
         if !self.options.format.encrypts() && self.password_problem().is_some() {
             items.push(("No Password", 'P', Choice::Password(None)));
@@ -1305,8 +1328,11 @@ impl NewArchive {
                 let encryption = self
                     .encryption_line()
                     .map_or_else(String::new, |line| format!("{line}\n"));
+                let volumes = self
+                    .volumes_line()
+                    .map_or_else(String::new, |line| format!("{line}\n"));
                 let mut detail = format!(
-                    "{} · {} · {compression} · {size}\n{encryption}{}",
+                    "{} · {} · {compression} · {size}\n{volumes}{encryption}{}",
                     super::counted(summary.added as u64, "entry", "entries"),
                     super::format_bytes(summary.bytes),
                     if summary.skipped == 0 { String::new() } else {
@@ -1471,6 +1497,9 @@ impl NewArchive {
                 }
                 let (compression, size) = self.settings();
                 let mut detail = format!("{compression} · {size}");
+                if let Some(volumes) = self.volumes_line() {
+                    let _ = write!(detail, "\n{volumes}");
+                }
                 if let Some(encryption) = self.encryption_line() {
                     let _ = write!(detail, "\n{encryption}");
                 }
@@ -1668,10 +1697,15 @@ impl NewArchive {
                     ],
                 )
             }
-            Step::RarVolumes(first) => {
+            Step::Volumes(first) => {
                 // One file, then each size, two to a page.
                 let sizes = std::iter::once((None, "One File"))
-                    .chain(RAR_VOLUME_SIZES.iter().map(|&(size, label)| (Some(size), label)))
+                    .chain(
+                        self.options
+                            .format
+                            .suggested_volume_sizes(self.volume_kind())
+                            .map(|(size, label)| (Some(size), label)),
+                    )
                     .collect::<Vec<_>>();
                 let (page, next) = level_page(sizes.len() as u32, first as u32);
                 let mut actions: Vec<_> = page
@@ -1686,15 +1720,26 @@ impl NewArchive {
                             Some(25_000_000_000) => 'B',
                             Some(_) => '4',
                         };
-                        (label, key, Choice::RarVolumeSize(size))
+                        (label, key, Choice::VolumeSize(size))
                     })
                     .collect();
                 if let Some(next) = next {
-                    actions.push(("Other Sizes…", 'S', Choice::RarVolumeSizes(next as usize)));
+                    actions.push(("Other Sizes…", 'S', Choice::VolumeSizes(next as usize)));
                 }
-                let names = match self.rar().map(|rar| rar.version) {
-                    Some(RarVersion::Rar4) => "Archive.rar, Archive.r00, Archive.r01 and on",
-                    _ => "Archive.part01.rar, Archive.part02.rar and on",
+                let names = match (self.options.format, self.volume_kind()) {
+                    (CreateFormat::Rar(rar), _) if rar.version == RarVersion::Rar4 => {
+                        "Archive.rar, Archive.r00, Archive.r01 and on".to_owned()
+                    }
+                    (CreateFormat::Rar(_), _) => {
+                        "Archive.part01.rar, Archive.part02.rar and on".to_owned()
+                    }
+                    (_, VolumeKind::Native) => {
+                        "Archive.z01, Archive.z02 and on, and Archive.zip for the last one".to_owned()
+                    }
+                    (format, VolumeKind::Numbered) => {
+                        let suffix = format.extension();
+                        format!("Archive.{suffix}.001, Archive.{suffix}.002 and on")
+                    }
                 };
                 (
                     "Volumes",
@@ -1905,10 +1950,10 @@ enum Choice {
     TarVariant(TarVariant, Option<StreamFormat>),
     TarLevels(TarVariant, StreamFormat, u32),
     TarLevel(TarVariant, StreamFormat, u32),
-    /// Volumes, from the review of a RAR archive: the sizes from this index.
-    RarVolumeSizes(usize),
+    /// Volumes, from the review: the sizes from this index.
+    VolumeSizes(usize),
     /// One file, or volumes of at most this many bytes.
-    RarVolumeSize(Option<u64>),
+    VolumeSize(Option<u64>),
     /// Recovery, from the review of a RAR archive.
     RarRecovery,
     /// No recovery record, or one of this percent.
@@ -2473,7 +2518,7 @@ impl ArchiveWorkspace {
                     | Step::PasswordChoice
                     | Step::TarFormat(_)
                     | Step::TarLevel(..)
-                    | Step::RarVolumes(_)
+                    | Step::Volumes(_)
                     | Step::RarRecoveryRecord(_)
                     | Step::RarRecoveryVolumes(_)
                     | Step::Options(_)
@@ -2550,7 +2595,10 @@ impl ArchiveWorkspace {
                 if current != Some(output) {
                     match first_step(chosen) {
                         Some(step) => creation.step = step,
-                        None => creation.options.format = chosen.default_format(),
+                        None => {
+                            creation.options.format = chosen.default_format();
+                            creation.options.refit_volumes();
+                        }
                     }
                 }
             }
@@ -2566,6 +2614,7 @@ impl ArchiveWorkspace {
             }
             Choice::Size(compression, mode) => {
                 creation.options.format = CreateFormat::Zip;
+                creation.options.refit_volumes();
                 creation.options.compression = compression;
                 creation.options.size_mode = mode;
                 creation.problem = None;
@@ -2595,11 +2644,13 @@ impl ArchiveWorkspace {
                     return;
                 }
                 creation.options.format = CreateFormat::SevenZip(options);
+                creation.options.refit_volumes();
                 creation.problem = None;
                 creation.step = Step::Review;
             }
             Choice::SevenZipTarget(options) => {
                 creation.options.format = CreateFormat::SevenZip(options);
+                creation.options.refit_volumes();
                 creation.problem = None;
                 creation.step = Step::Review;
             }
@@ -2617,6 +2668,7 @@ impl ArchiveWorkspace {
                     recovery_record: creation.rar().and_then(|rar| rar.recovery_record),
                     recovery_volumes: creation.rar().and_then(|rar| rar.recovery_volumes),
                 });
+                creation.options.refit_volumes();
                 creation.problem = creation.drop_unwritable_recovery();
                 creation.step = Step::Review;
             }
@@ -2630,15 +2682,17 @@ impl ArchiveWorkspace {
                     recovery_record: creation.rar().and_then(|rar| rar.recovery_record),
                     recovery_volumes: creation.rar().and_then(|rar| rar.recovery_volumes),
                 });
+                creation.options.refit_volumes();
                 creation.problem = creation.drop_unwritable_recovery();
                 creation.step = Step::Review;
             }
             Choice::Passwords => creation.step = Step::PasswordChoice,
-            Choice::RarVolumeSizes(first) => creation.step = Step::RarVolumes(first),
-            Choice::RarVolumeSize(size) => {
-                if let CreateFormat::Rar(rar) = &mut creation.options.format {
-                    rar.volume_size = size;
-                }
+            Choice::VolumeSizes(first) => creation.step = Step::Volumes(first),
+            Choice::VolumeSize(size) => {
+                let kind = creation.volume_kind();
+                creation
+                    .options
+                    .set_volumes(size.map(|size| VolumeOptions { size, kind }));
                 creation.problem = creation.drop_unwritable_recovery();
                 creation.step = Step::Review;
             }
@@ -2693,6 +2747,7 @@ impl ArchiveWorkspace {
                                 level: format.default_level().unwrap_or(0),
                             }),
                         });
+                        creation.options.refit_volumes();
                         creation.problem = None;
                         creation.step = Step::Review;
                     }
@@ -2706,6 +2761,7 @@ impl ArchiveWorkspace {
                     variant,
                     compression: Some(StreamWriteOptions { format, level }),
                 });
+                creation.options.refit_volumes();
                 creation.problem = None;
                 creation.step = Step::Review;
             }
@@ -2799,6 +2855,7 @@ impl ArchiveWorkspace {
         if toggle_layout {
             creation.separate = !creation.separate;
             creation.options.format = CreateFormat::Zip;
+            creation.options.refit_volumes();
         }
         creation.step = Step::Planning;
         creation.problem = None;
@@ -2890,6 +2947,7 @@ impl ArchiveWorkspace {
                 && creation.single_file().is_none()
             {
                 creation.options.format = CreateFormat::Zip;
+                creation.options.refit_volumes();
                 creation.problem = Some(format!(
                     "{} compresses one file, so the new archive is a ZIP again.",
                     stream.format.name()
@@ -3022,6 +3080,7 @@ impl ArchiveWorkspace {
                     }
                     None => {
                         creation.options.format = chosen.default_format();
+                        creation.options.refit_volumes();
                         creation.step = Step::Review;
                         self.settle_new_type(context);
                         self.status = format!("Review the {}.", chosen.name());
@@ -3061,9 +3120,10 @@ impl ArchiveWorkspace {
             return;
         };
         // A set's other files lie beside the one the panel named.
-        let several = creation
-            .rar()
-            .is_some_and(|rar| rar.volume_size.is_some() || rar.recovery_volumes.is_some());
+        let several = creation.options.volumes().is_some()
+            || creation
+                .rar()
+                .is_some_and(|rar| rar.recovery_volumes.is_some());
         let mut needs = vec![if creation.separate {
             Need::change_folder(&destination, "save the new archives there")
         } else if several {
@@ -5419,7 +5479,7 @@ mod tests {
                 }
             }
         }
-        steps.extend((0..8).map(Step::RarVolumes));
+        steps.extend((0..8).map(Step::Volumes));
         steps.extend((0..4).map(Step::RarRecoveryRecord));
         steps.extend((0..4).map(Step::RarRecoveryVolumes));
         for volume_size in [None, Some(100_000_000)] {
