@@ -371,7 +371,7 @@ fn open_source(
         uncompressed_size = uncompressed_size
             .checked_add(record.size)
             .ok_or_else(|| invalid("total entry size overflows"))?;
-        entries.push(entry_at(&archive, &blocks, index, record));
+        entries.push(entry_at(&path, &archive, &blocks, index, record));
     }
     progress.finish(OpenProgress::entries(
         OpenPhase::Listing,
@@ -1018,14 +1018,23 @@ fn multi_stream(block: &Block) -> ArchiveError {
     }
 }
 
+/// The Unix mode that p7zip, 7-Zip and bsdtar keep above the attributes of
+/// Windows, with the bit that says so.
+fn unix_mode(record: &SevenZipEntry) -> Option<u32> {
+    const UNIX_EXTENSION: u32 = 0x8000;
+    let attributes = record.windows_attributes;
+    (record.has_windows_attributes && attributes & UNIX_EXTENSION != 0).then_some(attributes >> 16)
+}
+
 fn kind(record: &SevenZipEntry) -> EntryKind {
     let mode = record.windows_attributes >> 16;
+    let from_input = super::data_of_input(mode, record.size);
     // p7zip and 7-Zip extend Windows attributes with Unix mode in the high
     // word. Decline all links, reparse points, and other special objects.
     if record.is_anti_item
         || (record.has_windows_attributes
             && (record.windows_attributes & 0x400 != 0
-                || !matches!(mode & 0o170000, 0 | 0o100000 | 0o040000)))
+                || !(from_input || matches!(mode & 0o170000, 0 | 0o100000 | 0o040000))))
     {
         EntryKind::Special
     } else if record.is_directory {
@@ -1036,6 +1045,7 @@ fn kind(record: &SevenZipEntry) -> EntryKind {
 }
 
 fn entry_at(
+    path: &Path,
     archive: &Archive,
     blocks: &[BlockLayout],
     index: usize,
@@ -1047,6 +1057,9 @@ fn entry_at(
     let mut display = record.name.clone();
     if is_directory && !display.ends_with('/') {
         display.push('/');
+    }
+    if display.is_empty() && kind == EntryKind::File {
+        display = super::stream::unnamed_file(path);
     }
     let mut name_hex = String::new();
     for unit in record.name.encode_utf16() {
@@ -1087,7 +1100,7 @@ fn entry_at(
         compression_method: 0,
         crc32: record.crc as u32,
         kind,
-        unix_mode: None,
+        unix_mode: unix_mode(record),
         posix_permissions: None,
         is_directory,
         encrypted: archive.is_file_encrypted(index),

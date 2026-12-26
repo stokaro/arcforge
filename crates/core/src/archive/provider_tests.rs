@@ -40,6 +40,7 @@ mod direct_mode;
 mod editions;
 mod encrypted_creation;
 mod encrypted_edits;
+mod everyday;
 mod explicit_write_limits;
 mod filtered_inputs;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
@@ -2866,9 +2867,12 @@ fn streaming_classifies_raw_entry_modes_and_rejects_links_specials_and_conflicts
             EntryKind::Directory,
         ),
         (b"link".as_slice(), 0o120_777, 0, EntryKind::Symlink),
-        (b"fifo".as_slice(), 0o010_644, 0, EntryKind::Special),
-        (b"device".as_slice(), 0o020_600, 0, EntryKind::Special),
-        (b"socket".as_slice(), 0o140_777, 0, EntryKind::Special),
+        // An entry with data is none of these: zip records the type of what
+        // it reads from.
+        (b"fifo".as_slice(), 0o010_644, 0, EntryKind::File),
+        (b"device".as_slice(), 0o020_600, 0, EntryKind::File),
+        (b"socket".as_slice(), 0o140_777, 0, EntryKind::File),
+        (b"unknown".as_slice(), 0o170_600, 0, EntryKind::Special),
         (b"conflict/".as_slice(), 0o100_644, 0, EntryKind::Special),
         (
             b"flag-conflict".as_slice(),

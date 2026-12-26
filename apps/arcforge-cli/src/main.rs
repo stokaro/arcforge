@@ -2002,6 +2002,26 @@ fn block_reason(reason: arcforge_core::archive::BlockReason) -> &'static str {
     }
 }
 
+/// The last line of an extraction that lacks `left_out` entries.
+fn left_out_ending(report: &ExtractionReport, left_out: u64) -> String {
+    let entries = if left_out == 1 {
+        "1 entry".to_owned()
+    } else {
+        format!("{left_out} entries")
+    };
+    let why = if report.unread() == left_out {
+        " that ArcForge cannot read."
+    } else {
+        ". Each “Skipped” line above says why."
+    };
+    let nothing = if report.wrote_something() {
+        ""
+    } else {
+        "Nothing was extracted. "
+    };
+    format!("{nothing}Extraction finished without {entries}{why}")
+}
+
 fn extraction_report_output(
     snapshot_id: &str,
     metadata_revision: &str,
@@ -2010,13 +2030,13 @@ fn extraction_report_output(
     plan: Option<&preset::Plan>,
 ) -> Output {
     if report.status == ExtractionStatus::Completed {
-        let unread = report.unread();
-        let code = if report.is_whole() {
+        let left_out = report.left_out();
+        let code = if report.is_complete() {
             0
         } else {
             integrity::UNVERIFIED
         };
-        let mut ending = match unread {
+        let mut ending = match left_out {
             0 if report.contents_in_doubt => {
                 "Extraction finished, but the archive is damaged, so the contents of the extracted files can be wrong."
                     .to_owned()
@@ -2029,14 +2049,13 @@ fn extraction_report_output(
                 "Extraction completed. Data verified for all extracted files.".to_owned()
             }
             0 => "Extraction completed.".to_owned(),
-            1 => "Extraction finished without 1 entry that ArcForge cannot read.".to_owned(),
-            _ => format!("Extraction finished without {unread} entries that ArcForge cannot read."),
+            _ => left_out_ending(&report, left_out),
         };
-        if unread > 0 && report.contents_in_doubt {
+        if left_out > 0 && report.contents_in_doubt {
             ending.push_str(
                 " The archive is damaged, so the contents of the extracted files can be wrong.",
             );
-        } else if unread > 0 && report.archive_damage.is_some() {
+        } else if left_out > 0 && report.archive_damage.is_some() {
             ending.push_str(" The archive is damaged, so more entries may be missing.");
         }
         let completed = match report.finished() {
@@ -2058,7 +2077,7 @@ fn extraction_report_output(
             Output {
                 code,
                 text: format!(
-                    "Snapshot: {}\nMetadata revision: {}\nDestination: {}\nCompleted entries: {}\nFiles written: {}\n{}Directories created: {}\nBytes written: {}\n{}{}\n{}",
+                    "Snapshot: {}\nMetadata revision: {}\nDestination: {}\nCompleted entries: {}\nFiles written: {}\n{}Directories created: {}\nBytes written: {}\n{}{}{}\n",
                     snapshot_id,
                     metadata_revision,
                     escape_display(&report.destination),
@@ -2068,8 +2087,8 @@ fn extraction_report_output(
                     report.directories_created,
                     report.bytes_written,
                     placement_lines(&report),
-                    ending,
                     warning_lines(&report.warnings),
+                    ending,
                 ),
             }
         };

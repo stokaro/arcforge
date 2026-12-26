@@ -338,6 +338,18 @@ impl StreamFormat {
     }
 }
 
+/// The name of a file that the archive at `source` has no name for: that of
+/// the archive without its extension, as 7-Zip names it. `7z a -si` makes such
+/// archives.
+pub(super) fn unnamed_file(source: &Path) -> String {
+    let file = source.file_name().unwrap_or_default().to_string_lossy();
+    let name = match file.rsplit_once('.') {
+        Some((stem, _)) if !stem.is_empty() => stem,
+        _ => &file,
+    };
+    bounded_name(name.to_owned())
+}
+
 /// The name of the file in the gzip stream `packed`, when `name` is one that
 /// the games of Egosoft give such a file. They look for a `.bod` in a `.pbd`
 /// and for a `.bob` in a `.pbb`. A `.pck` can be one of three kinds, which its

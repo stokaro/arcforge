@@ -8,10 +8,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::super::ArchiveError;
 use super::super::stream::StreamFormat;
 use super::super::tar::input::TarInput;
 use super::super::tar::part;
+use super::super::{ArchiveError, data_of_input};
 use super::digest::Check;
 use super::input::{Layer, Part, PartInput, Window};
 use super::model::{Body, Contents, Item, Kind, MAX_NAME, Owner, Section};
@@ -417,7 +417,11 @@ fn zeros_to_end(
 
 impl Member {
     fn kind(&self) -> Kind {
-        Kind::of_mode(self.mode)
+        if data_of_input(self.mode, self.size) {
+            Kind::File
+        } else {
+            Kind::of_mode(self.mode)
+        }
     }
 
     /// Whether the archive's own top folder: `.`, which names no output.

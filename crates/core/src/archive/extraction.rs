@@ -366,34 +366,55 @@ impl ExtractionReport {
             .count() as u64
     }
 
+    /// How many entries were asked for and are not in the result: those of
+    /// [`Self::unread`], and those that ArcForge does not create, such as a
+    /// device or a link that leads out of the destination. What the user
+    /// chose to leave out does not count.
+    pub fn left_out(&self) -> u64 {
+        self.skipped
+            .iter()
+            .filter(|output| output.reason.is_missing())
+            .count() as u64
+    }
+
+    /// Whether the extraction made a file, a folder or a link.
+    pub fn wrote_something(&self) -> bool {
+        self.files_written > 0 || self.links_created > 0 || self.directories_created > 0
+    }
+
     /// How many entries are complete, and how many there were to extract, for
-    /// a text. An entry that could not be read is one of those to extract and
-    /// is not complete, also when it was left out before the start.
+    /// a text. An entry that was left out is one of those to extract and is
+    /// not complete, also when it was left out before the start.
     pub fn finished(&self) -> (u64, u64) {
-        let unread: HashSet<EntryId> = self
+        let missing: HashSet<EntryId> = self
             .skipped
             .iter()
-            .filter(|output| matches!(output.reason, SkipReason::Damaged | SkipReason::NotRead))
+            .filter(|output| output.reason.is_missing())
             .filter_map(|output| output.entry_id)
             .collect();
         let handled = self
             .completed_entries
             .iter()
-            .filter(|id| unread.contains(id))
+            .filter(|id| missing.contains(id))
             .count() as u64;
         (
             self.completed_entries.len() as u64 - handled,
-            self.entries_planned + (unread.len() as u64 - handled),
+            self.entries_planned + (missing.len() as u64 - handled),
         )
     }
 
-    /// Whether the extraction finished with everything that was asked for:
-    /// no file was left out because it could not be read, and the archive was
-    /// read to its end.
+    /// Whether everything that was asked for could be read: no file was left
+    /// out because of its data, and the archive was read to its end.
+    /// [`Self::is_complete`] also says whether all of it was created.
     pub fn is_whole(&self) -> bool {
         self.status == ExtractionStatus::Completed
             && self.unread() == 0
             && self.archive_damage.is_none()
+    }
+
+    /// Whether the extraction finished with everything that was asked for.
+    pub fn is_complete(&self) -> bool {
+        self.is_whole() && self.left_out() == 0
     }
 }
 
@@ -1600,7 +1621,7 @@ fn build_plan(
                 continue;
             }
         }
-        if let Some(reason) = output_kind(entry)? {
+        if let Some(reason) = output_kind(entry) {
             plan.skipped.push(SkippedOutput {
                 entry_id: Some(id),
                 path: entry.name.display.clone(),
@@ -1780,30 +1801,20 @@ fn build_plan(
     Ok(plan)
 }
 
-/// What becomes of an entry the plan would write, by its kind: `Some`
-/// skips a device, FIFO or socket, which is reported and never created,
-/// as nothing is written for it. A kind that cannot be extracted is
-/// refused.
-fn output_kind(entry: &ArchiveEntry) -> Result<Option<SkipReason>, ArchiveError> {
-    let id = entry.id;
+/// Why an entry that the plan would write is left out for its kind. Whatever
+/// the format, one that is no file, folder or link stops none of the others.
+fn output_kind(entry: &ArchiveEntry) -> Option<SkipReason> {
     // A link is extracted only when the provider says what it refers to;
     // its target is checked when it is created.
     let link =
         entry.kind == EntryKind::Symlink && matches!(entry.link, Some(EntryLink::Symbolic { .. }));
     if entry.kind == EntryKind::Special && is_device_or_fifo(entry) {
-        return Ok(Some(SkipReason::SpecialFile));
+        return Some(SkipReason::SpecialFile);
     }
-    if !(link || matches!(entry.kind, EntryKind::File | EntryKind::Directory)) {
-        return Err(ArchiveError::Unsupported(format!(
-            "entry {id}: links, special files and inconsistent file types cannot be extracted"
-        )));
-    }
-    if entry.kind == EntryKind::Directory && entry.size != 0 {
-        return Err(ArchiveError::Unsupported(format!(
-            "directory entry {id} has file data"
-        )));
-    }
-    Ok(None)
+    let known = link
+        || entry.kind == EntryKind::File
+        || (entry.kind == EntryKind::Directory && entry.size == 0);
+    (!known).then_some(SkipReason::UnknownType)
 }
 
 /// The output path of an entry the plan writes, within the size limit of
@@ -1961,7 +1972,7 @@ fn takes_a_name(
         );
     let written = match snapshot.session.extraction_skip(entry.id) {
         Some(reason) => reason == SkipReason::LinkUnresolved,
-        None => !metadata && matches!(output_kind(entry), Ok(None)),
+        None => !metadata && output_kind(entry).is_none(),
     };
     written
         && check_inside(entry.id, path, limits).is_ok()

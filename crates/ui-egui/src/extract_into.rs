@@ -614,8 +614,8 @@ pub(super) fn report_counts(report: &ExtractionReport) -> Option<String> {
             "new names",
         ));
     }
-    // Those that cannot be read have a line of their own.
-    let skipped = report.skipped.len() as u64 - report.unread();
+    // Those that are missing have lines of their own.
+    let skipped = report.skipped.len() as u64 - report.left_out();
     if skipped > 0 {
         parts.push(format!("{skipped} skipped"));
     }

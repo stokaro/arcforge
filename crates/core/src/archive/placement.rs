@@ -162,6 +162,32 @@ pub enum SkipReason {
     MacMetadataFolder,
 }
 
+impl SkipReason {
+    /// Whether an entry with this reason was asked for and is not in the
+    /// result. The others are what the user chose to leave out, or an entry
+    /// whose place another record of the same item has.
+    pub const fn is_missing(self) -> bool {
+        match self {
+            Self::LinkTargetOutside
+            | Self::LinkTargetUnsupported
+            | Self::LinkNotCreated
+            | Self::LinkUnresolved
+            | Self::SpecialFile
+            | Self::UnknownType
+            | Self::NotRead
+            | Self::Damaged => true,
+            Self::Chosen
+            | Self::NotNewer
+            | Self::TimeUnknown
+            | Self::InSkippedFolder
+            | Self::Layout
+            | Self::Duplicate
+            | Self::Superseded
+            | Self::MacMetadataFolder => false,
+        }
+    }
+}
+
 /// Why an output stops the extraction until it gets another choice.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]

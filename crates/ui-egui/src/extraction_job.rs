@@ -24,7 +24,7 @@ use arcforge_core::jobs::{JobId, JobOutcome, JobState};
 use super::jobs::{Completed, Ticket};
 use super::{
     ArchiveWorkspace, ExtractionRequest, ExtractionState, Placement, bytes_progress, counted,
-    format_bytes, sentences,
+    extraction_report, format_bytes, sentences,
 };
 
 /// The status line about an extraction's report.
@@ -42,6 +42,7 @@ pub(super) fn report_status(report: &ExtractionReport) -> String {
             if new_names > 0 {
                 parts.push(counted(new_names, "new name", "new names"));
             }
+            parts.extend(extraction_report::not_created(report));
             if report.unread() > 0 {
                 parts.push(format!(
                     "{} could not be read",
@@ -56,7 +57,7 @@ pub(super) fn report_status(report: &ExtractionReport) -> String {
                 DownloadMarkOutcome::NotStored | DownloadMarkOutcome::LeftOut
             ) {
                 parts.push("Without the download mark".into());
-            } else if new_names == 0 {
+            } else if new_names == 0 && report.left_out() == 0 {
                 parts.push("Source archive unchanged".into());
             }
             parts.join(" · ")

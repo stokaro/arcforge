@@ -91,8 +91,8 @@ use super::{
     ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSession, ArchiveStream, CancellationToken,
     CommentChoice, DecoderMemory, EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind,
     EntryLink, FilenameChoice, FilenamePolicy, FormatCapabilities, HeaderNameEvidence,
-    ModifiedTime, NameState, OpenPhase, OpenProgress, OpenProgressSink, OpenedArchive,
-    PasswordStatus, ProviderDescriptor, ProviderSource, Publication, StreamLimits,
+    ModifiedTime, NameProvenance, NameState, OpenPhase, OpenProgress, OpenProgressSink,
+    OpenedArchive, PasswordStatus, ProviderDescriptor, ProviderSource, Publication, StreamLimits,
     Utf8EntryMetadata, WrittenArchive, resolve_names,
 };
 use crate::settings::hex_encode as hex;
@@ -1042,7 +1042,7 @@ fn read_zip_from(
     let metadata_revision = evidence_revision(&fingerprint, &records, window, stamp.len);
     let name_timeout = files.reader_mut().remaining_time();
     let (entries, compressed_size, uncompressed_size) =
-        build_entries(&records, policy, cancel, name_timeout, progress)?;
+        build_entries(&path, &records, policy, cancel, name_timeout, progress)?;
     let opened_read = files.reader_mut().bytes_read();
     Ok(OpenedZip {
         contents: ArchiveContents {
@@ -1281,6 +1281,7 @@ impl ArchiveSession for SourceState {
         // Reading the names another way is a listing the user waits for and
         // can cancel, so it has no time limit.
         let (entries, _, _) = build_entries(
+            &self.path,
             &self.records,
             policy,
             cancel,
@@ -1691,6 +1692,7 @@ fn validate_policy(policy: &FilenamePolicy, count: Option<u64>) -> Result<(), Ar
 }
 
 fn build_entries(
+    path: &Path,
     records: &[ProviderRecord],
     policy: &FilenamePolicy,
     cancel: &CancellationToken,
@@ -1724,7 +1726,7 @@ fn build_entries(
             ArchiveError::InvalidArchive("uncompressed-size total overflow".into())
         })?;
         let mut warnings = Vec::new();
-        let name = resolve_record_name(record, policy.choice_for(id));
+        let mut name = resolve_record_name(record, policy.choice_for(id));
         // The bytes alone do not tell a folder from a file whose last
         // character ends in 0x5c. The decoded name does.
         let kind = match entry_kind(record) {
@@ -1733,6 +1735,10 @@ fn build_entries(
             }
             kind => kind,
         };
+        if name.display.is_empty() && kind == EntryKind::File {
+            name.display = super::stream::unnamed_file(path);
+            name.provenance = NameProvenance::SourceName;
+        }
         if kind == EntryKind::Symlink {
             warnings.push("Symbolic-link metadata; preview reads its stored payload without following a target.".into());
         }
@@ -2022,7 +2028,12 @@ fn entry_kind(record: &ProviderRecord) -> EntryKind {
         && name.ends_with(b"\\")
         && (name.is_ascii() || record.raw.flags() & (1 << 11) != 0);
     let directory_hint = name.ends_with(b"/") || separator || attributes & 0x10 != 0;
-    let file_type = raw_unix_mode(record).unwrap_or(0) & 0o170_000;
+    let mode = raw_unix_mode(record).unwrap_or(0);
+    let file_type = if super::data_of_input(mode, record.raw.size) {
+        0o100_000
+    } else {
+        mode & 0o170_000
+    };
     match file_type {
         0o100_000 if directory_hint => EntryKind::Special,
         0o100_000 => EntryKind::File,

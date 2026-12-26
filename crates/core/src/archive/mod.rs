@@ -259,6 +259,18 @@ pub enum EntryKind {
     Special,
 }
 
+/// Whether an entry whose Unix mode says that it is a pipe, a device or a
+/// socket is a file, because it has data. zip and 7-Zip record the type of
+/// their input when they read it from a pipe or a terminal, and the real
+/// ones have no data.
+pub(in crate::archive) const fn data_of_input(mode: u32, size: u64) -> bool {
+    size > 0
+        && matches!(
+            mode & 0o170_000,
+            0o010_000 | 0o020_000 | 0o060_000 | 0o140_000
+        )
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct ArchiveEntry {
     pub id: EntryId,

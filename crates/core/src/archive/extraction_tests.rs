@@ -475,7 +475,7 @@ fn links_special_files_and_existing_destinations_are_never_overwritten() {
         let fixture = Fixture::new(&[
             Entry {
                 mode,
-                ..Entry::file("device", b"../outside")
+                ..Entry::file("device", b"")
             },
             Entry::file("file", b"kept"),
         ]);
@@ -491,16 +491,14 @@ fn links_special_files_and_existing_destinations_are_never_overwritten() {
         assert!(fs::symlink_metadata(fixture.output().join("device")).is_err());
         assert_eq!(fs::read(fixture.output().join("file")).unwrap(), b"kept");
     }
-    // Another kind of special entry still blocks the extraction.
+    // So is an entry of a type that nothing is known about.
     let fixture = Fixture::new(&[Entry {
         mode: 0o170600,
         ..Entry::file("odd", b"x")
     }]);
-    assert!(matches!(
-        fixture.extract(ExtractionSelection::All),
-        Err(ArchiveError::Unsupported(_))
-    ));
-    assert!(!fixture.output().exists());
+    let report = fixture.extract(ExtractionSelection::All).unwrap();
+    assert_eq!(report.skipped[0].reason, SkipReason::UnknownType);
+    assert!(!report.is_complete() && !report.wrote_something());
     // A link out of the destination is refused for itself, and nothing is
     // written in its place.
     let fixture = Fixture::new(&[

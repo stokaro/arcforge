@@ -188,7 +188,15 @@ fn archives_show_and_check_what_their_format_records() {
             None => assert_eq!(tested["data"]["report"]["outcome"], "unverified"),
         }
         let out = fixture.0.join("out");
-        success(extract(&path, &out, &[]));
+        let extracted = extract(&path, &out, &[]);
+        if extracted.status.success() {
+            success(extracted);
+        } else {
+            // Some of them have a pipe, which is not created.
+            for output in left_out(extracted)["skipped"].as_array().unwrap() {
+                assert_eq!(output["reason"], "special_file", "{name}");
+            }
+        }
         for file in &files {
             assert_eq!(
                 fs::metadata(out.join(&file.path)).unwrap().len(),

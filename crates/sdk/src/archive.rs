@@ -231,6 +231,10 @@ pub struct ExtractSummary {
     /// The entries among [`Self::skipped`] whose data is damaged or cannot be
     /// read. The others were extracted.
     pub unread: u64,
+    /// The entries among [`Self::skipped`] that were asked for and are not in
+    /// the result: those of [`Self::unread`], and those that are never
+    /// created, such as a device or a link that leads out of the destination.
+    pub left_out: u64,
     /// Where the archive itself is damaged, when it can hold more entries
     /// than its list shows. The listed ones were extracted.
     pub archive_damage: Option<String>,
@@ -526,6 +530,7 @@ impl Archive {
                 bytes_written: report.bytes_written,
                 skipped: report.skipped.len() as u64,
                 unread: report.unread(),
+                left_out: report.left_out(),
                 changed_names: report
                     .changed_names
                     .into_iter()

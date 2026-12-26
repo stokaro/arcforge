@@ -1068,7 +1068,7 @@ impl Writer<'_, '_> {
 
     /// Check and write an entry as a planned one is.
     fn output(&mut self, entry: ArchiveEntry, data: Data<'_>) -> Result<Flow, ArchiveError> {
-        if let Some(reason) = output_kind(&entry)? {
+        if let Some(reason) = output_kind(&entry) {
             self.commit(entry.id)?;
             self.leave(&entry, reason);
             self.item_arrived(entry.name.display.trim_end_matches('/'), Item::NotExtracted);

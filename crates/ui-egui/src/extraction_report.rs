@@ -28,7 +28,7 @@ pub(super) enum Presentation {
 
 pub(super) fn heading(report: &ExtractionReport) -> &'static str {
     match report.status {
-        ExtractionStatus::Completed if report.unread() > 0 => "Some files were not extracted",
+        ExtractionStatus::Completed if report.left_out() > 0 => "Some files were not extracted",
         ExtractionStatus::Completed if report.contents_in_doubt => "Some files may be damaged",
         ExtractionStatus::Completed if !report.is_whole() => "Some files may be missing",
         ExtractionStatus::Completed => "Extraction complete",
@@ -63,10 +63,21 @@ fn unread_line(report: &ExtractionReport) -> Option<String> {
     })
 }
 
+/// How many entries were asked for and not created, for a reason that is not
+/// in their data. Activity lists them with the reasons.
+pub(super) fn not_created(report: &ExtractionReport) -> Option<String> {
+    let count = report.left_out() - report.unread();
+    (count > 0).then(|| {
+        let verb = if count == 1 { "was" } else { "were" };
+        format!("{} {verb} not created", counted(count, "item", "items"))
+    })
+}
+
 /// The counts of a report. They name no entry.
 pub(super) fn counts_lines(report: &ExtractionReport) -> Vec<String> {
     let mut lines = vec![result_counts(report), planned_count(report)];
     lines.extend(unread_line(report));
+    lines.extend(not_created(report).map(|line| format!("{line}. Activity says why.")));
     lines.extend(extract_into::report_counts(report));
     lines.extend(extract_into::report_apple_double(report));
     if report.download_mark == DownloadMarkOutcome::LeftOut {
@@ -157,7 +168,7 @@ impl ArchiveWorkspace {
             ExtractionState::Finished(Ok(report)) => {
                 alert.question = heading(report).into();
                 alert.kind = match report.status {
-                    ExtractionStatus::Completed if !report.is_whole() => AlertKind::Warning,
+                    ExtractionStatus::Completed if !report.is_complete() => AlertKind::Warning,
                     ExtractionStatus::Completed => AlertKind::Information,
                     ExtractionStatus::Cancelled => AlertKind::Warning,
                     ExtractionStatus::Failed => AlertKind::Error,

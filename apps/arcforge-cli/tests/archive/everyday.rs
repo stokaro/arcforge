@@ -1,0 +1,94 @@
+//! Archives that everyday programs write, as a user extracts them. The files
+//! are in `everyday-corpus.txt`.
+
+use std::io::Read as _;
+
+use super::*;
+
+const CORPUS: &str = include_str!("../../../../tests/fixtures/everyday-corpus.txt");
+
+/// Write the archive `name` of the corpus into the folder of `fixture`.
+fn everyday(fixture: &Fixture, name: &str) -> PathBuf {
+    let hex = CORPUS
+        .lines()
+        .find_map(|line| line.strip_prefix(name)?.strip_prefix(' '))
+        .unwrap_or_else(|| panic!("{name} is not in the corpus"));
+    let mut bytes = Vec::new();
+    flate2::read::ZlibDecoder::new(&*fixture_bytes(hex))
+        .read_to_end(&mut bytes)
+        .unwrap();
+    let path = fixture.0.join(name);
+    fs::write(&path, bytes).unwrap();
+    path
+}
+
+/// `afc extract ARGS --output OUT -- ARCHIVE` without `--json`: the exit code
+/// and what it says.
+fn extract_text(archive: &Path, destination: &Path, args: &[&str]) -> (Option<i32>, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_afc"))
+        .arg("extract")
+        .args(args)
+        .arg("--output")
+        .arg(destination)
+        .arg("--")
+        .arg(archive)
+        .output()
+        .unwrap();
+    let text = [output.stdout, output.stderr].concat();
+    (output.status.code(), String::from_utf8(text).unwrap())
+}
+
+#[test]
+fn a_zip_written_from_a_pipe_extracts_its_file() {
+    let fixture = Fixture::new();
+    let archive = everyday(&fixture, "zip-pipe.zip");
+    let out = fixture.0.join("out");
+    let (code, text) = extract_text(&archive, &out, &[]);
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(
+        text.lines().last(),
+        Some("Extraction completed. Data verified for all extracted files.")
+    );
+    assert_eq!(fs::read(out.join("-")).unwrap(), b"sql\n");
+}
+
+#[test]
+fn an_extraction_that_leaves_something_out_ends_with_that_and_with_11() {
+    let fixture = Fixture::new();
+    let archive = everyday(&fixture, "bsdtar-real-pipe.7z");
+    let (code, text) = extract_text(&archive, &fixture.0.join("all"), &[]);
+    assert_eq!(code, Some(11), "{text}");
+    assert!(text.contains("Completed entries: 1 of 2\n"), "{text}");
+    assert!(
+        text.contains("Skipped: real-pipe (devices and FIFOs are not created)\n"),
+        "{text}"
+    );
+    assert_eq!(
+        text.lines().last(),
+        Some("Extraction finished without 1 entry. Each “Skipped” line above says why.")
+    );
+    // Nothing was written at all.
+    let out = fixture.0.join("pipe");
+    let (code, text) = extract_text(&archive, &out, &["--entry", "1"]);
+    assert_eq!(code, Some(11), "{text}");
+    assert!(
+        text.lines()
+            .last()
+            .unwrap()
+            .starts_with("Nothing was extracted. "),
+        "{text}"
+    );
+    let report = left_out(extract(
+        &archive,
+        &fixture.0.join("json"),
+        &["--entry", "1"],
+    ));
+    assert_eq!(report["skipped"][0]["reason"], "special_file");
+    // What the user leaves out is no loss.
+    let (code, text) = extract_text(
+        &archive,
+        &fixture.0.join("rest"),
+        &["--exclude", "real-pipe"],
+    );
+    assert_eq!(code, Some(0), "{text}");
+}
