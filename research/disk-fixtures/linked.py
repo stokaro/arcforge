@@ -75,6 +75,11 @@ def fixed_id(image, value, parent=None):
 
 def qcow(work, raw):
     convert(raw, work / "packed.qcow", "qcow", compress=True)
+    # One cluster that was written twice. The second time its data is longer,
+    # and the length in the table stays.
+    run("qemu-img", "create", "-q", "-f", "qcow", work / "twice.qcow", 3 << 20)
+    for byte in (1, 200):
+        write(work / "twice.qcow", f"write -c -P {byte} 2M 4k", kind="qcow")
     convert(raw, work / "zlib.qcow2", "qcow2", "cluster_size=4k", compress=True)
     convert(raw, work / "zstd.qcow2", "qcow2", "compression_type=zstd", compress=True)
     convert(raw, work / "wide.qcow2", "qcow2", "extended_l2=on", "cluster_size=16k",
@@ -114,7 +119,7 @@ def qcow(work, raw):
     run("qemu-img", "create", "-q", "-f", "qcow2", "-b", "middle.qcow2", "-F", "qcow2",
         "-o", "cluster_size=16k,extended_l2=on", work / "top.qcow2", SIZE + (1 << 20))
     write(work / "top.qcow2", "write -P 44 2080k 1k", "write -z 3M 1k", "write -P 45 8M 512")
-    return ["packed.qcow", "zlib.qcow2", "zstd.qcow2", "wide.qcow2", "counts.qcow2",
+    return ["packed.qcow", "twice.qcow", "zlib.qcow2", "zstd.qcow2", "wide.qcow2", "counts.qcow2",
             "snapshots.qcow2", "outside.qcow2", "loose.qcow2", "middle.qcow2", "top.qcow2"]
 
 

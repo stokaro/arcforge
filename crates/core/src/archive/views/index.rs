@@ -383,6 +383,19 @@ impl<'a> Index<'a> {
         self.retained = self.retained.saturating_sub(n);
     }
 
+    /// Count `n` bytes of a list while `f` makes it. [`Self::add`] counts what
+    /// stays.
+    pub fn with_list<T>(
+        &mut self,
+        n: u64,
+        f: impl FnOnce(&mut Self) -> Result<T, ArchiveError>,
+    ) -> Result<T, ArchiveError> {
+        self.retain(n)?;
+        let result = f(self);
+        self.release(n);
+        result
+    }
+
     /// Count the buffers of a decoder in the traversal, too. What the list
     /// keeps is not one of them: it grows with the archive, and only the
     /// memory of the computer limits it.
