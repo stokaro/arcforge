@@ -374,9 +374,11 @@ take the records from a [table](../tests/fixtures/inno/records.txt) that a
 units, and not from the reader. Each layout is written with all five
 compression methods, conditions, two folders, a program with the filter, other
 setup sections, encrypted files and several data files. innoextract 1.9 knows
-the layouts up to 6.1.0. It extracted all 56 of these installers, and the files
-were equal to the input. To repeat this, write the installers into an empty
-folder and give each to `innoextract --password-file password`:
+the layouts up to 6.1.0. It extracted all 59 of these installers, and the files
+were equal to the input. Three of them have a Russian language and a name in
+Windows-1251, and innoextract gives the same name. To repeat this, write the
+installers into an empty folder and give each to
+`innoextract --password-file password`:
 
 ```sh
 ARCFORGE_INNO_OUT="$PWD/out" cargo test --locked -p arcforge-core --lib -- \
