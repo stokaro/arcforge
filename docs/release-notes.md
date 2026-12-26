@@ -20,6 +20,7 @@ No version has been released yet. Development bundles contain the following.
 - Dates in the list, the Inspector and Quick Look are in your time zone, as in Finder and File Explorer, where the archive records the moment (TAR, 7z, RAR 5 and most ZIP files). A ZIP entry that records only an MS-DOS date shows it as written, because its time zone is unknown. `afc` keeps UTC.
 - Names that cannot be decoded show each unreadable byte once, as `\x81`, in previews and in `afc list`. A name such as `../notes.txt` no longer counts as hidden in Quick Look and Explorer previews, and Explorer's preview calls a cut ZIP file damaged instead of unsupported.
 - Choose how legacy filenames are read (CP437, CP850 and others) and review conflicting names before anything is written.
+- Filenames can be read in the DOS and Windows code pages for Central European, Greek, Turkish, Hebrew, Arabic, Baltic, Vietnamese and Thai (#1093): CP737, CP775, CP852, CP857, CP862, Windows-874, Windows-1250 and Windows-1253 to 1258. They are in the menus of the app and in `--filename-encoding`. See [filename encodings](filename-codecs.md).
 - Export the archive listing as CSV or text.
 - A large TAR opens faster: its list no longer formats each name as hexadecimal twice, a byte at a time. `afc list` of a TAR with 39,522 entries took 0.27 s instead of 0.49 s on a Linux laptop (#872).
 - Open an entry in its default application, or with another application from Open With, through a temporary copy that keeps the download mark. A copy that needs more memory than is available asks first, and then the file opens.
@@ -176,6 +177,7 @@ No version has been released yet. Development bundles contain the following.
 - Other programs can list, test, extract, create, and delete or rename entries into a new copy through `libarcforge`, a C library, or `arcforge-sdk`, its Rust facade, with progress, cancellation and limits, and with the app's safety guarantees. Each release target has a library package with the header, shared and static libraries, a pkg-config file on Linux and an XCFramework on macOS. Its capability report is the app's. [The library](library.md)
 - `arcforge-core` takes later compatible versions of the libraries it uses. Version 0.1.0 asked for exact ones, so a program that needed a newer version of one of them could not be built with it (#992).
 - An extraction gives new names to entries whose names the folder cannot hold, and `ExtractSummary::changed_names` lists each with the path in the archive. `ExtractOptions::with_strict_names` fails instead, before anything is written. The C library reports each new name as a warning of the job (#990, #1059).
+- `FilenameEncoding` in `arcforge-core` has 13 more values (#1093). A program that matches all of them without a wildcard has to be changed for this version.
 
 ### Command line
 

@@ -24,6 +24,12 @@ Unicode at <https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/PC/CP850.TXT>
 Copyright © 1991-2026 Unicode, Inc. Unicode License v3:
 [licenses/Unicode-3.0.txt](licenses/Unicode-3.0.txt).
 
+The tables of CP737, CP775, CP852, CP857 and CP862 in
+`src/archive/names/dos_pages.rs` hold the mappings of Microsoft's files of the
+same names, distributed by Unicode in the same folder under the same license.
+They are written from the codecs of CPython, which are generated from these
+files.
+
 ## WIM decompressors
 
 The XPRESS, LZX and LZMS decompressors in `src/archive/wim/codec/` are

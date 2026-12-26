@@ -5984,6 +5984,22 @@ fn inspector_encoding_trigger_fits_when_zoom_leaves_a_narrow_pane() {
     }));
 }
 
+/// A shortened label leaves out the middle, and with it the last digits of the
+/// number, in which these code pages differ.
+#[test]
+fn inspector_encoding_trigger_shows_every_label_whole() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    for encoding in FilenameEncoding::ALL {
+        let label = encoding.label();
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+            row_menu::native_choice_button(ui, "Filename encoding", label, ENCODING_BUTTON_WIDTH);
+        });
+        output.textures_delta.clear();
+        assert!(painted_text_rect(&output, label).is_some(), "{label}");
+    }
+}
+
 #[test]
 fn inspector_entry_encoding_menu_reviews_one_entry_and_rejects_stale_answers() {
     use super::filename_review::{PreparedChange, ReviewScope};

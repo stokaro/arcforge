@@ -1097,6 +1097,57 @@ fn cp850_names_are_resolved_before_placement_without_rewriting_source_or_payload
 }
 
 #[test]
+fn a_zip_with_cp852_names_is_listed_and_extracted_in_the_chosen_encoding() {
+    let fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"\xa7lut\xec/", b""),
+            EntryFixture::stored(b"\xa7lut\xec/k\x85\xe5.txt", b"horse"),
+        ],
+        b"",
+    );
+    let file = TempArchive::new(&fixture.bytes);
+    let original = file.open();
+    assert_eq!(original.entries[1].name.display, "ºlut∞/kàσ.txt");
+    assert_eq!(original.entries[1].name.state, NameState::Provisional);
+    let cancel = CancellationToken::new();
+    let extract = |snapshot: &ArchiveSnapshot, destination: &Path| {
+        extract_archive(
+            snapshot,
+            &ExtractionSelection::All,
+            destination,
+            &ExtractionLimits::default(),
+            &cancel,
+            &mut |_| {},
+        )
+    };
+    let destination = file.directory.join("out");
+    assert!(matches!(
+        extract(&original, &destination),
+        Err(ArchiveError::FilenameEncodingRequired { .. })
+    ));
+    let policy = FilenamePolicy {
+        archive: FilenameChoice {
+            encoding: Some(FilenameEncoding::Cp852),
+            ..FilenameChoice::default()
+        },
+        ..Default::default()
+    };
+    let chosen = reinterpret(&original, &policy, &cancel).unwrap();
+    let names: Vec<_> = chosen
+        .entries
+        .iter()
+        .map(|entry| entry.name.display.as_str())
+        .collect();
+    assert_eq!(names, ["žlutý/", "žlutý/kůň.txt"]);
+    let report = extract(&chosen, &destination).unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    assert_eq!(
+        fs::read(destination.join("žlutý/kůň.txt")).unwrap(),
+        b"horse"
+    );
+}
+
+#[test]
 fn nonexistent_entry_ids_are_rejected_for_preview_and_filename_overrides() {
     let fixture = zip_fixture(&[EntryFixture::stored(b"one", b"1")], b"");
     let file = TempArchive::new(&fixture.bytes);
