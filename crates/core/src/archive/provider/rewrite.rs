@@ -2463,6 +2463,20 @@ impl<'a> StagingZip<'a> {
         )?)
     }
 
+    /// Open a staged file to write to it, such as to shorten it.
+    pub(in crate::archive) fn open_named_to_write(
+        &self,
+        name: &Path,
+    ) -> Result<std::fs::File, ArchiveError> {
+        plain_staged_name(name)?;
+        self.verify()?;
+        Ok(open_regular_nofollow_with_write(
+            &self.directory,
+            name,
+            true,
+        )?)
+    }
+
     /// Rename a file [`Self::create_named`] made, inside the stage.
     pub(in crate::archive) fn rename_named(
         &self,

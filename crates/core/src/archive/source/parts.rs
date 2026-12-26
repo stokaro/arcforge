@@ -677,6 +677,16 @@ impl ReadSource for JoinedSource {
         self.parts.check_unchanged()
     }
 
+    fn check_unchanged_in(&self, offset: u64, length: u64) -> Result<(), ArchiveError> {
+        let end = offset.saturating_add(length.max(1));
+        let first = self.starts.partition_point(|&start| start <= offset);
+        self.files[first.saturating_sub(1)..]
+            .iter()
+            .zip(&self.starts[first.saturating_sub(1)..])
+            .take_while(|&(_, &start)| start < end)
+            .try_for_each(|(file, _)| file.check_unchanged())
+    }
+
     /// A split of one part is that file, which a provider can read itself.
     fn host_window(&self) -> Option<Result<super::HostWindow, ArchiveError>> {
         match self.files.as_slice() {

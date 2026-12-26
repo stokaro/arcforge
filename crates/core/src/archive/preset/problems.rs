@@ -63,7 +63,7 @@ pub(super) fn format(chosen: &CreatePreset) -> Vec<PresetProblem> {
         (S::DictionarySize, chosen.dictionary_size.is_some(), "7z"),
         (S::Threads, chosen.threads.is_some(), "7z"),
         (S::SolidBlockSize, chosen.solid_block_size.is_some(), "7z"),
-        (S::VolumeSize, chosen.volume_size.is_some(), "RAR"),
+        (S::VolumeKind, chosen.volume_kind.is_some(), "ZIP"),
         (S::RecoveryRecord, chosen.recovery_record.is_some(), "RAR"),
         (
             S::RecoveryVolumes,
@@ -94,6 +94,18 @@ pub(super) fn format(chosen: &CreatePreset) -> Vec<PresetProblem> {
         problems.push(PresetProblem::new(
             S::VolumeSize,
             "a volume needs at least one byte. Choose a size, or one file",
+        ));
+    } else if chosen.volume_size.is_some()
+        && let Some(reason) = super::resolve::create_options(chosen).volumes_problem()
+    {
+        problems.push(PresetProblem::new(S::VolumeSize, reason));
+    } else if chosen.volume_kind.is_some()
+        && chosen.volume_size.is_none()
+        && format.takes(S::VolumeKind)
+    {
+        problems.push(PresetProblem::new(
+            S::VolumeKind,
+            "the names of volumes need a volume size. Choose one, or one file",
         ));
     }
     if let Some(level) = chosen.level

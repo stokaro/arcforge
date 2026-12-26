@@ -55,7 +55,8 @@ pub(super) use encode::deflate::{
 };
 pub(super) use encode::{
     CompressWriter, KeptHeader, MAX_KEPT_DICTIONARY, check_write_options, create_stream_at,
-    gzip_extra_flags, new_stream_destination, write_gzip_header, writes_xz_check,
+    create_stream_parts, gzip_extra_flags, new_stream_destination, write_gzip_header,
+    writes_xz_check,
 };
 pub use encode::{STREAM_CREATE_POLICY, StreamWriteOptions, check_stream_creation, create_stream};
 pub(super) use provider::StreamProvider;
@@ -314,11 +315,19 @@ impl StreamFormat {
 
     /// The payload's name: the file's name without the format's suffix, with
     /// `.tar` for a short TAR suffix, or with `.out` added when the file has
-    /// neither. Bounded to 255 bytes.
+    /// neither. A number of a part, as in `name.gz.001`, is no suffix.
+    /// Bounded to 255 bytes.
     pub fn payload_name(self, source: &Path) -> String {
-        let file = source
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
+        let file = super::source::SplitName::parse(source)
+            .map(|part| part.joined())
+            .filter(|joined| {
+                joined.rsplit_once('.').is_some_and(|(_, suffix)| {
+                    let suffix = suffix.to_ascii_lowercase();
+                    self.suffixes().contains(&suffix.as_str())
+                        || self.tar_suffixes().contains(&suffix.as_str())
+                })
+            })
+            .or_else(|| Some(source.file_name()?.to_string_lossy().into_owned()))
             .unwrap_or_default();
         let name = match file.rsplit_once('.') {
             Some((stem, suffix)) if !stem.is_empty() => {

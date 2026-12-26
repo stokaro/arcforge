@@ -36,9 +36,12 @@ use super::{OpenedZip, ProviderRecord, ZipProvider, added, hex, read_zip};
 use crate::archive::registry::snapshot_id;
 
 mod parallel;
+mod parts;
 mod pool;
 #[cfg(test)]
 mod tests;
+
+pub(in crate::archive) use parts::create_zip_parts;
 
 pub(in crate::archive) fn create_zip(
     inputs: &NewArchiveInputs,
@@ -130,6 +133,7 @@ pub(in crate::archive) fn create_guarded(
     };
     let checksums = parallel::Ordered {
         writer: &mut writer,
+        flush_entries: false,
         started,
         limits,
         cancel,
@@ -239,6 +243,7 @@ pub(in crate::archive) fn create_guarded(
         &opened,
         &entries,
         &checksums,
+        true,
         &verifier_limits,
         cancel,
         &mut |entries_done, bytes_done| {
@@ -630,6 +635,8 @@ fn verify_contents(
     opened: &OpenedZip,
     entries: &[(&str, &StagedInput)],
     checksums: &[EntryVerification],
+    // Whether the records are read as they are written.
+    as_written: bool,
     limits: &StreamLimits,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(u64, u64),
@@ -671,7 +678,7 @@ fn verify_contents(
             || entry.crc32 != if expected.encrypted { 0 } else { expected.crc32 }
             || record.method() != expected.method
             || entry.posix_permissions != Some(input.mode)
-            || creation_versions(record).needs_patch()
+            || (as_written && creation_versions(record).needs_patch())
             || !metadata_matches
         {
             return Err(ArchiveError::InvalidArchive(format!(

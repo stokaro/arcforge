@@ -150,6 +150,14 @@ pub trait ReadSource: fmt::Debug + Send + Sync {
     /// from, is no longer the one that was opened.
     fn check_unchanged(&self) -> Result<(), ArchiveError>;
 
+    /// [`Self::check_unchanged`] for the files that hold `length` bytes from
+    /// `offset`, between the entries of one pass: a set of many files is not
+    /// checked whole for each entry. The pass checks all of them where it
+    /// starts and where it ends.
+    fn check_unchanged_in(&self, _offset: u64, _length: u64) -> Result<(), ArchiveError> {
+        self.check_unchanged()
+    }
+
     /// Check only a private, already materialized copy. Saving it as a new
     /// file can recover edits even when its enclosing file was replaced.
     fn check_private_copy(&self) -> Result<(), ArchiveError> {

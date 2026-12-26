@@ -7,8 +7,8 @@ use super::pool::{BUFFER_LIMIT, Pool, Ticket, charge};
 use super::{
     ArchiveError, CancellationToken, CreateCompression, CreateOptions, CreateProgress,
     EntryVerification, FullFileOptions, Instant, NewArchiveEncryption, Seek, StagedInput,
-    StreamLimits, Write, ZipWriter, added, entry_options, io, remaining_time, zip_deflate_level,
-    zip_error,
+    StreamLimits, Write, ZipError, ZipWriter, added, entry_options, io, remaining_time,
+    zip_deflate_level, zip_error,
 };
 
 struct Row<'a> {
@@ -26,6 +26,9 @@ enum Payload<'a> {
 
 pub(super) struct Ordered<'a, W: Write + Seek> {
     pub writer: &'a mut ZipWriter<W>,
+    /// Complete each entry as soon as its data is there, and flush the
+    /// writer then, for a sink that has to know where an entry ends.
+    pub flush_entries: bool,
     pub started: Instant,
     pub limits: &'a StreamLimits,
     pub cancel: &'a CancellationToken,
@@ -105,7 +108,7 @@ impl<W: Write + Seek> Ordered<'_, W> {
                     .start_file(name, file_options)
                     .map_err(zip_error)?;
                 let crc = self.copy(&mut folders, input, None)?;
-                self.completed();
+                self.completed()?;
                 checksums.push(verification(crc));
                 continue;
             };
@@ -180,12 +183,22 @@ impl<W: Write + Seek> Ordered<'_, W> {
                     .map_err(zip_error)?;
             }
         }
-        self.completed();
-        Ok(())
+        self.completed()
     }
 
-    fn completed(&mut self) {
+    fn completed(&mut self) -> Result<(), ArchiveError> {
+        if self.flush_entries {
+            // Hiding an entry completes the one being written first. No
+            // entry has an empty name, so nothing is hidden.
+            match self.writer.hide_file("") {
+                Err(ZipError::FileNotFound) => {}
+                Err(error) => return Err(zip_error(error)),
+                Ok(()) => return Err(ArchiveError::Io("a ZIP entry without a name".into())),
+            }
+            self.writer.flush()?;
+        }
         self.sample.entries_done += 1;
         (self.progress)(self.sample);
+        Ok(())
     }
 }

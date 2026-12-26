@@ -48,7 +48,7 @@ use super::rar::RarRecoveryVolumes;
 use super::tar::TarVariant;
 use super::{
     ConflictChoice, CreateCompression, CreateFormat, CreateOptions, ExtractionOptions, FilterRules,
-    Placement, ZipSizeMode,
+    Placement, VolumeKind, ZipSizeMode,
 };
 use crate::settings::AppleDoublePolicy;
 
@@ -135,8 +135,11 @@ pub struct CreatePreset {
     pub threads: Option<u8>,
     /// Group whole files up to this many bytes, or 256 MiB by default.
     pub solid_block_size: Option<u64>,
-    /// RAR: write a volume set of volumes with at most this many bytes.
+    /// Write the archive in parts of at most this many bytes.
     pub volume_size: Option<u64>,
+    /// How the archive is cut into parts, where its format has more than
+    /// one way.
+    pub volume_kind: Option<VolumeKind>,
     /// RAR: a recovery record of this percent of the archive.
     pub recovery_record: Option<u8>,
     /// RAR 5 volume sets: recovery volumes.
@@ -230,6 +233,7 @@ pub enum PresetSetting {
     Threads,
     SolidBlockSize,
     VolumeSize,
+    VolumeKind,
     RecoveryRecord,
     RecoveryVolumes,
     /// The write limits of a ZIP. They are a setting of the user's, not of
@@ -267,6 +271,7 @@ impl PresetSetting {
             Self::Threads => "threads",
             Self::SolidBlockSize => "solid_block_size",
             Self::VolumeSize => "volume_size",
+            Self::VolumeKind => "volume_kind",
             Self::RecoveryRecord => "recovery_record",
             Self::RecoveryVolumes => "recovery_volumes",
             Self::ZipWriteLimits => "zip_write_limits",
@@ -302,6 +307,7 @@ impl PresetSetting {
             Self::Threads => "Compression threads",
             Self::SolidBlockSize => "Solid block size",
             Self::VolumeSize => "Volume size",
+            Self::VolumeKind => "Volume names",
             Self::RecoveryRecord => "Recovery record",
             Self::RecoveryVolumes => "Recovery volumes",
             Self::ZipWriteLimits => "ZIP write limits",
@@ -371,10 +377,14 @@ impl CreatePreset {
             CreateFormat::Rar(rar) => {
                 preset.level = Some(PresetLevel::of_rar(rar.level));
                 preset.solid = Some(rar.solid);
-                preset.volume_size = rar.volume_size;
                 preset.recovery_record = rar.recovery_record;
                 preset.recovery_volumes = rar.recovery_volumes;
             }
+        }
+        if let Some(volumes) = options.volumes() {
+            preset.volume_size = Some(volumes.size);
+            // Only a choice between two is one.
+            preset.volume_kind = (options.format.volume_kinds().len() > 1).then_some(volumes.kind);
         }
         preset
     }

@@ -1059,12 +1059,12 @@ fn damaged_disk_fields_or_entry_counts_are_damage_that_the_scan_reads_past() {
 }
 
 /// A ZIP of one file that starts with the spanning signature and whose end
-/// record names only its own disk is not a split ZIP. As any ZIP with
-/// bytes before its first entry, it is reported damaged with Scan for
-/// Entries offered, and the scan reads its entry after the signature;
-/// 7-Zip reads the four bytes as a stub. Without an end record, a file
-/// that starts so is a split ZIP's first file, which named `.zip` is not
-/// taken for a set's last file.
+/// record names only its own disk is not a split ZIP. `zip -s` writes one
+/// when everything fits into one volume, and it opens as a ZIP with four
+/// bytes before its first entry, as does one with the mark that APPNOTE
+/// 8.5.8 has for this. Without an end record, a file that starts so is a
+/// split ZIP's first file, which named `.zip` is not taken for a set's last
+/// file.
 #[test]
 fn a_zip_that_starts_with_the_spanning_signature_and_names_one_disk_is_not_split() {
     let (name, data) = (b"notes.txt".as_slice(), b"calm water".as_slice());
@@ -1083,20 +1083,22 @@ fn a_zip_that_starts_with_the_spanning_signature_and_names_one_disk_is_not_split
     push32(&mut bytes, u32_len(&directory));
     push32(&mut bytes, directory_offset);
     push16(&mut bytes, 0);
+    for mark in [b"PK\x07\x08", b"PK00"] {
+        bytes[..4].copy_from_slice(mark);
+        let archive = TempArchive::new(&bytes);
+        let opened = open_with_limits(&archive.path, &ArchiveLimits::default()).unwrap();
+        assert_eq!(opened.entries.len(), 1);
+        assert_eq!(opened.entries[0].name.display, "notes.txt");
+        assert_eq!(preview(&opened, 0).bytes, data);
+        // A save would lose what is in front of the first entry.
+        assert!(!opened.capabilities().supports(ArchiveCapability::Rename));
+    }
+    bytes[..4].copy_from_slice(b"PK\x07\x08");
+    // Any other bytes in front are still another file with a ZIP in it.
+    bytes[4] = b'X';
     let archive = TempArchive::new(&bytes);
-    let failure = diagnose(&archive.path);
-    assert_eq!(
-        failure,
-        OpenFailure::Damaged {
-            problem: "self-extracting or prefixed ZIP archives".into()
-        }
-    );
-    assert!(failure.can_scan());
-    assert_eq!(failure.exit_code(), 9);
-    let scanned = scan(&archive.path).unwrap();
-    assert_eq!(scanned.entries.len(), 1);
-    assert_eq!(scanned.entries[0].name.display, "notes.txt");
-    assert_eq!(preview(&scanned, 0).bytes, data);
+    assert!(open_with_limits(&archive.path, &ArchiveLimits::default()).is_err());
+    bytes[4] = b'P';
 
     let first = TempArchive::new(&bytes[..bytes.len() - 22]);
     refused_as_split_zip(&first.path);

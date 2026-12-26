@@ -437,9 +437,13 @@ fn open_named_part(
                     // An archive that ends inside the selected file reads
                     // the same alone: the files after it are not its
                     // parts, so the file opens alone, editable, and the
-                    // parts joined stay an Open As choice.
+                    // parts joined stay an Open As choice. A format that
+                    // starts with its list of files lists the same from
+                    // the first part of a split, and says that it is cut.
                     match open_file(registry, path, request) {
-                        Ok(alone) if same_entries(&alone, &snapshot) => {
+                        Ok(alone)
+                            if ends_in_the_file(&alone) && same_entries(&alone, &snapshot) =>
+                        {
                             return Ok(offer(alone, Some(offered)));
                         }
                         Err(ArchiveError::Cancelled) => return Err(ArchiveError::Cancelled),
@@ -462,6 +466,14 @@ fn open_named_part(
         Err(error) => return Err(error),
     };
     match open_file(registry, path, request) {
+        // The first part of a compressed stream opens by itself, up to where
+        // the missing part starts.
+        Ok(snapshot)
+            if matches!(split_error, ArchiveError::MissingSidecar { .. })
+                && !ends_in_the_file(&snapshot) =>
+        {
+            Err(split_error)
+        }
         Ok(snapshot) => Ok(offer(snapshot, offered)),
         Err(error) if not_an_archive(&error) => Err(split_error),
         Err(error) => Err(error),
@@ -490,6 +502,14 @@ fn file_interpretations(
         Err(ArchiveError::Cancelled) => Err(ArchiveError::Cancelled),
         Err(_) => Ok(Vec::new()),
     }
+}
+
+/// Whether an archive that opened from a file alone is known to end there.
+/// A compressed stream opens by its first bytes, wherever it ends, and an
+/// archive that starts with its list says that it is cut.
+fn ends_in_the_file(alone: &ArchiveSnapshot) -> bool {
+    alone.capabilities().provider != crate::archive::stream::STREAM_PROVIDER
+        && alone.session.damage().is_none()
 }
 
 /// Whether two openings list the same records: the same raw names,

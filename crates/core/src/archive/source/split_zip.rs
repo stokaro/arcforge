@@ -1487,6 +1487,16 @@ impl ReadSource for SplitZipSet {
         self.tail.check_unchanged()
     }
 
+    fn check_unchanged_in(&self, offset: u64, length: u64) -> Result<(), ArchiveError> {
+        let end = offset.saturating_add(length.max(1));
+        let first = self.disks.map.locate(offset).map_or(0, |(disk, _)| disk);
+        self.disks.files[first..]
+            .iter()
+            .zip(&self.disks.map.starts[first..])
+            .take_while(|&(_, &start)| start < end)
+            .try_for_each(|(file, _)| file.check_unchanged())
+    }
+
     fn joined_parts(&self) -> usize {
         self.disks.files.len()
     }

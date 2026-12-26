@@ -1558,6 +1558,10 @@ fn refused_by_decoder(error: &std::io::Error) -> bool {
     }
 }
 
+/// What a write says when the file system has no room for so large a file.
+const FILE_TOO_LARGE: &str =
+    "the file system of the destination holds no file this large; FAT32 ends at 4 GiB";
+
 impl From<std::io::Error> for ArchiveError {
     fn from(error: std::io::Error) -> Self {
         if let Some(typed) = error
@@ -1570,6 +1574,7 @@ impl From<std::io::Error> for ArchiveError {
             std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::InvalidData => {
                 Self::InvalidArchive(error.to_string())
             }
+            std::io::ErrorKind::FileTooLarge => Self::Io(FILE_TOO_LARGE.into()),
             _ => Self::Io(error.to_string()),
         }
     }

@@ -10,7 +10,9 @@ mod rewrite;
 mod sfx;
 mod stream;
 
-pub(super) use create::{check_creation, create_archive, create_guarded, new_destination};
+pub(super) use create::{
+    check_creation, create_archive, create_guarded, create_parts, new_destination,
+};
 pub use options::{
     SEVENZ_CREATE_POLICY, SEVENZ_DEFAULT_LEVEL, SEVENZ_DICTIONARIES, SEVENZ_LEVELS, SEVENZ_THREADS,
     SOLID_BLOCK_BYTES, SevenZipWriteOptions,
@@ -39,7 +41,7 @@ use sha2::Sha256;
 use super::diagnosis::program_kind;
 use super::provider::{BudgetReader, StagingZip};
 use super::registry::{ArchivePlacement, ProgramArchive, ProgramSearch};
-use super::source::{ReadMeter, SidecarAccess, SourceWindow};
+use super::source::{ReadMeter, ReadSource, SidecarAccess, SourceWindow};
 use super::{
     ArchiveCapability, ArchiveContents, ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword,
     ArchiveProvider, CancellationToken, DecoderMemory, EntryChecksum, EntryFacts, EntryId,
@@ -292,6 +294,8 @@ impl SevenZipProvider {
 enum Binding<'a> {
     Archive(&'a Path),
     Stage(&'a StagingZip<'a>),
+    /// The parts of a new archive in the stage, read as one file.
+    Parts(&'a Arc<dyn ReadSource>),
 }
 
 impl Binding<'_> {
@@ -310,7 +314,22 @@ impl Binding<'_> {
                 }
             }),
             Self::Stage(stage) => stage.open_file(),
+            Self::Parts(_) => Err(unsupported("one file of an archive in parts")),
         }
+    }
+
+    /// Whether `reader`, which `binding` opened, still reads what `stamp`
+    /// and `identity` were taken of.
+    fn unchanged(
+        self,
+        reader: &BudgetReader,
+        stamp: &SourceStamp,
+        identity: &Handle,
+    ) -> Result<bool, ArchiveError> {
+        if let Self::Parts(source) = self {
+            return Ok(source.check_unchanged().is_ok());
+        }
+        Ok(SourceStamp::read(reader.one_file()?)? == *stamp && self.matches(identity))
     }
 
     fn matches(self, expected: &Handle) -> bool {
@@ -338,19 +357,80 @@ fn open_source(
     let ProviderSource { path, file, meter } = source;
     let stamp = SourceStamp::read(&file)?;
     let identity = Handle::from_file(file.try_clone()?)?;
+    let binding = stage.map_or(Binding::Archive(&path), Binding::Stage);
     // Every header read is added to the source's meter as it is made, so
     // a failed attempt is charged what it read.
     let window = stamp
         .size
         .checked_sub(start)
         .ok_or_else(|| invalid("the archive starts past the end of the file"))?;
-    let mut reader = BudgetReader::windowed(
+    let reader = BudgetReader::windowed(
         file,
         SourceWindow::new(start, window)?,
         Some(meter),
         limits,
         cancel,
     );
+    let source = OpenedSource {
+        path: path.clone(),
+        start,
+        identity,
+        stamp,
+    };
+    read_source(reader, source, binding, limits, password, progress)
+}
+
+/// Read the header of a new archive in the stage from its parts, whose
+/// first one is `first`.
+fn open_parts(
+    parts: &Arc<dyn ReadSource>,
+    path: &Path,
+    first: File,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+    password: Option<&ArchivePassword>,
+) -> Result<(ArchiveContents, Session, u64), ArchiveError> {
+    let source = OpenedSource {
+        path: path.to_owned(),
+        start: 0,
+        identity: Handle::from_file(first)?,
+        stamp: SourceStamp {
+            size: parts.len(),
+            modified: None,
+        },
+    };
+    read_source(
+        BudgetReader::over_source(Arc::clone(parts), None, limits, cancel),
+        source,
+        Binding::Parts(parts),
+        limits,
+        password,
+        &OpenProgressSink::default(),
+    )
+}
+
+/// What a session remembers of the file it was opened from.
+struct OpenedSource {
+    path: PathBuf,
+    start: u64,
+    identity: Handle,
+    stamp: SourceStamp,
+}
+
+fn read_source(
+    mut reader: BudgetReader,
+    source: OpenedSource,
+    binding: Binding<'_>,
+    limits: &ArchiveLimits,
+    password: Option<&ArchivePassword>,
+    progress: &OpenProgressSink,
+) -> Result<(ArchiveContents, Session, u64), ArchiveError> {
+    let OpenedSource {
+        path,
+        start,
+        identity,
+        stamp,
+    } = source;
     let key = password.map(Password::new).transpose()?;
     let (archive, metadata, skipped) =
         read_header_with_progress(&mut reader, limits, key.as_ref(), progress)?;
@@ -381,8 +461,7 @@ fn open_source(
         entries.len() as u64,
         total,
     ));
-    let binding = stage.map_or(Binding::Archive(&path), Binding::Stage);
-    if SourceStamp::read(reader.one_file()?)? != stamp || !binding.matches(&identity) {
+    if !binding.unchanged(&reader, &stamp, &identity)? {
         return Err(ArchiveError::SourceChanged);
     }
     let compressed_size = blocks.iter().map(|block| block.packed_size).sum();
@@ -1301,17 +1380,14 @@ impl Session {
         binding: Binding<'_>,
         limits: &ArchiveLimits,
     ) -> Result<(), ArchiveError> {
-        let unchanged = |file: &File| -> Result<bool, ArchiveError> {
-            Ok(SourceStamp::read(file)? == self.stamp && binding.matches(&self.identity))
-        };
-        if !unchanged(reader.one_file()?)? {
+        let unchanged =
+            |reader: &BudgetReader| binding.unchanged(reader, &self.stamp, &self.identity);
+        if !unchanged(reader)? {
             return Err(ArchiveError::SourceChanged);
         }
         let key = self.header_key()?;
         match read_header(reader, limits, key.as_ref()) {
-            Ok((_, header, _)) if header == self.metadata && unchanged(reader.one_file()?)? => {
-                Ok(())
-            }
+            Ok((_, header, _)) if header == self.metadata && unchanged(reader)? => Ok(()),
             Err(
                 error @ (ArchiveError::Cancelled
                 | ArchiveError::LimitExceeded(_)

@@ -161,12 +161,14 @@ fn read_local_parts(
 /// Validate the bounded allocation boundary before the dependency sees ZIP64.
 /// This first slice accepts a single volume with absolute offsets, contiguous
 /// central directory/footer, and an EOCD whose comment ends at physical EOF.
+/// A split ZIP that has one volume starts with the mark of a split ZIP,
+/// which `window` then has before its first entry.
 pub(super) fn preflight(
     reader: &mut BudgetReader,
-    window: SourceWindow,
+    window: &mut SourceWindow,
     limits: &ArchiveLimits,
 ) -> Result<Footer, ArchiveError> {
-    let footer = read_footer(reader, window, limits)?;
+    let footer = read_footer(reader, *window, limits)?;
     if window.first_entry != 0 {
         // Something else is at the start. Detection found an entry where the
         // directory says, and opening reads the header of each one.
@@ -177,6 +179,12 @@ pub(super) fn preflight(
     } else {
         let mut signature = [0; 4];
         reader.read_at(0, &mut signature)?;
+        if signature == *b"PK\x07\x08" || signature == *b"PK00" {
+            // Info-ZIP leaves the mark of several volumes, and APPNOTE 8.5.8
+            // has another one for a ZIP that needed only one.
+            reader.read_at(4, &mut signature)?;
+            window.first_entry = 4;
+        }
         if signature != *b"PK\x03\x04" {
             return unsupported("self-extracting or prefixed ZIP archives");
         }
@@ -260,7 +268,7 @@ pub(super) fn before_other_data(
         let mut part = window.narrow(0, end)?;
         part.end_record = Some(record);
         reader.show_only(end);
-        let checked = preflight(reader, part, limits).and_then(|footer| {
+        let checked = preflight(reader, &mut part, limits).and_then(|footer| {
             let mut signature = [0; 4];
             reader.read_at(footer.directory_offset, &mut signature)?;
             Ok(footer.count == 0 || signature == *b"PK\x01\x02")
