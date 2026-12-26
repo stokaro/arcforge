@@ -151,7 +151,7 @@ impl<'a> Slices<'a> {
         let mut left = place.packed - inside;
         let mut index = place.first;
         while left > 0 {
-            super::poll(opening)?;
+            opening.check()?;
             if index >= place.last {
                 return Err(bad("a chunk goes past its last data file"));
             }

@@ -12,7 +12,7 @@
 pub(super) use inno::tools as inno_tools;
 use std::io::{Read, Seek};
 use std::sync::{Arc, Mutex};
-use std::time::{Instant, SystemTime};
+use std::time::SystemTime;
 
 use flate2::read::ZlibDecoder;
 use same_file::Handle;
@@ -85,7 +85,7 @@ impl PackageFormat {
         let named: &[&str] = match self {
             // Members of an `ar` archive are stored as they are.
             Self::Ar => &["stored"],
-            Self::Nsis => &["stored", "deflate", "lzma"],
+            Self::Nsis => &["stored", "deflate", "bzip2", "lzma"],
             Self::Inno => &["stored", "deflate", "bzip2", "lzma", "lzma2"],
             // A CPIO can be inside any stream.
             Self::Cpio => return read_codecs(),
@@ -496,7 +496,7 @@ fn open(
             loader.ok_or(ArchiveError::SourceChanged)?,
         ),
     }?;
-    cancel.check()?;
+    opening.check()?;
     progress.finish(OpenProgress {
         entries: contents.len(),
         ..OpenProgress::bytes(OpenPhase::Reading, stamp.length, Some(stamp.length))
@@ -589,16 +589,12 @@ fn first_memory(
         .iter()
         .enumerate()
         .map(|(index, part)| {
-            opening.cancel.check()?;
-            let budget = opening.budget();
-            if budget
-                .deadline
-                .is_some_and(|deadline| Instant::now() >= deadline)
-            {
-                return Err(ArchiveError::LimitExceeded(budget.time_limit));
-            }
+            opening.check()?;
             if let Some(memory) = part.block_memory() {
                 return Ok(Some(memory));
+            }
+            if let Some(Layer::NsisBzip2) = part.layers.first() {
+                return Ok(Some(input::nsis_bzip2::MEMORY));
             }
             if part
                 .layers
@@ -606,7 +602,7 @@ fn first_memory(
                 .is_some_and(|l| l.setup_header().is_some())
             {
                 let (file, meter) = (&opening.file, Some(&opening.meter));
-                return external::setup_memory(contents, index, file, meter, &budget)
+                return external::setup_memory(contents, index, file, meter, &opening.budget())
                     .map(|(memory, _)| memory);
             }
             let Some(Layer::Stream(format)) = part.layers.first() else {
@@ -626,6 +622,7 @@ fn first_memory(
                 Some(files) => WindowReader::sidecar(files.file(index)?, part.window),
                 None => WindowReader::new(&opening.file, part.window, Some(&opening.meter)),
             };
+            let budget = opening.budget();
             let facts = read_facts(
                 *format,
                 &mut reader,

@@ -107,10 +107,12 @@ pub(super) fn locate(
         }
     }
     let mut marker = [0; 20];
-    if end.is_multiple_of(512) && read(end, &mut marker)? && marker[4..] == *nsis::MAGIC {
+    // The program of an NSIS installer is filled up to a multiple of 512.
+    let sector = end.next_multiple_of(512);
+    if read(sector, &mut marker)? && marker[4..] == *nsis::MAGIC {
         result.search.archive = ProgramArchive::Contents {
             format: PackageFormat::Nsis.id(),
-            start: end,
+            start: sector,
         };
     } else if let Some(resources) = resources
         && let Some(loader) = resources.offset_table(&mut read)?
@@ -158,43 +160,95 @@ fn certificate_table(opening: &Opening<'_>) -> Result<Option<(u64, u64)>, Archiv
     Ok((u32_at(&fields, 0) >= 5 && table.1 != 0).then_some(table))
 }
 
-/// The size of the digital signature behind installer data that ends at
-/// `end`, or None for a program without one. Nothing else may follow the
-/// data: only zeros up to a multiple of eight, and the certificate table to
-/// the end of the file. The certificate itself is not checked.
-pub(super) fn signature(
+/// The digital signature that the program of an installer names.
+pub(super) enum Signature {
+    None,
+    /// The size of its certificate table. The certificate is not checked.
+    Present(u64),
+    /// The program was copied from a signed file, with the place that the
+    /// table has there.
+    Elsewhere,
+}
+
+/// What follows the data of an installer in its file.
+pub(super) struct Trailer {
+    pub signature: Signature,
+    /// Bytes that are neither the certificate table nor the zeros before it.
+    pub other: u64,
+    /// The table starts at a multiple of eight, where signing puts it.
+    aligned: bool,
+}
+
+/// What is behind installer data that ends at `end`. A certificate table that
+/// cannot be there is an error, unless the program is `copied` from another
+/// file.
+pub(super) fn trailer(
     opening: &Opening<'_>,
     end: u64,
+    copied: bool,
     bad: fn(&str) -> ArchiveError,
-) -> Result<Option<u64>, ArchiveError> {
-    let Some((start, size)) = certificate_table(opening)? else {
-        return if end == opening.length {
-            Ok(None)
-        } else {
-            Err(bad("unexpected trailing data"))
-        };
+) -> Result<Trailer, ArchiveError> {
+    let without = |signature| {
+        Ok(Trailer {
+            signature,
+            other: opening.length - end,
+            aligned: true,
+        })
     };
+    let Some((start, size)) = certificate_table(opening)? else {
+        return without(Signature::None);
+    };
+    if copied && (start < end || start + size > opening.length) {
+        return without(Signature::Elsewhere);
+    }
     if start < end {
         return Err(bad("the certificate table overlaps the installer data"));
     }
     if start + size > opening.length {
         return Err(bad("the certificate table ends outside the file"));
     }
-    if end.checked_next_multiple_of(8) != Some(start) || start + size != opening.length {
-        return Err(bad("unexpected trailing data"));
-    }
+    let mut other = opening.length - start - size;
     let padding = Window::new(end, start - end, start).ok_or_else(|| bad("incorrect length"))?;
-    if opening.read(padding)?.iter().any(|byte| *byte != 0) {
+    let aligned = end.checked_next_multiple_of(8) == Some(start);
+    if !aligned || opening.read(padding)?.iter().any(|byte| *byte != 0) {
+        other += padding.length;
+    }
+    Ok(Trailer {
+        signature: Signature::Present(size),
+        other,
+        aligned,
+    })
+}
+
+/// The digital signature behind installer data that ends at `end`, where
+/// nothing else may follow.
+pub(super) fn signature(
+    opening: &Opening<'_>,
+    end: u64,
+    bad: fn(&str) -> ArchiveError,
+) -> Result<Signature, ArchiveError> {
+    let trailer = trailer(opening, end, false, bad)?;
+    if trailer.other > 0 || !trailer.aligned {
         return Err(bad("unexpected trailing data"));
     }
-    Ok(Some(size))
+    Ok(trailer.signature)
 }
 
 /// What Info and a test say about the signature of an installer.
-pub(super) fn describe_signature(contents: &mut Contents, size: Option<u64>) {
-    let Some(size) = size else {
-        contents.fact("Authenticode signature", "None");
-        return;
+pub(super) fn describe_signature(contents: &mut Contents, signature: Signature) {
+    let size = match signature {
+        Signature::Present(size) => size,
+        Signature::None => {
+            contents.fact("Authenticode signature", "None");
+            return;
+        }
+        Signature::Elsewhere => {
+            contents.fact(
+                "Authenticode signature",
+                "None. The program is a copy of that of a signed installer, and the signature it names is not in this file.",
+            );
+            return;
+        }
     };
     contents.fact(
         "Authenticode signature",

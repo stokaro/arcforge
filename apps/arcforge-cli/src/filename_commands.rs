@@ -314,7 +314,7 @@ pub(super) fn operation_error(
         let mut output = archive_error(error, false);
         let _ = writeln!(
             output.text,
-            "Look at 'afc names preview --json'. Choose --entry-encoding ID=ENCODING, --recover-entry ID=ENCODING, or --entry-name ID=CANDIDATE with --metadata-revision {}. Accept a provisional CP437 name with --entry-encoding ID=cp437.",
+            "Look at 'afc names preview --json'. Choose --entry-encoding ID=ENCODING, --recover-entry ID=ENCODING, or --entry-name ID=CANDIDATE with --metadata-revision {}. Accept a provisional name with the encoding that it is read in now, for example --entry-encoding ID=cp437.",
             snapshot.metadata_revision
         );
         return output;
@@ -324,7 +324,7 @@ pub(super) fn operation_error(
             "entry_id":entry.id,
             "state":entry.name.state,
             "display":entry.name.display,
-            "accept_current_cp437":(entry.name.state == NameState::Provisional).then(|| format!("{}=cp437", entry.id)),
+            "accept_current_cp437":(entry.name.state == NameState::Provisional && entry.name.encoding == Some(FilenameEncoding::Cp437)).then(|| format!("{}=cp437", entry.id)),
             "candidates":entry.name.candidates,
             "diagnostics":entry.name.diagnostics,
         })

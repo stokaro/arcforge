@@ -4696,13 +4696,13 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::List,
                 S::Partial,
                 PACKAGE_PROVIDER,
-                "Static file records in NSIS 3 Unicode installers. The header appears separately under Installer data.",
+                "Every data block of NSIS 3 installers, Unicode and ANSI, and of ANSI ones of NSIS 2, with the paths from the file records. The header and data without a record are under Installer data.",
             ),
             offered(
                 O::Metadata,
                 S::Partial,
                 PACKAGE_PROVIDER,
-                "Reconstructed paths under $INSTDIR with the instruction offset in Header.bin and the referenced data block.",
+                "Paths with their variables, dates, languages, the instruction offset in Header.bin and the data block. Names in ANSI installers can be read in another encoding.",
             ),
             offered(
                 O::ReadStream,
@@ -4714,7 +4714,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::RawExtract,
                 S::Partial,
                 PACKAGE_PROVIDER,
-                "Copy the file data by entry ID without running the setup program. Duplicate destinations stay distinct.",
+                "Copy the file data by entry ID without running the setup program. The uninstaller is put together from the program and its data. Duplicate destinations stay distinct.",
             ),
             not_offered(
                 O::TransformedExport,
@@ -4726,7 +4726,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Test,
                 S::Partial,
                 PACKAGE_PROVIDER,
-                "Check the installer CRC32 on open, complete data frames and file offsets. There is no separate per-file checksum.",
+                "Check the installer CRC32 on open, if there is one, complete data frames and file offsets. There is no separate per-file checksum.",
             ),
             not_offered(O::Create, S::Unsupported, &[], PACKAGE_CREATE),
             not_offered(O::Rewrite, S::Unsupported, &[], PACKAGE_REWRITE),
@@ -4744,10 +4744,14 @@ pub const RECORDS: &[FormatRecord] = &[
         codecs: &[
             package_codec("stored", "Uncompressed blocks."),
             package_codec("deflate", "NSIS zlib, per block and solid."),
+            package_codec(
+                "bzip2",
+                "NSIS bzip2, which has no checksums, per block and solid.",
+            ),
             package_codec("lzma", "NSIS LZMA without filters, per block and solid."),
         ],
         pending: &[],
-        boundary: "NSIS 3 Unicode file-only layouts with an installer CRC32. Custom actions, dynamic names, bzip2 and uninstallers are outside this subset. See [Installer files](installer-files.md#nsis).",
+        boundary: "The script is read and never run, so folders that only the installer knows keep the name of their variable. Unicode builds of NSIS 2 and changed builds with another header layout are named and not read. See [Installer files](installer-files.md#nsis).",
     },
     FormatRecord {
         id: "inno",

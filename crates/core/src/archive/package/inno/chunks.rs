@@ -9,7 +9,7 @@ use super::super::model::{Body, Contents, Item};
 use super::layout::Layout;
 use super::protection::Lock;
 use super::slices::{Payload, Place};
-use super::{ArchiveError, Opening, bad, poll, u32_at, unsupported};
+use super::{ArchiveError, Opening, bad, u32_at, unsupported};
 use crate::archive::stream::StreamFormat;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,7 +102,7 @@ impl Locations {
             list: Vec::new(),
         };
         for row in bytes.chunks_exact(width) {
-            poll(opening)?;
+            opening.check()?;
             found.add(layout, row)?;
         }
         Ok(found)
@@ -189,7 +189,7 @@ impl Locations {
         let mut files = Files::default();
         let mut locks = Vec::new();
         for (&(first, start), chunk) in &self.chunks {
-            poll(opening)?;
+            opening.check()?;
             let salt = if chunk.encrypted && salted { 8 } else { 0 };
             let place = Place {
                 first,

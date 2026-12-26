@@ -19,7 +19,6 @@ pub(super) use protection::Protection;
 use sha2::{Digest, Sha256};
 use std::io::{self, Write};
 use std::path::Path;
-use std::time::Instant;
 
 use super::super::ArchiveError;
 use super::super::ArchivePassword;
@@ -48,18 +47,6 @@ fn range(at: u64, len: u64, end: u64) -> Result<Window, ArchiveError> {
 
 /// The bytes of a table between two looks at the limits.
 const PIECE: usize = 1 << 20;
-
-fn poll(opening: &Opening<'_>) -> Result<(), ArchiveError> {
-    opening.cancel.check()?;
-    if opening
-        .budget()
-        .deadline
-        .is_some_and(|time| Instant::now() >= time)
-    {
-        return Err(ArchiveError::LimitExceeded("installer header time".into()));
-    }
-    Ok(())
-}
 
 fn checked(bytes: &[u8]) -> Result<&[u8], ArchiveError> {
     if bytes.len() <= 4 || crc32fast::hash(&bytes[4..]) != u32_at(bytes, 0) {
@@ -125,7 +112,7 @@ fn block(
     *at = window.end();
     let mut filled = 0;
     for start in (0..data.len()).step_by(4100) {
-        poll(opening)?;
+        opening.check()?;
         let stop = (start + 4100).min(data.len());
         let size = checked(&data[start..stop])?.len();
         data.copy_within(start + 4..stop, filled);
@@ -134,7 +121,7 @@ fn block(
     data.truncate(filled);
     if let Some(mut decrypt) = decrypt {
         for piece in data.chunks_mut(PIECE) {
-            poll(opening)?;
+            opening.check()?;
             decrypt(piece);
         }
     }
@@ -259,7 +246,7 @@ pub(super) fn open(
         let bytes = block(opening, layout, (&mut at, end), decrypt)?;
         index.update((bytes.len() as u64).to_le_bytes());
         for piece in bytes.chunks(PIECE) {
-            poll(opening)?;
+            opening.check()?;
             index.update(piece);
         }
         Ok::<_, ArchiveError>(bytes)

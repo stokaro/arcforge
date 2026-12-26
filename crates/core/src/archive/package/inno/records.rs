@@ -7,7 +7,7 @@ use super::chunks::Codec;
 use super::layout::{Layout, PasswordFields, Section};
 use super::names::Strings;
 use super::protection::Check;
-use super::{ArchiveError, Opening, bad, poll, u32_at, unsupported};
+use super::{ArchiveError, Opening, bad, u32_at, unsupported};
 
 /// The bytes of the encryption record that stands in front of the header.
 pub(super) const ENCRYPTION_BYTES: u64 = 49;
@@ -187,12 +187,12 @@ pub(super) fn parse(
     let mut absent = 0;
     for section in stored.clone().take_while(|s| *s != Section::Files) {
         for _ in 0..count(section) {
-            poll(opening)?;
+            opening.check()?;
             cursor.record(layout.record(section))?;
         }
     }
     for _ in 0..count(Section::Files) {
-        poll(opening)?;
+        opening.check()?;
         let offset = (bytes.len() - cursor.rest.len()) as u64;
         let Some(mut found) = file(opening, layout, &strings, &mut cursor)? else {
             absent += 1;
@@ -220,7 +220,7 @@ pub(super) fn parse(
     let mut walk = || -> Result<bool, ArchiveError> {
         for section in stored.clone().skip_while(|s| *s != Section::Files).skip(1) {
             for _ in 0..count(section) {
-                poll(opening)?;
+                opening.check()?;
                 rest.record(layout.record(section))?;
             }
         }
@@ -246,8 +246,8 @@ pub(super) fn parse(
         }
     }
     Ok(Setup {
-        app: strings.text(texts[0], &mut || poll(opening))?,
-        version: strings.text(texts[9], &mut || poll(opening))?,
+        app: strings.text(texts[0], &mut || opening.check())?,
+        version: strings.text(texts[9], &mut || opening.check())?,
         codec,
         locations: count(Section::Locations),
         slices_per_disk,
@@ -274,7 +274,7 @@ fn ends(
         for _ in 0..lists {
             let count = cursor.number()?;
             for _ in 0..if count == u32::MAX { 0 } else { count } {
-                poll(opening)?;
+                opening.check()?;
                 cursor.string()?;
             }
         }
@@ -352,7 +352,7 @@ fn file(
     let braces = destination.iter().filter(|byte| **byte == b'{').count();
     opening
         .charge((2 * (destination.len() + taken) + braces * size_of::<Range<usize>>()) as u64)?;
-    let mut poll = || poll(opening);
+    let mut poll = || opening.check();
     let path = strings.path(&strings.bytes(destination, &mut poll)?, &mut poll)?;
     let mut item = Item::new(path.names, Kind::File);
     item.utf8 = layout.unicode;

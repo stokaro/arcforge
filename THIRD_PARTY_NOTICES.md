@@ -357,6 +357,16 @@ Laan, https://jrsoftware.org/. [Inno Setup License](licenses/inno-setup.txt).
 ArcForge's code is not the original software: it is written in Rust and only
 reads. The [reuse inventory](docs/reference/inno-setup.md) lists what was taken.
 
+## NSIS installer layout
+
+The layout of NSIS installers, their string codes and their instructions in
+`crates/core/src/archive/package/nsis.rs` and `nsis` beside it follow the source
+of [NSIS](https://nsis.sourceforge.io/) 3.11, and `input/nsis_bzip2.rs` follows
+its form of bzip2. Copyright (C) 1999-2025 Contributors, and for bzip2
+(C) 1996-2000 Julian R Seward.
+[zlib/libpng and bzip2 licenses](licenses/nsis-Zlib.txt). The
+[reuse inventory](docs/reference/nsis.md) lists the files and changes.
+
 ## StormLib decoders of MPQ archives
 
 [`huffman.rs`](crates/core/src/archive/engines/mpq/huffman.rs) and

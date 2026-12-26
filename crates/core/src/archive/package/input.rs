@@ -7,6 +7,7 @@
 //! share one handle and no cursor.
 
 mod blocks;
+pub(super) mod nsis_bzip2;
 pub(super) use blocks::Frame;
 pub(in crate::archive) use blocks::lzfse_block;
 
@@ -52,6 +53,8 @@ pub(super) enum Layer {
     SetupLzma,
     /// The byte that names the dictionary, and an LZMA2 stream.
     SetupLzma2,
+    /// The blocks of bzip2 without its headers and checksums.
+    NsisBzip2,
     /// Apple compression, around an archive or a component package's payload.
     Apple(Frame),
 }
@@ -63,6 +66,7 @@ impl Layer {
             Self::Apple(frame) => frame.label(),
             Self::SetupLzma => "LZMA with no size field",
             Self::SetupLzma2 => "LZMA2 with its dictionary byte",
+            Self::NsisBzip2 => "bzip2 with the framing of NSIS",
         }
     }
 
@@ -72,6 +76,7 @@ impl Layer {
             Self::Apple(frame) => frame.codec(),
             Self::SetupLzma => "lzma",
             Self::SetupLzma2 => "lzma2",
+            Self::NsisBzip2 => "bzip2",
         }
     }
 
@@ -708,7 +713,8 @@ fn open_window(
         require_stream(match layer {
             Layer::Stream(format) => *format,
             // Apple framing can mix codecs. Gate each chunk once identified.
-            Layer::Apple(_) => continue,
+            // The decoder of NSIS data needs no gate: it is ArcForge's own.
+            Layer::Apple(_) | Layer::NsisBzip2 => continue,
             Layer::SetupLzma => StreamFormat::LzmaAlone,
             Layer::SetupLzma2 => StreamFormat::Lzma2Raw,
         })?;
@@ -811,6 +817,7 @@ fn spawn_layer(
                 .chunks(input, sink, limits),
             Some(Layer::SetupLzma) => setup_lzma(input, sink, limits),
             Some(Layer::SetupLzma2) => setup_lzma2(input, sink, limits),
+            Some(Layer::NsisBzip2) => nsis_bzip2::decode(input, sink, limits),
             None => copy(input, sink, limits),
         }
     })

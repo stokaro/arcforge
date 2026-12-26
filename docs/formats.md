@@ -1233,17 +1233,17 @@ Epic #6 row: MSI/MSM tables and logical payload tree. Provider: `compound-rs`. S
 
 ### NSIS installer (`nsis`)
 
-Epic #6 row: NSIS. Provider: `package-rs`. NSIS 3 Unicode file-only layouts with an installer CRC32. Custom actions, dynamic names, bzip2 and uninstallers are outside this subset. See [Installer files](installer-files.md#nsis).
+Epic #6 row: NSIS. Provider: `package-rs`. The script is read and never run, so folders that only the installer knows keep the name of their variable. Unicode builds of NSIS 2 and changed builds with another header layout are named and not read. See [Installer files](installer-files.md#nsis).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
 | detect | partial |  | The Nullsoft first header at the end of a PE image. Open As keeps the enclosing program available. |
-| list | partial |  | Static file records in NSIS 3 Unicode installers. The header appears separately under Installer data. |
-| metadata | partial |  | Reconstructed paths under $INSTDIR with the instruction offset in Header.bin and the referenced data block. |
+| list | partial |  | Every data block of NSIS 3 installers, Unicode and ANSI, and of ANSI ones of NSIS 2, with the paths from the file records. The header and data without a record are under Installer data. |
+| metadata | partial |  | Paths with their variables, dates, languages, the instruction offset in Header.bin and the data block. Names in ANSI installers can be read in another encoding. |
 | read_stream | partial |  | Read individual file contents or the decoded header. Solid blocks decode from the beginning. |
-| raw_extract | partial |  | Copy the file data by entry ID without running the setup program. Duplicate destinations stay distinct. |
+| raw_extract | partial |  | Copy the file data by entry ID without running the setup program. The uninstaller is put together from the program and its data. Duplicate destinations stay distinct. |
 | transformed_export | unsupported |  | No original script recovery. |
-| test | partial |  | Check the installer CRC32 on open, complete data frames and file offsets. There is no separate per-file checksum. |
+| test | partial |  | Check the installer CRC32 on open, if there is one, complete data frames and file offsets. There is no separate per-file checksum. |
 | create | unsupported |  | Read only: a package is made by its system's own tools, which fill in what its package manager checks. |
 | rewrite | unsupported |  | Read only: a changed package would no longer match its signature and its package manager's checks. |
 | repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
@@ -1261,6 +1261,7 @@ Epic #6 row: NSIS. Provider: `package-rs`. NSIS 3 Unicode file-only layouts with
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Uncompressed blocks. |
 | deflate | partial | unsupported |  | NSIS zlib, per block and solid. |
+| bzip2 | partial | unsupported |  | NSIS bzip2, which has no checksums, per block and solid. |
 | lzma | partial | unsupported |  | NSIS LZMA without filters, per block and solid. |
 
 ### Inno Setup installer (`inno`)
