@@ -449,7 +449,7 @@ fn the_list_of_files_shows_what_was_chosen_what_is_in_it_and_what_is_not() {
     list(&mut window, 0);
     assert_eq!(
         way_out(&window.row(Step::Files, key::LEFT_OUT)),
-        "Show Them"
+        platform_case("Show Them")
     );
     window.press(Step::Files, key::LEFT_OUT);
     assert_eq!(names(&mut window), ["gone.txt"]);
@@ -1044,7 +1044,7 @@ fn each_item_becomes_an_archive_of_its_own() {
         Control::Note { .. }
     ));
     let parts = window.row(Step::Parts, key::NO_PARTS);
-    assert_eq!(way_out(&parts), "Make One Archive");
+    assert_eq!(way_out(&parts), platform_case("Make One Archive"));
     let output = window.path("output");
     std::fs::create_dir(&output).unwrap();
     window

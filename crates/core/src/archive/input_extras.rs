@@ -103,8 +103,10 @@ mod tests {
 
     #[test]
     fn only_what_a_user_gave_a_file_counts() {
-        let folder = tempfile::tempdir().unwrap();
-        let [plain, tagged] = ["plain.txt", "tagged.txt"].map(|name| folder.path().join(name));
+        let folder =
+            std::env::temp_dir().join(format!("arcforge-input-extras-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let [plain, tagged] = ["plain.txt", "tagged.txt"].map(|name| folder.join(name));
         for file in [&plain, &tagged] {
             std::fs::write(file, b"text").unwrap();
         }
@@ -116,18 +118,16 @@ mod tests {
         } else {
             ("user.xdg.origin.url", "user.note")
         };
-        if set(&plain, system).is_err() {
-            // The file system has no extended attributes.
-            return;
+        // Some file systems have no extended attributes.
+        if set(&plain, system).is_ok() {
+            assert_eq!(extras(&[&plain]), InputExtras::default());
+            set(&tagged, own).unwrap();
+            let found = extras(&[&plain, &tagged]);
+            assert!(found.attributes && !found.other_owner && !found.access_lists);
         }
-        assert_eq!(extras(&[&plain]), InputExtras::default());
-        set(&tagged, own).unwrap();
-        let found = extras(&[&plain, &tagged]);
-        assert!(found.attributes && !found.other_owner && !found.access_lists);
-        assert_eq!(
-            extras(&[&folder.path().join("missing")]),
-            InputExtras::default()
-        );
+        let missing = folder.join("missing");
+        assert_eq!(extras(&[&missing]), InputExtras::default());
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
