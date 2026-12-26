@@ -45,8 +45,11 @@ jobs:
             compact /c /s:"$root\Compressed" /q | Out-Null
             foreach ($m in 'xpress4k','xpress8k','xpress16k','lzx') {
               Copy-Item "$env:RUNNER_TEMP\large.dll" "$root\WOF\$m.dll"
-              compact /c /exe:$m "$root\WOF\$m.dll" /q | Out-Null
+              compact /c /a /f /exe:$m "$root\WOF\$m.dll" | Write-Host
             }
+            compact /q "$root\WOF\*" | Write-Host
+            fsutil wof enumfiles T: 1 | Write-Host
+            foreach ($m in 'xpress4k','xpress8k','xpress16k','lzx') { fsutil file layout "$root\WOF\$m.dll" | Select-String 'Stream|WofCompressed|Reparse' | Write-Host }
             fsutil file createnew "$root\sparse.bin" 0 | Out-Null
             fsutil sparse setflag "$root\sparse.bin"
             $s = [IO.File]::OpenWrite("$root\sparse.bin"); $s.SetLength(50MB); $s.Position = 30MB; $s.Write([byte[]](1..200), 0, 200); $s.Close()
@@ -89,7 +92,10 @@ jobs:
           $shell = New-Object -ComObject Shell.Application; $zip = $shell.NameSpace("$out\explorer.zip")
           foreach ($i in $shell.NameSpace($src).Items()) { $zip.CopyHere($i.Path, 1556); Start-Sleep 5 }
           Push-Location $src
-          & "$env:windir\System32\tar.exe" -a -c -f "$out\tar-exe.zip" .
+          & "$env:windir\System32\tar.exe" --version | Write-Host
+          & "$env:windir\System32\tar.exe" -a -c -f "$out\tar-exe.zip" . 2>&1 | Write-Host; "exit $LASTEXITCODE" | Write-Host
+          cmd /c "cd /d $src && %windir%\System32\tar.exe -c -f $out\tar-names.zip --format zip Docs Tiny hosts" 2>&1 | Write-Host
+          cmd /c "cd /d $src && %windir%\System32\tar.exe -c -f $out\tar-names.iso --format iso9660 Docs Tiny hosts" 2>&1 | Write-Host
           & "$env:windir\System32\tar.exe" -c -f "$out\tar-exe.tar" .
           & "$env:windir\System32\tar.exe" --format 7zip -c -f "$out\tar-exe.7z" .
           & "$env:windir\System32\tar.exe" --format iso9660 -c -f "$out\tar-exe.iso" .
