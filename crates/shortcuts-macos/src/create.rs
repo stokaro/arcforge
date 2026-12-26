@@ -9,7 +9,7 @@ use arcforge_core::archive::preset::{
 };
 use arcforge_core::archive::{
     CreateFormat, CreatePhase, FilterClock, FilterProgram, InputFilter, InputLimits, StreamLimits,
-    create_archive_encrypted, escape_display, plan_filtered_archive_inputs,
+    create_archive_files, earlier_volumes, escape_display, plan_filtered_archive_inputs,
 };
 
 use crate::{CreateRequest, Failure, IfExists, Job, Outcome};
@@ -139,7 +139,17 @@ pub(crate) fn run(request: &CreateRequest, job: &Job) -> Result<Outcome, Failure
         None => proposed_archive_name(&request.inputs, format),
     };
     let suffix = format.extension().len() + 1;
-    let destination = destination(&request.folder, &name, suffix, request.if_exists)?;
+    // The files of a set have other names than the archive.
+    let has_volumes = |path: &Path| {
+        earlier_volumes(path, &resolved.options).is_ok_and(|volumes| !volumes.is_empty())
+    };
+    let destination = destination(
+        &request.folder,
+        &name,
+        suffix,
+        request.if_exists,
+        &has_volumes,
+    )?;
 
     let filter = resolved
         .filter
@@ -170,7 +180,7 @@ pub(crate) fn run(request: &CreateRequest, job: &Job) -> Result<Outcome, Failure
         .for_format(&resolved.options.format)
         .preview()
         .warnings();
-    let created = create_archive_encrypted(
+    let created = create_archive_files(
         &plan,
         &destination,
         &resolved.options,
@@ -180,7 +190,10 @@ pub(crate) fn run(request: &CreateRequest, job: &Job) -> Result<Outcome, Failure
         &mut |progress| {
             let phase = match progress.phase {
                 CreatePhase::Writing | CreatePhase::RecoveryVolumes => 0,
-                CreatePhase::Verifying | CreatePhase::Splitting | CreatePhase::Publishing => 1,
+                CreatePhase::Verifying
+                | CreatePhase::Splitting
+                | CreatePhase::Publishing
+                | CreatePhase::Opening => 1,
             };
             let (done, total) = if progress.bytes_total > 0 {
                 (progress.bytes_done, progress.bytes_total)
@@ -191,10 +204,11 @@ pub(crate) fn run(request: &CreateRequest, job: &Job) -> Result<Outcome, Failure
         },
     )?;
     let report = &created.report;
+    let archive = report.file_to_open(&destination);
     let mut outputs: Vec<PathBuf> = if report.volumes.len() > 1 {
         report.volumes.clone()
     } else {
-        vec![created.snapshot.path().to_owned()]
+        vec![archive.to_owned()]
     };
     outputs.extend(report.recovery_volumes.iter().cloned());
     let contents = if report.links == 0 {
@@ -213,14 +227,7 @@ pub(crate) fn run(request: &CreateRequest, job: &Job) -> Result<Outcome, Failure
     };
     let mut message = format!(
         "Created “{}” with {contents} ({} bytes).",
-        escape_display(
-            &created
-                .snapshot
-                .path()
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-        ),
+        escape_display(&archive.file_name().unwrap_or_default().to_string_lossy()),
         report.bytes_written,
     );
     if report.skipped != 0 {
@@ -255,13 +262,15 @@ pub(crate) fn folder(folder: &Path) -> Result<(), Failure> {
 }
 
 /// The path of the new item `name` in `folder`, or a numbered name for
-/// Keep Both. Whether the path exists is checked again when it is written:
-/// the core never replaces what appears there in between.
+/// Keep Both, which also passes over a path that `used` says cannot be
+/// used. Whether the path exists is checked again when it is written: the core
+/// never replaces what appears there in between.
 pub(crate) fn destination(
     folder: &Path,
     name: &std::ffi::OsStr,
     suffix: usize,
     if_exists: IfExists,
+    used: &dyn Fn(&Path) -> bool,
 ) -> Result<PathBuf, Failure> {
     let taken = |name: &std::ffi::OsStr| folder.join(name).symlink_metadata().is_ok();
     let free = match if_exists {
@@ -276,7 +285,9 @@ pub(crate) fn destination(
             ));
         }
         IfExists::Stop => Some(name.to_owned()),
-        IfExists::KeepBoth => crate::numbered(name, suffix, taken),
+        IfExists::KeepBoth => {
+            crate::numbered(name, suffix, |name| taken(name) || used(&folder.join(name)))
+        }
     };
     let free = free.ok_or_else(|| {
         Failure::new(

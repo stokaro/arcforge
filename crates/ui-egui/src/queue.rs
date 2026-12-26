@@ -541,6 +541,7 @@ fn created(sample: &CreateProgress, number: Option<(usize, usize)>) -> ProgressS
         CreatePhase::RecoveryVolumes => "Writing recovery volumes",
         CreatePhase::Splitting => "Splitting",
         CreatePhase::Publishing => "Publishing",
+        CreatePhase::Opening => "Opening the new archive",
     }
     .to_owned();
     if let Some((archive, total)) = number {

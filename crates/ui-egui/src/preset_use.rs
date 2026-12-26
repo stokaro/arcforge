@@ -21,7 +21,8 @@ use arcforge_core::archive::preset::{
 };
 use arcforge_core::archive::{
     ArchiveError, ArchivePassword, ArchiveSnapshot, CancellationToken, CreateBatchPlan,
-    FilterClock, FilterProgram, FilterRules, InputFilter, NewArchiveInputs, escape_display,
+    CreateReport, FilterClock, FilterProgram, FilterRules, InputFilter, NewArchiveEncryption,
+    NewArchiveInputs, NotOpened, escape_display,
 };
 use arcforge_core::settings::saved::Saved;
 use arcforge_core::settings::{AppleDoublePolicy, Settings};
@@ -322,20 +323,39 @@ pub(super) struct Prepared<'a> {
 }
 
 impl Prepared<'_> {
-    pub fn wrote(self, snapshot: &ArchiveSnapshot) {
-        let archives = self
-            .inputs
-            .into_iter()
-            .map(|(_, inputs)| WrittenArchive::new(snapshot.clone(), inputs))
-            .collect();
-        self.after.leave(self.actions.after_writing(archives));
+    /// The archive of [`FollowUp::before_one`], open or not.
+    pub fn wrote(
+        self,
+        report: &CreateReport,
+        snapshot: Result<ArchiveSnapshot, NotOpened>,
+        planned: &Path,
+        encryption: Option<&NewArchiveEncryption>,
+    ) {
+        let inputs = self.inputs.into_iter().map(|(_, inputs)| inputs).next();
+        let written = WrittenArchive::created(
+            report,
+            snapshot,
+            planned,
+            encryption,
+            inputs.unwrap_or_default(),
+        );
+        self.after.leave(self.actions.after_writing(vec![written]));
     }
 
-    pub fn wrote_each(self, cancel: &CancellationToken) {
+    /// `reports` are those of the archives, in the order of their inputs.
+    pub fn wrote_each(
+        self,
+        reports: &[CreateReport],
+        encryption: Option<&NewArchiveEncryption>,
+        cancel: &CancellationToken,
+    ) {
         let archives = self
             .inputs
             .into_iter()
-            .map(|(path, inputs)| WrittenArchive::open(&path, inputs, cancel))
+            .zip(reports)
+            .map(|((path, inputs), report)| {
+                WrittenArchive::open_created(report, &path, encryption, inputs, cancel)
+            })
             .collect();
         self.after.leave(self.actions.after_writing(archives));
     }

@@ -18,7 +18,7 @@ use arcforge_core::archive::{
     ExtractionPhase, ExtractionPreview, ExtractionProgress, ExtractionReport, ExtractionSelection,
     ExtractionStatus, FilenamePolicy, InputLimits, InputNames, InputPlan, InputRequest,
     IntegrityMode, ListingFormat, ListingLimits, ListingReport, ListingRequest, ModifiedTime,
-    NameProvenance, NameResolution, NameState, NewFolders, OpenPhase, OpenProgress,
+    NameProvenance, NameResolution, NameState, NewFolders, NotOpened, OpenPhase, OpenProgress,
     OpenProgressSink, PasswordChange, PlanSummary, RenameTarget, ReviewPoint, Reviewed, SaveTarget,
     StagedFiles, StoredNames, StreamLimits, WorkPhase, WorkProgress, WorkProgressSink,
     WrittenNames, archive_properties, check_create_batch_options, check_creation_options,
@@ -1611,9 +1611,11 @@ pub(super) enum Completed {
     CreatedBatch(CreatedArchiveBatch),
     Created {
         report: CreateReport,
+        /// The file that opens the archive.
         path: PathBuf,
         mode: ViewMode,
-        view: Result<(Arc<PreparedDocument>, Vec<ViewRow>), ArchiveError>,
+        /// Or why the archive, which is there, is not open.
+        view: Result<(Arc<PreparedDocument>, Vec<ViewRow>), NotOpened>,
     },
     /// The file did not open; why, found from its content.
     OpenFailed(Box<super::open_failure::OpenFailed>),
@@ -2775,7 +2777,7 @@ pub(super) fn execute(
                         &mut |sample| progress(JobProgress::CreationBatch(sample)),
                     )?;
                     if let Some(after) = after {
-                        after.wrote_each(&request.cancel);
+                        after.wrote_each(&created.archives, encryption.as_deref(), &request.cancel);
                     }
                     return Ok(Completed::CreatedBatch(created));
                 }
@@ -2784,7 +2786,7 @@ pub(super) fn execute(
                 .as_ref()
                 .map(|after| after.before_one(inputs, destination))
                 .transpose()?;
-            let created = arcforge_core::archive::create_archive_encrypted(
+            let created = arcforge_core::archive::create_and_open_archive(
                 inputs,
                 destination,
                 options,
@@ -2793,13 +2795,24 @@ pub(super) fn execute(
                 &request.cancel,
                 &mut |sample| progress(JobProgress::Creation(sample)),
             )?;
-            let path = created.snapshot.path().to_path_buf();
-            if let Some(after) = after {
-                after.wrote(&created.snapshot);
-            }
+            let path = created.report.file_to_open(destination).to_path_buf();
             // A published archive stays published even if a late cancel
             // arrives while preparing its first view.
-            let view = prepare_clean_view(created.snapshot.for_edition(request.edition()), *mode);
+            let view = match &created.snapshot {
+                Ok(snapshot) => {
+                    prepare_clean_view(snapshot.clone().for_edition(request.edition()), *mode)
+                        .map_err(NotOpened::from)
+                }
+                Err(reason) => Err(reason.clone()),
+            };
+            if let Some(after) = after {
+                after.wrote(
+                    &created.report,
+                    created.snapshot,
+                    destination,
+                    encryption.as_deref(),
+                );
+            }
             return Ok(Completed::Created {
                 report: created.report,
                 path,

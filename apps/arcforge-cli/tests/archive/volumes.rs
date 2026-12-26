@@ -614,7 +614,9 @@ fn create_writes_every_format_in_volumes() {
     let numbered = &["--volume-kind", "numbered"][..];
     for (name, args, first, last) in [
         ("Backup.zip", &[][..], "Backup.z01", "Backup.zip"),
+        ("Backup.Zip", &[], "Backup.z01", "Backup.Zip"),
         ("Backup.zip", numbered, "Backup.zip.001", "Backup.zip.005"),
+        ("Backup.zip.001", &[], "Backup.zip.001", "Backup.zip.005"),
         ("Backup.7z", &[], "Backup.7z.001", "Backup.7z.005"),
         ("Backup.7z.001", &[], "Backup.7z.001", "Backup.7z.005"),
         ("Backup.tar", &[], "Backup.tar.001", "Backup.tar.005"),
@@ -657,7 +659,7 @@ fn create_writes_every_format_in_volumes() {
         assert!(volumes[0].ends_with(first), "{created}");
         assert!(volumes[4].ends_with(last), "{created}");
         assert_eq!(fs::read_dir(&folder).unwrap().count(), 5);
-        let native = name == "Backup.zip" && args.is_empty();
+        let native = first == "Backup.z01";
         assert_eq!(created["data"]["snapshot_id"].is_string(), native);
         for volume in [&volumes[0], &volumes[4]] {
             let out = fixture.0.join("back");
@@ -729,4 +731,44 @@ fn a_create_in_volumes_says_how_many_and_lists_them() {
     let text = String::from_utf8_lossy(&each.stdout);
     assert!(text.contains("in 4 volumes"), "{text}");
     assert_eq!(fs::read_dir(&folder).unwrap().count(), 4);
+    let other = fixture.0.join("other");
+    fs::create_dir(&other).unwrap();
+    let plan = success(run(&[
+        "create".as_ref(),
+        "--format".as_ref(),
+        "zip".as_ref(),
+        "--volume-size".as_ref(),
+        "100k".as_ref(),
+        "--dry-run".as_ref(),
+        "--json".as_ref(),
+        "--each".as_ref(),
+        other.as_os_str(),
+        fixture.0.join("payload.bin").as_os_str(),
+    ]));
+    let volumes = &plan["data"]["plan"]["archives"][0]["volumes"];
+    assert_eq!(volumes["count"], 4, "{plan}");
+    assert!(
+        volumes["first"].as_str().unwrap().ends_with("payload.z01"),
+        "{plan}"
+    );
+}
+
+/// `name.zip.001` is the first of numbered volumes, so the command that names
+/// it writes that file, or says why not.
+#[test]
+fn the_name_of_a_first_volume_says_the_kind() {
+    let fixture = Fixture::new();
+    fs::write(fixture.0.join("payload.bin"), noise(300_000)).unwrap();
+    let native = ["--volume-size", "100k", "--volume-kind", "native", "--json"];
+    let refused = create_named(&fixture, "Backup.zip.001", &native);
+    let text = String::from_utf8_lossy(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(2), "{text}");
+    assert!(text.contains("Backup.zip.001"), "{text}");
+    let refused = create_named(&fixture, "Backup.rar.001", &["--volume-size", "100k"]);
+    let text = String::from_utf8_lossy(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(2), "{text}");
+    assert!(
+        text.contains("a RAR numbers its volumes in another way"),
+        "{text}"
+    );
 }

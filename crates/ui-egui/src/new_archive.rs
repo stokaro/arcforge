@@ -26,9 +26,9 @@ use arcforge_core::archive::wim::{WIM_CREATE_POLICY, WimWriteOptions};
 use arcforge_core::archive::{
     ArchiveError, BatchOutput, CreateBatchPlan, CreateCompression, CreateFormat, CreateOptions,
     CreatePhase, CreateProgress, CreateReport, CreatedArchiveBatch, InputAction, InputPlan,
-    InputSkip, MetadataPolicy, NewArchiveEncryption, NewArchiveInputs, PlanSummary, PlannedInput,
-    StoredNames, VolumeKind, VolumeOptions, ZipSizeMode, escape_display, password_formats,
-    volume_size_label,
+    InputSkip, MetadataPolicy, NewArchiveEncryption, NewArchiveInputs, NotOpened, PlanSummary,
+    PlannedInput, StoredNames, VolumeKind, VolumeOptions, ZipSizeMode, escape_display,
+    password_formats, volume_size_label,
 };
 use arcforge_core::settings::{Settings, ZipWriteProfile};
 use arcforge_core::{BuildVariant, EditionFeature};
@@ -3359,6 +3359,10 @@ impl ArchiveWorkspace {
             }
             CreatePhase::Splitting => "Splitting",
             CreatePhase::Publishing => "Saving",
+            CreatePhase::Opening => {
+                self.status = "Opening the new archive…".into();
+                return;
+            }
         };
         let output = self
             .new_archive
@@ -3497,7 +3501,7 @@ impl ArchiveWorkspace {
         report: CreateReport,
         path: &std::path::Path,
         mode: ViewMode,
-        view: Result<(Arc<PreparedDocument>, Vec<ViewRow>), ArchiveError>,
+        view: Result<(Arc<PreparedDocument>, Vec<ViewRow>), NotOpened>,
     ) {
         let creation = self.new_archive.take();
         let remember = creation
@@ -3530,11 +3534,17 @@ impl ArchiveWorkspace {
                 }
                 self.error = (!warnings.is_empty()).then(|| warnings.join(" "));
             }
-            Err(error) => {
+            Err(NotOpened::Failed(error)) => {
                 self.error = Some(format!(
-                    "The new archive could not be shown. {}",
+                    "The archive was created, but it could not be opened. {}",
                     native_path::archive_error(&error)
                 ));
+            }
+            Err(_) => {
+                self.error = Some(
+                    "The archive was created. Opening it was canceled, and nothing was done after it."
+                        .into(),
+                );
             }
             Ok(_) => {}
         }
@@ -3635,6 +3645,7 @@ fn stream_progress(
         }
         CreatePhase::Splitting => format!("Splitting the {format} file{of}"),
         CreatePhase::Publishing => return format!("Saving the {format} file{of}…"),
+        CreatePhase::Opening => return format!("Opening the {format} file{of}…"),
     };
     let percent = if sample.bytes_total == 0 {
         100

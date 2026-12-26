@@ -270,6 +270,65 @@ fn the_actions_of_a_preset_run_once_the_archive_is_written() {
     );
 }
 
+/// Each archive of a selection is compared through the file that opens it,
+/// which is not the planned name for one in numbered files.
+#[test]
+fn the_actions_follow_archives_in_volumes() {
+    use arcforge_core::archive::VolumeKind;
+    use arcforge_core::archive::preset::CreateOutputs;
+    for (outputs, kind) in [
+        (CreateOutputs::Each, VolumeKind::Numbered),
+        (CreateOutputs::Each, VolumeKind::Native),
+        (CreateOutputs::One, VolumeKind::Numbered),
+    ] {
+        let mut stage = Stage::new(|settings, folder| {
+            add(
+                settings,
+                "Volumes",
+                Preset::Create(CreatePreset {
+                    format: Some(PresetFormat::Zip),
+                    volume_size: Some(64 * 1024),
+                    volume_kind: Some(kind),
+                    destination: Some(DestinationPolicy::Folder(folder.join("Archives"))),
+                    outputs: Some(outputs),
+                    after: Some(PostActionPlan {
+                        sources: SourceAction::Trash,
+                        reveal: true,
+                        ..PostActionPlan::default()
+                    }),
+                    ..CreatePreset::default()
+                }),
+            );
+        });
+        let sources = vec![
+            stage.source().join("notes.txt"),
+            stage.source().join("debug.log"),
+        ];
+        stage.workspace.dispatch_command(LISTED, &stage.context);
+        stage
+            .workspace
+            .creation_sources_picked(Some(sources.clone()));
+        stage.service();
+        stage.answer("Review Contents…");
+        stage.answer(if outputs == CreateOutputs::Each {
+            "Create Archives"
+        } else {
+            "Create Archive"
+        });
+        super::post_actions::finish(&mut stage.workspace, &stage.context);
+        for source in sources {
+            assert!(!source.exists(), "{outputs:?} {kind:?}: {source:?}");
+        }
+        let asked = stage.desktop.asked.lock().unwrap();
+        assert!(!asked.revealed.is_empty());
+        for path in &asked.revealed {
+            assert!(path.is_file(), "{path:?}");
+            let numbered = path.extension().is_some_and(|number| number == "001");
+            assert_eq!(numbered, kind == VolumeKind::Numbered, "{path:?}");
+        }
+    }
+}
+
 /// The filter of the preset leaves the log out, and it is in no archive.
 #[test]
 fn a_file_the_filter_left_out_keeps_its_folder_out_of_the_trash() {
