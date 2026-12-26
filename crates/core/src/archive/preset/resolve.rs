@@ -943,6 +943,7 @@ pub(super) fn create_options(resolved: &CreatePreset) -> CreateOptions {
             ZipSizeMode::AllowZip64
         },
         skip_problems: false,
+        volumes: None,
     }
 }
 

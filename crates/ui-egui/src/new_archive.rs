@@ -2960,6 +2960,7 @@ impl ArchiveWorkspace {
             if matches!(
                 error,
                 ArchiveError::DestinationExists(_)
+                    | ArchiveError::EarlierVolumes { .. }
                     | ArchiveError::InvalidDestination(_)
                     | ArchiveError::DestinationNotWritable { .. }
                     | ArchiveError::DestinationChanged
@@ -3293,6 +3294,7 @@ impl ArchiveWorkspace {
                 );
                 return;
             }
+            CreatePhase::Splitting => "Splitting",
             CreatePhase::Publishing => "Saving",
         };
         let output = self
@@ -3568,6 +3570,7 @@ fn stream_progress(
         CreatePhase::Verifying | CreatePhase::RecoveryVolumes => {
             format!("Verifying the {format} file{of}")
         }
+        CreatePhase::Splitting => format!("Splitting the {format} file{of}"),
         CreatePhase::Publishing => return format!("Saving the {format} file{of}…"),
     };
     let percent = if sample.bytes_total == 0 {

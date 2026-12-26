@@ -192,7 +192,9 @@ pub fn create(
         job.token(),
         &mut |progress: CreateProgress| {
             let phase = match progress.phase {
-                CreatePhase::Writing | CreatePhase::RecoveryVolumes => Phase::Writing,
+                CreatePhase::Writing | CreatePhase::RecoveryVolumes | CreatePhase::Splitting => {
+                    Phase::Writing
+                }
                 CreatePhase::Verifying => Phase::Verifying,
                 CreatePhase::Publishing => Phase::Publishing,
             };

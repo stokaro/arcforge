@@ -3,7 +3,7 @@
 //! window name, and nothing that reads or writes one.
 
 use std::ffi::{OsStr, OsString};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::destination::DestinationParent;
 use super::{
@@ -34,6 +34,22 @@ pub(super) fn new_rar_destination(
     _options: &RarWriteOptions,
 ) -> Result<DestinationParent, ArchiveError> {
     absent()
+}
+
+pub(super) fn volume_names_taken(
+    _target: &DestinationParent,
+    _options: &RarWriteOptions,
+) -> Result<Vec<OsString>, ArchiveError> {
+    absent()
+}
+
+pub fn volume_file_name(
+    _destination: &Path,
+    _version: RarVersion,
+    _index: u64,
+    _total: u64,
+) -> Option<PathBuf> {
+    None
 }
 
 pub fn check_rar_creation(

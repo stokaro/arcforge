@@ -40,9 +40,7 @@ pub struct CompressionPlan {
     pub chunk_bytes: Option<u64>,
 }
 
-const NO_VOLUMES: WriterControl<u64> = WriterControl::Unavailable(
-    "This writer creates one file. Split parts are a separate operation.",
-);
+const ONE_FILE: &str = "The archive is one file. Choose a part size to write it in parts.";
 const STORED: &str = "Stored files do not use a compressor.";
 
 #[cfg(arcforge_variant = "unpacker-free")]
@@ -67,7 +65,11 @@ impl CreateOptions {
             threads: Fixed(1),
             thread_scope: "file",
             solid_block_bytes: Unavailable("ZIP stores each file independently."),
-            volume_bytes: NO_VOLUMES,
+            volume_bytes: match (self.format.volumes_problem(), self.volumes()) {
+                (Some(problem), _) => Unavailable(problem),
+                (None, Some(volumes)) => Selectable(volumes.size),
+                (None, None) => Unavailable(ONE_FILE),
+            },
             can_encrypt_names: false,
             encoder_memory_bytes: None,
             chunk_bytes: None,

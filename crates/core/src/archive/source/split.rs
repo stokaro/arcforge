@@ -94,6 +94,11 @@ impl SplitName {
         os_string_from_bytes(name)
     }
 
+    /// The joined file's name as raw bytes.
+    pub(in crate::archive) fn joined_bytes(&self) -> &[u8] {
+        &self.joined
+    }
+
     /// The joined file's name, for detection by extension.
     pub fn joined(&self) -> String {
         String::from_utf8_lossy(&self.joined).into_owned()

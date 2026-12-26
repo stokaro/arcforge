@@ -161,7 +161,9 @@ pub(super) fn run(create: Create) -> Output {
 /// entries written with their bytes, then those read back and checked.
 pub(super) fn report_creation(sink: &WorkProgressSink, sample: CreateProgress) {
     let phase = match sample.phase {
-        CreatePhase::Writing | CreatePhase::RecoveryVolumes => WorkPhase::Writing,
+        CreatePhase::Writing | CreatePhase::RecoveryVolumes | CreatePhase::Splitting => {
+            WorkPhase::Writing
+        }
         CreatePhase::Verifying => WorkPhase::CheckingWritten,
         CreatePhase::Publishing => return,
     };

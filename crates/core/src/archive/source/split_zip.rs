@@ -270,6 +270,16 @@ impl SetName {
         })
     }
 
+    /// The set's name, before the extension, as raw bytes.
+    pub fn stem(&self) -> &[u8] {
+        &self.stem
+    }
+
+    /// The number of the part from 1, or `None` for `name.zip`, the last.
+    pub fn number(&self) -> Option<u64> {
+        self.disk.map(|disk| u64::from(disk) + 1)
+    }
+
     /// Whether the file is named as a part before the last, `name.zNN`.
     pub fn numbered(&self) -> bool {
         self.disk.is_some()
@@ -278,11 +288,16 @@ impl SetName {
     /// The file name of disk `disk`, which is not the last: `name.z01` for
     /// disk 0, and `name.z100` after `name.z99`.
     fn part(&self, disk: u32) -> OsString {
-        self.with_extension(&format!("z{:02}", u64::from(disk) + 1))
+        self.part_number(u64::from(disk) + 1)
+    }
+
+    /// The file name of part `number`, from 1, which is not the last.
+    pub fn part_number(&self, number: u64) -> OsString {
+        self.with_extension(&format!("z{number:02}"))
     }
 
     /// The file name of the last disk, `name.zip`.
-    fn last(&self) -> OsString {
+    pub fn last(&self) -> OsString {
         self.with_extension("zip")
     }
 

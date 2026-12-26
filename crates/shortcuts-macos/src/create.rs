@@ -180,7 +180,7 @@ pub(crate) fn run(request: &CreateRequest, job: &Job) -> Result<Outcome, Failure
         &mut |progress| {
             let phase = match progress.phase {
                 CreatePhase::Writing | CreatePhase::RecoveryVolumes => 0,
-                CreatePhase::Verifying | CreatePhase::Publishing => 1,
+                CreatePhase::Verifying | CreatePhase::Splitting | CreatePhase::Publishing => 1,
             };
             let (done, total) = if progress.bytes_total > 0 {
                 (progress.bytes_done, progress.bytes_total)

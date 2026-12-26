@@ -57,8 +57,8 @@ mod tests;
 mod volume_tests;
 mod volumes;
 
-pub(in crate::archive) use create::new_rar_destination;
-pub use create::{check_rar_creation, create_rar};
+pub use create::{check_rar_creation, create_rar, volume_file_name};
+pub(in crate::archive) use create::{new_rar_destination, volume_names_taken};
 pub use options::{
     RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_LEVELS, RAR_RECOVERY_RECORDS, RAR_RECOVERY_VOLUMES,
     RAR_RECOVERY_VOLUMES_NEED_SET, RAR_SMALLEST_CHOICE, RAR_SMALLEST_LEVEL, RAR_VOLUME_SIZES,
