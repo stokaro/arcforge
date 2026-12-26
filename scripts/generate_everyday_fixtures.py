@@ -239,6 +239,7 @@ def volume_breaks(work):
     work.write("v/whole.bin", b"7" * 19968)
     work.write("v/" + "long-name-" * 12, b"long\n")
     work.write("v/pad.bin", b"8" * 3072)
+    work.write("v/less.bin", b"9" * 2560)
     os.symlink("one.bin", os.path.join(work.tree, "v/link"))
     os.mkdir(os.path.join(work.tree, "v/sub"))
     work.settle()
@@ -253,6 +254,7 @@ def volume_breaks(work):
         ("folder", "-L20", "v/whole.bin v/sub v/link"),
         # The second volume starts inside the long name.
         ("name", "-b1 -L4", f"v/pad.bin {long_name} v/link"),
+        ("name-label", "-b1 -L4 -V Set", f"v/less.bin {long_name} v/link"),
     ):
         folder = os.path.join(work.folder, "breaks-" + name)
         os.mkdir(folder)

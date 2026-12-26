@@ -470,10 +470,10 @@ impl Walk {
         Ok(true)
     }
 
-    /// Whether the archive goes on behind `end`, the end of the volume, with a
-    /// header or the end.
+    /// Whether the archive goes on behind `end`, the end of the volume, without
+    /// the data of a file: with a header, the records of one, or the end.
     fn runs_on(&self, end: u64) -> bool {
-        !self.ended && self.waits.is_none() && self.next == end
+        !self.ended && (self.waits.is_some() || self.next == end)
     }
 }
 
@@ -787,7 +787,7 @@ impl First {
     }
 }
 
-/// Whether the archive in `volume` goes on behind it with another header.
+/// Whether the archive in `volume` goes on behind it, and not inside of a file.
 fn runs_on(
     volume: &dyn ReadSource,
     head: &Head,
