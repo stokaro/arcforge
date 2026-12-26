@@ -1,36 +1,63 @@
-//! SquashFS 4.0, little-endian, zlib or stored blocks. Reconstruct the
-//! table boundaries from the end of the image before following any inode.
+//! SquashFS 4.0. The superblock says where the tables are. The tree starts at
+//! the root inode, and each directory refers to the inodes of its files.
+mod attributes;
 mod files;
 mod nodes;
+mod options;
+pub(super) mod program;
 mod table;
 
-use super::super::index::{Index, Piece, Span, bad, le16, le32};
-use super::ArchiveError;
+use super::super::index::{Index, Piece, Span, bad, le16, le32, le64};
+use super::packed::Codec;
+use super::{ArchiveError, be16};
+use table::Blocks;
 
-fn wide(data: &[u8], at: usize) -> u64 {
-    le32(data, at) | (le32(data, at + 4) << 32)
+const HEADER: u64 = 96;
+/// The position of a table that the image does not have.
+const ABSENT: u64 = u64::MAX;
+const HAS_OPTIONS: u64 = 0x400;
+
+fn compressor(id: u64) -> Option<(Codec, &'static str)> {
+    Some(match id {
+        1 => (Codec::Zlib, "gzip (zlib)"),
+        2 => (Codec::Lzma, "lzma"),
+        3 => (Codec::Lzo, "lzo"),
+        4 => (Codec::Xz, "xz"),
+        5 => (Codec::Lz4, "lz4"),
+        6 => (Codec::Zstd, "zstd"),
+        _ => return None,
+    })
+}
+
+/// Versions before 4.0 are in the byte order of the machine that wrote them,
+/// with the version at the same place.
+fn check_version(b: &[u8]) -> Result<(), ArchiveError> {
+    let little = &b[..4] == b"hsqs";
+    let number = |at| if little { le16(b, at) } else { be16(b, at) };
+    let (major, minor) = (number(28), number(30));
+    if little && (major, minor) == (4, 0) {
+        return Ok(());
+    }
+    Err(ArchiveError::Unsupported(if major == 4 && !little {
+        "This SquashFS image is in big-endian order, which version 4.0 does not define.".into()
+    } else if (1..4).contains(&major) {
+        format!(
+            "This is a SquashFS {major}.{minor} image, from before squashfs-tools 4.0. ArcForge reads SquashFS 4.0."
+        )
+    } else {
+        format!("SquashFS version {major}.{minor} is unknown. ArcForge reads SquashFS 4.0.")
+    }))
 }
 
 pub(super) fn read(ix: &mut Index<'_>, area: Span, b: &[u8]) -> Result<(), ArchiveError> {
-    area.part(0, 96)?;
-    if &b[..4] != b"hsqs" || le16(b, 28) != 4 || le16(b, 30) != 0 {
-        return Err(ArchiveError::Unsupported(
-            "ArcForge reads little-endian SquashFS 4.0 images.".into(),
-        ));
-    }
-    let codec = le16(b, 20);
-    if codec != 1 {
+    area.part(0, HEADER)?;
+    check_version(b)?;
+    let method = le16(b, 20);
+    let Some((codec, method)) = compressor(method) else {
         return Err(ArchiveError::Unsupported(format!(
-            "SquashFS compression method {codec} is not supported. Choose a gzip image."
+            "SquashFS compression method {method} is unknown."
         )));
-    }
-    let flags = le16(b, 24);
-    if flags & !0xbfb != 0 || wide(b, 56) != u64::MAX {
-        return Err(ArchiveError::Unsupported(
-            "ArcForge reads SquashFS without extended attributes or custom compressor options."
-                .into(),
-        ));
-    }
+    };
     let page = le32(b, 12);
     if !(4096..=1 << 20).contains(&page)
         || !page.is_power_of_two()
@@ -41,46 +68,53 @@ pub(super) fn read(ix: &mut Index<'_>, area: Span, b: &[u8]) -> Result<(), Archi
     let count = le32(b, 4);
     let fragments = le32(b, 16);
     let owners = le16(b, 26);
-    if count == 0 || owners == 0 || fragments > count || (flags & 16 != 0 && fragments != 0) {
+    if count == 0 || owners == 0 {
         return Err(bad("invalid SquashFS table counts"));
     }
     ix.check_count(count - 1)?;
-    let mut end = area.part(0, wide(b, 40))?.end();
-    let nodes = wide(b, 64);
-    let dirs = wide(b, 72);
-    if nodes < 96 || dirs <= nodes || dirs > end {
+    let used = area
+        .part(0, le64(b, 40))
+        .map_err(|_| bad("the SquashFS image ends before its recorded length"))?;
+    let (nodes, dirs) = (le64(b, 64), le64(b, 72));
+    if nodes < HEADER || dirs <= nodes || dirs > used.len {
         return Err(bad("invalid SquashFS table locations"));
     }
-    let ids = table::indexed(ix, &mut end, wide(b, 48), owners * 4)?;
-    let exports = wide(b, 88);
-    if (exports != u64::MAX) != (flags & 128 != 0) {
-        return Err(bad("invalid SquashFS export flag"));
-    }
-    let indices = if exports != u64::MAX {
-        table::indexed(ix, &mut end, exports, count * 8)?
+    let mut blocks = Blocks::new(codec);
+    let ids = blocks.lookup(ix, used, le64(b, 48), owners * 4)?;
+    let tails = blocks.lookup(ix, used, le64(b, 80), fragments * 16)?;
+    // Only a server that exports the volume needs this table. Its start is one
+    // of the places where the directories can end.
+    let exports = le64(b, 88);
+    let exports = if exports == ABSENT {
+        ABSENT
     } else {
-        Vec::new()
+        le64(&ix.read(used.part(exports, 8)?)?, 0)
     };
-    let raw = table::indexed(ix, &mut end, wide(b, 80), fragments * 16)?;
-    if end < dirs {
-        return Err(bad("overlapping SquashFS tables"));
-    }
-    let mut files = files::Files::new(ix, nodes, page, &raw)?;
-    let nodes = table::Table::read(ix, area.part(nodes, dirs - nodes)?)?;
-    let dirs = table::Table::read(ix, area.part(dirs, end - dirs)?)?;
+    let attributes = attributes::Attributes::open(ix, &mut blocks, used, le64(b, 56))?;
+    let end = [ids.first, tails.first, exports, attributes.first, used.len]
+        .into_iter()
+        .filter(|at| *at > dirs)
+        .fold(used.len, u64::min);
+    let files = files::Files::new(ix, Span::whole(nodes), codec, page, &tails.data)?;
+    let nodes = blocks.table(ix, used.part(nodes, dirs - nodes)?)?;
+    let dirs = blocks.table(ix, used.part(dirs, end - dirs)?)?;
     nodes::Tree {
         count,
-        page,
-        root: wide(b, 32),
-        ids: &ids,
-        indices: &indices,
+        root: le64(b, 32),
+        ids: &ids.data,
         nodes: &nodes,
         dirs: &dirs,
+        files,
+        attributes,
+        unreadable: 0,
     }
-    .list(ix, &mut files)?;
+    .list(ix)?;
     ix.fact("File system", "SquashFS 4.0");
     ix.fact("Block size", page.to_string());
     ix.fact("Fragments", fragments.to_string());
-    ix.fact("Compression", "gzip (zlib)");
+    ix.fact("Compression", method);
+    if le16(b, 24) & HAS_OPTIONS != 0 {
+        options::read(ix, used, codec)?;
+    }
     Ok(())
 }

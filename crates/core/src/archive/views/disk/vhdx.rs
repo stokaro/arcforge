@@ -1,7 +1,7 @@
 //! Clean, standalone VHDX version 1. Only the current header tells
 //! whether log replay is needed. Never reconstruct it from an older one.
 use super::super::index::{Ranges, guid, le16, le64};
-use super::{ArchiveError, Index, Mapping, Span, bad, le32};
+use super::{ArchiveError, Guest, Index, Mapping, Span, bad, le32};
 
 const MIB: u64 = 1 << 20;
 const PAGE: u64 = 64 << 10;
@@ -187,7 +187,7 @@ fn parent() -> ArchiveError {
     )
 }
 
-pub(super) fn read(ix: &mut Index<'_>, image: Span) -> Result<(), ArchiveError> {
+pub(super) fn read(ix: &mut Index<'_>, image: Span) -> Result<Guest, ArchiveError> {
     let mut used = Ranges::default();
     used.add(image.part(0, MIB)?)?;
     used.add(ix.with_scratch(4096, |ix| log(ix, image))?)?;
@@ -228,13 +228,13 @@ pub(super) fn read(ix: &mut Index<'_>, image: Span) -> Result<(), ArchiveError> 
         }
     }
     ix.fact("Logical sector bytes", g.logical.to_string());
-    map.publish(
-        ix,
-        g.size,
-        if g.fixed {
+    Ok(Guest {
+        map,
+        size: g.size,
+        variant: if g.fixed {
             "VHDX version 1 fixed"
         } else {
             "VHDX version 1 dynamic"
         },
-    )
+    })
 }

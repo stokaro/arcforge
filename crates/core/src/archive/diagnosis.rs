@@ -1419,7 +1419,7 @@ mod tests {
                 "mbr" | "gpt" | "apm" | "raw-disk" | "fat" | "exfat" | "ntfs" | "ext2" | "ext3"
                 | "ext4" | "hfs" | "hfsplus" | "hfsx" | "apfs" | "apfs-snapshots" | "vdi"
                 | "vhd" | "vhdx" | "vmdk" | "qcow" | "qcow2" | "dmg" | "cramfs" | "squashfs"
-                | "iso9660" | "udf" | "cue" | "nrg" | "mds" | "isz" => "disk images",
+                | "iso9660" | "udf" | "el-torito" | "cue" | "nrg" | "mds" | "isz" => "disk images",
                 "eml" | "mht" | "mbox" | "tnef" | "tbb" => "saved mail and mailboxes",
                 "pst" | "pst-ansi" | "ost" | "ost-2013" => "Outlook PST and OST files",
                 "binhex" | "macbinary" | "applesingle" | "appledouble" => "classic Mac files",

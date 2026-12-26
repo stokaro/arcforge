@@ -306,6 +306,24 @@ impl<'a> Index<'a> {
         Span::whole(self.source.len())
     }
 
+    /// Read from another file of the set, under the same limits.
+    pub(super) fn read_other(
+        &mut self,
+        source: &Arc<dyn ReadSource>,
+        span: Span,
+    ) -> Result<Vec<u8>, ArchiveError> {
+        let own = std::mem::replace(&mut self.source, Arc::clone(source));
+        let bytes = self.read(span);
+        self.source = own;
+        bytes
+    }
+
+    /// Go on with the whole set, whose first file is the one read so far.
+    pub(super) fn replace_source(&mut self, source: Arc<dyn ReadSource>) {
+        self.hash.update(source.len().to_le_bytes());
+        self.source = source;
+    }
+
     pub(super) fn disc_input(&self) -> Arc<dyn ReadSource> {
         Arc::clone(&self.source)
     }
@@ -644,6 +662,7 @@ impl<'a> Index<'a> {
                     image.len()
                 }
                 Piece::Disk(map) => {
+                    workspace = workspace.max(map.workspace());
                     input = input
                         .checked_add(map.stored_bytes(self.source.as_ref(), 0, map.len))
                         .ok_or_else(|| bad("entry size overflow"))?;
@@ -724,6 +743,24 @@ impl<'a> Index<'a> {
         });
         self.entries.push(row);
         Ok(id)
+    }
+
+    /// Take out everything listed so far. The result is the name and size of
+    /// the entry whose data starts at each of the `places`, in one piece.
+    pub fn take_files_at(&mut self, places: &[u64]) -> Vec<Option<(String, u64)>> {
+        let mut found = vec![None; places.len()];
+        for (row, item) in self.entries.drain(..).zip(self.items.drain(..)) {
+            if let [Piece::Source(span)] = item.parts.as_slice()
+                && let Some(n) = places.iter().position(|at| *at == span.at)
+            {
+                found[n].get_or_insert((row.name.display, span.len));
+            }
+        }
+        self.total = 0;
+        self.info.clear();
+        self.warnings.clear();
+        self.damage = None;
+        found
     }
 
     /// The length of the bytes that are read.

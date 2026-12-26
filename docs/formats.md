@@ -29,7 +29,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `package-rs` | 0.3.0-dev | native Rust | bundled | `ferrosys-lzfse 0.9.0`, `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9`, `sha3 0.10.8` | all six release targets | registered: opening a file that starts with the RPM signature or an old DEB's version line, an ar archive whose first member is debian-binary, or a XAR whose table of contents names PackageInfo or Distribution |
 | `cab-rs` | 0.3.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `lzxd 0.2.7` | all six release targets | registered: opening a file that starts with MSCF and four zero bytes |
 | `wim-rs` | 0.3.0-dev | native Rust | bundled | `sha1 0.11.0`, `quick-xml 0.41.0` | all six release targets | registered: opening a file whose first bytes are the MSWIM signature |
-| `disk-images-rs` | 0.3.0-dev | native Rust | bundled | `crc32fast 1.5.6` | all six release targets | registered: checked disk signatures and an explicit raw disk view |
+| `disk-images-rs` | 0.3.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `flate2 1.1.11` (zlib-rs, runtime_detection), `bzip2 0.6.1` (default), `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz), `lz4_flex 0.14.2` (std, safe-decode, checked-decode), `zstd-codec 0.10.2` (std), `ferrosys-lzfse 0.9.0`, `encoding_rs 0.8.44` | all six release targets | registered: checked disk signatures and an explicit raw disk view |
 | `object-views-rs` | 0.3.0-dev | native Rust | bundled | `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz), `flate2 1.1.11` (zlib-rs, runtime_detection), `aes 0.9.4`, `cbc 0.2.1`, `md-5 0.11.0`, `sha2 0.10.9` | all six release targets | registered: object headers, game resource directories, Intel HEX lines and UEFI file or volume headers, or explicit PDF contents |
 | `mail-rs` | 0.3.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `encoding_rs 0.8.44`, `jiff 1.0.3` | all six release targets | registered: a mail header block, a mailbox From line, the signature of a TNEF stream or a message base of The Bat!, or a .eml, .mht, .mbox or .tbb name |
 | `mac-files-rs` | 0.3.0-dev | native Rust | bundled | `jiff 1.0.3` | all six release targets | registered: the BinHex line, the AppleSingle or AppleDouble signature, a MacBinary header, or a .hqx name |
@@ -1487,7 +1487,7 @@ Epic #6 row: Install4j. Provider: `installers-rs`. Installers of versions 7, 10 
 
 ### ISO 9660 image (`iso9660`)
 
-Epic #6 row: ISO-9660/Joliet/Rock Ridge/UDF. Provider: `disk-images-rs`. Also: joliet, rock ridge. ISO 9660 with Joliet, the ISO 9660:1999 descriptor, Rock Ridge names, modes, owners, times, links, devices and relocated directories, zisofs and multi-extent files. No interleaved or Rock Ridge sparse files; associated files and El Torito boot images are not listed. ISO writing needs its own decision. See [Disk images](disk-images.md#optical-images-106).
+Epic #6 row: ISO-9660/Joliet/Rock Ridge/UDF. Provider: `disk-images-rs`. Also: joliet, rock ridge. ISO 9660 with Joliet, the ISO 9660:1999 descriptor, Rock Ridge names, modes, owners, times, links, devices and relocated directories, zisofs and multi-extent files. No interleaved or Rock Ridge sparse files; associated files are not listed. Boot images and the partition tables of a hybrid image are views under Open As. ISO writing needs its own decision. See [Disk images](disk-images.md#optical-images-106).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -1568,7 +1568,7 @@ Epic #6 row: NRG/CUE-BIN/MDF-MDS/ISZ. Provider: `disk-images-rs`. BINARY and MOT
 | content_encryption | unsupported |  | Opaque bytes only. |
 | header_encryption | unsupported |  | No header password. |
 | solid_streams | unsupported |  | Independent file ranges. |
-| volumes | partial |  | Read the parts identified by the disc descriptor or segment table beside the selected file. |
+| volumes | partial |  | Read the files that a descriptor, a segment table or the image itself names, beside the selected file. |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
 
@@ -1628,7 +1628,7 @@ Epic #6 row: NRG/CUE-BIN/MDF-MDS/ISZ. Provider: `disk-images-rs`. MDS version 1 
 | content_encryption | unsupported |  | Opaque bytes only. |
 | header_encryption | unsupported |  | No header password. |
 | solid_streams | unsupported |  | Independent file ranges. |
-| volumes | partial |  | Read the parts identified by the disc descriptor or segment table beside the selected file. |
+| volumes | partial |  | Read the files that a descriptor, a segment table or the image itself names, beside the selected file. |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
 
@@ -1658,7 +1658,7 @@ Epic #6 row: NRG/CUE-BIN/MDF-MDS/ISZ. Provider: `disk-images-rs`. ISZ version 1 
 | content_encryption | unsupported |  | Opaque bytes only. |
 | header_encryption | unsupported |  | No header password. |
 | solid_streams | unsupported |  | Independent file ranges. |
-| volumes | partial |  | Read the parts identified by the disc descriptor or segment table beside the selected file. |
+| volumes | partial |  | Read the files that a descriptor, a segment table or the image itself names, beside the selected file. |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
 
@@ -1700,7 +1700,7 @@ Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. 512-byte s
 
 ### GUID partition table (`gpt`)
 
-Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. Protective MBR, matching GPT copies, checksums and 512-byte or 4 KiB sectors. No hybrid layouts.
+Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. Version 1.0 with 512-byte or 4 KiB sectors and any number of entries. The first header decides; a backup that is lost, moved or different is a warning, and it replaces a first header that is lost. The other table of a hybrid disk or ISO image is a view under Open As. See [Disk images](disk-images.md#partition-tables-115).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -1730,7 +1730,37 @@ Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. Protective
 
 ### Apple partition map (`apm`)
 
-Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. Big-endian driver descriptor, an initial self-description and ASCII names. Free space stays out of the list.
+Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. Big-endian driver descriptor, an initial self-description and ASCII names. Free space stays out of the list. The map of a hybrid ISO image is a view under Open As.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Inspect supported table headers. Raw disk is an explicit choice on a recognized image. |
+| list | partial |  | List only the data partitions, or one complete disk in the raw view. |
+| metadata | partial |  | Record the original slot, sector size, type and byte range for each partition. |
+| read_stream | partial |  | Read and hash bytes inside the selected range. |
+| raw_extract | partial |  | Copy a range to a regular file. Do not mount or write the disk. |
+| transformed_export | unsupported |  | Each entry is an original byte range. |
+| test | partial |  | Check geometry and both GPT tables. No data checksums are implied. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Exact ranges in the table or disk view. |
+
+### El Torito boot images (`el-torito`)
+
+Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. Choose this view in Open As on an ISO image that a computer can start from. The length of a boot image comes from the file or partition at its place; without one, only the part that a computer loads is shown. See [Disk images](disk-images.md#optical-images-106).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -1880,7 +1910,7 @@ Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. C
 
 ### VMware disk image (`vmdk`)
 
-Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. Single file, monolithicSparse version 1, redundant grain tables and uncompressed data. No external extent or parent.
+Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. Sparse, stream-optimized, flat and split disks and the sparse extents of ESX servers, with their descriptor in the file or beside it, and disks with a parent. The parts are beside the image, or in the same folder of an archive. No SESPARSE extents and no links to physical disks. See [Disk images](disk-images.md#virtual-disks-107).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -1900,17 +1930,18 @@ Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. S
 | content_encryption | unsupported |  | Opaque bytes only. |
 | header_encryption | unsupported |  | No header password. |
 | solid_streams | unsupported |  | Independent file ranges. |
-| volumes | unsupported |  | A single file. |
+| volumes | partial |  | Read the files that a descriptor, a segment table or the image itself names, beside the selected file. |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Exact ranges in the table or disk view. |
+| deflate | partial | unsupported |  | Clusters or grains compressed with zlib. |
 
 ### QCOW disk image (`qcow`)
 
-Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. QEMU version 1 disks with uncompressed clusters and no backing file.
+Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. QEMU version 1 disks, also with compressed clusters or a backing file. No encrypted disks.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -1930,17 +1961,18 @@ Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. Q
 | content_encryption | unsupported |  | Opaque bytes only. |
 | header_encryption | unsupported |  | No header password. |
 | solid_streams | unsupported |  | Independent file ranges. |
-| volumes | unsupported |  | A single file. |
+| volumes | partial |  | Read the files that a descriptor, a segment table or the image itself names, beside the selected file. |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Exact ranges in the table or disk view. |
+| deflate | partial | unsupported |  | Clusters or grains compressed with zlib. |
 
 ### QCOW2 disk image (`qcow2`)
 
-Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. Standalone version 2 or 3 with standard uncompressed clusters, 16-bit reference counts and no snapshots.
+Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. The active disk of version 2 and 3, with compressed clusters, extended L2 entries, reference counts of any width, backing files and an external data file. Info names the snapshots. No encrypted disks. See [Disk images](disk-images.md#virtual-disks-107).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -1960,13 +1992,15 @@ Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. S
 | content_encryption | unsupported |  | Opaque bytes only. |
 | header_encryption | unsupported |  | No header password. |
 | solid_streams | unsupported |  | Independent file ranges. |
-| volumes | unsupported |  | A single file. |
+| volumes | partial |  | Read the files that a descriptor, a segment table or the image itself names, beside the selected file. |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Exact ranges in the table or disk view. |
+| deflate | partial | unsupported |  | Clusters compressed with zlib. |
+| zstd | partial | unsupported |  | Clusters compressed with Zstandard. |
 
 ### DMG (UDIF) (`dmg`)
 
@@ -2343,7 +2377,7 @@ Epic #6 row: SquashFS/CramFS. Provider: `disk-images-rs`. CramFS v2 in either by
 
 ### SquashFS volume (`squashfs`)
 
-Epic #6 row: SquashFS/CramFS. Provider: `disk-images-rs`. Little-endian SquashFS 4.0 with zlib or stored blocks, without extended attributes or custom compressor options. See [Disk images](disk-images.md).
+Epic #6 row: SquashFS/CramFS. Provider: `disk-images-rs`. SquashFS 4.0 with each of its compressors and blocks up to 1 MiB. Info shows extended attributes and the options of the compressor. An image behind a program, as in an AppImage, is a choice under Open As. Older versions are named and not read. See [Disk images](disk-images.md#compressed-file-systems-118).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -2371,6 +2405,11 @@ Epic #6 row: SquashFS/CramFS. Provider: `disk-images-rs`. Little-endian SquashFS
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Uncompressed blocks and logical zeros. |
 | deflate | partial | unsupported |  | SquashFS gzip compression, including shared fragments. |
+| lzma2 | partial | unsupported |  | XZ streams, also with a filter for programs. |
+| lzma | partial | unsupported |  | The older LZMA streams. |
+| lzo | partial | unsupported |  | LZO1X streams. |
+| lz4 | partial | unsupported |  | LZ4 blocks. |
+| zstd | partial | unsupported |  | Zstandard frames. |
 
 ### exFAT volume (`exfat`)
 
@@ -3518,7 +3557,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | IMP, AIN, UC2, RK, LIMIT and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #6 | The known decoders have terms or origins that ArcForge cannot take, or none was found. An old .j archive is not a Java JAR. See [old archives and classic Mac files](research/legacy-archives.md). |
 | Plugin formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-123 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+124 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 
 ## Other extensions
 

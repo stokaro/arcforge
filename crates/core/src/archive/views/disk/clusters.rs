@@ -1,0 +1,139 @@
+//! Compressed clusters of a virtual disk. Reads come in any order and in
+//! small parts, so the data of the last clusters stays.
+use super::super::index::{bad, le32};
+use super::ArchiveError;
+use super::decoder::Decoder;
+use super::packed::Codec;
+use crate::archive::source::ReadSource;
+use std::collections::VecDeque;
+
+/// How a cluster is stored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Form {
+    /// The compressed data, and then the rest of a sector (QCOW).
+    Bare(Codec),
+    /// A grain of VMDK: its first sector on the disk, the length of the
+    /// zlib data, and the data.
+    Grain,
+}
+
+/// The header of a grain.
+pub(super) const GRAIN: u32 = 12;
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Cluster {
+    /// Where it is, and the most that it takes there.
+    pub at: u64,
+    pub len: u32,
+    /// The size of its data.
+    pub size: u32,
+    pub form: Form,
+}
+
+impl Cluster {
+    fn codec(&self) -> Codec {
+        match self.form {
+            Form::Bare(codec) => codec,
+            Form::Grain => Codec::Zlib,
+        }
+    }
+
+    pub fn workspace(&self) -> u64 {
+        let size = u64::from(self.size);
+        u64::from(self.len) + size + self.codec().workspace(size)
+    }
+
+    /// The share of its stored bytes that `len` bytes of data have.
+    pub fn stored(&self, len: u64) -> u64 {
+        (u64::from(self.len) * len).div_ceil(u64::from(self.size.max(1)))
+    }
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Cache {
+    decoder: Decoder,
+    packed: Vec<u8>,
+    /// The data of clusters by their position, the last one used at the end.
+    kept: VecDeque<(u64, Vec<u8>)>,
+}
+
+impl Cache {
+    /// What the clusters that stay take.
+    pub const MEMORY: u64 = 8 << 20;
+
+    /// The data of `cluster`. Every byte read is added to `charged`.
+    pub fn data(
+        &mut self,
+        cluster: &Cluster,
+        source: &dyn ReadSource,
+        charged: &mut u64,
+    ) -> Result<&[u8], ArchiveError> {
+        if let Some(found) = self.kept.iter().position(|(at, _)| *at == cluster.at) {
+            // A run of small reads stays in the last cluster.
+            if found + 1 != self.kept.len()
+                && let Some(kept) = self.kept.remove(found)
+            {
+                self.kept.push_back(kept);
+            }
+        } else {
+            let mut data = self.room(u64::from(cluster.size));
+            self.read(cluster, source, charged, &mut data)?;
+            self.kept.push_back((cluster.at, data));
+        }
+        Ok(self.kept.back().map_or(&[], |(_, data)| data))
+    }
+
+    /// Drop clusters until one of `size` bytes fits, and reuse a buffer.
+    fn room(&mut self, size: u64) -> Vec<u8> {
+        let mut held: u64 = self.kept.iter().map(|(_, d)| d.capacity() as u64).sum();
+        let mut buffer = Vec::new();
+        while held + size > Self::MEMORY {
+            let Some((_, old)) = self.kept.pop_front() else {
+                break;
+            };
+            held -= old.capacity() as u64;
+            buffer = old;
+        }
+        buffer
+    }
+
+    fn read(
+        &mut self,
+        cluster: &Cluster,
+        source: &dyn ReadSource,
+        charged: &mut u64,
+        data: &mut Vec<u8>,
+    ) -> Result<(), ArchiveError> {
+        self.packed.resize(cluster.len as usize, 0);
+        let mut filled = 0;
+        while filled < self.packed.len() {
+            let at = cluster.at + filled as u64;
+            let count = source.read_counted(at, &mut self.packed[filled..], charged)?;
+            if count == 0 {
+                return Err(bad("short compressed cluster"));
+            }
+            filled += count;
+        }
+        let packed = match cluster.form {
+            Form::Bare(_) => &self.packed[..],
+            Form::Grain => {
+                let len = self
+                    .packed
+                    .get(..GRAIN as usize)
+                    .map_or(0, |head| le32(head, 8) as usize);
+                self.packed
+                    .get(GRAIN as usize..)
+                    .and_then(|rest| rest.get(..len))
+                    .filter(|data| !data.is_empty())
+                    .ok_or_else(|| bad("a VMDK grain is longer than its place"))?
+            }
+        };
+        self.decoder
+            .decode(cluster.codec(), packed, data, cluster.size as usize)?;
+        // The last grain of a disk can end with the disk.
+        if data.len() != cluster.size as usize && cluster.form != Form::Grain {
+            return Err(bad("wrong compressed cluster length"));
+        }
+        Ok(())
+    }
+}

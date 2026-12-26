@@ -46,13 +46,16 @@ code or GUID. Unknown types still have their full data range.
 | Table | Accepted layout | How ArcForge handles a conflict |
 | --- | --- | --- |
 | MBR | Little-endian 512-byte sectors. Four primary slots and up to one extended chain of types 05, 0F or 85. An empty table needs a nonzero disk ID and a zero reserved field. | An extended boot record and its logical data must fit the declared range. The next link is relative to the extended partition. A repeated sector, overlapping data, an extra slot or a conflicting GPT header stops the open. |
-| GPT | A single protective record and two GPT 1.0 headers of 92 bytes. Little-endian 512-byte or 4 KiB sectors. Arrays have at least 128 slots of 128 bytes each. Labels use UTF-16LE. | Check both header CRCs, both array CRCs, every byte of both arrays, the disk GUID, reciprocal positions and usable bounds. Reject hybrid MBRs, duplicate partition GUIDs, overlapping data and incomplete or conflicting copies. No automatic repair. |
+| GPT | Version 1.0 with little-endian 512-byte or 4 KiB sectors and an array of any length, also of 16 or 1,024 slots. Labels use UTF-16LE. The size in the protective MBR does not matter. | The first header decides when its CRC and the CRC of its array are right. Otherwise ArcForge reads the backup at the end of the image and says so. A backup that is lost, elsewhere or for another table is a warning, as are overlapping partitions and a GUID that occurs twice. A partition that goes on behind the end of a cut image is listed as **Not read**. No automatic repair. |
 | Apple Partition Map | Big-endian block zero and PM records. Logical blocks of 512, 2,048 or 4,096 bytes. ASCII labels and types. | Require the first record to cover the map, the same count throughout and disjoint block ranges including free space. Driver descriptors are unsupported. The map and Apple_Free records do not appear in the data list. |
 
-To detect leftover GPT headers on an MBR disk, ArcForge checks both positions
-for each supported sector size. It recognizes the signature with a matching
-revision or recorded block position. A file starting with the same eight
-letters inside a partition is insufficient by itself.
+Some images have several tables. The MBR of a hybrid disk lists partitions of
+its own beside the entry that protects the GPT: the GPT opens, and **Open As**
+has the MBR. A disk that was a GPT disk before can still have that table: the
+MBR opens, with a warning, and **Open As** has the GPT. A table with the right
+checksums is needed for that. A file starting with the same eight letters
+inside a partition is insufficient by itself. ISO images that also start from
+a USB stick are [hybrid images](#hybrid-images-and-boot-images-1103), too.
 
 An entry can open as another archive with **Open as Archive** or `--inner`.
 Each child uses a checked slice of its parent. A ZIP within a partition
@@ -78,6 +81,12 @@ cargo test --locked --all-features -p arcforge-core --lib -- source::tests::part
 cargo test --locked --all-features -p arcforge-cli --test archive -- partition_info_
 cargo test --locked --all-features -p arcforge-ui-egui --lib -- the_disk_outline_
 ```
+
+[tables.py](../research/disk-fixtures/tables.py) makes the disks with short,
+long and hybrid tables with sfdisk, sgdisk and parted, and the
+[record](../tests/fixtures/disk/tables/tables.json) of their partitions is
+what `sfdisk -J` prints. The tests make a disk larger, cut it, and take away
+each of its headers.
 
 The tests also exercise a sparse partition above 4 GiB on Unix, a
 synthetic source ending at the largest 64-bit offset, conflicting headers,
@@ -327,27 +336,61 @@ a disk, boots a guest or runs a converter.
 | --- | --- | --- |
 | Raw | The original byte range of a recognized disk, partition table or file system. No filename assumption. | Arbitrary files without a disk signature. |
 | VirtualBox VDI | Standalone 1.1 fixed and dynamic base disks. Unallocated and explicitly empty blocks read as zeros. | Differencing, undo and extra per-block headers. |
-| VMware VMDK | Version 1 monolithicSparse with one embedded extent and redundant grain tables. | Separate descriptors, split or flat extents, parents and compressed streams. |
+| VMware VMDK | Sparse, stream-optimized and flat disks, in one file or split (`monolithicSparse`, `streamOptimized`, `monolithicFlat`, `twoGbMaxExtentSparse`, `twoGbMaxExtentFlat`), and the `vmfs` and `vmfsSparse` disks of ESX servers. The descriptor is in the file or in one of its own. A disk with a parent. | SESPARSE extents, and descriptors that stand for a physical disk. |
 | VHD | Version 1.0 fixed disks and dynamic base disks with a sector bitmap. | Differencing disks and parent locators. |
 | VHDX | Clean version 1 base disks, fixed or dynamic. The logical sector size (512 or 4,096 bytes) travels with the guest. | Active logs, partially present blocks and parent disks. |
-| QCOW | Version 1 with plain data clusters. | Encrypted, compressed or backed images. |
-| QCOW2 | Versions 2 and 3 with standard uncompressed clusters and 16-bit reference counts. | Snapshots, backing files, external data, extended L2 entries, compression and encryption. |
+| QCOW | Version 1 with plain and compressed clusters, also with a backing file. | Encrypted images. |
+| QCOW2 | The active disk of versions 2 and 3: plain, zlib and Zstandard clusters, extended L2 entries, reference counts of 1 to 64 bits, backing files and an external data file. Info names the snapshots and says when the image was not closed cleanly. | Encrypted images. The disks of the snapshots. |
 | Xen XVA | The ordinary TAR reader can list the individual members. | No guest disk view. A chunk sequence needs independent ordering, gap and digest checks before it can become a logical disk. |
 
 All implemented cases use the portable `disk-images-rs` reader. The
 [remaining formats and variants](https://github.com/stokaro/arcforge/issues/6)
-include the rightmost column. Backing chains have a depth limit of zero.
-The reader rejects a parent or external extent before looking up its name.
-It never uses zeros in place of a missing parent. Supporting companions
-would require explicit selection, tracked identity and bounded cycle checks
-through the [shared source resolver](architecture.md#sources-detection-and-nesting).
+include the rightmost column.
 
 The run map stores adjacent data as ranges and empty space as lengths.
 Opening a partition reads its table through that map. It does not create
-a temporary guest image. Extracting a full logical disk still writes and
-counts every byte, including zeros. Header or allocation checks alone
-cannot establish that the guest data is intact. **Test** returns
+a temporary guest image. A compressed cluster is decoded when something in it
+is read, and the last ones stay in memory. Extracting a full logical disk
+still writes and counts every byte, including zeros. Header or allocation
+checks alone cannot establish that the guest data is intact. **Test** returns
 `unverified` for these disks. **Hash** computes a digest of the guest bytes.
+
+The tables of an image say what is on the disk. Reference counts are for
+programs that write: when they do not match the tables, or when QEMU marked
+the image as corrupt, the disk opens with a warning. An image is damaged when
+its tables contradict each other or lead outside the file.
+
+### Disks in several files
+
+ArcForge finds the other files of a disk by the names in the image:
+
+| Image | Other files |
+| --- | --- |
+| VMDK descriptor | The extents of a split or flat disk, `disk-s001.vmdk` or `disk-flat.vmdk`. |
+| VMDK with a parent | The parent disk. Its identifier must be the one that the image has. |
+| QCOW and QCOW2 | The backing file, a raw image or an image of any format in the table above, and the data file. |
+
+A file must be in the folder of the image that you open, or below it. An
+image often has the path that a file had on another computer, such as
+`/var/lib/libvirt/images/base.qcow2`. ArcForge then looks for `base.qcow2`
+beside the image, and nowhere else. Links are not followed. When a file is
+missing, the alert names it, and **Choose File…** or `--sidecar base.qcow2=PATH`
+gives it from elsewhere. ArcForge never shows zeros in place of a file that is
+missing. A disk can be based on up to 64 others, and one that leads back to
+itself is refused. All of this follows the rules of the
+[shared source resolver](architecture.md#sources-detection-and-nesting).
+
+An image inside an archive finds its files in the same folder of that archive.
+The disk of an OVA appliance opens from the OVA file:
+
+```sh
+afc list Station.ova
+afc list Station.ova --inner 1 --inner 0 --inner 0
+```
+
+All files of a disk are read as one source, so a change to any of them ends
+the document. Moving the image to the trash after an extraction takes the
+extents of a split disk along, and leaves the disk that an image is based on.
 
 ### Reproduce the virtual disk checks
 
@@ -366,12 +409,27 @@ cargo test --locked --all-features -p arcforge-core --lib -- source::tests::virt
 cargo test --locked --all-features -p arcforge-cli --test archive -- the_virtual_disk_exports_one_file
 ```
 
+[linked.py](../research/disk-fixtures/linked.py) makes the disks with
+compressed clusters, snapshots, other widths of reference counts, a chain of
+three levels, a data file, split and flat extents, a parent, an ESX snapshot
+and an OVA file, with QEMU 10.0. QEMU reads each of them back, and the
+[record](../tests/fixtures/disk/linked/linked.json) has the digest of what it
+reads. The script writes two forms itself, because QEMU reads them and does
+not write them: a stream with its grain directory at the end, as VMware tools
+make it, and the sparse extent of an ESX server.
+
+```sh
+python3 research/disk-fixtures/linked.py linked tests/fixtures/disk/journal.img.gz
+cargo test --locked --all-features -p arcforge-core --lib -- source::tests::linked_disks::
+```
+
 The CLI test opens the QCOW2 version 3 example, takes the entry ID of
 **Logical disk.img** and then **Partition 1.img**, and extracts only
 **Documents/Field notes.txt** from FAT12. It checks the recovered bytes,
 the three layer identities and the unchanged source file.
 
-References include the [QCOW2 format](https://www.qemu.org/docs/master/interop/qcow2.html)
+References include the [QCOW2 format](https://www.qemu.org/docs/master/interop/qcow2.html),
+the Virtual Disk Format 5.0 note of VMware for VMDK
 and the [VHD specification](https://www.microsoft.com/en-us/download/details.aspx?id=23850).
 
 ## DMG images (#116)
@@ -457,10 +515,23 @@ omits the packed size when that space cannot be attributed to one file.
 | Image | Layout | Integrity and limits |
 | --- | --- | --- |
 | CramFS | Version 2 in either byte order, 4 KiB pages, sorted directories, standard block pointers, zlib. | Opening checks CRC-32 over the declared image including data. Each page must decode to its declared length. No boot prefix, holes flag or extended pointers. |
-| SquashFS | Little-endian version 4.0 with the gzip compressor, stored or zlib blocks from 4 KiB to 1 MiB, sparse runs, shared fragments and optional export table. | Check inode, directory, ID, fragment and lookup references. Stored blocks have no checksum. No extended attributes, custom compressor options or other codecs. |
+| SquashFS | Version 4.0 with gzip, xz (also with its filters for programs), zstd, lzo, lz4 or lzma, blocks from 4 KiB to 1 MiB, sparse runs, shared fragments, and links and special files. Images of squashfs-tools and of squashfs-tools-ng. | Check inode, directory, ID and fragment references. Stored blocks have no checksum. Versions 1 to 3 are named and not read. |
+
+Info shows the compressor of a SquashFS image, the options that it was given,
+and the extended attributes of each file. Extraction does not write the
+attributes. A damaged attribute table is a warning and leaves the files
+readable. A name that is not UTF-8 is shown with `�` for each byte that cannot
+be read.
+
+An AppImage is a program with a SquashFS image behind it. It opens as the
+program, and **Open As → SquashFS volume** shows the files. On the command
+line, `afc list Tool.AppImage --open-as squashfs`.
 
 The portable reader uses the same block decoder and traversal limits on
-all three desktops. Metadata expansion, output bytes, scratch space and
+all three desktops. Small files that follow each other often share a
+compressed block, which is decoded once for them. The LZO decoder is
+ArcForge's own, written from the
+[description of the stream](https://docs.kernel.org/staging/lzo.html). Metadata expansion, output bytes, scratch space and
 bytes decoded for another file count toward the corresponding budgets.
 The CramFS checksum consumes read time and a temporary buffer. Listing
 a large file does not use up the metadata allowance on its contents.
@@ -478,6 +549,15 @@ describe the layouts. The remaining variants are outside the
 ArcForge never invokes a mount helper or another archive manager.
 
 ### Reproduce the compressed volume checks
+
+[squashfs.py](../research/disk-fixtures/squashfs.py) makes one image for each
+compressor, one with options, one with extended attributes and two with
+squashfs-tools-ng. `unsquashfs` 4.6.1 reads each of them back.
+
+```sh
+python3 research/disk-fixtures/squashfs.py squashfs
+cargo test --locked -p arcforge-core --all-features --lib -- source::tests::filesystems::squashfs::
+```
 
 The [generator](../research/disk-fixtures/compressed.py) uses
 `mksquashfs` and `unsquashfs` 4.7.5, plus `mkfs.cramfs` and
@@ -656,12 +736,13 @@ Open an `.iso` file, or another file that holds an ISO 9660 or UDF
 volume, to see the files on the disc. ArcForge reads the volume
 descriptors at byte 32,768 itself. It does not mount the image and needs
 no administrator rights. A hybrid image that also starts with an MBR, GPT
-or Apple partition map opens its file system first; choose the partition
-table in **Open As** to see the partitions instead.
+or Apple partition map opens its file system first; choose the
+[partition table](#hybrid-images-and-boot-images-1103) in **Open As** to see
+the partitions instead.
 
 | Volume | Read | Not read |
 | --- | --- | --- |
-| ISO 9660 | Level 1 to 3 names, Joliet (UCS-2 levels 1 to 3), the ISO 9660:1999 descriptor, Rock Ridge (SUSP 1.12, RRIP 1.09 and 1.12): long names, modes, owners, times, symbolic links, devices, FIFOs, sockets and relocated deep directories. zisofs files (Rock Ridge `ZF`), files that span several directory records, and 512, 1024 and 2048 byte logical blocks. | Interleaved files and Rock Ridge sparse files are refused. Associated files are skipped with a warning. El Torito boot images are not listed. |
+| ISO 9660 | Level 1 to 3 names, Joliet (UCS-2 levels 1 to 3), the ISO 9660:1999 descriptor, Rock Ridge (SUSP 1.12, RRIP 1.09 and 1.12): long names, modes, owners, times, symbolic links, devices, FIFOs, sockets and relocated deep directories. zisofs files (Rock Ridge `ZF`), files that span several directory records, and 512, 1024 and 2048 byte logical blocks. | Interleaved files and Rock Ridge sparse files are refused. Associated files are skipped with a warning. |
 | UDF | Revisions 1.02, 1.50, 2.01, 2.50 and 2.60 with 512 to 4096 byte blocks. Type 1 partitions and the 2.50 metadata partition with its mirror. Short, long and embedded allocation descriptors, continuation extents, unrecorded extents as zeros, symbolic links, hidden files and Unicode names. | Virtual (VAT) and sparable partitions, ICB strategy 4096, extended allocation descriptors and named streams. |
 
 ArcForge picks one directory tree, in this order: Rock Ridge when the
@@ -686,6 +767,32 @@ ECMA-119 (ISO 9660), ECMA-167 and the OSTA
 [UDF 2.60 specification](http://www.osta.org/specs/pdf/udf260.pdf)
 describe the layouts. ISO creation stays unavailable until a writer has
 its own decision record.
+
+### Hybrid images and boot images (#1103)
+
+An ISO image for a USB stick has partition tables for the firmware of a PC or
+a Mac beside its file system. **Open As** offers the ones that the image has:
+
+| View | Shows |
+| --- | --- |
+| `gpt`, `mbr`, `apm` | The partitions of that table. They share their data with the ISO file system, so they can overlap, and the first one of an MBR is often the whole image. Open the EFI partition to see its files. |
+| `el-torito` | The images that a computer starts from the disc, with the platform, the emulation and how much is loaded. |
+
+The El Torito catalog says where a boot image starts, and for most images not
+how long it is. ArcForge takes the length of the file or partition at the same
+place, and otherwise shows the part that a computer loads.
+
+```sh
+afc list live.iso --open-as gpt
+afc extract live.iso --open-as el-torito --output boot
+```
+
+The images for the tests come from xorriso and grub-mkrescue through
+[tables.py](../research/disk-fixtures/tables.py). They keep the layout of
+these tools and no code of a boot loader. One more is from `hdiutil
+makehybrid -iso -joliet -hfs`, the hybrid form that macOS writes, through
+`optical.py hybrid`. macOS puts a zero byte behind a Rock Ridge entry of an odd
+length; ArcForge skips it.
 
 ### Reproduce the optical checks
 

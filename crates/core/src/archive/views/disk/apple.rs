@@ -13,12 +13,32 @@ fn name(bytes: &[u8]) -> Result<&str, ArchiveError> {
     Ok(std::str::from_utf8(bytes).expect("ASCII"))
 }
 
-pub(super) fn read(ix: &mut Index<'_>, image: Span, head: &[u8]) -> Result<(), ArchiveError> {
+/// Whether a map starts in the second block.
+pub(super) fn is_present(
+    ix: &mut Index<'_>,
+    image: Span,
+    head: &[u8],
+) -> Result<bool, ArchiveError> {
     let sector = be16(head, 2);
-    if be32(head, 4) * sector != image.len {
+    Ok(head.starts_with(b"ER")
+        && matches!(sector, 512 | 2048 | 4096)
+        && image.len > 2 * sector
+        && ix.read(image.part(sector, 2)?)? == b"PM")
+}
+
+/// The first block of a `hybrid` image is a program for a PC, too. Only its
+/// first four bytes are for this map.
+pub(super) fn read(
+    ix: &mut Index<'_>,
+    image: Span,
+    head: &[u8],
+    hybrid: bool,
+) -> Result<(), ArchiveError> {
+    let sector = be16(head, 2);
+    if !hybrid && be32(head, 4) * sector != image.len {
         return Err(bad("Apple disk block count does not match the image"));
     }
-    if be16(head, 16) != 0 {
+    if !hybrid && be16(head, 16) != 0 {
         return Err(ArchiveError::Unsupported(
             "Apple driver descriptors are not supported.".into(),
         ));
@@ -67,6 +87,7 @@ pub(super) fn read(ix: &mut Index<'_>, image: Span, head: &[u8]) -> Result<(), A
                 span,
                 kind: kind.into(),
                 sector,
+                missing: None,
             }
             .publish(ix, vec![])?;
         }

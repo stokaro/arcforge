@@ -1,0 +1,190 @@
+{
+  "appended.iso": {
+    "table": "gpt",
+    "partitions": [
+      {
+        "number": 1,
+        "at": 32768,
+        "size": 112640,
+        "name": "Gap0"
+      },
+      {
+        "number": 2,
+        "at": 145408,
+        "size": 65536,
+        "name": "Appended2"
+      },
+      {
+        "number": 3,
+        "at": 210944,
+        "size": 307200,
+        "name": "Gap1"
+      }
+    ],
+    "boot": [
+      {
+        "number": 1,
+        "platform": "EFI",
+        "loaded": 65536,
+        "at": 145408
+      }
+    ]
+  },
+  "apple.iso": {
+    "boot": [
+      {
+        "number": 1,
+        "platform": "BIOS",
+        "loaded": 2048,
+        "at": 81920
+      }
+    ]
+  },
+  "grub.iso": {
+    "table": "gpt",
+    "partitions": [
+      {
+        "number": 1,
+        "at": 32768,
+        "size": 34816,
+        "name": "Gap0"
+      },
+      {
+        "number": 2,
+        "at": 67584,
+        "size": 2949120,
+        "name": "EFI boot partition"
+      },
+      {
+        "number": 3,
+        "at": 3016704,
+        "size": 1103872,
+        "name": "Gap1"
+      }
+    ],
+    "boot": [
+      {
+        "number": 1,
+        "platform": "EFI",
+        "loaded": 2949120,
+        "at": 67584
+      }
+    ]
+  },
+  "isohybrid.iso": {
+    "table": "dos",
+    "partitions": [
+      {
+        "number": 1,
+        "at": 0,
+        "size": 1048576,
+        "name": ""
+      },
+      {
+        "number": 2,
+        "at": 69632,
+        "size": 65536,
+        "name": ""
+      }
+    ],
+    "boot": [
+      {
+        "number": 1,
+        "platform": "BIOS",
+        "loaded": 2048,
+        "at": 135168
+      },
+      {
+        "number": 2,
+        "platform": "EFI",
+        "loaded": 65536,
+        "at": 69632
+      }
+    ]
+  },
+  "parted.img": {
+    "table": "gpt",
+    "partitions": [
+      {
+        "number": 1,
+        "at": 1048576,
+        "size": 1048576,
+        "name": "Данные"
+      },
+      {
+        "number": 2,
+        "at": 2097152,
+        "size": 2080256,
+        "name": "root"
+      }
+    ]
+  },
+  "sfdisk-1024.img": {
+    "table": "gpt",
+    "partitions": [
+      {
+        "number": 1,
+        "at": 1048576,
+        "size": 1048576,
+        "name": ""
+      },
+      {
+        "number": 2,
+        "at": 2097152,
+        "size": 1965056,
+        "name": ""
+      }
+    ]
+  },
+  "sfdisk-16.img": {
+    "table": "gpt",
+    "partitions": [
+      {
+        "number": 1,
+        "at": 1048576,
+        "size": 1048576,
+        "name": ""
+      },
+      {
+        "number": 2,
+        "at": 2097152,
+        "size": 2094080,
+        "name": ""
+      }
+    ]
+  },
+  "sgdisk-hybrid.img": {
+    "table": "gpt",
+    "partitions": [
+      {
+        "number": 1,
+        "at": 1048576,
+        "size": 1048576,
+        "name": "Field"
+      },
+      {
+        "number": 3,
+        "at": 2097152,
+        "size": 2080256,
+        "name": "Notes"
+      }
+    ]
+  },
+  "sgdisk.img": {
+    "table": "gpt",
+    "partitions": [
+      {
+        "number": 1,
+        "at": 1048576,
+        "size": 1048576,
+        "name": "Field"
+      },
+      {
+        "number": 3,
+        "at": 2097152,
+        "size": 2080256,
+        "name": "Notes"
+      }
+    ]
+  }
+}

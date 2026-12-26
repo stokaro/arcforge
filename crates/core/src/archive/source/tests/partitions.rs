@@ -152,7 +152,7 @@ fn empty_original_tables_have_no_synthetic_members() {
 }
 
 #[test]
-fn a_gpt_header_at_either_end_conflicts_with_an_ordinary_mbr() {
+fn a_gpt_beside_an_ordinary_mbr_is_named_and_offered() {
     for (bytes, sector) in [(GPT, 512), (LARGE, 4096)] {
         for missing in [0, sector, bytes.len() - sector] {
             let mut disk = bytes.to_vec();
@@ -160,7 +160,17 @@ fn a_gpt_header_at_either_end_conflicts_with_an_ordinary_mbr() {
             if missing > 0 {
                 disk[missing..missing + 8].fill(0);
             }
-            invalid(&disk, "conflicting");
+            let dir = Folder::new();
+            let path = dir.write("image.img", &disk);
+            let doc = open(&path, &budget(), None).unwrap();
+            assert_eq!(doc.capabilities().format.id, "mbr");
+            assert!(
+                doc.warnings
+                    .iter()
+                    .any(|w| w.contains("GUID partition table"))
+            );
+            let table = open(&path, &budget(), Some("gpt")).unwrap();
+            assert_eq!(table.entries.len(), 2);
         }
     }
 }
@@ -189,26 +199,35 @@ fn header(data: &mut [u8], i: usize) {
 }
 
 #[test]
-fn protective_and_hybrid_mbr_and_inconsistent_headers_cannot_choose_geometry() {
+fn the_primary_gpt_decides_and_what_does_not_match_is_a_warning() {
+    let backup = GPT.len() - 512;
+    let warned = |data: &[u8], reason: &str| {
+        let (_dir, doc) = table(data);
+        assert_eq!(doc.entries.len(), 2, "{reason}");
+        let found = doc.warnings.iter().any(|w| w.contains(reason));
+        assert!(found, "expected {reason}, got {:?}", doc.warnings);
+    };
     let mut data = GPT.to_vec();
     data[462..478].copy_from_slice(&MBR[446..462]);
-    invalid(&data, "hybrid");
-    let mut data = GPT.to_vec();
-    data[512 + 56] ^= 1;
-    invalid(&data, "checksum");
-    let mut data = GPT.to_vec();
-    data[1024 + 56] ^= 1;
-    invalid(&data, "checksum");
-    let backup = GPT.len() - 512;
+    let (_dir, doc) = table(&data);
+    assert_eq!(doc.capabilities().format.id, "gpt");
+    // One bit of the first header, and one of its table.
+    for at in [512 + 56, 1024 + 56] {
+        let mut data = GPT.to_vec();
+        data[at] ^= 1;
+        warned(&data, "checksum");
+        data[backup + 56] ^= 1;
+        invalid(&data, "checksum");
+    }
     let mut data = GPT.to_vec();
     data[backup + 56] ^= 1;
     header(&mut data, backup);
-    invalid(&data, "disagree");
+    warned(&data, "another table");
     let mut data = GPT.to_vec();
     data[512 + 72..512 + 80].fill(255);
     header(&mut data, 512);
-    invalid(&data, "table");
-    invalid(&GPT[..GPT.len() - 512], "protective");
+    warned(&data, "outside the image");
+    warned(&GPT[..GPT.len() - 512], "ends before the backup");
 }
 
 #[test]
@@ -221,7 +240,8 @@ fn gpt_checks_the_ranges_even_when_both_tables_and_all_four_crcs_agree() {
         data[h + 88..h + 92].copy_from_slice(&crc.to_le_bytes());
         header(&mut data, h);
     }
-    invalid(&data, "overlap");
+    let (_dir, doc) = table(&data);
+    assert!(doc.warnings.iter().any(|w| w.contains("overlap")));
 }
 
 #[test]

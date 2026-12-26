@@ -178,6 +178,12 @@ impl Interpretation {
                     PackageFormat::from_id(&self.format).is_some_and(PackageFormat::is_package);
                 format!("{label} {}", if package { "package" } else { "archive" })
             }
+            #[cfg(not(arcforge_variant = "unpacker-free"))]
+            Confidence::Structure
+                if self.offset > 0 && self.provider == super::super::views::disk::PROVIDER =>
+            {
+                format!("{label} at byte {}", group_digits(self.offset))
+            }
             Confidence::Structure => {
                 let start = match self.route {
                     Route::ZipWindow { first_entry, .. } => self.offset + first_entry,
@@ -792,7 +798,7 @@ fn after_program(
     length: u64,
 ) -> Result<Option<Interpretation>, ArchiveError> {
     let (format, label, confidence) = match archive {
-        ProgramArchive::Contents { format, .. } => {
+        ProgramArchive::Contents { format, .. } | ProgramArchive::Volume { format, .. } => {
             let variant = provider
                 .descriptor
                 .variants
@@ -802,7 +808,11 @@ fn after_program(
             (
                 variant.id.clone(),
                 variant.label.clone(),
-                Confidence::Contents,
+                if matches!(archive, ProgramArchive::Volume { .. }) {
+                    Confidence::Structure
+                } else {
+                    Confidence::Contents
+                },
             )
         }
         _ => {
@@ -812,7 +822,7 @@ fn after_program(
     };
     let (id, offset, evidence, start) = match archive {
         ProgramArchive::None => return Ok(None),
-        ProgramArchive::Contents { start, .. } => (
+        ProgramArchive::Contents { start, .. } | ProgramArchive::Volume { start, .. } => (
             format!("{format}@{start}"),
             start,
             format!(

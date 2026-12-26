@@ -1,24 +1,27 @@
-//! Parse complete inode records in table order. Directory entries must
-//! point to the beginning of a record and repeat its number and type.
+//! Follow the tree from the root inode. A directory entry must point to an
+//! inode of its type, and repeat its number.
 use super::super::super::index::Ranges;
 use super::super::{filesystem, unix::Inode};
+use super::attributes::Attributes;
 use super::{
     ArchiveError, Index, Piece, Span, bad,
     files::{File, Files},
-    le16, le32,
+    le16, le32, le64,
     table::Table,
-    wide,
 };
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeSet, VecDeque};
 
 pub(super) struct Tree<'a> {
+    /// How many inodes the image has.
     pub count: u64,
-    pub page: u64,
     pub root: u64,
     pub ids: &'a [u8],
-    pub indices: &'a [u8],
     pub nodes: &'a Table,
     pub dirs: &'a Table,
+    pub files: Files,
+    pub attributes: Attributes,
+    /// Names that are not UTF-8.
+    pub unreadable: u64,
 }
 
 struct Fields<'a>(&'a [u8]);
@@ -38,20 +41,13 @@ impl<'a> Fields<'a> {
         Ok(le32(self.take(4)?, 0))
     }
     fn long(&mut self) -> Result<u64, ArchiveError> {
-        Ok(wide(self.take(8)?, 0))
-    }
-    fn no_xattr(&mut self) -> Result<(), ArchiveError> {
-        if self.word()? != u32::MAX as u64 {
-            return Err(bad("unexpected SquashFS extended attributes"));
-        }
-        Ok(())
+        Ok(le64(self.take(8)?, 0))
     }
 }
 
 struct Directory {
     reference: u64,
     length: u64,
-    parent: u64,
 }
 enum Content<'a> {
     Directory(Directory),
@@ -62,10 +58,21 @@ enum Content<'a> {
 struct Node<'a> {
     number: u64,
     kind: u64,
-    links: u64,
     inode: Inode,
     data: Content<'a>,
+    attributes: u64,
 }
+
+/// A name in a directory.
+struct Row<'a> {
+    path: String,
+    name: &'a [u8],
+    reference: u64,
+    node: usize,
+}
+
+const DIRECTORY: u64 = 1;
+const NONE: u64 = u32::MAX as u64;
 
 fn base_kind(tag: u64) -> Result<(u64, bool), ArchiveError> {
     match tag {
@@ -74,7 +81,7 @@ fn base_kind(tag: u64) -> Result<(u64, bool), ArchiveError> {
         _ => Err(bad("invalid SquashFS inode type")),
     }
 }
-const NONE: u64 = u32::MAX as u64;
+
 impl<'a> Tree<'a> {
     fn id(&self, n: u64) -> Result<u32, ArchiveError> {
         if n >= self.ids.len() as u64 / 4 {
@@ -83,22 +90,16 @@ impl<'a> Tree<'a> {
         Ok(le32(self.ids, 4 * n as usize) as u32)
     }
 
-    fn inode(
-        &self,
-        ix: &mut Index<'_>,
-        bytes: &mut Fields<'a>,
-        files: &mut Files,
-    ) -> Result<Node<'a>, ArchiveError> {
+    fn node(&self, at: usize) -> Result<Node<'a>, ArchiveError> {
+        let nodes: &'a Table = self.nodes;
+        let mut bytes = Fields(&nodes.data[at..]);
         let (kind, extended) = base_kind(bytes.short()?)?;
         let bits = bytes.short()?;
         let uid = self.id(bytes.short()?)?;
         let gid = self.id(bytes.short()?)?;
         let modified = Some(bytes.word()? as u32);
         let number = bytes.word()?;
-        if bits > 0o7777 || number == 0 || number > self.count {
-            return Err(bad("invalid SquashFS mode or inode number"));
-        }
-        let mode = bits as u32
+        let mode = (bits & 0o7777) as u32
             | [0, 0x4000, 0x8000, 0xa000, 0x6000, 0x2000, 0x1000, 0xc000][kind as usize];
         let mut inode = Inode {
             mode,
@@ -107,59 +108,31 @@ impl<'a> Tree<'a> {
             modified,
             device: None,
         };
-        let links;
+        let mut attributes = NONE;
         let data = match kind {
-            1 => {
-                let (block, size, parent, offset, indices);
+            DIRECTORY => {
+                let (block, size, offset);
                 if extended {
-                    links = bytes.word()?;
+                    bytes.word()?; // links
                     size = bytes.word()?;
                     block = bytes.word()?;
-                    parent = bytes.word()?;
-                    indices = bytes.short()?;
+                    bytes.word()?; // parent
+                    bytes.short()?; // entries of an index for a faster search
                     offset = bytes.short()?;
-                    bytes.no_xattr()?;
+                    attributes = bytes.word()?;
                 } else {
                     block = bytes.word()?;
-                    links = bytes.word()?;
+                    bytes.word()?; // links
                     size = bytes.short()?;
                     offset = bytes.short()?;
-                    parent = bytes.word()?;
-                    indices = 0;
                 }
+                // The size counts the "." and ".." that the image leaves out.
                 let length = size
                     .checked_sub(3)
                     .ok_or_else(|| bad("short SquashFS directory"))?;
-                let reference = (block << 16) | offset;
-                let start = if length != 0 {
-                    self.dirs.location(reference)?
-                } else {
-                    0
-                };
-                if length > (self.dirs.data.len() - start) as u64 || links < 2 {
-                    return Err(bad("invalid SquashFS directory size"));
-                }
-                let mut previous = 0;
-                for _ in 0..indices {
-                    ix.check()?;
-                    let relative = bytes.word()?;
-                    let location = bytes.word()?;
-                    let n = bytes.word()? + 1;
-                    if n > 256
-                        || relative >= length
-                        || relative <= previous
-                        || self.dirs.location(location << 16)?
-                            != (start + relative as usize) / 8192 * 8192
-                    {
-                        return Err(bad("invalid SquashFS directory index"));
-                    }
-                    bytes.take(n)?;
-                    previous = relative;
-                }
                 Content::Directory(Directory {
-                    reference,
+                    reference: (block << 16) | offset,
                     length,
-                    parent,
                 })
             }
             2 => {
@@ -167,182 +140,175 @@ impl<'a> Tree<'a> {
                 if extended {
                     start = bytes.long()?;
                     size = bytes.long()?;
-                    let sparse = bytes.long()?;
-                    if sparse > size {
-                        return Err(bad("invalid sparse SquashFS length"));
-                    }
-                    links = bytes.word()?;
+                    bytes.long()?; // zeros that are not stored
+                    bytes.word()?; // links
                     fragment = bytes.word()?;
                     offset = bytes.word()?;
-                    bytes.no_xattr()?;
+                    attributes = bytes.word()?;
                 } else {
                     start = bytes.word()?;
                     fragment = bytes.word()?;
                     offset = bytes.word()?;
                     size = bytes.word()?;
-                    links = 1;
                 }
                 let tail = (fragment != NONE).then_some((fragment as usize, offset));
+                let page = self.files.page();
                 let count = if tail.is_some() {
-                    size / self.page
+                    size / page
                 } else {
-                    size.div_ceil(self.page)
+                    size.div_ceil(page)
                 };
-                let file = File {
+                let lengths = count
+                    .checked_mul(4)
+                    .ok_or_else(|| bad("SquashFS file size"))?;
+                Content::File(File {
                     start,
                     size,
                     tail,
-                    lengths: bytes.take(count * 4)?,
-                };
-                files.register(ix, &file)?;
-                Content::File(file)
+                    lengths: bytes.take(lengths)?,
+                })
             }
             3 => {
-                links = bytes.word()?;
+                bytes.word()?; // links
                 let n = bytes.word()?;
-                if !(1..=4096).contains(&n) {
+                if !(1..=65535).contains(&n) {
                     return Err(bad("invalid SquashFS symbolic link length"));
                 }
                 let target = bytes.take(n)?;
                 if extended {
-                    bytes.no_xattr()?
+                    attributes = bytes.word()?;
                 }
                 Content::Link(target)
             }
             _ => {
-                links = bytes.word()?;
+                bytes.word()?; // links
                 if matches!(kind, 4 | 5) {
                     inode.device = Some(bytes.word()? as u32);
                 }
                 if extended {
-                    bytes.no_xattr()?
+                    attributes = bytes.word()?;
                 }
                 Content::Special
             }
         };
-        if links == 0 {
-            return Err(bad("SquashFS inode has no links"));
-        }
         Ok(Node {
             number,
             kind,
-            links,
             inode,
             data,
+            attributes,
         })
     }
 
-    pub fn list(&self, ix: &mut Index<'_>, files: &mut Files) -> Result<(), ArchiveError> {
-        let mut fields = Fields(&self.nodes.data);
-        let mut records = BTreeMap::new();
-        let mut numbers = BTreeSet::new();
-        while !fields.0.is_empty() {
+    pub fn list(mut self, ix: &mut Index<'_>) -> Result<(), ArchiveError> {
+        let rows = self.walk(ix)?;
+        for row in rows {
             ix.check()?;
-            ix.retain(384)?;
-            let pos = self.nodes.data.len() - fields.0.len();
-            let node = self.inode(ix, &mut fields, files)?;
-            if !numbers.insert(node.number) {
-                return Err(bad("duplicate SquashFS inode number"));
-            }
-            if !self.indices.is_empty()
-                && self
-                    .nodes
-                    .location(wide(self.indices, 8 * (node.number - 1) as usize))?
-                    != pos
-            {
-                return Err(bad("incorrect SquashFS export table reference"));
-            }
-            records.insert(pos, node);
+            let node = self.node(row.node)?;
+            let pieces = match &node.data {
+                Content::Link(target) => vec![Piece::Ready(target.to_vec())],
+                Content::File(file) => self.files.pieces(ix, file)?,
+                Content::Directory(_) | Content::Special => Vec::new(),
+            };
+            let details = if node.attributes == NONE {
+                Vec::new()
+            } else {
+                self.attributes.of(ix, node.attributes)?
+            };
+            node.inode
+                .publish_with(ix, row.path, row.name, row.reference, pieces, details)?;
         }
-        if records.len() as u64 != self.count {
-            return Err(bad("inconsistent SquashFS inode count"));
+        if self.unreadable != 0 {
+            ix.warnings.push(format!(
+                "{} not UTF-8. ArcForge shows “�” for each byte that it cannot read.",
+                match self.unreadable {
+                    1 => "One name is".to_owned(),
+                    n => format!("{n} names are"),
+                }
+            ));
         }
-        files.finish()?;
+        self.attributes.finish(ix);
+        Ok(())
+    }
+
+    /// Every name of the tree. Reading them all first shows how much of each
+    /// fragment the files use.
+    fn walk(&mut self, ix: &mut Index<'_>) -> Result<Vec<Row<'a>>, ArchiveError> {
         let root = self.nodes.location(self.root)?;
+        let mut rows = Vec::new();
         let mut queue = VecDeque::from([(root, String::new())]);
-        let mut seen = BTreeMap::from([(root, 1u64)]);
+        let mut seen = BTreeSet::from([root]);
         let mut regions = Ranges::default();
-        while let Some((pos, path)) = queue.pop_front() {
+        while let Some((at, path)) = queue.pop_front() {
             ix.check()?;
-            let parent = records
-                .get(&pos)
-                .ok_or_else(|| bad("unknown SquashFS directory inode"))?;
-            let Content::Directory(dir) = &parent.data else {
+            let Content::Directory(dir) = self.node(at)?.data else {
                 return Err(bad("expected SquashFS directory"));
             };
-            let mut rows = if dir.length == 0 {
-                Fields(&[])
-            } else {
-                let begin = self.dirs.location(dir.reference)?;
-                regions.add(Span {
-                    at: begin as u64,
-                    len: dir.length,
-                })?;
-                Fields(&self.dirs.data[begin..begin + dir.length as usize])
+            if dir.length == 0 {
+                continue;
+            }
+            let begin = self.dirs.location(dir.reference)?;
+            let area = Span {
+                at: begin as u64,
+                len: dir.length,
             };
-            let mut subdirs = 0;
-            let mut last = "";
-            while !rows.0.is_empty() {
-                let count = rows.word()? + 1;
+            let dirs: &'a Table = self.dirs;
+            let mut names = Fields(
+                dirs.data
+                    .get(begin..begin + dir.length as usize)
+                    .ok_or_else(|| bad("invalid SquashFS directory size"))?,
+            );
+            // Directories that share their names would repeat them without
+            // end.
+            regions.add(area)?;
+            while !names.0.is_empty() {
+                let count = names.word()? + 1;
                 if count > 256 {
                     return Err(bad("invalid SquashFS directory group size"));
                 }
-                ix.check_count(count)?;
-                let block = rows.word()?;
-                let base = rows.word()?;
+                ix.check_count(rows.len() as u64 + count)?;
+                let block = names.word()?;
+                let base = names.word()?;
                 for _ in 0..count {
-                    let reference = (block << 16) | rows.short()?;
-                    let number = base as i64 + rows.short()? as i16 as i64;
-                    let typ = rows.short()?;
-                    let len = rows.short()? + 1;
-                    if len > 256 {
-                        return Err(bad("overlong SquashFS name"));
+                    let reference = (block << 16) | names.short()?;
+                    let number = base as i64 + names.short()? as i16 as i64;
+                    let kind = names.short()?;
+                    let len = names.short()? + 1;
+                    let raw = names.take(len)?;
+                    let name = String::from_utf8_lossy(raw);
+                    if matches!(name, std::borrow::Cow::Owned(_)) {
+                        self.unreadable += 1;
                     }
-                    let raw = rows.take(len)?;
-                    let name = std::str::from_utf8(raw).map_err(|_| {
-                        ArchiveError::Unsupported("ArcForge needs UTF-8 SquashFS names.".into())
-                    })?;
-                    if last >= name {
-                        return Err(bad("duplicate or unordered SquashFS name"));
-                    }
-                    last = name;
-                    let child = filesystem::unix_path(&path, name)?;
-                    let pos = self.nodes.location(reference)?;
-                    let node = records
-                        .get(&pos)
-                        .ok_or_else(|| bad("unknown SquashFS inode"))?;
-                    if node.number as i64 != number || node.kind != typ {
+                    let child = filesystem::unix_path(&path, &name)?;
+                    let at = self.nodes.location(reference)?;
+                    let node = self.node(at)?;
+                    if node.number as i64 != number || node.kind != kind {
                         return Err(bad("SquashFS directory disagrees with inode"));
                     }
-                    let visits = seen.entry(pos).or_default();
-                    *visits += 1;
-                    let pieces = match &node.data {
-                        Content::Directory(next) => {
-                            if *visits != 1 || next.parent != parent.number {
-                                return Err(bad("cyclic or misplaced SquashFS directory"));
+                    if node.number == 0 || node.number > self.count {
+                        return Err(bad("invalid SquashFS inode number"));
+                    }
+                    match &node.data {
+                        Content::Directory(_) => {
+                            if !seen.insert(at) {
+                                return Err(bad("cyclic or repeated SquashFS directory"));
                             }
-                            subdirs += 1;
                             ix.retain(128 + child.len() as u64)?;
-                            queue.push_back((pos, child.clone()));
-                            Vec::new()
+                            queue.push_back((at, child.clone()));
                         }
-                        Content::Link(data) => vec![Piece::Ready(data.to_vec())],
-                        Content::File(file) => files.pieces(ix, file)?,
-                        Content::Special => Vec::new(),
-                    };
-                    node.inode.publish(ix, child, raw, reference, pieces)?;
+                        Content::File(file) => self.files.register(ix, file)?,
+                        Content::Link(_) | Content::Special => {}
+                    }
+                    ix.retain((size_of::<Row<'_>>() + child.len()) as u64)?;
+                    rows.push(Row {
+                        path: child,
+                        name: raw,
+                        reference,
+                        node: at,
+                    });
                 }
             }
-            if parent.links != subdirs + 2 {
-                return Err(bad("wrong SquashFS directory link count"));
-            }
         }
-        for (pos, node) in &records {
-            let expected = if node.kind == 1 { 1 } else { node.links };
-            if seen.get(pos) != Some(&expected) {
-                return Err(bad("missing or repeated SquashFS entry"));
-            }
-        }
-        Ok(())
+        Ok(rows)
     }
 }
