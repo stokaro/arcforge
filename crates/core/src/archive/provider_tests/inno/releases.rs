@@ -663,3 +663,45 @@ fn tables_with_any_changed_field_never_give_other_data() {
         }
     }
 }
+
+/// Write installers and their files for another reader. innoextract 1.9
+/// reads the layouts up to 6.1.0:
+/// `innoextract --extract --password "$(cat password)" 6.1.0-zip.exe`.
+#[test]
+#[ignore = "writes installers into the folder ARCFORGE_INNO_OUT for another reader"]
+fn write_installers_for_another_reader() {
+    let folder = PathBuf::from(std::env::var_os("ARCFORGE_INNO_OUT").unwrap());
+    let write = |name: String, installer: &Installer| {
+        let made = installer.make();
+        fs::write(folder.join(format!("{name}.exe")), &made.program).unwrap();
+        for (index, slice) in made.slices.iter().enumerate() {
+            fs::write(folder.join(format!("{name}-{}.bin", index + 1)), slice).unwrap();
+        }
+        let files = folder.join(format!("{name}-files"));
+        fs::create_dir(&files).unwrap();
+        for (index, file) in installer.files.iter().enumerate() {
+            fs::write(files.join(index.to_string()), &file.data).unwrap();
+        }
+    };
+    fs::write(folder.join("password"), SECRET).unwrap();
+    for (id, unicode) in LAYOUTS {
+        let build = if unicode { "" } else { "-ansi" };
+        for (codec, name) in [
+            (STORED, "stored"),
+            (ZIP, "zip"),
+            (BZIP, "bzip"),
+            (LZMA, "lzma"),
+            (LZMA2, "lzma2"),
+        ] {
+            let mut installer = sample(id, unicode, codec);
+            installer.fill = 0;
+            write(format!("{id}{build}-{name}"), &installer);
+        }
+        let mut installer = secret_sample(id, unicode, Secret::Files);
+        installer.fill = 0;
+        write(format!("{id}{build}-secret"), &installer);
+        let mut installer = sliced(id, LZMA2, 1);
+        installer.unicode = unicode;
+        write(format!("{id}{build}-sliced"), &installer);
+    }
+}
