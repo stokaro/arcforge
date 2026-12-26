@@ -194,8 +194,11 @@ impl Master {
         let start = at / WINDOW * WINDOW;
         let from = (at - start) as usize;
         let to = from + shape.record as usize;
-        if let Some((_, bytes)) = self.windows.iter().find(|(at, _)| *at == start) {
-            return Ok(bytes[from..to].to_vec());
+        // The last part of the table can be shorter than the record.
+        if let Some((_, bytes)) = self.windows.iter().find(|(at, _)| *at == start)
+            && let Some(record) = bytes.get(from..to)
+        {
+            return Ok(record.to_vec());
         }
         let len = WINDOW.min(self.runs.valid.saturating_sub(start));
         let bytes = match self.runs.read(ix, shape, start, len) {

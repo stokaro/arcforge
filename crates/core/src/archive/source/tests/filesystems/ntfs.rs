@@ -667,6 +667,18 @@ fn a_file_with_a_name_among_the_deleted_ones_is_read() {
     assert_eq!(palette.len(), 102_400);
 }
 
+#[test]
+fn a_file_record_after_the_end_of_the_written_table_is_damage() {
+    let mut b = image(IMAGE);
+    // The table was written up to the record of the first file. The record of
+    // the second one follows it, and both are read together.
+    let table = attribute(&b, MFT, 0x80);
+    let written = (LARGE - MFT) as u64;
+    assert!(written % 16384 != 0);
+    b[table + 56..table + 64].copy_from_slice(&written.to_le_bytes());
+    assert!(problem(&b, "Palette.bin").contains("outside its attribute"));
+}
+
 /// Put one more attribute at the end of the file record at `at`.
 fn add_attribute(b: &mut [u8], at: usize, bytes: &[u8]) {
     sequence(b, at, false);
