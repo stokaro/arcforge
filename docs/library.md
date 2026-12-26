@@ -196,7 +196,11 @@ entries, bytes read, bytes written, decoder memory and time. The same guarantees
 as in the app hold through both interfaces:
 
 - Extraction never writes outside its destination; an entry that would leave it
-  fails the call with `UNSAFE_PATH` before any file is written.
+  with `..` fails the call with `UNSAFE_PATH` before any file is written. An absolute
+  path is written below the destination, as
+  [the app does](zip-browser.md#extraction).
+- What the call does not create, such as a device or a link that leads out of the
+  destination, is counted in `skipped`, and in Rust in `ExtractSummary::left_out`.
 - A new folder must not exist; an existing one follows the conflict choice.
 - An entry whose data is damaged is left out, and the others are extracted.
   `skipped` counts it, `verified` is false, and in Rust
