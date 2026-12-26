@@ -926,7 +926,7 @@ fn a_volume_can_end_between_members_and_inside_a_long_name() {
         ("v/two.bin", &*two),
     ];
     let long = format!("v/{}", "long-name-".repeat(12));
-    let (whole, pad) = ("7".repeat(19968), "8".repeat(3072));
+    let (whole, pad, less) = ("7".repeat(19968), "8".repeat(3072), "9".repeat(2560));
     let folder = [
         ("v", "/"),
         ("v/link", "-> one.bin"),
@@ -939,12 +939,19 @@ fn a_volume_can_end_between_members_and_inside_a_long_name() {
         (&*long, "long\n"),
         ("v/pad.bin", &*pad),
     ];
+    let label = [
+        ("v", "/"),
+        ("v/less.bin", &*less),
+        ("v/link", "-> one.bin"),
+        (&*long, "long\n"),
+    ];
     for (set, expected) in [
         ("between", &files),
         ("between-label", &files),
         ("between-posix", &files),
         ("folder", &folder),
         ("name", &name),
+        ("name-label", &label),
     ] {
         let (mut file, count) = volumes(set, |number| format!("x-{number}.tar"));
         for selected in 1..=count {
