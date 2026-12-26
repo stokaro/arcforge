@@ -378,7 +378,9 @@ impl PreparedDocument {
             unresolved_names +=
                 usize::from(entry.name.state != arcforge_core::archive::NameState::Resolved);
             search_keys.push(entry.name.display.to_lowercase());
-            folders.add_entry(index, cancel)?;
+            if !entry.is_top_folder() {
+                folders.add_entry(index, cancel)?;
+            }
         }
         // The index count is complete. There is still a view to finalize,
         // which takes about as long again for a million entries.
@@ -491,7 +493,7 @@ impl PreparedDocument {
             .collect();
         for (index, entry) in snapshot.entries.iter().enumerate() {
             check_cancel(cancel)?;
-            if edits.removed.contains(&entry.id) {
+            if edits.removed.contains(&entry.id) || entry.is_top_folder() {
                 continue;
             }
             // Some formats, such as RAR, name a folder without the trailing
@@ -661,6 +663,7 @@ impl PreparedDocument {
         for (index, entry) in self.snapshot.entries.iter().enumerate() {
             check_cancel(cancel)?;
             if !self.edits.removed.contains(&entry.id)
+                && !entry.is_top_folder()
                 && folder.is_none_or(|prefix| entry.name.display.starts_with(prefix))
                 && self.search_keys[index].contains(&query)
             {
@@ -1434,6 +1437,9 @@ pub(super) enum Task {
         folders: BTreeSet<String>,
         destination: PathBuf,
         options: ExtractionOptions,
+        /// Ask what to do with the macOS metadata once some is found,
+        /// instead of the choice in `options` (#1108).
+        ask_mac_metadata: bool,
         /// Of the selection only what this takes.
         filter: Option<arcforge_core::archive::FilterRules>,
         /// What follows once everything is extracted (#64).
@@ -1461,6 +1467,7 @@ pub(super) enum Task {
         folders: BTreeSet<String>,
         destination: PathBuf,
         options: ExtractionOptions,
+        ask_mac_metadata: bool,
         filter: Option<arcforge_core::archive::FilterRules>,
         after: Option<FollowUp>,
         #[cfg(feature = "native-capture")]
@@ -1632,8 +1639,8 @@ pub(super) enum Completed {
     },
     /// The clipboard named nothing a paste can take.
     NothingToPaste,
-    /// The rows of a transfer, extracted: the native paths of its items.
-    TransferPrepared(Vec<PathBuf>, Vec<ChangedName>),
+    /// The rows of a transfer, extracted.
+    TransferPrepared(TransferItems),
     ListingDetails(Box<super::listing::PreparedListing>),
     ListingExported(ListingReport),
     MessagesPrepared(Arc<arcforge_core::archive::MessageFiles>),
@@ -3718,6 +3725,7 @@ pub(super) fn execute(
             folders,
             destination,
             options,
+            ask_mac_metadata,
             filter,
             after,
         } => {
@@ -3727,6 +3735,7 @@ pub(super) fn execute(
                 folders,
                 destination,
                 options,
+                ask_mac_metadata: *ask_mac_metadata,
                 filter: filter.as_ref(),
                 after: after.as_ref(),
             };
@@ -3779,6 +3788,7 @@ pub(super) fn execute(
             folders,
             destination,
             options,
+            ask_mac_metadata,
             filter,
             after,
             ..
@@ -3789,6 +3799,7 @@ pub(super) fn execute(
                 folders,
                 destination,
                 options,
+                ask_mac_metadata: *ask_mac_metadata,
                 filter: filter.as_ref(),
                 after: after.as_ref(),
             };
@@ -3811,6 +3822,8 @@ struct ExtractionJob<'a> {
     folders: &'a BTreeSet<String>,
     destination: &'a std::path::Path,
     options: &'a ExtractionOptions,
+    /// The user chooses what happens to macOS metadata, once some is found.
+    ask_mac_metadata: bool,
     filter: Option<&'a arcforge_core::archive::FilterRules>,
     after: Option<&'a FollowUp>,
 }
@@ -3853,6 +3866,9 @@ impl ExtractionJob<'_> {
             } => capture_checkpoint.as_deref(),
             _ => None,
         };
+        let mut choose = |count| {
+            super::held_extraction::choose_mac_metadata(count, &request.cancel, &**progress)
+        };
         let result = extract_archive_reviewed(
             &document.snapshot,
             &selection,
@@ -3871,6 +3887,7 @@ impl ExtractionJob<'_> {
             },
             point,
             &mut |preview| super::held_extraction::review(preview, &request.cancel, &**progress),
+            self.ask_mac_metadata.then_some(&mut choose),
         );
         #[cfg(feature = "native-capture")]
         if matches!(&result, Err(ArchiveError::Cancelled))
@@ -3953,6 +3970,16 @@ fn takes_folders(
         }
 }
 
+/// The items of a transfer, extracted for other windows and applications.
+pub(super) struct TransferItems {
+    /// Their native paths.
+    pub paths: Vec<PathBuf>,
+    pub names: Vec<ChangedName>,
+    /// Some `._` files were macOS metadata, which the default of the system
+    /// decided about: a transfer cannot ask.
+    pub mac_metadata: bool,
+}
+
 /// Extract the rows of a transfer into its folder and record them there,
 /// or record why they could not be.
 fn prepare_transfer(
@@ -3989,10 +4016,14 @@ fn prepare_transfer(
             )
         });
     let error = match extracted {
-        Ok(report) if report.is_whole() => {
+        Ok(report) if report.is_complete() => {
             let written = written_items(document, items, &report.changed_names);
             return match outgoing.publish(&written, &report.changed_names) {
-                Ok(paths) => Ok(Completed::TransferPrepared(paths, report.changed_names)),
+                Ok(paths) => Ok(Completed::TransferPrepared(TransferItems {
+                    paths,
+                    names: report.changed_names,
+                    mac_metadata: !report.apple_double.is_empty(),
+                })),
                 Err(error) => {
                     let error = ArchiveError::from(error);
                     let _ = outgoing.fail(&error.to_string());
@@ -4007,6 +4038,7 @@ fn prepare_transfer(
             .clone()
             .or_else(|| report.unread_file())
             .or_else(|| damaged_transfer(&report))
+            .or_else(|| incomplete_transfer(&report))
             .unwrap_or_else(|| ArchiveError::Io("the items could not be extracted".into())),
         Err(error) => error,
     };
@@ -4016,6 +4048,27 @@ fn prepare_transfer(
         error.to_string()
     });
     Err(error)
+}
+
+/// What a transfer would lack, such as a device or a link that leads out of its
+/// folder. Rows that were cut would leave the archive with it.
+fn incomplete_transfer(report: &ExtractionReport) -> Option<ArchiveError> {
+    let missing = report
+        .skipped
+        .iter()
+        .find(|output| output.reason.is_missing())?;
+    let others = match report.left_out() {
+        1 => String::new(),
+        count => format!(
+            " and {}",
+            super::counted(count - 1, "other item", "other items")
+        ),
+    };
+    Some(ArchiveError::Unsupported(format!(
+        "“{}”{others} would be missing: {}. Use Extract to get the rest",
+        arcforge_core::archive::escape_display(&missing.path),
+        super::activity_log::skip_reason(missing.reason)
+    )))
 }
 
 /// Why rows of a damaged archive are not passed on, though each of them could
@@ -4039,10 +4092,13 @@ fn written_items(
     items: &[String],
     changed: &[ChangedName],
 ) -> Vec<String> {
-    if changed.is_empty() {
-        return items.to_vec();
-    }
     let names = WrittenNames::new(changed);
+    if changed.is_empty() {
+        return items
+            .iter()
+            .map(|item| names.of(None, item, true))
+            .collect();
+    }
     let mut found: BTreeMap<&str, BTreeSet<String>> = items
         .iter()
         .map(|item| (item.as_str(), BTreeSet::new()))

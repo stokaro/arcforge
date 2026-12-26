@@ -475,7 +475,8 @@ pub(super) fn build(
                         Layer::Apple(_)
                         | Layer::SetupLzma
                         | Layer::SetupLzma2
-                        | Layer::NsisBzip2 => None,
+                        | Layer::NsisBzip2
+                        | Layer::NsisDeflate => None,
                     });
                 let first = built.entries.len() as EntryId;
                 let TarPartEntries {
@@ -484,7 +485,6 @@ pub(super) fn build(
                     data,
                     skips,
                     apple_double,
-                    warnings,
                 } = tar.entries(policy, first, outer, (cancel, progress))?;
                 for entry in &mut entries {
                     if let Some(folder) = folder {
@@ -509,7 +509,6 @@ pub(super) fn build(
                     );
                 built.skips.extend(skips);
                 built.apple_double.extend(apple_double);
-                built.warnings.extend(warnings);
             }
             Section::Items(items) => {
                 let first = built.entries.len() as EntryId;

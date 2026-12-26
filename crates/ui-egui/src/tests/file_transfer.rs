@@ -308,6 +308,44 @@ fn copy_extracts_nothing_until_the_window_loses_focus() {
     assert!(!clipboard.0.lock().unwrap().private);
 }
 
+/// The files are made when another app may ask for them, which is no time
+/// for a question about macOS metadata (#1108).
+#[test]
+fn copied_rows_take_the_default_for_macos_metadata_and_say_so() {
+    let _serial = serial();
+    let member = crate::tests::extraction_sheet::mac_metadata::finder_member();
+    for policy in [AppleDoublePolicy::Ask, AppleDoublePolicy::default()] {
+        let fixture = Fixture::new(b"unused.txt");
+        fs::write(
+            &fixture.path,
+            stored_zip_entries(&[(b"Docs/a.txt", b"alpha"), (b"Docs/._a.txt", &member)]),
+        )
+        .unwrap();
+        let context = egui::Context::default();
+        let mut workspace = opened_workspace(&fixture, &context);
+        workspace.apple_double_policy = policy;
+        let clipboard = TestClipboard::default();
+        clipboard.install(&mut workspace);
+        select_folder(&mut workspace, "Docs/");
+        workspace.dispatch_command(WorkspaceCommand::Copy, &context);
+        clipboard.set_text(&copied_text(&workspace));
+        frames_until(&mut workspace, &context, true, |workspace| {
+            workspace.current_transfer_folder().is_some()
+        });
+        frame(&mut workspace, &context, false);
+        finish_job(&mut workspace);
+        let files = clipboard.files().expect("the files went on the clipboard");
+        assert!(files[0].join("a.txt").is_file());
+        assert!(!files[0].join("._a.txt").exists());
+        assert_eq!(
+            workspace.status == crate::tests::extraction_sheet::mac_metadata::could_not_ask(),
+            policy == AppleDoublePolicy::Ask,
+            "{}",
+            workspace.status
+        );
+    }
+}
+
 /// Without the damaged file the others would look like the whole selection.
 #[test]
 fn copied_rows_with_a_damaged_file_stay_off_the_clipboard_and_it_is_named() {
@@ -341,6 +379,64 @@ fn copied_rows_with_a_damaged_file_stay_off_the_clipboard_and_it_is_named() {
     assert!(status.contains("“Docs/guide.txt” is damaged: "), "{status}");
 }
 
+fn tar_header(name: &[u8], typeflag: u8, size: usize) -> [u8; 512] {
+    let mut header = [0_u8; 512];
+    for (at, field) in [
+        (0, name),
+        (100, b"0000644\0"),
+        (124, format!("{size:011o}\0").as_bytes()),
+        (136, b"00000000000\0"),
+        (148, b"        "),
+        (156, &[typeflag]),
+        (257, b"ustar\x0000"),
+    ] {
+        header[at..at + field.len()].copy_from_slice(field);
+    }
+    let sum: u32 = header.iter().map(|&byte| u32::from(byte)).sum();
+    header[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+    header
+}
+
+/// Nothing beside the pasted files would say that one is missing, and a cut
+/// would take it out of the archive.
+#[test]
+fn copied_rows_that_would_lack_an_item_stay_off_the_clipboard_and_it_is_named() {
+    let _serial = serial();
+    let fixture = Fixture::new(b"unused.txt");
+    let path = fixture.directory.join("pipe.tar");
+    let mut data = [0_u8; 512];
+    data[..4].copy_from_slice(b"good");
+    let members = [
+        &tar_header(b"Docs/good.txt", b'0', 4)[..],
+        &data,
+        &tar_header(b"Docs/pipe", b'6', 0),
+        &[0; 1024],
+    ];
+    fs::write(&path, members.concat()).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(path, &context);
+    finish_job(&mut workspace);
+    let clipboard = TestClipboard::default();
+    clipboard.install(&mut workspace);
+    for command in [WorkspaceCommand::Copy, WorkspaceCommand::Cut] {
+        frame(&mut workspace, &context, true);
+        select_folder(&mut workspace, "Docs");
+        workspace.status.clear();
+        workspace.dispatch_command(command, &context);
+        clipboard.set_text(&copied_text(&workspace));
+        frames_until(&mut workspace, &context, false, |workspace| {
+            workspace.status.contains("cannot paste")
+        });
+        assert_eq!(clipboard.files(), None);
+        let status = &workspace.status;
+        assert!(
+            status.contains("“Docs/pipe” would be missing: devices and FIFOs are not created"),
+            "{status}"
+        );
+    }
+}
+
 /// A folder of an archive that is cut off can have had more files. A file
 /// that the user chose by itself is whole.
 #[test]
@@ -348,20 +444,7 @@ fn a_folder_of_a_cut_archive_stays_off_the_clipboard_and_a_whole_file_does_not()
     let _serial = serial();
     let fixture = Fixture::new(b"unused.txt");
     let path = fixture.directory.join("cut.tar");
-    let mut header = [0_u8; 512];
-    for (at, field) in [
-        (0, &b"Docs/good.txt"[..]),
-        (100, b"0000644\0"),
-        (124, b"00000000004\0"),
-        (136, b"00000000000\0"),
-        (148, b"        "),
-        (156, b"0"),
-        (257, b"ustar\x0000"),
-    ] {
-        header[at..at + field.len()].copy_from_slice(field);
-    }
-    let sum: u32 = header.iter().map(|&byte| u32::from(byte)).sum();
-    header[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+    let header = tar_header(b"Docs/good.txt", b'0', 4);
     let mut data = [0_u8; 512];
     data[..4].copy_from_slice(b"good");
     fs::write(&path, [&header[..], &data, &header[..200]].concat()).unwrap();

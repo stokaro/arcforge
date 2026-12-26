@@ -956,7 +956,7 @@ fn prove_password(
         cancel,
     )?;
     for index in session.block_members(block) {
-        stream.copy_entry(index as EntryId, &mut io::sink(), &mut |_| {})?;
+        stream.verify_entry(index as EntryId, &mut io::sink(), &mut |_| {})?;
     }
     stream.finish()?;
     Ok(())
@@ -1617,7 +1617,7 @@ fn verify(
             .is_some_and(|block| written.coded.contains(&block));
         if record.has_stream && coded {
             let mut before = 0;
-            let output = stream.copy_entry(index as EntryId, &mut io::sink(), &mut |at| {
+            let output = stream.verify_entry(index as EntryId, &mut io::sink(), &mut |at| {
                 count.bytes(usize::try_from(at.total_bytes_written - before).unwrap_or(0));
                 before = at.total_bytes_written;
             })?;

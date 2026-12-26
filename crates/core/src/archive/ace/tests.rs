@@ -522,9 +522,7 @@ fn ace_dangerous_names_are_not_extracted() {
         b"\\A.TXT",
         b"/A.TXT",
         b"C:\\A.TXT",
-        b"C:A.TXT",
         b"\\\\SERVER\\SHARE\\A.TXT",
-        b"A\0B",
         b"",
     ] {
         let (_folder, snapshot) = opened(&archive(&[Member::stored(name, b"text")]));

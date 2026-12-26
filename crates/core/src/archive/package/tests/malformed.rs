@@ -13,6 +13,7 @@ use super::build::{
     Newc, Value, ar, ar_header, cpio, gzip, rpm, rpm_files, rpm_header, xar, xar_file, zlib,
 };
 use super::fixtures::{Folder, fixture, fixtures, open_bytes};
+use crate::archive::members::test_support::extract_refusal;
 
 fn test(snapshot: &ArchiveSnapshot) -> Result<TestReport, ArchiveError> {
     test_archive(
@@ -280,27 +281,16 @@ fn names_that_leave_the_destination_are_listed_and_never_written() {
             ),
         ] {
             let snapshot = open_bytes(&folder, "case.bin", &bytes).unwrap();
-            let output = folder.0.join("out");
-            let result = extract_archive(
-                &snapshot,
-                &ExtractionSelection::All,
-                &output,
-                &ExtractionLimits::default(),
-                &CancellationToken::new(),
-                &mut |_| {},
-            );
-            let absolute = name.starts_with('/');
-            match result {
-                Err(ArchiveError::UnsafeEntryPath { .. }) => {}
-                // RPM stores its paths from the root, so there a slash more
-                // is part of a path that stays inside.
-                other => assert!(
-                    absolute && snapshot.capabilities().format.id == "rpm",
-                    "{name}: {other:?}"
-                ),
+            // RPM stores its paths from the root, so there a slash more is
+            // part of a path that stays inside.
+            if name.starts_with('/') && snapshot.capabilities().format.id == "rpm" {
+                continue;
             }
-            assert!(!folder.0.join("escape").exists());
-            let _ = std::fs::remove_dir_all(&output);
+            let error = extract_refusal(&snapshot);
+            assert!(
+                matches!(error, ArchiveError::UnsafeEntryPath { .. }),
+                "{name}: {error:?}"
+            );
         }
     }
 }

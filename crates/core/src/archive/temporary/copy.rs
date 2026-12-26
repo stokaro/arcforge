@@ -21,7 +21,7 @@ use crate::archive::source_files::SourceFiles;
 use crate::archive::{
     AppleDoubleChoice, ArchiveCapability, ArchiveError, ArchiveSnapshot, CancellationToken,
     DecoderMemory, DownloadMark, DownloadMarkOutcome, EntryId, EntryKind, ExtractionLimits,
-    ExtractionOptions, ExtractionSelection, ExtractionStatus, extract_archive_with,
+    ExtractionOptions, ExtractionSelection, ExtractionStatus, SkipReason, extract_archive_with,
 };
 
 mod editor;
@@ -313,13 +313,20 @@ fn plan_copy(
         &copy_options.limits(snapshot, entry)?,
         cancel,
     )?;
+    let not_a_file =
+        || ArchiveError::Unsupported("only regular files can be opened in another app".into());
     let [planned] = plan.entries.as_slice() else {
-        return Err(ArchiveError::EntryNotFound(entry));
+        return Err(match plan.skipped.first().map(|output| output.reason) {
+            Some(SkipReason::UnsafePath) => ArchiveError::UnsafeEntryPath {
+                entry_id: entry,
+                reason: "it leads out of the folder of the copy or is too long".into(),
+            },
+            Some(SkipReason::SpecialFile | SkipReason::UnknownType) => not_a_file(),
+            _ => ArchiveError::EntryNotFound(entry),
+        });
     };
     if planned.kind != EntryKind::File {
-        return Err(ArchiveError::Unsupported(
-            "only regular files can be opened in another app".into(),
-        ));
+        return Err(not_a_file());
     }
     Ok((options, PathBuf::from(&planned.path)))
 }

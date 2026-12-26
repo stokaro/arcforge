@@ -806,8 +806,8 @@ fn classify(found: Found, error: &ArchiveError) -> OpenFailure {
 fn zip_problem(error: &ArchiveError) -> String {
     match error {
         ArchiveError::InvalidArchive(reason) | ArchiveError::Unsupported(reason) => {
-            if reason.contains("EOCD ending at EOF") {
-                "there is data after the end of the archive".into()
+            if *error == super::provider::no_end_record() {
+                "its end record does not fit what is before it".into()
             } else {
                 reason.clone()
             }
@@ -1274,9 +1274,7 @@ mod tests {
     #[test]
     fn a_zip_without_its_end_is_incomplete_and_with_it_damaged() {
         let local = b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x01\0\0\0a";
-        let missing_end = ArchiveError::Unsupported(
-            "requires a ZIP EOCD ending at EOF; trailing data is not supported".into(),
-        );
+        let missing_end = super::super::provider::no_end_record();
         assert_eq!(failure(local, missing_end), OpenFailure::Incomplete);
 
         let mut damaged = local.to_vec();

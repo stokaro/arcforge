@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::sync::Mutex;
 
 use arcforge_core::activity::ActivityRetention;
-use arcforge_core::archive::AppleDoubleChoice;
+use arcforge_core::settings::AppleDoublePolicy;
 use arcforge_core::settings::{Settings, SizeUnits, ToolbarItem, ToolbarLabels, ZipWriteProfile};
 use arcforge_form::{Control, Form, FormEvent, Row, Table};
 
@@ -146,7 +146,7 @@ fn every_choice_in_settings_is_saved_and_comes_back_after_a_restart() {
     assert!(settings.show_hidden_files());
     assert!(settings.list_every_volume());
     assert!(settings.leave_out_download_mark());
-    assert_eq!(settings.apple_double(), AppleDoubleChoice::AVAILABLE[1]);
+    assert_eq!(settings.apple_double(), AppleDoublePolicy::AVAILABLE[1]);
     assert_eq!(settings.zip_write_profile(), ZipWriteProfile::ALL[2]);
     assert_eq!(settings.activity_retention(), ActivityRetention::Last100);
     assert_eq!(

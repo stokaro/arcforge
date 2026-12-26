@@ -19,7 +19,7 @@ use arcforge_core::archive::preset::{
     PresetError, PresetFile, PresetFormat, PresetKind, PresetProblem, ResolvedCreate,
     ResolvedExtract, ResolvedValue, UsedPreset, resolve_create, resolve_extract,
 };
-use arcforge_core::archive::{ArchivePassword, escape_display};
+use arcforge_core::archive::{AppleDoubleChoice, ArchivePassword, escape_display};
 use arcforge_core::settings::saved::{Saved, SavedError, SavedList};
 use arcforge_core::settings::{self, NameInUse, Settings, SettingsError};
 use serde_json::{Value, json};
@@ -207,6 +207,7 @@ impl Loaded {
             json: resolved.to_json(),
             text: self.plan_text(&resolved.values, &resolved.unapproved_programs),
             stored: stored(&resolved.password),
+            unasked_metadata: None,
         };
         Ok((resolved, plan))
     }
@@ -233,6 +234,9 @@ impl Loaded {
             json: resolved.to_json(),
             text: self.plan_text(&resolved.values, &resolved.unapproved_programs),
             stored: stored(&resolved.password),
+            unasked_metadata: resolved
+                .ask_apple_double
+                .then_some(resolved.options.apple_double),
         };
         Ok((resolved, plan))
     }
@@ -332,6 +336,9 @@ pub(super) struct Plan {
     text: String,
     /// The password of the plan, when it is in the credential store.
     pub stored: Option<CredentialId>,
+    /// The settings or the preset ask what happens to the macOS metadata,
+    /// which a command cannot do: the choice it uses instead.
+    pub unasked_metadata: Option<AppleDoubleChoice>,
 }
 
 impl Plan {

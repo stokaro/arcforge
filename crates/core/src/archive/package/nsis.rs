@@ -102,9 +102,11 @@ impl Codec {
         }
     }
 
-    fn part(self, range: Window) -> Part {
+    /// `old` is for NSIS 2, whose Deflate is not that of NSIS 3.
+    fn part(self, range: Window, old: bool) -> Part {
         let layer = match self {
             Self::Stored => return Part::stored(range),
+            Self::Deflate if old => Layer::NsisDeflate,
             Self::Deflate => Layer::Stream(StreamFormat::DeflateRaw),
             Self::Bzip2 => Layer::NsisBzip2,
             Self::Lzma => Layer::SetupLzma,
@@ -137,8 +139,15 @@ struct Block {
 
 /// Where the blocks after the header are.
 enum Rest {
-    Solid { part: Part, reader: Box<PartInput> },
-    Separate { start: u64, end: u64 },
+    Solid {
+        codec: Codec,
+        part: Part,
+        reader: Box<PartInput>,
+    },
+    Separate {
+        start: u64,
+        end: u64,
+    },
 }
 
 struct Data<'a, 'b> {
@@ -148,6 +157,9 @@ struct Data<'a, 'b> {
     left: u64,
     /// What is left of the memory for icon data.
     icons: u64,
+    /// The Deflate is that of NSIS 2. The strings of the header tell the
+    /// version, so it is not known before the header is decoded.
+    old: bool,
 }
 
 impl Data<'_, '_> {
@@ -167,7 +179,7 @@ impl Data<'_, '_> {
         range: Window,
         size: u64,
     ) -> Result<Option<(Vec<u8>, Rest)>, ArchiveError> {
-        let mut part = codec.part(range);
+        let mut part = codec.part(range, self.old);
         part.solid = true;
         let mut reader = self.opening.open(&part)?;
         let mut length = [0; 4];
@@ -179,7 +191,12 @@ impl Data<'_, '_> {
         self.charge(size + 4)?;
         let header = read_sized(reader.input(), size)?;
         let reader = Box::new(reader);
-        Ok(Some((header, Rest::Solid { part, reader })))
+        let rest = Rest::Solid {
+            codec,
+            part,
+            reader,
+        };
+        Ok(Some((header, rest)))
     }
 
     fn separate(
@@ -194,7 +211,7 @@ impl Data<'_, '_> {
             u64::from(length & 0x7fff_ffff),
             range.end(),
         )?;
-        let mut part = codec.part(stored);
+        let mut part = codec.part(stored, self.old);
         let mut reader = self.opening.open(&part)?;
         self.charge(size)?;
         let header = read_sized(reader.input(), size)?;
@@ -239,6 +256,44 @@ impl Data<'_, '_> {
         ))
     }
 
+    /// The header, in either form of Deflate. The two are the same up to a
+    /// stored block, and in the wrong form its second length does not fit.
+    fn any_header(&mut self, range: Window, size: u64) -> Result<(Vec<u8>, Rest), ArchiveError> {
+        use ArchiveError::{InvalidArchive, Unsupported};
+        let left = self.left;
+        let error = match self.header(range, size) {
+            Err(error @ (InvalidArchive(_) | Unsupported(_))) => error,
+            found => return found,
+        };
+        self.left = left;
+        self.old = true;
+        match self.header(range, size) {
+            Err(InvalidArchive(_) | Unsupported(_)) => Err(error),
+            found => found,
+        }
+    }
+
+    /// Go on in the form of Deflate that the strings of the header ask for.
+    fn set_version(&mut self, old: bool, range: Window, rest: Rest) -> Result<Rest, ArchiveError> {
+        if std::mem::replace(&mut self.old, old) == old {
+            return Ok(rest);
+        }
+        match rest {
+            Rest::Solid {
+                codec: Codec::Deflate,
+                mut reader,
+                ..
+            } => {
+                let size = reader.input().position() - 4;
+                self.left += size + 4;
+                self.solid(Codec::Deflate, range, size)?
+                    .map(|(_, rest)| rest)
+                    .ok_or_else(|| bad("wrong solid header size"))
+            }
+            rest => Ok(rest),
+        }
+    }
+
     fn push(&mut self, block: Block) -> Result<(), ArchiveError> {
         if self.blocks.len() == MAX_BLOCKS {
             return Err(ArchiveError::LimitExceeded("NSIS block count".into()));
@@ -260,6 +315,7 @@ impl Data<'_, '_> {
             Rest::Solid {
                 mut part,
                 mut reader,
+                ..
             } => {
                 let base = reader.input().position();
                 loop {
@@ -310,7 +366,7 @@ impl Data<'_, '_> {
                         let prefix = stored.length.min(6);
                         Codec::of(&self.opening.read(window(stored.start, prefix, end)?)?)
                     };
-                    let mut part = codec.part(stored);
+                    let mut part = codec.part(stored, self.old);
                     let mut reader = self.opening.open(&part)?;
                     let kept = wanted.get_mut(&(at - base));
                     let whole = kept.is_some() || codec != Codec::Stored;
@@ -577,10 +633,12 @@ pub(super) fn open(opening: &Opening<'_>, start: u64) -> Result<Contents, Archiv
         blocks: Vec::new(),
         left: opening.limits.max_read_bytes,
         icons: uninstaller::MAX_ICONS,
+        old: false,
     };
-    let (bytes, rest) = data.header(range, size)?;
+    let (bytes, rest) = data.any_header(range, size)?;
     let solid = matches!(rest, Rest::Solid { .. });
     let header = Header::read(&bytes)?;
+    let rest = data.set_version(header.strings.nsis_2(), range, rest)?;
     opening.check()?;
     let script = Script::read(opening, &header)?;
     let mut icons: BTreeMap<u64, Option<Vec<u8>>> = script

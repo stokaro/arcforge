@@ -590,6 +590,9 @@ pub struct JoinedSource {
     files: Vec<Arc<PartFile>>,
     /// Where each part starts in the joined bytes.
     starts: Vec<u64>,
+    /// How many bytes at the start of each part are left out: none past the
+    /// end of the list.
+    skips: Vec<u64>,
     length: u64,
     identity: SourceIdentity,
 }
@@ -598,12 +601,25 @@ impl JoinedSource {
     /// The parts of `parts`, in the order they were added. Their lengths
     /// were read when each was opened and are checked again on every read.
     pub fn new(parts: Arc<Parts>) -> Result<Self, ArchiveError> {
+        Self::with_skips(parts, &[])
+    }
+
+    /// The parts of `parts` without the first bytes of each, which `skips`
+    /// counts: a header that only says that the part follows another one.
+    pub(in crate::archive) fn with_skips(
+        parts: Arc<Parts>,
+        skips: &[u64],
+    ) -> Result<Self, ArchiveError> {
         let files = parts.files();
         let mut starts = Vec::with_capacity(files.len());
         let mut length = 0u64;
-        for file in &files {
+        for (index, file) in files.iter().enumerate() {
             starts.push(length);
-            length = length.checked_add(file.length).ok_or_else(|| {
+            let skip = skips.get(index).copied().unwrap_or(0);
+            let kept = file.length.checked_sub(skip).ok_or_else(|| {
+                ArchiveError::InvalidArchive("a part is shorter than its header".into())
+            })?;
+            length = length.checked_add(kept).ok_or_else(|| {
                 ArchiveError::LimitExceeded("joined parts past 2^64 bytes".into())
             })?;
         }
@@ -615,6 +631,7 @@ impl JoinedSource {
             parts,
             files,
             starts,
+            skips: skips.to_vec(),
             length,
             identity,
         })
@@ -636,7 +653,8 @@ impl ReadSource for JoinedSource {
         }
         let index = self.starts.partition_point(|&start| start <= offset) - 1;
         let file = &self.files[index];
-        let within = offset - self.starts[index];
+        let skip = self.skips.get(index).copied().unwrap_or(0);
+        let within = offset - self.starts[index] + skip;
         let available = usize::try_from(file.length - within).unwrap_or(usize::MAX);
         let take = buffer.len().min(available);
         let mut filled = 0;

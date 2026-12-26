@@ -36,6 +36,8 @@ pub(super) struct Setup {
     pub slices_per_disk: u32,
     pub encryption: Encryption,
     pub asks_password: bool,
+    /// The Windows versions that setup runs on, when it names any.
+    pub windows: Option<String>,
     pub script: bool,
     /// What the names of a build without Unicode are most likely in.
     pub code_page: Option<CodePage>,
@@ -142,8 +144,10 @@ pub(super) fn parse(
     }
     let count = |section: Section| counts[section as usize];
     cursor.take(layout.after_counts())?;
-    // The Windows versions that setup runs on.
-    cursor.take(20)?;
+    let versions = Versions {
+        from: cursor.fixed()?,
+        below: cursor.fixed()?,
+    };
     cursor.take(layout.wizard_bytes())?;
     let check = match layout.password() {
         PasswordFields::Sha1 => Some(Check::Sha1 {
@@ -204,7 +208,7 @@ pub(super) fn parse(
     for _ in 0..count(Section::Files) {
         opening.check()?;
         let offset = (bytes.len() - cursor.rest.len()) as u64;
-        let Some(mut found) = file(opening, layout, &strings, &mut cursor)? else {
+        let Some(mut found) = file(opening, layout, &strings, versions, &mut cursor)? else {
             absent += 1;
             continue;
         };
@@ -263,6 +267,7 @@ pub(super) fn parse(
         slices_per_disk,
         encryption,
         asks_password: bit(options, layout.password_option()),
+        windows: versions.text(),
         script,
         code_page,
         files,
@@ -313,6 +318,7 @@ fn file(
     opening: &Opening<'_>,
     layout: Layout,
     strings: &Strings<'_>,
+    setup: Versions,
     cursor: &mut Cursor<'_>,
 ) -> Result<Option<Found>, ArchiveError> {
     const DO_NOT_COPY: usize = 19;
@@ -334,8 +340,10 @@ fn file(
         ..,
     ] = texts;
     cursor.take(layout.file_verification())?;
-    let from: [u8; 10] = cursor.fixed()?;
-    let below: [u8; 10] = cursor.fixed()?;
+    let versions = Versions {
+        from: cursor.fixed()?,
+        below: cursor.fixed()?,
+    };
     let location = cursor.number()?;
     // Attributes, the size of an external file, and permissions.
     cursor.take(14)?;
@@ -373,7 +381,7 @@ fn file(
             facts.push((label, strings.text(text, &mut poll)?));
         }
     }
-    if let Some(versions) = windows(&from, &below) {
+    if let Some(versions) = versions.beside(setup).text() {
         facts.push(("Windows versions", versions));
     }
     let program = match bitness {
@@ -400,27 +408,52 @@ fn file(
     }))
 }
 
-/// The Windows versions that an entry is for, when it names any.
-fn windows(from: &[u8; 10], below: &[u8; 10]) -> Option<String> {
-    let version = |field: &[u8; 10]| {
-        let number = u32_at(field, 4);
-        let pack = field[9];
-        (number != 0).then(|| {
-            let mut text = format!("{}.{}", number >> 24, number >> 16 & 0xff);
-            if number & 0xffff != 0 {
-                text += &format!(".{}", number & 0xffff);
+/// The Windows versions that setup or an entry is for: the version of the old
+/// line of Windows, that of Windows NT, and its service pack.
+#[derive(Clone, Copy)]
+struct Versions {
+    from: [u8; 10],
+    below: [u8; 10],
+}
+
+impl Versions {
+    /// Without what is the same for the whole setup. The compiler copies that
+    /// into each entry whose script line names no version.
+    fn beside(self, setup: Self) -> Self {
+        let own = |field: [u8; 10], setup: [u8; 10]| {
+            if field[4..] == setup[4..] {
+                [0; 10]
+            } else {
+                field
             }
-            if pack != 0 {
-                text += &format!(" Service Pack {pack}");
-            }
-            text
-        })
-    };
-    match (version(from), version(below)) {
-        (None, None) => None,
-        (Some(from), None) => Some(format!("{from} and later")),
-        (None, Some(below)) => Some(format!("Before {below}")),
-        (Some(from), Some(below)) => Some(format!("{from} and later, before {below}")),
+        };
+        Self {
+            from: own(self.from, setup.from),
+            below: own(self.below, setup.below),
+        }
+    }
+
+    fn text(self) -> Option<String> {
+        let version = |field: [u8; 10]| {
+            let number = u32_at(&field, 4);
+            let pack = field[9];
+            (number != 0).then(|| {
+                let mut text = format!("{}.{}", number >> 24, number >> 16 & 0xff);
+                if number & 0xffff != 0 {
+                    text += &format!(".{}", number & 0xffff);
+                }
+                if pack != 0 {
+                    text += &format!(" Service Pack {pack}");
+                }
+                text
+            })
+        };
+        match (version(self.from), version(self.below)) {
+            (None, None) => None,
+            (Some(from), None) => Some(format!("{from} and later")),
+            (None, Some(below)) => Some(format!("Before {below}")),
+            (Some(from), Some(below)) => Some(format!("{from} and later, before {below}")),
+        }
     }
 }
 
@@ -433,12 +466,13 @@ mod tests {
         let none = [0; 10];
         let seven = [0, 0, 0, 0, 0xb1, 0x1d, 1, 6, 0, 1];
         let ten = [0, 0, 0, 0, 0, 0, 0, 10, 0, 0];
-        assert_eq!(windows(&none, &none), None);
+        let windows = |from, below| Versions { from, below }.text();
+        assert_eq!(windows(none, none), None);
         assert_eq!(
-            windows(&seven, &none).unwrap(),
+            windows(seven, none).unwrap(),
             "6.1.7601 Service Pack 1 and later"
         );
-        assert_eq!(windows(&none, &ten).unwrap(), "Before 10.0");
-        assert_eq!(windows(&ten, &ten).unwrap(), "10.0 and later, before 10.0");
+        assert_eq!(windows(none, ten).unwrap(), "Before 10.0");
+        assert_eq!(windows(ten, ten).unwrap(), "10.0 and later, before 10.0");
     }
 }

@@ -58,7 +58,9 @@ An extraction gives a new name to the second of two entries with one path. A
 `duplicate_name` case asks for the strict one (`extract --names stop`), which
 must refuse and write nothing. The runner then extracts again without the
 option. That must not fail for the name, and when it completes, the report
-must have the new name.
+must have the new name. A `path_traversal` case works the same way: the strict
+extraction refuses the path, and the other one leaves the entry out and reports it
+as `unsafe_path`.
 
 A negative case also says what must still work:
 

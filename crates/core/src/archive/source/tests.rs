@@ -365,20 +365,31 @@ fn a_program_with_one_checked_zip_opens_it_read_only_by_default() {
 }
 
 #[test]
-fn a_zip_whose_offsets_count_from_the_program_is_not_offered() {
-    // The ZIP provider reads archives that start with a local header; one
-    // whose offsets were adjusted to the whole file is still a program.
+fn a_zip_whose_offsets_count_from_the_program_opens_as_one_after_it() {
+    // `zip -A` adjusts the offsets of a ZIP after a program so.
     let folder = Folder::new();
     let mut bytes = program(2048);
     bytes.extend_from_slice(&zip_based(&[("a.txt", b"adjusted")], 2048));
     let path = folder.write("adjusted.exe", &bytes);
     let detection = detect_file(&path, &budget()).unwrap();
-    assert!(detection.interpretations.is_empty(), "{detection:?}");
+    let [found] = &detection.interpretations[..] else {
+        panic!("{detection:?}");
+    };
+    assert_eq!((&*found.id, found.offset), ("zip@2048", 0));
+    assert_eq!(found.description(), "ZIP archive at byte 2,048");
     assert_eq!(detection.program, Some("a Windows program"));
-    assert!(matches!(
-        open(&path, &budget(), None),
-        Err(ArchiveError::Unsupported(_))
-    ));
+    let snapshot = open(&path, &budget(), None).unwrap();
+    assert_eq!(snapshot.entries[0].name.display, "a.txt");
+    assert!(
+        !snapshot
+            .capabilities()
+            .supports(crate::archive::ArchiveCapability::Rename)
+    );
+    // An entry that is not where the offset says is none.
+    bytes[2048] = b'X';
+    let path = folder.write("broken.exe", &bytes);
+    let detection = detect_file(&path, &budget()).unwrap();
+    assert!(detection.interpretations.is_empty(), "{detection:?}");
 }
 
 #[test]
@@ -1810,8 +1821,14 @@ fn an_archive_that_ends_inside_part_one_opens_alone() {
         )
         .unwrap();
     expect_alone(&defaults, "default limits");
-    // Joined, the bytes after the ZIP's end record are not a ZIP.
-    assert!(open(&first, &budget(), Some(SPLIT_CHOICE)).is_err());
+    // Joined, the ZIP has the other file behind it.
+    let joined = open(&first, &budget(), Some(SPLIT_CHOICE)).unwrap();
+    assert_eq!(joined.entries.len(), 2);
+    assert!(
+        !joined
+            .capabilities()
+            .supports(crate::archive::ArchiveCapability::ReplaceArchive)
+    );
 
     let lone = folder.0.join("w.001");
     fs::write(&lone, &bytes).unwrap();
@@ -2815,9 +2832,20 @@ fn an_archive_that_needs_nothing_beside_it_leaves_its_folder_unopened() {
     encoder.write_all(&tar_of("notes.txt", b"hello")).unwrap();
     let tar_gz = folder.write("notes.tar.gz", &encoder.finish().unwrap());
     let zip = folder.write("notes.zip", &zip(&[("notes.txt", b"hello")]));
-    for path in [&tar_gz, &zip] {
+    let mut paths = vec![tar_gz, zip];
+    if cfg!(not(arcforge_variant = "unpacker-free")) {
+        paths.push(folder.write("notes.tar", &tar_of("notes.txt", b"hello")));
+        // This number can be that of a volume. Only macOS asks the user.
+        if cfg!(target_os = "macos") {
+            paths.push(folder.write("notes-2.tar", &tar_of("notes.txt", b"hello")));
+        }
+    }
+    for path in &paths {
         open_plainly(path, &CancellationToken::new()).unwrap();
     }
+    // The last volume of a TAR can be only zeros, but so can any other file.
+    let zeros = folder.write("disk-2.img", &[0; 4096]);
+    assert!(open_plainly(&zeros, &CancellationToken::new()).is_err());
     assert_eq!(root_opens(&folder.0), 0);
 }
 

@@ -245,16 +245,15 @@ fn unicode(raw: &[u8], name: &[u8], version: u8, crc: u32) -> Vec<u8> {
 }
 
 #[test]
-fn ambiguous_valid_utf8_is_provisional_until_an_explicit_choice() {
+fn a_name_that_is_utf8_by_its_bytes_needs_no_mark() {
     let raw = b"\xc3\xa9.txt";
     let automatic = resolve_name(raw, 0, &[], FilenameChoice::default());
-    assert_eq!(automatic.display, "├⌐.txt");
-    assert_eq!(automatic.state, NameState::Provisional);
-    assert_eq!(automatic.provenance, NameProvenance::ProvisionalCp437);
-    assert_eq!(
-        resolve_name(raw, 0, &[], choice(FilenameEncoding::Utf8)).display,
-        "é.txt"
-    );
+    assert_eq!(automatic.display, "é.txt");
+    assert_eq!(automatic.state, NameState::Resolved);
+    assert_eq!(automatic.provenance, NameProvenance::UndeclaredUtf8);
+    assert_eq!(automatic.encoding, Some(FilenameEncoding::Utf8));
+    assert!(automatic.diagnostics.is_empty());
+    // The user can still choose another encoding.
     assert_eq!(
         resolve_name(raw, 0, &[], choice(FilenameEncoding::Windows1252)).display,
         "Ã©.txt"
@@ -752,4 +751,55 @@ fn undefined_language_extension_and_oversized_public_inputs_remain_bounded() {
     assert!(result.display.len() < 4 * 65_535 + 100);
     assert!(result.display.contains("omitted"));
     assert!(result.diagnostics.len() <= 33);
+}
+
+#[test]
+fn a_short_name_from_dos_is_utf8_only_provisionally() {
+    let resolve = |raw: &[u8], code_page_system, other_encoding| {
+        let header = HeaderNameEvidence {
+            raw,
+            flags: 0,
+            extra: &[],
+        };
+        let origin = NameOrigin {
+            code_page_system,
+            other_encoding,
+        };
+        let name = resolve_names_from(header, Some(header), FilenameChoice::default(), origin);
+        (name.display, name.state)
+    };
+    let resolved = |text: &str| (text.to_owned(), NameState::Resolved);
+    let provisional = |text: &str| (text.to_owned(), NameState::Provisional);
+    // The Russian word for a crayfish in CP866 is one character in UTF-8.
+    let short = b"\xe0\xa0\xaa.txt";
+    assert_eq!(resolve(short, false, false), resolved("\u{82a}.txt"));
+    assert_eq!(resolve(short, false, true), resolved("\u{82a}.txt"));
+    assert_eq!(resolve(short, true, false), provisional("\u{82a}.txt"));
+    assert_eq!(resolve(short, true, true), provisional("αá¬.txt"));
+    // Three characters can be an accident, and four are not.
+    for (text, sure) in [
+        ("жук.txt", false),
+        ("жуки.txt", true),
+        ("日本語版.txt", true),
+    ] {
+        let expected = if sure { resolved } else { provisional };
+        assert_eq!(resolve(text.as_bytes(), true, false), expected(text));
+    }
+    assert_eq!(resolve("жуки".as_bytes(), true, true), resolved("жуки"));
+    assert_eq!(resolve(b"\xa6\xe3\xaa", false, false), provisional("ªπ¬"));
+}
+
+#[test]
+fn a_name_in_a_code_page_is_one_that_nothing_describes() {
+    let check =
+        |raw: &[u8], flags, extra: &[u8]| in_code_page(HeaderNameEvidence { raw, flags, extra });
+    let raw = b"caf\x82.txt";
+    assert!(check(raw, 0, &[]));
+    assert!(!check(raw, 0x800, &[]));
+    assert!(!check(
+        raw,
+        0,
+        &unicode(raw, "café.txt".as_bytes(), 1, crc32fast::hash(raw))
+    ));
+    assert!(!check(b"cafe.txt", 0, &[]) && !check("café.txt".as_bytes(), 0, &[]));
 }

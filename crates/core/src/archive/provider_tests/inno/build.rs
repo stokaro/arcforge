@@ -259,6 +259,9 @@ pub(super) struct Installer {
     /// The numbers and code pages of the languages, in place of those that
     /// `others` makes.
     pub languages: Vec<(u64, u64)>,
+    /// The first Windows version that setup runs on. The compiler writes it
+    /// into each entry that names no other one.
+    pub windows: [u8; 10],
 }
 
 pub(super) struct Made {
@@ -429,6 +432,7 @@ impl Installer {
             extra: Vec::new(),
             lead_bytes: Vec::new(),
             languages: Vec::new(),
+            windows: [0; 10],
         }
     }
 
@@ -693,7 +697,7 @@ impl Installer {
             ),
             ("CompressMethod", u64::from(self.codec).into()),
             ("Options", records.options("HeaderBits", &options).into()),
-            ("MinVersion", vec![0; 10].into()),
+            ("MinVersion", self.windows.to_vec().into()),
             ("OnlyBelowVersion", vec![0; 10].into()),
         ];
         if self.script {
@@ -806,7 +810,7 @@ impl Installer {
             ("LocationEntry", location.unwrap_or(u64::MAX).into()),
             ("Options", records.options("FileBits", &file.options).into()),
             ("FileType", 0.into()),
-            ("MinVersion", vec![0; 10].into()),
+            ("MinVersion", self.windows.to_vec().into()),
             ("OnlyBelowVersion", vec![0; 10].into()),
         ];
         if location.is_none() {

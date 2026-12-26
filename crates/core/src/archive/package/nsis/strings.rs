@@ -197,6 +197,10 @@ impl<'a> Strings<'a> {
         self.unicode
     }
 
+    pub(super) fn nsis_2(&self) -> bool {
+        self.codes == NSIS_2
+    }
+
     pub(super) fn label(&self) -> &'static str {
         match (self.unicode, self.codes == NSIS_3) {
             (true, _) => "NSIS 3 Unicode",

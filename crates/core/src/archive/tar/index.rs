@@ -112,6 +112,8 @@ pub(super) struct MemberIndex {
     spill: Option<Spill>,
     /// Some member uses a GNU extension.
     pub any_gnu: bool,
+    /// Some member has holes.
+    pub any_sparse: bool,
     /// Some member has PAX records, or the archive has a global header.
     pub any_pax: bool,
     /// Every header is a Seventh Edition header.
@@ -144,6 +146,7 @@ impl MemberIndex {
 
     pub(super) fn push(&mut self, member: Member) -> Result<(), ArchiveError> {
         self.any_gnu |= member.gnu;
+        self.any_sparse |= member.sparse.is_some();
         self.any_pax |= member.pax || member.role == Role::Global;
         self.all_v7 &= member.format == HeaderFormat::V7;
         self.globals += u64::from(member.role == Role::Global);

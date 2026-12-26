@@ -1166,9 +1166,9 @@ impl Session {
                     | Scene::NewRarRecoveryRecord
                     | Scene::NewRarRecoveryVolumes
                     | Scene::RebuildVolumesCheck => AlertAnswer::Button(1),
-                    // Apply to Files, Cancel, Keep as ._ Files, Leave Out:
-                    // Cancel keeps the choice.
-                    Scene::MacMetadata => AlertAnswer::Button(1),
+                    // Apply to Files, Cancel and the other choices: Cancel
+                    // keeps the setting, and writes nothing.
+                    Scene::MacMetadata | Scene::MacMetadataQuestion => AlertAnswer::Button(1),
                     // A report: OK comes first and is the default.
                     Scene::RepairResult => AlertAnswer::Button(0),
                     _ => AlertAnswer::Button(1),
@@ -1339,8 +1339,10 @@ impl Session {
             return;
         }
         #[cfg(any(target_os = "macos", windows))]
-        if matches!(scene, Scene::SortedFormats | Scene::ExtractNewNames)
-            && self.form_window_id.is_none()
+        if matches!(
+            scene,
+            Scene::SortedFormats | Scene::ExtractNewNames | Scene::MacMetadataSetting
+        ) && self.form_window_id.is_none()
         {
             context.request_repaint_after(Duration::from_millis(25));
             return;
@@ -1421,7 +1423,10 @@ impl Session {
                     });
                 }
                 #[cfg(any(target_os = "macos", windows))]
-                if matches!(scene, Scene::SortedFormats | Scene::ExtractNewNames) {
+                if matches!(
+                    scene,
+                    Scene::SortedFormats | Scene::ExtractNewNames | Scene::MacMetadataSetting
+                ) {
                     metadata["form_window_id"] = json!(self.form_window_id);
                 }
                 #[cfg(target_os = "linux")]
@@ -1905,6 +1910,26 @@ fn scene_metadata(
                 "question": alert.question,
                 "detail": alert.detail,
                 "details": alert.details,
+                "actions": alert.actions,
+                "default_button": alert.default_button,
+            });
+        }
+        ReadyScene::MetadataSetting(setting) => {
+            value["metadata_setting"] = json!({
+                "window_title": setting.title,
+                "page": setting.page,
+                "label": setting.label,
+                "options": setting.options,
+                "selected": setting.selected,
+            });
+        }
+        ReadyScene::MetadataQuestion { snapshot_id, alert } => {
+            value["archive_open"] = json!(true);
+            value["archive_name"] = json!("Notes from Finder.zip");
+            value["snapshot_id"] = json!(snapshot_id);
+            value["metadata_question"] = json!({
+                "question": alert.question,
+                "detail": alert.detail,
                 "actions": alert.actions,
                 "default_button": alert.default_button,
             });
@@ -2749,6 +2774,40 @@ mod tests {
         assert_eq!(value["open_choice"]["stand_in_app"], "App Player");
         assert_eq!(value["open_choice"]["default_button"], "Open as Archive");
         assert_eq!(value["open_choice"]["actions"][1], "Open in App Player");
+    }
+
+    #[test]
+    fn the_scenes_of_1108_record_the_setting_and_the_question() {
+        use arcforge_ui_egui::native_capture::{ReadyInputAlert, ReadyMetadataSetting};
+        let context = egui::Context::default();
+        let ready = ReadyScene::MetadataSetting(ReadyMetadataSetting {
+            title: "Settings".into(),
+            page: "Extracting".into(),
+            label: "macOS metadata in archives".into(),
+            options: vec!["Ask".into(), "Leave Out".into()],
+            selected: "Ask".into(),
+        });
+        let value = scene_metadata(Scene::MacMetadataSetting, &ready, &context, None);
+        assert_eq!(value["scene"], "170-macos-metadata-setting");
+        assert_eq!(value["metadata_setting"]["window_title"], "Settings");
+        assert_eq!(value["metadata_setting"]["selected"], "Ask");
+
+        let ready = ReadyScene::MetadataQuestion {
+            snapshot_id: "finder".into(),
+            alert: ReadyInputAlert {
+                question: "This archive has 5 files with macOS metadata.".into(),
+                detail: "These ._ files hold Finder tags.".into(),
+                details: None,
+                actions: vec!["Leave Out".into(), "Keep as ._ Files".into()],
+                kind: "question",
+                default_button: "Leave Out".into(),
+            },
+        };
+        let value = scene_metadata(Scene::MacMetadataQuestion, &ready, &context, None);
+        assert_eq!(value["scene"], "171-macos-metadata-question");
+        assert_eq!(value["snapshot_id"], "finder");
+        assert_eq!(value["metadata_question"]["default_button"], "Leave Out");
+        assert_eq!(value["metadata_question"]["actions"][1], "Keep as ._ Files");
     }
 
     #[test]

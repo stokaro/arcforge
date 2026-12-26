@@ -302,6 +302,39 @@ fn a_solid_block_that_loses_a_file_is_coded_again_with_the_rest() {
     );
 }
 
+/// A link stores its target as its data, which a save keeps under the new name,
+/// also in a block that is coded again.
+#[test]
+fn a_renamed_link_keeps_its_target() {
+    let archive = TempArchive::new(&super::everyday::corpus("7z-links.7z"));
+    let source = archive.open();
+    let destination = archive.directory.join("saved.7z");
+    Change::default()
+        .rename(id(&source, "link"), "other link")
+        .remove(id(&source, "root"))
+        .save_to(&source, &destination)
+        .unwrap();
+    let saved = reopen(&destination, None).unwrap();
+    let links: Vec<_> = saved
+        .entries
+        .iter()
+        .filter_map(|entry| match &entry.link {
+            Some(EntryLink::Symbolic { target, .. }) => {
+                Some((entry.name.display.as_str(), target.as_deref()?))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        BTreeSet::from_iter(links),
+        BTreeSet::from([
+            ("d/up", "../a.txt"),
+            ("folder", "d"),
+            ("other link", "a.txt")
+        ])
+    );
+}
+
 #[test]
 fn a_block_that_keeps_its_files_is_copied_as_it_is_coded() {
     // ArcForge does not decode BCJ2, so a rename can only copy its block.

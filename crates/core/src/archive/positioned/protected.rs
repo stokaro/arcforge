@@ -129,7 +129,7 @@ impl ProtectedFolderReads {
         if let Some(last) = tail {
             // Keep the same decoder and budget. The provider checks the
             // entire block before the private window can be returned.
-            stream.copy_entry(last, &mut io::sink(), &mut |_| {})?;
+            stream.verify_entry(last, &mut io::sink(), &mut |_| {})?;
             if stream.block_is_damaged() {
                 return Err(ArchiveError::InvalidArchive(
                     "the block of a protected folder member is damaged".into(),

@@ -20,12 +20,11 @@ use arcforge_core::archive::preset::{
     ResolvedValue, UsedPreset, resolve_create, resolve_extract,
 };
 use arcforge_core::archive::{
-    AppleDoubleChoice, ArchiveError, ArchivePassword, ArchiveSnapshot, CancellationToken,
-    CreateBatchPlan, FilterClock, FilterProgram, FilterRules, InputFilter, NewArchiveInputs,
-    escape_display,
+    ArchiveError, ArchivePassword, ArchiveSnapshot, CancellationToken, CreateBatchPlan,
+    FilterClock, FilterProgram, FilterRules, InputFilter, NewArchiveInputs, escape_display,
 };
-use arcforge_core::settings::Settings;
 use arcforge_core::settings::saved::Saved;
+use arcforge_core::settings::{AppleDoublePolicy, Settings};
 
 use super::ArchiveWorkspace;
 use super::extract_into::ExtractionDefaults;
@@ -515,13 +514,14 @@ impl ArchiveWorkspace {
         Ok(Some(FollowUp::new(plan.clone(), host, sources.to_vec())))
     }
 
-    /// What an extraction does with the members that hold macOS metadata.
-    pub(super) fn extraction_apple_double(&self) -> AppleDoubleChoice {
+    /// What an extraction does with the members that hold macOS metadata, or
+    /// whether it asks.
+    pub(super) fn extraction_apple_double(&self) -> AppleDoublePolicy {
         self.extraction
             .preset
             .as_ref()
             .and_then(|preset| preset.used.values.apple_double)
-            .unwrap_or(self.apple_double_choice)
+            .unwrap_or(self.apple_double_policy)
     }
 
     /// The folder the preset of the next extraction writes to, unless it

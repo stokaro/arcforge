@@ -886,6 +886,95 @@ fn an_ordinary_script_shows_every_file_with_its_variables_and_the_uninstaller() 
     }
 }
 
+/// Data that does not compress is in stored blocks. Those of NSIS 2 have
+/// their length once, and those of NSIS 3 have its complement too.
+#[test]
+fn stored_deflate_blocks_are_read_as_the_version_writes_them() {
+    let stored = |data: &[u8], old: bool, last: bool| {
+        let mut packed = Vec::new();
+        let mut blocks = data.chunks(500).peekable();
+        while let Some(block) = blocks.next() {
+            packed.push(u8::from(last && blocks.peek().is_none()));
+            let length = block.len() as u16;
+            packed.extend(length.to_le_bytes());
+            if !old {
+                packed.extend((!length).to_le_bytes());
+            }
+            packed.extend(block);
+        }
+        packed
+    };
+    for (source, old) in [
+        (reference!("script-codes-2.bin"), true),
+        (reference!("script.bin"), false),
+    ] {
+        let file = TempArchive::new(source);
+        let whole = read(&file, &Default::default()).unwrap();
+        let solid = Solid::of(source);
+        let header = 4 + solid.number(0);
+        for coded in [0, header, solid.stream.len() - 100] {
+            // The first part in ordinary blocks, up to a stored block without
+            // data.
+            let (first, rest) = solid.stream.split_at(coded);
+            let mut packed = Vec::new();
+            if coded > 0 {
+                use std::io::Write as _;
+                let level = flate2::Compression::fast();
+                let mut packer = flate2::write::DeflateEncoder::new(Vec::new(), level);
+                packer.write_all(first).unwrap();
+                packer.flush().unwrap();
+                packed.clone_from(packer.get_ref());
+                assert!(packed.ends_with(&[0, 0, 255, 255]));
+                if old {
+                    packed.truncate(packed.len() - 2);
+                }
+            }
+            packed.extend(stored(rest, old, true));
+            let file = TempArchive::new(&solid.wrap(&packed));
+            let doc = read(&file, &Default::default()).unwrap();
+            assert_eq!(doc.entries.len(), whole.entries.len());
+            for (entry, other) in doc.entries.iter().zip(&whole.entries) {
+                let name = &entry.name.display;
+                assert_eq!(*name, other.name.display);
+                // The uninstaller starts with the program of its installer.
+                if !name.contains("ninstall") {
+                    assert_eq!(bytes(&doc, name), bytes(&whole, name), "{name}");
+                }
+            }
+        }
+    }
+}
+
+/// Installers of makensis 2.46 and 2.51 with our program in front.
+#[test]
+fn installers_of_the_nsis_2_compilers_open() {
+    for data in [
+        reference!("real-2.46-zlib.bin"),
+        reference!("real-2.46-bzip2.bin"),
+        reference!("real-2.46-lzma.bin"),
+        reference!("real-2.51-zlib.bin"),
+        reference!("real-2.51-bzip2.bin"),
+        reference!("real-2.51-lzma.bin"),
+    ] {
+        let file = TempArchive::new(data);
+        let doc = read(&file, &Default::default()).unwrap();
+        assert_eq!(fact(&doc, "Format").unwrap(), "NSIS 2 ANSI");
+        assert_eq!(fact(&doc, "Installer CRC32").unwrap(), "Correct");
+        // The order of the script, which makensis writes in reverse.
+        assert_eq!(fact(&doc, "Languages").unwrap(), "1049, 1033");
+        assert_eq!(doc.entries.len(), 4);
+        assert_eq!(
+            bytes(&doc, "Guides/First.txt"),
+            b"Light and shade\n".repeat(90)
+        );
+        let noise = <sha2::Sha256 as sha2::Digest>::digest(bytes(&doc, "Guides/noise.bin"));
+        assert_eq!(format!("{noise:x}")[..8], *"2c827b4a");
+        assert_eq!(bytes(&doc, "$PLUGINSDIR/Привет.txt"), b"A small page.\n");
+        let first = &doc.entries[1];
+        assert_eq!(first.modified_time.utc_seconds, Some(1_768_566_600));
+    }
+}
+
 #[test]
 fn ansi_names_are_read_in_the_code_page_of_the_language_or_as_the_user_says() {
     for (data, format, name) in [
@@ -1073,12 +1162,17 @@ impl Solid {
 
     fn pack(&self) -> Vec<u8> {
         use std::io::Write as _;
-        let mut data = self.head.clone();
-        let start = data.len() - 28;
         let mut packer =
             flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
         packer.write_all(&self.stream).unwrap();
-        data.extend(packer.finish().unwrap());
+        self.wrap(&packer.finish().unwrap())
+    }
+
+    /// The installer with this Deflate data, whatever is in it.
+    fn wrap(&self, packed: &[u8]) -> Vec<u8> {
+        let mut data = self.head.clone();
+        let start = data.len() - 28;
+        data.extend(packed);
         let crc = data[start] & 4 == 0;
         let length = data.len() - start + if crc { 4 } else { 0 };
         data[start + 24..start + 28].copy_from_slice(&(length as u32).to_le_bytes());
@@ -1284,6 +1378,7 @@ fn cut_and_changed_data_without_a_crc_never_panics() {
         reference!("solid-bzip2.bin"),
         reference!("bzip2.bin"),
         reference!("lzma.bin"),
+        reference!("real-2.46-zlib.bin"),
     ] {
         let start = source
             .windows(16)

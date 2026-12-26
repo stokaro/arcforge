@@ -1269,9 +1269,9 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     assert_eq!(
         choice.actions,
         if cfg!(target_os = "macos") {
-            cased(&["Apply to Files", "Keep as ._ Files", "Leave Out"])
+            cased(&["Apply to Files", "Ask", "Keep as ._ Files", "Leave Out"])
         } else {
-            cased(&["Leave Out", "Keep as ._ Files"])
+            cased(&["Leave Out", "Ask", "Keep as ._ Files"])
         }
     );
     assert!(
@@ -1287,7 +1287,10 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     *answer.lock().unwrap() = Some(NativeAlertAnswer::Cancel);
     between(&mut workspace, Scene::MacMetadata);
     assert!(workspace.mac_metadata_dialog.is_none());
-    assert_eq!(workspace.apple_double_choice, default);
+    assert_eq!(
+        workspace.apple_double_policy,
+        AppleDoublePolicy::Always(default)
+    );
     assert_eq!(fs::read(&tar).unwrap(), tar_bytes);
 
     // Scenes 89 and 90: New Archive for the Station Log folder walks to

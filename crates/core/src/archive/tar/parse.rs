@@ -319,9 +319,10 @@ enum Key {
     SparseRealsize,
     SparseSize,
     SparseNumblocks,
+    VolumeLabel,
 }
 
-const KEYS: [(&str, Key); 17] = [
+const KEYS: [(&str, Key); 18] = [
     ("path", Key::Path),
     ("linkpath", Key::Linkpath),
     ("size", Key::Size),
@@ -339,6 +340,7 @@ const KEYS: [(&str, Key); 17] = [
     ("GNU.sparse.realsize", Key::SparseRealsize),
     ("GNU.sparse.size", Key::SparseSize),
     ("GNU.sparse.numblocks", Key::SparseNumblocks),
+    ("GNU.volume.label", Key::VolumeLabel),
 ];
 
 fn kept(key: &str) -> Option<Key> {
@@ -900,13 +902,13 @@ impl Walker {
                         // keeps in place.
                         self.take_member()?;
                         let end = input.position();
-                        return Ok(Some(self.global(
-                            start,
-                            end,
-                            crc.finalize(),
-                            &block,
-                            summary,
-                        )));
+                        let label = &self.globals.values[Key::VolumeLabel as usize];
+                        let label = label.clone().unwrap_or_default();
+                        let mut member = self.global(start, end, crc.finalize(), &block, summary);
+                        // It names no other member, so its link has room for
+                        // the label that it gives the archive.
+                        member.link = label;
+                        return Ok(Some(member));
                     }
                 }
                 b'L' => long_name = Some(self.long_name(input, &mut crc, size, start)?),
@@ -1538,10 +1540,40 @@ pub(super) fn copy_content(
     maps: &MapStore,
     sink: &mut dyn FnMut(&[u8]) -> Result<(), ArchiveError>,
 ) -> Result<u64, ArchiveError> {
+    copy_checked(input, member, maps, false, &mut |piece| match piece {
+        Piece::Data(bytes) => sink(bytes),
+        Piece::Hole(_) => Ok(()),
+    })
+}
+
+/// A part of the content of a member with holes.
+pub(in crate::archive) enum Piece<'a> {
+    Data(&'a [u8]),
+    /// So many zeros that the archive does not store.
+    Hole(u64),
+}
+
+/// [`copy_content`] with each hole as one piece instead of its zeros.
+pub(super) fn copy_pieces(
+    input: &mut dyn TarInput,
+    member: &Member,
+    maps: &MapStore,
+    sink: &mut dyn FnMut(Piece<'_>) -> Result<(), ArchiveError>,
+) -> Result<u64, ArchiveError> {
+    copy_checked(input, member, maps, true, sink)
+}
+
+fn copy_checked(
+    input: &mut dyn TarInput,
+    member: &Member,
+    maps: &MapStore,
+    whole_holes: bool,
+    sink: &mut dyn FnMut(Piece<'_>) -> Result<(), ArchiveError>,
+) -> Result<u64, ArchiveError> {
     let Some(listed) = member.data_crc.filter(|_| input.start_sum()) else {
-        return copy_stored(input, member, maps, sink);
+        return copy_stored(input, member, maps, whole_holes, sink);
     };
-    let size = copy_stored(input, member, maps, sink)?;
+    let size = copy_stored(input, member, maps, whole_holes, sink)?;
     let whole = input.position() == member.data_offset + member.stored_size;
     if input.sum() != Some(listed) && whole {
         return Err(ArchiveError::SourceChanged);
@@ -1553,14 +1585,15 @@ fn copy_stored(
     input: &mut dyn TarInput,
     member: &Member,
     maps: &MapStore,
-    sink: &mut dyn FnMut(&[u8]) -> Result<(), ArchiveError>,
+    whole_holes: bool,
+    sink: &mut dyn FnMut(Piece<'_>) -> Result<(), ArchiveError>,
 ) -> Result<u64, ArchiveError> {
     // No larger than the stored bytes: a zeroed 64 KiB for each small
     // member costs more than reading it.
     let mut buffer = vec![0_u8; member.stored_size.clamp(1, 64 * 1024) as usize];
     let mut stored = |input: &mut dyn TarInput,
                       length: u64,
-                      sink: &mut dyn FnMut(&[u8]) -> Result<(), ArchiveError>|
+                      sink: &mut dyn FnMut(Piece<'_>) -> Result<(), ArchiveError>|
      -> Result<(), ArchiveError> {
         let mut left = length;
         while left > 0 {
@@ -1569,7 +1602,7 @@ fn copy_stored(
             if read == 0 {
                 return Err(truncated(member.header_offset));
             }
-            sink(&buffer[..read])?;
+            sink(Piece::Data(&buffer[..read]))?;
             left -= read as u64;
         }
         Ok(())
@@ -1581,13 +1614,21 @@ fn copy_stored(
     let zeros = vec![0_u8; 256 * 1024];
     let hole = |input: &mut dyn TarInput,
                 length: u64,
-                sink: &mut dyn FnMut(&[u8]) -> Result<(), ArchiveError>|
+                sink: &mut dyn FnMut(Piece<'_>) -> Result<(), ArchiveError>|
      -> Result<(), ArchiveError> {
+        if whole_holes {
+            input.check()?;
+            return if length > 0 {
+                sink(Piece::Hole(length))
+            } else {
+                Ok(())
+            };
+        }
         let mut left = length;
         while left > 0 {
             input.check()?;
             let step = left.min(zeros.len() as u64) as usize;
-            sink(&zeros[..step])?;
+            sink(Piece::Data(&zeros[..step]))?;
             left -= step as u64;
         }
         Ok(())

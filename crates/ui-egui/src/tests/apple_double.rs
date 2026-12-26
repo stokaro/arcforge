@@ -751,7 +751,7 @@ fn a_sequestered_metadata_tree_is_not_an_item_for_placement() {
     .unwrap();
     assert_eq!(plan.single_top_level.as_deref(), Some("Notes"));
     for choice in [AppleDoubleChoice::Apply, AppleDoubleChoice::Skip] {
-        workspace.apple_double_choice = choice;
+        workspace.apple_double_policy = AppleDoublePolicy::Always(choice);
         assert_eq!(
             workspace.extraction_top_level(ExtractionScope::All),
             TopLevel::One {
@@ -761,7 +761,7 @@ fn a_sequestered_metadata_tree_is_not_an_item_for_placement() {
             "{choice:?}"
         );
     }
-    workspace.apple_double_choice = AppleDoubleChoice::Keep;
+    workspace.apple_double_policy = AppleDoublePolicy::Always(AppleDoubleChoice::Keep);
     assert_eq!(
         workspace.extraction_top_level(ExtractionScope::All),
         TopLevel::Several
@@ -793,6 +793,7 @@ fn the_review_reports_reading_macos_metadata() {
                 apple_double: AppleDoubleChoice::Skip,
                 ..ExtractionOptions::default()
             },
+            ask_mac_metadata: false,
             filter: None,
             after: None,
             #[cfg(feature = "native-capture")]

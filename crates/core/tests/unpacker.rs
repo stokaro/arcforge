@@ -12,8 +12,9 @@ use std::path::{Path, PathBuf};
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveError, ArchiveLimits, CancellationToken, ConflictChoice,
     ExtractionLimits, ExtractionOptions, ExtractionSelection, ExtractionStatus, FilenamePolicy,
-    OpenRequest, Placement, SkipReason, TraversalBudget, TraversalLimits, builtin_registry,
-    diagnose_open, extract_archive, extract_archive_with, open_archive, preview_entry,
+    NameChoice, OpenRequest, Placement, SkipReason, TraversalBudget, TraversalLimits,
+    builtin_registry, diagnose_open, extract_archive, extract_archive_with, open_archive,
+    preview_entry,
 };
 use arcforge_core::{BuildVariant, EditionFeature};
 
@@ -560,19 +561,42 @@ fn unsafe_paths_links_and_collisions_never_touch_outside_files() {
         let snapshot =
             open(&folder.write(name, &bytes)).unwrap_or_else(|error| panic!("{name}: {error}"));
         let destination = folder.0.join(format!("{name}-out"));
-        let result = extract_archive(
-            &snapshot,
-            &ExtractionSelection::All,
-            &destination,
-            &ExtractionLimits::default(),
-            &CancellationToken::new(),
-            &mut |_| {},
-        );
+        let extract = |to: &Path, names| {
+            extract_archive_with(
+                &snapshot,
+                &ExtractionSelection::All,
+                to,
+                &ExtractionOptions {
+                    names,
+                    ..ExtractionOptions::default()
+                },
+                &ExtractionLimits::default(),
+                &CancellationToken::new(),
+                &mut |_| {},
+            )
+        };
+        let report = extract(&destination, NameChoice::Change).unwrap();
+        if name.starts_with("tar-absolute") {
+            // Written below the destination, and counted.
+            assert!(report.is_complete(), "{name}: {report:?}");
+            assert_eq!(report.relative_paths, 1, "{name}");
+            let written = destination.join("tmp/arcforge-unpacker-absolute");
+            assert_eq!(fs::read(written).unwrap(), b"evil", "{name}");
+        } else {
+            assert!(!report.is_complete(), "{name}: {report:?}");
+            assert_eq!(report.skipped.len(), 1, "{name}");
+            assert_eq!(report.skipped[0].reason, SkipReason::UnsafePath, "{name}");
+            assert_eq!((report.left_out(), report.files_written), (1, 0), "{name}");
+            assert_eq!(fs::read_dir(&destination).unwrap().count(), 0, "{name}");
+        }
+        // Who wants the names of the archive gets none of it.
+        let strict = folder.0.join(format!("{name}-strict"));
+        let refused = extract(&strict, NameChoice::Stop);
         assert!(
-            matches!(result, Err(ArchiveError::UnsafeEntryPath { .. })),
-            "{name}: {result:?}"
+            matches!(refused, Err(ArchiveError::UnsafeEntryPath { .. })),
+            "{name}: {refused:?}"
         );
-        assert!(!destination.exists(), "{name} made its destination");
+        assert!(!strict.exists(), "{name} made its destination");
     }
     assert_eq!(fs::read(&outside).unwrap(), b"keep");
     assert!(!Path::new("/tmp/arcforge-unpacker-absolute").exists());

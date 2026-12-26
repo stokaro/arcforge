@@ -150,7 +150,7 @@ A newer ArcForge on the same computer may have saved presets this one cannot rea
 
 ## The JSON of a preset
 
-`version` and `kind` (`create` or `extract`) are required. ArcForge reads versions 1 and 2. A creation preset with a name pattern needs version 2. Clearing the pattern returns it to version 1. The transfer file around the presets stays at version 1. An older reader that understands only version 1 refuses to import a version 2 preset and preserves an existing one in Settings without using it.
+`version` and `kind` (`create` or `extract`) are required. ArcForge reads versions 1 to 3. A creation preset with a name pattern needs version 2, and an extraction preset that asks about macOS metadata needs version 3. Without them a preset has version 1. The transfer file around the presets stays at version 1. An older reader refuses to import a preset of a version that it does not know, and preserves an existing one in Settings without using it.
 
 For both kinds:
 
@@ -197,7 +197,7 @@ For `extract`:
 | `flat` | Extract files without their folders |
 | `skip_empty_folders` | Leave out folders that would stay empty |
 | `preserve_metadata` | Restore times and safe permissions |
-| `apple_double` | `apply`, `keep` or `skip` for the macOS metadata in `._` files |
+| `apple_double` | `ask`, `apply`, `keep` or `skip` for the macOS metadata in `._` files. `ask` needs version 3. A command cannot ask and uses the [default of the system](apple-double.md#ask) |
 | `leave_out_download_mark` | Do not pass the archive's download mark on |
 
 ### Names in a folder the preset chose

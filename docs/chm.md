@@ -43,8 +43,8 @@ from the last such point in front of it, and not from the start of the
 stream. Cancel works after each 32 KiB, and the memory of the decoder counts
 as for the other formats.
 
-A backslash in a name separates folders, as on Windows. A name that would
-lead out of the destination is refused on extraction. The file can still be
+A backslash in a name separates folders, as on Windows. A file whose name would
+lead out of the destination is left out of an extraction. It can still be
 previewed.
 
 ## Damage
@@ -52,7 +52,12 @@ previewed.
 - **The format has no checksum.** Test decodes every file and says that
   nothing checks its data. It finds damage only where the data cannot be
   decoded, or where a size or an offset cannot be right.
-- If the list of files is damaged, the file does not open.
+- If the list of files is damaged, the file does not open. The list is on pages that
+  name the next and the previous one. The header names the first page, but `chmcmd`
+  of Free Pascal always writes 1 there, although its list starts on page 0
+  ([#1096](https://github.com/stokaro/arcforge/issues/1096)). ArcForge follows the
+  pages back to the start. A page with files that no other page leads to is damage.
+  Its files are listed, a warning says so, and `afc extract` ends with exit code 11.
 - If the end is missing, as after an unfinished download, everything is
   listed with a warning, and files whose data is there can be read. When
   the table that says where the compressed files are is missing or damaged,

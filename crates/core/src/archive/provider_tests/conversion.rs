@@ -314,3 +314,59 @@ fn a_conversion_keeps_the_names_that_no_disk_has_to_hold() {
         }
     }
 }
+
+#[test]
+fn a_conversion_counts_the_paths_that_it_makes_relative() {
+    let cancel = CancellationToken::new();
+    let names = ["/etc/hosts", "d/../up.txt", "C:/w.txt", "d/plain.txt"];
+    let entries = names.map(|name| EntryFixture::stored(name.as_bytes(), name.as_bytes()));
+    for (count, relative) in [(4, 3), (0, 0)] {
+        let entries = if count == 0 {
+            &entries[3..]
+        } else {
+            &entries[..]
+        };
+        let file = TempArchive::new(&zip_fixture(entries, b"").bytes);
+        let output = file.directory.join("converted.tar");
+        let report = convert_archive(
+            &file.open(),
+            &output,
+            ConversionOptions {
+                format: ConversionFormat::Tar,
+                consent: ConversionConsent::default(),
+            },
+            &ExtractionLimits::default(),
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(report.review.relative_paths, relative);
+        let paths = report
+            .review
+            .effects
+            .iter()
+            .find(|effect| effect.feature == ConversionFeature::Paths)
+            .unwrap();
+        // It says that the paths stay only when they do.
+        assert_eq!(paths.description.contains("keeping"), relative == 0);
+        assert_eq!(
+            paths.description.contains("Some paths change"),
+            relative != 0
+        );
+        let converted = open_archive(
+            &output,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &cancel,
+        )
+        .unwrap();
+        let written: Vec<_> = (converted.entries.iter())
+            .map(|entry| entry.name.display.as_str())
+            .collect();
+        if relative == 0 {
+            assert_eq!(written, ["d/plain.txt"]);
+        } else {
+            assert_eq!(written, ["etc/hosts", "up.txt", "w.txt", "d/plain.txt"]);
+        }
+    }
+}

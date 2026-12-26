@@ -1,6 +1,8 @@
 //! Scene 166 (#1055): Settings with the list of formats searched and
 //! sorted, in the window that the platform draws. Scene 167 (#1057): the
-//! question before a file that is an archive of another app opens.
+//! question before a file that is an archive of another app opens. Scenes
+//! 170 and 171 (#1108): Ask for macOS metadata, in Settings and when an
+//! extraction asks.
 
 use std::io::{Cursor, Write};
 use std::path::Path;
@@ -16,6 +18,8 @@ use crate::Result;
 
 pub(super) const FORMATS_SCENE: &str = "166-sorted-formats";
 pub(super) const CHOICE_SCENE: &str = "167-open-choice";
+pub(super) const METADATA_SETTING_SCENE: &str = "170-macos-metadata-setting";
+pub(super) const METADATA_QUESTION_SCENE: &str = "171-macos-metadata-question";
 
 const FIXTURE: &str = "Phone backup.zip";
 const ENTRY: &str = "Weather.xapk";
@@ -132,14 +136,78 @@ pub(super) fn validate_choice(value: &Value) -> Result<()> {
     Ok(())
 }
 
+/// The choices for macOS metadata that `os` has, with its default first.
+fn metadata_choices(value: &Value) -> &'static [&'static str] {
+    if value["os"] == "macos" {
+        &["Apply to Files", "Keep as ._ Files", "Leave Out"]
+    } else {
+        &["Leave Out", "Keep as ._ Files"]
+    }
+}
+
+/// Scene 170: Settings shows Ask beside the choices of the system.
+pub(super) fn validate_metadata_setting(value: &Value) -> Result<()> {
+    let setting = &value["metadata_setting"];
+    let mut offered: Vec<&str> = setting["options"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let mut expected: Vec<String> = metadata_choices(value)
+        .iter()
+        .map(|choice| case_of(value, choice))
+        .chain(["Ask".to_owned()])
+        .collect();
+    offered.sort_unstable();
+    expected.sort_unstable();
+    let native = !cfg!(any(windows, target_os = "macos"))
+        || value["form_window_id"]
+            .as_u64()
+            .is_some_and(|id| id != 0 && Some(id) != value["native_window_id"].as_u64());
+    if !native
+        || setting["window_title"].as_str().is_none_or(str::is_empty)
+        || setting["label"] != "macOS metadata in archives"
+        || setting["selected"] != "Ask"
+        || offered != expected
+    {
+        return Err(format!("Settings does not show Ask for macOS metadata: {setting}").into());
+    }
+    Ok(())
+}
+
+/// Scene 171: the alert counts the files and has the choices of the system,
+/// with its default first. The Finder ZIP has one more `._` file, which
+/// describes nothing.
+pub(super) fn validate_metadata_question(value: &Value) -> Result<()> {
+    let question = &value["metadata_question"];
+    let choices: Vec<String> = metadata_choices(value)
+        .iter()
+        .map(|choice| case_of(value, choice))
+        .collect();
+    if value["archive_open"] != true
+        || value["archive_name"] != "Notes from Finder.zip"
+        || value["snapshot_id"].as_str().is_none_or(str::is_empty)
+        || question["question"] != "This archive has 5 files with macOS metadata."
+        || question["actions"] != json!(choices)
+        || question["default_button"] != choices[0]
+        || !question["detail"]
+            .as_str()
+            .is_some_and(|detail| detail.contains("Finder tags, icons"))
+    {
+        return Err(format!("the question does not say what it is about: {question}").into());
+    }
+    Ok(())
+}
+
 /// The title of the Settings or Activity window that the scene shows.
 fn form_title(observed: &Value) -> Option<&str> {
-    ["format_list", "new_names"]
+    ["format_list", "new_names", "metadata_setting"]
         .iter()
         .find_map(|view| observed[view]["window_title"].as_str())
 }
 
-/// The window of scene 162 or 166 with its frame, on Windows and Linux.
+/// The window of scene 162, 166 or 170 with its frame, on Windows and Linux.
 pub(super) fn capture_form(
     root: &Path,
     directory: &Path,
@@ -356,5 +424,88 @@ mod tests {
         ] {
             assert!(validate_sheet_buttons(&wrong, CHOICE_SCENE).is_err());
         }
+    }
+
+    #[test]
+    fn settings_show_ask_beside_the_choices_of_the_system() {
+        let ready = |os: &str, options: &[&str]| {
+            json!({
+                "os": os,
+                "native_window_id": 7,
+                "form_window_id": 9,
+                "metadata_setting": {
+                    "window_title": "Settings",
+                    "label": "macOS metadata in archives",
+                    "options": options,
+                    "selected": "Ask",
+                },
+            })
+        };
+        let macos = ["Ask", "Apply to Files", "Keep as ._ Files", "Leave Out"];
+        validate_metadata_setting(&ready("macos", &macos)).unwrap();
+        validate_metadata_setting(&ready("linux", &["Ask", "Keep as ._ Files", "Leave Out"]))
+            .unwrap();
+        validate_metadata_setting(&ready("windows", &["Ask", "Keep as ._ files", "Leave out"]))
+            .unwrap();
+        assert!(validate_metadata_setting(&ready("linux", &macos)).is_err());
+        assert!(validate_metadata_setting(&ready("macos", &macos[1..])).is_err());
+        let mut other = ready("macos", &macos);
+        other["metadata_setting"]["selected"] = json!("Leave Out");
+        assert!(validate_metadata_setting(&other).is_err());
+    }
+
+    #[test]
+    fn the_question_counts_the_files_and_offers_the_choices_of_the_system() {
+        let ready = |os: &str, actions: &[&str]| {
+            json!({
+                "os": os,
+                "archive_open": true,
+                "archive_name": "Notes from Finder.zip",
+                "snapshot_id": "finder",
+                "metadata_question": {
+                    "question": "This archive has 5 files with macOS metadata.",
+                    "detail": "These ._ files hold Finder tags, icons and other attributes \
+                        of the files and folders they belong to.",
+                    "actions": actions,
+                    "default_button": actions[0],
+                },
+            })
+        };
+        let macos = ready(
+            "macos",
+            &["Apply to Files", "Keep as ._ Files", "Leave Out"],
+        );
+        assert!(alert_scene(METADATA_QUESTION_SCENE));
+        validate_alert_state(&macos, METADATA_QUESTION_SCENE).unwrap();
+        validate_alert_state(
+            &ready("windows", &["Leave out", "Keep as ._ files"]),
+            METADATA_QUESTION_SCENE,
+        )
+        .unwrap();
+        // The other systems cannot apply the metadata.
+        assert!(
+            validate_metadata_question(&ready("linux", &["Apply to Files", "Leave Out"])).is_err()
+        );
+        for (field, wrong) in [
+            (
+                "question",
+                json!("This archive has 6 files with macOS metadata."),
+            ),
+            ("detail", json!("")),
+            ("actions", json!(["Leave Out"])),
+            ("default_button", json!("Cancel")),
+        ] {
+            let mut changed = macos.clone();
+            changed["metadata_question"][field] = wrong;
+            assert!(validate_metadata_question(&changed).is_err(), "{field}");
+        }
+        assert_eq!(
+            mac_sheet_flag(METADATA_QUESTION_SCENE),
+            Some("--sheet-region")
+        );
+        let sheet = json!({"default_button": "Apply to Files", "answer": "button 1"});
+        validate_sheet_buttons(&sheet, METADATA_QUESTION_SCENE).unwrap();
+        let pressed = json!({"default_button": "Apply to Files", "answer": "button 0"});
+        assert!(validate_sheet_buttons(&pressed, METADATA_QUESTION_SCENE).is_err());
     }
 }

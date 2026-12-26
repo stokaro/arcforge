@@ -373,12 +373,11 @@ fn a_separator_of_windows_never_leads_out_of_the_destination() {
     ] {
         let file = TempArchive::new(&made_by(&[EntryFixture::stored(name, b"data")], 0));
         let output = file.directory.join("out");
-        let result = extract(&file.open(), &output);
-        assert!(
-            matches!(result, Err(ArchiveError::UnsafeEntryPath { .. })),
-            "{result:?}"
-        );
-        assert!(!output.exists());
+        let report = extract(&file.open(), &output).unwrap();
+        let left_out = u64::from(name.starts_with(b".."));
+        assert_eq!(report.left_out(), left_out, "{report:?}");
+        assert_eq!(report.relative_paths, 1 - left_out, "{report:?}");
+        assert_eq!(fs::read_dir(&file.directory).unwrap().count(), 2);
     }
 }
 

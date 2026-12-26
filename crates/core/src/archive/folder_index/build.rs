@@ -72,6 +72,9 @@ pub(super) fn build(
                 "invalid folder entry ordinal".into(),
             ));
         }
+        if entry.is_top_folder() {
+            continue;
+        }
         if entry.kind == EntryKind::Symlink {
             has_links = true;
         } else {

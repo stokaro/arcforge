@@ -13,8 +13,60 @@ document; persistent preferences are a separate feature.
 
 Labels are matched ASCII case-insensitively, with no whitespace trimming or
 operating-system alias expansion. `auto` is an archive policy, not a codec. It
-still uses provisional CP437 for undeclared non-ASCII names. CP850 is an explicit
-choice and does not change that fallback.
+reads undeclared names that are UTF-8 as such, and uses provisional CP437 for the
+others. CP850 is an explicit choice and does not change that fallback.
+
+## Names in UTF-8 without a mark
+
+`zip` on Linux, the Finder and Perl's Archive::Zip write names in UTF-8 without the
+flag for it ([#1110](https://github.com/stokaro/arcforge/issues/1110)). The bytes
+say what they are, because bytes of an older encoding form valid UTF-8 only by
+accident. So `auto` reads a name that is not ASCII, is valid UTF-8 and has no
+declared encoding as UTF-8, and the name needs no choice. A name keeps the form it
+has in the archive, composed (NFC) or decomposed (NFD), as the Finder stores it. The
+metadata of such a file is found under `__MACOSX` as for any other. Info shows **Filename
+encoding** with the number of such names. An encoding that you choose still wins.
+The names of the same archive that are not UTF-8 follow the CP437 rule.
+
+For short names the accident is not that rare. In CP866 the Russian word `рак`
+(crayfish) is one Samaritan character in UTF-8. So in a ZIP a name is only sure when it has
+**four or more characters** outside ASCII, or when the entry says that it does not
+come from DOS, Windows or OS/2 (systems 0, 6, 10, 11 and 14 in "version made by").
+A shorter name from these systems is provisional. It is shown as UTF-8, or in CP437
+when another undeclared name of the archive is not UTF-8. RAR 1.5 to 4 has the same
+rule for names without the Unicode field, except that a short one keeps the encoding
+that is detected from all names. TAR, CPIO, AR, LHA from Unix, ARJ, ARC, ACE, CAB and
+the installer formats read every valid UTF-8 name as UTF-8.
+
+The limit comes from a measurement with
+[`scripts/measure_utf8_accidents.py`](../scripts/measure_utf8_accidents.py). It
+encodes the words of a language in its DOS and Windows code pages and counts those
+that are valid UTF-8, by the number of characters that UTF-8 makes of them.
+
+| Language | Encoding | Words | UTF-8 with 1 to 3 characters | in capitals | with 4 or more |
+| --- | --- | --- | --- | --- | --- |
+| Russian | CP866 | 146,269 | 0.308% | 0 | 0.0027% |
+| Russian | Windows-1251 | 146,269 | 0 | 0.0014% | 0 |
+| German | CP850 | 77,580 | 0 | 0 | 0 |
+| German | Windows-1252 | 77,580 | 0 | 0 | 0 |
+| Polish | CP852 | 122,663 | 0 | 0.0041% | 0 |
+| Polish | Windows-1250 | 122,663 | 0.033% | 2.220% | 0 |
+| Greek | CP737 | 827,783 | 0.026% | 0.013% | 0 |
+| Greek | Windows-1253 | 828,806 | 0 | 0.0006% | 0 |
+| Japanese | CP932 | 340,170 | 0.044% | | 0 |
+| Chinese | CP936 | 349,040 | 1.497% | | 0.0315% |
+| Chinese | CP950 | 130,903 | 0.360% | | 0.0008% |
+| Korean | CP949 | 99,745 | 0.192% | | 0.0020% |
+
+Two random words with a space between them are UTF-8 in 0.023% of the cases in
+CP936, in 0.0007% in CP866, and never in the others.
+
+The words are those of hunspell for Russian, Polish, Greek and Korean, of
+`wngerman`, of the SKK dictionary L and of jieba, all from Debian 13. Capitals
+matter: in Windows-1250 `ÓŁ` is one Cyrillic letter in UTF-8, so 2.2% of the
+Polish words in capitals are valid UTF-8, and nearly all of them with one
+character. No German word is. With four characters the most is 0.03%, for Chinese
+in GBK, and a whole archive of such names does not happen.
 
 | Canonical name | Accepted aliases | Exact mapping |
 | --- | --- | --- |
@@ -147,5 +199,5 @@ access. Registry tests check accepted aliases and rejected near-matches; CLI tes
 check canonical policy serialization, generated help, diagnostics, payload/source
 preservation and identical results under `C`, `C.UTF-8` and `tr_TR.UTF-8` environment
 values. The CLI does not initialize or consult an OS locale. Provider tests verify
-that CP850 interpretation precedes path preflight and unsafe output is refused
-before destination creation.
+that CP850 interpretation precedes path preflight and that nothing is written
+outside of the destination.

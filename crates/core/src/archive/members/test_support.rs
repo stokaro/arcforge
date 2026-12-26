@@ -137,14 +137,42 @@ pub(in crate::archive) fn detail(
         .map(|detail| detail.value)
 }
 
+/// The error of an extraction that has to keep the names of `snapshot`. One
+/// that may change them leaves out what leads out of its folder and writes
+/// everything else in it.
 pub(in crate::archive) fn extract_refusal(snapshot: &ArchiveSnapshot) -> ArchiveError {
-    plan_extraction(
-        snapshot,
-        &ExtractionSelection::All,
-        &ExtractionLimits::default(),
-        &CancellationToken::new(),
-    )
-    .unwrap_err()
+    let folder = Folder::new();
+    let above = folder.0.join("above");
+    std::fs::create_dir(&above).unwrap();
+    let extract = |name: &str, names| {
+        extract_archive_with(
+            snapshot,
+            &ExtractionSelection::All,
+            &above.join(name),
+            &ExtractionOptions {
+                names,
+                ..ExtractionOptions::default()
+            },
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+    };
+    let report = extract("out", NameChoice::Change).unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+    assert!(
+        (report.skipped.iter()).all(|output| output.reason == SkipReason::UnsafePath),
+        "{report:?}"
+    );
+    assert_eq!(
+        report.outputs.len() + report.skipped.len(),
+        snapshot.entries.len(),
+        "{report:?}"
+    );
+    let refusal = extract("strict", NameChoice::Stop).unwrap_err();
+    let count = |folder: &Path| std::fs::read_dir(folder).unwrap().count();
+    assert_eq!((count(&folder.0), count(&above)), (1, 1), "{report:?}");
+    refusal
 }
 
 /// What the files of `snapshot` hold, without the damaged ones.

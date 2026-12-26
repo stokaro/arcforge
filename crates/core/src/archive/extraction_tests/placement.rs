@@ -2694,27 +2694,43 @@ fn an_archive_cannot_write_a_folder_named_like_a_stage() {
         Entry::file("target", b"new"),
     ]);
     let existing = fixture.existing("target", b"old");
-    let replace = options(ConflictChoice::Replace, ConflictChoice::Merge);
+    let mut replace = options(ConflictChoice::Replace, ConflictChoice::Merge);
+    let report = completed(fixture.extract_with(&replace).unwrap());
+    assert_eq!(report.changed_names.len(), 1, "{report:?}");
+    assert_eq!(fs::read(&existing).unwrap(), b"new");
+    assert!(!fixture.output().join(&stage).exists());
+    let other = fixture.output().join(format!("_{}", &stage[1..]));
+    assert_eq!(
+        fs::read(other.join("payload.part")).unwrap(),
+        b"data the user wanted\n"
+    );
+    fs::write(&existing, b"old").unwrap();
+    replace.names = NameChoice::Stop;
     let error = fixture.extract_with(&replace).unwrap_err();
     assert!(
-        matches!(&error, ArchiveError::UnsafeEntryPath { reason, .. } if reason.contains("staging")),
+        matches!(&error, ArchiveError::UnsafeEntryPath { .. }),
         "{error:?}"
     );
     assert_eq!(fs::read(&existing).unwrap(), b"old");
-    assert!(!fixture.output().join(&stage).exists());
 
-    for name in [
-        format!(".arcforge-folder-{random}/output/file"),
-        format!("deep/.arcforge-link-{random}"),
-        format!(".arcforge-extract-{random}.part"),
+    for (name, written) in [
+        (
+            format!(".arcforge-folder-{random}/output/file"),
+            format!("_arcforge-folder-{random}/output/file"),
+        ),
+        (
+            format!("deep/.arcforge-link-{random}"),
+            format!("deep/_arcforge-link-{random}"),
+        ),
+        (
+            format!(".arcforge-extract-{random}.part"),
+            format!("_arcforge-extract-{random}.part"),
+        ),
     ] {
         let fixture = Fixture::new(&[Entry::file(&name, b"data")]);
-        let result = fixture.extract(ExtractionSelection::All);
-        assert!(
-            matches!(result, Err(ArchiveError::UnsafeEntryPath { .. })),
-            "{name}: {result:?}"
-        );
-        assert!(!fixture.output().exists(), "{name}");
+        fixture.extract(ExtractionSelection::All).unwrap();
+        assert_eq!(fs::read(fixture.output().join(written)).unwrap(), b"data");
+        assert!(!fixture.output().join(name).exists());
     }
     // Names that only resemble a stage's are ordinary.
     for name in [
@@ -2728,21 +2744,19 @@ fn an_archive_cannot_write_a_folder_named_like_a_stage() {
     }
 }
 
-/// A TAR goes through the same planning: a member named like a stage is
-/// refused before anything is written, as in a ZIP.
+/// A TAR goes through the same planning: a member named like a stage gets
+/// another name, as in a ZIP.
 #[test]
-fn a_tar_member_named_like_a_stage_is_refused() {
+fn a_tar_member_named_like_a_stage_gets_another_name() {
     let stage = ".arcforge-extract-0123456789abcdef0123456789abcdef";
     let payload = format!("{stage}/payload.part");
     let fixture = Fixture::tar(&[(&payload, b"data the user wanted\n"), ("target", b"new")]);
     assert_eq!(fixture.snapshot().capabilities().format.id, "tar-ustar");
     let existing = fixture.existing("target", b"old");
     let replace = options(ConflictChoice::Replace, ConflictChoice::Merge);
-    let error = fixture.extract_with(&replace).unwrap_err();
-    assert!(
-        matches!(&error, ArchiveError::UnsafeEntryPath { reason, .. } if reason.contains("staging")),
-        "{error:?}"
-    );
-    assert_eq!(fs::read(&existing).unwrap(), b"old");
+    completed(fixture.extract_with(&replace).unwrap());
+    assert_eq!(fs::read(&existing).unwrap(), b"new");
     assert!(!fixture.output().join(stage).exists());
+    let other = fixture.output().join(format!("_{}", &stage[1..]));
+    assert!(other.join("payload.part").is_file());
 }

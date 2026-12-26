@@ -6420,7 +6420,7 @@ What the exit code of afc means.
   10             test, hash or volumes check found damage, or a digest in the
                  list of hash --check differs
   11             test, hash or extract worked, but could not read or check
-                 everything
+                 everything, or left something out
   12             A limit stopped test or hash
   13             The reader of the format does not work on this computer
   14             The password is wrong

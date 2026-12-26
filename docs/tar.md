@@ -201,6 +201,67 @@ of its data, the digest is marked unconfirmed and the CLI lists it with a
 note. Filling the holes of a sparse member reports progress and stops when
 canceled.
 
+## Labels, volumes and empty archives
+
+`tar --label` puts a name in front of the archive, without the mark that the
+other headers of GNU tar have
+([#1113](https://github.com/stokaro/arcforge/issues/1113)). Info shows it as
+**Volume label**. It is no member.
+
+`tar --multi-volume` cuts an archive into files. They open as one archive from any of
+them. Nothing in them says how the others are called, so they are looked for by the
+last number in the file name, in the folder of the opened file and through the same
+resolver as the volumes of other formats: `backup-1.tar`, `backup-2.tar` or
+`backup.tar.001`. Before `backup-10.tar` comes `backup-9.tar` or `backup-09.tar`. The
+first one can lack the number, as the script in the manual of GNU tar names it:
+`backup.tar`, `backup.tar-2`.
+
+A file belongs to the set only when it goes on where the volume before it ends:
+
+- Inside the data of a file, the next volume has a header that names the file. Its
+  name, how much of it was written and how much is left have to agree.
+- Between two members, GNU tar can name the next file instead. Its own header then
+  has to follow. In front of a folder or a link there is no such header.
+- Inside the records of a long name there is none either. The next header has to be
+  where the records end.
+- With a label, each volume has the same label with the next number.
+
+A volume that starts with a whole member and has no label does not say which archive it
+belongs to. It is read as the next one because of its name, and a warning says so. GNU
+tar cannot tell either. When no volume of a row has a mark, the files are read as one
+archive only when they have the sizes that GNU tar writes, multiples of 10,240 bytes,
+and none but the last one has an end marker.
+
+A set that lacks a volume is refused. The missing volume is named with exit code 17, and
+`--sidecar NAME=PATH` gives it. A file that is not the next volume is named too. The
+first volume alone, with no other beside it, is listed as what it is: a cut archive, or
+one without an end marker. Many healthy archives have no end marker, so that is no
+damage. A list and an extraction say that files are missing if the archive was cut off
+or is one volume of a set. They also say so when a label like `Photos Volume 2` is on an
+archive that is whole by itself.
+
+An archive that starts and ends by itself needs no other file, so ArcForge does not look
+for one. The last volume can be such an archive when it starts with a whole member and
+has no label. On Linux and Windows it is still found by the number in its name. On macOS
+a look into a folder can ask the user for access, so there it opens alone.
+
+The volumes are joined in a private copy, so the archive is saved only as a new file.
+[`research/tar-volumes/compare_volumes.py`](../research/tar-volumes/compare_volumes.py)
+writes random sets with GNU tar and compares what both programs extract.
+
+`tar -cf x.tar -T /dev/null` writes nothing but zeros. A file of zeros whose name
+ends with `.tar`, or `.tar.gz` and the like, opens as an archive without members.
+
+## Holes
+
+A sparse file has parts that are zeros and take no room on the disk. An extraction
+makes these holes again where the volume can have them: on APFS, and on ext4, Btrfs,
+XFS, F2FS, bcachefs, tmpfs, overlayfs and ZFS on Linux. There the holes also do not
+count for the free space that the extraction needs. The rule that 256 MiB stay free
+is the same. On other volumes, such as FAT, exFAT, HFS+ and network volumes, and on
+Windows, the zeros are written. A hard link that has to be written as a copy, the
+export of one file and the copies for other programs have no holes.
+
 ## Extract All into a new folder
 
 `afc extract ARCHIVE --output NEW` writes a whole TAR, raw or compressed
@@ -336,7 +397,8 @@ opens as one compressed file, with a warning.
 | Extended attributes and ACLs in PAX records | shown | not applied | never applied | not stored | copied |
 | AppleDouble members (`._name`) | listed as members, with what each describes and holds | as chosen: applied as the metadata of the item they describe (macOS only, the default there), kept as `._` files, or left out (the default on Windows and Linux) ([macOS metadata](apple-double.md)) | same | not written | copied |
 | Other PAX records | listed by key | not applied | not applied | not written | copied as they are |
-| Sparse maps | shown | holes written as zeros | same | not written | copied |
+| Sparse maps | shown | holes kept where the volume has them, else zeros | same | not written | copied |
+| Volume label (`V`, `GNU.volume.label`) | shown in Info | not applied | not applied | not written | copied |
 | Symbolic and hard links | shown | through the shared link policy | same | a symbolic link is stored as a link, never followed, with its target in the header, a PAX `linkpath` record or a GNU long-link record ([links in created archives](zip-browser.md#links-in-created-archives)); a hard-linked file is stored as a file under each name | copied; a hard link follows its renamed file |
 | Devices and FIFOs | shown as not created | skipped and reported | skipped and reported | skipped in the review | copied |
 
@@ -407,9 +469,8 @@ A hard link to a symbolic link, which GNU tar stores for `ln sym hard` on
 Linux, is extracted as a symbolic link with the same target, which is what
 such a link is. A hard link to a folder, a device, itself or nothing in the
 archive is listed with a warning and skipped with `link_unresolved`. A
-member of a type that has nothing to create, such as a Solaris ACL (`A`), a
-GNU multi-volume continuation (`M`) or old names member (`N`), or a vendor
-type, is skipped with `unknown_type`, as devices and FIFOs are skipped with
+member of a type that has nothing to create, such as a Solaris ACL (`A`), an
+old names member (`N`) or a vendor type, is skipped with `unknown_type`, as devices and FIFOs are skipped with
 `special_file`. When several hard links name a file the extraction leaves
 out, the first is read from the archive and the others are made from it.
 That first link is read where its file is in the archive, among the other

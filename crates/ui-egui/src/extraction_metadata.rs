@@ -1,4 +1,5 @@
-//! Native choice and review of a single extraction's metadata policy.
+//! Native choice and review of a single extraction's metadata policy, and
+//! the question about its macOS metadata when the settings are Ask (#1108).
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -7,16 +8,36 @@ use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Waker};
 
 use arcforge_core::archive::{
-    ExtractionMetadataItem, ExtractionPermissionsAction, ExtractionPreview, ExtractionTimeAction,
-    MetadataPolicy, ModifiedTime, OutputAction, escape_display, local_zone,
+    AppleDoubleChoice, ExtractionMetadataItem, ExtractionPermissionsAction, ExtractionPreview,
+    ExtractionSelection, ExtractionTimeAction, MetadataPolicy, ModifiedTime, OutputAction,
+    escape_display, local_zone,
 };
+use arcforge_core::settings::AppleDoublePolicy;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use super::lifecycle::{
     AlertAction, AlertKind, Dismiss, NativeAlert, NativeAlertAnswer, NativeAlertFuture,
     present_alert,
 };
-use super::{Appearance, ArchiveWorkspace, ExtractionState, PickerRepaint, counted, native_path};
+use super::{
+    Appearance, ArchiveWorkspace, ExtractionState, PickerRepaint, counted, native_path, nested,
+    preferences,
+};
+
+/// Who made the choice for the macOS metadata of an extraction, which is in
+/// its options.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(super) enum MacMetadataAnswer {
+    /// The settings or the preset.
+    #[default]
+    Given,
+    /// Nobody yet: the user is asked once the extraction found some.
+    Wanted,
+    /// The user, when asked.
+    Asked,
+    /// Nobody could be asked, so it is the default of the system.
+    Unavailable,
+}
 
 pub(super) struct Review {
     stage: Stage,
@@ -30,6 +51,42 @@ pub(super) struct Review {
 enum Stage {
     Choose,
     Preview(Preview),
+    MacMetadata(MacMetadataQuestion),
+}
+
+/// What to do with the `._` files that a running extraction found among the
+/// selected entries.
+struct MacMetadataQuestion {
+    /// What has the files, at the start of the title.
+    subject: String,
+    count: u64,
+    /// The job checks the destination, and goes on with that.
+    checking: bool,
+}
+
+/// The choices of the question, with the default of the system first.
+fn mac_metadata_choices() -> impl Iterator<Item = AppleDoubleChoice> {
+    let default = AppleDoubleChoice::default();
+    let others = AppleDoubleChoice::AVAILABLE.iter().copied();
+    std::iter::once(default).chain(others.filter(move |choice| *choice != default))
+}
+
+impl MacMetadataQuestion {
+    fn title(&self) -> String {
+        let Self { subject, count, .. } = self;
+        format!(
+            "{subject} {} with macOS metadata.",
+            counted(*count, "file", "files")
+        )
+    }
+
+    fn detail(&self) -> &'static str {
+        if self.count == 1 {
+            "This ._ file holds the Finder tags, the icon or other attributes of the file or folder it belongs to."
+        } else {
+            "These ._ files hold Finder tags, icons and other attributes of the files and folders they belong to."
+        }
+    }
 }
 
 struct Preview {
@@ -97,6 +154,14 @@ impl Review {
             Stage::Preview(preview) => {
                 preview.content(&target, scroll, self.policy, self.mac_metadata.as_deref())
             }
+            Stage::MacMetadata(question) => (
+                question.title(),
+                question.detail().into(),
+                None,
+                mac_metadata_choices()
+                    .map(preferences::mac_metadata_action)
+                    .collect(),
+            ),
         };
         NativeAlert {
             question,
@@ -323,12 +388,17 @@ impl ArchiveWorkspace {
         if preview.blocked == 0 && preview.metadata.is_some() {
             self.status = "Review the metadata ArcForge will apply.".into();
             self.extraction.state = ExtractionState::Editing;
-            let apple_double = self.extraction.request.as_ref().map_or_else(
-                || self.extraction_apple_double(),
-                |request| request.options.apple_double,
-            );
-            let mac_metadata = (!preview.apple_double.is_empty())
-                .then(|| super::preferences::mac_metadata_line(apple_double));
+            let mac_metadata =
+                (!preview.apple_double.is_empty()).then(|| match &self.extraction.request {
+                    Some(request) if request.mac_metadata == MacMetadataAnswer::Asked => format!(
+                        "macOS metadata in ._ files: {}, as you chose for this extraction.",
+                        preferences::mac_metadata_name(request.options.apple_double)
+                    ),
+                    Some(request) => preferences::mac_metadata_line(AppleDoublePolicy::Always(
+                        request.options.apple_double,
+                    )),
+                    None => preferences::mac_metadata_line(self.extraction_apple_double()),
+                });
             self.extraction.metadata_review = Some(Review::preview(preview, mac_metadata));
         } else {
             // A held worker can return multiple conflict lists on the same
@@ -342,6 +412,53 @@ impl ArchiveWorkspace {
             };
             self.extraction.state = ExtractionState::Conflicts(Box::new(conflicts));
         }
+    }
+
+    /// The job of the presented extraction found `count` `._` files with
+    /// macOS metadata and waits for what to do with them.
+    pub(super) fn ask_mac_metadata(&mut self, count: u64) {
+        let Some(request) = &self.extraction.request else {
+            return;
+        };
+        let subject = if self.extraction.background_review {
+            // The window may show another archive by now.
+            format!("“{}” has", nested::chain_label(&request.document.snapshot))
+        } else if request.selection == ExtractionSelection::All && request.filter.is_none() {
+            "This archive has".into()
+        } else {
+            "The selection has".into()
+        };
+        let checking = std::mem::take(&mut self.extraction.checking);
+        self.extraction.open = true;
+        self.extraction.state = ExtractionState::Editing;
+        self.extraction.metadata_review = Some(Review {
+            stage: Stage::MacMetadata(MacMetadataQuestion {
+                subject,
+                count,
+                checking,
+            }),
+            policy: None,
+            mac_metadata: None,
+            alert: None,
+        });
+        self.status = "Choose what to do with the macOS metadata.".into();
+        self.error = None;
+    }
+
+    /// Go on with the extraction that asked, with `choice` for its macOS
+    /// metadata.
+    fn extract_with_mac_metadata(
+        &mut self,
+        choice: AppleDoubleChoice,
+        answer: MacMetadataAnswer,
+        checking: bool,
+        context: &egui::Context,
+    ) {
+        if let Some(request) = &mut self.extraction.request {
+            request.options.apple_double = choice;
+            request.mac_metadata = answer;
+        }
+        self.run_extraction(checking, context);
     }
 
     #[cfg(feature = "native-capture")]
@@ -405,6 +522,28 @@ impl ArchiveWorkspace {
             return;
         };
         match (&mut review.stage, answer) {
+            (Stage::MacMetadata(question), NativeAlertAnswer::Action(index)) => {
+                let checking = question.checking;
+                match mac_metadata_choices().nth(index) {
+                    Some(choice) => self.extract_with_mac_metadata(
+                        choice,
+                        MacMetadataAnswer::Asked,
+                        checking,
+                        context,
+                    ),
+                    None => self.cancel_extraction_review(),
+                }
+            }
+            // The extraction can go on without the question.
+            (Stage::MacMetadata(question), NativeAlertAnswer::Unavailable(reason)) => {
+                eprintln!("arcforge: could not ask about macOS metadata: {reason}");
+                self.extract_with_mac_metadata(
+                    AppleDoubleChoice::default(),
+                    MacMetadataAnswer::Unavailable,
+                    question.checking,
+                    context,
+                );
+            }
             (Stage::Choose, NativeAlertAnswer::Action(1)) => {
                 if let Some(request) = &mut self.extraction.request {
                     request.options.preserve_metadata = true;

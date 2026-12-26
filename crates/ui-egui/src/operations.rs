@@ -16,6 +16,7 @@ use arcforge_core::jobs::{
     Claims, JobConcurrency, JobId, JobKind, JobOutcome, JobState, ProgressView,
 };
 
+use super::extraction_metadata::MacMetadataAnswer;
 use super::jobs::{Completed, PreparedDocument, Reply, Request, Task, Ticket};
 use super::password_prompt::{Purpose, Retry};
 use super::queue::JobQueue;
@@ -102,6 +103,7 @@ impl Operation {
                     folders: request.folders,
                     destination: request.destination,
                     options: request.options,
+                    ask_mac_metadata: request.mac_metadata == MacMetadataAnswer::Wanted,
                     filter: request.filter,
                     after: request.after,
                     #[cfg(feature = "native-capture")]
@@ -116,6 +118,7 @@ impl Operation {
                     folders: request.folders,
                     destination: request.destination,
                     options: request.options,
+                    ask_mac_metadata: request.mac_metadata == MacMetadataAnswer::Wanted,
                     filter: request.filter,
                     after: request.after,
                 }
@@ -802,6 +805,7 @@ impl ArchiveWorkspace {
             && let Some(reviewed) = &self.extraction.request
         {
             request.options.clone_from(&reviewed.options);
+            request.mac_metadata = reviewed.mac_metadata;
             *check = checking;
         }
     }
@@ -984,6 +988,12 @@ impl ArchiveWorkspace {
             );
             return;
         }
+        if let Operation::Extract { request, .. } = &operation
+            && request.mac_metadata == MacMetadataAnswer::Unavailable
+            && let Ok(Completed::Extraction(report)) = &mut reply.result
+        {
+            report.could_not_ask_apple_double(request.options.apple_double);
+        }
         let finished = self.activity.queued_finished(&reply);
         let (outcome, over) = match operation {
             Operation::Test { document, label } => (
@@ -1017,7 +1027,7 @@ impl ArchiveWorkspace {
             Operation::Transfer { .. } => {
                 let outcome = outcome_of(&reply.result);
                 let result = match reply.result {
-                    Ok(Completed::TransferPrepared(paths, changed)) => Ok((paths, changed)),
+                    Ok(Completed::TransferPrepared(items)) => Ok(items),
                     Ok(_) => Err("the items could not be extracted".to_owned()),
                     Err(ArchiveError::Cancelled) => Err("preparing them was stopped".to_owned()),
                     Err(error) => Err(super::native_path::archive_error(&error)),

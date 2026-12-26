@@ -19,7 +19,7 @@ native combo box, verify Extract stays disabled, and leave the review open.
 With -Kind extraction-progress, capture the identified native progress bar
 and invoke Cancel extraction, or the background button with -ContinueInBackground.
 With -MacMetadata the alert is macOS Metadata in Archives with Leave Out active,
-whose buttons must be Leave out|Keep as ._ files|Cancel; the helper cancels it.
+whose buttons must be Leave out|Ask|Keep as ._ files|Cancel; the helper cancels it.
 With -TurnOnDirectMode the alert asks before Direct Mode turns on, with
 Turn On and Cancel. When a button has no automation ID, verify the question
 about the disposable archive and invoke the Turn On element itself.
@@ -172,12 +172,12 @@ try {
         }
     }
     if ($MacMetadata) {
-        # Windows cannot apply macOS metadata, so it offers two choices,
-        # in sentence case like every alert ArcForge asks (#494).
+        # Windows cannot apply macOS metadata, so it offers three choices,
+        # in sentence case like every alert ArcForge asks (#494, #1108).
         if ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or $WriteLimits -or $ExtractWithMetadata -or
-            $Buttons -cne 'Leave out|Keep as ._ files|Cancel' -or
+            $Buttons -cne 'Leave out|Ask|Keep as ._ files|Cancel' -or
             $StageChanges -or $WaitForExpiry -or $PasswordPrompt -or $CreationAction) {
-            throw 'macOS Metadata in Archives requires the owned ArcForge alert with its two sentence-case choices.'
+            throw 'macOS Metadata in Archives requires the owned ArcForge alert with its three sentence-case choices.'
         }
     }
     if ($ExtractionReport -and ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or

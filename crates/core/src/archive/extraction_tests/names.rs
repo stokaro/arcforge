@@ -477,29 +477,39 @@ fn a_name_that_is_taken_while_the_extraction_runs_gets_the_next_number() {
 }
 
 #[test]
-fn a_path_out_of_the_destination_is_refused_with_every_choice() {
+fn a_path_that_is_not_below_the_destination_is_refused_or_brought_there() {
     for name in ["../up", "/abs", "a//b", "C:/x"] {
         let fixture = Fixture::new(&[
             Entry::file(name, b"data"),
             Entry::file("same", b"one"),
             Entry::file("same", b"two"),
         ]);
-        for choice in [NameChoice::Change, NameChoice::Stop] {
-            let options = names(choice);
-            for result in [
-                fixture.extract_as(&options).map(drop),
-                fixture.preview_as(&options).map(drop),
-            ] {
-                assert!(
-                    matches!(
-                        result,
-                        Err(ArchiveError::UnsafeEntryPath { entry_id: 0, .. })
-                    ),
-                    "{name}: {result:?}"
-                );
-            }
+        let options = names(NameChoice::Stop);
+        for result in [
+            fixture.extract_as(&options).map(drop),
+            fixture.preview_as(&options).map(drop),
+        ] {
+            assert!(
+                matches!(
+                    result,
+                    Err(ArchiveError::UnsafeEntryPath { entry_id: 0, .. })
+                ),
+                "{name}: {result:?}"
+            );
         }
         assert!(!fixture.output().exists());
+        let options = names(NameChoice::Change);
+        let preview = fixture.preview_as(&options).unwrap();
+        let report = fixture.extract_as(&options).unwrap();
+        let left_out = u64::from(name == "../up");
+        assert_eq!(report.left_out(), left_out, "{name}: {report:?}");
+        assert_eq!(report.files_written, 3 - left_out, "{name}: {report:?}");
+        assert_eq!(
+            (preview.relative_paths, report.relative_paths),
+            (1 - left_out, 1 - left_out)
+        );
+        assert_eq!(preview.warnings, report.warnings);
+        assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 2);
     }
 }
 

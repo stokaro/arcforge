@@ -20,8 +20,8 @@ use arcforge_core::archive::preset::{PasswordPolicy, Preset, PresetKind};
 use arcforge_core::archive::{AppleDoubleChoice, ArchiveError, FilterRules, escape_display};
 use arcforge_core::jobs::JobConcurrency;
 use arcforge_core::settings::{
-    self, ARCHIVE_COLUMN_SLOTS, Appearance, DesktopToolbar, FavoritePlace, PaneSizes, Settings,
-    SizeUnits, WindowSize, ZipWriteProfile,
+    self, ARCHIVE_COLUMN_SLOTS, Appearance, AppleDoublePolicy, DesktopToolbar, FavoritePlace,
+    PaneSizes, Settings, SizeUnits, WindowSize, ZipWriteProfile,
     saved::{Saved, SavedList},
 };
 use arcforge_core::{BuildVariant, EditionFeature};
@@ -68,7 +68,7 @@ pub(super) enum Change {
     },
     FoldersFirst(bool),
     ZipWriteProfile(ZipWriteProfile),
-    AppleDouble(AppleDoubleChoice),
+    AppleDouble(AppleDoublePolicy),
     Window(WindowSize),
     Favorites(Vec<FavoritePlace>),
     RecentArchive {
@@ -238,7 +238,7 @@ impl Change {
             }
             Self::FoldersFirst(value) => settings.set_folders_first(*value),
             Self::ZipWriteProfile(profile) => settings.set_zip_write_profile(*profile),
-            Self::AppleDouble(choice) => settings.set_apple_double(*choice),
+            Self::AppleDouble(policy) => settings.set_apple_double(*policy),
             Self::Window(size) => settings.set_window_size(*size),
             Self::Favorites(places) => settings.set_favorite_places(places),
             Self::RecentArchive { change, bookmark } => {
@@ -590,7 +590,15 @@ fn mac_metadata_title() -> String {
 
 #[derive(Default)]
 pub(super) struct MacMetadataDialog {
-    alert: Option<(NativeAlertFuture, Waker, Vec<AppleDoubleChoice>)>,
+    alert: Option<(NativeAlertFuture, Waker, Vec<AppleDoublePolicy>)>,
+}
+
+/// A choice of the setting as its alert, Settings and a preset name it.
+pub(super) fn mac_metadata_policy_name(policy: AppleDoublePolicy) -> String {
+    match policy {
+        AppleDoublePolicy::Ask => "Ask".into(),
+        AppleDoublePolicy::Always(choice) => mac_metadata_name(choice),
+    }
 }
 
 /// A choice for macOS metadata in archives as the alert's button names it.
@@ -605,26 +613,29 @@ pub(super) fn mac_metadata_name(choice: AppleDoubleChoice) -> String {
 /// The macOS Metadata in Archives alert for the `current` choice: one
 /// action for each choice this system offers, the current one first so that it is
 /// the default button, and the choices in the order of the actions. macOS
-/// has three; Windows and Linux, which cannot apply the metadata, two.
+/// has four; Windows and Linux, which cannot apply the metadata, three.
 pub(super) fn mac_metadata_alert(
-    current: AppleDoubleChoice,
+    current: AppleDoublePolicy,
     appearance: Appearance,
-) -> (NativeAlert, Vec<AppleDoubleChoice>) {
-    fn describe(choice: AppleDoubleChoice) -> String {
-        let effect = match choice {
-            AppleDoubleChoice::Apply => {
+) -> (NativeAlert, Vec<AppleDoublePolicy>) {
+    fn describe(policy: AppleDoublePolicy) -> String {
+        let effect = match policy {
+            AppleDoublePolicy::Ask => {
+                "you choose for each extraction that has such files, before anything is written."
+            }
+            AppleDoublePolicy::Always(AppleDoubleChoice::Apply) => {
                 "set as the extended attributes, Finder info and resource fork of the extracted file or folder; no ._ file is written."
             }
-            AppleDoubleChoice::Keep => {
+            AppleDoublePolicy::Always(AppleDoubleChoice::Keep) => {
                 "each written as an ordinary file with its exact bytes, like any other file."
             }
-            AppleDoubleChoice::Skip => "neither applied nor written.",
+            AppleDoublePolicy::Always(AppleDoubleChoice::Skip) => "neither applied nor written.",
         };
-        format!("{} · {effect}", mac_metadata_name(choice))
+        format!("{} · {effect}", mac_metadata_policy_name(policy))
     }
-    let choices: Vec<AppleDoubleChoice> = std::iter::once(current)
+    let choices: Vec<AppleDoublePolicy> = std::iter::once(current)
         .chain(
-            AppleDoubleChoice::AVAILABLE
+            AppleDoublePolicy::AVAILABLE
                 .iter()
                 .copied()
                 .filter(|choice| *choice != current),
@@ -643,13 +654,12 @@ pub(super) fn mac_metadata_alert(
     detail.push_str("\n\nApplies to Extract. A ._ file that holds more than metadata is always an ordinary file.");
     let actions = choices
         .iter()
-        .map(|choice| AlertAction {
-            label: mac_metadata_name(*choice).into(),
-            access_key: match choice {
-                AppleDoubleChoice::Apply => 'A',
-                AppleDoubleChoice::Keep => 'K',
-                AppleDoubleChoice::Skip => 'L',
+        .map(|policy| match policy {
+            AppleDoublePolicy::Ask => AlertAction {
+                label: mac_metadata_policy_name(*policy).into(),
+                access_key: 'S',
             },
+            AppleDoublePolicy::Always(choice) => mac_metadata_action(*choice),
         })
         .collect();
     (
@@ -670,12 +680,25 @@ pub(super) fn mac_metadata_alert(
     )
 }
 
+/// The button of `choice`, in the setting's alert and in the question of an
+/// extraction.
+pub(super) fn mac_metadata_action(choice: AppleDoubleChoice) -> AlertAction {
+    AlertAction {
+        label: mac_metadata_name(choice).into(),
+        access_key: match choice {
+            AppleDoubleChoice::Apply => 'A',
+            AppleDoubleChoice::Keep => 'K',
+            AppleDoubleChoice::Skip => 'L',
+        },
+    }
+}
+
 /// The line of an extraction review of an archive with AppleDouble members:
 /// which choice applies, and the command that changes it.
-pub(super) fn mac_metadata_line(choice: AppleDoubleChoice) -> String {
+pub(super) fn mac_metadata_line(policy: AppleDoublePolicy) -> String {
     format!(
         "macOS metadata in ._ files: {}. Change it with {}",
-        mac_metadata_name(choice),
+        mac_metadata_policy_name(policy),
         mac_metadata_command()
     )
 }
@@ -886,19 +909,19 @@ impl ArchiveWorkspace {
         }
     }
 
-    pub(super) fn set_apple_double_choice(
+    pub(super) fn set_apple_double_policy(
         &mut self,
-        choice: AppleDoubleChoice,
+        policy: AppleDoublePolicy,
         context: &egui::Context,
     ) {
-        self.apple_double_choice = choice;
-        self.save_setting(Change::AppleDouble(choice), context);
+        self.apple_double_policy = policy;
+        self.save_setting(Change::AppleDouble(policy), context);
     }
 
     #[cfg(feature = "native-capture")]
     pub(super) fn capture_mac_metadata_alert(&self) -> Option<NativeAlert> {
         self.mac_metadata_dialog.as_ref()?.alert.as_ref()?;
-        Some(mac_metadata_alert(self.apple_double_choice, self.appearance).0)
+        Some(mac_metadata_alert(self.apple_double_policy, self.appearance).0)
     }
 
     pub(super) fn service_mac_metadata<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
@@ -910,7 +933,7 @@ impl ArchiveWorkspace {
             return;
         };
         if dialog.alert.is_none() {
-            let (alert, choices) = mac_metadata_alert(self.apple_double_choice, self.appearance);
+            let (alert, choices) = mac_metadata_alert(self.apple_double_policy, self.appearance);
             dialog.alert = present_alert(&mut self.native_alerts, alert, parent).map(|future| {
                 (
                     future,
@@ -931,9 +954,11 @@ impl ArchiveWorkspace {
             match answer {
                 NativeAlertAnswer::Action(index) if index < choices.len() => {
                     let chosen = choices[index];
-                    self.status =
-                        format!("macOS metadata in archives · {}", mac_metadata_name(chosen));
-                    self.set_apple_double_choice(chosen, context);
+                    self.status = format!(
+                        "macOS metadata in archives · {}",
+                        mac_metadata_policy_name(chosen)
+                    );
+                    self.set_apple_double_policy(chosen, context);
                 }
                 NativeAlertAnswer::Unavailable(reason) => {
                     self.error = Some(escape_display(&format!(
@@ -996,7 +1021,7 @@ impl ArchiveWorkspace {
         self.appearance = Appearance::System;
         super::appearance::apply(context, self.appearance);
         self.zip_write_profile = ZipWriteProfile::default();
-        self.apple_double_choice = AppleDoubleChoice::default();
+        self.apple_double_policy = AppleDoublePolicy::default();
         self.preferred_editors.clear();
         self.set_display_choices(SizeUnits::default(), false);
         self.leave_out_download_mark = false;
@@ -1166,7 +1191,7 @@ impl ArchiveWorkspace {
                 self.show_desktop_toolbar = settings.desktop_toolbar_visible();
                 self.appearance = settings.appearance();
                 self.zip_write_profile = settings.zip_write_profile();
-                self.apple_double_choice = settings.apple_double();
+                self.apple_double_policy = settings.apple_double();
                 self.preferred_editors = settings.preferred_editors();
                 self.set_display_choices(settings.size_units(), settings.relative_dates());
                 self.leave_out_download_mark = settings.leave_out_download_mark();

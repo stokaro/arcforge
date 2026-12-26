@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use super::extraction::{portable_collision_key, validate_archive_path};
+use super::extraction::{below_destination, check_reach, portable_collision_key};
 use super::{
     ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryId,
     EntryKind, ExtractionLimits, FilenameChoice, FilenameEncoding, FilenamePolicy, NameCandidate,
@@ -609,10 +609,13 @@ fn check_paths(
         } else {
             &entry.name.display
         };
-        if let Err(error) = validate_archive_path(entry.id, path, &path_limits) {
-            add_problem(rows, indexes, entry.id, error.to_string(), budget)?;
+        // An extraction leaves out an entry that would leave its destination,
+        // and writes the others.
+        let Some(path) = below_destination(path, entry.kind == EntryKind::Directory)
+            .filter(|path| check_reach(entry.id, path, &path_limits).is_ok())
+        else {
             continue;
-        }
+        };
         let components: Vec<_> = path.split('/').collect();
         let mut prefix = String::new();
         for (index, component) in components.iter().enumerate() {

@@ -310,7 +310,7 @@ pub(crate) const TOPICS: &[Topic] = &[
                 ),
                 (
                     "11",
-                    "test, hash or extract worked, but could not read or check everything",
+                    "test, hash or extract worked, but could not read or check everything, or left something out",
                 ),
                 ("12", "A limit stopped test or hash"),
                 (

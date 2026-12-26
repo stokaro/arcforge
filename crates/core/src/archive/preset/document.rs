@@ -16,10 +16,16 @@ use crate::archive::post_action::{self, PostActionPlan};
 use crate::archive::rar::RarRecoveryVolumes;
 use crate::archive::tar::TarVariant;
 use crate::archive::{AppleDoubleChoice, ConflictChoice, FilterRules, Placement, escape_display};
+use crate::settings::AppleDoublePolicy;
 
-/// The newest version this ArcForge reads. Only a preset that uses a
-/// naming rule needs version 2. Older ArcForge versions preserve it opaquely.
-pub const PRESET_VERSION: u32 = 2;
+/// The newest version this ArcForge reads. A preset has the lowest version
+/// that has all it uses. Older ArcForge versions preserve a newer one
+/// opaquely.
+pub const PRESET_VERSION: u32 = ASK_APPLE_DOUBLE_VERSION;
+/// The first version with a naming rule.
+const NAME_PATTERN_VERSION: u32 = 2;
+/// The first version that can ask what to do with macOS metadata.
+const ASK_APPLE_DOUBLE_VERSION: u32 = 3;
 
 /// Why a preset cannot be read. Nothing was changed, and no text in it
 /// repeats what a password setting holds.
@@ -114,10 +120,11 @@ const CONFLICTS: Words<ConflictChoice> = &[
     ("keep_newer", ConflictChoice::KeepNewer),
     ("merge", ConflictChoice::Merge),
 ];
-const APPLE_DOUBLE: Words<AppleDoubleChoice> = &[
-    ("apply", AppleDoubleChoice::Apply),
-    ("keep", AppleDoubleChoice::Keep),
-    ("skip", AppleDoubleChoice::Skip),
+const APPLE_DOUBLE: Words<AppleDoublePolicy> = &[
+    ("ask", AppleDoublePolicy::Ask),
+    ("apply", AppleDoublePolicy::Always(AppleDoubleChoice::Apply)),
+    ("keep", AppleDoublePolicy::Always(AppleDoubleChoice::Keep)),
+    ("skip", AppleDoublePolicy::Always(AppleDoubleChoice::Skip)),
 ];
 
 fn word<T: PartialEq>(words: Words<T>, value: &T) -> String {
@@ -312,7 +319,7 @@ impl From<&CreatePreset> for StoredCreate {
     fn from(preset: &CreatePreset) -> Self {
         Self {
             version: if preset.name_pattern.is_some() {
-                PRESET_VERSION
+                NAME_PATTERN_VERSION
             } else {
                 1
             },
@@ -402,7 +409,7 @@ impl TryFrom<StoredCreate> for CreatePreset {
                 .name_pattern
                 .as_deref()
                 .map(|text| {
-                    if stored.version < 2 {
+                    if stored.version < NAME_PATTERN_VERSION {
                         return Err(wrong(
                             S::NamePattern,
                             "a name pattern needs preset version 2",
@@ -424,7 +431,11 @@ impl TryFrom<StoredCreate> for CreatePreset {
 impl From<&ExtractPreset> for StoredExtract {
     fn from(preset: &ExtractPreset) -> Self {
         Self {
-            version: 1,
+            version: if preset.apple_double == Some(AppleDoublePolicy::Ask) {
+                ASK_APPLE_DOUBLE_VERSION
+            } else {
+                1
+            },
             kind: PresetKind::Extract.name().into(),
             destination: preset.destination.as_ref().map(stored_destination),
             placement: preset.placement.map(|value| word(PLACEMENTS, &value)),
@@ -447,6 +458,11 @@ impl TryFrom<StoredExtract> for ExtractPreset {
 
     fn try_from(stored: StoredExtract) -> Result<Self, PresetError> {
         use PresetSetting as S;
+        let apple_double = value(APPLE_DOUBLE, S::AppleDouble, stored.apple_double)?;
+        if apple_double == Some(AppleDoublePolicy::Ask) && stored.version < ASK_APPLE_DOUBLE_VERSION
+        {
+            return Err(wrong(S::AppleDouble, "“ask” needs preset version 3"));
+        }
         Ok(Self {
             destination: stored.destination.map(destination).transpose()?,
             placement: value(PLACEMENTS, S::Placement, stored.placement)?,
@@ -455,7 +471,7 @@ impl TryFrom<StoredExtract> for ExtractPreset {
             flat: stored.flat,
             skip_empty_folders: stored.skip_empty_folders,
             preserve_metadata: stored.preserve_metadata,
-            apple_double: value(APPLE_DOUBLE, S::AppleDouble, stored.apple_double)?,
+            apple_double,
             leave_out_download_mark: stored.leave_out_download_mark,
             filter: stored.filter.as_ref().map(filter).transpose()?,
             password: stored.password.as_ref().map(password).transpose()?,

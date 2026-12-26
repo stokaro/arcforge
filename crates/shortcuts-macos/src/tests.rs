@@ -101,6 +101,50 @@ fn create_test_and_extract_round_trip() {
     assert_eq!(names(&target), ["Photos-extracted"]);
 }
 
+/// An action has no window for a question (#1108): with Ask in the settings
+/// it uses the default of the system, and the result says so.
+#[test]
+#[cfg(unix)]
+fn an_extraction_says_that_it_could_not_ask_about_macos_metadata() {
+    let root = tempfile::tempdir().unwrap();
+    let archive = root.path().join("Notes.zip");
+    let digits: Vec<u8> =
+        include_str!("../../../tests/fixtures/ditto-macos-appledouble-sequestered.zip.hex")
+            .bytes()
+            .filter(u8::is_ascii_hexdigit)
+            .collect();
+    let bytes: Vec<u8> = digits
+        .chunks(2)
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+        .collect();
+    fs::write(&archive, bytes).unwrap();
+    let settings = root.path().join("settings.json");
+    let done = if cfg!(target_os = "macos") {
+        "applied to the files"
+    } else {
+        "left out"
+    };
+    let note = format!(
+        "ArcForge could not ask what to do with the macOS metadata. It was {done}, the default on this system."
+    );
+    for (choice, says) in [("ask", true), ("skip", false)] {
+        fs::write(&settings, format!(r#"{{"apple_double":"{choice}"}}"#)).unwrap();
+        let target = root.path().join(choice);
+        fs::create_dir(&target).unwrap();
+        let mut request = extract(&archive, &target);
+        request.settings = Some(settings.clone());
+        let extracted = run(&Request::Extract(request), &Job::new());
+        assert_eq!(extracted.status, Status::Completed, "{extracted:?}");
+        assert_eq!(
+            extracted.message.contains(&note),
+            says,
+            "{}",
+            extracted.message
+        );
+        assert_eq!(names(&target.join("Notes-extracted")), ["Notes"]);
+    }
+}
+
 /// A new ZIP stores symbolic links as links; the message counts them
 /// apart from the files and warns about one that leads out.
 #[test]

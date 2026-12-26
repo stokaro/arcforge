@@ -367,6 +367,13 @@ impl BudgetReader {
         self.len
     }
 
+    /// Read as if the source had only its first `len` bytes.
+    pub fn show_only(&mut self, len: u64) {
+        self.len = len;
+        self.logical_len = len;
+        self.forget_prefetched();
+    }
+
     /// Freeze only the bounded directory/footer and the dependency's small
     /// discovery window. A second preflight must validate this exact copy before
     /// exposing it to the dependency: the source can change during this copy.

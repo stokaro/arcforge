@@ -145,12 +145,17 @@ impl ReviewedMetadata {
                 record,
                 *id,
                 encoded,
-                request.policy.choice_for(*id),
-                edits
-                    .renamed
-                    .get(id)
-                    .map(|name| &**name)
-                    .or_else(|| edits.utf8.get(id).map(|conversion| conversion.name())),
+                || {
+                    let new = edits.renamed.get(id).map(|name| &**name);
+                    new.or_else(|| edits.utf8.get(id).map(|conversion| conversion.name()))
+                        .map_or_else(
+                            || {
+                                let choice = request.policy.choice_for(*id);
+                                resolve_record_name(record, choice, source.code_page_names).display
+                            },
+                            str::to_owned,
+                        )
+                },
                 false,
                 edits.files.replaced.get(id),
             )? {
@@ -162,15 +167,7 @@ impl ReviewedMetadata {
             let id = index as EntryId;
             let record = &source.records[index];
             let encoded = serialized_copy(record, id, &plan.source_revision, edits, name)?;
-            if let Some(row) = entry_change(
-                record,
-                id,
-                encoded,
-                request.policy.choice_for(id),
-                Some(name),
-                true,
-                None,
-            )? {
+            if let Some(row) = entry_change(record, id, encoded, || name.to_owned(), true, None)? {
                 entries.push(row);
             }
         }
@@ -242,8 +239,7 @@ fn entry_change(
     record: &ProviderRecord,
     id: EntryId,
     encoded: SerializedRepresentation,
-    choice: FilenameChoice,
-    output_path: Option<&str>,
+    output_path: impl FnOnce() -> String,
     copy: bool,
     replacement: Option<&StagedInput>,
 ) -> Result<Option<RewriteEntryMetadata>, ArchiveError> {
@@ -295,13 +291,9 @@ fn entry_change(
     {
         return Ok(None);
     }
-    let output_path = output_path.map_or_else(
-        || resolve_record_name(record, choice).display,
-        str::to_owned,
-    );
     Ok(Some(RewriteEntryMetadata {
         entry_id: id,
-        output_path,
+        output_path: output_path(),
         copy,
         local,
         central,

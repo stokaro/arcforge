@@ -735,3 +735,79 @@ fn chm_changed_bytes_never_panic_or_hang() {
     let opened = change_bytes(&original, (0..original.len()).step_by(211));
     assert!(opened > 100, "only {opened} copies opened");
 }
+
+/// 600 files on several pages of the directory.
+fn many_pages() -> (Vec<u8>, usize) {
+    let files: Vec<Entry> = (0..600)
+        .map(|index| stored(&format!("/page {index:03}.html"), 0, 1))
+        .collect();
+    let bytes = build(3, &files, b"1");
+    let pages = u32::from_le_bytes(bytes[0x60 + 0x2c..][..4].try_into().unwrap());
+    assert!(pages > 2);
+    (bytes, pages as usize)
+}
+
+const FIRST_PAGE: usize = 0x60 + 0x54;
+
+#[test]
+fn chm_the_list_is_read_from_its_first_page_whatever_the_header_names() {
+    let (good, pages) = many_pages();
+    let revision = |bytes: &[u8]| {
+        let (_folder, snapshot) = opened(bytes);
+        assert_eq!(snapshot.entries.len(), 600);
+        assert!(snapshot.warnings.is_empty(), "{:?}", snapshot.warnings);
+    };
+    revision(&good);
+    for named in 1..pages {
+        let mut bytes = good.clone();
+        bytes[0x60 + 0x20..][..4].copy_from_slice(&(named as u32).to_le_bytes());
+        for index in 1..pages {
+            let before = FIRST_PAGE + index * PAGE + 0x0c;
+            bytes[before..before + 4].copy_from_slice(&(index as u32 - 1).to_le_bytes());
+        }
+        revision(&bytes);
+    }
+}
+
+#[test]
+fn chm_a_page_beside_the_chain_is_damage_and_its_files_are_listed() {
+    let (mut bytes, pages) = many_pages();
+    // The first page says that it is the last one.
+    bytes[FIRST_PAGE + 0x10..][..4].copy_from_slice(&u32::MAX.to_le_bytes());
+    let (_folder, snapshot) = opened(&bytes);
+    assert_eq!(snapshot.entries.len(), 600);
+    let expected = format!(
+        "{} pages of its directory are not linked with the others",
+        pages - 1
+    );
+    assert!(
+        snapshot.warnings[0].contains(&expected),
+        "{:?}",
+        snapshot.warnings
+    );
+    assert!(snapshot.session.damage().unwrap().contains(&expected));
+}
+
+/// chmcmd of Free Pascal 3.2.2 wrote this file. 7-Zip lists all of its files.
+#[test]
+fn chm_every_file_of_a_help_by_free_pascal_is_listed() {
+    let bytes = crate::archive::provider_tests::everyday::corpus("chmcmd-pages.chm");
+    let (_folder, snapshot) = opened(&bytes);
+    let names = names(&snapshot);
+    assert_eq!(
+        names
+            .iter()
+            .filter(|name| name.starts_with("page-"))
+            .count(),
+        60
+    );
+    assert!(snapshot.session.damage().is_none());
+    for index in 0..60 {
+        let name = names
+            .iter()
+            .position(|name| name.starts_with(&format!("page-{index:02}")))
+            .unwrap();
+        let text = String::from_utf8(read(&snapshot, name as u64).unwrap()).unwrap();
+        assert!(text.contains(&format!("text {index}")), "{text}");
+    }
+}

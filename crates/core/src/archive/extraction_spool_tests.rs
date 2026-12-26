@@ -255,7 +255,46 @@ fn reviewed(
         &mut |_| {},
         point,
         review,
+        None,
     )
+}
+
+/// Extract `selection` with a choice that `choose` makes once the members
+/// are read. A review, for the items in the way, gets `on_conflict`.
+fn choosing(
+    snapshot: &ArchiveSnapshot,
+    selection: &ExtractionSelection,
+    output: &Path,
+    placement: Placement,
+    on_conflict: ConflictChoice,
+    choose: &mut dyn FnMut(u64) -> Result<AppleDoubleChoice, ArchiveError>,
+) -> Result<ExtractionReport, ArchiveError> {
+    let chosen = std::cell::Cell::new(AppleDoubleChoice::default());
+    let extracted = extract_archive_reviewed(
+        snapshot,
+        selection,
+        output,
+        &options(AppleDoubleChoice::default(), placement),
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+        ReviewPoint::OnConflicts,
+        &mut |_| {
+            Ok(ReviewAnswer::Extract(ExtractionOptions {
+                files: on_conflict,
+                ..options(chosen.get(), placement)
+            }))
+        },
+        Some(&mut |count| {
+            let choice = choose(count)?;
+            chosen.set(choice);
+            Ok(choice)
+        }),
+    )?;
+    match extracted {
+        Reviewed::Extracted(report) => Ok(*report),
+        Reviewed::Preview(preview) => panic!("a review nobody asked for: {preview:?}"),
+    }
 }
 
 /// Read every member of `snapshot`, as a review before the extraction did.
@@ -1737,4 +1776,179 @@ fn rar_links_and_copies_before_the_members_are_decoded_once() {
         );
         assert_eq!(fs::read(output.join("Notes/copy.txt")).unwrap(), large());
     }
+}
+
+/// The user may choose what happens to the members once they are read and
+/// counted (#1108). Whatever the choice is, the extraction goes on from
+/// that read, and is the same as one that started with the choice.
+#[test]
+fn a_choice_made_after_the_read_goes_on_from_the_held_stream() {
+    for kind in KINDS {
+        let folder = Folder::new();
+        let path = archive(&folder, kind);
+        for &choice in AppleDoubleChoice::AVAILABLE {
+            let output = folder.path(&format!("{choice:?}-chosen"));
+            let mut counts = Vec::new();
+            let (report, passes) = decodes(|| {
+                choosing(
+                    &open(&path),
+                    &ExtractionSelection::All,
+                    &output,
+                    Placement::NewDirectory,
+                    ConflictChoice::Stop,
+                    &mut |count| {
+                        counts.push(count);
+                        assert!(!output.exists());
+                        Ok(choice)
+                    },
+                )
+                .unwrap()
+            });
+            // `._plain` is no AppleDouble file, so nothing is asked about it.
+            assert_eq!((counts, passes), (vec![1], 1), "{kind:?} {choice:?}");
+            let separate = folder.path(&format!("{choice:?}-separate"));
+            let snapshot = open(&path);
+            read_members(&snapshot);
+            let expected = extract(
+                &snapshot,
+                &separate,
+                &options(choice, Placement::NewDirectory),
+            )
+            .unwrap();
+            assert_eq!(tree(&output), tree(&separate), "{kind:?} {choice:?}");
+            assert_eq!(summary(&report), summary(&expected), "{kind:?} {choice:?}");
+            assert_eq!(
+                output.join("__MACOSX/Notes/._a.txt").exists(),
+                choice == AppleDoubleChoice::Keep,
+                "{kind:?} {choice:?}"
+            );
+        }
+    }
+}
+
+/// Leave Out would need nothing more of the stream here, and Keep needs the
+/// member, so the read is held until the choice is known.
+#[test]
+fn a_member_that_is_kept_after_the_question_is_not_decoded_again() {
+    for kind in KINDS {
+        let folder = Folder::new();
+        let path = archive(&folder, kind);
+        let output = folder.path("out");
+        let (report, passes) = decodes(|| {
+            let snapshot = open(&path);
+            let member = id(&snapshot, "__MACOSX/Notes/._a.txt");
+            choosing(
+                &snapshot,
+                &ExtractionSelection::Entries(vec![member]),
+                &output,
+                Placement::NewDirectory,
+                ConflictChoice::Stop,
+                &mut |_| Ok(AppleDoubleChoice::Keep),
+            )
+            .unwrap()
+        });
+        assert_eq!((report.files_written, passes), (1, 1), "{kind:?}");
+        assert_eq!(
+            fs::read(output.join("__MACOSX/Notes/._a.txt")).unwrap(),
+            member()
+        );
+    }
+}
+
+#[test]
+fn the_items_in_the_way_are_reviewed_after_the_choice_in_the_same_read() {
+    for kind in KINDS {
+        for &choice in AppleDoubleChoice::AVAILABLE {
+            let folder = Folder::new();
+            let path = archive(&folder, kind);
+            let output = folder.path("out");
+            existing(&output);
+            let mut asked = 0;
+            let (report, passes) = decodes(|| {
+                choosing(
+                    &open(&path),
+                    &ExtractionSelection::All,
+                    &output,
+                    Placement::ExistingDirectory,
+                    ConflictChoice::Replace,
+                    &mut |_| {
+                        asked += 1;
+                        Ok(choice)
+                    },
+                )
+                .unwrap()
+            });
+            assert_eq!((asked, passes), (1, 1), "{kind:?} {choice:?}");
+            assert_eq!(report.replaced.len(), 2, "{kind:?} {choice:?}");
+            assert_eq!(fs::read(output.join("Notes/a.txt")).unwrap(), big());
+            assert_eq!(
+                output.join("__MACOSX/Notes/._a.txt").exists(),
+                choice == AppleDoubleChoice::Keep,
+                "{kind:?} {choice:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_canceled_choice_writes_nothing_and_removes_the_stage() {
+    for kind in KINDS {
+        let folder = Folder::new();
+        let path = archive(&folder, kind);
+        let output = folder.path("out");
+        let stages = Stages::new(&folder, &output, Placement::NewDirectory);
+        let result = choosing(
+            &open(&path),
+            &ExtractionSelection::All,
+            &output,
+            Placement::NewDirectory,
+            ConflictChoice::Stop,
+            &mut |_| {
+                assert_eq!(stages.staged(), waiting(), "{kind:?}");
+                Err(ArchiveError::Cancelled)
+            },
+        );
+        assert_eq!(result.unwrap_err(), ArchiveError::Cancelled, "{kind:?}");
+        assert!(!output.exists());
+        assert_eq!(stages.listed(), Vec::<String>::new());
+    }
+}
+
+/// The choice is about the `._` files among the selected entries. A file
+/// whose metadata was not selected has none, and neither has a `._` file
+/// that is an ordinary one.
+#[test]
+fn a_selection_without_metadata_starts_at_once() {
+    let folder = Folder::new();
+    let path = archive(&folder, Kind::SevenZip);
+    let choose = |name: &str, names: &[&str]| {
+        let snapshot = open(&path);
+        let ids = names.iter().map(|name| id(&snapshot, name)).collect();
+        let mut counts = Vec::new();
+        let report = choosing(
+            &snapshot,
+            &ExtractionSelection::Entries(ids),
+            &folder.path(name),
+            Placement::NewDirectory,
+            ConflictChoice::Stop,
+            &mut |count| {
+                counts.push(count);
+                Ok(AppleDoubleChoice::Keep)
+            },
+        )
+        .unwrap();
+        assert_eq!(report.status, ExtractionStatus::Completed, "{name}");
+        (counts, report.apple_double.len())
+    };
+    // The default of the system applies: only macOS has a use for the member.
+    let applied = usize::from(cfg!(target_os = "macos"));
+    assert_eq!(choose("item", &["Notes/a.txt"]), (vec![], applied));
+    assert_eq!(
+        choose("ordinary", &["Notes/plain", "__MACOSX/Notes/._plain"]),
+        (vec![], 0)
+    );
+    assert_eq!(
+        choose("both", &["Notes/a.txt", "__MACOSX/Notes/._a.txt"]),
+        (vec![1], 1)
+    );
 }

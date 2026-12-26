@@ -75,7 +75,7 @@ zlib-rs = { version = "0.6.9", default-features = false, features = ["std", "rus
 # called directly because flate2 builds one backend (#875). The version
 # flate2's own miniz_oxide backend uses, so the output is what ArcForge wrote
 # before.
-miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-alloc"] }
+miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-alloc", "block-boundary"] }
 crc32fast = "1"
 # LHA members, using the checked tree traversal from the legacy archive study.
 delharc = { version = "0.8.0", default-features = false, features = ["std", "no-unsafe-assertions", "lh1", "lhx", "lz", "pm", "extend"] }

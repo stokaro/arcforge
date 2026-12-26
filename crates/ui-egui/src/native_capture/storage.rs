@@ -15,10 +15,10 @@ pub(super) const SPLIT_MISSING: &str = "Missing ZIP volume";
 pub(super) const SPLIT_DAMAGED: &str = "Damaged split ZIP";
 pub(super) const SPLIT_FIRST: &str = "Field.z01";
 const APPLE_DOUBLE: &str = "Notes from macOS.tar.gz";
-const EXTRACTION_FOLDER: &str = "Extracted Notes";
+pub(super) const EXTRACTION_FOLDER: &str = "Extracted Notes";
 /// The ZIP Finder's Compress would write, with one more AppleDouble file
 /// that describes nothing (scenes 101 to 104).
-const FINDER_ZIP: &str = "Notes from Finder.zip";
+pub(super) const FINDER_ZIP: &str = "Notes from Finder.zip";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadyCompound {

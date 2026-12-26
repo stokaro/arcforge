@@ -295,15 +295,24 @@ fn unsafe_paths_are_rejected_before_destination_creation() {
     for name in [
         "../outside",
         "/absolute",
-        "C:drive",
         "C:/drive",
         "folder//file",
-        "./file",
         "folder/../file",
         "a\0b",
     ] {
         let fixture = Fixture::new(&[Entry::file(name, b"data")]);
-        let result = fixture.extract(ExtractionSelection::All);
+        let result = extract_archive_with(
+            &fixture.snapshot(),
+            &ExtractionSelection::All,
+            &fixture.output(),
+            &ExtractionOptions {
+                names: NameChoice::Stop,
+                ..ExtractionOptions::default()
+            },
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        );
         assert!(
             matches!(result, Err(ArchiveError::UnsafeEntryPath { .. })),
             "{name:?}: {result:?}"
@@ -333,19 +342,12 @@ fn a_name_that_only_windows_refuses_is_written_as_it_is_elsewhere() {
         ("Icon\r", "Icon_"),
         ("a?b", "a_b"),
         ("dev-disk\\x2duuid.mount", "dev-disk_x2duuid.mount"),
-        // A path to another computer there.
-        ("\\\\server\\share", ""),
+        // A path to another computer there. Its name is one file, without a
+        // backslash, below the destination.
+        ("\\\\server\\share", "__server_share"),
     ] {
         let fixture = Fixture::new(&[Entry::file(name, b"data")]);
         let result = fixture.extract(ExtractionSelection::All);
-        if cfg!(windows) && on_windows.is_empty() {
-            assert!(
-                matches!(result, Err(ArchiveError::UnsafeEntryPath { .. })),
-                "{name:?}: {result:?}"
-            );
-            assert!(!fixture.output().exists(), "{name:?}");
-            continue;
-        }
         let written = if cfg!(windows) { on_windows } else { name };
         let report = result.unwrap();
         let changed: usize = cfg!(windows).into();
@@ -353,6 +355,41 @@ fn a_name_that_only_windows_refuses_is_written_as_it_is_elsewhere() {
         let output = fixture.output().join(written);
         assert_eq!(fs::read(output).unwrap(), b"data", "{name:?}");
     }
+}
+
+/// The list of a large archive takes much memory. An extraction copies it only
+/// for paths that it changes, and without what it does not read.
+#[test]
+fn the_list_is_copied_only_for_paths_that_change() {
+    let fixture = Fixture::new(&[
+        Entry::file("/etc/hosts", b"one"),
+        Entry::file("plain.txt", b"two"),
+    ]);
+    let snapshot = fixture.snapshot();
+    let below = |ids: &[EntryId], names| {
+        let selection = ExtractionSelection::ExactEntries(ids.to_vec());
+        Below::of(&snapshot, &selection, names)
+    };
+    // As a drag of the second item asks for.
+    for shared in [
+        below(&[1], NameChoice::Change),
+        below(&[0, 1], NameChoice::Stop),
+    ] {
+        assert!(matches!(shared.snapshot, Cow::Borrowed(_)));
+        assert!(shared.changed.is_empty());
+    }
+    let changed = below(&[0, 1], NameChoice::Change);
+    assert_eq!(changed.changed, HashSet::from([0]));
+    for (entry, name) in changed
+        .snapshot
+        .entries
+        .iter()
+        .zip(["etc/hosts", "plain.txt"])
+    {
+        assert_eq!(entry.name.display, name);
+        assert!(entry.raw_name_hex.is_empty() && entry.warnings.is_empty());
+    }
+    assert!(!snapshot.entries[0].raw_name_hex.is_empty());
 }
 
 /// ZIP requires `/`, but some programs on Windows write a backslash, as .NET
@@ -377,11 +414,11 @@ fn a_backslash_in_a_zip_from_windows_separates_folders_on_every_system() {
         b"data"
     );
     let (fixture, result) = extract("\\\\server\\share");
-    assert!(
-        matches!(result, Err(ArchiveError::UnsafeEntryPath { .. })),
-        "{result:?}"
+    assert_eq!(result.unwrap().relative_paths, 1);
+    assert_eq!(
+        fs::read(fixture.output().join("server").join("share")).unwrap(),
+        b"data"
     );
-    assert!(!fixture.output().exists());
 }
 
 #[test]
@@ -475,7 +512,7 @@ fn links_special_files_and_existing_destinations_are_never_overwritten() {
         let fixture = Fixture::new(&[
             Entry {
                 mode,
-                ..Entry::file("device", b"../outside")
+                ..Entry::file("device", b"")
             },
             Entry::file("file", b"kept"),
         ]);
@@ -491,16 +528,14 @@ fn links_special_files_and_existing_destinations_are_never_overwritten() {
         assert!(fs::symlink_metadata(fixture.output().join("device")).is_err());
         assert_eq!(fs::read(fixture.output().join("file")).unwrap(), b"kept");
     }
-    // Another kind of special entry still blocks the extraction.
+    // So is an entry of a type that nothing is known about.
     let fixture = Fixture::new(&[Entry {
         mode: 0o170600,
         ..Entry::file("odd", b"x")
     }]);
-    assert!(matches!(
-        fixture.extract(ExtractionSelection::All),
-        Err(ArchiveError::Unsupported(_))
-    ));
-    assert!(!fixture.output().exists());
+    let report = fixture.extract(ExtractionSelection::All).unwrap();
+    assert_eq!(report.skipped[0].reason, SkipReason::UnknownType);
+    assert!(!report.is_complete() && !report.wrote_something());
     // A link out of the destination is refused for itself, and nothing is
     // written in its place.
     let fixture = Fixture::new(&[
@@ -651,14 +686,6 @@ fn path_and_plan_budgets_are_enforced_before_destination_creation() {
     let fixture = Fixture::new(&[Entry::file("one/two/file", b"data")]);
     let snapshot = fixture.snapshot();
     for limits in [
-        ExtractionLimits {
-            max_path_depth: 2,
-            ..Default::default()
-        },
-        ExtractionLimits {
-            max_path_bytes: 5,
-            ..Default::default()
-        },
         ExtractionLimits {
             max_plan_bytes: 4,
             ..Default::default()
@@ -2064,4 +2091,43 @@ fn a_rename_over_an_empty_folder_replaces_nothing_else() {
     // A rename that fails takes the empty folder away again.
     rename_over_empty_folder(&dir, "missing", &dir, "other").unwrap_err();
     assert!(!dir.exists("other"));
+}
+
+#[test]
+fn a_path_past_the_bounds_is_left_out_alone() {
+    let fixture = Fixture::new(&[
+        Entry::file("one/two/file", b"data"),
+        Entry::file("a", b"data"),
+    ]);
+    for (limits, reason) in [
+        (
+            ExtractionLimits {
+                max_path_depth: 2,
+                ..Default::default()
+            },
+            "more folders",
+        ),
+        (
+            ExtractionLimits {
+                max_path_bytes: 5,
+                ..Default::default()
+            },
+            "longer than",
+        ),
+    ] {
+        let report = extract_archive(
+            &fixture.snapshot(),
+            &ExtractionSelection::All,
+            &fixture.output(),
+            &limits,
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(report.skipped.len(), 1);
+        assert_eq!(report.skipped[0].reason, SkipReason::UnsafePath);
+        assert!(report.warnings[0].contains(reason), "{:?}", report.warnings);
+        assert_eq!(fs::read(fixture.output().join("a")).unwrap(), b"data");
+        fs::remove_dir_all(fixture.output()).unwrap();
+    }
 }

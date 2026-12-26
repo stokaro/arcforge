@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use super::saved::{Saved, SavedError, SavedList, SavedValue};
-use super::{APPLE_DOUBLE, LEAVE_OUT_DOWNLOAD_MARK, Settings, ZIP_WRITE_PROFILE, ZipWriteProfile};
+use super::{LEAVE_OUT_DOWNLOAD_MARK, Settings, ZIP_WRITE_PROFILE, ZipWriteProfile};
 use crate::archive::credentials::CredentialId;
 use crate::archive::preset::{
     ExtractPreset, PasswordPolicy, Preset, PresetError, PresetFile, PresetKind,
@@ -284,14 +284,7 @@ impl Settings {
     /// they did not choose is `None`.
     pub fn extraction_choices(&self) -> ExtractPreset {
         ExtractPreset {
-            // A choice this system does not offer is none, as in
-            // `apple_double`.
-            apple_double: self
-                .values
-                .get(APPLE_DOUBLE)
-                .and_then(Value::as_str)
-                .and_then(crate::archive::AppleDoubleChoice::from_key)
-                .filter(|choice| choice.is_available()),
+            apple_double: self.saved_apple_double(),
             leave_out_download_mark: self
                 .values
                 .get(LEAVE_OUT_DOWNLOAD_MARK)
@@ -399,7 +392,7 @@ mod tests {
 
         // A preset this version cannot read is not shown, and stays chosen.
         let mut newer = super::tests::settings(json!({
-            "presets": [{"id": "n", "name": "Newer", "value": {"version": 3, "kind": "create"}}],
+            "presets": [{"id": "n", "name": "Newer", "value": {"version": 4, "kind": "create"}}],
             "drop_bar_presets": {"n": true},
         }));
         assert!(newer.drop_bar_presets().is_empty());
@@ -412,7 +405,7 @@ mod tests {
     /// and changes nothing in them.
     #[test]
     fn a_newer_preset_survives_every_change_and_the_export() {
-        let newer = json!({"version": 3, "kind": "create", "swarm": {"nodes": 3}});
+        let newer = json!({"version": 4, "kind": "create", "swarm": {"nodes": 3}});
         let damaged = json!({"version": 1, "kind": "create", "password": "letmein"});
         let mut settings = settings(json!({
             "presets": [

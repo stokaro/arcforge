@@ -44,3 +44,12 @@ python3 -B research/installer-fixtures/inno-records.py \
   6.6.0=6_6_0.pas 6.6.1=6_6_1.pas 6.7.0=6_7_4.pas 7.0.0.1=7_0_0_2.pas \
   7.0.0.3=7_1_0.pas 7.1.1=7_1_1.pas > tests/fixtures/inno/records.txt
 ```
+
+[`samples.py`](../../research/installer-fixtures/samples.py) makes scripts for
+the compilers of the author. The fixtures `real-*.bin` are parts of what they
+wrote: the records of our own scripts, the chunks with our own files, and the
+default names that the compiler puts in, such as fonts. No program, message,
+image or library of Inno Setup is in them.
+[`iscrypt.c`](../../research/installer-fixtures/iscrypt.c) has the three
+functions that the compilers up to 6.3 call for ARC4. `ArcFour.pas` declares
+them, and the code is ours.

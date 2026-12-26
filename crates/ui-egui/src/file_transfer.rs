@@ -35,13 +35,14 @@ use arcforge_core::archive::temporary::{
     process_session,
 };
 use arcforge_core::archive::{
-    ArchiveCapability, ArchiveSnapshot, ChangedName, EntryId, ExtractionSelection, PasswordStatus,
-    WrittenNames,
+    AppleDoubleChoice, ArchiveCapability, ArchiveSnapshot, EntryId, ExtractionSelection,
+    PasswordStatus, WrittenNames, could_not_ask_apple_double,
 };
 use arcforge_core::jobs::{Claims, JobId};
+use arcforge_core::settings::AppleDoublePolicy;
 
 use super::edits::EditAction;
-use super::jobs::PreparedDocument;
+use super::jobs::{PreparedDocument, TransferItems};
 use super::system_clipboard::ClipboardError;
 use super::{ArchiveWorkspace, RowKey, archive_label};
 
@@ -499,11 +500,7 @@ impl ArchiveWorkspace {
     /// The preparation job `id` ended with `paths`, the extracted items,
     /// or why it did not.
     /// With the items come the names that the disk could not hold.
-    pub(super) fn finish_transfer(
-        &mut self,
-        id: JobId,
-        result: Result<(Vec<PathBuf>, Vec<ChangedName>), String>,
-    ) {
+    pub(super) fn finish_transfer(&mut self, id: JobId, result: Result<TransferItems, String>) {
         let current = self
             .current_transfer()
             .is_some_and(|transfer| transfer.stage == Stage::Preparing(id));
@@ -521,12 +518,15 @@ impl ArchiveWorkspace {
         );
         // File managers and the clipboard name files without the `\\?\`
         // prefix that Windows resolves the session folder to.
-        let result = result.map(|(paths, changed)| {
-            let paths = paths.into_iter().map(plain_path).collect::<Vec<_>>();
-            (paths, WrittenNames::new(&changed))
+        let result = result.map(|items| {
+            let paths = items.paths.into_iter().map(plain_path).collect::<Vec<_>>();
+            (paths, WrittenNames::new(&items.names), items.mac_metadata)
         });
         match result {
-            Ok((paths, names)) if !paths.is_empty() => {
+            Ok((paths, names, mac_metadata)) if !paths.is_empty() => {
+                if mac_metadata && self.apple_double_policy == AppleDoublePolicy::Ask {
+                    self.status = could_not_ask_apple_double(AppleDoubleChoice::default());
+                }
                 if let Some(outgoing) = outgoing {
                     self.transfers.handed_out.push(HandedOut {
                         outgoing,

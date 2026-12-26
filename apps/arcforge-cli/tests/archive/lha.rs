@@ -182,14 +182,13 @@ fn a_damaged_file_is_left_out_and_the_others_extract() {
 fn a_name_that_leaves_the_folder_is_not_written() {
     let fixture = Fixture::new();
     let destination = fixture.0.join("out");
-    let failure = archive_failure(extract(
-        &lhasa_fixture("parent-path.lzh"),
-        &destination,
-        &[],
-    ));
+    let archive = lhasa_fixture("parent-path.lzh");
+    let failure = archive_failure(extract(&archive, &destination, &["--names", "stop"]));
     assert_eq!(failure["data"]["error"]["kind"], "unsafe_entry_path");
-    assert!(!fixture.0.join("evil1.txt").exists());
     assert!(!destination.exists());
+    let report = left_out(extract(&archive, &destination, &[]));
+    assert_eq!(report["skipped"][0]["reason"], "unsafe_path");
+    assert!(!fixture.0.join("evil1.txt").exists());
 }
 
 /// The resource fork as macOS itself reads it from the extracted file.

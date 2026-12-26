@@ -474,7 +474,7 @@ fn capture_checked(
         // The Windows helper checks the sentence-case buttons (#502).
         command.arg("-WriteLimits");
     } else if cfg!(windows) && scene == "100-macos-metadata-choice" {
-        // And the two choices Windows offers, in sentence case (#494).
+        // And the three choices Windows offers, in sentence case (#494).
         command.arg("-MacMetadata");
     }
     command.current_dir(root);
@@ -697,8 +697,10 @@ fn alert_buttons(observed: &Value) -> Vec<String> {
     if let Some(actions) = observed["direct_mode_alert"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
-    if let Some(actions) = observed["mac_metadata"]["actions"].as_array() {
-        return listed(actions, "Cancel");
+    for question in ["mac_metadata", "metadata_question"] {
+        if let Some(actions) = observed[question]["actions"].as_array() {
+            return listed(actions, "Cancel");
+        }
     }
     if let Some(actions) = observed["change_alert"]["actions"].as_array() {
         return listed(actions, "Cancel");
@@ -774,6 +776,7 @@ fn alert_title(value: &Value, title: &str) -> bool {
                 || value["save_review"]["question"] == title
                 || value["zip_write_limits"]["question"] == title
                 || value["mac_metadata"]["question"] == title
+                || value["metadata_question"]["question"] == title
                 || value["conversion_review"]["question"] == title
                 || value["open_choice"]["question"] == title
                 || value["direct_mode_alert"]["question"] == title
@@ -1558,32 +1561,43 @@ mod tests {
         let observed = json!({
             "mac_metadata": {
                 "question": "macOS Metadata in Archives",
-                "actions": ["Leave Out", "Keep as ._ Files"],
+                "actions": ["Leave Out", "Ask", "Keep as ._ Files"],
             }
         });
         assert_eq!(
             alert_buttons(&observed),
-            ["Leave Out", "Keep as ._ Files", "Cancel"]
+            ["Leave Out", "Ask", "Keep as ._ Files", "Cancel"]
         );
         assert_eq!(
             alert_title(&observed, "macOS Metadata in Archives"),
             cfg!(target_os = "linux")
         );
-        // Windows reports two sentence-case choices, which the helper
+        // Windows reports three sentence-case choices, which the helper
         // checks with -MacMetadata (#494).
         let observed = json!({
             "mac_metadata": {
                 "question": "macOS metadata in archives",
+                "actions": ["Leave out", "Ask", "Keep as ._ files"],
+            }
+        });
+        assert_eq!(
+            alert_buttons(&observed).join("|"),
+            "Leave out|Ask|Keep as ._ files|Cancel"
+        );
+        assert!(
+            include_str!("../../../scripts/capture_windows_dialog.ps1")
+                .contains("$Buttons -cne 'Leave out|Ask|Keep as ._ files|Cancel'")
+        );
+        // The question of an extraction has the choices themselves (#1108).
+        let observed = json!({
+            "metadata_question": {
+                "question": "This archive has 5 files with macOS metadata.",
                 "actions": ["Leave out", "Keep as ._ files"],
             }
         });
         assert_eq!(
             alert_buttons(&observed).join("|"),
             "Leave out|Keep as ._ files|Cancel"
-        );
-        assert!(
-            include_str!("../../../scripts/capture_windows_dialog.ps1")
-                .contains("$Buttons -cne 'Leave out|Keep as ._ files|Cancel'")
         );
     }
 

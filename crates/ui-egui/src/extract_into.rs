@@ -183,22 +183,26 @@ pub(super) fn top_level<'a>(
     all: bool,
     apple_double: AppleDoubleChoice,
 ) -> TopLevel {
-    let mut found: Option<&str> = None;
+    let mut found: Option<String> = None;
     // A path with a slash after its first name, or a folder path, makes the
     // top-level item a folder.
     let mut folder = false;
     let mut check = |path: &'a str| -> bool {
-        let path = path.trim_start_matches('/');
+        // What it is below the destination, without a drive and `..`.
+        let directory = path.ends_with('/');
+        let Some(path) = arcforge_core::archive::path_below(path, directory) else {
+            return true;
+        };
         let (name, nested) = path
             .split_once('/')
-            .map_or((path, false), |(name, _)| (name, true));
+            .map_or((&*path, directory), |(name, _)| (name, true));
         if name.is_empty() {
             return true;
         }
         folder |= nested;
-        match found {
+        match &found {
             None => {
-                found = Some(name);
+                found = Some(name.to_owned());
                 true
             }
             Some(seen) => name == seen,
@@ -614,8 +618,14 @@ pub(super) fn report_counts(report: &ExtractionReport) -> Option<String> {
             "new names",
         ));
     }
-    // Those that cannot be read have a line of their own.
-    let skipped = report.skipped.len() as u64 - report.unread();
+    if report.relative_paths > 0 {
+        parts.push(format!(
+            "{} made relative",
+            super::counted(report.relative_paths, "path", "paths")
+        ));
+    }
+    // Those that are missing have lines of their own.
+    let skipped = report.skipped.len() as u64 - report.left_out();
     if skipped > 0 {
         parts.push(format!("{skipped} skipped"));
     }

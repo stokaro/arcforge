@@ -86,7 +86,7 @@ fn ace_volumes_open_as_one_archive() {
 
 /// The flaw of the old library: a name with a drive or `..` in it.
 #[test]
-fn ace_names_that_leave_the_folder_are_refused() {
+fn ace_names_do_not_lead_out_of_the_folder() {
     let fixture = Fixture::new();
     let whole = fs::read(old_fixture("ace", "solid.ace")).unwrap();
     let at = whole
@@ -96,7 +96,12 @@ fn ace_names_that_leave_the_folder_are_refused() {
     // The CRC and the size of a header, and what the name is after in it.
     let start = at - 35;
     let size = usize::from(u16::from_le_bytes([whole[start + 2], whole[start + 3]]));
-    for name in [b"..\\AB.TXT", b"C:\\AB.TXT", b"C:AB1.TXT", b"\\\\A\\B.TXT"] {
+    for (name, written) in [
+        (b"..\\AB.TXT", None),
+        (b"C:\\AB.TXT", Some("AB.TXT")),
+        (b"C:AB1.TXT", Some("C:AB1.TXT")),
+        (b"\\\\A\\B.TXT", Some("A/B.TXT")),
+    ] {
         let mut bytes = whole.clone();
         bytes[at..at + 9].copy_from_slice(name);
         let crc = !super::nested::crc32(&bytes[start + 4..start + 4 + size]) as u16;
@@ -105,12 +110,28 @@ fn ace_names_that_leave_the_folder_are_refused() {
         fs::write(&path, bytes).unwrap();
         let out = fixture.0.join("deep/out");
         fs::create_dir_all(fixture.0.join("deep")).unwrap();
-        let refused = extract(&path, &out, &[]);
-        assert!(!refused.status.success(), "{refused:?}");
-        let text = [&refused.stdout[..], &refused.stderr].concat();
-        let text = String::from_utf8_lossy(&text).into_owned();
-        assert!(text.contains("unsafe_entry_path"), "{text}");
-        assert!(!fixture.0.join("deep/AB.TXT").exists());
+        let output = extract(&path, &out, &[]);
+        if let Some(written) = written {
+            success(output);
+            let written = if cfg!(windows) {
+                written.replace(':', "_")
+            } else {
+                written.to_owned()
+            };
+            assert!(out.join(&written).is_file(), "{written}");
+        } else {
+            let report = left_out(output);
+            assert_eq!(report["skipped"][0]["reason"], "unsafe_path");
+        }
+        // The strict extraction writes nothing at all. `C:AB1.TXT` is an
+        // ordinary name on Linux and macOS.
+        if cfg!(windows) || name != b"C:AB1.TXT" {
+            let strict = fixture.0.join("deep/strict");
+            let refused = archive_failure(extract(&path, &strict, &["--names", "stop"]));
+            assert_eq!(refused["data"]["error"]["kind"], "unsafe_entry_path");
+            assert!(!strict.exists());
+        }
+        assert_eq!(fs::read_dir(fixture.0.join("deep")).unwrap().count(), 1);
         let _ = fs::remove_dir_all(fixture.0.join("deep"));
     }
 }

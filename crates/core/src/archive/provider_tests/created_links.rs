@@ -482,6 +482,7 @@ fn a_target_that_cannot_be_stored_is_a_problem_the_save_can_skip() {
     let root = archive.directory.join("root");
     fs::create_dir(&root).unwrap();
     fs::write(root.join("file.txt"), b"file").unwrap();
+    // An ordinary name here, and a file can be called so as well.
     symlink("C:odd", root.join("odd")).unwrap();
     // Even an absolute target, whose other characters are not checked.
     symlink("/tmp/\u{1b}[31mred", root.join("escape")).unwrap();
@@ -494,16 +495,7 @@ fn a_target_that_cannot_be_stored_is_a_problem_the_save_can_skip() {
             },
         }
     );
-    let odd = item(plan.preview(), "root/odd");
-    assert_eq!(
-        odd.action,
-        InputAction::Skip {
-            reason: InputSkip::LinkTarget {
-                reason: "the target starts with a drive letter".into(),
-            },
-        }
-    );
-    assert_eq!(plan.preview().summary().problems, 2);
+    assert_eq!(plan.preview().summary().problems, 1);
     for (name, options) in link_formats() {
         let output = archive.directory.join(name);
         // The first problem stops the save.
@@ -520,15 +512,12 @@ fn a_target_that_cannot_be_stored_is_a_problem_the_save_can_skip() {
             ..options
         };
         let created = create(&plan, &output, &skipping).unwrap();
-        assert!(
-            created
-                .snapshot
-                .entries
-                .iter()
-                .all(|entry| !matches!(entry.name.display.as_str(), "root/odd" | "root/escape")),
-            "{name}"
-        );
-        assert_eq!(created.report.skipped, 2, "{name}");
+        let stored = |name: &str| {
+            let mut entries = created.snapshot.entries.iter();
+            entries.any(|entry| entry.name.display == name)
+        };
+        assert!(stored("root/odd") && !stored("root/escape"), "{name}");
+        assert_eq!(created.report.skipped, 1, "{name}");
     }
 }
 
@@ -537,7 +526,7 @@ fn formats_that_do_not_store_links_leave_them_out_and_say_so() {
     let archive = TempArchive::new(&[]);
     let root = linked_tree(&archive.directory);
     // Even a link that would be a problem in a ZIP is only left out.
-    symlink("C:odd", root.join("odd")).unwrap();
+    symlink("\u{7}odd", root.join("odd")).unwrap();
     let plan = plan_of(std::slice::from_ref(&root));
     let left_out = |plan: &InputPlan| -> Vec<String> {
         plan.items

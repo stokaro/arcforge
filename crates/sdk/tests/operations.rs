@@ -209,6 +209,30 @@ fn a_canceled_job_stops_and_reports_canceled() {
     assert_eq!(error.code(), ErrorCode::Canceled);
 }
 
+/// Such an entry is left out and counted, whatever the paths of the others are.
+#[test]
+fn a_path_that_is_only_too_long_does_not_fail_the_call() {
+    let directory = tempfile::tempdir().unwrap();
+    let long = "d/".repeat(5000) + "x.txt";
+    for (name, other) in [("plain", "ok.txt"), ("dots", "a/../ok.txt")] {
+        let path = directory.path().join(format!("{name}.zip"));
+        let entries: [(&str, &[u8]); 2] = [(&long, b"deep"), (other, b"fine")];
+        fs::write(&path, stored_zip(&entries)).unwrap();
+        let job = Job::new();
+        let archive = Archive::open(&path, &OpenOptions::default(), &job).unwrap();
+        let output = directory.path().join(name);
+        let summary = archive
+            .extract(&output, &ExtractOptions::default(), &job)
+            .unwrap();
+        assert_eq!(
+            (summary.files_written, summary.left_out),
+            (1, 1),
+            "{summary:?}"
+        );
+        assert_eq!(fs::read(output.join("ok.txt")).unwrap(), b"fine");
+    }
+}
+
 #[test]
 fn an_entry_that_would_leave_the_destination_is_refused() {
     let directory = tempfile::tempdir().unwrap();

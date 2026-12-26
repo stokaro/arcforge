@@ -40,6 +40,7 @@ mod direct_mode;
 mod editions;
 mod encrypted_creation;
 mod encrypted_edits;
+pub(super) mod everyday;
 mod explicit_write_limits;
 mod filtered_inputs;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
@@ -1065,19 +1066,19 @@ fn cp850_names_are_resolved_before_placement_without_rewriting_source_or_payload
         resolved.entries[0].raw_name_hex,
         original.entries[0].raw_name_hex
     );
-    let refused_destination = file.directory.join("rejected");
-    assert!(matches!(
-        extract_archive(
-            &resolved,
-            &ExtractionSelection::All,
-            &refused_destination,
-            &ExtractionLimits::default(),
-            &cancel,
-            &mut |_| {}
-        ),
-        Err(ArchiveError::UnsafeEntryPath { entry_id: 1, .. })
-    ));
-    assert!(!refused_destination.exists());
+    let whole = file.directory.join("whole");
+    let report = extract_archive(
+        &resolved,
+        &ExtractionSelection::All,
+        &whole,
+        &ExtractionLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.skipped[0].entry_id, Some(1));
+    assert_eq!(report.skipped[0].path, "../ø.txt");
+    assert!(!file.directory.join("ø.txt").exists());
     let destination = file.directory.join("selected");
     let report = extract_archive(
         &resolved,
@@ -2866,9 +2867,12 @@ fn streaming_classifies_raw_entry_modes_and_rejects_links_specials_and_conflicts
             EntryKind::Directory,
         ),
         (b"link".as_slice(), 0o120_777, 0, EntryKind::Symlink),
-        (b"fifo".as_slice(), 0o010_644, 0, EntryKind::Special),
-        (b"device".as_slice(), 0o020_600, 0, EntryKind::Special),
-        (b"socket".as_slice(), 0o140_777, 0, EntryKind::Special),
+        // An entry with data is none of these: zip records the type of what
+        // it reads from.
+        (b"fifo".as_slice(), 0o010_644, 0, EntryKind::File),
+        (b"device".as_slice(), 0o020_600, 0, EntryKind::File),
+        (b"socket".as_slice(), 0o140_777, 0, EntryKind::File),
+        (b"unknown".as_slice(), 0o170_600, 0, EntryKind::Special),
         (b"conflict/".as_slice(), 0o100_644, 0, EntryKind::Special),
         (
             b"flag-conflict".as_slice(),

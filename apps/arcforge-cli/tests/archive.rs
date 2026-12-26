@@ -2156,6 +2156,9 @@ fn new_folder_adds_an_empty_folder_record_or_explains_the_refusal() {
     assert_eq!(fs::read(&source).unwrap(), original);
 }
 
+#[path = "archive/everyday.rs"]
+mod everyday;
+
 #[path = "archive/extract_into.rs"]
 mod extract_into;
 
