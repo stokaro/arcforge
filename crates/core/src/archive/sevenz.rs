@@ -39,14 +39,15 @@ use sha2::Sha256;
 use super::diagnosis::program_kind;
 use super::provider::{BudgetReader, StagingZip};
 use super::registry::{ArchivePlacement, ProgramArchive, ProgramSearch};
-use super::source::{SidecarAccess, SourceWindow};
+use super::source::{ReadMeter, SidecarAccess, SourceWindow};
 use super::{
     ArchiveCapability, ArchiveContents, ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword,
     ArchiveProvider, CancellationToken, DecoderMemory, EntryChecksum, EntryFacts, EntryId,
-    EntryKind, FilenamePolicy, FormatCapabilities, MetadataAction, MetadataField,
+    EntryKind, EntryLink, FilenamePolicy, FormatCapabilities, MetadataAction, MetadataField,
     MetadataOperation, MetadataPolicy, MetadataRule, MetadataRuleGroup, MetadataScope,
     ModifiedTime, NameProvenance, NameResolution, NameState, OpenPhase, OpenProgress,
     OpenProgressSink, OpenedArchive, PasswordEvidence, ProviderDescriptor, ProviderSource,
+    StreamLimits,
 };
 
 pub(super) const PROVIDER: &str = "sevenz-rust2";
@@ -268,8 +269,10 @@ impl SevenZipProvider {
         password: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
+        let meter = source.meter.clone();
         let (mut contents, session, _) =
             open_source(source, None, start, limits, cancel, password, progress)?;
+        list_targets(&session, &mut contents.entries, limits, meter, cancel)?;
         if let Some(reason) = session.edit_blocker() {
             contents
                 .warnings
@@ -1030,11 +1033,19 @@ fn kind(record: &SevenZipEntry) -> EntryKind {
     let mode = record.windows_attributes >> 16;
     let from_input = super::data_of_input(mode, record.size);
     // p7zip and 7-Zip extend Windows attributes with Unix mode in the high
-    // word. Decline all links, reparse points, and other special objects.
+    // word. The data of a Windows reparse point is not text, so that is no
+    // link here.
     if record.is_anti_item
-        || (record.has_windows_attributes
-            && (record.windows_attributes & 0x400 != 0
-                || !(from_input || matches!(mode & 0o170000, 0 | 0o100000 | 0o040000))))
+        || (record.has_windows_attributes && record.windows_attributes & 0x400 != 0)
+    {
+        EntryKind::Special
+    } else if unix_mode(record).is_some_and(|mode| mode & 0o170_000 == 0o120_000)
+        && record.has_stream
+        && !record.is_directory
+    {
+        EntryKind::Symlink
+    } else if record.has_windows_attributes
+        && !(from_input || matches!(mode & 0o170_000, 0 | 0o100_000 | 0o040_000))
     {
         EntryKind::Special
     } else if record.is_directory {
@@ -1127,8 +1138,84 @@ fn entry_at(
                 .and_then(|block| block.decoder.as_ref().ok())
                 .map(|decoder| decoder.method.name().to_owned()),
         },
-        link: None,
+        // Its data is the target, as 7-Zip and bsdtar store a link of Unix.
+        link: (kind == EntryKind::Symlink).then_some(EntryLink::Symbolic {
+            target: None,
+            directory: None,
+            junction: false,
+        }),
     }
+}
+
+/// How much is decoded to show the targets of the links in a list. The others
+/// are read when they are extracted.
+const LISTED_TARGET_BYTES: u64 = 1 << 20;
+
+/// Add the targets of the links to `entries` where little has to be decoded
+/// for them. One that cannot be read stays unknown here, and an extraction
+/// says why.
+fn list_targets(
+    session: &Session,
+    entries: &mut [ArchiveEntry],
+    limits: &ArchiveLimits,
+    meter: ReadMeter,
+    cancel: &CancellationToken,
+) -> Result<(), ArchiveError> {
+    let mut left = LISTED_TARGET_BYTES;
+    let mut wanted = Vec::new();
+    let has_password = session.password().is_some();
+    // The last one of a block says how much of it is decoded.
+    let mut last: Option<(usize, u64)> = None;
+    for (index, entry) in entries.iter().enumerate() {
+        if entry.kind != EntryKind::Symlink {
+            continue;
+        }
+        let Some(block) = session.archive.stream_map.file_block_index[index] else {
+            continue;
+        };
+        let layout = &session.blocks[block];
+        let end = session
+            .prefix_bytes(layout, index)
+            .saturating_add(entry.size);
+        let decoded = match last {
+            Some((earlier, bytes)) if earlier == block => bytes,
+            _ => 0,
+        };
+        let Some(rest) = left.checked_sub(end - decoded) else {
+            continue;
+        };
+        if layout.decoder.is_err() || (layout.encrypted && !has_password) {
+            continue;
+        }
+        left = rest;
+        last = Some((block, end));
+        wanted.push(index);
+    }
+    if wanted.is_empty() {
+        return Ok(());
+    }
+    let stream_limits = StreamLimits {
+        max_total_bytes: LISTED_TARGET_BYTES,
+        max_read_bytes: limits.max_read_bytes,
+        operation_timeout: limits.operation_timeout,
+        decoder_memory: limits.decoder_memory,
+        ..StreamLimits::default()
+    };
+    let binding = Binding::Archive(&session.path);
+    let Ok(mut stream) = session.stream_for(binding, &stream_limits, Some(meter), cancel) else {
+        return cancel.check();
+    };
+    for index in wanted {
+        let mut target = Vec::new();
+        let read = stream.verify_entry(index as EntryId, &mut target, &mut |_| {});
+        if read.is_err() {
+            return cancel.check();
+        }
+        if let Some(EntryLink::Symbolic { target: shown, .. }) = &mut entries[index].link {
+            *shown = String::from_utf8(target).ok();
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug)]

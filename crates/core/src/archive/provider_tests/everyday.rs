@@ -620,3 +620,77 @@ fn a_link_at_an_absolute_path_is_checked_from_where_it_is_written() {
         Path::new("../a.txt")
     );
 }
+
+#[test]
+fn links_in_7z_are_listed_with_their_target_and_created() {
+    for archive in ["7z-links.7z", "bsdtar-links.7z"] {
+        let file = on_disk(archive);
+        let snapshot = file.open();
+        let targets: BTreeSet<_> = snapshot
+            .entries
+            .iter()
+            .filter(|entry| entry.kind == EntryKind::Symlink)
+            .map(|entry| match &entry.link {
+                Some(EntryLink::Symbolic { target, .. }) => {
+                    (entry.name.display.as_str(), target.as_deref().unwrap())
+                }
+                other => panic!("{archive}: {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            targets,
+            BTreeSet::from([
+                ("d/up", "../a.txt"),
+                ("folder", "d"),
+                ("link", "a.txt"),
+                ("root", "/etc/hosts"),
+            ]),
+            "{archive}"
+        );
+        // A link is never written as a file.
+        let id = snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == "link")
+            .unwrap()
+            .id;
+        let mut stream = begin_stream(
+            &snapshot,
+            &StreamLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        let mut sink = Vec::new();
+        assert!(stream.copy_entry(id, &mut sink, &mut |_| {}).is_err());
+        assert!(sink.is_empty());
+        drop(stream);
+        let report = extract_all(&file);
+        assert_eq!(
+            skipped(&report),
+            [("root", SkipReason::LinkTargetOutside)],
+            "{archive}"
+        );
+        assert_eq!((report.links_created, report.files_written), (3, 2));
+        #[cfg(unix)]
+        assert_eq!(
+            written(&file),
+            pairs(&[
+                ("a.txt", "hello\n"),
+                ("d", "/"),
+                ("d/b.txt", "world\n"),
+                ("d/up", "-> ../a.txt"),
+                ("folder", "-> d"),
+                ("link", "-> a.txt"),
+            ])
+        );
+        let tested = test_archive(
+            &snapshot,
+            &(0..snapshot.entries.len() as u64).collect(),
+            IntegrityMode::Test,
+            &StreamLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        );
+        assert_eq!(tested.unwrap().outcome, TestOutcome::Verified, "{archive}");
+    }
+}

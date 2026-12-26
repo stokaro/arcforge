@@ -41,7 +41,7 @@ const FILTER_LOOKAHEAD: u64 = 16;
 impl Session {
     /// The bytes of the entries before `index` in its solid block
     /// `layout`, which a read of it decodes first.
-    fn prefix_bytes(&self, layout: &BlockLayout, index: usize) -> u64 {
+    pub(super) fn prefix_bytes(&self, layout: &BlockLayout, index: usize) -> u64 {
         self.archive
             .files
             .get(layout.first_entry..index)
@@ -154,8 +154,8 @@ impl Session {
     ) -> Result<(), ArchiveError> {
         let (index, record) = self.entry(id)?;
         match (access, kind(record)) {
-            (_, EntryKind::Special | EntryKind::Symlink) => {
-                return Err(unsupported("links, anti-items, and special files"));
+            (_, EntryKind::Special) => {
+                return Err(unsupported("anti-items and special files"));
             }
             (EntryAccess::Preview, EntryKind::Directory) => {
                 return Err(unsupported("folder preview"));
@@ -199,6 +199,12 @@ impl Session {
 }
 
 impl ArchiveSession for Session {
+    /// A link stores its target as its data, which a save keeps under the new
+    /// name.
+    fn edits_links(&self) -> bool {
+        true
+    }
+
     fn hold_file(&mut self, file: File) -> Result<(), ArchiveError> {
         self.identity = same_file::Handle::from_file(file)?;
         Ok(())
@@ -1495,6 +1501,20 @@ impl EntryStream for Entries<'_> {
     }
 
     fn copy_entry(
+        &mut self,
+        id: EntryId,
+        sink: &mut dyn Write,
+        progress: &mut dyn FnMut(StreamProgress),
+    ) -> Result<StreamedEntry, ArchiveError> {
+        if kind(self.session.entry(id)?.1) == EntryKind::Symlink {
+            let error = unsupported("a link is not written as a file");
+            self.failure = Some(error.clone());
+            return Err(error);
+        }
+        self.verify_entry(id, sink, progress)
+    }
+
+    fn verify_entry(
         &mut self,
         id: EntryId,
         sink: &mut dyn Write,

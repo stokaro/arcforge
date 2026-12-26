@@ -106,7 +106,7 @@ fn corrupt_member_fails_test_and_leaves_independent_member_verifiable() {
 }
 
 #[test]
-fn archived_links_are_refused_before_any_destination_is_created() {
+fn a_link_is_listed_with_its_target_and_created() {
     let fixture = Fixture::new();
     let path = fixture.0.join("with-link.7z");
     let original = fixture_bytes(include_str!(
@@ -115,11 +115,19 @@ fn archived_links_are_refused_before_any_destination_is_created() {
     fs::write(&path, &original).unwrap();
     let listing = success(cli("list", &path, &["--json", "--container"]));
     assert_eq!(listing["data"]["entries"][0]["path"], "alias.txt");
-    assert_eq!(listing["data"]["entries"][0]["kind"], "special");
+    assert_eq!(listing["data"]["entries"][0]["kind"], "symlink");
+    let listing = success(cli("list", &path, &["--json"]));
+    assert_eq!(
+        listing["data"]["entries"][0]["link"]["target"],
+        "regular.txt"
+    );
     let output_path = fixture.0.join("out");
-    let process = extract(&path, &output_path, &[]);
-    assert!(!process.status.success());
-    assert!(!output_path.exists());
+    // Windows creates links only in its developer mode.
+    if cfg!(unix) {
+        success(extract(&path, &output_path, &[]));
+        let target = fs::read_link(output_path.join("alias.txt")).unwrap();
+        assert_eq!(target, Path::new("regular.txt"));
+    }
     assert_eq!(fs::read(path).unwrap(), original);
 }
 

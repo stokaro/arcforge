@@ -173,6 +173,19 @@ def paths(work):
     shutil.rmtree(os.path.join(work.tree, "d"))
 
 
+def links(work):
+    """#1111: symbolic links in 7z."""
+    work.write("d/b.txt", b"world\n")
+    for target, name in (("a.txt", "link"), ("d", "folder"), ("../a.txt", "d/up"), ("/etc/hosts", "root")):
+        os.symlink(target, os.path.join(work.tree, name))
+    work.settle()
+    work.run("7z-links.7z", "7z a -snl $A a.txt d folder link root")
+    work.run("bsdtar-links.7z", "bsdtar --format=7zip -cf $A a.txt d folder link root")
+    for name in ("link", "folder", "root"):
+        os.unlink(os.path.join(work.tree, name))
+    shutil.rmtree(os.path.join(work.tree, "d"))
+
+
 def main():
     print("# Archives of everyday programs, for the tests of #1109 to #1115.")
     print("# Written by scripts/generate_everyday_fixtures.py.")
@@ -191,6 +204,7 @@ def main():
     names(work)
     around(work)
     paths(work)
+    links(work)
     shutil.rmtree(work.folder)
 
 
