@@ -170,6 +170,15 @@ def small(work, name, megabytes, *options, commands=(), repair=False):
     return v
 
 
+def deep(work):
+    """Folders whose last names are at a longer path than Linux programs can write in one piece."""
+    v = Volume(work, "ext4-deep.img", 4, "-t", "ext4", "-b", "1024", "-O", "^has_journal")
+    v.file("top", b"top\n")
+    name = "deep " * 50
+    v.make(*[command for _ in range(17) for command in (f"mkdir {quoted(name)}", f"cd {quoted(name)}")], f"write {v.tree}/top bottom")
+    return v
+
+
 def volumes(work):
     yield usual(work)
     yield inline(work)
@@ -201,4 +210,6 @@ if __name__ == "__main__":
             lines = [f"  {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}" for k, v in items.items() if not re.match(r"many/|Many/", k)]
             record.append(json.dumps(volume.image.name) + ": {\n" + ",\n".join(lines) + "\n }")
             print(volume.image.name, len(items), "items")
+        volume = deep(Path(work))
+        volume.save(out)
     (out / "ext-features.json").write_text("{\n " + ",\n ".join(record) + "\n}\n")

@@ -15,6 +15,9 @@ const ROOT: u64 = 5;
 /// The records of the file system itself, which Windows hides.
 const FIRST_USER: u64 = 16;
 
+/// The longest file of Windows, 8 PiB.
+const MAX_SIZE: u64 = 1 << 53;
+
 const SYSTEM: u64 = 0x4;
 const OFFLINE: u64 = 0x1000;
 const ENCRYPTED: u64 = 0x4000;
@@ -219,7 +222,8 @@ impl Walk<'_> {
                 } else {
                     EntryKind::File
                 };
-                Contents::unread(kind, problem, file.length(""))
+                let size = file.length("").filter(|size| *size <= MAX_SIZE);
+                Contents::unread(kind, problem, size)
             }
         };
         let mut details = vec![
@@ -345,6 +349,9 @@ impl Walk<'_> {
             return Ok(folder(meaning));
         }
         let size = file.length("");
+        if size.is_some_and(|size| size > MAX_SIZE) {
+            return Err(bad("its size is more than a file can have"));
+        }
         let (mut details, mut system, mut cloud) = (Vec::new(), None, false);
         match meaning {
             None => {}
@@ -384,6 +391,9 @@ impl Walk<'_> {
                 .ok_or_else(|| bad("the stream with its compressed data is missing"))?;
             self.claim(ix, id, &stream)?;
             stream.present(self.shape)?;
+            if let Stream::Inline(bytes) = &stream {
+                ix.retain(bytes.len() as u64)?;
+            }
             let packed = Packed::system(how, stream, size);
             return Ok(Contents::new(
                 EntryKind::File,
@@ -412,11 +422,15 @@ impl Walk<'_> {
             ));
         }
         let data = data?.ok_or_else(|| bad("the file has no data attribute"))?;
-        if let Stream::Inline(bytes) = &data
-            && flags & SYSTEM != 0
-            && let Some(special) = interix(bytes)
-        {
-            return Ok(special);
+        if flags & SYSTEM != 0 && form.compression == 0 && (10..=MAX_INTERIX).contains(&size) {
+            let special = match &data {
+                Stream::Inline(bytes) => interix(bytes),
+                Stream::Mapped(runs) if runs.has_holes() || runs.valid < size => None,
+                Stream::Mapped(runs) => interix(&runs.read(ix, self.shape, 0, size)?),
+            };
+            if let Some(special) = special {
+                return Ok(special);
+            }
         }
         self.claim(ix, id, &data)?;
         let pieces = pieces(ix, self.shape, data, form)?;
@@ -482,6 +496,9 @@ fn pieces(
         ))),
     }
 }
+
+/// The signature of a link and the longest target of a Unix system.
+const MAX_INTERIX: u64 = 8 + 2 * 4096;
 
 /// The links and devices that Interix (Services for UNIX) and ntfs-3g write:
 /// a system file that starts with a signature.

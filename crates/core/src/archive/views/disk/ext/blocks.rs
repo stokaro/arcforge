@@ -6,6 +6,9 @@ use super::{ArchiveError, Index, Inode, Piece, Span, Volume, bad, check, le16, l
 
 const EXTENTS: u64 = 0x80000;
 
+/// The longest file: 2^32 blocks of 64 KiB.
+pub(super) const MOST: u64 = 1 << 48;
+
 /// The data of `inode`. The blocks of a `known` inode already have an owner:
 /// it is another name of the same file.
 pub(super) fn read(

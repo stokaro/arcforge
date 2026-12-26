@@ -589,6 +589,63 @@ fn files_of_android_images_may_share_their_blocks() {
     assert_eq!(read("Sparse"), read("Palette.bin"));
 }
 
+const DEEP: &[u8] = include_bytes!("../../../../../../../tests/fixtures/disk/ext4-deep.img.gz");
+
+#[test]
+fn an_ext_folder_says_that_paths_in_it_are_too_long_for_the_list() {
+    let (_folder, doc) = open_bytes(&image(DEEP)).unwrap();
+    assert_eq!(doc.session.damage(), None);
+    assert_eq!(read_entry(&doc, entry(&doc, "top")).unwrap(), b"top\n");
+    // 17 folders of 250 characters: the last one is past the limit.
+    let deepest = doc
+        .entries
+        .iter()
+        .max_by_key(|row| row.name.display.len())
+        .unwrap();
+    assert_eq!(deepest.name.display.len(), 16 * 251 - 1);
+    assert_eq!(deepest.kind, EntryKind::Directory);
+    let reason = detail(&doc, &deepest.name.display, "Not read").unwrap();
+    assert!(
+        reason.starts_with("1 items") && reason.contains("4095"),
+        "{reason}"
+    );
+    assert!(matches!(
+        read_entry(&doc, deepest.id),
+        Err(ArchiveError::Unsupported(_))
+    ));
+}
+
+#[test]
+fn impossible_sizes_of_ext_files_do_not_add_up() {
+    let mut b = image(EXT2);
+    for name in ["Palette.bin", "Sparse"] {
+        let at = inode_at(&b, name);
+        b[at + 111] = 0xff;
+        let (_folder, doc) = open_bytes(&b).unwrap();
+        assert!(detail(&doc, name, "Not read").unwrap().contains("size"));
+        assert_eq!(doc.entry(entry(&doc, name)).unwrap().container.size, None);
+    }
+}
+
+#[test]
+fn every_name_of_a_damaged_ext_file_is_marked() {
+    let mut b = image(REVISION_0);
+    let (first, second) = ("Palette.bin", "Cards/Colors.bin");
+    let at = inode_at(&b, first);
+    assert_eq!(at, inode_at(&b, second));
+    // Its first block is the one of the top folder, whose inode is number 2.
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    let number: usize = detail(&doc, "Cards", "Inode").unwrap().parse().unwrap();
+    let top = inode_at(&b, "Cards") - (number - 2) * 128;
+    let block = word(&b, top + 40) as u32;
+    b[at + 40..at + 44].copy_from_slice(&block.to_le_bytes());
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    for name in [first, second] {
+        let reason = detail(&doc, name, "Not read").unwrap();
+        assert!(reason.contains("another item"), "{name}: {reason}");
+    }
+}
+
 /// The CRC-32C state after `bytes`, not complemented, as ext4 keeps it.
 fn crc32c(state: u32, bytes: &[u8]) -> u32 {
     bytes.iter().fold(state, |state, byte| {
@@ -695,6 +752,37 @@ pub(super) fn mutate(sample: &[u8], places: &[std::ops::Range<usize>], rounds: u
         fs::remove_file(path).unwrap();
     }
     assert!(opened * 4 > rounds, "only {opened} of {rounds} opened");
+}
+
+/// Give every byte of `places` some extreme values, one at a time, in the
+/// first part of a volume.
+pub(super) fn extremes(data: &[u8], places: std::ops::Range<usize>) {
+    let folder = Folder::new();
+    for at in places {
+        for value in [0, 1, 0x3f, 0x7f, 0x80, 0xc1, 0xff] {
+            let mut data = data.to_vec();
+            data[at] = value;
+            let path = folder.write("volume", &data);
+            // Every result but a panic is one a user can see.
+            let _ = open(&path, &budget(), None);
+        }
+    }
+}
+
+#[test]
+fn no_size_in_an_ext_superblock_is_trusted() {
+    for sample in [EXT2, CLUSTERS, GROUPS, REVISION_0] {
+        let mut data = image(sample);
+        data.truncate(128 << 10);
+        // Without the checksum every change reaches the reader.
+        if sample != EXT2 && sample != REVISION_0 {
+            data[1024 + 101] &= !4;
+            data[1024 + 97] &= !0x20;
+        }
+        extremes(&data, 1024..1024 + 104);
+        extremes(&data, 1024 + 254..1024 + 264);
+        extremes(&data, 1024 + 336..1024 + 340);
+    }
 }
 
 #[test]

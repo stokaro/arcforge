@@ -78,6 +78,8 @@ pub fn codec_label(id: &str) -> Cow<'_, str> {
         // The other methods of WIM (#87).
         "xpress" => "XPRESS",
         "lzms" => "LZMS",
+        // Compressed clusters of NTFS (#1098).
+        "lznt1" => "LZNT1",
         // RAR's compression generations, as RAR itself names them.
         "rar13" => "RAR 1.3",
         "rar15" => "RAR 1.5",

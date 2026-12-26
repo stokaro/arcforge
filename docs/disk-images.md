@@ -133,8 +133,9 @@ references and inode numbers are evidence for that entry, never host
 paths. The common extraction plan checks collisions and destinations
 and creates files, folders and links with host defaults. It does
 not apply volume ownership, special mode bits, device settings, ACLs,
-extended attributes or alternate streams. Reading a sparse file counts every zero against the
-output budget. A canceled operation or a replaced source stops the read.
+extended attributes or alternate streams. Reading a sparse file counts
+every zero against the output budget. A canceled operation or a replaced
+source stops the read.
 
 ### ext2, ext3 and ext4 (#1097)
 
@@ -240,7 +241,7 @@ arm64 checks used these tool versions.
 | [ntfs.py](../research/disk-fixtures/ntfs.py) | NTFS-3G 2026.7.7 with ntfscat and icat 4.14.0. Resident text and a multi-cluster palette. |
 | [ntfs_features.py](../research/disk-fixtures/ntfs_features.py) | mkntfs and libntfs-3g 2022.10.3, wimlib 1.14 for the chunks of files that Windows compresses, ntfscat and fsntfsinfo 20240501. Links, streams, short names, compression, attribute lists, 4 KiB sectors and 128 KiB clusters. |
 | [ext.py](../research/disk-fixtures/ext.py) | e2fsprogs 1.47.4 with e2fsck, debugfs and icat 4.14.0. Three generations, a 4 KiB variant and a multi-group ext4 image. |
-| [ext_features.py](../research/disk-fixtures/ext_features.py) | e2fsprogs 1.47.2. Seven volumes with the features above, compared with what debugfs reads: names, types, modes, owners, times, link targets, attributes, device numbers and contents. |
+| [ext_features.py](../research/disk-fixtures/ext_features.py) | e2fsprogs 1.47.2. Seven volumes with the features above, and one with paths that are too long, compared with what debugfs reads: names, types, modes, owners, times, link targets, attributes, device numbers and contents. |
 
 ```sh
 for kind in fat exfat ntfs ntfs_features ext ext_features; do
@@ -270,13 +271,15 @@ No code of the Linux kernel, e2fsprogs, ntfs-3g or 7-Zip was read or ported.
 
 What was compared, and what was not:
 
-- 51 ext volumes made with e2fsprogs 1.47.2, one for each option of
-  `mke2fs` that changes the layout, and 39 NTFS volumes made with mkntfs
-  and libntfs-3g 2022.10.3. All open. Names, types, times, link targets and
-  contents equal the folder they were made from, and on ext also what
-  `debugfs` reads.
+- 51 ext volumes made with e2fsprogs 1.47.2, with the defaults of `mke2fs`
+  and with its options for the layout one by one, and 39 NTFS volumes made
+  with mkntfs and libntfs-3g 2022.10.3. All open. Names, types, times, link
+  targets and contents equal the folder they were made from, and on ext
+  also what `debugfs` reads.
 - The chunks of files that Windows compresses were made by wimlib and put
   on a volume with their reparse point. fsntfsinfo reads the same contents.
+  It does not read such a file over 4 GiB, so for these only the layout of a
+  WIM file was the model.
 - No volume that Windows wrote and none that a Linux kernel had mounted has
   been checked. The states that only these leave, such as a journal with
   changes, are made by editing bytes.

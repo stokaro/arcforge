@@ -1,4 +1,4 @@
-use super::ext::{detail, fact, mutate};
+use super::ext::{detail, extremes, fact, mutate};
 use super::*;
 use crate::archive::{EntryKind, EntryLink};
 use sha2::Digest as _;
@@ -293,6 +293,7 @@ fn a_damaged_ntfs_item_is_marked_and_the_other_is_read() {
         (FILE_DATA + 65, 1, "Palette.bin", "run list"),
         (FILE_DATA + 64, 0xd1, "Palette.bin", "run list"),
         (FILE_DATA + 49, 0x40, "Palette.bin", "map ends"),
+        (FILE_DATA + 55, 0xff, "Palette.bin", "size"),
         (INDEX + 1240 + 6, 1, "Field notes.txt", "another file"),
     ] {
         let mut b = original.clone();
@@ -433,6 +434,35 @@ fn a_file_that_windows_encrypted_is_marked() {
 }
 
 #[test]
+fn every_name_of_a_damaged_ntfs_file_is_marked() {
+    let mut b = image(FEATURES);
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    let at = doc
+        .entry(entry(&doc, "Palette.bin"))
+        .unwrap()
+        .local_header_offset as usize;
+    // Its data starts at cluster 4, where the master file table is.
+    let run = (at..at + 1000)
+        .find(|&i| b[i..i + 8] == [0x80, 0, 0, 0, 0x48, 0, 0, 0])
+        .unwrap()
+        + 64;
+    let (width, delta) = (usize::from(b[run] & 15), usize::from(b[run] >> 4));
+    b[run + 1 + width..run + 1 + width + delta].fill(0);
+    b[run + 1 + width] = 4;
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    for name in [
+        "Palette.bin",
+        "Documents/Second name.bin",
+        "Documents/Third name.bin",
+    ] {
+        let reason = detail(&doc, name, "Not read").unwrap();
+        assert!(reason.contains("another item"), "{name}: {reason}");
+    }
+    let words = entry(&doc, "Packed/Words.txt");
+    assert_eq!(read_entry(&doc, words).unwrap().len(), 300001);
+}
+
+#[test]
 fn a_file_with_only_a_short_ntfs_name_keeps_it() {
     let mut b = image(IMAGE);
     let (_folder, doc) = open_bytes(&b).unwrap();
@@ -562,6 +592,13 @@ fn the_ntfs_table_itself_can_need_a_list_of_records() {
     for name in ["Palette.bin", "Field notes.txt"] {
         assert!(detail(&doc, name, "Not read").is_some());
     }
+}
+
+#[test]
+fn no_size_in_an_ntfs_boot_record_is_trusted() {
+    let mut data = image(IMAGE);
+    data.truncate(128 << 10);
+    extremes(&data, 11..84);
 }
 
 #[test]

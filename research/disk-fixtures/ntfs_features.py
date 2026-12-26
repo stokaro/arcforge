@@ -229,6 +229,10 @@ def features(folder, tool):
     v.run("file", "Links/Interix", v.source(b"IntxLNK\x01" + "../Palette.bin".encode("utf-16-le")))
     v.run("attributes", "Links/Interix", "4")
     v.note("Links/Interix", "symlink", target="../Palette.bin")
+    far = "folder/" * 90 + "target"
+    v.run("file", "Links/Interix far", v.source(b"IntxLNK\x01" + far.encode("utf-16-le")))
+    v.run("attributes", "Links/Interix far", "4")
+    v.note("Links/Interix far", "symlink", target=far)
     v.run("file", "Links/null", v.source(b"IntxCHR\0" + struct.pack("<QQ", 1, 3)))
     v.run("attributes", "Links/null", "4")
     v.note("Links/null", "special")

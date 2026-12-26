@@ -434,7 +434,9 @@ impl Walk<'_> {
         let (pieces, problem) = match problem {
             Ok(pieces) => (pieces, None),
             Err(problem) => {
-                let size = (inode.kind() == 0x8000).then_some(inode.size);
+                // A size past every limit is a part of the damage.
+                let size =
+                    (inode.kind() == 0x8000 && inode.size <= blocks::MOST).then_some(inode.size);
                 (vec![problem.clone().piece(size)], Some(problem))
             }
         };

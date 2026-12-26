@@ -57,7 +57,7 @@ impl Shape {
             n @ 0..=128 => u64::from(n),
             n => 1u64.checked_shl(u32::from(n.wrapping_neg())).unwrap_or(0),
         };
-        let unit = sector * sectors;
+        let unit = sector.saturating_mul(sectors);
         if !(256..=4096).contains(&sector)
             || !sector.is_power_of_two()
             || !unit.is_power_of_two()

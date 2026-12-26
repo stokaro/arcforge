@@ -36,6 +36,7 @@
   "Links/Junction": {"kind": "symlink", "target": "C:/Users"},
   "Links/Linux": {"kind": "symlink", "target": "../Documents/Field notes.txt"},
   "Links/Interix": {"kind": "symlink", "target": "../Palette.bin"},
+  "Links/Interix far": {"kind": "symlink", "target": "folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/folder/target"},
   "Links/null": {"kind": "special"},
   "Links/Socket": {"kind": "special"},
   "Links/Unknown": {"kind": "file", "size": 17, "sha256": "78586749756b30af141a23bfcb1b1cb3d8d9476510cd11918ce790efb9aa5b90", "unread": "0x80001234"},

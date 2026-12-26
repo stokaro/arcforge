@@ -69,7 +69,7 @@ impl Volume {
         let blocks = le32(s, 4) | if wide { le32(s, 336) << 32 } else { 0 };
         let ratio = if read_only & flag::BIGALLOC != 0 {
             1u64.checked_shl(le32(s, 28).saturating_sub(le32(s, 24)) as u32)
-                .filter(|ratio| ratio * block <= 1 << 30)
+                .filter(|ratio| *ratio <= (1 << 30) / block)
                 .ok_or_else(|| bad("the superblock has a wrong cluster size"))?
         } else {
             1
