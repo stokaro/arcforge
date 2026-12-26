@@ -1,364 +1,639 @@
-use std::path::Path;
+//! The pages of New Archive (#1124), each driven with the events that its
+//! window sends: once in the light appearance, once in the dark one with
+//! other choices. The results are opened as after any New Archive.
 
-use crate::new_archive::{CaptureStep, platform_case};
+use std::path::{Path, PathBuf};
+
+use arcforge_form::{Control, Form, FormEvent, Page, Table};
+
+use crate::FormWindow;
+use crate::new_archive::{Step, page_button as button, page_key as key};
 
 use super::{
-    ADD_INPUT, ArchiveWorkspace, DEMO_FIXTURE, Decision, NativePickerPurpose, ReadyCreationPanel,
+    ADD_INPUT, Appearance, ArchiveWorkspace, DEMO_FIXTURE, Decision, ReadyInputAlert,
     ReadyNewArchive, ReadyScene, ReadyStream, SAVE_REVIEW_RENAMED_ENTRY, Scene, Transition,
     WorkspaceCommand,
 };
 
-const OCCUPIED_DESTINATION: &str = "Occupied.zip";
+/// A file that is in the folder before the first scene.
+const OCCUPIED_NAME: &str = "Occupied.zip";
 const CREATED_ARCHIVE: &str = "Meeting Pack.zip";
-/// The stream the observer's choices produce: XZ at level 0.
 pub(super) const CREATED_STREAM: &str = "Agenda.txt.xz";
-const STREAM_SETTINGS: &str = "XZ level 0 · One file, without a ZIP";
-/// The settings of scene 94's Separate Outputs, which Format… chose.
-const SEPARATE_STREAM_SETTINGS: &str = "gzip level 6 · Each file on its own, without a ZIP";
-/// The folder the harness writes for the RAR walkthrough.
+/// The folder the harness writes for the scenes with several files.
 pub(super) const RAR_INPUT: &str = "Station Log";
-/// The folder the harness writes for scene 155 (#867): `readme.txt`, a
-/// link `latest` to it and a link `hosts` to an absolute path.
+/// The folder the harness writes with `readme.txt`, a link `latest` to it
+/// and a link `hosts` to an absolute path (#867).
 pub(super) const LINK_INPUT: &str = "Linked Notes";
-/// The target of its `hosts` link as the archive stores it.
-pub(super) const ABSOLUTE_LINK_TARGET: &str = if cfg!(windows) {
-    "C:/Windows/win.ini"
-} else {
-    "/etc/hosts"
-};
-/// The settings the observer's Solid choice produces after the capture
-/// chose RAR 4 and Normal.
-const RAR_SETTINGS: &str = "RAR 4 · Normal · Solid · RAR archive";
+
+/// The window of New Archive as the platform was asked to show it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyAssistant {
+    pub window_title: String,
+    /// The step on screen and its question.
+    pub step: String,
+    pub question: String,
+    /// The steps with the words under each.
+    pub steps: Vec<(String, String)>,
+    /// Every text of the page, in its order.
+    pub texts: Vec<String>,
+    /// What is chosen on the page: the option of each choice, and the
+    /// label of each box that is checked.
+    pub chosen: Vec<String>,
+    /// The line beside the buttons.
+    pub status: String,
+    pub finish: String,
+    pub can_finish: bool,
+}
+
+/// What a user does before a scene is ready.
+enum Do {
+    Page(Step),
+    /// The option, stop or row with this title.
+    Choose(u16, &'static str),
+    Toggle(u16, bool),
+    Type(u16, &'static str),
+    Remove(&'static str),
+    Finish,
+}
+
+impl Scene {
+    /// The scene shows a page of New Archive.
+    pub fn shows_assistant(self) -> bool {
+        matches!(
+            self,
+            Self::NewArchiveFiles
+                | Self::NewArchivePurpose
+                | Self::NewArchiveCompression
+                | Self::NewArchiveProtection
+                | Self::NewArchiveParts
+                | Self::NewArchiveSave
+                | Self::NewArchiveNameTaken
+                | Self::NewArchiveEach
+                | Self::NewArchiveRecovery
+                | Self::NewArchiveAdvanced
+                | Self::DarkNewArchiveFiles
+                | Self::DarkNewArchivePurpose
+                | Self::DarkNewArchiveCompression
+                | Self::DarkNewArchiveProtection
+                | Self::DarkNewArchiveParts
+                | Self::DarkNewArchiveSave
+                | Self::ArchiveFromCollection
+        )
+    }
+
+    /// The scene needs what New Archive has, or what it made.
+    fn uses_assistant(self) -> bool {
+        self.shows_assistant()
+            || matches!(
+                self,
+                Self::NewArchiveCreated | Self::NewStreamCreated | Self::EditorCreated
+            )
+    }
+
+    /// The files with which the scene opens New Archive. The other scenes
+    /// go on in the window of the scene before.
+    fn assistant_files(self) -> Option<&'static [&'static str]> {
+        match self {
+            Self::NewArchiveFiles => Some(&[ADD_INPUT, RAR_INPUT, LINK_INPUT]),
+            Self::NewStreamCreated => Some(&[ADD_INPUT]),
+            Self::NewArchiveEach | Self::DarkNewArchiveFiles => Some(&[ADD_INPUT, RAR_INPUT]),
+            Self::NewArchiveRecovery => Some(&[RAR_INPUT]),
+            _ => None,
+        }
+    }
+
+    fn assistant_steps(self) -> &'static [Do] {
+        use Do::{Choose, Finish, Page, Remove, Toggle, Type};
+        match self {
+            Self::NewArchiveFiles => &[],
+            Self::NewArchivePurpose => &[
+                Page(Step::Purpose),
+                Choose(key::PURPOSE, "Send it to anyone"),
+            ],
+            Self::NewArchiveCompression => &[Page(Step::Compression)],
+            Self::NewArchiveProtection => &[
+                Page(Step::Protection),
+                Choose(key::PROTECT, "A password for the files"),
+            ],
+            Self::NewArchiveParts => &[
+                Choose(key::PROTECT, "No password"),
+                Page(Step::Parts),
+                Choose(key::PARTS, "Several parts"),
+                Choose(key::PART_SIZE, "10 MB (mail)"),
+            ],
+            Self::NewArchiveSave => &[Choose(key::PARTS, "One file"), Page(Step::Save)],
+            Self::NewArchiveNameTaken => &[Type(key::NAME, OCCUPIED_NAME), Finish],
+            Self::NewArchiveCreated => &[
+                Page(Step::Files),
+                Remove(RAR_INPUT),
+                Remove(LINK_INPUT),
+                Page(Step::Compression),
+                Choose(key::LEVEL, "No compression"),
+                Page(Step::Save),
+                Type(key::NAME, CREATED_ARCHIVE),
+                Finish,
+            ],
+            Self::NewStreamCreated => &[
+                Page(Step::Purpose),
+                Choose(key::PURPOSE, "I choose the format myself"),
+                Choose(key::KINDS, "XZ file"),
+                Page(Step::Compression),
+                Choose(key::LEVEL, "Fastest"),
+                Finish,
+            ],
+            Self::NewArchiveEach => &[
+                Page(Step::Save),
+                Toggle(key::EACH, true),
+                Page(Step::Purpose),
+                Choose(key::PURPOSE, "I choose the format myself"),
+                Choose(key::KINDS, "gzip file"),
+                Page(Step::Save),
+            ],
+            Self::NewArchiveRecovery => &[
+                Page(Step::Purpose),
+                Choose(key::PURPOSE, "A backup that can be repaired"),
+                Page(Step::Parts),
+                Choose(key::PARTS, "Several parts"),
+                Choose(key::RECOVERY, "5%"),
+                Choose(key::SPARE, "10% of the parts"),
+            ],
+            Self::NewArchiveAdvanced => &[
+                Choose(key::PARTS, "One file"),
+                Page(Step::Compression),
+                Toggle(key::ADVANCED, true),
+                Choose(key::RAR, "RAR 4"),
+                Toggle(key::SOLID, true),
+            ],
+            Self::DarkNewArchiveFiles => &[
+                Page(Step::Purpose),
+                Choose(key::PURPOSE, "As small as possible"),
+                Page(Step::Files),
+            ],
+            Self::DarkNewArchivePurpose => &[Page(Step::Purpose)],
+            Self::DarkNewArchiveCompression => &[
+                Page(Step::Compression),
+                Choose(key::LEVEL, "Smallest"),
+                Toggle(key::ADVANCED, true),
+            ],
+            Self::DarkNewArchiveProtection => &[
+                Page(Step::Protection),
+                Choose(key::PROTECT, "A password for the files and their names"),
+            ],
+            Self::DarkNewArchiveParts => &[
+                Choose(key::PROTECT, "No password"),
+                Page(Step::Parts),
+                Choose(key::PARTS, "Several parts"),
+            ],
+            Self::DarkNewArchiveSave => &[Page(Step::Save)],
+            _ => &[],
+        }
+    }
+
+    /// The archive behind New Archive, and whether it has staged edits.
+    fn assistant_document(self) -> (&'static str, bool) {
+        match self {
+            Self::NewStreamCreated => (CREATED_ARCHIVE, false),
+            Self::NewArchiveEach => (CREATED_STREAM, false),
+            Self::NewArchiveRecovery | Self::NewArchiveAdvanced => (super::rar::RAR_FIXTURE, false),
+            scene if scene.is_dark() => (super::rar::TAR_FIXTURE, false),
+            _ => (DEMO_FIXTURE, true),
+        }
+    }
+}
+
+/// Every text of a page, as a reader of the screen finds it.
+fn texts(page: &Page) -> Vec<String> {
+    let mut texts = Vec::new();
+    for row in &page.rows {
+        texts.push(row.label.clone());
+        match &row.control {
+            Control::Radio { options, .. } => {
+                for option in options {
+                    texts.extend([option.title.clone(), option.detail.clone()]);
+                }
+            }
+            Control::Scale {
+                stops,
+                selected,
+                ends,
+            } => {
+                texts.extend(stops.get(*selected).cloned());
+                texts.extend(ends.clone());
+            }
+            Control::Choice { options, selected } => texts.extend(options.get(*selected).cloned()),
+            Control::Text { value, .. } => texts.push(value.clone()),
+            Control::Button { title, .. } => texts.push(title.clone()),
+            Control::Note { button, .. } => texts.extend(button.clone()),
+            Control::NewPassword(password) => {
+                texts.extend([
+                    password.field.clone(),
+                    password.repeat.clone(),
+                    password.reveal.clone(),
+                    password.suggest.clone(),
+                ]);
+            }
+            Control::Table(table) => texts.extend(table_texts(table)),
+            _ => {}
+        }
+        texts.push(row.detail.clone());
+    }
+    texts.retain(|text| !text.is_empty());
+    texts
+}
+
+fn table_texts(table: &Table) -> Vec<String> {
+    let mut texts = table.filters.clone();
+    texts.extend(table.columns.iter().map(|column| column.title.clone()));
+    texts.extend(table.rows.iter().flat_map(|row| row.cells.clone()));
+    texts.extend(table.buttons.iter().map(|button| button.title.clone()));
+    texts
+}
+
+fn chosen(page: &Page) -> Vec<String> {
+    let choice = |row: &arcforge_form::Row| match &row.control {
+        Control::Radio { options, selected } => Some(options.get((*selected)?)?.title.clone()),
+        Control::Scale {
+            stops, selected, ..
+        } => stops.get(*selected).cloned(),
+        Control::Choice { options, selected } => options.get(*selected).cloned(),
+        Control::Toggle(true) | Control::Disclosure(true) => Some(row.label.clone()),
+        Control::Table(table) => {
+            let row = table.rows.get(table.selected?)?;
+            row.cells.first().cloned()
+        }
+        _ => None,
+    };
+    page.rows.iter().filter_map(choice).collect()
+}
 
 impl ArchiveWorkspace {
-    /// Drive New Archive between the observed scenes through the ordinary
-    /// choice and panel handlers, and hold each alert or panel the next
-    /// scene shows until that scene starts. Returns whether the workspace
-    /// may present its native dialogs this frame. Both write attempts use
-    /// the ordinary ZIP worker.
-    pub fn capture_creation_destination(
+    fn assistant_event(&mut self, event: FormEvent, context: &egui::Context) {
+        self.apply_form_event(FormWindow::NewArchive, event, context);
+    }
+
+    fn assistant_form(&mut self, context: &egui::Context) -> Result<Form, String> {
+        self.form(FormWindow::NewArchive, context)
+            .ok_or_else(|| "New Archive has no window".into())
+    }
+
+    /// Open New Archive with `files` and `folder` as the place to save.
+    pub(super) fn open_assistant(
         &mut self,
-        scene: Scene,
-        preparing: bool,
-        saved_copy: &Path,
+        files: Vec<PathBuf>,
+        folder: &Path,
+        context: &egui::Context,
+    ) -> Result<(), String> {
+        self.dispatch_command(WorkspaceCommand::NewArchive, context);
+        if self.transition.as_ref().is_some_and(|pending| {
+            pending.transition == Transition::NewArchive && pending.prompt().is_some()
+        }) {
+            self.answer_transition(Decision::Proceed, context);
+        }
+        if self.new_archive.is_none() {
+            return Err("the New Archive command did not open its window".into());
+        }
+        self.creation_sources_picked(Some(files));
+        self.creation_folder_picked(Some(folder.to_owned()));
+        Ok(())
+    }
+
+    /// Give the new archive a name and create it.
+    pub(super) fn create_from_assistant(
+        &mut self,
+        name: &'static str,
+        context: &egui::Context,
+    ) -> Result<(), String> {
+        for step in [
+            Do::Page(Step::Purpose),
+            Do::Choose(key::PURPOSE, "Send it to anyone"),
+            Do::Page(Step::Save),
+            Do::Type(key::NAME, name),
+            Do::Finish,
+        ] {
+            self.do_in_assistant(&step, context)?;
+        }
+        Ok(())
+    }
+
+    fn do_in_assistant(&mut self, step: &Do, context: &egui::Context) -> Result<(), String> {
+        let event = match *step {
+            Do::Page(page) => FormEvent::Page(page as usize),
+            Do::Toggle(row, on) => FormEvent::Toggle { row, on },
+            Do::Type(row, text) => FormEvent::Edit {
+                row,
+                text: text.into(),
+            },
+            Do::Finish => FormEvent::Finish,
+            Do::Choose(row, title) => self.assistant_choice(row, title, context)?,
+            Do::Remove(name) => {
+                let item = self.assistant_row(key::FILES, name, context)?;
+                FormEvent::TableButton {
+                    row: key::FILES,
+                    button: button::REMOVE,
+                    item: Some(item),
+                }
+            }
+        };
+        self.assistant_event(event, context);
+        Ok(())
+    }
+
+    /// The key of the row of a list that starts with `title`.
+    fn assistant_row(
+        &mut self,
+        row: u16,
+        title: &str,
+        context: &egui::Context,
+    ) -> Result<u32, String> {
+        let form = self.assistant_form(context)?;
+        let rows = form.pages.iter().flat_map(|page| &page.rows);
+        let item = rows
+            .filter(|it| it.key == row)
+            .filter_map(|it| match &it.control {
+                Control::Table(table) => Some(&table.rows),
+                _ => None,
+            })
+            .flatten()
+            .find(|it| it.enabled && it.cells.first().is_some_and(|cell| cell == title));
+        item.map(|item| item.key)
+            .ok_or_else(|| format!("New Archive does not list {title}"))
+    }
+
+    fn assistant_choice(
+        &mut self,
+        row: u16,
+        title: &str,
+        context: &egui::Context,
+    ) -> Result<FormEvent, String> {
+        let form = self.assistant_form(context)?;
+        let control = form
+            .pages
+            .iter()
+            .flat_map(|page| &page.rows)
+            .find(|it| it.key == row && it.enabled)
+            .map(|it| &it.control);
+        let option = match control {
+            Some(Control::Radio { options, .. }) => options
+                .iter()
+                .position(|option| option.enabled && option.title == title),
+            Some(
+                Control::Scale { stops: titles, .. }
+                | Control::Choice {
+                    options: titles, ..
+                },
+            ) => titles.iter().position(|it| it == title),
+            Some(Control::Table(_)) => {
+                let item = Some(self.assistant_row(row, title, context)?);
+                return Ok(FormEvent::Select { row, item });
+            }
+            _ => None,
+        };
+        option
+            .map(|option| FormEvent::Choose { row, option })
+            .ok_or_else(|| format!("New Archive does not offer {title}"))
+    }
+
+    /// New Archive closes before a scene that does not need it, and the
+    /// light appearance comes back. False while something still changes.
+    pub(super) fn capture_assistant_closed(
+        &mut self,
+        scene: Option<Scene>,
         context: &egui::Context,
     ) -> bool {
-        let step = self.capture_creation_step();
-        if scene == Scene::EditorCreated && preparing && step == Some(CaptureStep::DeflateReview) {
-            // The worker checks the ZIP settings before requesting the Save destination.
-            self.capture_walk(&["Choose Destination…"], context);
-        }
-        // Scene 55's Choose Destination opens the real save panel only in
-        // scene 56, which captures it.
-        if scene == Scene::NewArchiveReview
-            && !preparing
-            && self.native_picker_request
-                == Some(NativePickerPurpose::CreateDestination { separate: false })
-        {
-            return false;
-        }
-        // The panel canceled in scene 56 returns to the review; scene 57
-        // opens Options…, Compression… from it before it is presented.
-        if matches!(scene, Scene::NewArchiveFormat | Scene::NewArchiveMethod)
-            && step == Some(CaptureStep::DeflateReview)
-        {
-            if scene == Scene::NewArchiveMethod && preparing {
-                self.capture_walk(&["Options…", "Compression…"], context);
-                return true;
-            }
-            return false;
-        }
-        // Scene 57's Store leads to ZIP Compatibility, which scene 58
-        // answers with Automatic before it is presented.
-        if matches!(
-            scene,
-            Scene::NewArchiveMethod | Scene::NewArchiveDestination
-        ) && step == Some(CaptureStep::Compatibility)
-        {
-            if scene == Scene::NewArchiveDestination && preparing {
-                self.capture_walk(&["Automatic"], context);
-                return true;
-            }
-            return false;
-        }
-        // The stream walkthrough answers the review's save panel with an XZ
-        // file; the level pages that follow are scenes 66 and 67.
-        if scene == Scene::NewStreamDefaultLevel
-            && preparing
-            && self.capture_open_stream_levels(saved_copy.with_file_name(CREATED_STREAM), context)
-        {
+        if scene.is_some_and(Scene::uses_assistant) {
             return true;
         }
-        // Scene 94 makes each input its own output, then chooses gzip files
-        // at the default level, before either review is presented.
-        if scene == Scene::SeparateStreamsReview
-            && preparing
-            && self.capture_open_separate_streams(context)
-        {
-            return true;
-        }
-        // The RAR walkthrough answers it with a RAR archive, then RAR 4 and
-        // Normal, and starts at the solid question.
-        let rar_destination = saved_copy.with_file_name(format!("{RAR_INPUT}.rar"));
-        if scene == Scene::NewRarSolid
-            && preparing
-            && self.capture_open_rar_solid(rar_destination.clone(), context)
-        {
-            return true;
-        }
-        // Once scene 72 is recorded, the review its Solid leads to waits
-        // for scene 93, which opens its Options… before it is presented.
-        if scene == Scene::NewRarSolid && !preparing && self.capture_holds_rar_review() {
+        let open = |creation: &crate::new_archive::NewArchive| creation.window_open();
+        if self.new_archive.as_ref().is_some_and(open) {
+            self.cancel_new_archive();
             return false;
         }
-        if scene == Scene::NewRarOptions && preparing && self.capture_open_rar_options(context) {
-            return true;
-        }
-        // The recovery walkthrough passes the same steps to its own.
-        if matches!(
-            scene,
-            Scene::NewRarRecoveryRecord | Scene::NewRarRecoveryVolumes | Scene::RebuildVolumesCheck
-        ) && preparing
-            && self.capture_open_rar_recovery(rar_destination, context)
-        {
-            return true;
-        }
-        // Once scene 89 or 90 is recorded, the review its cancel returns to
-        // waits for the next scene's walk.
-        if matches!(
-            scene,
-            Scene::NewRarRecoveryRecord | Scene::NewRarRecoveryVolumes
-        ) && !preparing
-            && self.capture_holds_rar_review()
-        {
+        if scene == Some(Scene::RebuildVolumesCheck) && self.appearance != Appearance::Light {
+            self.show_appearance(Appearance::Light, context);
             return false;
         }
-        if !matches!(
-            scene,
-            Scene::NewArchiveDestination
-                | Scene::NewArchiveError
-                | Scene::NewArchiveCreated
-                | Scene::NewStreamReview
-                | Scene::NewStreamCreated
-                | Scene::EditorCreated
-        ) || self.native_picker_request
-            != Some(NativePickerPurpose::CreateDestination { separate: false })
-            || self.native_picker.is_some()
-            || self.current.is_some()
-        {
-            // The editor workflow supplies both picker answers and uses the ordinary worker.
-            return scene != Scene::EditorCreated;
-        }
-        let file = match scene {
-            _ if !preparing => return false,
-            Scene::NewArchiveError => OCCUPIED_DESTINATION,
-            Scene::NewArchiveCreated => CREATED_ARCHIVE,
-            Scene::NewStreamCreated => CREATED_STREAM,
-            Scene::EditorCreated => super::temporary::EDITOR_SOURCE,
-            _ => return false,
-        };
-        // The answer keeps the reviewed type, as Save does in the panel that
-        // opened with it selected.
-        self.native_picker_request = None;
-        self.capture_answer_panel(saved_copy.with_file_name(file), context);
         true
     }
 
-    pub(super) fn prepare_new_archive_capture(
+    /// The alert about a name that is taken, once it is on screen.
+    pub(super) fn capture_creation_alert(&self) -> Option<crate::NativeAlert> {
+        self.new_archive
+            .as_ref()
+            .and_then(|creation| creation.shown_alert(self.appearance))
+    }
+
+    /// The page on screen, once the files are read.
+    pub(super) fn capture_assistant(
+        &mut self,
+        context: &egui::Context,
+    ) -> Result<Option<ReadyAssistant>, String> {
+        let settled = self
+            .new_archive
+            .as_ref()
+            .is_some_and(crate::new_archive::NewArchive::settled);
+        if !settled || self.current.is_some() || !self.form_window_open(FormWindow::NewArchive) {
+            return Ok(None);
+        }
+        let form = self.assistant_form(context)?;
+        let (page, assistant) = form
+            .pages
+            .get(form.page)
+            .zip(form.assistant.as_ref())
+            .ok_or("New Archive has no page")?;
+        Ok(Some(ReadyAssistant {
+            window_title: form.title.clone(),
+            step: page.title.clone(),
+            question: page.question.clone(),
+            steps: form
+                .pages
+                .iter()
+                .map(|page| (page.title.clone(), page.state.clone()))
+                .collect(),
+            texts: texts(page),
+            chosen: chosen(page),
+            status: assistant.status.clone(),
+            finish: assistant.finish.clone(),
+            can_finish: assistant.can_finish,
+        }))
+    }
+
+    /// The scenes of New Archive in front of the archive that the scenes
+    /// before opened. It keeps its staged edits until a new archive opens.
+    pub(super) fn prepare_assistant_capture(
         &mut self,
         scene: Scene,
         context: &egui::Context,
         saved_copy: &Path,
     ) -> Result<Option<ReadyScene>, String> {
-        // Scene 56 shows the save panel itself.
-        let panel_scene = scene == Scene::NewArchiveFormat;
-        if self.current.is_some() || (!panel_scene && self.native_picker_pending()) {
+        if let Some(error) = &self.error {
+            return Err(format!("{}: {error}", scene.name()));
+        }
+        let appearance = if scene.is_dark() {
+            Appearance::Dark
+        } else {
+            Appearance::Light
+        };
+        if self.appearance != appearance {
+            self.show_appearance(appearance, context);
             return Ok(None);
         }
-        let Some(document) = self.document.as_ref() else {
-            return Err("New Archive capture lost the prior workspace".into());
-        };
-        let created = scene == Scene::NewArchiveCreated;
-        let mut panel = None;
-        let dirty = self.has_unsaved_changes();
-        let (alert, staged_path) = if created {
-            if self.new_archive.is_some() {
+        if context.global_style().visuals.dark_mode != scene.is_dark() {
+            return Ok(None);
+        }
+        let (staged_path, document) = self.assistant_background(scene, saved_copy)?;
+        let opens = scene.assistant_files();
+        if self.new_archive.is_none() {
+            let files = opens.ok_or_else(|| {
+                format!(
+                    "New Archive closed before {}: {}",
+                    scene.name(),
+                    self.status
+                )
+            })?;
+            if self.current.is_some() || !self.workspace_idle() {
                 return Ok(None);
             }
-            if document.snapshot.path() != saved_copy.with_file_name(CREATED_ARCHIVE)
-                || dirty
-                || document.snapshot.entries.len() != 1
-                || document.snapshot.entries[0].name.display != ADD_INPUT
-                || self.error.is_some()
-                || !self.status.starts_with("Created Meeting Pack.zip")
-            {
-                return Err("New Archive did not open a newly verified clean ZIP".into());
-            }
-            if self.capture_row_center(ADD_INPUT).is_none() {
+            let folder = saved_copy.with_file_name("");
+            let files = files.iter().map(|file| folder.join(file)).collect();
+            self.open_assistant(files, &folder, context)?;
+            return Ok(None);
+        }
+        if !self.assistant_did(scene, context)? {
+            return Ok(None);
+        }
+        let mut assistant = None;
+        let mut alert = None;
+        if scene == Scene::NewArchiveNameTaken {
+            let Some(shown) = self.capture_creation_alert() else {
                 return Ok(None);
-            }
-            (None, None)
+            };
+            alert = Some(ReadyInputAlert::from(shown));
         } else {
-            if document.snapshot.path() != saved_copy.with_file_name(DEMO_FIXTURE) || !dirty {
-                return Err(
-                    "New Archive did not keep the prior archive and its staged edits".into(),
-                );
-            }
-            let changes = document.edits.changes();
-            let staged_path =
-                if cfg!(target_os = "macos") {
-                    let original = document
-                        .source
-                        .entries
-                        .iter()
-                        .find(|entry| entry.name.display == "README.txt");
-                    if changes.renamed.len() != 1
-                        || !original
-                            .and_then(|entry| changes.renamed.get(&entry.id))
-                            .is_some_and(|name| name.as_ref() == SAVE_REVIEW_RENAMED_ENTRY)
-                    {
-                        return Err("New Archive lost the exact staged rename".into());
-                    }
-                    SAVE_REVIEW_RENAMED_ENTRY
-                } else {
-                    if changes.files.added.len() != 1
-                        || !changes.files.added.get(ADD_INPUT).is_some_and(|input| {
-                            input.source == saved_copy.with_file_name(ADD_INPUT)
-                        })
-                    {
-                        return Err("New Archive lost the exact staged disk input".into());
-                    }
-                    ADD_INPUT
-                };
-            if scene == Scene::NewArchiveReview && self.new_archive.is_none() {
-                self.dispatch_command(WorkspaceCommand::NewArchive, context);
-                if self.transition.as_ref().is_some_and(|pending| {
-                    pending.transition == Transition::NewArchive && pending.prompt().is_some()
-                }) {
-                    self.answer_transition(Decision::Proceed, context);
-                }
-                if self.new_archive.is_none() {
-                    return Err("the New Archive command did not start the wizard".into());
-                }
-                self.capture_plan_creation(saved_copy.with_file_name(ADD_INPUT), context);
+            assistant = self.capture_assistant(context)?;
+            if assistant.is_none() {
                 return Ok(None);
             }
-            if panel_scene {
-                let presented = self.native_picker.as_ref().is_some_and(|pending| {
-                    pending.purpose == NativePickerPurpose::CreateDestination { separate: false }
-                });
-                let Some(creation) = self.new_archive.as_ref().filter(|_| presented) else {
-                    return Ok(None);
-                };
-                let (title, name, _, formats) = creation.destination_request();
-                panel = Some(ReadyCreationPanel {
-                    title,
-                    name,
-                    formats: formats
-                        .formats
-                        .into_iter()
-                        .map(|format| (format.name, format.extension))
-                        .collect(),
-                    selected: formats.selected,
-                });
-                return Ok(Some(ReadyScene::NewArchive(ReadyNewArchive {
-                    archive_name: super::super::archive_label(document.snapshot.path()),
-                    snapshot_id: document.snapshot.id.clone(),
-                    document_dirty: dirty,
-                    staged_path: Some(staged_path),
-                    alert: None,
-                    error: self.error.clone(),
-                    status: self.status.clone(),
-                    stream: None,
-                    panel,
-                    options: Vec::new(),
-                })));
-            }
-            let Some(alert) = self.capture_creation_alert() else {
-                return Ok(None);
-            };
-            let review = platform_case("Review New ZIP Archive");
-            let expected = match scene {
-                Scene::NewArchiveMethod => alert.question == platform_case("Compression Method"),
-                Scene::NewArchiveReview => {
-                    alert.question == review && alert.detail.contains("Deflate")
-                }
-                Scene::NewArchiveDestination => {
-                    alert.question == review
-                        && alert.detail.contains("Store · ZIP64 when needed")
-                        && self.error.is_none()
-                }
-                Scene::NewArchiveError => {
-                    alert.question == review
-                        && alert.detail.contains("Store · ZIP64 when needed")
-                        && self.error.as_ref().is_some_and(|error| {
-                            error.starts_with("destination already exists:")
-                                && error.ends_with(OCCUPIED_DESTINATION)
-                                && alert.detail.contains(error)
-                        })
-                }
-                _ => unreachable!("only New Archive scenes prepare this capture"),
-            };
-            if !expected {
-                return Ok(None);
-            }
-            (Some(alert.into()), Some(staged_path))
-        };
+        }
         Ok(Some(ReadyScene::NewArchive(ReadyNewArchive {
-            archive_name: super::super::archive_label(document.snapshot.path()),
-            snapshot_id: document.snapshot.id.clone(),
-            document_dirty: dirty,
+            archive_name: super::super::archive_label(&document.0),
+            snapshot_id: document.1,
+            document_dirty: self.has_unsaved_changes(),
             staged_path,
             alert,
-            error: self.error.clone(),
+            assistant,
+            error: None,
             status: self.status.clone(),
             stream: None,
-            panel,
-            options: self.capture_creation_options(),
         })))
     }
 
-    /// From the clean ZIP scene 60 created: plan the same Agenda.txt, choose
-    /// an XZ file in the save panel and level 0 in the native dialogs, and
-    /// open the verified stream.
-    pub(super) fn prepare_new_stream_capture(
+    /// Do what the scene needs, once. True when that was in an earlier
+    /// frame, so the window has its answer.
+    fn assistant_did(&mut self, scene: Scene, context: &egui::Context) -> Result<bool, String> {
+        let Some(creation) = &mut self.new_archive else {
+            return Ok(false);
+        };
+        // The answer to an alert comes first, and so do the files.
+        if !creation.captured.contains(&scene) {
+            if !creation.settled() {
+                return Ok(false);
+            }
+            creation.captured.push(scene);
+            for step in scene.assistant_steps() {
+                self.do_in_assistant(step, context)?;
+            }
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    /// Check the archive behind the window, and return its staged edit, its
+    /// path and its snapshot.
+    #[allow(clippy::type_complexity)]
+    fn assistant_background(
+        &self,
+        scene: Scene,
+        saved_copy: &Path,
+    ) -> Result<(Option<&'static str>, (PathBuf, String)), String> {
+        let document = self
+            .document
+            .as_ref()
+            .ok_or_else(|| format!("{} has no open document", scene.name()))?;
+        let (name, dirty) = scene.assistant_document();
+        let path = document.snapshot.path();
+        if path != saved_copy.with_file_name(name) || self.has_unsaved_changes() != dirty {
+            return Err(format!(
+                "{} expected {name} {}",
+                scene.name(),
+                if dirty {
+                    "with its edit"
+                } else {
+                    "without edits"
+                }
+            ));
+        }
+        let found = (path.to_owned(), document.snapshot.id.clone());
+        if !dirty {
+            return Ok((None, found));
+        }
+        let changes = document.edits.changes();
+        let kept = if cfg!(target_os = "macos") {
+            let entries = &document.source.entries;
+            let original = entries
+                .iter()
+                .find(|entry| entry.name.display == "README.txt");
+            let renamed = original.and_then(|entry| changes.renamed.get(&entry.id));
+            (changes.renamed.len() == 1
+                && renamed.is_some_and(|name| name.as_ref() == SAVE_REVIEW_RENAMED_ENTRY))
+            .then_some(SAVE_REVIEW_RENAMED_ENTRY)
+        } else {
+            let added = changes.files.added.get(ADD_INPUT);
+            (changes.files.added.len() == 1
+                && added.is_some_and(|input| input.source == saved_copy.with_file_name(ADD_INPUT)))
+            .then_some(ADD_INPUT)
+        };
+        let kept = kept.ok_or("New Archive lost the staged edit of the open archive")?;
+        Ok((Some(kept), found))
+    }
+
+    /// Scenes 60 and 69: Create writes the ZIP or the stream, and it opens
+    /// in the place of the archive before.
+    pub(super) fn prepare_created_capture(
         &mut self,
         scene: Scene,
         context: &egui::Context,
         saved_copy: &Path,
     ) -> Result<Option<ReadyScene>, String> {
-        if self.current.is_some() || self.native_picker_pending() {
-            return Ok(None);
-        }
-        let Some(document) = self.document.clone() else {
-            return Err("the stream capture has no open document".into());
-        };
-        let created = scene == Scene::NewStreamCreated;
-        let expected = saved_copy.with_file_name(if created && self.new_archive.is_none() {
+        let is_stream = scene == Scene::NewStreamCreated;
+        let name = if is_stream {
             CREATED_STREAM
         } else {
             CREATED_ARCHIVE
+        };
+        let opened = self.document.as_ref().filter(|document| {
+            self.new_archive.is_none()
+                && document.snapshot.path() == saved_copy.with_file_name(name)
         });
-        if document.snapshot.path() != expected || self.has_unsaved_changes() {
-            return Err(format!(
-                "the stream capture expected a clean {}",
-                super::super::archive_label(&expected)
-            ));
-        }
-        if let Some(error) = &self.error {
-            return Err(format!("the stream capture failed: {error}"));
-        }
-        let mut stream = None;
-        let alert = if created {
-            if self.new_archive.is_some() {
+        let Some(document) = opened.cloned() else {
+            if self.new_archive.as_ref().is_some_and(|it| it.writing()) {
                 return Ok(None);
             }
-            if document.snapshot.entries.len() != 1
-                || document.snapshot.entries[0].name.display != ADD_INPUT
-                || !self.status.starts_with("Created Agenda.txt.xz · 1 entry")
-            {
-                return Err("New Archive did not open the verified Agenda.txt.xz".into());
-            }
+            self.prepare_assistant_capture(scene, context, saved_copy)?;
+            return Ok(None);
+        };
+        if self.current.is_some() {
+            return Ok(None);
+        }
+        let created = format!("Created {name} · 1 entry");
+        if self.has_unsaved_changes()
+            || document.snapshot.entries.len() != 1
+            || document.snapshot.entries[0].name.display != ADD_INPUT
+            || self.error.is_some()
+            || !self.status.starts_with(&created)
+        {
+            return Err(format!("New Archive did not open the new {name}"));
+        }
+        if is_stream {
             if !self.show_inspector {
                 self.show_inspector = true;
                 return Ok(None);
@@ -367,12 +642,14 @@ impl ArchiveWorkspace {
                 self.dispatch_command(WorkspaceCommand::SelectInspectorTab(1), context);
                 return Ok(None);
             }
-            if self.capture_row_center(ADD_INPUT).is_none() {
-                return Ok(None);
-            }
+        }
+        if self.capture_row_center(ADD_INPUT).is_none() {
+            return Ok(None);
+        }
+        let stream = is_stream.then(|| {
             let capabilities = document.snapshot.capabilities();
             let entry = &document.snapshot.entries[0];
-            stream = Some(ReadyStream {
+            ReadyStream {
                 provider: capabilities.provider.clone(),
                 format: capabilities.format.id.clone(),
                 entries: document
@@ -391,257 +668,18 @@ impl ArchiveWorkspace {
                     .iter()
                     .map(|detail| format!("{}: {}", detail.label, detail.value))
                     .collect(),
-            });
-            None
-        } else {
-            if scene == Scene::NewStreamDefaultLevel && self.new_archive.is_none() {
-                self.dispatch_command(WorkspaceCommand::NewArchive, context);
-                if self.new_archive.is_none() {
-                    return Err("the New Archive command did not start the wizard".into());
-                }
-                self.capture_plan_creation(saved_copy.with_file_name(ADD_INPUT), context);
-                return Ok(None);
             }
-            let Some(alert) = self.capture_creation_alert() else {
-                return Ok(None);
-            };
-            // Both level pages ask the same question: the first starts at
-            // the default, Level 6, and Other Levels leads to Level 0.
-            let first = |label: &str| {
-                alert
-                    .actions
-                    .first()
-                    .is_some_and(|action| action.label == platform_case(label))
-            };
-            let shown = match scene {
-                Scene::NewStreamDefaultLevel => {
-                    alert.question == platform_case("XZ Level") && first("Level 6")
-                }
-                Scene::NewStreamLevel => {
-                    alert.question == platform_case("XZ Level") && first("Level 0")
-                }
-                Scene::NewStreamReview => {
-                    alert.question == platform_case("Review New Compressed File")
-                        && alert.detail.contains(STREAM_SETTINGS)
-                }
-                _ => unreachable!("only stream scenes prepare this capture"),
-            };
-            if !shown {
-                return Ok(None);
-            }
-            Some(alert.into())
-        };
+        });
         Ok(Some(ReadyScene::NewArchive(ReadyNewArchive {
             archive_name: super::super::archive_label(document.snapshot.path()),
             snapshot_id: document.snapshot.id.clone(),
             document_dirty: false,
             staged_path: None,
-            alert,
-            error: self.error.clone(),
+            alert: None,
+            assistant: None,
+            error: None,
             status: self.status.clone(),
             stream,
-            panel: None,
-            options: self.capture_creation_options(),
-        })))
-    }
-
-    /// From the clean Agenda.txt.xz scene 69 opened: plan Agenda.txt and
-    /// the Station Log folder, make each its own output and choose gzip
-    /// files at level 6 (#379). The observer cancels the review, so nothing
-    /// is written, and scene 70 opens its RAR in place of the stream.
-    pub(super) fn prepare_separate_streams_capture(
-        &mut self,
-        context: &egui::Context,
-        saved_copy: &Path,
-    ) -> Result<Option<ReadyScene>, String> {
-        if self.current.is_some() || self.native_picker_pending() {
-            return Ok(None);
-        }
-        let Some(document) = self.document.clone() else {
-            return Err("the Separate Outputs capture has no open document".into());
-        };
-        if document.snapshot.path() != saved_copy.with_file_name(CREATED_STREAM)
-            || self.has_unsaved_changes()
-        {
-            return Err(format!(
-                "the Separate Outputs capture expected a clean {CREATED_STREAM}"
-            ));
-        }
-        if let Some(error) = &self.error {
-            return Err(format!("the Separate Outputs capture failed: {error}"));
-        }
-        if self.new_archive.is_none() {
-            self.dispatch_command(WorkspaceCommand::NewArchive, context);
-            if self.new_archive.is_none() {
-                return Err("the New Archive command did not start the wizard".into());
-            }
-            self.capture_plan_inputs(
-                vec![
-                    saved_copy.with_file_name(ADD_INPUT),
-                    saved_copy.with_file_name(RAR_INPUT),
-                ],
-                context,
-            );
-            return Ok(None);
-        }
-        let Some(alert) = self.capture_creation_alert() else {
-            return Ok(None);
-        };
-        if alert.question != platform_case("Review New Compressed Files")
-            || !alert.detail.contains(SEPARATE_STREAM_SETTINGS)
-        {
-            return Ok(None);
-        }
-        Ok(Some(ReadyScene::NewArchive(ReadyNewArchive {
-            archive_name: super::super::archive_label(document.snapshot.path()),
-            snapshot_id: document.snapshot.id.clone(),
-            document_dirty: false,
-            staged_path: None,
-            alert: Some(alert.into()),
-            error: self.error.clone(),
-            status: self.status.clone(),
-            stream: None,
-            panel: None,
-            options: self.capture_creation_options(),
-        })))
-    }
-
-    /// From the clean Agenda.txt.xz that scene 94's Cancel leaves: plan the
-    /// Linked Notes folder as a ZIP with the default settings (#867). The
-    /// review lists both links with their targets and warns about the
-    /// absolute one. The observer cancels it, so nothing is written, and
-    /// scene 70 opens its RAR in place of the stream.
-    pub(super) fn prepare_created_links_capture(
-        &mut self,
-        context: &egui::Context,
-        saved_copy: &Path,
-    ) -> Result<Option<ReadyScene>, String> {
-        if self.current.is_some() || self.native_picker_pending() {
-            return Ok(None);
-        }
-        let Some(document) = self.document.clone() else {
-            return Err("the links capture has no open document".into());
-        };
-        if document.snapshot.path() != saved_copy.with_file_name(CREATED_STREAM)
-            || self.has_unsaved_changes()
-        {
-            return Err(format!(
-                "the links capture expected a clean {CREATED_STREAM}"
-            ));
-        }
-        if let Some(error) = &self.error {
-            return Err(format!("the links capture failed: {error}"));
-        }
-        if self.new_archive.is_none() {
-            self.dispatch_command(WorkspaceCommand::NewArchive, context);
-            if self.new_archive.is_none() {
-                return Err("the New Archive command did not start the wizard".into());
-            }
-            self.capture_plan_creation(saved_copy.with_file_name(LINK_INPUT), context);
-            return Ok(None);
-        }
-        let Some(alert) = self.capture_creation_alert() else {
-            return Ok(None);
-        };
-        if alert.question != platform_case("Review New ZIP Archive") {
-            return Ok(None);
-        }
-        // A folder without its links would make a review without them:
-        // the scene fails instead of capturing that.
-        let rows = format!(
-            "{}\n{}",
-            alert.detail,
-            alert.details.as_deref().unwrap_or_default()
-        );
-        for row in [
-            format!("{LINK_INPUT}/latest · Link to readme.txt"),
-            format!("{LINK_INPUT}/hosts · Link to {ABSOLUTE_LINK_TARGET} · absolute target"),
-        ] {
-            if !rows.contains(&row) {
-                return Err(format!(
-                    "the links capture's review does not list \"{row}\"; \
-                     the harness must write {LINK_INPUT} with its symbolic links"
-                ));
-            }
-        }
-        Ok(Some(ReadyScene::NewArchive(ReadyNewArchive {
-            archive_name: super::super::archive_label(document.snapshot.path()),
-            snapshot_id: document.snapshot.id.clone(),
-            document_dirty: false,
-            staged_path: None,
-            alert: Some(alert.into()),
-            error: self.error.clone(),
-            status: self.status.clone(),
-            stream: None,
-            panel: None,
-            options: self.capture_creation_options(),
-        })))
-    }
-
-    /// From the clean Field Notes.rar of scenes 70 and 71: plan the Station
-    /// Log folder and choose RAR 4 at Normal. The observer chooses Solid in
-    /// the native question, then cancels the review's options and the
-    /// review, so nothing is written.
-    pub(crate) fn prepare_new_rar_capture(
-        &mut self,
-        scene: Scene,
-        context: &egui::Context,
-        saved_copy: &Path,
-    ) -> Result<Option<ReadyScene>, String> {
-        if self.current.is_some() || self.native_picker_pending() {
-            return Ok(None);
-        }
-        let Some(document) = self.document.clone() else {
-            return Err("the RAR walkthrough has no open document".into());
-        };
-        if document.snapshot.path() != saved_copy.with_file_name(super::rar::RAR_FIXTURE)
-            || self.has_unsaved_changes()
-        {
-            return Err(format!(
-                "the RAR walkthrough expected a clean {}",
-                super::rar::RAR_FIXTURE
-            ));
-        }
-        if let Some(error) = &self.error {
-            return Err(format!("the RAR walkthrough failed: {error}"));
-        }
-        if scene == Scene::NewRarSolid && self.new_archive.is_none() {
-            self.dispatch_command(WorkspaceCommand::NewArchive, context);
-            if self.new_archive.is_none() {
-                return Err("the New Archive command did not start the wizard".into());
-            }
-            self.capture_plan_creation(saved_copy.with_file_name(RAR_INPUT), context);
-            return Ok(None);
-        }
-        let Some(alert) = self.capture_creation_alert() else {
-            return Ok(None);
-        };
-        let shown = match scene {
-            Scene::NewRarSolid => alert.question == platform_case("Solid Compression"),
-            Scene::NewRarOptions => {
-                alert.question == platform_case("RAR Options")
-                    && alert.detail.contains(RAR_SETTINGS)
-            }
-            Scene::NewRarReview => {
-                alert.question == platform_case("Review New RAR Archive")
-                    && alert.detail.contains(RAR_SETTINGS)
-            }
-            _ => unreachable!("only RAR walkthrough scenes prepare this capture"),
-        };
-        if !shown {
-            return Ok(None);
-        }
-        Ok(Some(ReadyScene::NewArchive(ReadyNewArchive {
-            archive_name: super::super::archive_label(document.snapshot.path()),
-            snapshot_id: document.snapshot.id.clone(),
-            document_dirty: false,
-            staged_path: None,
-            alert: Some(alert.into()),
-            error: self.error.clone(),
-            status: self.status.clone(),
-            stream: None,
-            panel: None,
-            options: self.capture_creation_options(),
         })))
     }
 }

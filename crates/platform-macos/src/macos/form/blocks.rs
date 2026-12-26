@@ -494,7 +494,7 @@ fn symbol(mtm: MainThreadMarker, warning: bool) -> Retained<NSImageView> {
     };
     let image =
         NSImage::imageWithSystemSymbolName_accessibilityDescription(&text(name), Some(&text(said)))
-            .unwrap_or_else(NSImage::new);
+            .unwrap_or_default();
     let symbol = NSImageView::imageViewWithImage(&image, mtm);
     let color = if warning {
         NSColor::systemYellowColor()

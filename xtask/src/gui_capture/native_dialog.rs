@@ -314,22 +314,6 @@ fn capture_checked(
     let update_archive = scene == "110-editor-update";
     // Scene 152 renames in the Direct Mode this answer turns on.
     let turn_on_direct_mode = scene == super::workflows::DIRECT_ALERT_SCENE;
-    // Scene 56's save panel is captured and canceled; the review it returns
-    // to opens Options…, Compression… in the application before scene 57.
-    // Scenes 73, 93, 94 and 155 have no action here: the observer cancels
-    // them, so nothing is written.
-    let creation_action = match scene {
-        "55-new-archive-review" | "58-new-archive-destination" | "59-new-archive-error" => {
-            Some(("ChooseDestination", "Choose Destination…"))
-        }
-        "57-new-archive-method" => Some(("Store", "Store")),
-        "66-new-stream-default-level" => Some(("StreamOtherLevels", "Other Levels…")),
-        "67-new-stream-level" => Some(("StreamLevel0", "Level 0")),
-        "68-new-stream-review" => Some(("ChooseStreamDestination", "Choose Destination…")),
-        "72-new-rar-solid" => Some(("RarSolid", "Solid")),
-        _ => None,
-    }
-    .map(|(action, label)| (action, super::os_case(std::env::consts::OS, label)));
     let memory_action = match scene {
         "107-memory-open-alert" => Some((
             "OpenAnyway",
@@ -440,14 +424,6 @@ fn capture_checked(
         } else {
             "--turn-on-direct-mode"
         });
-    } else if let Some((action, _)) = &creation_action {
-        command
-            .arg(if cfg!(windows) {
-                "-CreationAction"
-            } else {
-                "--creation-action"
-            })
-            .arg(action);
     } else if let Some((action, _)) = &memory_action {
         command
             .arg(if cfg!(windows) {
@@ -521,16 +497,6 @@ fn capture_checked(
     // windows_alert_buttons validates the exact activation method and button IDs.
     if turn_on_direct_mode && !cfg!(windows) && report["cancellation"]["method"] != "GTK Turn On" {
         return Err("the observer did not turn Direct Mode on in its native alert".into());
-    }
-    if let Some((_, label)) = &creation_action
-        && !closed_with(&report, label)
-    {
-        return Err("the observer did not invoke the expected native New Archive control".into());
-    }
-    // Scene 155's review is canceled: its Cancel button on Windows, the
-    // window's close request on Linux, never one of its actions.
-    if scene == "155-created-links-review" && !canceled_without_action(&report) {
-        return Err("the observer did not cancel the native review of the links".into());
     }
     if scene == "156-memory-extract-cancel" && !canceled_without_action(&report) {
         return Err("the observer did not cancel the first extraction memory question".into());
@@ -622,10 +588,7 @@ fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&
     if !(alert
         || matches!(
             scene,
-            "14-listing-save-panel"
-                | "26-filename-conversion-save-panel"
-                | "52-add-picker"
-                | "56-new-archive-format"
+            "14-listing-save-panel" | "26-filename-conversion-save-panel" | "52-add-picker"
         ))
         || value["theme"] != super::expected_theme(scene)
         || !matches!(std::env::consts::OS, "windows" | "linux")
@@ -655,8 +618,6 @@ fn validate_request<'a>(value: &'a Value, scene: &str, app_pid: u32) -> Result<&
         super::validate_add_state(value, scene)?;
     } else if scene == "26-filename-conversion-save-panel" {
         validate_filename_workflow(value, scene)?;
-    } else if scene == "56-new-archive-format" {
-        super::validate_new_archive_panel(value)?;
     } else {
         validate_listing_state(value, false)?;
     }
@@ -708,7 +669,7 @@ fn alert_buttons(observed: &Value) -> Vec<String> {
     if let Some(actions) = observed["save_review"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
-    if let Some(actions) = observed["new_archive_review"]["actions"].as_array() {
+    if let Some(actions) = observed["new_archive_question"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
     if let Some(actions) = observed["appledouble_review"]["actions"].as_array() {
@@ -780,7 +741,7 @@ fn alert_title(value: &Value, title: &str) -> bool {
                 || value["conversion_review"]["question"] == title
                 || value["open_choice"]["question"] == title
                 || value["direct_mode_alert"]["question"] == title
-                || value["new_archive_review"]["question"] == title
+                || value["new_archive_question"]["question"] == title
                 || value["appledouble_review"]["question"] == title
                 || value["appledouble_report"]["question"] == title
                 || value["memory_extraction"]["question"] == title
@@ -1694,38 +1655,6 @@ mod tests {
         assert!(validate(&alert, &alert_buttons(&json!({}))).is_err());
         alert["button_ids"] = json!([100, 2, 101]);
         assert!(validate(&alert, &buttons).is_err());
-    }
-
-    #[test]
-    fn the_solid_question_lists_its_choices_then_cancel_for_the_observer() {
-        // The observers check these buttons before they choose Solid:
-        // capture_windows_dialog.ps1 and capture_linux_dialog.py's RarSolid.
-        let observed = json!({
-            "new_archive_review": {
-                "question": "Solid Compression",
-                "actions": ["Not Solid", "Solid"],
-            }
-        });
-        assert_eq!(alert_buttons(&observed), ["Not Solid", "Solid", "Cancel"]);
-        assert_eq!(
-            alert_title(&observed, "Solid Compression"),
-            cfg!(target_os = "linux")
-        );
-        for script in [
-            include_str!("../../../scripts/capture_windows_dialog.ps1"),
-            include_str!("../../../scripts/capture_linux_dialog.py"),
-        ] {
-            assert!(script.contains("RarSolid"));
-        }
-        assert!(
-            include_str!("../../../scripts/capture_windows_dialog.ps1")
-                .contains("'RarSolid' { 'Not solid|Solid|Cancel', 'Solid' }")
-        );
-        assert!(
-            include_str!("../../../scripts/capture_linux_dialog.py").contains(
-                r#""RarSolid": ("Solid Compression", "action-1:default:_Solid", "s", "Solid"),"#
-            )
-        );
     }
 
     #[cfg(not(target_os = "macos"))]

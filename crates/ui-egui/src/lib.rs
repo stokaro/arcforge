@@ -7203,11 +7203,12 @@ impl ArchiveWorkspace {
     }
 
     /// Take the clicks, the wheel and the keys out of `input` while a native
-    /// dialog is over the window. For the X11 desktops, where only the
+    /// dialog or New Archive is over the window. For the X11 desktops, where only the
     /// toolkit of a window keeps input from it under a modal dialog.
     pub fn hold_input_under_a_dialog(&self, input: &mut egui::RawInput) {
         if self.modal_archive_alert_pending()
             || (self.native_extraction_progress_attached && self.extraction_active())
+            || self.new_archive_window_open()
         {
             input.events.retain(|event| {
                 !matches!(

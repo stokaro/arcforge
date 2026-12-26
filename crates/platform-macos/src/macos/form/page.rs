@@ -406,7 +406,7 @@ impl Shown {
             views.push(super::view(&group.back));
             views.extend(group.lines.iter().map(|line| super::view(line)));
         }
-        views.extend(self.question.iter().map(|label| super::view(&**label)));
+        views.extend(self.question.iter().map(|label| super::view(label)));
         for row in &self.rows {
             match row {
                 RowViews::Block(block) => views.extend(block.views()),

@@ -40,6 +40,7 @@ pub(crate) use memory::MemoryCapture;
 pub use memory::{ReadyMemoryAlert, ReadyMemoryResult};
 pub use message_export::ReadyMessageExport;
 pub use nested::ReadyNested;
+pub use new_archive::ReadyAssistant;
 pub use operations::ReadyOperations;
 pub(crate) use operations::{CaptureGate, OperationsCapture};
 pub use passwords::ReadyPassword;
@@ -207,47 +208,36 @@ pub enum Scene {
     AddPicker,
     AddPickedReview,
     AddStaged,
-    NewArchiveReview,
-    /// The save panel of New Archive with its Format control (#502).
-    NewArchiveFormat,
-    /// Store or Deflate, after Options…, Compression… in the review.
-    NewArchiveMethod,
-    NewArchiveDestination,
-    NewArchiveError,
+    /// The pages of New Archive in front of the demo archive with a staged
+    /// edit (#1124): a file, a folder and a folder with links as a ZIP.
+    NewArchiveFiles,
+    NewArchivePurpose,
+    NewArchiveCompression,
+    /// A password is wanted and not typed yet.
+    NewArchiveProtection,
+    NewArchiveParts,
+    NewArchiveSave,
+    /// Create with the name of a file that is there: the native question
+    /// offers a free name. The observer cancels it.
+    NewArchiveNameTaken,
+    /// The ZIP of the file alone, opened.
     NewArchiveCreated,
-    /// The same one-file plan as a single-file stream: the save panel's XZ
-    /// file type, the level pages that follow it and the review, then the
-    /// verified `.xz` with its Info.
-    NewStreamDefaultLevel,
-    NewStreamLevel,
-    NewStreamReview,
+    /// The same file in XZ at the fastest level, opened, with its Info.
     NewStreamCreated,
-    /// Separate Outputs of Agenda.txt and the Station Log folder as gzip
-    /// files, chosen with the review's Options…, Format… (#379): the review
-    /// names Agenda.txt.gz, lists the folder as skipped and says why. The
-    /// observer cancels it, so nothing is written.
-    SeparateStreamsReview,
-    /// New Archive's ZIP review of a folder that holds two symbolic links:
-    /// one to a file beside it and one to an absolute path (#867). The rows
-    /// name each link's target, and the review warns about the absolute
-    /// one. The observer cancels it, so nothing is written.
-    CreatedLinksReview,
+    /// The page Save for a file and a folder, each as a gzip file: the
+    /// folder is left out (#379). Nothing is written.
+    NewArchiveEach,
     /// An archive the official RAR made, with one file selected and its
     /// RAR facts and CRC-checked preview in the inspector's File tab.
     RarEntry,
     /// The same archive's Info tab: its version, solid flag, recovery
     /// record and dictionary.
     RarInfo,
-    /// New Archive's Solid Compression question for RAR 4, with the
-    /// libarchive warning; the observer chooses Solid.
-    NewRarSolid,
-    /// The settings behind the Options… of that solid RAR 4 archive's
-    /// review (#502): Compression…, Password… and More Options…; the
-    /// observer cancels them, which returns to the review.
-    NewRarOptions,
-    /// The review of that solid RAR 4 archive, with the same warning; the
-    /// observer cancels it.
-    NewRarReview,
+    /// The page Parts of a RAR with recovery data and spare parts (#83).
+    NewArchiveRecovery,
+    /// The page Compression with Advanced open, for a solid RAR 4 and the
+    /// warning about it.
+    NewArchiveAdvanced,
     /// Opening a RAR whose headers are encrypted asks for its password
     /// with the platform's prompt; the observer cancels it.
     EncryptedOpenPassword,
@@ -333,13 +323,14 @@ pub enum Scene {
     /// button for each other choice the system offers. The observer
     /// cancels it, so the choice stays.
     MacMetadata,
-    /// New Archive for the Station Log folder as a RAR 5 set of 100 MB
-    /// volumes: Recovery… in its review asks for a recovery record (#83).
-    /// The observer cancels, which goes back to the review.
-    NewRarRecoveryRecord,
-    /// The same set with a 3% record: the step after it asks for recovery
-    /// volumes. The observer cancels, and the capture ends New Archive.
-    NewRarRecoveryVolumes,
+    /// The pages of New Archive in the dark appearance, for a 7z whose
+    /// names are hidden and that has several parts. Nothing is written.
+    DarkNewArchiveFiles,
+    DarkNewArchivePurpose,
+    DarkNewArchiveCompression,
+    DarkNewArchiveProtection,
+    DarkNewArchiveParts,
+    DarkNewArchiveSave,
     /// From the empty window, Rebuild Volumes… for a RAR 5 set whose
     /// second volume is missing and whose two recovery volumes are beside
     /// it: the check names the missing volume and offers Rebuild and
@@ -417,7 +408,7 @@ pub enum Scene {
     /// Collect Mode in a window without an archive, with two copied files
     /// (#103).
     CollectMode,
-    /// The New Archive alert that New Archive from Collection opens.
+    /// The window that New Archive from Collection opens.
     ArchiveFromCollection,
     #[cfg(target_os = "macos")]
     OpenPanel,
@@ -506,23 +497,20 @@ impl Scene {
         Self::AddPickedReview,
         #[cfg(any(windows, target_os = "linux"))]
         Self::AddStaged,
-        Self::NewArchiveReview,
-        Self::NewArchiveFormat,
-        Self::NewArchiveMethod,
-        Self::NewArchiveDestination,
-        Self::NewArchiveError,
+        Self::NewArchiveFiles,
+        Self::NewArchivePurpose,
+        Self::NewArchiveCompression,
+        Self::NewArchiveProtection,
+        Self::NewArchiveParts,
+        Self::NewArchiveSave,
+        Self::NewArchiveNameTaken,
         Self::NewArchiveCreated,
-        Self::NewStreamDefaultLevel,
-        Self::NewStreamLevel,
-        Self::NewStreamReview,
         Self::NewStreamCreated,
-        Self::SeparateStreamsReview,
-        Self::CreatedLinksReview,
+        Self::NewArchiveEach,
         Self::RarEntry,
         Self::RarInfo,
-        Self::NewRarSolid,
-        Self::NewRarOptions,
-        Self::NewRarReview,
+        Self::NewArchiveRecovery,
+        Self::NewArchiveAdvanced,
         Self::EncryptedOpenPassword,
         // Scene 81 comes next so that scene 75 checks that its Cancel left
         // the file closed, as scene 81 does for scene 74.
@@ -540,8 +528,12 @@ impl Scene {
         Self::TarEntry,
         Self::TarInfo,
         Self::MacMetadata,
-        Self::NewRarRecoveryRecord,
-        Self::NewRarRecoveryVolumes,
+        Self::DarkNewArchiveFiles,
+        Self::DarkNewArchivePurpose,
+        Self::DarkNewArchiveCompression,
+        Self::DarkNewArchiveProtection,
+        Self::DarkNewArchiveParts,
+        Self::DarkNewArchiveSave,
         Self::RebuildVolumesCheck,
         Self::RepairResult,
         Self::CompoundStream,
@@ -727,23 +719,20 @@ impl Scene {
             Self::AddPicker => "52-add-picker",
             Self::AddPickedReview => "53-add-picked-review",
             Self::AddStaged => "54-add-staged",
-            Self::NewArchiveReview => "55-new-archive-review",
-            Self::NewArchiveFormat => "56-new-archive-format",
-            Self::NewArchiveMethod => "57-new-archive-method",
-            Self::NewArchiveDestination => "58-new-archive-destination",
-            Self::NewArchiveError => "59-new-archive-error",
+            Self::NewArchiveFiles => "172-new-archive-files",
+            Self::NewArchivePurpose => "173-new-archive-purpose",
+            Self::NewArchiveCompression => "174-new-archive-compression",
+            Self::NewArchiveProtection => "175-new-archive-protection",
+            Self::NewArchiveParts => "176-new-archive-parts",
+            Self::NewArchiveSave => "177-new-archive-save",
+            Self::NewArchiveNameTaken => "178-new-archive-name-taken",
             Self::NewArchiveCreated => "60-new-archive-created",
-            Self::NewStreamDefaultLevel => "66-new-stream-default-level",
-            Self::NewStreamLevel => "67-new-stream-level",
-            Self::NewStreamReview => "68-new-stream-review",
             Self::NewStreamCreated => "69-new-stream-created",
-            Self::SeparateStreamsReview => "94-separate-streams-review",
-            Self::CreatedLinksReview => "155-created-links-review",
+            Self::NewArchiveEach => "179-new-archive-each",
             Self::RarEntry => "70-rar-entry-details",
             Self::RarInfo => "71-rar-archive-info",
-            Self::NewRarSolid => "72-new-rar-solid",
-            Self::NewRarOptions => "93-new-rar-options",
-            Self::NewRarReview => "73-new-rar-review",
+            Self::NewArchiveRecovery => "180-new-archive-recovery",
+            Self::NewArchiveAdvanced => "181-new-archive-advanced",
             Self::EncryptedOpenPassword => "74-encrypted-open-alert",
             Self::WrongPasswordRetry => "81-wrong-password-retry",
             Self::RarStagedEdit => "75-rar-staged-edit",
@@ -785,8 +774,12 @@ impl Scene {
             Self::TarEntry => "87-compressed-tar-entry",
             Self::TarInfo => "88-compressed-tar-info",
             Self::MacMetadata => "100-macos-metadata-choice",
-            Self::NewRarRecoveryRecord => "89-new-rar-recovery-record",
-            Self::NewRarRecoveryVolumes => "90-new-rar-recovery-volumes",
+            Self::DarkNewArchiveFiles => "182-dark-new-archive-files",
+            Self::DarkNewArchivePurpose => "183-dark-new-archive-purpose",
+            Self::DarkNewArchiveCompression => "184-dark-new-archive-compression",
+            Self::DarkNewArchiveProtection => "185-dark-new-archive-protection",
+            Self::DarkNewArchiveParts => "186-dark-new-archive-parts",
+            Self::DarkNewArchiveSave => "187-dark-new-archive-save",
             Self::RebuildVolumesCheck => "91-rebuild-volumes-check",
             Self::RepairResult => "92-repair-result",
             #[cfg(target_os = "macos")]
@@ -855,30 +848,16 @@ impl Scene {
                 | Self::OpenChoice
                 | Self::MacMetadataQuestion
                 | Self::DirectModeAlert
-                | Self::ArchiveFromCollection
                 | Self::AddReview
                 | Self::AddPickedReview
                 | Self::SaveReview
-                | Self::NewArchiveReview
-                | Self::NewArchiveMethod
-                | Self::NewArchiveDestination
-                | Self::NewArchiveError
-                | Self::NewStreamDefaultLevel
-                | Self::NewStreamLevel
-                | Self::NewStreamReview
-                | Self::SeparateStreamsReview
-                | Self::CreatedLinksReview
-                | Self::NewRarSolid
-                | Self::NewRarOptions
-                | Self::NewRarReview
+                | Self::NewArchiveNameTaken
                 | Self::EncryptedOpenPassword
                 | Self::WrongPasswordRetry
                 | Self::RarSaveReview
                 | Self::EditorUpdate
                 | Self::ChangedCopyQuestion
                 | Self::RecoveryAlert
-                | Self::NewRarRecoveryRecord
-                | Self::NewRarRecoveryVolumes
                 | Self::RebuildVolumesCheck
                 | Self::RepairResult
         ) || (cfg!(target_os = "macos") && self == Self::MemoryTestCompleted)
@@ -898,14 +877,18 @@ impl Scene {
                 | Self::DarkDiscardPrompt
                 | Self::DarkRowMenu
                 | Self::MetadataNarrowDark
+                | Self::DarkNewArchiveFiles
+                | Self::DarkNewArchivePurpose
+                | Self::DarkNewArchiveCompression
+                | Self::DarkNewArchiveProtection
+                | Self::DarkNewArchiveParts
+                | Self::DarkNewArchiveSave
         )
     }
 
     pub fn is_panel(self) -> bool {
         match self {
             Self::ListingSavePanel | Self::FilenameConversionSavePanel => true,
-            // New Archive's save panel with its Format control (#502).
-            Self::NewArchiveFormat => true,
             Self::AddPicker => true,
             #[cfg(target_os = "macos")]
             Self::OpenPanel | Self::SavePanel => true,
@@ -1061,22 +1044,8 @@ pub struct ReadyNewArchive {
     pub status: String,
     /// The opened single-file stream and the Info tab that shows it.
     pub stream: Option<ReadyStream>,
-    /// The save panel the review's Choose Destination opened (#502).
-    pub panel: Option<ReadyCreationPanel>,
-    /// The settings behind the review's Options…, as the platform writes
-    /// them; none when the alert is not the review (#502).
-    pub options: Vec<String>,
-}
-
-/// The save panel New Archive asked the platform for: its title, the
-/// suggested name and the types its Format control offers, as name and
-/// suffix, with the reviewed one selected.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ReadyCreationPanel {
-    pub title: String,
-    pub name: String,
-    pub formats: Vec<(String, String)>,
-    pub selected: usize,
+    /// The page on screen.
+    pub assistant: Option<ReadyAssistant>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -2124,12 +2093,15 @@ impl ArchiveWorkspace {
     /// Finish the last scene, then wait for the ordinary window-close path.
     /// The capture can close its viewport once the workspace has released
     /// its temporary copies.
-    pub fn finish_native_capture(&mut self) -> Result<bool, String> {
+    pub fn finish_native_capture(&mut self, context: &egui::Context) -> Result<bool, String> {
         self.reset_capture_memory();
         self.release_status_hold(None);
         self.cancel_preparation_hold();
         self.release_nested_hold();
-        if !self.capture_open_choice_closed(None) || !self.capture_temporary_closed(None)? {
+        if !self.capture_open_choice_closed(None)
+            || !self.capture_assistant_closed(None, context)
+            || !self.capture_temporary_closed(None)?
+        {
             return Ok(false);
         }
         // A programmatic viewport close skips the workspace's close-request
@@ -2200,6 +2172,7 @@ impl ArchiveWorkspace {
             || !self.capture_memory_closed(scene, context)
             || !self.capture_operations_stopped(scene)
             || !self.capture_open_choice_closed(Some(scene))
+            || !self.capture_assistant_closed(Some(scene), context)
             || !self.capture_metadata_question_closed(scene, context)
         {
             return Ok(None);
@@ -2474,25 +2447,11 @@ impl ArchiveWorkspace {
             Scene::AddPicker | Scene::AddPickedReview | Scene::AddStaged => {
                 return self.prepare_add_picker_capture(scene, context, saved_copy);
             }
-            Scene::NewArchiveReview
-            | Scene::NewArchiveFormat
-            | Scene::NewArchiveMethod
-            | Scene::NewArchiveDestination
-            | Scene::NewArchiveError
-            | Scene::NewArchiveCreated => {
-                return self.prepare_new_archive_capture(scene, context, saved_copy);
+            Scene::NewArchiveCreated | Scene::NewStreamCreated => {
+                return self.prepare_created_capture(scene, context, saved_copy);
             }
-            Scene::NewStreamDefaultLevel
-            | Scene::NewStreamLevel
-            | Scene::NewStreamReview
-            | Scene::NewStreamCreated => {
-                return self.prepare_new_stream_capture(scene, context, saved_copy);
-            }
-            Scene::SeparateStreamsReview => {
-                return self.prepare_separate_streams_capture(context, saved_copy);
-            }
-            Scene::CreatedLinksReview => {
-                return self.prepare_created_links_capture(context, saved_copy);
+            _ if scene.shows_assistant() => {
+                return self.prepare_assistant_capture(scene, context, saved_copy);
             }
             Scene::RarEntry
             | Scene::RarInfo
@@ -2509,9 +2468,6 @@ impl ArchiveWorkspace {
                     &saved_copy.with_file_name(rar::LOCKED_FIXTURE),
                 );
             }
-            Scene::NewRarSolid | Scene::NewRarOptions | Scene::NewRarReview => {
-                return self.prepare_new_rar_capture(scene, context, saved_copy);
-            }
             Scene::RarStagedEdit
             | Scene::RarSaveReview
             | Scene::RarSaveCanceled
@@ -2523,9 +2479,6 @@ impl ArchiveWorkspace {
             }
             Scene::ChangedCopyQuestion => return self.prepare_changed_copy_capture(),
             Scene::RecoveryAlert => return self.prepare_recovery_capture(context),
-            Scene::NewRarRecoveryRecord | Scene::NewRarRecoveryVolumes => {
-                return self.prepare_new_rar_recovery_capture(scene, context, saved_copy);
-            }
             Scene::RebuildVolumesCheck | Scene::RepairResult => {
                 return self.prepare_rar_recovery_capture(scene, context, saved_copy);
             }

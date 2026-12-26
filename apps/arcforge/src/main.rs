@@ -485,11 +485,9 @@ impl eframe::App for DesktopApp {
             platform::discard_marked_text(frame);
         }
         #[cfg(feature = "native-capture")]
-        let show_native_picker = self
-            .capture
-            .as_mut()
-            .is_none_or(|capture| capture.before_native_picker(&mut self.workspace, ui.ctx()));
-        #[cfg(not(feature = "native-capture"))]
+        if let Some(capture) = &mut self.capture {
+            capture.before_native_picker(&mut self.workspace, ui.ctx());
+        }
         let show_native_picker = true;
         #[cfg(target_os = "macos")]
         self.native_shell.sync_extraction_sheets(&self.workspace);

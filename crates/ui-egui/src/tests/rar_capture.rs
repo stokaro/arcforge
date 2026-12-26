@@ -1,8 +1,7 @@
 //! Scenes 70 to 81, 87 and 88 reach their ready state with the real RAR
-//! fixtures and a compressed TAR, scenes 105 and
-//! 118 hold a running open, scene 94 shows its Separate Outputs review and
-//! scene 155 its review of a folder with links, so a native capture run
-//! only has to add the pixels.
+//! fixtures and a compressed TAR, New Archive shows its pages in front of
+//! them, and scenes 105 and 118 hold a running open, so a native capture
+//! run only has to add the pixels.
 
 use std::future::Future;
 use std::io::Write as _;
@@ -17,9 +16,19 @@ use super::large_open::ustar;
 use super::open_failure::{Apps, Shown};
 use super::*;
 use crate::filesystem::FilesystemBrowser;
-use crate::native_capture::{LONG_TAR_FIXTURE, ReadyFilesSidebar, ReadyScene, Scene};
+use crate::native_capture::{
+    LONG_TAR_FIXTURE, ReadyAssistant, ReadyFilesSidebar, ReadyScene, Scene,
+};
 use crate::new_archive::platform_case;
 use crate::{PasswordAnswer, PasswordRequest};
+
+/// The page of New Archive that a scene shows.
+fn page(ready: ReadyScene) -> ReadyAssistant {
+    match ready {
+        ReadyScene::NewArchive(ready) => ready.assistant.expect("a page"),
+        other => panic!("no page of New Archive: {other:?}"),
+    }
+}
 
 /// `labels` as this platform writes New Archive's.
 fn cased(labels: &[&str]) -> Vec<String> {
@@ -226,345 +235,6 @@ fn hex_bytes(text: &str) -> Vec<u8> {
         .collect()
 }
 
-/// Scene 94 (#379) starts from scene 69's clean stream: the capture makes
-/// each input its own output and chooses gzip files at level 6 before
-/// either review is presented. The observer's Cancel writes nothing, and
-/// scene 70 opens its RAR in place of the stream.
-#[test]
-fn separate_streams_scene_reviews_a_gzip_file_and_skips_the_folder() {
-    use arcforge_core::archive::stream::{StreamFormat, StreamWriteOptions};
-    use arcforge_core::archive::{
-        CancellationToken, CreateFormat, CreateOptions, InputLimits, StreamLimits, create_archive,
-        plan_new_archive_inputs,
-    };
-    let folder = tempfile::tempdir().unwrap();
-    let directory = folder.path();
-    let agenda = directory.join("Agenda.txt");
-    fs::write(&agenda, b"Synthetic meeting agenda.\n").unwrap();
-    let input = directory.join("Station Log");
-    fs::create_dir(&input).unwrap();
-    fs::write(input.join("notes.txt"), b"Calm sea.\n").unwrap();
-    fs::write(
-        directory.join("Field Notes.rar"),
-        hex_bytes(include_str!(
-            "../../../../tests/fixtures/rar-field-notes.hex"
-        )),
-    )
-    .unwrap();
-    let stream = directory.join("Agenda.txt.xz");
-    let inputs = plan_new_archive_inputs(
-        std::slice::from_ref(&agenda),
-        &InputLimits::from(&StreamLimits::default()),
-        &CancellationToken::new(),
-    )
-    .unwrap();
-    let options = CreateOptions {
-        format: CreateFormat::Stream(StreamWriteOptions {
-            format: StreamFormat::Xz,
-            level: 0,
-        }),
-        ..CreateOptions::default()
-    };
-    create_archive(
-        &inputs,
-        &stream,
-        &options,
-        &StreamLimits::user_started(),
-        &CancellationToken::new(),
-        &mut |_| {},
-    )
-    .unwrap();
-    let saved_copy = directory.join("workspace-demo-edited.zip");
-
-    let context = egui::Context::default();
-    let mut workspace = ArchiveWorkspace::default();
-    files_sidebar(&mut workspace, &context);
-    let answer = Arc::new(Mutex::new(None));
-    let asked = Arc::new(Mutex::new(Vec::new()));
-    let (slot, recorder) = (answer.clone(), asked.clone());
-    workspace.set_native_alerts(Box::new(move |alert, _| {
-        recorder.lock().unwrap().push(alert.question.clone());
-        Box::pin(Pending(slot.clone()))
-    }));
-    let mut frame = 0;
-    let mut run = |workspace: &mut ArchiveWorkspace, scene: Scene, preparing: bool| {
-        native_workspace_frame(
-            &context,
-            workspace,
-            egui::vec2(1280.0, 800.0),
-            frame,
-            Vec::new(),
-        );
-        frame += 1;
-        let prepared = if preparing {
-            workspace
-                .prepare_native_capture(scene, &context, &saved_copy)
-                .unwrap_or_else(|error| panic!("{}: {error}", scene.name()))
-        } else {
-            None
-        };
-        if prepared.is_none()
-            && workspace.capture_creation_destination(scene, preparing, &saved_copy, &context)
-        {
-            workspace.service_native_picker(&NoNativeParent, &context);
-        }
-        std::thread::sleep(std::time::Duration::from_millis(2));
-        prepared
-    };
-    workspace.open(stream.clone(), &context);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while workspace.document.is_none() || workspace.current.is_some() {
-        run(&mut workspace, Scene::NewStreamCreated, false);
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the stream did not open"
-        );
-    }
-
-    let ready = loop {
-        if let Some(ready) = run(&mut workspace, Scene::SeparateStreamsReview, true) {
-            break ready;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "scene 94 did not become ready"
-        );
-    };
-    let ReadyScene::NewArchive(review) = ready else {
-        panic!("scene 94 must report the New Archive record");
-    };
-    assert_eq!(review.archive_name, "Agenda.txt.xz");
-    assert!(!review.document_dirty && review.error.is_none());
-    let alert = review.alert.expect("scene 94 shows an alert");
-    assert_eq!(alert.question, platform_case("Review New Compressed Files"));
-    assert_eq!(alert.kind, "warning");
-    assert_eq!(
-        alert.actions,
-        cased(&["Use Eligible Items…", "Add More Inputs…", "Options…"])
-    );
-    assert_eq!(
-        review.options,
-        cased(&["Format…", "Compression…", "Combine in One ZIP…"])
-    );
-    let rows = format!("{}\n{}", alert.detail, alert.details.unwrap_or_default());
-    for text in [
-        "gzip level 6 · Each file on its own, without a ZIP",
-        "1 item will be skipped.",
-        "A selected folder is skipped: each gzip file holds one file.",
-        "Agenda.txt.gz",
-        "Station Log/ · Skip · is a folder, and a compressed file holds one file",
-    ] {
-        assert!(rows.contains(text), "{text}: {rows}");
-    }
-    // Only the review reached the screen: the capture answered the ZIP
-    // review, its options and the format and level steps first.
-    assert_eq!(
-        *asked.lock().unwrap(),
-        cased(&["Review New Compressed Files"])
-    );
-
-    *answer.lock().unwrap() = Some(NativeAlertAnswer::Cancel);
-    for _ in 0..8 {
-        run(&mut workspace, Scene::SeparateStreamsReview, false);
-    }
-    assert!(workspace.new_archive.is_none());
-    assert!(!directory.join("Agenda.txt.gz").exists());
-    assert!(!directory.join("Station Log.gz").exists());
-
-    let ready = loop {
-        if let Some(ready) = run(&mut workspace, Scene::RarEntry, true) {
-            break ready;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "scene 70 did not become ready"
-        );
-    };
-    let ReadyScene::Rar(entry) = ready else {
-        panic!("scene 70 must report the RAR record");
-    };
-    assert_eq!(entry.archive_name, "Field Notes.rar");
-}
-
-/// Scene 155 (#867) starts from the clean stream scene 94's Cancel leaves:
-/// New Archive plans the Linked Notes folder as a ZIP with the default
-/// settings, and the review lists both links with their targets and warns
-/// about the absolute one. The observer's Cancel writes nothing, and scene
-/// 70 opens its RAR in place of the stream.
-#[test]
-#[cfg(unix)]
-fn created_links_scene_reviews_both_links_and_warns_about_the_absolute_one() {
-    use arcforge_core::archive::stream::{StreamFormat, StreamWriteOptions};
-    use arcforge_core::archive::{
-        CancellationToken, CreateFormat, CreateOptions, InputLimits, StreamLimits, create_archive,
-        plan_new_archive_inputs,
-    };
-    let folder = tempfile::tempdir().unwrap();
-    let directory = folder.path();
-    let agenda = directory.join("Agenda.txt");
-    fs::write(&agenda, b"Synthetic meeting agenda.\n").unwrap();
-    // The folder as the harness writes it.
-    let input = directory.join("Linked Notes");
-    fs::create_dir(&input).unwrap();
-    fs::write(
-        input.join("readme.txt"),
-        b"Notes kept next to their links.\n",
-    )
-    .unwrap();
-    std::os::unix::fs::symlink("readme.txt", input.join("latest")).unwrap();
-    std::os::unix::fs::symlink("/etc/hosts", input.join("hosts")).unwrap();
-    fs::write(
-        directory.join("Field Notes.rar"),
-        hex_bytes(include_str!(
-            "../../../../tests/fixtures/rar-field-notes.hex"
-        )),
-    )
-    .unwrap();
-    let stream = directory.join("Agenda.txt.xz");
-    let inputs = plan_new_archive_inputs(
-        std::slice::from_ref(&agenda),
-        &InputLimits::from(&StreamLimits::default()),
-        &CancellationToken::new(),
-    )
-    .unwrap();
-    let options = CreateOptions {
-        format: CreateFormat::Stream(StreamWriteOptions {
-            format: StreamFormat::Xz,
-            level: 0,
-        }),
-        ..CreateOptions::default()
-    };
-    create_archive(
-        &inputs,
-        &stream,
-        &options,
-        &StreamLimits::user_started(),
-        &CancellationToken::new(),
-        &mut |_| {},
-    )
-    .unwrap();
-    let saved_copy = directory.join("workspace-demo-edited.zip");
-
-    let context = egui::Context::default();
-    let mut workspace = ArchiveWorkspace::default();
-    files_sidebar(&mut workspace, &context);
-    let answer = Arc::new(Mutex::new(None));
-    let asked = Arc::new(Mutex::new(Vec::new()));
-    let (slot, recorder) = (answer.clone(), asked.clone());
-    workspace.set_native_alerts(Box::new(move |alert, _| {
-        recorder.lock().unwrap().push(alert.question.clone());
-        Box::pin(Pending(slot.clone()))
-    }));
-    let mut frame = 0;
-    let mut run = |workspace: &mut ArchiveWorkspace, scene: Scene, preparing: bool| {
-        native_workspace_frame(
-            &context,
-            workspace,
-            egui::vec2(1280.0, 800.0),
-            frame,
-            Vec::new(),
-        );
-        frame += 1;
-        let prepared = if preparing {
-            workspace
-                .prepare_native_capture(scene, &context, &saved_copy)
-                .unwrap_or_else(|error| panic!("{}: {error}", scene.name()))
-        } else {
-            None
-        };
-        if prepared.is_none()
-            && workspace.capture_creation_destination(scene, preparing, &saved_copy, &context)
-        {
-            workspace.service_native_picker(&NoNativeParent, &context);
-        }
-        std::thread::sleep(std::time::Duration::from_millis(2));
-        prepared
-    };
-    workspace.open(stream.clone(), &context);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while workspace.document.is_none() || workspace.current.is_some() {
-        run(&mut workspace, Scene::NewStreamCreated, false);
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the stream did not open"
-        );
-    }
-
-    let ready = loop {
-        if let Some(ready) = run(&mut workspace, Scene::CreatedLinksReview, true) {
-            break ready;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "scene 155 did not become ready"
-        );
-    };
-    let ReadyScene::NewArchive(review) = ready else {
-        panic!("scene 155 must report the New Archive record");
-    };
-    assert_eq!(review.archive_name, "Agenda.txt.xz");
-    assert!(!review.document_dirty && review.error.is_none());
-    let alert = review.alert.expect("scene 155 shows an alert");
-    assert_eq!(alert.question, platform_case("Review New ZIP Archive"));
-    assert_eq!(alert.kind, "warning");
-    assert_eq!(
-        alert.actions,
-        cased(&["Choose Destination…", "Add More Inputs…", "Options…"])
-    );
-    assert_eq!(
-        review.options,
-        cased(&[
-            "Compression…",
-            "Password…",
-            "One ZIP per Input…",
-            "ZIP Write Limits…"
-        ])
-    );
-    let rows = format!("{}\n{}", alert.detail, alert.details.unwrap_or_default());
-    for text in [
-        "Deflate level",
-        "No password.",
-        "\"Linked Notes/hosts\" is a link to the absolute path \"/etc/hosts\". It is stored as it is, as tar stores it, so the archive shows a path of this computer.",
-        "Linked Notes/hosts · Link to /etc/hosts · absolute target",
-        "Linked Notes/latest · Link to readme.txt",
-        "Linked Notes/readme.txt",
-    ] {
-        assert!(rows.contains(text), "{text}: {rows}");
-    }
-    let latest = rows
-        .lines()
-        .find(|line| line.contains("Linked Notes/latest"))
-        .unwrap();
-    assert!(!latest.contains("absolute target"), "{latest}");
-    // Only the review reached the screen.
-    assert_eq!(*asked.lock().unwrap(), cased(&["Review New ZIP Archive"]));
-
-    *answer.lock().unwrap() = Some(NativeAlertAnswer::Cancel);
-    for _ in 0..8 {
-        run(&mut workspace, Scene::CreatedLinksReview, false);
-    }
-    assert!(workspace.new_archive.is_none());
-    assert!(!directory.join("Linked Notes.zip").exists());
-    assert_eq!(
-        fs::read_link(input.join("hosts")).unwrap(),
-        Path::new("/etc/hosts")
-    );
-
-    let ready = loop {
-        if let Some(ready) = run(&mut workspace, Scene::RarEntry, true) {
-            break ready;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "scene 70 did not become ready"
-        );
-    };
-    let ReadyScene::Rar(entry) = ready else {
-        panic!("scene 70 must report the RAR record");
-    };
-    assert_eq!(entry.archive_name, "Field Notes.rar");
-}
-
 #[test]
 fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     let folder = PinnableDirectory::new("rar-capture");
@@ -644,7 +314,6 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
             if let Some(prepared) = prepared {
                 return prepared;
             }
-            workspace.capture_creation_destination(scene, true, &saved_copy, &context);
             workspace.service_native_picker(&NoNativeParent, &context);
             assert!(
                 std::time::Instant::now() < deadline,
@@ -656,9 +325,8 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     };
 
     // The frames after a scene was recorded and before the next one starts,
-    // as the session runs them: the native picker and alerts are serviced
-    // only when the capture lets them be.
-    let between = |workspace: &mut ArchiveWorkspace, scene: Scene| {
+    // as the session runs them.
+    let between = |workspace: &mut ArchiveWorkspace| {
         for _ in 0..8 {
             native_workspace_frame(
                 &context,
@@ -668,9 +336,7 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
                 Vec::new(),
             );
             frame.set(frame.get() + 1);
-            if workspace.capture_creation_destination(scene, false, &saved_copy, &context) {
-                workspace.service_native_picker(&NoNativeParent, &context);
-            }
+            workspace.service_native_picker(&NoNativeParent, &context);
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
     };
@@ -727,81 +393,25 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     // Save edits this archive, so Info lists no operation as unavailable.
     assert!(info.reasons.is_empty(), "{:?}", info.reasons);
 
-    let ReadyScene::NewArchive(solid) = ready(&mut workspace, Scene::NewRarSolid) else {
-        panic!("scene 72 must report the New Archive record");
-    };
-    let alert = solid.alert.expect("scene 72 shows an alert");
-    assert_eq!(alert.question, platform_case("Solid Compression"));
-    assert_eq!(alert.actions, cased(&["Not Solid", "Solid"]));
-    assert_eq!(alert.kind, "warning");
-    assert!(
-        alert.detail.contains(SOLID_RAR4_WARNING),
-        "{}",
-        alert.detail
-    );
-    assert_eq!(solid.archive_name, "Field Notes.rar");
-    // Only the solid question reached the screen: the capture answered the
-    // review and the format and level steps before they were presented.
-    assert_eq!(*asked.lock().unwrap(), cased(&["Solid Compression"]));
-    assert!(solid.options.is_empty());
-    *answer.lock().unwrap() = Some(NativeAlertAnswer::Action(1));
-    // The review Solid leads to waits for scene 93 instead of being
-    // presented in between.
-    between(&mut workspace, Scene::NewRarSolid);
-    assert_eq!(*asked.lock().unwrap(), cased(&["Solid Compression"]));
-
-    // Scene 93: the review's Options… open its settings before the review
-    // is presented, three actions besides Cancel (#502).
-    let ReadyScene::NewArchive(options) = ready(&mut workspace, Scene::NewRarOptions) else {
-        panic!("scene 93 must report the New Archive record");
-    };
-    let alert = options.alert.expect("scene 93 shows an alert");
-    assert_eq!(alert.question, platform_case("RAR Options"));
+    // New Archive for the Station Log folder, in front of the RAR.
+    let recovery = page(ready(&mut workspace, Scene::NewArchiveRecovery));
+    assert_eq!(recovery.step, "Parts");
     assert_eq!(
-        alert.actions,
-        cased(&["Compression…", "Password…", "More Options…"])
+        recovery.chosen,
+        ["Several parts", "100 MB", "5%", "10% of the parts"]
     );
-    assert_eq!(alert.kind, "question");
-    assert!(
-        alert
-            .detail
-            .contains("RAR 4 · Normal · Solid · RAR archive\nNo password."),
-        "{}",
-        alert.detail
-    );
-    assert_eq!(
-        *asked.lock().unwrap(),
-        cased(&["Solid Compression", "RAR Options"])
-    );
-    // Cancel returns to the review, which scene 73 shows.
-    *answer.lock().unwrap() = Some(NativeAlertAnswer::Cancel);
-    between(&mut workspace, Scene::NewRarOptions);
-
-    let ReadyScene::NewArchive(review) = ready(&mut workspace, Scene::NewRarReview) else {
-        panic!("scene 73 must report the New Archive record");
-    };
-    let alert = review.alert.expect("scene 73 shows an alert");
-    assert_eq!(alert.question, platform_case("Review New RAR Archive"));
-    assert_eq!(
-        alert.actions,
-        cased(&["Choose Destination…", "Add More Inputs…", "Options…"])
-    );
-    // Every RAR setting stays behind Options….
-    assert_eq!(
-        review.options,
-        cased(&["Compression…", "Password…", "Volumes…", "Recovery…"])
-    );
-    assert_eq!(alert.kind, "warning");
-    for text in [
-        "RAR 4 · Normal · Solid · RAR archive\nNo password.",
-        SOLID_RAR4_WARNING,
-        RAR_CREATE_POLICY.summary,
-        "3 entries",
-        "Station Log/readings.csv",
-    ] {
-        assert!(alert.detail.contains(text), "{text}: {}", alert.detail);
+    assert!(recovery.can_finish);
+    let advanced = page(ready(&mut workspace, Scene::NewArchiveAdvanced));
+    assert_eq!(advanced.step, "Compression");
+    assert_eq!(advanced.chosen, ["Normal", "Advanced", "RAR 4", "Solid"]);
+    for text in [SOLID_RAR4_WARNING, RAR_CREATE_POLICY.summary] {
+        assert!(
+            advanced.texts.iter().any(|it| it == text),
+            "{text}: {:?}",
+            advanced.texts
+        );
     }
-    *answer.lock().unwrap() = Some(NativeAlertAnswer::Cancel);
+    assert!(asked.lock().unwrap().is_empty());
 
     // Scene 74: the failed open asks for the password instead of
     // reporting a failure.
@@ -824,10 +434,7 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     assert!(prompt.error.is_none());
     assert!(workspace.document.is_none() && workspace.open_failure.is_none());
     assert!(!directory.join("Station Log.rar").exists());
-    assert_eq!(
-        *asked.lock().unwrap(),
-        cased(&["Solid Compression", "RAR Options", "Review New RAR Archive"])
-    );
+    assert!(workspace.new_archive.is_none() && asked.lock().unwrap().is_empty());
     cancel_password.store(true, Ordering::Release);
     workspace.service_native_picker(&NoNativeParent, &context);
     assert!(workspace.password_prompt.is_none());
@@ -1285,7 +892,7 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
         [platform_case("macOS Metadata in Archives")]
     );
     *answer.lock().unwrap() = Some(NativeAlertAnswer::Cancel);
-    between(&mut workspace, Scene::MacMetadata);
+    between(&mut workspace);
     assert!(workspace.mac_metadata_dialog.is_none());
     assert_eq!(
         workspace.apple_double_policy,
@@ -1293,55 +900,31 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     );
     assert_eq!(fs::read(&tar).unwrap(), tar_bytes);
 
-    // Scenes 89 and 90: New Archive for the Station Log folder walks to
-    // RAR 5 in 100 MB volumes and Recovery…, from the TAR of scene 88.
+    // The pages in the dark appearance, for a 7z of a file and a folder.
     let asked_before = asked.lock().unwrap().len();
-    let ReadyScene::NewArchive(record) = ready(&mut workspace, Scene::NewRarRecoveryRecord) else {
-        panic!("scene 89 must report the New Archive record");
+    let mut dark = |scene| {
+        let page = page(ready(&mut workspace, scene));
+        assert!(context.global_style().visuals.dark_mode);
+        page
     };
-    let alert = record.alert.expect("scene 89 shows an alert");
-    assert_eq!(alert.question, platform_case("Recovery Record"));
-    assert_eq!(
-        alert.actions,
-        cased(&["No Recovery Record", "3%", "Other Percentages…"])
-    );
-    assert!(
-        alert.detail.contains(&crate::recovery::repair_menu_path()),
-        "{}",
-        alert.detail
-    );
-    assert_eq!(record.archive_name, "Field Notes.tar.gz");
-    // The capture answered the review and the steps before it.
-    assert_eq!(
-        asked.lock().unwrap()[asked_before..],
-        cased(&["Recovery Record"])
-    );
-    // The observer can answer before the next scene starts, as Linux's
-    // does: the review it returns to waits for that scene's walk instead
-    // of being presented as an alert in between.
-    *answer.lock().unwrap() = Some(NativeAlertAnswer::Cancel);
-    between(&mut workspace, Scene::NewRarRecoveryRecord);
-
-    let ReadyScene::NewArchive(volumes_step) = ready(&mut workspace, Scene::NewRarRecoveryVolumes)
-    else {
-        panic!("scene 90 must report the New Archive record");
-    };
-    let alert = volumes_step.alert.expect("scene 90 shows an alert");
-    assert_eq!(alert.question, platform_case("Recovery Volumes"));
-    assert_eq!(
-        alert.actions,
-        cased(&[
-            "No Recovery Volumes",
-            "10% of the Volumes",
-            "Other Percentages…"
-        ])
-    );
-    assert_eq!(
-        asked.lock().unwrap()[asked_before..],
-        cased(&["Recovery Record", "Recovery Volumes"])
-    );
-    *answer.lock().unwrap() = Some(NativeAlertAnswer::Cancel);
-    between(&mut workspace, Scene::NewRarRecoveryVolumes);
+    let files = dark(Scene::DarkNewArchiveFiles);
+    assert_eq!(files.steps[0].0, "Files");
+    assert_eq!(files.steps[1], ("Purpose".to_owned(), "7z".to_owned()));
+    for name in ["Agenda.txt", "Station Log"] {
+        assert!(files.texts.iter().any(|text| text == name), "{name}");
+    }
+    let purpose = dark(Scene::DarkNewArchivePurpose);
+    assert_eq!(purpose.chosen, ["As small as possible"]);
+    let compression = dark(Scene::DarkNewArchiveCompression);
+    assert_eq!(compression.chosen[..2], ["Smallest", "Advanced"]);
+    let protection = dark(Scene::DarkNewArchiveProtection);
+    assert_eq!(protection.question, "Does it need a password?");
+    assert!(!protection.can_finish && !protection.status.is_empty());
+    let parts = dark(Scene::DarkNewArchiveParts);
+    assert_eq!(parts.chosen, ["Several parts", "100 MB"]);
+    let save = dark(Scene::DarkNewArchiveSave);
+    assert_eq!(save.steps[4].1, "Parts of 100 MB");
+    assert_eq!(asked.lock().unwrap().len(), asked_before);
 
     // Scene 91: the set whose second volume is missing, as the harness
     // writes it beside scene 85's set, checked from the empty window.
@@ -1503,4 +1086,179 @@ fn files_sidebar_scene_scrolls_the_rar_and_xz_rows_into_view() {
     assert!(!files.visible_rows.iter().any(|row| row == "Folder 01/"));
     assert_eq!(files.archive_name, None);
     assert_eq!(files.archive_count, Some(7));
+}
+
+/// The scenes of New Archive in front of the demo archive with a staged
+/// edit, up to the RAR that takes the place of the new stream.
+#[test]
+#[cfg(unix)]
+fn new_archive_scenes_show_every_page_and_open_what_they_create() {
+    let folder = tempfile::tempdir().unwrap();
+    let directory = folder.path();
+    let agenda = directory.join("Agenda.txt");
+    fs::write(&agenda, b"Synthetic meeting agenda.\n").unwrap();
+    let log = directory.join("Station Log");
+    fs::create_dir(&log).unwrap();
+    fs::write(log.join("notes.txt"), b"Calm sea.\n").unwrap();
+    // The folder as the harness writes it.
+    let linked = directory.join("Linked Notes");
+    fs::create_dir(&linked).unwrap();
+    fs::write(
+        linked.join("readme.txt"),
+        b"Notes kept next to their links.\n",
+    )
+    .unwrap();
+    std::os::unix::fs::symlink("readme.txt", linked.join("latest")).unwrap();
+    std::os::unix::fs::symlink("/etc/hosts", linked.join("hosts")).unwrap();
+    let occupied = directory.join("Occupied.zip");
+    fs::write(&occupied, b"Not the new archive.\n").unwrap();
+    let demo = directory.join("workspace-demo.zip");
+    fs::write(&demo, stored_zip(b"README.txt", b"Demo.\n")).unwrap();
+    let saved_copy = directory.join("workspace-demo-edited.zip");
+
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    files_sidebar(&mut workspace, &context);
+    let answer = Arc::new(Mutex::new(None));
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let (slot, recorder) = (answer.clone(), asked.clone());
+    workspace.set_native_alerts(Box::new(move |alert, _| {
+        recorder.lock().unwrap().push(alert.question.clone());
+        Box::pin(Pending(slot.clone()))
+    }));
+    workspace.open(demo, &context);
+    finish_job(&mut workspace);
+    let action = if cfg!(target_os = "macos") {
+        let id = workspace.document.as_ref().unwrap().snapshot.entries[0].id;
+        crate::edits::EditAction::Rename {
+            key: crate::RowKey::Entry(id),
+            name: "Revised.txt".into(),
+        }
+    } else {
+        use arcforge_core::archive::{
+            CancellationToken, InputLimits, InputRequest, UpdateMode, plan_inputs,
+        };
+        let request = InputRequest {
+            sources: std::slice::from_ref(&agenda),
+            destination: "",
+            mode: UpdateMode::AddReplace,
+            filter: None,
+        };
+        let document = workspace.document.as_ref().unwrap();
+        let plan = plan_inputs(
+            &document.snapshot,
+            document.edits.changes(),
+            &request,
+            &InputLimits::default(),
+            &CancellationToken::new(),
+        );
+        crate::edits::EditAction::AddInputs(plan.unwrap())
+    };
+    workspace.edit(action, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.has_unsaved_changes(), "{:?}", workspace.error);
+
+    let frame = std::cell::Cell::new(0);
+    let ready = |workspace: &mut ArchiveWorkspace, scene: Scene| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            native_workspace_frame(
+                &context,
+                workspace,
+                egui::vec2(1280.0, 800.0),
+                frame.get(),
+                Vec::new(),
+            );
+            frame.set(frame.get() + 1);
+            let prepared = workspace
+                .prepare_native_capture(scene, &context, &saved_copy)
+                .unwrap_or_else(|error| panic!("{}: {error}", scene.name()));
+            if let Some(prepared) = prepared {
+                return prepared;
+            }
+            workspace.service_native_picker(&NoNativeParent, &context);
+            assert!(
+                std::time::Instant::now() < deadline,
+                "{} did not become ready",
+                scene.name()
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    };
+
+    let files = page(ready(&mut workspace, Scene::NewArchiveFiles));
+    assert_eq!(files.question, "What goes into the archive?");
+    for name in ["Agenda.txt", "Station Log", "Linked Notes"] {
+        assert!(files.texts.iter().any(|text| text == name), "{name}");
+    }
+    assert!(
+        files.texts.iter().any(|text| text.contains("/etc/hosts")),
+        "{:?}",
+        files.texts
+    );
+    assert!(files.can_finish);
+    let purpose = page(ready(&mut workspace, Scene::NewArchivePurpose));
+    assert_eq!(purpose.chosen, ["Send it to anyone"]);
+    let compression = page(ready(&mut workspace, Scene::NewArchiveCompression));
+    assert_eq!(compression.chosen, ["Normal"]);
+    let protection = page(ready(&mut workspace, Scene::NewArchiveProtection));
+    assert_eq!(protection.chosen, ["A password for the files"]);
+    assert_eq!(protection.steps[3].1, "Password missing");
+    assert!(!protection.can_finish);
+    let parts = page(ready(&mut workspace, Scene::NewArchiveParts));
+    assert_eq!(parts.chosen[..2], ["Several parts", "10 MB (mail)"]);
+    let save = page(ready(&mut workspace, Scene::NewArchiveSave));
+    assert_eq!(save.steps[4].1, "One file");
+    assert!(save.can_finish && asked.lock().unwrap().is_empty());
+
+    let ReadyScene::NewArchive(taken) = ready(&mut workspace, Scene::NewArchiveNameTaken) else {
+        panic!("the question about the name is part of New Archive");
+    };
+    let question = taken.alert.expect("a question");
+    assert_eq!(question.question, "“Occupied.zip” is there already.");
+    assert_eq!(question.default_button, "Save as “Occupied (1).zip”");
+    assert!(taken.document_dirty);
+    *answer.lock().unwrap() = Some(NativeAlertAnswer::Cancel);
+
+    let ReadyScene::NewArchive(created) = ready(&mut workspace, Scene::NewArchiveCreated) else {
+        panic!("the new ZIP is part of New Archive");
+    };
+    assert_eq!(created.archive_name, "Meeting Pack.zip");
+    assert!(
+        created
+            .status
+            .starts_with("Created Meeting Pack.zip · 1 entry")
+    );
+    assert_eq!(fs::read(&occupied).unwrap(), b"Not the new archive.\n");
+
+    let ReadyScene::NewArchive(created) = ready(&mut workspace, Scene::NewStreamCreated) else {
+        panic!("the new stream is part of New Archive");
+    };
+    let stream = created.stream.expect("the stream's record");
+    assert_eq!((stream.format.as_str(), stream.inspector_tab), ("xz", 1));
+
+    let each = page(ready(&mut workspace, Scene::NewArchiveEach));
+    assert_eq!(each.steps[1].1, "gzip");
+    assert!(
+        each.chosen
+            .contains(&"One archive for each item".to_owned())
+    );
+    assert!(
+        each.texts
+            .iter()
+            .any(|text| text == "Folders are left out: each file holds one file.")
+    );
+    fs::write(
+        directory.join("Field Notes.rar"),
+        hex_bytes(include_str!(
+            "../../../../tests/fixtures/rar-field-notes.hex"
+        )),
+    )
+    .unwrap();
+    let ReadyScene::Rar(entry) = ready(&mut workspace, Scene::RarEntry) else {
+        panic!("the RAR opens in the place of the stream");
+    };
+    assert_eq!(entry.archive_name, "Field Notes.rar");
+    assert!(workspace.new_archive.is_none());
+    assert!(!directory.join("Agenda.txt.gz").exists());
 }

@@ -50,6 +50,8 @@ use contents::Contents;
 use draft::Draft;
 pub(crate) use kinds::ArchiveKind;
 pub(crate) use pages::Step;
+#[cfg(feature = "native-capture")]
+pub(crate) use pages::button as page_button;
 #[cfg(any(test, feature = "native-capture"))]
 pub(crate) use pages::key as page_key;
 
@@ -256,6 +258,9 @@ pub(super) struct NewArchive {
     /// The archive is made of what Collect Mode gathered (#103): writing it
     /// ends the mode.
     pub(super) from_collection: bool,
+    /// The scenes of a native capture that did their part in this window.
+    #[cfg(feature = "native-capture")]
+    pub(super) captured: Vec<super::native_capture::Scene>,
 }
 
 impl NewArchive {
@@ -616,6 +621,22 @@ impl NewArchive {
             && (self.stage == Stage::Taken || self.prompting.is_some() || self.alert.is_some())
     }
 
+    /// Nothing is read, checked, asked or written.
+    #[cfg(feature = "native-capture")]
+    pub(super) fn settled(&self) -> bool {
+        self.stage == Stage::Open
+            && !self.create_when_ready
+            && !self.asking()
+            && (self.sources.is_empty() || !self.needs_plan())
+    }
+
+    /// The alert that the platform shows now.
+    #[cfg(feature = "native-capture")]
+    pub(super) fn shown_alert(&self, appearance: super::Appearance) -> Option<NativeAlert> {
+        self.alert.as_ref()?;
+        self.offer(appearance, false)
+    }
+
     /// The answers of the question about a name, in the order of its
     /// buttons.
     fn answers(&self) -> Vec<Answer> {
@@ -961,6 +982,21 @@ impl ArchiveWorkspace {
             self.request_new_archive(None, context);
             self.creation_sources_picked(Some(paths));
         }
+    }
+
+    /// The window of New Archive is open or about to open.
+    pub fn new_archive_window_open(&self) -> bool {
+        self.new_archive
+            .as_ref()
+            .is_some_and(NewArchive::window_open)
+    }
+
+    /// The archive window is empty, and nothing runs or went wrong in it.
+    pub fn has_nothing_to_show(&self) -> bool {
+        self.document.is_none()
+            && self.new_archive.is_none()
+            && self.error.is_none()
+            && self.workspace_idle()
     }
 
     pub(super) fn begin_new_archive(&mut self) {

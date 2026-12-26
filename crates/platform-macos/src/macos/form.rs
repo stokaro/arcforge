@@ -185,6 +185,11 @@ fn end_sheet(window: &NSWindow) -> bool {
     sheet.is_some()
 }
 
+#[cfg(feature = "native-capture")]
+pub(super) fn is_form(window: &NSWindow) -> bool {
+    window.downcast_ref::<FormPanel>().is_some()
+}
+
 /// The form window that has the keyboard, itself or through its sheet.
 pub(super) fn key_panel(mtm: MainThreadMarker) -> Option<Retained<FormPanel>> {
     let key = NSApplication::sharedApplication(mtm).keyWindow()?;

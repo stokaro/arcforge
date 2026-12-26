@@ -1374,3 +1374,25 @@ fn a_spare_part_replaces_a_share_of_the_parts() {
     };
     assert_eq!(rar.recovery_volumes, Some(RarRecoveryVolumes::Percent(30)));
 }
+
+/// Desktops with X11 still send the archive window its input under a window
+/// that the app draws.
+#[test]
+fn the_archive_window_takes_no_input_beside_the_window() {
+    let press = || egui::RawInput {
+        events: vec![egui::Event::Text("a".into())],
+        ..Default::default()
+    };
+    let mut workspace = ArchiveWorkspace::default();
+    let context = egui::Context::default();
+    let mut input = press();
+    workspace.hold_input_under_a_dialog(&mut input);
+    assert_eq!(input.events.len(), 1);
+    workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
+    workspace.hold_input_under_a_dialog(&mut input);
+    assert!(input.events.is_empty());
+    workspace.apply_form_event(FormWindow::NewArchive, FormEvent::Closed, &context);
+    let mut input = press();
+    workspace.hold_input_under_a_dialog(&mut input);
+    assert_eq!(input.events.len(), 1);
+}

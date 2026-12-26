@@ -311,14 +311,15 @@ fn retry_detached(occupy_slot: bool) {
 fn a_capture_resets_only_the_memory_it_set() {
     use arcforge_core::archive::memory::{available_memory, capture_memory};
     let _memory = hold_capture_memory();
+    let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
     capture_memory::set(Some(4321));
-    workspace.finish_native_capture().unwrap();
+    workspace.finish_native_capture(&context).unwrap();
     assert_eq!(available_memory(), Some(4321));
 
     workspace.set_capture_memory(1234);
     assert_eq!(available_memory(), Some(1234));
-    workspace.finish_native_capture().unwrap();
+    workspace.finish_native_capture(&context).unwrap();
     assert_ne!(available_memory(), Some(1234));
 }
 
