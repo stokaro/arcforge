@@ -139,26 +139,30 @@ fn xz(packed: &[u8], out: &mut [u8]) -> Result<(usize, usize), ArchiveError> {
     use lzma_rust2::{Action, Status, XzStream};
     let mut decoder = XzStream::new(false);
     let (mut used, mut len) = (0, 0);
+    // Behind a filter the decoder reads the end of the stream only when it has
+    // room for more data.
+    let mut spare = [0];
     loop {
+        let full = len == out.len();
+        let room = if full { &mut spare } else { &mut out[len..] };
         let step = decoder
-            .process(&packed[used..], &mut out[len..], Action::Finish)
+            .process(&packed[used..], room, Action::Finish)
             .map_err(|error| match error.kind() {
                 std::io::ErrorKind::Unsupported => ArchiveError::Unsupported(format!(
                     "An XZ block uses a feature that ArcForge does not read: {error}"
                 )),
                 _ => damaged("XZ"),
             })?;
+        if full && step.bytes_produced != 0 {
+            return Err(too_long("XZ"));
+        }
         used += step.bytes_consumed;
         len += step.bytes_produced;
         if step.status == Status::StreamEnd {
             return Ok((used, len));
         }
         if step.bytes_consumed == 0 && step.bytes_produced == 0 {
-            return Err(if len == out.len() {
-                too_long("XZ")
-            } else {
-                damaged("XZ")
-            });
+            return Err(damaged("XZ"));
         }
     }
 }

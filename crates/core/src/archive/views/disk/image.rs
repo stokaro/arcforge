@@ -16,14 +16,46 @@ enum Place {
     /// Nowhere: they are zeros.
     Hole,
     Stored(u64),
-    /// In the data of a compressed cluster, from this byte on.
+    /// In the data of a compressed cluster, from this byte on. A longer run
+    /// goes on with the clusters behind it, which have the same size.
     Packed(u32, u32),
 }
 
+/// A large disk has millions of runs, so each takes 16 bytes.
 #[derive(Debug)]
 struct Run {
     end: u64,
-    place: Place,
+    place: Short,
+}
+
+/// A [`Place`] in one number.
+#[derive(Clone, Copy, Debug)]
+struct Short(u64);
+
+impl Short {
+    const HOLE: u64 = u64::MAX;
+    const PACKED: u64 = 1 << 63;
+
+    fn new(place: Place) -> Result<Self, ArchiveError> {
+        Ok(Self(match place {
+            Place::Hole => Self::HOLE,
+            Place::Stored(at) if at < Self::PACKED => at,
+            Place::Packed(number, skip) if skip < 1 << 30 => {
+                Self::PACKED | u64::from(skip) << 32 | u64::from(number)
+            }
+            _ => return Err(bad("logical block position overflow")),
+        }))
+    }
+}
+
+impl Run {
+    fn place(&self) -> Place {
+        match self.place.0 {
+            Short::HOLE => Place::Hole,
+            at if at < Short::PACKED => Place::Stored(at),
+            packed => Place::Packed(packed as u32, (packed >> 32) as u32 & 0x7fff_ffff),
+        }
+    }
 }
 
 /// The longest stored sector a strided map reads at once.
@@ -53,6 +85,8 @@ pub(in crate::archive::views) struct Mapping {
     /// Bytes that differ from the stored ones, in order and apart, each
     /// with its logical start.
     patches: Vec<(u64, Box<[u8]>)>,
+    /// What the index counts for the runs and clusters.
+    held: u64,
     pub len: u64,
     pub stored: u64,
 }
@@ -78,6 +112,7 @@ impl Mapping {
             stride: None,
             disc: None,
             patches: vec![],
+            held: 0,
             len: 0,
             stored: 0,
         }
@@ -171,17 +206,48 @@ impl Mapping {
         skip: u32,
         len: u64,
     ) -> Result<(), ArchiveError> {
-        if self.stride.is_some() || u64::from(skip) + len > u64::from(cluster.size) {
+        if self.stride.is_some() || u64::from(skip) + len > cluster.size() {
             return Err(bad("invalid compressed cluster"));
         }
         if self.clusters.is_empty() {
-            ix.retain(Cache::MEMORY)?;
+            self.hold(ix, Cache::MEMORY)?;
         }
-        ix.retain(2 * size_of::<Cluster>() as u64)?;
+        self.hold(ix, 2 * size_of::<Cluster>() as u64)?;
         let number =
             u32::try_from(self.clusters.len()).map_err(|_| bad("too many compressed clusters"))?;
         self.clusters.push(cluster);
         self.push(ix, Place::Packed(number, skip), len)
+    }
+
+    fn hold(&mut self, ix: &mut Index<'_>, n: u64) -> Result<(), ArchiveError> {
+        ix.retain(n)?;
+        self.held += n;
+        Ok(())
+    }
+
+    /// Drop the map of a disk that another one was made from.
+    pub(super) fn leave(self, ix: &mut Index<'_>) {
+        ix.release(self.held);
+    }
+
+    /// The clusters that have the `len` bytes from byte `skip` of cluster
+    /// `number` on, each with the first byte and the count in it.
+    fn pieces(
+        &self,
+        number: u32,
+        skip: u64,
+        mut len: u64,
+    ) -> impl Iterator<Item = (&Cluster, u64, u64)> {
+        let size = self.clusters[number as usize].size();
+        let first = number as usize + (skip / size) as usize;
+        let mut skip = skip % size;
+        self.clusters[first..].iter().map_while(move |cluster| {
+            let part = len.min(size - skip);
+            let piece = (cluster, skip, part);
+            len -= part;
+            skip = 0;
+            (part != 0).then_some(piece)
+        })
     }
 
     /// The compressed clusters in the order in which they were added.
@@ -194,10 +260,13 @@ impl Mapping {
         let mut start = 0;
         self.stored = 0;
         for run in &self.runs {
-            self.stored += match run.place {
+            self.stored += match run.place() {
                 Place::Hole => 0,
                 Place::Stored(_) => run.end - start,
-                Place::Packed(number, _) => self.clusters[number as usize].stored(run.end - start),
+                Place::Packed(number, skip) => self
+                    .pieces(number, skip.into(), run.end - start)
+                    .map(|(cluster, _, len)| cluster.stored(len))
+                    .sum(),
             };
             start = run.end;
         }
@@ -221,12 +290,15 @@ impl Mapping {
             };
             let start = if i == 0 { 0 } else { below.runs[i - 1].end };
             let (within, part) = (at - start, run.end.min(end) - at);
-            match run.place {
+            match run.place() {
                 Place::Hole => self.hole(ix, part)?,
                 Place::Stored(from) => self.push(ix, Place::Stored(from + within), part)?,
                 Place::Packed(number, skip) => {
-                    let cluster = below.clusters[number as usize];
-                    self.part_of(ix, cluster, skip + within as u32, part)?;
+                    for (cluster, skip, part) in
+                        below.pieces(number, u64::from(skip) + within, part)
+                    {
+                        self.part_of(ix, *cluster, skip as u32, part)?;
+                    }
                 }
             }
             at += part;
@@ -278,18 +350,26 @@ impl Mapping {
             .ok_or_else(|| bad("stored size overflow"))?;
         let last_start = self.runs.iter().rev().nth(1).map_or(0, |p| p.end);
         let last_len = self.physical(self.len - last_start)?;
-        if let Some(last) = self.runs.last_mut()
-            && match (last.place, place) {
+        let goes_on = self
+            .runs
+            .last()
+            .is_some_and(|last| match (last.place(), place) {
                 (Place::Hole, Place::Hole) => true,
                 (Place::Stored(left), Place::Stored(right)) => {
                     left.checked_add(last_len) == Some(right)
                 }
+                (Place::Packed(first, skip), Place::Packed(number, 0)) => {
+                    let size = self.clusters[first as usize].size();
+                    self.clusters[number as usize].size() == size
+                        && u64::from(number - first) * size == u64::from(skip) + last_len
+                }
                 _ => false,
-            }
-        {
+            });
+        if goes_on && let Some(last) = self.runs.last_mut() {
             last.end = end;
         } else {
-            ix.retain((size_of::<Run>() * 2) as u64)?;
+            self.hold(ix, 2 * size_of::<Run>() as u64)?;
+            let place = Short::new(place)?;
             self.runs.push(Run { end, place });
         }
         self.len = end;
@@ -348,9 +428,12 @@ impl Mapping {
         let mut stored = 0;
         for run in &self.runs[first..] {
             let stop = run.end.min(end);
-            stored += match (run.place, self.stride) {
+            stored += match (run.place(), self.stride) {
                 (Place::Hole, _) => 0,
-                (Place::Packed(number, _), _) => self.clusters[number as usize].stored(stop - at),
+                (Place::Packed(number, skip), _) => self
+                    .pieces(number, u64::from(skip) + (at - start), stop - at)
+                    .map(|(cluster, _, len)| cluster.stored(len))
+                    .sum(),
                 (Place::Stored(base), None) => source.stored_bytes(base + (at - start), stop - at),
                 (Place::Stored(base), Some(s)) => {
                     let first = (at - start) / s.unit;
@@ -395,17 +478,20 @@ impl Mapping {
             }
             n = n.min((start - at) as usize);
         }
-        let base = match run.place {
+        let base = match run.place() {
             Place::Stored(base) => base,
             Place::Hole => {
                 buf[..n].fill(0);
                 return Ok(n);
             }
             Place::Packed(number, skip) => {
-                let cluster = &self.clusters[number as usize];
+                let (cluster, from, n) = self
+                    .pieces(number, u64::from(skip) + (at - start), n as u64)
+                    .next()
+                    .ok_or_else(|| bad("invalid compressed cluster"))?;
+                let (from, n) = (from as usize, n as usize);
                 let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
                 let data = cache.data(cluster, source, charged)?;
-                let from = skip as usize + (at - start) as usize;
                 let part = data
                     .get(from..from + n)
                     .ok_or_else(|| bad("a compressed cluster is shorter than its place"))?;

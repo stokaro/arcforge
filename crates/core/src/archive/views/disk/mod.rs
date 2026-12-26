@@ -5,6 +5,7 @@ pub(super) use apfs::{COPY_NOTE, SNAPSHOTS};
 mod apple;
 mod cramfs;
 mod squashfs;
+mod stored;
 pub(super) const SQUASHFS: &str = "squashfs";
 mod ahead;
 mod decoder;
@@ -439,11 +440,11 @@ impl DiskProvider {
                     ));
                 }
                 SQUASHFS => {
-                    ix.track_memory()?;
+                    ix.book_scratch();
                     squashfs::read(&mut ix, whole, &head)?
                 }
                 CRAMFS => {
-                    ix.track_memory()?;
+                    ix.book_scratch();
                     cramfs::read(&mut ix, whole, &head)?
                 }
                 DMG => udif::read(&mut ix, whole, &head)?,

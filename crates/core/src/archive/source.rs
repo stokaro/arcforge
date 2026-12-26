@@ -30,6 +30,8 @@ mod budget;
 mod detect;
 mod host_stream;
 pub(in crate::archive) mod layout;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod named;
 mod nested;
 mod parts;
 mod sidecar;
@@ -41,7 +43,7 @@ pub(in crate::archive) mod split_zip;
 mod tests;
 
 #[cfg(not(arcforge_variant = "unpacker-free"))]
-pub(in crate::archive) use beside::{Beside, SetSource, name_of};
+pub(in crate::archive) use beside::{Beside, Neighbor, SetSource, name_of};
 pub(in crate::archive) use budget::MetadataCharge;
 pub use budget::{BudgetUsage, Reservation, TraversalBudget, TraversalLimits};
 #[cfg(not(arcforge_variant = "unpacker-free"))]
@@ -51,6 +53,8 @@ pub(in crate::archive) use detect::detect_with_progress;
 pub(in crate::archive) use detect::group_digits;
 pub use detect::{Confidence, Detection, Interpretation, detect};
 pub use host_stream::{HostReader, HostStamp, HostStream};
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+pub(in crate::archive) use named::{Named, named_file};
 pub use nested::{
     LayerEntry, NestedOpenFailure, OpenRequest, SPLIT_CHOICE, SPLIT_PREFIX, Siblings,
     SourceLayerInfo, SourceLocation, detect_entry, open_nested, open_nested_diagnosed,

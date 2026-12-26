@@ -23,6 +23,8 @@ const XZ: (&str, &[u8]) = image!("xz");
 const LZO: (&str, &[u8]) = image!("lzo");
 const OPTIONS: (&str, &[u8]) = image!("options");
 const ATTRIBUTES: (&str, &[u8]) = image!("attributes");
+const PROGRAMS: (&str, &[u8]) = image!("xz-programs");
+const EMPTY: (&str, &[u8]) = image!("empty");
 const ALL: [(&str, &[u8]); 10] = [
     XZ,
     LZO,
@@ -93,6 +95,48 @@ fn each_compressor_and_writer_gives_the_same_files() {
         assert_eq!(kind("Notes/Link"), EntryKind::Symlink, "{name}");
         assert_eq!(kind("Notes"), EntryKind::Directory, "{name}");
     }
+}
+
+/// A filter gives the last bytes of a block before the decoder reads the mark
+/// behind them, and the first block of each file fills its room.
+#[test]
+fn the_xz_filters_of_every_processor_give_whole_blocks() {
+    let folder = Folder::new();
+    let doc = open(&folder.write("image", PROGRAMS.1), &budget(), None).unwrap();
+    for (name, sum) in [
+        (
+            "arm.bin",
+            "2ed673baabcd5e9b7b478a5642fad77db388d43a5c1e7eb5d34ea9e60e5f076c",
+        ),
+        (
+            "armthumb.bin",
+            "23fdc8bbcb96181568719dc730d24064a770de429319673d75a6796d4bb15eab",
+        ),
+        (
+            "ia64.bin",
+            "860acd990a6848b676adb771d3a5d74f745394a273ba48b9765a9b9fc6c2119c",
+        ),
+        (
+            "powerpc.bin",
+            "487d373312cef12d5952a0cb3b9d25d150bca31b29eea34b33ba67efc11ed328",
+        ),
+        (
+            "sparc.bin",
+            "284b8fbbbdc5acb64854c418a2f8e3cafdd76994d0ea6c209cdede04055b5675",
+        ),
+    ] {
+        let data =
+            read_entry(&doc, entry(&doc, name)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(format!("{:x}", Sha256::digest(&data)), sum, "{name}");
+    }
+}
+
+#[test]
+fn a_volume_without_a_file_opens() {
+    let folder = Folder::new();
+    let doc = open(&folder.write("image", EMPTY.1), &budget(), None).unwrap();
+    assert!(doc.entries.is_empty());
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
 }
 
 #[test]
@@ -255,7 +299,7 @@ fn cut_and_changed_images_end_in_an_error_or_in_files() {
             }
         }
     };
-    for (_, data) in ALL {
+    for (_, data) in ALL.into_iter().chain([PROGRAMS, EMPTY]) {
         for part in 1..24 {
             attempt(&data[..data.len() * part / 24]);
         }

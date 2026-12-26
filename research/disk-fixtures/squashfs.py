@@ -25,6 +25,52 @@ def code():
     return bytes(data)
 
 
+def programs():
+    """Calls to one place, as each processor has them. The XZ filter for the
+    processor turns them into the same bytes."""
+    target, size = 0x8000, 20 << 10
+
+    def program(length, call):
+        data = bytearray()
+        while len(data) < size:
+            data += call(target - len(data)) + hashlib.sha256(bytes([len(data) % 7])).digest()[:length]
+        return bytes(data[:size])
+
+    def thumb(far):
+        far = (far - 4) >> 1 & 0x3fffff
+        return struct.pack("<2H", 0xf000 | far >> 11, 0xf800 | far & 0x7ff)
+
+    def ia64(far):
+        # Two empty instructions and a call, which has its distance in two parts.
+        far = far >> 4 & 0x1fffff
+        call = 5 << 37 | (far & 0xfffff) << 13 | (far >> 20) << 36
+        return (0x10 | call << 87).to_bytes(16, "little")
+
+    return {
+        "arm": program(12, lambda far: struct.pack("<I", 0xeb000000 | (far - 8) >> 2 & 0xffffff)),
+        "armthumb": program(4, thumb),
+        "ia64": program(16, ia64),
+        "powerpc": program(12, lambda far: struct.pack(">I", 0x48000001 | far & 0x3fffffc)),
+        "sparc": program(12, lambda far: struct.pack(">I", 0x40000000 | far >> 2 & 0x3fffffff)),
+    }
+
+
+def filters(image):
+    """The filters before LZMA2 in the headers of the XZ blocks."""
+    data = image.read_bytes()
+    found, at = set(), 0
+    while (at := data.find(b"\xfd7zXZ\0", at)) >= 0:
+        flags, at = data[at + 13], at + 14
+        # The packed and the plain size can come before the filters.
+        for _ in range((flags >> 6).bit_count()):
+            while data[at] & 0x80:
+                at += 1
+            at += 1
+        if flags & 3:
+            found.add(data[at])
+    return found
+
+
 def content():
     return {
         "Code.bin": code(),
@@ -103,6 +149,44 @@ def main(out):
                "-p", "Notes x trusted.color=blue",
                "-p", "Notes/Link x trusted.kind=link")
         check(image, work, False)
+        # A filter for each processor but x86, which has an image above.
+        code = work / "Programs"
+        code.mkdir()
+        for name, data in programs().items():
+            (code / f"{name}.bin").write_bytes(data)
+        for path in [*code.iterdir(), code]:
+            path.chmod(0o755)
+            os.utime(path, (TIME, TIME))
+        image = out / "xz-programs.sqfs"
+        squash(code, image, "-no-xattrs", "-no-fragments", "-comp", "xz",
+               "-Xbcj", ",".join(programs()))
+        assert filters(image) == {5, 6, 7, 8, 9}, filters(image)
+        back = work / "programs-out"
+        subprocess.run(["unsquashfs", "-quiet", "-no-progress", "-d", back, image], check=True,
+                       stdout=subprocess.DEVNULL)
+        for name, data in programs().items():
+            assert (back / f"{name}.bin").read_bytes() == data
+            print(f"{name}.bin", len(data), hashlib.sha256(data).hexdigest())
+        # A folder without a file: its list of names takes no byte.
+        (work / "Empty").mkdir()
+        os.utime(work / "Empty", (TIME, TIME))
+        image = out / "empty.sqfs"
+        squash(work / "Empty", image, "-no-xattrs")
+        subprocess.run(["unsquashfs", "-quiet", "-no-progress", "-d", work / "empty-out", image],
+                       check=True, stdout=subprocess.DEVNULL)
+        assert not list((work / "empty-out").iterdir())
+        # A long file without data that has many names.
+        links = work / "Links"
+        links.mkdir()
+        with (links / "Name 0000").open("wb") as file:
+            file.truncate(256 << 20)
+        for n in range(1, 3000):
+            (links / f"Name {n:04}").hardlink_to(links / "Name 0000")
+        for path in [*links.iterdir(), links]:
+            path.chmod(0o755 if path.is_dir() else 0o644)
+            os.utime(path, (TIME, TIME))
+        image = out / "many-names.sqfs"
+        squash(links, image, "-no-xattrs", "-b", "4096", "-comp", "xz")
         # squashfs-tools-ng: from a folder and from a TAR file.
         image = out / "gensquashfs.sqfs"
         subprocess.run(["gensquashfs", "--pack-dir", source, "--keep-time", "--all-root", "-q",

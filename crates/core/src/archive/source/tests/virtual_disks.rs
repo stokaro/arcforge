@@ -260,7 +260,8 @@ fn vmdk_parent_identifier_must_be_hex() {
 fn vmdk_extent_must_match_the_header_sector_count() {
     let mut b = image(VMDK);
     let at = b.windows(5).position(|s| s == b"16384").unwrap();
-    b[at + 4] = b'3';
+    // A grain less. Inside the last grain the size can differ.
+    b[at..at + 5].copy_from_slice(b"16256");
     refused(&b, "extent", false);
 }
 

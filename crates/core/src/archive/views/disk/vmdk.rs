@@ -340,7 +340,8 @@ impl Disk<'_> {
             let last = footer(ix, file)?;
             sparse = Sparse::read(&last)?;
         }
-        if sparse.sectors != sectors {
+        // The header can have the size in whole grains.
+        if sparse.sectors != sectors && sparse.sectors != sectors.next_multiple_of(sparse.grain) {
             return Err(bad("VMDK extent length disagrees with the header"));
         }
         Grains {
@@ -512,12 +513,7 @@ impl Grains<'_, '_> {
         // Data that does not get smaller grows a little.
         let most = (u64::from(GRAIN) + self.unit + self.unit / 8 + 64).min(self.file.len - at);
         self.claims.add(ix, head)?;
-        let cluster = Cluster {
-            at: head.at,
-            len: most as u32,
-            size: self.unit as u32,
-            form: Form::Grain,
-        };
+        let cluster = Cluster::new(head.at, most, self.unit, Form::Grain)?;
         self.disk.map.packed(ix, cluster, len)
     }
 }

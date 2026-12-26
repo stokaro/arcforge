@@ -10,11 +10,15 @@ pub(super) struct Areas {
     tables: HashSet<u64>,
     whole: Vec<(u64, u64)>,
     packed: Vec<(u64, u64)>,
+    /// What the index counts for the lists.
+    held: u64,
 }
 
 impl Areas {
     pub fn add_table(&mut self, ix: &mut Index<'_>, area: Span) -> Result<(), ArchiveError> {
-        ix.retain(2 * size_of::<u64>() as u64)?;
+        const ENTRY: u64 = 2 * size_of::<u64>() as u64;
+        ix.retain(ENTRY)?;
+        self.held += ENTRY;
         if !self.tables.insert(area.at) {
             return Err(repeated());
         }
@@ -22,17 +26,20 @@ impl Areas {
     }
 
     pub fn add(&mut self, ix: &mut Index<'_>, area: Span) -> Result<(), ArchiveError> {
-        push(ix, &mut self.whole, area, false)
+        self.held += push(ix, &mut self.whole, area, false)?;
+        Ok(())
     }
 
     /// Add data that can begin in the sector where the data before it ends.
     pub fn add_packed(&mut self, ix: &mut Index<'_>, area: Span) -> Result<(), ArchiveError> {
-        push(ix, &mut self.packed, area, true)
+        self.held += push(ix, &mut self.packed, area, true)?;
+        Ok(())
     }
 
     /// Check that nothing was added twice. The result is every place in
-    /// order.
-    pub fn finish(mut self, ix: &Index<'_>) -> Result<Vec<(u64, u64)>, ArchiveError> {
+    /// order, for a caller that looks at it once.
+    pub fn finish(mut self, ix: &mut Index<'_>) -> Result<Vec<(u64, u64)>, ArchiveError> {
+        ix.release(self.held);
         ix.check()?;
         self.packed.sort_unstable();
         self.packed.dedup_by(|next, last| {
@@ -61,16 +68,17 @@ fn push(
     list: &mut Vec<(u64, u64)>,
     area: Span,
     shares: bool,
-) -> Result<(), ArchiveError> {
+) -> Result<u64, ArchiveError> {
+    // The vector doubles, and both lists end up in one.
+    const ENTRY: u64 = 4 * size_of::<(u64, u64)>() as u64;
     let (at, end) = (area.at, area.end());
     if let Some(last) = list.last_mut()
         && (last.1 == at || shares && last.0 <= at && at < last.1)
     {
         last.1 = last.1.max(end);
-        return Ok(());
+        return Ok(0);
     }
-    // The vector doubles, and both lists end up in one.
-    ix.retain(4 * size_of::<(u64, u64)>() as u64)?;
+    ix.retain(ENTRY)?;
     list.push((at, end));
-    Ok(())
+    Ok(ENTRY)
 }
