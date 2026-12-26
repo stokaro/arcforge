@@ -223,7 +223,7 @@ impl ArchiveSession for Session {
                 "ArcForge checked the logical block map. The image provides no checksum for the contents of the guest disk."
             }
             format if super::disk::is_table(format) => {
-                "Partition bounds and overlaps were checked. GPT also checks both headers, both arrays and their checksums. File contents have no partition-level checksum."
+                "Partition bounds and overlaps were checked. A GUID partition table also has a checksum of its header and one of its entries, which were checked in the copy that is shown. A warning says what is wrong with the other copy. File contents have no partition-level checksum."
             }
             super::disk::BOOT => {
                 "The checksum of the boot catalog was checked. The boot images have no checksum."

@@ -759,15 +759,24 @@ impl<'a> Index<'a> {
     pub fn take_files_at(&mut self, places: &[u64]) -> Vec<Option<(String, u64)>> {
         let mut found = vec![None; places.len()];
         for (row, item) in self.entries.drain(..).zip(self.items.drain(..)) {
-            if let [Piece::Source(span)] = item.parts.as_slice()
-                && let Some(n) = places.iter().position(|at| *at == span.at)
-            {
-                found[n].get_or_insert((row.name.display, span.len));
+            // The size of a part that is cut off is known, too.
+            let (at, len) = match item.parts.as_slice() {
+                [Piece::Source(span)] => (span.at, span.len),
+                [
+                    Piece::NotRead {
+                        size: Some(len), ..
+                    },
+                ] => (row.local_header_offset, *len),
+                _ => continue,
+            };
+            if let Some(n) = places.iter().position(|place| *place == at) {
+                found[n].get_or_insert((row.name.display, len));
             }
         }
         self.total = 0;
         self.info.clear();
         self.warnings.clear();
+        self.notes.clear();
         self.damage = None;
         found
     }

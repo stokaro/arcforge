@@ -161,6 +161,151 @@ fn a_cut_disk_lists_what_is_left_of_it() {
     assert!(doc.session.damage().is_some());
 }
 
+/// Write the checksums of the entries and of the header in sector 1.
+fn seal(data: &mut [u8]) {
+    let word =
+        |data: &[u8], at: usize| u32::from_le_bytes(data[at..at + 4].try_into().unwrap()) as usize;
+    let (start, count, width) = (word(data, 584) * 512, word(data, 592), word(data, 596));
+    let entries = crc32fast::hash(&data[start..start + count * width]);
+    data[600..604].copy_from_slice(&entries.to_le_bytes());
+    data[528..532].fill(0);
+    let header = crc32fast::hash(&data[512..604]);
+    data[528..532].copy_from_slice(&header.to_le_bytes());
+}
+
+#[test]
+fn the_first_header_leads_to_a_backup_inside_a_larger_image() {
+    let folder = Folder::new();
+    let mut data = file("sgdisk.img");
+    data[1024] ^= 1;
+    data.resize(6 << 20, 0);
+    let doc = open(&folder.write("disk.img", &data), &budget(), None).unwrap();
+    assert!(
+        doc.warnings[0].contains("the backup that it names"),
+        "{:?}",
+        doc.warnings
+    );
+    data[1024] ^= 1;
+    check("sgdisk.img", &doc, &data);
+}
+
+#[test]
+fn an_entry_that_ends_before_it_starts_is_the_only_one_that_is_not_read() {
+    let folder = Folder::new();
+    let mut data = file("sgdisk.img");
+    // The last sector of the second partition, in the third entry.
+    let last = 1024 + 2 * 128 + 40;
+    data[last..last + 8].copy_from_slice(&100_u64.to_le_bytes());
+    seal(&mut data);
+    let doc = open(&folder.write("disk.img", &data), &budget(), None).unwrap();
+    assert_eq!(doc.entries.len(), 2);
+    assert_eq!(read_entry(&doc, 0).unwrap(), &data[1 << 20..2 << 20]);
+    assert!(matches!(
+        read_entry(&doc, 1),
+        Err(ArchiveError::InvalidArchive(text)) if text.contains("before it starts")
+    ));
+    assert!(doc.session.damage().unwrap().contains("1 partition"));
+}
+
+fn extracted(doc: &ArchiveSnapshot, to: &Path) -> crate::archive::ExtractionReport {
+    use crate::archive::{ExtractionLimits, ExtractionSelection, extract_archive};
+    extract_archive(
+        doc,
+        &ExtractionSelection::All,
+        to,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap()
+}
+
+#[test]
+fn an_extraction_says_that_the_backup_of_the_table_was_read() {
+    let folder = Folder::new();
+    let mut data = file("sgdisk.img");
+    data[512..1024].fill(0);
+    let doc = open(&folder.write("disk.img", &data), &budget(), None).unwrap();
+    let report = extracted(&doc, &folder.0.join("out"));
+    let named = |text: &String| text.contains("read the backup");
+    assert_eq!(report.warnings.iter().filter(|text| named(text)).count(), 1);
+}
+
+#[test]
+fn what_is_cut_off_a_hybrid_image_is_not_read() {
+    let folder = Folder::new();
+    let data = file("isohybrid.iso");
+    // The EFI image goes from 69,632 to 135,168.
+    let path = folder.write("disc.iso", &data[..100 << 10]);
+    for (view, number, size) in [("mbr", 1, 65536), ("el-torito", 1, 65536)] {
+        let doc = open(&path, &budget(), Some(view)).unwrap();
+        let row = &doc.entries[number];
+        assert!(row.warnings[0].contains("ends before"), "{view}: {row:?}");
+        assert_eq!(row.container.size, Some(size), "{view}");
+        assert!(matches!(
+            read_entry(&doc, row.id),
+            Err(ArchiveError::InvalidArchive(_))
+        ));
+        assert!(doc.session.damage().is_some(), "{view}");
+    }
+    // A partition wholly behind the end stays in the list.
+    let path = folder.write("disc.iso", &data[..64 << 10]);
+    let doc = open(&path, &budget(), Some("mbr")).unwrap();
+    assert_eq!(doc.entries.len(), 2);
+    assert!(!doc.entries[1].warnings.is_empty());
+}
+
+/// A partition for the whole disc ends with a cylinder. A program that copies
+/// only the disc leaves out what fills it up.
+#[test]
+fn the_padding_of_a_hybrid_image_can_be_missing() {
+    let folder = Folder::new();
+    let mut data = file("isohybrid.iso");
+    data[458..462].copy_from_slice(&3000_u32.to_le_bytes());
+    let path = folder.write("disc.iso", &data);
+    let doc = open(&path, &budget(), Some("mbr")).unwrap();
+    assert!(
+        doc.warnings[0].contains("487424 bytes"),
+        "{:?}",
+        doc.warnings
+    );
+    assert!(doc.session.damage().is_none());
+    assert!(read_entry(&doc, 0).unwrap() == data);
+    // The disc itself says that it has more.
+    data[32768 + 80..][..4].copy_from_slice(&600_u32.to_le_bytes());
+    let path = folder.write("disc.iso", &data);
+    let doc = open(&path, &budget(), Some("mbr")).unwrap();
+    assert!(doc.session.damage().is_some());
+}
+
+#[test]
+fn a_boot_image_in_no_file_has_the_size_of_its_fat_volume() {
+    let folder = Folder::new();
+    let mut data = file("appended.iso");
+    // Without the tables nothing else names the image.
+    let end = data.len();
+    data[446..510].fill(0);
+    data[512..1024].fill(0);
+    data[end - 512..].fill(0);
+    let path = folder.write("disc.iso", &data);
+    let doc = open(&path, &budget(), Some("el-torito")).unwrap();
+    assert_eq!(doc.entries[0].size, 65536);
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+    assert!(read_entry(&doc, 0).unwrap() == data[145_408..145_408 + 65536]);
+    // Nothing says how long it is.
+    let at = 145_408 + 510;
+    data[at..at + 2].fill(0);
+    // The catalog has the size that a computer loads.
+    let path = folder.write("disc.iso", &data);
+    let doc = open(&path, &budget(), Some("el-torito")).unwrap();
+    let report = extracted(&doc, &folder.0.join("out"));
+    assert!(
+        report.warnings.iter().any(|text| text.contains("how long")),
+        "{:?}",
+        report.warnings
+    );
+}
+
 #[test]
 fn a_hybrid_iso_image_offers_its_tables_and_boot_images() {
     let record = record();
@@ -185,7 +330,14 @@ fn a_hybrid_iso_image_offers_its_tables_and_boot_images() {
         for table in tables {
             let doc = open(&path, &budget(), Some(table)).unwrap();
             assert_eq!(doc.capabilities().format.id, *table);
-            assert!(doc.warnings.is_empty(), "{name}: {:?}", doc.warnings);
+            // The disc and its EFI image are partitions of one table.
+            let shared = (name, *table) == ("isohybrid.iso", "gpt");
+            assert_eq!(doc.warnings.len(), usize::from(shared), "{name}");
+            assert!(
+                doc.warnings
+                    .iter()
+                    .all(|text| text.contains("That is usual"))
+            );
             // sfdisk takes the MBR where there is no entry for a GPT.
             if *table == "mbr" || record[name]["table"] == *table {
                 check(name, &doc, &data);
