@@ -674,7 +674,7 @@ fn a_file_record_after_the_end_of_the_written_table_is_damage() {
     // the second one follows it, and both are read together.
     let table = attribute(&b, MFT, 0x80);
     let written = (LARGE - MFT) as u64;
-    assert!(written % 16384 != 0);
+    assert!(!written.is_multiple_of(16384));
     b[table + 56..table + 64].copy_from_slice(&written.to_le_bytes());
     assert!(problem(&b, "Palette.bin").contains("outside its attribute"));
 }
