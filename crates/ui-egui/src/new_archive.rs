@@ -13,6 +13,7 @@ mod draft;
 mod kinds;
 mod pages;
 mod parts;
+mod room;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -54,6 +55,7 @@ pub(crate) use pages::Step;
 pub(crate) use pages::button as page_button;
 #[cfg(any(test, feature = "native-capture"))]
 pub(crate) use pages::key as page_key;
+use room::Room;
 
 #[derive(Clone)]
 pub(super) enum CreationPlan {
@@ -230,6 +232,8 @@ pub(super) struct NewArchive {
     create_when_ready: bool,
     /// Why the last attempt did not start or failed.
     problem: Option<Obstacle>,
+    /// Whether the place can take the parts.
+    room: Option<Room>,
     /// What is in the way, while the alert asks about it.
     found: PlaceFindings,
     /// The desktop can move files to the Trash.
@@ -296,6 +300,36 @@ impl NewArchive {
 
     pub(super) fn write_profile(&self) -> ZipWriteProfile {
         self.write_profile
+    }
+
+    /// The pages of this edition. One that writes no parts and no recovery
+    /// data has no page for them.
+    fn steps(&self) -> impl Iterator<Item = Step> {
+        let parts = self.has(EditionFeature::ProtectedArchives);
+        Step::ALL
+            .into_iter()
+            .filter(move |step| parts || *step != Step::Parts)
+    }
+
+    /// The place of `step` in the list at the side.
+    pub(super) fn page_of(&self, step: Step) -> usize {
+        self.steps().position(|it| it == step).unwrap_or_default()
+    }
+
+    /// Neither a preset nor the last archive brings back what the edition
+    /// has no page for.
+    fn keep_to_the_edition(&mut self) {
+        if !self.has(EditionFeature::ProtectedArchives) {
+            self.draft = Draft {
+                parts: None,
+                cut: None,
+                spare: None,
+                recovery: None,
+                password: PasswordPolicy::default(),
+                hide_names: false,
+                ..std::mem::take(&mut self.draft)
+            };
+        }
     }
 
     /// The formats this edition writes.
@@ -439,6 +473,40 @@ impl NewArchive {
                 _ => None,
             })
             .map(|problem| contents::sentence(&problem))
+    }
+
+    /// Ask whether the place can take the parts, once for each choice that
+    /// matters to it.
+    fn look_at_the_room(&mut self, context: &egui::Context) {
+        if let Some(room) = &mut self.room {
+            room.poll();
+        }
+        if self.stage != Stage::Open {
+            return;
+        }
+        let question = self.room_question();
+        let answered = |room: &Room| question.as_ref().is_some_and(|it| room.answers(it));
+        if !self.room.as_ref().is_some_and(answered) {
+            self.room = question.map(|question| Room::ask(question, context));
+        }
+    }
+
+    fn room_question(&self) -> Option<room::Question> {
+        let Some(CreationPlan::Combined(inputs)) = &self.inputs else {
+            return None;
+        };
+        if self.needs_plan() || self.draft.part_size().is_none() {
+            return None;
+        }
+        let mut options = self.draft.options();
+        options.skip_problems = self.summary.problems != 0;
+        Some(room::Question {
+            inputs: inputs.clone(),
+            folder: self.folder()?,
+            extension: self.draft.kind.extension(),
+            options,
+            encrypted: self.draft.protected() && self.draft.kind.has_password(),
+        })
     }
 
     /// Where the archive goes: the chosen folder, or the one of the first
@@ -642,6 +710,7 @@ impl NewArchive {
         self.stage == Stage::Open
             && !self.create_when_ready
             && !self.asking()
+            && !self.room.as_ref().is_some_and(Room::is_waiting)
             && (self.sources.is_empty() || !self.needs_plan())
     }
 
@@ -933,6 +1002,7 @@ impl NewArchive {
         let plan = preset.resolve(CreatePreset::default(), &[], &Settings::default());
         let name = self.draft.name.take();
         self.draft = Draft::of_preset(&preset.values, &plan.options);
+        self.keep_to_the_edition();
         self.stored = None;
         self.view.own_size = None;
         self.preset = Some(preset);
@@ -957,6 +1027,7 @@ impl NewArchive {
                 folder: None,
                 ..Draft::of_preset(last, &plan.options)
             };
+            self.keep_to_the_edition();
         }
     }
 
@@ -1072,6 +1143,9 @@ impl ArchiveWorkspace {
         context: &egui::Context,
     ) {
         self.plan_creation(context);
+        if let Some(creation) = &mut self.new_archive {
+            creation.look_at_the_room(context);
+        }
         match &mut self.new_archive {
             Some(creation) if creation.stage == Stage::Checked => self.start_creation(context),
             // The choices may have changed again since Create was pressed.
@@ -1546,10 +1620,11 @@ impl ArchiveWorkspace {
             | ArchiveError::InvalidDestination(_)
             | ArchiveError::DestinationNotWritable { .. }
             | ArchiveError::DestinationChanged
+            | ArchiveError::InsufficientSpace { .. }
             | ArchiveError::PostActions(_) => Step::Save,
             _ => Step::Files,
         };
-        creation.fail(step, text);
+        creation.fail(step, contents::sentence(&text));
         // The files may have changed since they were read.
         if step == Step::Files {
             creation.planned = None;

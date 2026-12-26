@@ -129,7 +129,11 @@ impl Draft {
             .levels(self.rar)
             .zip(level)
             .map(|(levels, level)| levels.effort(level));
-        self.purpose = Purpose::of(self.kind, self.recovery().is_some());
+        self.purpose = Purpose::of(
+            self.kind,
+            self.recovery().is_some(),
+            self.effort == Some(Effort::SMALLEST),
+        );
     }
 
     pub fn effort(&self) -> Effort {
@@ -297,27 +301,51 @@ impl Draft {
     }
 
     /// Choose what the archive is for. The format follows, and what the user
-    /// did not choose comes from the new purpose.
+    /// did not choose comes from the new purpose. What the purpose is named
+    /// for comes from it in any case, also when the last archive was fast or
+    /// had no recovery data.
     pub fn choose_purpose(&mut self, purpose: Purpose, edition: BuildVariant) {
         if purpose == Purpose::Own {
-            // The format stays as it is, with the settings it has now.
-            self.effort = Some(self.effort());
-            self.solid = Some(self.solid());
-            self.recovery = Some(self.recovery());
+            self.keep_settings();
         } else if let Some(kind) = purpose.kind(edition) {
             self.kind = kind;
-            if purpose == Purpose::Repair {
-                self.rar = RarVersion::Rar5;
+        }
+        match purpose {
+            Purpose::Small => {
+                self.effort = None;
+                self.solid = None;
             }
+            Purpose::Repair => {
+                self.rar = RarVersion::Rar5;
+                self.recovery = self.recovery.filter(Option::is_some);
+            }
+            Purpose::Anyone | Purpose::Linux | Purpose::Own => {}
         }
         self.purpose = purpose;
     }
 
-    /// Choose the format itself.
+    /// Choose the format itself. The settings stay as they are.
     pub fn choose_kind(&mut self, kind: ArchiveKind) {
+        self.keep_settings();
         self.kind = kind;
         if self.purpose != Purpose::Own {
-            self.purpose = Purpose::of(kind, matches!(self.recovery, Some(Some(_))));
+            self.purpose = Purpose::of(
+                kind,
+                matches!(self.recovery, Some(Some(_))),
+                self.effort == Some(Effort::SMALLEST),
+            );
+        }
+    }
+
+    /// Make the settings that came from the purpose the ones of the archive,
+    /// so that they outlive it.
+    fn keep_settings(&mut self) {
+        self.effort = Some(self.effort());
+        if self.takes(PresetSetting::Solid) {
+            self.solid = Some(self.solid());
+        }
+        if let Some(share) = self.recovery() {
+            self.recovery = Some(Some(share));
         }
     }
 
@@ -433,16 +461,59 @@ mod tests {
             effort: Some(Effort::At(-1000)),
             ..Draft::default()
         };
-        draft.choose_purpose(Purpose::Small, BuildVariant::Full);
-        assert_eq!(draft.level(), Some(1), "fast stays fast");
+        for purpose in [Purpose::Repair, Purpose::Linux, Purpose::Anyone] {
+            draft.choose_purpose(purpose, BuildVariant::Full);
+            assert_eq!(draft.level(), Some(1), "{purpose:?}");
+        }
+    }
+
+    #[test]
+    fn a_purpose_does_what_it_says_whatever_the_last_archive_was() {
+        for edition in [BuildVariant::Full, BuildVariant::Free] {
+            let mut draft = Draft {
+                effort: Some(Effort::At(-1000)),
+                ..Draft::default()
+            };
+            draft.choose_purpose(Purpose::Small, edition);
+            let levels = draft.kind.levels(draft.rar).unwrap();
+            assert_eq!(draft.level(), Some(levels.last));
+            draft.choose_purpose(Purpose::Anyone, edition);
+            assert_eq!(draft.level_name(), "Normal");
+        }
+
+        let plain = CreateOptions {
+            format: CreateFormat::Rar(RarWriteOptions::default()),
+            ..CreateOptions::default()
+        };
+        let mut draft = Draft::of_preset(&CreatePreset::of(&plain), &plain);
+        assert_eq!((draft.purpose, draft.recovery()), (Purpose::Own, None));
+        draft.choose_purpose(Purpose::Repair, BuildVariant::Full);
+        assert_eq!(draft.recovery(), Some(BACKUP_RECOVERY));
+        // A share that the user chose stays.
+        draft.recovery = Some(Some(10));
         draft.choose_purpose(Purpose::Anyone, BuildVariant::Full);
-        assert_eq!(draft.level(), Some(1));
-        // Without a choice the level belongs to the purpose.
-        draft.effort = None;
-        draft.choose_purpose(Purpose::Small, BuildVariant::Full);
+        draft.choose_purpose(Purpose::Repair, BuildVariant::Full);
+        assert_eq!(draft.recovery(), Some(10));
+    }
+
+    #[test]
+    fn another_format_alone_changes_no_setting() {
+        let mut normal = draft(Purpose::Anyone);
+        normal.choose_kind(ArchiveKind::SevenZip);
+        assert_eq!(normal.level_name(), "Normal");
+        assert_eq!(normal.purpose, Purpose::Own, "it is not the smallest");
+
+        let mut draft = draft(Purpose::Small);
+        assert!(draft.solid());
+        draft.choose_kind(ArchiveKind::Rar);
+        assert_eq!(
+            (draft.level_name().as_str(), draft.solid()),
+            ("Smallest", true)
+        );
+        draft.choose_kind(ArchiveKind::Zip);
         assert_eq!(draft.level_name(), "Smallest");
-        draft.choose_purpose(Purpose::Anyone, BuildVariant::Full);
-        assert_eq!(draft.level_name(), "Normal");
+        draft.choose_kind(ArchiveKind::SevenZip);
+        assert_eq!((draft.purpose, draft.solid()), (Purpose::Own, true));
     }
 
     #[test]

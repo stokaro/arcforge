@@ -75,9 +75,10 @@ gets all of them.
 | For Linux and servers | TAR with Zstandard. Keeps permissions and links. |
 | I choose the format myself | Shows every format that ArcForge writes. |
 
-The line names the format and says why. A purpose also sets what belongs to
-it: the smallest level and solid blocks for the second, 5% recovery data for
-the third. The fourth has one more control, **Compressed with**, for
+The line names the format and says why. A purpose also sets what it is named
+for, whatever the last archive was: the smallest level and solid blocks for
+the second, 5% recovery data for the third. The others keep the level that the
+user chose. The fourth has one more control, **Compressed with**, for
 Zstandard or gzip. The fifth opens the list of formats, each with one line.
 A format for a single file is in the list also when there are more files, and
 says that it is not for them.
@@ -85,7 +86,8 @@ says that it is not for them.
 A **Preset** pop-up is on this page when there are presets.
 
 In the free edition the second choice is TAR with XZ, and the third is off
-and says that the edition does not write RAR.
+and says that the edition does not write RAR. It has no page Parts: parts and
+recovery data are not in it.
 
 ### Compression
 
@@ -131,6 +133,11 @@ RAR.
 what happens to the files, whether the file manager shows the archive and
 whether a notification comes. **Summary** says all of it in sentences. **Save as
 Preset…** keeps the choices.
+
+A WIM in parts is one file before it is cut. Its disk needs room for that
+file and one part, and FAT32 takes no file over 4 GiB. When the place cannot
+do it, the page says so under the folder as soon as both are known, not only
+after Create.
 
 ## What is not possible
 

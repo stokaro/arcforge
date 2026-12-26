@@ -318,7 +318,10 @@ impl ArchiveWorkspace {
 
     fn do_in_assistant(&mut self, step: &Do, context: &egui::Context) -> Result<(), String> {
         let event = match *step {
-            Do::Page(page) => FormEvent::Page(page as usize),
+            Do::Page(page) => {
+                let creation = self.new_archive.as_ref();
+                FormEvent::Page(creation.map_or(0, |creation| creation.page_of(page)))
+            }
             Do::Toggle(row, on) => FormEvent::Toggle { row, on },
             Do::Type(row, text) => FormEvent::Edit {
                 row,

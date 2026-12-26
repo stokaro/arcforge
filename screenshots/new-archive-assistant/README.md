@@ -22,7 +22,7 @@ describes what the harness checks in each.
 | `179-new-archive-each` | Save: one gzip file for each item | Light |
 | `180-new-archive-recovery` | Parts of a RAR: recovery data and spare parts | Light |
 | `181-new-archive-advanced` | Compression of a RAR 4 with Advanced open | Light |
-| `182-dark-new-archive-files` to `187-dark-new-archive-save` | The six pages for a 7z whose names are hidden | Dark |
+| `182-dark-new-archive-files` to `187-dark-new-archive-save` | The six pages for a 7z. On Protection it is to hide the names, and the password is missing | Dark |
 
 The fixture is the one of the capture run: Agenda.txt, the folder Station Log
 and the folder Linked Notes, which the harness writes. The window is a sheet

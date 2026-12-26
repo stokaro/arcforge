@@ -208,7 +208,7 @@ impl ArchiveWorkspace {
     /// window and puts two files of the capture directory on the system
     /// clipboard, as a file manager's Copy does; the mode's own look at
     /// the clipboard takes them. Scene 154 chooses New Archive from
-    /// Collection, whose alert the observer cancels.
+    /// Collection, whose window the next scene closes.
     pub(super) fn prepare_collect_capture(
         &mut self,
         scene: Scene,
@@ -218,7 +218,8 @@ impl ArchiveWorkspace {
         if let Some(error) = &self.error {
             return Err(format!("{}: {error}", scene.name()));
         }
-        if self.current.is_some() || self.close_every_form() {
+        // Scene 154 shows the window of New Archive.
+        if self.current.is_some() || self.new_archive.is_none() && self.close_every_form() {
             return Ok(None);
         }
         let folder = saved_copy.parent().ok_or("the capture has no directory")?;

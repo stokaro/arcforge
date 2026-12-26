@@ -463,8 +463,6 @@ const RAR_INPUT_FILES: [(&str, &[u8]); 2] = [
     ("readings.csv", b"time,depth\n09:00,4.2\n09:30,4.6\n"),
     ("notes.txt", b"Calm sea; the buoy light is out.\n"),
 ];
-const SOLID_RAR4_WARNING: &str =
-    "Programs built on libarchive, such as tar on Windows, cannot open solid RAR 4 archives.";
 /// Scenes 75 to 78 delete one file of the RAR and rename another.
 const RAR_REMOVED: &str = "Field Notes/Journal/2026-11-28.txt";
 const RAR_RENAMED_FROM: &str = "Field Notes/README.txt";

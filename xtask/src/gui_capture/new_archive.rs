@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 
 use super::{
     AGENDA_BYTES, CREATED_STREAM, CREATED_ZIP, LINK_INPUT, OCCUPIED_BYTES, OCCUPIED_ZIP,
-    RAR_FIXTURE, RAR_INPUT, RAR_INPUT_FILES, SOLID_RAR4_WARNING, TAR_FIXTURE, link_input_intact,
-    os_case, read_json, reject_save_staging,
+    RAR_FIXTURE, RAR_INPUT, RAR_INPUT_FILES, TAR_FIXTURE, link_input_intact, os_case, read_json,
+    reject_save_staging,
 };
 use crate::Result;
 
@@ -146,7 +146,11 @@ const PAGES: [Expected; 15] = [
         step: 2,
         question: COMPRESSION,
         chosen: &["Normal", "Advanced", "RAR 4", "Solid"],
-        texts: &[SOLID_RAR4_WARNING, "Use RAR 5", "What RAR keeps"],
+        texts: &[
+            "Some programs, such as tar on Windows, cannot open a solid RAR 4.",
+            "Use RAR 5",
+            "What RAR keeps",
+        ],
         can_finish: true,
     },
     Expected {

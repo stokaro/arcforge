@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::task::Poll;
 
-use arcforge_core::archive::rar::{RAR_CREATE_POLICY, SOLID_RAR4_WARNING};
+use arcforge_core::archive::rar::RAR_CREATE_POLICY;
 
 use super::large_open::ustar;
 use super::open_failure::{Apps, Shown};
@@ -110,7 +110,7 @@ fn write_tar_fixture(path: &Path) {
 }
 
 /// Files with only the folders the test pins, as the desktop starts it.
-fn files_sidebar(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
+pub(super) fn files_sidebar(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
     workspace.filesystem =
         Some(FilesystemBrowser::without_platform_places(context.clone()).unwrap());
     workspace.filesystem_initialized = true;
@@ -404,7 +404,10 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     let advanced = page(ready(&mut workspace, Scene::NewArchiveAdvanced));
     assert_eq!(advanced.step, "Compression");
     assert_eq!(advanced.chosen, ["Normal", "Advanced", "RAR 4", "Solid"]);
-    for text in [SOLID_RAR4_WARNING, RAR_CREATE_POLICY.summary] {
+    for text in [
+        "Some programs, such as tar on Windows, cannot open a solid RAR 4.",
+        RAR_CREATE_POLICY.summary,
+    ] {
         assert!(
             advanced.texts.iter().any(|it| it == text),
             "{text}: {:?}",

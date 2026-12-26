@@ -28,6 +28,7 @@ use arcforge_form::{
 use super::contents::{self, View as Files, counted};
 use super::kinds::{ArchiveKind, Purpose};
 use super::parts::{self, Missing, WayOut};
+use super::room::Room;
 use super::{Draft, NewArchive, Stage, Typed, platform_case};
 use crate::forms::rows::{binary_size, column, press, row, table_button};
 use crate::password_prompt::{CONFIRM, FIELD, new_password_aids};
@@ -165,6 +166,7 @@ pub(crate) mod key {
     pub const SUMMARY: u16 = 68;
     pub const SAVE_PRESET: u16 = 69;
     pub const PRESET_NAME: u16 = 70;
+    pub const ROOM: u16 = 71;
 }
 
 /// The buttons under the list of files.
@@ -674,9 +676,14 @@ impl NewArchive {
             rows.push(note(key::NO_LEVEL, false, text, way));
         }
         if let CreateFormat::Rar(rar) = draft.format()
-            && let Some(text) = rar.warning()
+            && rar.warning().is_some()
         {
-            rows.push(note(key::RAR_WARNING, true, text, Some("Use RAR 5".into())));
+            rows.push(note(
+                key::RAR_WARNING,
+                true,
+                "Some programs, such as tar on Windows, cannot open a solid RAR 4.",
+                Some("Use RAR 5".into()),
+            ));
         }
         rows.push(row(
             key::ADVANCED,
@@ -958,14 +965,6 @@ impl NewArchive {
 
     fn parts_rows(&self) -> Vec<Row> {
         let draft = &self.draft;
-        if !self.has(EditionFeature::ProtectedArchives) {
-            return vec![note(
-                key::NO_PARTS,
-                false,
-                "ArcForge Free writes each archive as one file, without recovery data.",
-                None,
-            )];
-        }
         let split = parts::split(draft);
         let mut rows = vec![row(
             key::PARTS,
@@ -1173,6 +1172,16 @@ impl NewArchive {
                     .collect(),
             },
         ));
+        // After Create the same reason is at the top of the page.
+        let failed = self
+            .problem
+            .as_ref()
+            .is_some_and(|it| it.step == Step::Save);
+        if let Some(reason) = self.room.as_ref().and_then(Room::reason)
+            && !failed
+        {
+            rows.push(note(key::ROOM, true, contents::sentence(reason), None));
+        }
         if self.sources.len() > 1 || draft.each {
             let can = draft.kind.writes_each();
             let mut each = row(
@@ -1457,19 +1466,19 @@ impl ArchiveWorkspace {
             .new_archive
             .as_ref()
             .filter(|creation| creation.window_open())?;
-        let pages = Step::ALL
-            .iter()
+        let pages = creation
+            .steps()
             .map(|step| {
                 // Only the page on screen needs its rows.
-                let rows = if *step == creation.view.step {
-                    self.creation_rows(creation, *step)
+                let rows = if step == creation.view.step {
+                    self.creation_rows(creation, step)
                 } else {
                     Vec::new()
                 };
                 Page {
                     title: step.title().into(),
                     symbol: step.symbol(),
-                    state: creation.state(*step),
+                    state: creation.state(step),
                     question: step.question().into(),
                     rows,
                 }
@@ -1478,7 +1487,7 @@ impl ArchiveWorkspace {
         Some(Form {
             title: platform_case("New Archive"),
             pages,
-            page: creation.view.step as usize,
+            page: creation.page_of(creation.view.step),
             assistant: Some(creation.assistant()),
             ..Form::default()
         })
@@ -1504,9 +1513,8 @@ impl ArchiveWorkspace {
         };
         match event {
             FormEvent::Page(page) => {
-                if let Some(step) = Step::ALL.get(page) {
-                    creation.view.step = *step;
-                }
+                let step = creation.steps().nth(page);
+                creation.view.step = step.unwrap_or(creation.view.step);
             }
             FormEvent::Finish => self.finish_creation(context),
             FormEvent::Files(paths) => creation.add_sources(paths),

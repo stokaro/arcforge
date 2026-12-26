@@ -329,11 +329,11 @@ impl Purpose {
     }
 
     /// The purpose that `kind` serves, for a format that came from
-    /// elsewhere.
-    pub(super) fn of(kind: ArchiveKind, repairs: bool) -> Self {
+    /// elsewhere: with data for a repair, and packed as small as it can.
+    pub(super) fn of(kind: ArchiveKind, repairs: bool, smallest: bool) -> Self {
         match kind {
             ArchiveKind::Zip => Self::Anyone,
-            ArchiveKind::SevenZip => Self::Small,
+            ArchiveKind::SevenZip if smallest => Self::Small,
             ArchiveKind::Rar if repairs => Self::Repair,
             ArchiveKind::Tar(Some(StreamFormat::Gzip | StreamFormat::Zstd)) => Self::Linux,
             _ => Self::Own,

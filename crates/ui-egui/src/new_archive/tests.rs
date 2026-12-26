@@ -4,9 +4,9 @@
 use std::collections::VecDeque;
 use std::sync::{Mutex, MutexGuard};
 
-use arcforge_core::archive::rar::{RarRecoveryVolumes, RarVersion, SOLID_RAR4_WARNING};
+use arcforge_core::archive::rar::{RarRecoveryVolumes, RarVersion};
 use arcforge_core::archive::stream::StreamFormat;
-use arcforge_core::archive::{FilenamePolicy, VolumeKind};
+use arcforge_core::archive::{FilenamePolicy, VolumeKind, VolumeOptions};
 use arcforge_form::{Control, Form, FormEvent, PasswordEntry, Row, Secret};
 
 use super::pages::{button, key};
@@ -57,7 +57,20 @@ pub(crate) trait UsesPages {
             if workspace.current.is_some() || workspace.operations.busy() {
                 finish_job(workspace);
             }
+            let creation = workspace.new_archive.as_mut();
+            if let Some(room) = creation.and_then(|creation| creation.room.as_mut()) {
+                room.wait();
+            }
         }
+    }
+
+    /// The place of a page in the list at the side.
+    fn page_of(&self, step: Step) -> usize {
+        self.workspace()
+            .new_archive
+            .as_ref()
+            .expect("New Archive is open")
+            .page_of(step)
     }
 
     fn form(&self) -> Form {
@@ -68,7 +81,7 @@ pub(crate) trait UsesPages {
 
     /// Open the page `step` and return its row with `key`.
     fn find(&mut self, step: Step, key: u16) -> Option<Row> {
-        self.send(FormEvent::Page(step as usize));
+        self.send(FormEvent::Page(self.page_of(step)));
         self.form().row(key).cloned()
     }
 
@@ -76,7 +89,7 @@ pub(crate) trait UsesPages {
         self.find(step, key).unwrap_or_else(|| {
             panic!(
                 "{step:?} has no row {key}: {:#?}",
-                self.form().pages[step as usize]
+                self.form().pages[self.page_of(step)]
             )
         })
     }
@@ -163,7 +176,7 @@ pub(crate) trait UsesPages {
     }
 
     fn state(&self, step: Step) -> String {
-        self.form().pages[step as usize].state.clone()
+        self.form().pages[self.page_of(step)].state.clone()
     }
 
     fn status(&self) -> String {
@@ -541,8 +554,8 @@ fn every_format_of_the_list_writes_an_archive() {
         window.kind(&kind.title());
         assert_eq!(window.draft().kind, kind);
         for step in Step::ALL {
-            window.send(FormEvent::Page(step as usize));
-            assert!(!window.form().pages[step as usize].rows.is_empty());
+            window.send(FormEvent::Page(window.page_of(step)));
+            assert!(!window.form().pages[window.page_of(step)].rows.is_empty());
         }
         window.toggle(Step::Compression, key::ADVANCED, true);
         let keeps = window.row(Step::Compression, key::KEEPS);
@@ -658,7 +671,10 @@ fn a_solid_rar_4_warns_and_rar_5_is_the_way_out() {
     assert!(window.find(Step::Compression, key::RAR_WARNING).is_none());
     window.choose(Step::Compression, key::RAR, "RAR 4");
     let note = window.row(Step::Compression, key::RAR_WARNING);
-    assert_eq!(note.label, SOLID_RAR4_WARNING);
+    assert_eq!(
+        note.label,
+        "Some programs, such as tar on Windows, cannot open a solid RAR 4."
+    );
     window.press(Step::Compression, key::RAR_WARNING);
     assert_eq!(window.draft().rar, RarVersion::Rar5);
     assert!(window.draft().solid());
@@ -932,7 +948,7 @@ fn a_name_that_is_taken_is_asked_about_with_the_next_free_one() {
     assert_eq!(window.form().page, 0);
     window.create();
     window.answer(&platform_case("Change Name…"));
-    assert_eq!(window.form().page, Step::Save as usize);
+    assert_eq!(window.form().page, window.page_of(Step::Save));
     window.create();
     window.answer("Save as “notes.txt (2).zip”");
     assert_eq!(window.archive(), window.path("notes.txt (2).zip"));
@@ -1147,7 +1163,7 @@ fn the_pages_keep_what_was_entered() {
     window.text(Step::Save, key::NAME, "Workshop.zip");
     let before = window.draft().clone();
     for step in Step::ALL {
-        window.send(FormEvent::Page(step as usize));
+        window.send(FormEvent::Page(window.page_of(step)));
     }
     // A page that does not exist is no page.
     window.send(FormEvent::Page(99));
@@ -1232,7 +1248,7 @@ fn a_folder_that_is_gone_brings_the_window_back_at_the_page_save() {
     window.settle();
     std::fs::remove_dir(&gone).unwrap();
     window.create();
-    assert_eq!(window.form().page, Step::Save as usize);
+    assert_eq!(window.form().page, window.page_of(Step::Save));
     let problem = window.row(Step::Save, key::PROBLEM);
     assert!(problem.label.contains("is not there"), "{}", problem.label);
     assert!(matches!(
@@ -1279,7 +1295,7 @@ fn a_queued_job_writes_the_archive_and_a_failure_brings_the_window_back() {
         result: Err(ArchiveError::DestinationExists("notes.txt.zip".into())),
     });
     window.workspace.poll();
-    assert_eq!(window.form().page, Step::Save as usize);
+    assert_eq!(window.form().page, window.page_of(Step::Save));
     assert!(window.find(Step::Save, key::PROBLEM).is_some());
     assert_eq!(cells(&window.row(Step::Files, key::FILES)).len(), 1);
 
@@ -1360,11 +1376,104 @@ fn the_free_edition_offers_what_it_writes_and_says_the_rest() {
         ));
     }
     assert!(window.find(Step::Protection, key::PROTECT).is_none());
-    assert!(window.find(Step::Parts, key::PARTS).is_none());
+    let titles: Vec<_> = window
+        .form()
+        .pages
+        .into_iter()
+        .map(|page| page.title)
+        .collect();
+    assert_eq!(
+        titles,
+        ["Files", "Purpose", "Compression", "Protection", "Save"]
+    );
+    window.send(FormEvent::Page(4));
+    let form = window.form();
+    assert_eq!(form.pages[form.page].question, "Where does it go?");
     assert!(window.find(Step::Files, key::LEAVE_OUT).is_none());
     assert!(window.find(Step::Save, key::SAVE_PRESET).is_none());
+
+    // The job refuses parts too, whoever asks for them.
+    let check = |volumes| {
+        let mut options = window.draft().options();
+        options.set_volumes(volumes);
+        let task = crate::jobs::Task::CheckCreation {
+            inputs: window.creation().inputs.clone().unwrap(),
+            options,
+            encrypted: false,
+            place: None,
+        };
+        crate::edition::check(BuildVariant::Free, &task)
+    };
+    assert!(check(None).is_ok());
+    assert!(
+        check(Some(VolumeOptions {
+            size: 100_000_000,
+            kind: VolumeKind::Numbered,
+        }))
+        .is_err()
+    );
     window.create();
     assert_eq!(window.entries().len(), 2);
+}
+
+#[test]
+fn a_preset_brings_no_parts_into_the_free_edition() {
+    let kept = CreatePreset {
+        volume_size: Some(100_000_000),
+        volume_kind: Some(VolumeKind::Numbered),
+        password: Some(PasswordPolicy::Ask),
+        ..CreatePreset::of(&CreateOptions::default())
+    };
+    for (edition, parts) in [(BuildVariant::Full, true), (BuildVariant::Free, false)] {
+        let mut window = Window::new();
+        window.workspace.edition = edition;
+        window.start(&["notes.txt"]);
+        let creation = window.workspace.new_archive.as_mut().unwrap();
+        creation.start_with(&kept);
+        assert_eq!(creation.draft.options().volumes().is_some(), parts);
+        assert_eq!(creation.draft.protected(), parts);
+    }
+}
+
+/// The files are holes, larger together than the disk of the test. Stored in
+/// a WIM they need their size there, before the first part is cut.
+#[cfg(unix)]
+#[test]
+fn a_place_without_room_for_a_wim_in_parts_is_named_with_the_folder() {
+    let mut window = Window::new();
+    for number in 0..8 {
+        let name = format!("Film/{number}.raw");
+        window.write(&name, b"");
+        let file = std::fs::File::options()
+            .write(true)
+            .open(window.path(&name))
+            .unwrap();
+        file.set_len(4 << 40).unwrap();
+    }
+    window
+        .workspace
+        .dispatch_command(WorkspaceCommand::NewArchive, &window.context);
+    window.send(FormEvent::Files(vec![window.path("Film")]));
+    window.settle();
+    window.kind("WIM");
+    window.choose(Step::Compression, key::LEVEL, "No compression");
+    window.settle();
+    assert!(window.find(Step::Save, key::ROOM).is_none(), "one file");
+    window.choose(Step::Parts, key::PARTS, "Several parts");
+    window.settle();
+    let note = window.row(Step::Save, key::ROOM).label;
+    assert!(note.contains("free"), "{note}");
+    // Create says the same, once, on the same page.
+    window.create();
+    let form = window.form();
+    assert_eq!(form.page, window.page_of(Step::Save));
+    assert_eq!(window.row(Step::Save, key::PROBLEM).label, note);
+    assert!(window.find(Step::Save, key::ROOM).is_none());
+    // A ZIP is written in parts from the start, so the disk may do.
+    window.kind("ZIP");
+    window.choose(Step::Parts, key::PARTS, "One file");
+    window.settle();
+    assert!(window.find(Step::Save, key::ROOM).is_none());
 }
 
 #[cfg(unix)]

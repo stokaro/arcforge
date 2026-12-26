@@ -250,6 +250,55 @@ fn the_collection_becomes_one_new_archive_and_the_mode_ends() {
     assert!(report.exists() && notes.exists());
 }
 
+#[cfg(feature = "native-capture")]
+#[test]
+fn the_capture_shows_the_window_of_the_collection() {
+    use crate::native_capture::{ReadyScene, Scene};
+
+    let mut stage = Stage::new();
+    stage
+        .workspace
+        .dispatch_command(C::ToggleCollectMode, &stage.context);
+    let report = stage.file("Reports", "report.txt");
+    stage.clipboard.copy(&[&report]);
+    stage.look();
+    let copy = stage.folder.path().join("copy.zip");
+    // A capture waits for the places of Files.
+    rar_capture::files_sidebar(&mut stage.workspace, &stage.context);
+    // The session's order: a frame, then what the scene needs.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let mut frame = 0;
+    let ready = loop {
+        native_workspace_frame(
+            &stage.context,
+            &mut stage.workspace,
+            egui::vec2(1280.0, 800.0),
+            frame,
+            Vec::new(),
+        );
+        frame += 1;
+        stage
+            .workspace
+            .service_native_picker(&NoNativeParent, &stage.context);
+        let prepared = stage.workspace.prepare_native_capture(
+            Scene::ArchiveFromCollection,
+            &stage.context,
+            &copy,
+        );
+        if let Some(ReadyScene::Collect(ready)) = prepared.unwrap() {
+            break ready;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{}",
+            stage.workspace.capture_wait_state()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    };
+    let page = ready.assistant.expect("the page on screen");
+    assert_eq!((page.step.as_str(), page.can_finish), ("Files", true));
+}
+
 #[test]
 fn a_canceled_new_archive_keeps_the_collection() {
     let mut stage = Stage::new();
