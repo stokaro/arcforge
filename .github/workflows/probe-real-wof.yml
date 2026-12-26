@@ -1,0 +1,44 @@
+name: Real WOF files
+
+# A small NTFS volume with files that Windows compressed with WOF. For #1098.
+on:
+  push:
+    branches: [probe/real-files-*]
+
+permissions:
+  contents: read
+
+jobs:
+  wof:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - shell: pwsh
+        run: |
+          $out = "$env:RUNNER_TEMP\out"; $src = "$env:RUNNER_TEMP\src"; New-Item -ItemType Directory $out, "$src\Docs" | Out-Null
+          $random = [Random]::new(7); $bytes = [byte[]]::new(3MB)
+          for ($i = 0; $i -lt $bytes.Length; $i++) { $bytes[$i] = if ($i % 4096 -lt 1500) { $random.Next(256) } else { ($i -shr 5) -band 63 } }
+          [IO.File]::WriteAllBytes("$src\Docs\large.dll", $bytes); [IO.File]::WriteAllBytes("$src\small.exe", $bytes[0..99999]); [IO.File]::WriteAllText("$src\text.txt", 'The same line. ' * 30000)
+          sc.exe query wof; sc.exe start wof; fltmc; fltmc load wof
+          $vhd = "$out\wof.vhdx"
+          @("create vdisk file=`"$vhd`" maximum=200 type=expandable", "select vdisk file=`"$vhd`"", 'attach vdisk', 'convert mbr', 'create partition primary', 'format fs=ntfs quick label=WOF', 'assign letter=T') | Set-Content "$env:RUNNER_TEMP\dp.txt"
+          diskpart /s "$env:RUNNER_TEMP\dp.txt"
+          fltmc attach wof T:; fltmc instances
+          foreach ($m in 'xpress4k','xpress8k','xpress16k','lzx') {
+            Copy-Item -Recurse $src "T:\$m"; compact /c /f /s:"T:\$m" /exe:$m | Select-Object -Last 4 }
+          Dism /Capture-Image /ImageFile:"$out\src.wim" /CaptureDir:$src /Name:Test /Compress:max | Out-Null
+          New-Item -ItemType Directory T:\dism-compact | Out-Null
+          Dism /Apply-Image /ImageFile:"$out\src.wim" /Index:1 /ApplyDir:T:\dism-compact /Compact | Select-Object -Last 5
+          Get-ChildItem T:\ -Recurse -File | ForEach-Object { "$((Get-FileHash -LiteralPath $_.FullName).Hash.ToLower()) $($_.Length) $($_.LastWriteTimeUtc.ToString('o')) $($_.FullName.Substring(3))" } | Set-Content "$out\wof.txt" -Encoding utf8
+          fsutil file layout T:\lzx\Docs\large.dll | Select-Object -First 40
+          @("select vdisk file=`"$vhd`"", 'detach vdisk') | Set-Content "$env:RUNNER_TEMP\dp.txt"; diskpart /s "$env:RUNNER_TEMP\dp.txt" | Out-Null
+          Set-Location $src; & "$env:windir\System32\tar.exe" --version
+          foreach ($f in 'zip','7zip','iso9660','pax') { & "$env:windir\System32\tar.exe" --format $f -cf "$out\tar-$f.bin" Docs small.exe text.txt; "tar $f exit $LASTEXITCODE" }
+          & "$env:windir\System32\tar.exe" -acf "$out\tar-a.zip" .; "tar -a exit $LASTEXITCODE"
+          Get-ChildItem $out | Format-Table Name, Length; exit 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "wof-${{ matrix.os }}", path: "${{ runner.temp }}/out", retention-days: 5 }
