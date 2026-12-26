@@ -5,6 +5,7 @@ pub(super) use apfs::{COPY_NOTE, SNAPSHOTS};
 mod apple;
 mod cramfs;
 mod squashfs;
+mod stored;
 pub(super) const SQUASHFS: &str = "squashfs";
 mod ahead;
 mod decoder;

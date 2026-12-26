@@ -282,6 +282,523 @@ fn a_disk_can_be_based_on_an_image_of_any_format() {
     }
 }
 
+/// The digest of the disk that the images of `name` have.
+fn sum(name: &str) -> String {
+    let found = record().into_iter().find(|(known, ..)| known == name);
+    found.unwrap_or_else(|| panic!("no {name}")).2
+}
+
+/// Open `path` with the files that the user chose for names.
+fn with_choices(path: &Path, choices: &[(&str, &Path)]) -> Result<ArchiveSnapshot, ArchiveError> {
+    let mut policy = SidecarPolicy::siblings_of(path);
+    for (name, file) in choices {
+        policy.approve(
+            &SidecarReference::Derived((*name).into()),
+            file.to_path_buf(),
+        );
+    }
+    let (names, limits, budget) = (
+        FilenamePolicy::default(),
+        ArchiveLimits::default(),
+        budget(),
+    );
+    let mut request = OpenRequest::new(&names, &limits, &budget);
+    request.sidecars = Some(&policy);
+    builtin_registry().open_request(path, &request)
+}
+
+/// The name and the reason of a file that the user can choose, for an image
+/// that does not open without it.
+fn asked(found: Result<ArchiveSnapshot, ArchiveError>) -> (String, String) {
+    match found {
+        Err(ArchiveError::SidecarDenied {
+            reference,
+            reason,
+            selectable: true,
+            native,
+            ..
+        }) => {
+            assert_eq!(native.to_string_lossy(), reference);
+            (reference, reason)
+        }
+        other => panic!("{:?}", other.map(|doc| doc.warnings)),
+    }
+}
+
+fn folders(names: &[&str]) -> Folder {
+    let folder = Folder::new();
+    for name in names {
+        fs::create_dir(folder.0.join(name)).unwrap();
+    }
+    folder
+}
+
+/// The image `middle.qcow2` with another name for its base.
+fn overlay(base: &str) -> Vec<u8> {
+    let mut image = file("middle.qcow2");
+    based_on(&mut image, base);
+    image
+}
+
+/// An image of version 2 without data of its own: a header, a list of tables
+/// that is empty, and the reference counts.
+fn empty_overlay(base: &str) -> Vec<u8> {
+    const UNIT: usize = 1 << 16;
+    let mut image = vec![0; 4 * UNIT];
+    image[..8].copy_from_slice(b"QFI\xfb\0\0\0\x02");
+    for (at, value) in [(24, 8 << 20), (40, UNIT), (48, 2 * UNIT)] {
+        image[at..at + 8].copy_from_slice(&(value as u64).to_be_bytes());
+    }
+    for (at, value) in [(20, 16), (36, 1), (56, 1)] {
+        image[at..at + 4].copy_from_slice(&u32::to_be_bytes(value));
+    }
+    image[2 * UNIT..][..8].copy_from_slice(&(3 * UNIT as u64).to_be_bytes());
+    for n in 0..4 {
+        image[3 * UNIT + 2 * n + 1] = 1;
+    }
+    based_on(&mut image, base);
+    image
+}
+
+/// The disk `station.raw` with other contents.
+fn other_station() -> Vec<u8> {
+    let mut data = file("station.raw");
+    for byte in &mut data[5 << 20..6 << 20] {
+        *byte ^= 0x55;
+    }
+    data
+}
+
+#[test]
+fn a_base_beside_the_image_is_not_taken_for_another_one_that_the_image_names() {
+    let folder = folders(&["vm", "templates"]);
+    let image = folder.write("vm/disk.qcow2", &overlay("../templates/station.raw"));
+    folder.write("vm/station.raw", &other_station());
+    let right = folder.write("templates/station.raw", &file("station.raw"));
+    let (name, reason) = asked(open(&image, &budget(), None));
+    assert_eq!(name, "station.raw");
+    assert!(reason.contains("../templates/station.raw"), "{reason}");
+    let doc = with_choices(&image, &[("station.raw", &right)]).unwrap();
+    assert_eq!(digest(&read_entry(&doc, 0).unwrap()), sum("middle.qcow2"));
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+
+    // The same path to the file beside the image leaves nothing open.
+    folder.write("vm/station.raw", &file("station.raw"));
+    fs::write(&image, overlay("../vm/station.raw")).unwrap();
+    let doc = open(&image, &budget(), None).unwrap();
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+    assert_eq!(digest(&read_entry(&doc, 0).unwrap()), sum("middle.qcow2"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_named_path_that_leads_over_a_link_is_not_followed() {
+    let folder = folders(&["vm", "store"]);
+    let image = folder.write("vm/disk.qcow2", &overlay("../templates/station.raw"));
+    folder.write("vm/station.raw", &file("station.raw"));
+    folder.write("store/station.raw", &other_station());
+    std::os::unix::fs::symlink("store", folder.0.join("templates")).unwrap();
+    assert_eq!(asked(open(&image, &budget(), None)).0, "station.raw");
+}
+
+#[test]
+fn a_file_that_is_used_for_another_path_is_named_everywhere() {
+    use crate::archive::{ExtractionLimits, ExtractionSelection, extract_archive};
+    let folder = folders(&["vm", "templates"]);
+    let right = folder.write("templates/station.raw", &other_station());
+    folder.write("vm/station.raw", &file("station.raw"));
+    let absolute = right.to_string_lossy().into_owned();
+    for (n, stored) in [
+        "../gone/station.raw",
+        // ArcForge does not look at an absolute path.
+        &absolute,
+        r"\\server\images\station.raw",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let image = folder.write("vm/disk.qcow2", &empty_overlay(stored));
+        let doc = open(&image, &budget(), None).unwrap_or_else(|e| panic!("{stored}: {e}"));
+        let named = |warnings: &[String]| {
+            warnings
+                .iter()
+                .filter(|text| text.contains(stored) && text.contains("“station.raw”"))
+                .count()
+        };
+        assert_eq!(named(&doc.warnings), 1, "{stored}: {:?}", doc.warnings);
+        let looked = !doc.warnings[0].contains("does not look");
+        assert_eq!(looked, n < 1, "{stored}: {:?}", doc.warnings);
+        // The files in the disk come from that base, too.
+        let table = nested(&doc, 0, &budget(), None).unwrap();
+        let volume = nested(&table, 0, &budget(), None).unwrap();
+        for (level, doc) in [&doc, &table, &volume].into_iter().enumerate() {
+            assert_eq!(named(&doc.warnings), 1, "{stored}: {:?}", doc.warnings);
+            let report = extract_archive(
+                doc,
+                &ExtractionSelection::All,
+                &folder.0.join(format!("out-{n}-{level}")),
+                &ExtractionLimits::default(),
+                &CancellationToken::new(),
+                &mut |_| {},
+            )
+            .unwrap();
+            assert_eq!(
+                named(&report.warnings),
+                1,
+                "{stored}: {:?}",
+                report.warnings
+            );
+        }
+    }
+}
+
+#[test]
+fn an_image_is_not_its_own_base_when_only_the_names_are_equal() {
+    let folder = folders(&["vm", "middle", "templates"]);
+    let mut plain = overlay("../templates/disk.qcow2");
+    without_format(&mut plain);
+    let image = folder.write("vm/disk.qcow2", &plain);
+    let base = folder.write("templates/disk.qcow2", &file("packed.qcow"));
+    let (name, reason) = asked(open(&image, &budget(), None));
+    assert_eq!(name, "disk.qcow2");
+    assert!(reason.contains("../templates/disk.qcow2"), "{reason}");
+    let doc = with_choices(&image, &[(&name, &base)]).unwrap();
+    assert_eq!(digest(&read_entry(&doc, 0).unwrap()), sum("middle.qcow2"));
+
+    // Three images with one name. The plain name stands for the second one,
+    // so the third is asked for by its path.
+    let mut second = overlay("../templates/disk.qcow2");
+    without_format(&mut second);
+    let second = folder.write("middle/disk.qcow2", &second);
+    let mut first = file("middle.qcow2");
+    without_format(&mut first);
+    based_on(&mut first, "../middle/disk.qcow2");
+    fs::write(&image, &first).unwrap();
+    let (name, _) = asked(with_choices(&image, &[("disk.qcow2", &second)]));
+    assert_eq!(name, "../templates/disk.qcow2");
+    let doc = with_choices(&image, &[("disk.qcow2", &second), (&name, &base)]).unwrap();
+    assert_eq!(digest(&read_entry(&doc, 0).unwrap()), sum("middle.qcow2"));
+}
+
+/// The base of a chosen file is named from the folder of that file.
+#[test]
+fn a_file_beside_the_image_is_not_the_base_of_a_chosen_one() {
+    let folder = folders(&["vm", "templates"]);
+    let mut top = overlay("/srv/middle.qcow2");
+    without_format(&mut top);
+    let image = folder.write("vm/disk.qcow2", &top);
+    folder.write("vm/station.raw", &other_station());
+    let middle = folder.write("templates/middle.qcow2", &overlay("station.raw"));
+    let right = folder.write("templates/station.raw", &file("station.raw"));
+    let choice = ("middle.qcow2", middle.as_path());
+    assert_eq!(asked(with_choices(&image, &[choice])).0, "station.raw");
+    let doc = with_choices(&image, &[choice, ("station.raw", &right)]).unwrap();
+    assert_eq!(digest(&read_entry(&doc, 0).unwrap()), sum("middle.qcow2"));
+}
+
+/// A folder below the image is a part of what was copied. A file that has the
+/// right name beside the image is not the one that is missing there.
+#[test]
+fn a_file_that_is_missing_below_the_image_is_asked_for() {
+    let folder = Folder::new();
+    let missing = |path: &Path, name: &str| match open(path, &budget(), None) {
+        Err(ArchiveError::MissingSidecar { reference, .. }) => assert_eq!(reference, name),
+        other => panic!("{name}: {:?}", other.map(|doc| doc.warnings)),
+    };
+    folder.write("station.raw", &file("station.raw"));
+    let image = folder.write("disk.qcow2", &overlay("one/station.raw"));
+    missing(&image, "one/station.raw");
+    let text = String::from_utf8(file("flat.vmdk")).unwrap();
+    folder.write("flat-flat.vmdk", &file("flat-flat.vmdk"));
+    let text = text.replace("flat-flat", "sub/flat-flat");
+    let image = folder.write("flat.vmdk", text.as_bytes());
+    missing(&image, "sub/flat-flat.vmdk");
+}
+
+#[test]
+fn an_image_in_an_archive_finds_the_file_that_it_names() {
+    let image = overlay("../station.raw");
+    let (wrong, right) = (other_station(), file("station.raw"));
+    let all = [
+        ("vm/disk.qcow2", image.as_slice()),
+        ("vm/station.raw", &wrong),
+        ("station.raw", &right),
+    ];
+    let folder = Folder::new();
+    let opened = |files: &[(&str, &[u8])]| {
+        let archive = open(&folder.write("disks.zip", &zip(files)), &budget(), None).unwrap();
+        nested(&archive, entry(&archive, "vm/disk.qcow2"), &budget(), None)
+    };
+    let doc = opened(&all).unwrap();
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+    assert_eq!(digest(&read_entry(&doc, 0).unwrap()), sum("middle.qcow2"));
+    // Only the one beside the image.
+    let doc = opened(&[all[0], ("vm/station.raw", &right)]).unwrap();
+    assert_eq!(doc.warnings.len(), 1);
+    assert!(
+        doc.warnings[0].contains("“../station.raw”"),
+        "{:?}",
+        doc.warnings
+    );
+    assert!(
+        doc.warnings[0].contains("“vm/station.raw”"),
+        "{:?}",
+        doc.warnings
+    );
+    // A path out of the archive leads nowhere, and an image is not its base.
+    let image = overlay("../../station.raw");
+    let doc = opened(&[("vm/disk.qcow2", &image), all[1], all[2]]).unwrap();
+    assert!(
+        doc.warnings[0].contains("“vm/station.raw”"),
+        "{:?}",
+        doc.warnings
+    );
+    for name in ["../vm/disk.qcow2", "/srv/disk.qcow2"] {
+        let mut image = overlay(name);
+        without_format(&mut image);
+        assert!(opened(&[("vm/disk.qcow2", &image)]).is_err(), "{name}");
+    }
+}
+
+#[test]
+fn the_last_member_with_a_name_is_the_file() {
+    let image = overlay("station.raw");
+    let (first, last) = (other_station(), file("station.raw"));
+    let mut tar = Vec::new();
+    for (name, data) in [
+        ("station.raw", &first),
+        ("disk.qcow2", &image),
+        ("station.raw", &last),
+    ] {
+        let member = tar_of(name, data);
+        tar.extend(&member[..member.len() - 1024]);
+    }
+    tar.resize(tar.len() + 1024, 0);
+    let folder = Folder::new();
+    let archive = open(&folder.write("disks.tar", &tar), &budget(), None).unwrap();
+    let doc = nested(&archive, entry(&archive, "disk.qcow2"), &budget(), None).unwrap();
+    assert_eq!(digest(&read_entry(&doc, 0).unwrap()), sum("middle.qcow2"));
+}
+
+#[test]
+fn a_path_up_inside_the_folder_of_the_selected_image_leads_there() {
+    let folder = folders(&["snapshots"]);
+    let mut top = overlay("snapshots/middle.qcow2");
+    without_format(&mut top);
+    let image = folder.write("disk.qcow2", &top);
+    folder.write("snapshots/middle.qcow2", &overlay("../station.raw"));
+    folder.write("station.raw", &file("station.raw"));
+    let doc = open(&image, &budget(), None).unwrap();
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+    assert_eq!(digest(&read_entry(&doc, 0).unwrap()), sum("middle.qcow2"));
+}
+
+#[test]
+fn a_name_with_options_gives_the_part_of_the_file_that_they_say() {
+    let folder = Folder::new();
+    let mut data = vec![0x11; 1 << 20];
+    data.extend(file("station.raw"));
+    data.extend([0x22; 4096]);
+    folder.write("store.img", &data);
+    let packed = file("packed.qcow");
+    let mut data = vec![0x33; 512];
+    data.extend(&packed);
+    folder.write("packed.bin", &data);
+    let opened = |name: &str, format: bool| {
+        let mut image = file("middle.qcow2");
+        if !format {
+            without_format(&mut image);
+        }
+        based_on(&mut image, name);
+        open(&folder.write("disk.qcow2", &image), &budget(), None)
+    };
+    let inside = format!(
+        r#"json:{{"driver":"qcow","file":{{"driver":"raw","offset":512,"size":{},"file":{{"driver":"file","filename":"packed.bin"}}}}}}"#,
+        packed.len()
+    );
+    for (name, format) in [
+        (
+            r#"json:{"driver":"raw","offset":1048576,"size":8388608,"file":{"driver":"file","filename":"store.img"}}"#,
+            true,
+        ),
+        (
+            r#"json:{"driver":"raw","offset":"1M","size":"8388608","file.driver":"file","file.filename":"store.img"}"#,
+            false,
+        ),
+        (
+            r#"json:{"driver":"raw","size":"8M","read-only":true,"file":{"driver":"raw","offset":1048576,"file":{"driver":"file","filename":"store.img","cache":{"direct":true}}}}"#,
+            false,
+        ),
+        (&inside, false),
+    ] {
+        let doc = opened(name, format).unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(
+            digest(&read_entry(&doc, 0).unwrap()),
+            sum("middle.qcow2"),
+            "{name}"
+        );
+    }
+    let refused = |name: &str| match opened(name, false) {
+        Err(ArchiveError::Unsupported(text)) => text,
+        other => panic!("{name}: {:?}", other.map(|doc| doc.warnings)),
+    };
+    for (name, option) in [
+        (
+            r#"json:{"driver":"qcow2","backing":null,"file":{"filename":"store.img"}}"#,
+            "backing",
+        ),
+        (
+            r#"json:{"driver":"qcow2","offset":512,"file":{"filename":"store.img"}}"#,
+            "offset",
+        ),
+        (
+            r#"json:{"driver":"raw","file":{"driver":"file","filename":"store.img","offset":512}}"#,
+            "file.offset",
+        ),
+        (
+            r#"json:{"driver":"raw","offset":"some","file":{"filename":"store.img"}}"#,
+            "offset",
+        ),
+        (
+            r#"json:{"driver":"raw","file":{"driver":"blkdebug","image":{"filename":"store.img"}}}"#,
+            "blkdebug",
+        ),
+        (r#"json:{"driver":"raw","file":"store.img"}"#, "file"),
+        ("nbd:localhost:10809", "nbd"),
+    ] {
+        let text = refused(name);
+        assert!(text.contains(&format!("“{option}”")), "{name}: {text}");
+    }
+    match opened(
+        r#"json:{"driver":"raw","offset":1048576,"size":838860800,"file":{"filename":"store.img"}}"#,
+        false,
+    ) {
+        Err(ArchiveError::InvalidArchive(text)) => assert!(text.contains("store.img"), "{text}"),
+        other => panic!("{:?}", other.map(|doc| doc.warnings)),
+    }
+}
+
+#[test]
+fn a_base_of_a_format_that_is_not_read_is_named_and_not_taken_as_raw() {
+    let mut image = file("middle.qcow2");
+    without_format(&mut image);
+    based_on(&mut image, "base");
+    let folder = Folder::new();
+    let path = folder.write("disk.qcow2", &image);
+    for (start, format) in [
+        (b"QED\0".as_slice(), "QED"),
+        (b"WithoutFreeSpace", "Parallels"),
+        (b"WithouFreSpacExt", "Parallels"),
+        (b"LUKS\xba\xbe", "LUKS"),
+        (b"Bochs Virtual HD Image", "Bochs"),
+    ] {
+        let mut base = file("station.raw");
+        base[..start.len()].copy_from_slice(start);
+        folder.write("base", &base);
+        match open(&path, &budget(), None) {
+            Err(ArchiveError::Unsupported(text)) => {
+                assert!(text.contains(format) && text.contains("“base”"), "{text}");
+            }
+            other => panic!("{format}: {:?}", other.map(|doc| doc.warnings)),
+        }
+    }
+    // The image says that the bytes are the disk.
+    let mut image = file("middle.qcow2");
+    based_on(&mut image, "base");
+    assert!(open(&folder.write("disk.qcow2", &image), &budget(), None).is_ok());
+}
+
+/// `child.vmdk` with another name for its parent.
+fn child_of(name: &str) -> Vec<u8> {
+    let mut data = file("child.vmdk");
+    let start = data
+        .windows(21)
+        .position(|text| text == b"# Disk DescriptorFile")
+        .unwrap();
+    let end = start + data[start..].iter().position(|byte| *byte == 0).unwrap();
+    let text = String::from_utf8(data[start..end].to_vec()).unwrap();
+    let text = text.replace("\"stream.vmdk\"", &format!("\"{name}\""));
+    assert!(text.contains(name));
+    data[start..start + text.len()].copy_from_slice(text.as_bytes());
+    data[start + text.len()..end.max(start + text.len())].fill(0);
+    data
+}
+
+#[test]
+fn the_parent_of_a_vmware_disk_is_found_by_the_same_rules() {
+    let folder = folders(&["vm", "templates"]);
+    let image = folder.write("vm/disk.vmdk", &child_of("../templates/stream.vmdk"));
+    folder.write("vm/stream.vmdk", &file("stream.vmdk"));
+    let doc = open(&image, &budget(), None).unwrap();
+    assert!(doc.warnings[0].contains("../templates/stream.vmdk"));
+    assert_eq!(digest(&read_entry(&doc, 0).unwrap()), sum("child.vmdk"));
+    let right = folder.write("templates/stream.vmdk", &file("stream.vmdk"));
+    assert_eq!(asked(open(&image, &budget(), None)).0, "stream.vmdk");
+    assert!(with_choices(&image, &[("stream.vmdk", &right)]).is_ok());
+
+    // The parent has the name of the disk.
+    let image = folder.write("vm/disk.vmdk", &child_of(r"..\templates\disk.vmdk"));
+    let base = folder.write("templates/disk.vmdk", &file("stream.vmdk"));
+    assert_eq!(asked(open(&image, &budget(), None)).0, "disk.vmdk");
+    let doc = with_choices(&image, &[("disk.vmdk", &base)]).unwrap();
+    assert_eq!(digest(&read_entry(&doc, 0).unwrap()), sum("child.vmdk"));
+
+    // A disk with the name of the parent and another identifier.
+    let image = folder.write("vm/disk.vmdk", &child_of("/vmfs/volumes/stream.vmdk"));
+    folder.write("vm/stream.vmdk", &file("appliance.vmdk"));
+    let (name, reason) = asked(open(&image, &budget(), None));
+    assert_eq!(name, "stream.vmdk");
+    assert!(reason.contains("identifier"), "{reason}");
+    // A file that is no VMware disk.
+    let image = folder.write("vm/disk.vmdk", &child_of("stream.vmdk"));
+    folder.write("vm/stream.vmdk", &file("zlib.qcow2"));
+    match open(&image, &budget(), None) {
+        Err(ArchiveError::Unsupported(text)) => assert!(text.contains("QCOW2"), "{text}"),
+        other => panic!("{:?}", other.map(|doc| doc.warnings)),
+    }
+}
+
+/// VMware rounds the size in the header up to whole grains. The descriptor
+/// has the size of the disk.
+#[test]
+fn the_descriptor_gives_the_size_of_a_disk_that_ends_inside_a_grain() {
+    let whole = file("station.raw");
+    let size = 16_300 * 512;
+    let folder = Folder::new();
+    let mut stream = file("stream.vmdk");
+    let at = stream.windows(8).position(|w| w == b"RW 16384").unwrap();
+    stream[at..at + 8].copy_from_slice(b"RW 16300");
+    let doc = open(&folder.write("stream.vmdk", &stream), &budget(), None).unwrap();
+    assert!(read_entry(&doc, 0).unwrap() == whole[..size]);
+    // A sparse extent, and one behind it.
+    let folder = some(&["split-s001.vmdk", "split-f002.vmdk"]);
+    let text = String::from_utf8(file("split.vmdk")).unwrap();
+    let text = text.replace("RW 8192 SPARSE", "RW 8100 SPARSE");
+    let doc = open(
+        &folder.write("split.vmdk", text.as_bytes()),
+        &budget(),
+        None,
+    )
+    .unwrap();
+    let disk = read_entry(&doc, 0).unwrap();
+    assert_eq!(disk.len(), (8100 + 8192) * 512);
+    assert!(disk[..8100 * 512] == whole[..8100 * 512]);
+    assert!(disk[8100 * 512..] == whole[8192 * 512..]);
+    // A whole grain less is a contradiction, and so is more than the header.
+    for (from, to) in [("8100", "8064"), ("8100", "8193")] {
+        let text = text.replace(from, to);
+        let found = open(
+            &folder.write("split.vmdk", text.as_bytes()),
+            &budget(),
+            None,
+        );
+        assert!(
+            matches!(found, Err(ArchiveError::InvalidArchive(_))),
+            "{to}"
+        );
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn links_are_not_followed_to_a_file_that_an_image_names() {

@@ -336,7 +336,11 @@ pub fn test_archive(
         stopped,
         archive_damage,
         checks: snapshot.session.checks(),
-        warnings: snapshot.session.found_while_reading(),
+        warnings: [
+            snapshot.session.found_while_reading(),
+            snapshot.cautions.clone(),
+        ]
+        .concat(),
         entries,
     })
 }

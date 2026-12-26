@@ -370,15 +370,38 @@ ArcForge finds the other files of a disk by the names in the image:
 | VMDK with a parent | The parent disk. Its identifier must be the one that the image has. |
 | QCOW and QCOW2 | The backing file, a raw image or an image of any format in the table above, and the data file. |
 
-A file must be in the folder of the image that you open, or below it. An
-image often has the path that a file had on another computer, such as
-`/var/lib/libvirt/images/base.qcow2`. ArcForge then looks for `base.qcow2`
-beside the image, and nowhere else. Links are not followed. When a file is
-missing, the alert names it, and **Choose File…** or `--sidecar base.qcow2=PATH`
-gives it from elsewhere. ArcForge never shows zeros in place of a file that is
-missing. A disk can be based on up to 64 others, and one that leads back to
-itself is refused. All of this follows the rules of the
+A file must be in the folder of the image that you open, or below it. Links
+are not followed. When a file is missing, the alert names it, and **Choose
+File…** or `--sidecar base.qcow2=PATH` gives it from elsewhere. ArcForge never
+shows zeros in place of a file that is missing. A disk can be based on up to 64
+others, and one that leads back to itself is refused. All of this follows the
+rules of the
 [shared source resolver](architecture.md#sources-detection-and-nesting).
+
+An image often has a path to another folder, such as
+`/var/lib/libvirt/images/base.qcow2` or `../templates/base.qcow2`. An image and
+its base are often copied into one folder, so ArcForge takes the `base.qcow2`
+beside the image. It can be another file with the same name, so:
+
+- A warning says which path the image has and which file was used. The list,
+  Info, the JSON output and the report of an extraction have it, also for the
+  partitions and files inside the disk.
+- When the path is relative and leads to another file that exists, ArcForge
+  does not guess. It asks for the file, as for a missing one. It only looks
+  whether the file is there, on this computer, and does not read it.
+- ArcForge does not look at an absolute path, because that could open a
+  connection to another computer.
+- When the file beside the image is the image itself, as for `vm1/disk.qcow2`
+  on `../templates/disk.qcow2`, ArcForge asks for the base.
+- When several images of a chain have one name, the plain name stands for the
+  first one that is asked for. The next one is asked for by its path:
+  `--sidecar ../templates/disk.qcow2=PATH`.
+
+QEMU can store a name with options, `json:{…}`. ArcForge reads the format, and
+the `offset` and `size` of raw data. An option that it does not know is named
+and the disk does not open, because the option can change the data. The same is
+true of a base in a format that ArcForge does not read, such as QED or
+Parallels.
 
 An image inside an archive finds its files in the same folder of that archive.
 The disk of an OVA appliance opens from the OVA file:
@@ -551,8 +574,8 @@ ArcForge never invokes a mount helper or another archive manager.
 ### Reproduce the compressed volume checks
 
 [squashfs.py](../research/disk-fixtures/squashfs.py) makes one image for each
-compressor, one with options, one with extended attributes and two with
-squashfs-tools-ng. `unsquashfs` 4.6.1 reads each of them back.
+compressor, one with options, one with extended attributes, one with the XZ
+filters of five processors, an empty one and two with squashfs-tools-ng. `unsquashfs` 4.6.1 reads each of them back.
 
 ```sh
 python3 research/disk-fixtures/squashfs.py squashfs
