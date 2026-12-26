@@ -46,6 +46,9 @@ fn range(at: u64, len: u64, end: u64) -> Result<Window, ArchiveError> {
     Window::new(at, len, end).ok_or_else(|| bad("a field extends past its container"))
 }
 
+/// The bytes of a table between two looks at the limits.
+const PIECE: usize = 1 << 20;
+
 fn poll(opening: &Opening<'_>) -> Result<(), ArchiveError> {
     opening.cancel.check()?;
     if opening
@@ -130,7 +133,10 @@ fn block(
     }
     data.truncate(filled);
     if let Some(mut decrypt) = decrypt {
-        decrypt(&mut data);
+        for piece in data.chunks_mut(PIECE) {
+            poll(opening)?;
+            decrypt(piece);
+        }
     }
     match fields[fields.len() - 1] {
         0 => Ok(data),
@@ -252,7 +258,10 @@ pub(super) fn open(
         };
         let bytes = block(opening, layout, (&mut at, end), decrypt)?;
         index.update((bytes.len() as u64).to_le_bytes());
-        index.update(&bytes);
+        for piece in bytes.chunks(PIECE) {
+            poll(opening)?;
+            index.update(piece);
+        }
         Ok::<_, ArchiveError>(bytes)
     };
     let header = table(Table::Header)?;
@@ -285,17 +294,14 @@ pub(super) fn open(
         let protection = protection
             .get_or_insert_with(|| Protection::new(setup.encryption.check, false, password));
         protection.set_locks(locks);
-        protection.try_given(opening.cancel, deadline)?;
+        protection.check_given(opening.cancel, deadline)?;
     }
 
     let mut items = locations.items(&contents.parts, setup.files);
-    let inside = [names::APP, b"/"].concat();
-    let in_app = items
-        .iter()
-        .all(|item| item.name.len() > inside.len() && item.name.starts_with(&inside));
+    let in_app = setup.in_app;
     for item in &mut items {
         if in_app {
-            item.name.drain(..inside.len());
+            item.name.drain(..names::APP.len() + 1);
         } else if item.name.is_empty() {
             item.name = b"unnamed".to_vec();
         }
@@ -321,9 +327,10 @@ pub(super) fn open(
         },
     );
     if let Payload::Slices(slices) = payload {
-        let files = slices.count() as u64;
-        contents.fact("Media", count(files, "data file", "data files"));
+        let volumes = slices.count();
+        contents.fact("Media", count(volumes.into(), "data file", "data files"));
         if let Some(files) = &mut contents.external {
+            files.volumes = volumes;
             files.parts = slices.into_parts();
         }
     }
@@ -380,4 +387,9 @@ pub(super) fn open(
 pub(in crate::archive) mod tools {
     pub(in crate::archive) use super::calls::tests::encode as encode_calls;
     pub(in crate::archive) use super::cipher::{Arc4, XChaCha20, pbkdf2};
+
+    /// How many keys this thread derived from a password.
+    pub(in crate::archive) fn derived() -> usize {
+        super::cipher::DERIVED.with(std::cell::Cell::get)
+    }
 }

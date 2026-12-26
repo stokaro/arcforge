@@ -2,6 +2,7 @@
 //! the 6.0.5 fixtures do not have.
 use super::super::*;
 use super::build::*;
+use crate::archive::package::inno_tools::derived;
 
 /// Each data layout, with and without Unicode where both were released.
 const LAYOUTS: [(&str, bool); 20] = [
@@ -236,6 +237,45 @@ fn unknown_settings_after_the_files_are_a_note_and_no_damage() {
     assert_eq!(doc.session.damage(), None);
 }
 
+/// A name of 200,000 letters whose braces nothing closes. To look for the end
+/// of each one on its own takes minutes.
+#[test]
+fn a_name_full_of_braces_opens_in_time() {
+    let braces = "{a".repeat(100_000);
+    for end in ["", "}"] {
+        let files = vec![Source::new(&format!(r"{{app}}\{braces}{end}"), b"text", 0)];
+        let file = place(&Installer::new("6.1.0", ZIP, files).make());
+        let limits = ArchiveLimits {
+            operation_timeout: std::time::Duration::from_secs(10),
+            ..Default::default()
+        };
+        let doc = super::read(&file, &limits).unwrap();
+        assert_eq!(names(&doc), [format!("{braces}{end}")]);
+        assert_eq!(preview(&doc, 0).unwrap(), b"text");
+    }
+}
+
+#[test]
+fn a_doubled_brace_is_one_brace_and_no_constant() {
+    // The compiler doubles each brace of a file that a wildcard finds.
+    let file = |name: &str| Source::new(name, b"text", 0);
+    let files = vec![file(r"{app}\{{0F2A}.dat"), file(r"{app}\{{{{x\{{app}\a")];
+    let made = Installer::new("7.1.1", ZIP, files).make();
+    let doc = read(&place(&made)).unwrap();
+    assert_eq!(names(&doc), ["{0F2A}.dat", "{{x/{app}/a"]);
+    assert_eq!(
+        detail(&doc, Some(0), "Destination").unwrap(),
+        r"{app}\{{0F2A}.dat"
+    );
+
+    let files = vec![file(r"{app}\a.txt"), file(r"{{app}\z.txt")];
+    let made = Installer::new("7.1.1", ZIP, files).make();
+    let doc = read(&place(&made)).unwrap();
+    assert_eq!(names(&doc), ["{app}/a.txt", "{app}/z.txt"]);
+    let note = detail(&doc, None, "File paths").unwrap();
+    assert!(note.starts_with("The first folder is"), "{note}");
+}
+
 #[test]
 fn an_unknown_release_is_unsupported_and_named() {
     for id in ["5.4.2", "7.2.0"] {
@@ -381,6 +421,8 @@ fn a_chunk_goes_on_in_the_next_data_files() {
                     detail(&doc, None, "Media").unwrap(),
                     format!("{} data files", made.slices.len())
                 );
+                let volumes = doc.session.metadata_properties(None).volume_count;
+                assert_eq!(volumes, Some(made.slices.len() as u32));
             }
         }
     }
@@ -477,13 +519,9 @@ fn encrypted_files_need_the_right_password() {
         assert!(!out.exists());
 
         let cancel = CancellationToken::new();
-        let wrong = ArchiveError::WrongPassword {
-            entry_id: Some(1),
-            evidence: PasswordEvidence::CheckValue,
-        };
         assert_eq!(
             doc.unlock(&password("green 42"), Some(1), &cancel),
-            Err(wrong.clone())
+            Err(refused(Some(1)))
         );
         assert_eq!(doc.password_status(), PasswordStatus::Missing);
         doc.unlock(&password(SECRET), Some(1), &cancel).unwrap();
@@ -501,10 +539,54 @@ fn encrypted_files_need_the_right_password() {
         let doc = read_with(&file, SECRET).unwrap();
         assert_eq!(doc.password_status(), PasswordStatus::Checked);
         check_sample(&doc, &installer);
-        let doc = read_with(&file, "green 42").unwrap();
-        assert_eq!(preview(&doc, 1).unwrap_err(), wrong);
-        assert_eq!(preview(&doc, 2).unwrap(), installer.files[3].data);
+        assert_eq!(
+            read_with(&file, "green 42").map(|_| ()),
+            Err(refused(None)),
+            "{id}"
+        );
     }
+}
+
+fn refused(entry: Option<EntryId>) -> ArchiveError {
+    ArchiveError::WrongPassword {
+        entry_id: entry,
+        evidence: PasswordEvidence::CheckValue,
+    }
+}
+
+#[test]
+fn a_password_gives_one_key_for_all_chunks() {
+    let files = (0..12)
+        .map(|number| Source::new(&format!(r"{{app}}\{number}.txt"), noise(90), number))
+        .collect();
+    let mut installer = Installer::new("6.4.3", LZMA2, files);
+    installer.password = Some((SECRET, Secret::Files));
+    let file = place(&installer.make());
+    let mut last = derived();
+    let mut more = || {
+        let before = std::mem::replace(&mut last, derived());
+        last - before
+    };
+
+    let error = read_with(&file, "green 42").map(|_| ());
+    assert_eq!(more(), 1);
+    assert_eq!(error, Err(refused(None)));
+
+    let doc = read(&file).unwrap();
+    let cancel = CancellationToken::new();
+    let unlock = |text| doc.unlock(&password(text), Some(1), &cancel);
+    for _ in 0..3 {
+        assert_eq!(unlock("green 42"), Err(refused(Some(1))));
+    }
+    assert_eq!(more(), 1);
+    unlock(SECRET).unwrap();
+    read_all(&doc).unwrap();
+    assert_eq!(more(), 1);
+    // A refused one does not take the place of the right one.
+    assert_eq!(unlock("green 42"), Err(refused(Some(1))));
+    read_all(&doc).unwrap();
+    unlock(SECRET).unwrap();
+    assert_eq!(more(), 0);
 }
 
 #[test]
@@ -532,13 +614,7 @@ fn an_encrypted_list_opens_only_with_the_password() {
             ArchiveError::PasswordRequired { entry_id: None },
             "{id}"
         );
-        assert_eq!(
-            read_with(&file, "green 42").err().unwrap(),
-            ArchiveError::WrongPassword {
-                entry_id: None,
-                evidence: PasswordEvidence::CheckValue
-            }
-        );
+        assert_eq!(read_with(&file, "green 42").map(|_| ()), Err(refused(None)));
         let doc = read_with(&file, SECRET).unwrap();
         assert_eq!(
             doc.session.metadata_properties(None).header_encrypted,

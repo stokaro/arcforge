@@ -1,5 +1,7 @@
 //! The header and the records of the setup data. Strings with their lengths
 //! start each record, and fields of a fixed width follow.
+use std::ops::Range;
+
 use super::super::model::{Item, Kind};
 use super::chunks::Codec;
 use super::layout::{Layout, PasswordFields, Section};
@@ -36,6 +38,8 @@ pub(super) struct Setup {
     pub script: bool,
     /// Each file with data, and the number of its location.
     pub files: Vec<(Item, u32)>,
+    /// All of them go to the application folder.
+    pub in_app: bool,
     /// File entries whose data is not in the installer.
     pub absent: u64,
     /// What setup does besides copying files, with how many of each.
@@ -179,6 +183,7 @@ pub(super) fn parse(
         .into_iter()
         .filter(|section| *section != Section::Locations && layout.has(*section));
     let mut files = Vec::new();
+    let mut in_app = true;
     let mut absent = 0;
     for section in stored.clone().take_while(|s| *s != Section::Files) {
         for _ in 0..count(section) {
@@ -189,13 +194,16 @@ pub(super) fn parse(
     for _ in 0..count(Section::Files) {
         poll(opening)?;
         let offset = (bytes.len() - cursor.rest.len()) as u64;
-        let (mut item, location) = file(opening, layout, &strings, &mut cursor)?;
-        item.offset = offset;
-        match location {
-            None => absent += 1,
-            Some(index) if index < count(Section::Locations) => files.push((item, index)),
-            Some(_) => return Err(bad("a file names a location that does not exist")),
+        let Some(mut found) = file(opening, layout, &strings, &mut cursor)? else {
+            absent += 1;
+            continue;
+        };
+        if found.location >= count(Section::Locations) {
+            return Err(bad("a file names a location that does not exist"));
         }
+        found.item.offset = offset;
+        in_app &= found.in_app;
+        files.push((found.item, found.location));
     }
 
     // Nothing after the files changes the list. What does not fit there is
@@ -238,8 +246,8 @@ pub(super) fn parse(
         }
     }
     Ok(Setup {
-        app: strings.text(texts[0]),
-        version: strings.text(texts[9]),
+        app: strings.text(texts[0], &mut || poll(opening))?,
+        version: strings.text(texts[9], &mut || poll(opening))?,
         codec,
         locations: count(Section::Locations),
         slices_per_disk,
@@ -247,6 +255,7 @@ pub(super) fn parse(
         asks_password: bit(options, layout.password_option()),
         script,
         files,
+        in_app,
         absent,
         actions,
         uneven,
@@ -281,14 +290,20 @@ fn ends(
     }
 }
 
-/// Read one file entry. It has no location when its data is not in the
-/// installer.
+/// A file entry whose data is in the installer.
+struct Found {
+    item: Item,
+    location: u32,
+    in_app: bool,
+}
+
+/// Read one file entry.
 fn file(
     opening: &Opening<'_>,
     layout: Layout,
     strings: &Strings<'_>,
     cursor: &mut Cursor<'_>,
-) -> Result<(Item, Option<u32>), ArchiveError> {
+) -> Result<Option<Found>, ArchiveError> {
     const DO_NOT_COPY: usize = 19;
     const FOR_32_BIT: usize = 26;
     const FOR_64_BIT: usize = 27;
@@ -321,7 +336,7 @@ fn file(
     let options = cursor.take(layout.file_options())?;
     cursor.take(1)?;
     if location == u32::MAX {
-        return Ok((Item::new(Vec::new(), Kind::File), None));
+        return Ok(None);
     }
 
     let conditions = [
@@ -332,16 +347,21 @@ fn file(
         ("Check function", check),
     ];
     let taken: usize = conditions.iter().map(|(_, text)| text.len()).sum();
-    // The name, and the text of each condition for Info.
-    opening.charge(2 * (destination.len() + taken) as u64)?;
-    let names = strings.path(&strings.bytes(destination));
-    let mut item = Item::new(names.join(&b'/'), Kind::File);
+    // The name, the text of each condition for Info, and the place of each
+    // brace while the constants are looked for.
+    let braces = destination.iter().filter(|byte| **byte == b'{').count();
+    opening
+        .charge((2 * (destination.len() + taken) + braces * size_of::<Range<usize>>()) as u64)?;
+    let mut poll = || poll(opening);
+    let path = strings.path(&strings.bytes(destination, &mut poll)?, &mut poll)?;
+    let mut item = Item::new(path.names, Kind::File);
     item.utf8 = layout.unicode;
-    let mut facts: Vec<(&'static str, String)> = conditions
-        .into_iter()
-        .filter(|(label, text)| *label == "Destination" || !text.is_empty())
-        .map(|(label, text)| (label, strings.text(text)))
-        .collect();
+    let mut facts = Vec::new();
+    for (label, text) in conditions {
+        if label == "Destination" || !text.is_empty() {
+            facts.push((label, strings.text(text, &mut poll)?));
+        }
+    }
     if let Some(versions) = windows(&from, &below) {
         facts.push(("Windows versions", versions));
     }
@@ -362,7 +382,11 @@ fn file(
         facts.push(("Use", "For the setup itself; it is not installed".into()));
     }
     item.facts = facts;
-    Ok((item, Some(location)))
+    Ok(Some(Found {
+        item,
+        location,
+        in_app: path.in_app,
+    }))
 }
 
 /// The Windows versions that an entry is for, when it names any.

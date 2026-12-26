@@ -753,7 +753,10 @@ impl ArchiveSession for PackageSession {
                 let protection = self.contents.protection.as_ref();
                 protection.is_some_and(|protection| protection.headers())
             }),
-            volume_count: entry.is_none().then_some(1),
+            volume_count: entry.is_none().then(|| {
+                let files = self.contents.external.as_ref();
+                files.map_or(1, |files| files.volumes.max(1))
+            }),
             decoded_comment: None,
             comment_encoding: None,
             format_details: match entry {

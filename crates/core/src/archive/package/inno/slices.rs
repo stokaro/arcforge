@@ -151,6 +151,7 @@ impl<'a> Slices<'a> {
         let mut left = place.packed - inside;
         let mut index = place.first;
         while left > 0 {
+            super::poll(opening)?;
             if index >= place.last {
                 return Err(bad("a chunk goes past its last data file"));
             }
@@ -173,8 +174,9 @@ impl<'a> Slices<'a> {
         })
     }
 
-    pub(super) fn count(&self) -> usize {
-        self.files.len()
+    /// How many data files the chunks are in.
+    pub(super) fn count(&self) -> u32 {
+        u32::try_from(self.files.len()).unwrap_or(u32::MAX)
     }
 
     pub(super) fn into_parts(self) -> Option<Arc<Parts>> {

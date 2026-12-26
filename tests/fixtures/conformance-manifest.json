@@ -5508,8 +5508,8 @@
       "category": "wrong_password",
       "from": "inno/encrypted",
       "password": "wrong",
-      "expect": {"operation": "read_stream", "error": "wrong_password", "fails": ["bin/guide.exe", "Notes.txt"]},
-      "note": "The value in the setup data refuses the session's password. The file that is not encrypted opens."
+      "expect": {"operation": "detect", "error": "wrong_password", "diagnosis": "wrong_password"},
+      "note": "The value in the setup data refuses the session's password. Without one the installer opens, because its list is not encrypted."
     },
     {
       "id": "msi/module/missing_volume",

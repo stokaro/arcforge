@@ -48,6 +48,8 @@ pub(super) struct Files {
     pub members: Vec<Chosen>,
     /// The parts that go on after the file in `members`.
     pub spans: BTreeMap<usize, Spans>,
+    /// The data files of an installer. Zero when the files are no volumes.
+    pub volumes: u32,
 }
 
 impl Files {

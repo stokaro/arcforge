@@ -116,6 +116,13 @@ fn spellings(password: &ArchivePassword, unicode: bool) -> Vec<Zeroizing<Vec<u8>
     .collect()
 }
 
+fn refused() -> ArchiveError {
+    ArchiveError::WrongPassword {
+        entry_id: None,
+        evidence: PasswordEvidence::CheckValue,
+    }
+}
+
 impl Check {
     /// The key that `password` gives, when it is the right one.
     fn key(
@@ -123,9 +130,9 @@ impl Check {
         password: &ArchivePassword,
         cancel: &CancellationToken,
         deadline: Option<Instant>,
-    ) -> Result<Key, ArchiveError> {
+    ) -> Result<Option<Key>, ArchiveError> {
         cancel.check()?;
-        let key = match self {
+        Ok(match self {
             Self::Sha1 {
                 hash,
                 salt,
@@ -152,10 +159,6 @@ impl Check {
                 stream(&key, nonce, 0, PASSWORD_TEST).apply(&mut found);
                 (found == *test).then_some(Key::Derived(key))
             }
-        };
-        key.ok_or(ArchiveError::WrongPassword {
-            entry_id: None,
-            evidence: PasswordEvidence::CheckValue,
         })
     }
 
@@ -182,6 +185,16 @@ impl Check {
     }
 }
 
+/// What the check has said. Making a key takes a while, so it is made once
+/// for all chunks.
+#[derive(Default)]
+struct Known {
+    /// The one that was last found right, with its key.
+    right: Option<(ArchivePassword, Arc<Key>)>,
+    /// The one that was last refused.
+    refused: Option<ArchivePassword>,
+}
+
 /// The password of an open installer with encrypted files.
 pub(in crate::archive::package) struct Protection {
     check: Check,
@@ -190,8 +203,7 @@ pub(in crate::archive::package) struct Protection {
     headers: bool,
     /// By part; `None` for one that is not encrypted.
     locks: Vec<Option<Lock>>,
-    /// The key of the password that was last found right.
-    known: Mutex<Option<(ArchivePassword, Arc<Key>)>>,
+    known: Mutex<Known>,
 }
 
 impl fmt::Debug for Protection {
@@ -225,15 +237,27 @@ impl Protection {
         deadline: Option<Instant>,
     ) -> Result<Arc<Key>, ArchiveError> {
         let known = || self.known.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((given, key)) = &*known()
-            && given.same(password)
+        // The user can type the same one again.
+        let same = |known: &ArchivePassword| known.expose() == password.expose();
         {
-            return Ok(Arc::clone(key));
+            let known = known();
+            if let Some((right, key)) = &known.right
+                && same(right)
+            {
+                return Ok(Arc::clone(key));
+            }
+            if known.refused.as_ref().is_some_and(same) {
+                return Err(refused());
+            }
         }
-        let key = Arc::new(self.check.key(password, cancel, deadline)?);
-        *known() = Some((password.share(), Arc::clone(&key)));
-        self.keys.prove(password);
-        Ok(key)
+        // Nobody waits for the key of another password.
+        let made = self.check.key(password, cancel, deadline)?.map(Arc::new);
+        let mut known = known();
+        match &made {
+            Some(key) => known.right = Some((password.share(), Arc::clone(key))),
+            None => known.refused = Some(password.share()),
+        }
+        made.ok_or_else(refused)
     }
 
     fn unlocked(
@@ -247,6 +271,7 @@ impl Protection {
             .given()
             .ok_or(ArchiveError::PasswordRequired { entry_id: None })?;
         let key = self.key(&password, cancel, deadline)?;
+        self.keys.prove(&password);
         self.check
             .decrypt(&key, lock)
             .ok_or_else(|| super::bad("a chunk is not encrypted as its header says"))
@@ -269,20 +294,19 @@ impl Protection {
         self.unlocked(lock, cancel, deadline).map(Some)
     }
 
-    /// Compare the password given with the open. A wrong one stays: reading
-    /// an encrypted file reports it, and the other files need none.
-    pub(super) fn try_given(
+    /// Compare the password that came with the open. A wrong one stops it,
+    /// as in the other formats that have a value to check one with, although
+    /// the list may need none.
+    pub(super) fn check_given(
         &self,
         cancel: &CancellationToken,
         deadline: Option<Instant>,
     ) -> Result<(), ArchiveError> {
-        let Some(password) = self.keys.given() else {
-            return Ok(());
-        };
-        match self.key(&password, cancel, deadline) {
-            Ok(_) | Err(ArchiveError::WrongPassword { .. }) => Ok(()),
-            Err(error) => Err(error),
+        if let Some(password) = self.keys.given() {
+            self.key(&password, cancel, deadline)?;
+            self.keys.prove(&password);
         }
+        Ok(())
     }
 
     /// What decrypts the stored bytes of a part, or `None` for one that is
@@ -306,9 +330,8 @@ impl Protection {
         password: &ArchivePassword,
         cancel: &CancellationToken,
     ) -> Result<(), ArchiveError> {
-        let key = Arc::new(self.check.key(password, cancel, None)?);
+        self.key(password, cancel, None)?;
         self.keys.give(password);
-        *self.known.lock().unwrap_or_else(PoisonError::into_inner) = Some((password.share(), key));
         self.keys.prove(password);
         Ok(())
     }

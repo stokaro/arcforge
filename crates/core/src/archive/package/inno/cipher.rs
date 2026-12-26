@@ -127,6 +127,12 @@ impl XChaCha20 {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many keys this thread derived.
+    pub(super) static DERIVED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// One block of PBKDF2 with HMAC-SHA-256. `poll` can stop it: the installer
 /// says how many iterations there are.
 pub(in crate::archive) fn pbkdf2<E>(
@@ -135,6 +141,8 @@ pub(in crate::archive) fn pbkdf2<E>(
     iterations: u32,
     poll: &mut dyn FnMut() -> Result<(), E>,
 ) -> Result<Zeroizing<[u8; 32]>, E> {
+    #[cfg(test)]
+    DERIVED.with(|count| count.set(count.get() + 1));
     let mut key = Zeroizing::new([0; 64]);
     if password.len() > key.len() {
         key[..32].copy_from_slice(&Sha256::digest(password));
