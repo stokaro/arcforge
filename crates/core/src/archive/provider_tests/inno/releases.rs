@@ -664,6 +664,31 @@ fn tables_with_any_changed_field_never_give_other_data() {
     }
 }
 
+/// The installer in `tests/fixtures/inno/encrypted.bin`.
+fn encrypted_fixture() -> Installer {
+    let mut call = Source::new(r"{app}\bin\guide.exe", program(3000), 0);
+    call.calls = true;
+    call.version = Some((0x0002_0005, 0x0007_0001));
+    let notes = Source::new(r"{app}\Notes.txt", b"Field notes\n".repeat(40), 0);
+    let open = Source::new(r"{app}\Read me.txt", b"This file is open.\n", 1);
+    let mut installer = Installer::new("6.1.0", LZMA2, vec![call, notes, open]);
+    installer.password = Some((SECRET, Secret::Files));
+    installer.open_chunks = vec![1];
+    installer
+}
+
+#[test]
+fn the_encrypted_fixture_is_the_one_that_the_tests_make() {
+    let fixture = include_bytes!("../../../../../../tests/fixtures/inno/encrypted.bin");
+    let installer = encrypted_fixture();
+    // Encoders can change, so the files are compared and not the bytes.
+    let file = TempArchive::new(fixture);
+    let doc = read_with(&file, SECRET).unwrap();
+    assert_eq!(names(&doc), ["bin/guide.exe", "Notes.txt", "Read me.txt"]);
+    let (files, _) = read_all(&doc).unwrap();
+    assert!(files.iter().eq(installer.files.iter().map(|f| &f.data)));
+}
+
 /// Write installers and their files for another reader. innoextract 1.9
 /// reads the layouts up to 6.1.0:
 /// `innoextract --extract --password "$(cat password)" 6.1.0-zip.exe`.
@@ -684,6 +709,8 @@ fn write_installers_for_another_reader() {
         }
     };
     fs::write(folder.join("password"), SECRET).unwrap();
+    let encrypted = encrypted_fixture();
+    fs::write(folder.join("encrypted.bin"), encrypted.make().program).unwrap();
     for (id, unicode) in LAYOUTS {
         let build = if unicode { "" } else { "-ansi" };
         for (codec, name) in [

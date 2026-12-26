@@ -1881,6 +1881,23 @@
       "test": "verified"
     },
     {
+      "id": "inno/encrypted",
+      "provider": "package-rs",
+      "format": "inno",
+      "source": "tests/fixtures/inno/encrypted.bin",
+      "name": "Guide.exe",
+      "creator": {"name": "ArcForge test writer", "version": "Inno Setup layout 6.1.0", "generator": "crates/core/src/archive/provider_tests/inno/build.rs"},
+      "input_sha256": "1b6d9dc5986b94060f2164a29dd3e4b71e0ffe42095ea695d236a99a12f13cb7",
+      "password": "Grün 42",
+      "expected_by": {"name": "innoextract", "version": "1.9"},
+      "entries": [
+        {"id": 0, "path": "bin/guide.exe", "kind": "file", "size": 3000, "sha256": "c3eb73db0ee7ddcc5af5ad065b59be06424546c584382cf2e06acb17ff5670c0"},
+        {"id": 1, "path": "Notes.txt", "kind": "file", "size": 480, "sha256": "5ec35e3efed19702488279fd2d8c7a50cb3340bf96d26273d6aa59a3344fb149"},
+        {"id": 2, "path": "Read me.txt", "kind": "file", "size": 19, "sha256": "1215ebd8814793aab516a762700752b4a188e99f8c77d772b9addb4eb444c5ff"}
+      ],
+      "test": "verified"
+    },
+    {
       "id": "aar/plain",
       "provider": "container-rs",
       "format": "aar",
@@ -5487,6 +5504,14 @@
       "note": "The package from byte 1000 on, named as part 2 of a numbered split, without part 1 beside it."
     },
     {
+      "id": "inno/encrypted/wrong_password",
+      "category": "wrong_password",
+      "from": "inno/encrypted",
+      "password": "wrong",
+      "expect": {"operation": "read_stream", "error": "wrong_password", "fails": ["bin/guide.exe", "Notes.txt"]},
+      "note": "The value in the setup data refuses the session's password. The file that is not encrypted opens."
+    },
+    {
       "id": "msi/module/missing_volume",
       "category": "missing_volume",
       "from": "msi/module",
@@ -6909,7 +6934,6 @@
     },
     {"provider": "stream-rs", "category": "duplicate_name", "reason": "A stream holds one file."},
     {"provider": "container-rs", "category": "wrong_password", "reason": "AR, CPIO, the supported Apple Archive variants and XAR have no password operation."},
-    {"provider": "package-rs", "category": "wrong_password", "reason": "The supported DEB, RPM, PKG, NSIS and Inno Setup variants have no password operation."},
     {"provider": "compound-rs", "category": "wrong_password", "reason": "CFB streams are opaque. The compound container itself has no password."},
     {"provider": "cab-rs", "category": "wrong_password", "reason": "Microsoft Cabinet defines no content or header encryption."},
     {"provider": "wim-rs", "category": "wrong_password", "reason": "The format has no password. An encrypted ESD file is refused by name: its key is not in the file."},

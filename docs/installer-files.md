@@ -112,40 +112,86 @@ the files and header from the solid LZMA sample in the packaged CLI.
 
 ## Inno Setup
 
-A [file-only example](../tests/fixtures/inno/solid-zip.bin) shows three
-text files. **Info** reports the application and version, independent or
-solid storage, each file's location record, size, UTC modification time and
-SHA-1. The listing omits the `{app}\` prefix. It makes no claim about the
-destination a running installer would choose.
+A [small example](../tests/fixtures/inno/solid-zip.bin) shows three text files.
+ArcForge lists every file whose data is in the installer. It reads the script
+no further than its length, and nothing runs.
 
-ArcForge follows the PE resource directory to RCDATA 11111, validates
-the loader offsets and checks the CRC32 of both table headers and each
-packet. The metadata revision includes both decoded tables. A filename
-alone or a string embedded somewhere in a program cannot select this reader.
-**Open As** keeps the original PE bytes separate from the reconstructed list.
-An ordinary PE without a supported loader may still open as a program.
+- **Files**: a file with a condition is listed like any other. Its Info has the
+  components, tasks, languages, check function and Windows versions that setup
+  asks for, the destination as the author wrote it, the version of the file and
+  its SHA-1 or SHA-256. Two files for one path, for example one for each
+  language, stay two entries. A file with the flag `dontcopy` is there for the
+  setup itself, and Info says so.
+- **Left out**: entries without data in the installer are counted in the Info of
+  the document. These are files that setup takes from another place, downloads
+  or makes, such as the uninstaller. Shortcuts, registry entries, folders and
+  other actions are counted there too. The wizard images, the license and the
+  libraries of the setup are not listed.
+- **Paths**: when all files go to the application folder, `{app}`, the paths
+  start inside it. Otherwise each path keeps its constant as the first folder:
+  `{app}/bin/guide.exe`, `{tmp}/helper.dll`, `{code:Folder|x}/data.txt`.
+  ArcForge replaces no constant, because only a running setup knows the value.
+  A `\` or `/` inside a constant becomes `_`, and `{{`, which stands for one
+  brace, stays as it is. The colon of a drive becomes `_`, a folder `..` becomes
+  `__`, and a separator at the start is left out, so that no file is written
+  outside the folder that you choose. Info shows the original destination.
+- **Names**: the builds without Unicode, up to 5.6.1, do not record the encoding
+  of their names. You can choose one, as for a ZIP file.
+- **Times**: a file has a time in UTC or, when the author asked for it, a time
+  without a zone.
+- **Compression**: stored, zlib, bzip2, LZMA and LZMA2 with any dictionary. The
+  memory limit counts what the decoder takes for the data that is there, not the
+  size that the dictionary could have. Files in a solid chunk are read in one
+  pass. The filter that Inno Setup puts on programs is undone.
+- **Checks**: opening compares the CRC-32 of the loader record, of both tables
+  and of each packet. Reading a file compares its SHA-1 or SHA-256. The last
+  file of a chunk also needs a right end of the compressed data.
+- **Data files**: `Setup-1.bin`, `Setup-2.bin` and so on, or `Setup-1a.bin`,
+  `Setup-1b.bin` when a disk has several, must be beside the setup program. A
+  file can go over the end of one into the next. A missing one is named, and you
+  can choose it. The [shared file resolver](architecture.md) refuses links and
+  notices a changed file. For the
+  [external sample](../tests/fixtures/inno/external.bin) keep `external-1.bin`
+  beside `external.bin`.
+- **Passwords**: encrypted files need the password, as in other archives. The
+  setup data has a value that tells a wrong password from damage: a salted SHA-1
+  with ARC4 up to 6.3, and four bytes of the XChaCha20 stream with a key from
+  PBKDF2 from 6.4 on. From 6.5 on an author can encrypt the list of files too.
+  ArcForge then asks for the password when it opens the file. Many setups only
+  ask for a password and encrypt nothing. They open without one, and Info says
+  so. The four bytes let one of about four billion wrong passwords pass. Its
+  files then fail their checksum.
 
-- Read a stored, zlib, bzip2, LZMA or LZMA2 chunk. The LZMA2 subset uses
-  an 8 MiB dictionary. Every file read checks its recorded SHA-1. Finishing
-  the final file of a compressed chunk also requires an exact end and a
-  successful decoder result. A file earlier in the same chunk can still
-  be previewed if the final stream checksum fails.
-- An external volume must be the single `-1.bin` companion of the setup file.
-  ArcForge uses the [shared file resolver](architecture.md), rechecks the
-  source before publishing, and refuses links, wrong volume headers and
-  changed files. For the [external sample](../tests/fixtures/inno/external.bin)
-  keep `external-1.bin` beside `external.bin`.
-- Read and metadata limits, cancellation and the operation deadline apply
-  during listing. Decoder memory applies to the LZMA dictionary and the
-  retained header. The payload is read on demand. A late file in a solid
-  stream can require decoding a large prefix. Selecting an earlier file
-  restarts the stream if necessary.
-- The supported index is Unicode 6.0.0 as written by compiler 6.0.5. Other
-  versions and layouts are unverified. Conditional files, compiled scripts,
-  dynamic paths, additional setup sections, instruction filters, multiple
-  external volumes and uninstaller records are outside this subset. A
-  password prompt and an encrypted payload are distinct unsupported cases.
-  ArcForge never requests or tests a password for these installers.
+ArcForge follows the PE resource directory to RCDATA 11111. A file name or a
+string somewhere in a program does not select this reader. **Open As** keeps
+the original PE bytes separate from the list. When the settings after the file
+list do not have the expected form, the files are listed with a warning.
+Limits, cancellation and the deadline apply during the listing, the password
+check included.
+
+### Versions
+
+The setup data starts with the version that last changed its layout, so
+installers of 6.0.5 have the layout 6.0.0. ArcForge reads all layouts that
+releases 5.5.0 to 7.1.1 write. For the first ones there is evidence from
+outside; the others follow only the author's structures. No installer that a
+compiler of these versions wrote was at hand, except for 6.0.5.
+
+| Layout | Releases | Evidence |
+| --- | --- | --- |
+| 5.5.0, 5.5.6, 5.5.7, each with and without Unicode | 5.5.0 to 5.6.1 | innoextract 1.9 reads the installers that the tests make, with equal files |
+| 6.0.0 | 6.0.x | Installers of the 6.0.5 compiler, and innoextract 1.9 |
+| 6.1.0 | 6.1.x, 6.2.x | innoextract 1.9 reads the installers that the tests make, with equal files |
+| 6.3.0 | 6.3.x | Author's structures only |
+| 6.4.0.1, 6.4.2, 6.4.3 | 6.4.x | Author's structures only |
+| 6.5.0, 6.5.2 | 6.5.x | Author's structures only |
+| 6.6.0, 6.6.1 | 6.6.x | Author's structures only |
+| 6.7.0 | 6.7.x | Author's structures only |
+| 7.0.0.1, 7.0.0.3, 7.1.1 | 7.x | Author's structures only |
+
+Every other ID is refused as unsupported, and the message shows it. This
+includes the versions before 5.5.0, whose checksums were Adler-32, CRC-32 and
+MD5, and editions such as "My Inno Setup Extensions".
 
 ### Inno Setup evidence
 
@@ -170,14 +216,33 @@ innoextract 1.9 on Linux ARM64.
 | Solid zlib, LZMA and LZMA2 | Match | Match | Match |
 | Independent bzip2 | Match | Unsupported codec | Match |
 | External zlib volume | Match | Chunk marker error | Match |
-| Prompt, unencrypted data | Unsupported prompt | Match | Match |
+| Prompt, unencrypted data | Match in a test installer | Match | Match |
 | No setup loader | PE view only | Unrecognized | Unrecognized |
 
-The prompt example has no encrypted bytes. These trials establish no
-encrypted-file support. The candidate could not enforce ArcForge's
-header allocation and decoder budgets through this API. A helper fallback
-would also need to preserve entry IDs, limit reads and mediate each
+The prompt example has no encrypted bytes. The candidate could not enforce
+ArcForge's header allocation and decoder budgets through this API. A helper
+fallback would also need to preserve entry IDs, limit reads and mediate each
 sidecar. The bundled reader has no automatic fallback.
+
+The other versions are tested with installers that the
+[tests write](../crates/core/src/archive/provider_tests/inno/build.rs). They
+take the records from a [table](../tests/fixtures/inno/records.txt) that a
+[script](../research/installer-fixtures/inno-records.py) makes from the author's
+units, and not from the reader. Each layout is written with all five
+compression methods, conditions, two folders, a program with the filter, other
+setup sections, encrypted files and several data files. innoextract 1.9 knows
+the layouts up to 6.1.0. It extracted all 56 of these installers, and the files
+were equal to the input. To repeat this, write the installers into an empty
+folder and give each to `innoextract --password-file password`:
+
+```sh
+ARCFORGE_INNO_OUT="$PWD/out" cargo test --locked -p arcforge-core --lib -- \
+  --ignored write_installers_for_another_reader
+```
+
+[`encrypted.bin`](../tests/fixtures/inno/encrypted.bin) is one of them, with the
+password `Grün 42`. The [inventory](reference/inno-setup.md) lists what follows
+the author's sources.
 
 To reproduce the fixtures, put the builder and input in a new directory
 beside a `compiler` subdirectory containing the verified ISCC distribution.
@@ -187,17 +252,17 @@ Run `make-inno.ps1` there and transfer `examples` as data. The
 point. It keeps the file records and payloads, removes the runtime, artwork,
 language data and helper libraries, and writes new table checksums.
 `plain-table.bin` uses uncompressed tables for regression tests.
-Two Windows builds reproduced all eleven unsigned files. No output
-program needs to run.
+Two Windows builds reproduced all eleven unsigned files that come from the
+compiler. No output program needs to run.
 
 ```sh
 python3 research/installer-fixtures/inno.py examples out
-diff -rq -x 'signed-*' tests/fixtures/inno out
+diff -rq -x 'signed-*' -x encrypted.bin -x records.txt tests/fixtures/inno out
 cargo test --locked --all-features -p arcforge-core --lib -- provider_tests::inno::
 ```
 
-The packaged CLI runs the solid zlib fixture against the [conformance
-manifest](conformance.md). To repeat the independent check, copy that
+The packaged CLI runs the solid zlib fixture and the encrypted one against the
+[conformance manifest](conformance.md). To repeat the independent check, copy that
 sample to an empty directory as `Notes.exe`, then use
 `innoextract --silent -d files Notes.exe` and compare the files under
 `files/app` with the original inputs.
