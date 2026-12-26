@@ -167,6 +167,10 @@ impl Interpretation {
             Confidence::Structure if self.offset == 0 => {
                 format!("{label} archive inside the file")
             }
+            #[cfg(not(arcforge_variant = "unpacker-free"))]
+            Confidence::Structure if self.provider == super::super::views::disk::PROVIDER => {
+                format!("{label} at byte {}", group_digits(self.offset))
+            }
             Confidence::Structure => {
                 format!("{label} archive at byte {}", group_digits(self.offset))
             }
@@ -764,7 +768,7 @@ fn after_program(
     length: u64,
 ) -> Result<Option<Interpretation>, ArchiveError> {
     let (format, label, confidence) = match archive {
-        ProgramArchive::Contents { format, .. } => {
+        ProgramArchive::Contents { format, .. } | ProgramArchive::Volume { format, .. } => {
             let variant = provider
                 .descriptor
                 .variants
@@ -774,7 +778,11 @@ fn after_program(
             (
                 variant.id.clone(),
                 variant.label.clone(),
-                Confidence::Contents,
+                if matches!(archive, ProgramArchive::Volume { .. }) {
+                    Confidence::Structure
+                } else {
+                    Confidence::Contents
+                },
             )
         }
         _ => {
@@ -784,7 +792,7 @@ fn after_program(
     };
     let (id, offset, evidence, start) = match archive {
         ProgramArchive::None => return Ok(None),
-        ProgramArchive::Contents { start, .. } => (
+        ProgramArchive::Contents { start, .. } | ProgramArchive::Volume { start, .. } => (
             format!("{format}@{start}"),
             start,
             format!(

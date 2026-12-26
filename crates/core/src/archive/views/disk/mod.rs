@@ -6,8 +6,12 @@ mod apple;
 mod cramfs;
 mod squashfs;
 pub(super) const SQUASHFS: &str = "squashfs";
+mod ahead;
+mod decoder;
+mod lzo;
 mod packed;
 mod unix;
+pub(super) use ahead::{Blocks, Work};
 pub(super) use packed::Block;
 pub(super) const CRAMFS: &str = "cramfs";
 mod udif;
@@ -35,7 +39,8 @@ mod disc;
 pub(super) use disc::{CUE, ISZ, MDS, NRG, is_set as is_disc_set};
 
 use super::super::registry::{
-    ArchivePlacement, ArchiveProvider, OpenedArchive, ProviderSource, SignatureProbe, SourceView,
+    ArchivePlacement, ArchiveProvider, OpenedArchive, ProgramSearch, ProviderSource,
+    SignatureProbe, SourceView,
 };
 use super::super::source::{
     HostFile, ImageOrigin, ReadMeter, ReadSource, SidecarAccess, SourceWindow,
@@ -239,7 +244,11 @@ fn signature(prefix: &[u8]) -> Option<&'static str> {
 }
 
 fn variant(id: &str, label: &str) -> FormatCapabilities {
-    let codecs = if id == SQUASHFS || id == ISO {
+    let codecs = if id == SQUASHFS {
+        ["stored", "deflate", "lzma2", "lzma", "lzo", "lz4", "zstd"]
+            .map(String::from)
+            .to_vec()
+    } else if matches!(id, ISO | VMDK | QCOW) {
         vec!["stored".into(), "deflate".into()]
     } else if id == ISZ {
         vec!["stored".into(), "deflate".into(), "bzip2".into()]
@@ -558,6 +567,18 @@ impl ArchiveProvider for DiskProvider {
         }
         views
     }
+    fn recognizes_after_program(&self, prefix: &[u8]) -> bool {
+        squashfs::program::is_program(prefix)
+    }
+    fn locate_after_program(
+        &self,
+        file: &std::fs::File,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _: &OpenProgressSink,
+    ) -> Result<ProgramSearch, ArchiveError> {
+        squashfs::program::locate(file, limits, cancel)
+    }
     fn meters_reads(&self) -> bool {
         true
     }
@@ -618,10 +639,18 @@ impl ArchiveProvider for DiskProvider {
         _: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<Option<OpenedArchive>, ArchiveError> {
-        if matches!(placement, ArchivePlacement::AfterProgram { .. }) {
-            return Ok(None);
-        }
-        self.open_region(source, None, sidecars, limits, cancel, progress)
+        let window = match placement {
+            ArchivePlacement::Whole => None,
+            ArchivePlacement::AfterProgram { start: None } => return Ok(None),
+            ArchivePlacement::AfterProgram { start: Some(start) } => {
+                let length = source.file.metadata()?.len();
+                let rest = length
+                    .checked_sub(start)
+                    .ok_or(ArchiveError::SourceChanged)?;
+                Some(SourceWindow::new(start, rest)?)
+            }
+        };
+        self.open_region(source, window, sidecars, limits, cancel, progress)
             .map(Some)
     }
     fn open_window(

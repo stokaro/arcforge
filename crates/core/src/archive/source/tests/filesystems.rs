@@ -7,6 +7,7 @@ mod ext;
 mod hfs;
 mod ntfs;
 mod optical;
+mod squashfs;
 use super::*;
 use std::io::Read as _;
 

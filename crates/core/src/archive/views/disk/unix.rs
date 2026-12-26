@@ -20,6 +20,19 @@ impl Inode {
         at: u64,
         pieces: Vec<Piece>,
     ) -> Result<(), ArchiveError> {
+        self.publish_with(ix, path, name, at, pieces, Vec::new())
+    }
+
+    /// Add the item with more details than its inode has.
+    pub fn publish_with(
+        &self,
+        ix: &mut Index<'_>,
+        path: String,
+        name: &[u8],
+        at: u64,
+        pieces: Vec<Piece>,
+        more: Vec<FormatDetail>,
+    ) -> Result<(), ArchiveError> {
         let kind = match self.mode & 0xf000 {
             0x8000 => EntryKind::File,
             0x4000 => EntryKind::Directory,
@@ -35,6 +48,7 @@ impl Inode {
         if let Some(device) = self.device {
             details.push(FormatDetail::new("Device number", device.to_string()))
         }
+        details.extend(more);
         let id = ix.add(path, name, at, pieces, details)?;
         let row = ix.row_mut(id);
         row.unix_mode = Some(self.mode);

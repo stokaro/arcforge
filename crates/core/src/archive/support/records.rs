@@ -275,11 +275,7 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         version: env!("CARGO_PKG_VERSION"),
         route: ProviderRoute::NativeRust,
         distribution: Distribution::Bundled,
-        dependencies: &[Dependency {
-            name: "crc32fast",
-            version: "1.5.6",
-            features: &[],
-        }],
+        dependencies: DISK_DEPENDENCIES,
         targets: SIX_TARGETS,
         entry_point: "registered: checked disk signatures and an explicit raw disk view",
     },
@@ -5593,6 +5589,11 @@ pub const RECORDS: &[FormatRecord] = &[
                 "deflate",
                 "SquashFS gzip compression, including shared fragments.",
             ),
+            package_codec("lzma2", "XZ streams, also with a filter for programs."),
+            package_codec("lzma", "The older LZMA streams."),
+            package_codec("lzo", "LZO1X streams."),
+            package_codec("lz4", "LZ4 blocks."),
+            package_codec("zstd", "Zstandard frames."),
         ],
         operations: COMPRESSED_VOLUME_OPERATIONS,
         ..volume(
@@ -5600,7 +5601,7 @@ pub const RECORDS: &[FormatRecord] = &[
             "SquashFS volume",
             29,
             &["sqfs", "squashfs"],
-            "Little-endian SquashFS 4.0 with zlib or stored blocks, without extended attributes or custom compressor options. See [Disk images](disk-images.md).",
+            "SquashFS 4.0 with each of its compressors and blocks up to 1 MiB. Info shows extended attributes and the options of the compressor. An image behind a program, as in an AppImage, is a choice under Open As. Older versions are named and not read. See [Disk images](disk-images.md#compressed-file-systems-118).",
         )
     },
     volume(

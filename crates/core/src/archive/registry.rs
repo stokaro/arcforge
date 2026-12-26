@@ -581,6 +581,9 @@ pub enum ProgramArchive {
     /// A known installer layout in the program's overlay. As with packages
     /// inside XAR, prefer its contents and keep the enclosing file available.
     Contents { format: &'static str, start: u64 },
+    /// A file system that the program mounts. It is a choice beside the view
+    /// of the program.
+    Volume { format: &'static str, start: u64 },
     /// One follows whose headers are encrypted: where it starts shows only
     /// once it is opened with its password.
     Encrypted,

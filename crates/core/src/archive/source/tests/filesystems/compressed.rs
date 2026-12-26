@@ -142,9 +142,9 @@ fn squashfs_charges_decoded_metadata_separately_and_rejects_a_second_attempt() {
     ));
     assert_eq!(b.usage().memory_bytes, 0);
     let mut d = SQ.to_vec();
-    d[20] = 6;
+    d[20] = 7;
     assert!(
-        matches!(open(&f.write("other",&d),&budget(),None),Err(ArchiveError::Unsupported(e))if e.contains("SquashFS")&&e.contains('6'))
+        matches!(open(&f.write("other",&d),&budget(),None),Err(ArchiveError::Unsupported(e))if e.contains("SquashFS")&&e.contains('7'))
     );
 }
 

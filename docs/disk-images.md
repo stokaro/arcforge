@@ -322,10 +322,23 @@ omits the packed size when that space cannot be attributed to one file.
 | Image | Layout | Integrity and limits |
 | --- | --- | --- |
 | CramFS | Version 2 in either byte order, 4 KiB pages, sorted directories, standard block pointers, zlib. | Opening checks CRC-32 over the declared image including data. Each page must decode to its declared length. No boot prefix, holes flag or extended pointers. |
-| SquashFS | Little-endian version 4.0 with the gzip compressor, stored or zlib blocks from 4 KiB to 1 MiB, sparse runs, shared fragments and optional export table. | Check inode, directory, ID, fragment and lookup references. Stored blocks have no checksum. No extended attributes, custom compressor options or other codecs. |
+| SquashFS | Version 4.0 with gzip, xz (also with its filters for programs), zstd, lzo, lz4 or lzma, blocks from 4 KiB to 1 MiB, sparse runs, shared fragments, and links and special files. Images of squashfs-tools and of squashfs-tools-ng. | Check inode, directory, ID and fragment references. Stored blocks have no checksum. Versions 1 to 3 are named and not read. |
+
+Info shows the compressor of a SquashFS image, the options that it was given,
+and the extended attributes of each file. Extraction does not write the
+attributes. A damaged attribute table is a warning and leaves the files
+readable. A name that is not UTF-8 is shown with `�` for each byte that cannot
+be read.
+
+An AppImage is a program with a SquashFS image behind it. It opens as the
+program, and **Open As → SquashFS volume** shows the files. On the command
+line, `afc list Tool.AppImage --open-as squashfs`.
 
 The portable reader uses the same block decoder and traversal limits on
-all three desktops. Metadata expansion, output bytes, scratch space and
+all three desktops. Small files that follow each other often share a
+compressed block, which is decoded once for them. The LZO decoder is
+ArcForge's own, written from the
+[description of the stream](https://docs.kernel.org/staging/lzo.html). Metadata expansion, output bytes, scratch space and
 bytes decoded for another file count toward the corresponding budgets.
 The CramFS checksum consumes read time and a temporary buffer. Listing
 a large file does not use up the metadata allowance on its contents.
@@ -343,6 +356,15 @@ describe the layouts. The remaining variants are outside the
 ArcForge never invokes a mount helper or another archive manager.
 
 ### Reproduce the compressed volume checks
+
+[squashfs.py](../research/disk-fixtures/squashfs.py) makes one image for each
+compressor, one with options, one with extended attributes and two with
+squashfs-tools-ng. `unsquashfs` 4.6.1 reads each of them back.
+
+```sh
+python3 research/disk-fixtures/squashfs.py squashfs
+cargo test --locked -p arcforge-core --all-features --lib -- source::tests::filesystems::squashfs::
+```
 
 The [generator](../research/disk-fixtures/compressed.py) uses
 `mksquashfs` and `unsquashfs` 4.7.5, plus `mkfs.cramfs` and
