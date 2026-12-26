@@ -191,7 +191,10 @@ pub(super) struct Index<'a> {
     metadata_read: u64,
     retained: u64,
     decoded: u64,
-    memory: Option<super::super::source::Reservation>,
+    /// The need up to which the free memory does not have to be measured.
+    measured: u64,
+    /// Whether the traversal counts the buffers of [`Self::with_scratch`].
+    books_scratch: bool,
     hash: Sha256,
     entries: Vec<ArchiveEntry>,
     items: Vec<Item>,
@@ -242,7 +245,8 @@ impl<'a> Index<'a> {
             metadata_read: 0,
             retained: 0,
             decoded: 0,
-            memory: None,
+            measured: 0,
+            books_scratch: false,
             hash: Sha256::new().chain_update(source.len().to_le_bytes()),
             mark_path,
             input: None,
@@ -369,20 +373,21 @@ impl<'a> Index<'a> {
             .retained
             .checked_add(n)
             .ok_or_else(|| bad("index size overflow"))?;
-        self.limits.decoder_memory.check(self.retained)?;
-        if let Some(held) = &mut self.memory {
-            held.grow(self.retained.saturating_sub(held.bytes()))?;
-        }
-        Ok(())
+        self.limits
+            .decoder_memory
+            .check_growing(self.retained, &mut self.measured)
     }
 
-    /// Keep a high-water reservation for the live tables and decoder
-    /// scratch until a compressed file system finishes opening.
-    pub(super) fn track_memory(&mut self) -> Result<(), ArchiveError> {
-        if let Some(b) = &self.meter.traversal {
-            self.memory = Some(b.reserve_memory(self.retained)?);
-        }
-        Ok(())
+    /// Give back what was retained for tables that are gone.
+    pub fn release(&mut self, n: u64) {
+        self.retained = self.retained.saturating_sub(n);
+    }
+
+    /// Count the buffers of a decoder in the traversal, too. What the list
+    /// keeps is not one of them: it grows with the archive, and only the
+    /// memory of the computer limits it.
+    pub(super) fn book_scratch(&mut self) {
+        self.books_scratch = true;
     }
 
     pub(super) fn remaining_decode(&self) -> u64 {
@@ -411,6 +416,10 @@ impl<'a> Index<'a> {
         n: u64,
         f: impl FnOnce(&mut Self) -> Result<T, ArchiveError>,
     ) -> Result<T, ArchiveError> {
+        let _held = match &self.meter.traversal {
+            Some(budget) if self.books_scratch => Some(budget.reserve_memory(n)?),
+            _ => None,
+        };
         self.retain(n)?;
         let result = f(self);
         self.retained -= n;
@@ -465,7 +474,7 @@ impl<'a> Index<'a> {
         }
         self.limits
             .decoder_memory
-            .check(self.retained.saturating_add(span.len))?;
+            .check_growing(self.retained.saturating_add(span.len), &mut self.measured)?;
         let bytes = self.read_span(span)?;
         self.metadata_read += span.len;
         Ok(bytes)

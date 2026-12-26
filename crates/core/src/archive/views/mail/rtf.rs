@@ -33,7 +33,7 @@ pub(super) fn inspect(ix: &mut Index<'_>, value: Span) -> Result<Piece, ArchiveE
     if stream.size > ix.remaining_decode() {
         return Err(ArchiveError::LimitExceeded("decoded RTF bytes".into()));
     }
-    ix.track_memory()?;
+    ix.book_scratch();
     ix.with_scratch(RichText::WORKSPACE, |ix| {
         let mut decoder = Decoder::new(stream);
         let mut at = source.at;

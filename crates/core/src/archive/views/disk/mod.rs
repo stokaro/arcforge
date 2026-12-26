@@ -439,11 +439,11 @@ impl DiskProvider {
                     ));
                 }
                 SQUASHFS => {
-                    ix.track_memory()?;
+                    ix.book_scratch();
                     squashfs::read(&mut ix, whole, &head)?
                 }
                 CRAMFS => {
-                    ix.track_memory()?;
+                    ix.book_scratch();
                     cramfs::read(&mut ix, whole, &head)?
                 }
                 DMG => udif::read(&mut ix, whole, &head)?,

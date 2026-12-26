@@ -24,6 +24,9 @@ use super::ArchiveError;
 /// a check of available memory too: background work takes it unasked.
 pub const BACKGROUND_DECODER_MEMORY: u64 = 256 * 1024 * 1024;
 
+/// How much a need can grow before the memory available is measured again.
+const STEP: u64 = 16 * 1024 * 1024;
+
 /// What a decoder may take.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DecoderMemory {
@@ -95,6 +98,21 @@ impl DecoderMemory {
             None => Ok(()),
             Some(limit) => Err(ArchiveError::MemoryNeeded { needed, limit }),
         }
+    }
+
+    /// [`check`](Self::check) for a need that grows by small amounts, as that
+    /// of a long list does. Measuring reads files of the system, so the memory
+    /// available is measured again only after the need has grown by
+    /// [`STEP`]. `measured` has the need up to which that is not necessary.
+    pub(crate) fn check_growing(self, needed: u64, measured: &mut u64) -> Result<(), ArchiveError> {
+        if needed <= *measured {
+            return Ok(());
+        }
+        self.check(needed)?;
+        if self.unmeasured().is_some_and(|free| needed > free) {
+            *measured = needed.saturating_add(STEP);
+        }
+        Ok(())
     }
 
     /// What work the user started takes without measuring: what background
@@ -293,6 +311,33 @@ pub(crate) mod test_memory {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A list asks for each of its millions of items.
+    #[test]
+    fn a_need_that_grows_by_small_amounts_is_measured_in_steps() {
+        let _memory = test_memory::set(1024 * MIB);
+        let mut measured = 0;
+        let mut needed = 0;
+        let refused = loop {
+            needed += 4096;
+            if let Err(error) = DecoderMemory::Available.check_growing(needed, &mut measured) {
+                break error;
+            }
+        };
+        assert!(matches!(refused, ArchiveError::MemoryNeeded { .. }));
+        assert!(
+            (1024 * MIB..=1040 * MIB + 4096).contains(&needed),
+            "{needed}"
+        );
+        assert!(test_memory::measured() <= 50, "{}", test_memory::measured());
+        // A bound that the user set or that work in the background has holds
+        // to the byte.
+        for memory in [DecoderMemory::Allowed(MIB), DecoderMemory::Background(MIB)] {
+            let mut measured = 0;
+            assert!(memory.check_growing(MIB, &mut measured).is_ok());
+            assert!(memory.check_growing(MIB + 1, &mut measured).is_err());
+        }
+    }
 
     const MIB: u64 = 1024 * 1024;
     const GIB: u64 = 1024 * MIB;

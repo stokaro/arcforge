@@ -148,6 +148,22 @@ fn squashfs_charges_decoded_metadata_separately_and_rejects_a_second_attempt() {
     );
 }
 
+/// The traversal counts the buffers of a decoder. The list of the files grows
+/// with the volume and is not one of them.
+#[test]
+fn a_long_list_does_not_count_as_a_buffer_of_the_traversal() {
+    let image = include_bytes!("../../../../../../../tests/fixtures/disk/squashfs/many-names.sqfs");
+    let f = Folder::new();
+    // The blocks of a file take up to 5 MiB, and the 3,000 names 3 MiB more.
+    let limits = TraversalLimits {
+        max_memory_bytes: 6 << 20,
+        ..Default::default()
+    };
+    let b = TraversalBudget::new(limits, &CancellationToken::new());
+    let doc = open(&f.write("names", image), &b, None).unwrap();
+    assert_eq!(doc.entries.len(), 3000);
+}
+
 #[test]
 fn cramfs_image_crc_spends_reads_and_scratch_but_not_metadata_bytes() {
     let f = Folder::new();

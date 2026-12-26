@@ -20,17 +20,33 @@ pub(super) enum Form {
 /// The header of a grain.
 pub(super) const GRAIN: u32 = 12;
 
+/// A large disk has millions of them, so each takes 16 bytes.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Cluster {
     /// Where it is, and the most that it takes there.
     pub at: u64,
     pub len: u32,
-    /// The size of its data.
-    pub size: u32,
+    /// The order of the size of its data, which is a power of two.
+    order: u8,
     pub form: Form,
 }
 
 impl Cluster {
+    pub fn new(at: u64, len: u64, size: u64, form: Form) -> Result<Self, ArchiveError> {
+        let len = u32::try_from(len).ok().filter(|_| size.is_power_of_two());
+        Ok(Self {
+            at,
+            len: len.ok_or_else(|| bad("invalid compressed cluster"))?,
+            order: size.ilog2() as u8,
+            form,
+        })
+    }
+
+    /// The size of its data.
+    pub fn size(&self) -> u64 {
+        1 << self.order
+    }
+
     fn codec(&self) -> Codec {
         match self.form {
             Form::Bare(codec) => codec,
@@ -39,13 +55,13 @@ impl Cluster {
     }
 
     pub fn workspace(&self) -> u64 {
-        let size = u64::from(self.size);
+        let size = self.size();
         u64::from(self.len) + size + self.codec().workspace(size)
     }
 
     /// The share of its stored bytes that `len` bytes of data have.
     pub fn stored(&self, len: u64) -> u64 {
-        (u64::from(self.len) * len).div_ceil(u64::from(self.size.max(1)))
+        (u64::from(self.len) * len).div_ceil(self.size())
     }
 }
 
@@ -76,7 +92,7 @@ impl Cache {
                 self.kept.push_back(kept);
             }
         } else {
-            let mut data = self.room(u64::from(cluster.size));
+            let mut data = self.room(cluster.size());
             self.read(cluster, source, charged, &mut data)?;
             self.kept.push_back((cluster.at, data));
         }
@@ -129,9 +145,9 @@ impl Cache {
             }
         };
         self.decoder
-            .decode(cluster.codec(), packed, data, cluster.size as usize)?;
+            .decode(cluster.codec(), packed, data, cluster.size() as usize)?;
         // The last grain of a disk can end with the disk.
-        if data.len() != cluster.size as usize && cluster.form != Form::Grain {
+        if data.len() as u64 != cluster.size() && cluster.form != Form::Grain {
             return Err(bad("wrong compressed cluster length"));
         }
         Ok(())
