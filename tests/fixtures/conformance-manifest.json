@@ -2484,9 +2484,7 @@
       "creator": {"name": "qemu-img", "version": "10.0.13", "generator": "research/disk-fixtures/linked.py"},
       "input_sha256": "a2e478a18503d53de4e83ff92209dc7c3ef8ccc34ccae9ddaab0fd7ae84506b3",
       "expected_by": {"name": "qemu-img", "version": "10.0.13"},
-      "entries": [
-        {"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}
-      ],
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}],
       "test": "unverified"
     },
     {
@@ -2498,9 +2496,7 @@
       "creator": {"name": "qemu-img", "version": "10.0.13", "generator": "research/disk-fixtures/linked.py"},
       "input_sha256": "8b225c454fc1ffef3f127f6ae797ebe12ba6e50c2335f397aae68d29e9ecdc0b",
       "expected_by": {"name": "qemu-img", "version": "10.0.13"},
-      "entries": [
-        {"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}
-      ],
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}],
       "test": "unverified"
     },
     {
@@ -2512,9 +2508,7 @@
       "creator": {"name": "qemu-img", "version": "10.0.13", "generator": "research/disk-fixtures/linked.py"},
       "input_sha256": "614097bb6a0ddf1076cc23f602cfe9a47c75c6cf3c18940d33a6c570088af17b",
       "expected_by": {"name": "qemu-img", "version": "10.0.13"},
-      "entries": [
-        {"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}
-      ],
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}],
       "test": "unverified"
     },
     {
