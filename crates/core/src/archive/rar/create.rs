@@ -132,6 +132,23 @@ fn check_volume_names(
     target: &DestinationParent,
     options: &RarWriteOptions,
 ) -> Result<(), ArchiveError> {
+    match volume_names_taken(target, options)?.first() {
+        Some(found) => Err(ArchiveError::DestinationExists(
+            target
+                .parent_path
+                .join(found)
+                .to_string_lossy()
+                .into_owned(),
+        )),
+        None => Ok(()),
+    }
+}
+
+/// The names in the destination folder that a volume of the set can have.
+pub(in crate::archive) fn volume_names_taken(
+    target: &DestinationParent,
+    options: &RarWriteOptions,
+) -> Result<Vec<std::ffi::OsString>, ArchiveError> {
     let naming = VolumeNaming::of(options.version.archive_version());
     let recovery = options.recovery_volumes.is_some();
     let no_name = || ArchiveError::InvalidDestination("the set has no first volume name".into());
@@ -159,6 +176,7 @@ fn check_volume_names(
     if naming != VolumeNaming::Old && ours.is_none() {
         return Err(no_name());
     }
+    let mut taken = Vec::new();
     for entry in target.parent.entries()? {
         let name = entry?.file_name();
         // A recovery volume `name.partNN.rev` is checked as the volume
@@ -182,17 +200,11 @@ fn check_volume_names(
                 })
         };
         if could_be_ours {
-            let found = as_volume.map_or(name, |(found, _)| found);
-            return Err(ArchiveError::DestinationExists(
-                target
-                    .parent_path
-                    .join(&found)
-                    .to_string_lossy()
-                    .into_owned(),
-            ));
+            taken.push(as_volume.map_or(name, |(found, _)| found));
         }
     }
-    Ok(())
+    taken.sort();
+    Ok(taken)
 }
 
 /// For `name.partNN.rev`, the name as found and `name.partNN.rar`.
@@ -1098,6 +1110,22 @@ thread_local! {
     /// as a user can while the set is opened again.
     pub(super) static CANCEL_AFTER_PUBLICATION: std::cell::Cell<bool> =
         const { std::cell::Cell::new(false) };
+}
+
+/// The name of volume `index`, from 1, of the `total` volumes of the new
+/// set `destination`.
+pub fn volume_file_name(
+    destination: &Path,
+    version: RarVersion,
+    index: u64,
+    total: u64,
+) -> Option<PathBuf> {
+    volume_name::for_writing(
+        destination,
+        VolumeNaming::of(version.archive_version()),
+        usize::try_from(index.checked_sub(1)?).ok()?,
+        usize::try_from(total).ok()?,
+    )
 }
 
 /// The file names of a `total`-volume set named from `destination`, as rars

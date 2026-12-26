@@ -1126,6 +1126,12 @@ pub enum ArchiveError {
     /// The filter for an extraction takes none of the selected entries.
     FilterTakesNothing,
     DestinationExists(String),
+    /// Parts of an earlier archive with the same name are where the parts of
+    /// a new one go. Nothing replaces them, and one that stays would be read
+    /// as a part of the new archive.
+    EarlierVolumes {
+        paths: Vec<String>,
+    },
     DestinationChanged,
     /// Extraction into an existing folder stopped before writing because
     /// these outputs exist and their choice is Stop, or does not apply to
@@ -1236,6 +1242,9 @@ pub enum ArchiveError {
     },
 }
 
+/// The files that [`ArchiveError::EarlierVolumes`] names in its text.
+const EARLIER_VOLUMES_NAMED: usize = 3;
+
 impl fmt::Display for ArchiveError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -1344,6 +1353,16 @@ impl fmt::Display for ArchiveError {
             }
             Self::DestinationExists(path) => {
                 write!(f, "destination already exists: {}", Quoted(path))
+            }
+            Self::EarlierVolumes { paths } => {
+                f.write_str("the folder has parts of an earlier archive with this name: ")?;
+                for (index, path) in paths.iter().take(EARLIER_VOLUMES_NAMED).enumerate() {
+                    write!(f, "{}{}", if index == 0 { "" } else { ", " }, Quoted(path))?;
+                }
+                if paths.len() > EARLIER_VOLUMES_NAMED {
+                    write!(f, " and {} more", paths.len() - EARLIER_VOLUMES_NAMED)?;
+                }
+                f.write_str(". They would break the new archive. Move them away or choose another name")
             }
             Self::DestinationChanged => f.write_str("destination changed during the operation"),
             Self::OutputConflicts { count, paths } => {

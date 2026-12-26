@@ -157,9 +157,9 @@ impl From<ArchiveError> for Error {
             ArchiveError::PasswordRequired { .. } => ErrorCode::PasswordRequired,
             ArchiveError::HashMismatch { .. } => ErrorCode::ChecksumMismatch,
             ArchiveError::UnsafeEntryPath { .. } => ErrorCode::UnsafePath,
-            ArchiveError::DestinationExists(_) | ArchiveError::OutputConflicts { .. } => {
-                ErrorCode::DestinationExists
-            }
+            ArchiveError::DestinationExists(_)
+            | ArchiveError::EarlierVolumes { .. }
+            | ArchiveError::OutputConflicts { .. } => ErrorCode::DestinationExists,
             ArchiveError::InsufficientSpace { .. } | ArchiveError::SpoolSpace { .. } => {
                 ErrorCode::InsufficientSpace
             }

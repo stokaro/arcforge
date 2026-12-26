@@ -2,9 +2,14 @@
 
 mod batch;
 mod controls;
+mod volumes;
 
 pub use batch::*;
 pub use controls::{CompressionPlan, WriterControl};
+pub use volumes::{
+    MAX_SPLIT_ZIP_VOLUME_SIZE, MIN_VOLUME_SIZE, VOLUME_SIZES, VolumeEstimate, VolumeKind,
+    VolumeOptions, earlier_volumes, volume_size_label,
+};
 
 use std::ops::RangeInclusive;
 use std::path::Path;
@@ -278,6 +283,10 @@ pub struct CreateOptions {
     pub size_mode: ZipSizeMode,
     /// Publish the remaining inputs when the confirmed preview lists problems.
     pub skip_problems: bool,
+    /// Write the archive in several parts instead of one file. The volumes
+    /// of a RAR are in its own options: [`Self::volumes`] has either.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub volumes: Option<VolumeOptions>,
 }
 
 impl Default for CreateOptions {
@@ -287,6 +296,7 @@ impl Default for CreateOptions {
             compression: CreateCompression::Deflate { level: 6 },
             size_mode: ZipSizeMode::default(),
             skip_problems: false,
+            volumes: None,
         }
     }
 }
@@ -311,6 +321,10 @@ pub enum CreatePhase {
     /// Writing the recovery volumes of a new RAR volume set; the bytes
     /// count the set's volumes as they are read.
     RecoveryVolumes,
+    /// Cutting an archive that was written and checked as one file into its
+    /// parts; the bytes count what is copied. A format that writes its
+    /// parts directly has no such phase.
+    Splitting,
     Publishing,
 }
 
@@ -398,6 +412,7 @@ pub fn check_creation_options(
     if encrypted && let Some(problem) = options.format.encryption_problem(false) {
         return Err(ArchiveError::Unsupported(problem));
     }
+    check_volumes(options)?;
     let inputs = &*inputs.for_format(&options.format);
     match &options.format {
         CreateFormat::Zip => {
@@ -483,6 +498,18 @@ pub fn create_archive(
     create_archive_encrypted(inputs, destination, options, None, limits, cancel, progress)
 }
 
+fn check_volumes(options: &CreateOptions) -> Result<(), ArchiveError> {
+    if let Some(problem) = options.volumes_problem() {
+        return Err(ArchiveError::Unsupported(problem));
+    }
+    if options.volumes.is_some() {
+        return Err(ArchiveError::Unsupported(
+            "ArcForge writes only RAR archives in parts so far".into(),
+        ));
+    }
+    Ok(())
+}
+
 fn check_encryption(
     options: &CreateOptions,
     encryption: Option<&NewArchiveEncryption>,
@@ -510,6 +537,7 @@ pub fn create_archive_encrypted(
 ) -> Result<CreatedArchive, ArchiveError> {
     super::capabilities::require_creating()?;
     check_encryption(options, encryption)?;
+    check_volumes(options)?;
     // A format that does not store links leaves them out, and its report
     // counts them as skipped.
     let inputs = &*inputs.for_format(&options.format);

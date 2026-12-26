@@ -539,6 +539,7 @@ fn created(sample: &CreateProgress, number: Option<(usize, usize)>) -> ProgressS
         CreatePhase::Writing => "Writing",
         CreatePhase::Verifying => "Verifying",
         CreatePhase::RecoveryVolumes => "Writing recovery volumes",
+        CreatePhase::Splitting => "Splitting",
         CreatePhase::Publishing => "Publishing",
     }
     .to_owned();
