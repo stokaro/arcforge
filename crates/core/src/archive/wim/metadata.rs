@@ -37,8 +37,8 @@ pub(super) const ARCHIVE: u32 = 0x20;
 pub(super) const REPARSE_POINT: u32 = 0x400;
 pub(super) const ENCRYPTED: u32 = 0x4000;
 
-pub(super) const SYMLINK_TAG: u32 = 0xA000_000C;
-pub(super) const JUNCTION_TAG: u32 = 0xA000_0003;
+pub(in crate::archive) const SYMLINK_TAG: u32 = 0xA000_000C;
+pub(in crate::archive) const JUNCTION_TAG: u32 = 0xA000_0003;
 const NAME_SURROGATE: u32 = 0x2000_0000;
 
 /// A stream of a file besides its main one.

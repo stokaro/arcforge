@@ -117,6 +117,8 @@ pub(super) enum Piece {
     Disk(Arc<super::disk::Mapping>),
     Udif(Arc<super::disk::Udif>),
     Packed(super::disk::Block),
+    /// The data of a file that NTFS or Windows compressed on its volume.
+    Ntfs(Box<super::disk::NtfsPacked>),
     /// Text-encoded bytes of the source, decoded as they are read: a MIME
     /// part in base64 or quoted-printable.
     Transfer(super::mail::Transfer),
@@ -578,6 +580,13 @@ impl<'a> Index<'a> {
                     workspace = workspace.max(block.memory());
                     block.len()
                 }
+                Piece::Ntfs(packed) => {
+                    input = input
+                        .checked_add(packed.stored())
+                        .ok_or_else(|| bad("compressed length overflow"))?;
+                    workspace = workspace.max(packed.memory());
+                    packed.len()
+                }
                 Piece::RichText(body) => {
                     let span = body.source;
                     Span::whole(self.source.len()).part(span.at, span.len)?;
@@ -677,6 +686,7 @@ impl<'a> Index<'a> {
             Piece::Transfer(transfer) => Some(transfer.encoding.name()),
             Piece::RichText(_) => Some("LZFu"),
             Piece::StuffIt(fork) => Some(fork.codec()),
+            Piece::Ntfs(packed) => Some(packed.codec()),
             _ => None,
         }) {
             row.container.codec = Some(encoding.into());

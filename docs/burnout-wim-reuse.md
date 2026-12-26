@@ -3,6 +3,8 @@
 The WIM reader ([decision](decisions/wim-provider.md), [contract](wim.md))
 takes its three decompressors and the layout of a directory entry from
 burnout-wim. This page records what was copied and what ArcForge changed.
+The [NTFS reader](disk-images.md#ntfs-1098) uses the XPRESS and LZX
+decompressors as well, for files that Windows compressed on a volume.
 
 ## Pinned source
 

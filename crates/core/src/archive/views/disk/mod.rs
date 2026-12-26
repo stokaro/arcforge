@@ -30,6 +30,7 @@ mod hfs;
 mod mac;
 mod mbr;
 mod ntfs;
+pub(super) use ntfs::Packed as NtfsPacked;
 mod optical;
 pub(super) use optical::{ISO, UDF};
 mod disc;
@@ -242,6 +243,10 @@ fn variant(id: &str, label: &str) -> FormatCapabilities {
         vec!["stored".into(), "deflate".into(), "bzip2".into()]
     } else if id == CRAMFS {
         vec!["deflate".into()]
+    } else if id == NTFS {
+        ["stored", "lznt1", "xpress", "lzx"]
+            .map(String::from)
+            .to_vec()
     } else if matches!(id, hfs::HFSPLUS | hfs::HFSX | apfs::APFS) {
         vec!["stored".into(), "deflate".into(), "lzfse".into()]
     } else if id == DMG {

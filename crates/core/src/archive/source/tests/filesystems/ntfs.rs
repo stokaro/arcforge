@@ -1,4 +1,7 @@
+use super::ext::{detail, fact, mutate};
 use super::*;
+use crate::archive::{EntryKind, EntryLink};
+use sha2::Digest as _;
 
 const IMAGE: &[u8] = include_bytes!("../../../../../../../tests/fixtures/disk/ntfs.img.gz");
 const MFT: usize = 4 * 4096;
@@ -40,71 +43,6 @@ fn reads_resident_and_nonresident_ntfs_files_by_live_index_reference() {
 }
 
 #[test]
-fn ntfs_refuses_incomplete_records_invalid_maps_and_stale_directory_references() {
-    let original = image(IMAGE);
-    invalid(&original[..original.len() - 1], "range");
-    for (offset, change, message) in [
-        (SMALL + 510, 1, "update sequence"),
-        (INDEX + 1022, 1, "update sequence"),
-        (LARGE + 44, 1, "record number"),
-        (SMALL + 356, 40, "attribute length"),
-        (MFT + 256 + 66, 2, "mft"),
-        (FILE_DATA + 65, 1, "run"),
-        (FILE_DATA + 64, 0xd1, "run"),
-        (FILE_DATA + 56, 1, "initialized"),
-        (BITMAP + 361 / 8, 2, "unallocated"),
-        (8192 + 8, 1, "reference"),
-        (INDEX + 1240 + 6, 1, "reference"),
-        (INDEX + 1240 + 82, 1, "name"),
-        (INDEX + 1240 + 8, 112, "index entry"),
-        (INDEX + 24 + 4, 0x80, "index"),
-        (SMALL + 128 + 24, 1, "parent"),
-        (SMALL + 20, 48, "attribute"),
-    ] {
-        let mut b = original.clone();
-        b[offset] ^= change;
-        invalid(&b, message);
-    }
-    let mut b = original;
-    b[FILE_DATA + 66..FILE_DATA + 68].copy_from_slice(&4u16.to_le_bytes());
-    invalid(&b, "overlap");
-}
-
-#[test]
-fn ntfs_has_no_implicit_stream_link_or_reparse_fallback() {
-    let original = image(IMAGE);
-    for (offset, value, reason) in [
-        (LARGE + 18, 2, "link"),
-        (LARGE + 113, 4, "reparse"),
-        (FILE_DATA + 12, 1, "compress"),
-        (FILE_DATA + 13, 64, "encrypt"),
-        (LARGE + 240, 32, "attribute list"),
-        (SMALL + 352 + 9, 1, "stream"),
-    ] {
-        let f = Folder::new();
-        let mut b = original.clone();
-        if offset == SMALL + 352 + 9 {
-            // Keep both a valid two-byte name and a valid resident value.
-            b[SMALL + 356..SMALL + 360].copy_from_slice(&48u32.to_le_bytes());
-            b[SMALL + 376..SMALL + 378].copy_from_slice(&[b'a', 0]);
-            b[SMALL + 384..SMALL + 396].copy_from_slice(b"Blue notes.\n");
-            b[SMALL + 400..SMALL + 404].fill(0xff);
-            b[SMALL + 362] = 24;
-            b[SMALL + 372] = 32;
-            b[SMALL + 24..SMALL + 28].copy_from_slice(&408u32.to_le_bytes());
-        }
-        b[offset] = value;
-        match open(&f.write("volume", &b), &budget(), None) {
-            Err(ArchiveError::Unsupported(s)) => {
-                assert!(s.to_lowercase().contains(reason), "{s}: expected {reason}")
-            }
-            Err(e) => panic!("{e}: expected unsupported {reason}"),
-            Ok(_) => panic!("unexpected {reason}"),
-        }
-    }
-}
-
-#[test]
 fn empty_nonresident_ntfs_data_has_no_last_cluster() {
     let mut b = image(IMAGE);
     let a = &mut b[FILE_DATA..FILE_DATA + 72];
@@ -121,26 +59,7 @@ fn empty_nonresident_ntfs_data_has_no_last_cluster() {
             .is_empty()
     );
     b[FILE_DATA + 24] = 0;
-    invalid(&b, "coverage");
-}
-
-#[test]
-fn the_ntfs_master_table_mirror_must_be_at_the_recorded_cluster() {
-    let mut b = image(IMAGE);
-    let backup = b.len() - 512;
-    for start in [0, backup] {
-        b[start + 56..start + 64].copy_from_slice(&361_u64.to_le_bytes());
-    }
-    invalid(&b, "mirror");
-}
-
-#[test]
-fn hidden_ntfs_system_references_still_match_their_live_records() {
-    for (offset, why) in [(6, "reference"), (84, "name")] {
-        let mut b = image(IMAGE);
-        b[INDEX + 664 + offset] ^= 1;
-        invalid(&b, why);
-    }
+    assert!(problem(&b, "Palette.bin").contains("number of clusters"));
 }
 
 #[test]
@@ -189,4 +108,491 @@ fn ntfs_counts_sparse_ranges_and_uninitialized_tail_as_output_not_input() {
         Err(ArchiveError::LimitExceeded(_))
     ));
     assert!(data.is_empty());
+}
+
+/// The volumes of research/disk-fixtures/ntfs_features.py.
+const FEATURES: &[u8] =
+    include_bytes!("../../../../../../../tests/fixtures/disk/ntfs-features.img.gz");
+const SECTORS: &[u8] =
+    include_bytes!("../../../../../../../tests/fixtures/disk/ntfs-sector-4096.img.gz");
+const CLUSTERS: &[u8] =
+    include_bytes!("../../../../../../../tests/fixtures/disk/ntfs-cluster-128k.img.gz");
+
+fn open_bytes(data: &[u8]) -> Result<(Folder, ArchiveSnapshot), ArchiveError> {
+    let folder = Folder::new();
+    let path = folder.write("volume", data);
+    let doc = open(&path, &budget(), None)?;
+    Ok((folder, doc))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Check a volume against what its generator put there and two other readers
+/// found.
+fn verify(sample: &[u8], volume: &str) -> (Folder, ArchiveSnapshot) {
+    let all: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../../tests/fixtures/disk/ntfs-features.json"
+    ))
+    .unwrap();
+    let want = all[volume].as_object().unwrap();
+    let (folder, doc) = open_bytes(&image(sample)).unwrap();
+    assert_eq!(doc.capabilities().format.id, "ntfs");
+    assert_eq!(doc.session.damage(), None);
+    assert_eq!(fact(&doc, "State").as_deref(), Some("Clean"));
+    let many = |e: &&crate::archive::ArchiveEntry| e.name.display.starts_with("Many/");
+    let listed = doc.entries.iter().filter(|e| !many(e)).count();
+    assert_eq!(listed, want.len(), "{volume}");
+    // An index gives its names in their order.
+    for (n, row) in doc.entries.iter().filter(many).enumerate() {
+        let name = format!("Many/A file with a rather long name, number {n:04}.txt");
+        assert_eq!(row.name.display, name);
+        assert_eq!(
+            read_entry(&doc, row.id).unwrap(),
+            format!("{n}\n").as_bytes()
+        );
+    }
+    let mut links = std::collections::HashMap::new();
+    for (name, item) in want {
+        let context = format!("{volume}: {name}");
+        let row = doc.entry(entry(&doc, name)).unwrap();
+        let text = |key: &str| item.get(key).and_then(|v| v.as_str());
+        assert_eq!(row.modified_time.utc_seconds, Some(1768566600), "{context}");
+        let kind = match text("kind").unwrap() {
+            "directory" => EntryKind::Directory,
+            "file" => EntryKind::File,
+            "symlink" => EntryKind::Symlink,
+            _ => EntryKind::Special,
+        };
+        assert_eq!(row.kind, kind, "{context}");
+        assert_eq!(detail(&doc, name, "Short name").as_deref(), text("short"));
+        if let Some(streams) = item.get("streams") {
+            let streams: Vec<String> = streams
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| format!("{}, {} bytes", s[0].as_str().unwrap(), s[1]))
+                .collect();
+            assert_eq!(
+                detail(&doc, name, "Alternate data streams"),
+                Some(streams.join("; "))
+            );
+            assert!(row.warnings[0].contains("alternate data stream"));
+        }
+        if let Some(target) = text("target") {
+            let Some(EntryLink::Symbolic { target: shown, .. }) = &row.link else {
+                panic!("{context}: {:?}", row.link);
+            };
+            assert_eq!(shown.as_deref(), Some(target), "{context}");
+            assert_eq!(read_entry(&doc, row.id).unwrap(), target.as_bytes());
+        }
+        if let Some(why) = text("unread") {
+            let reason = detail(&doc, name, "Not read").unwrap();
+            assert!(reason.contains(why), "{context}: {reason}");
+            assert!(matches!(
+                read_entry(&doc, row.id),
+                Err(ArchiveError::Unsupported(_))
+            ));
+            assert_eq!(row.container.size, item["size"].as_u64());
+            continue;
+        }
+        if kind != EntryKind::File {
+            continue;
+        }
+        let data = read_entry(&doc, row.id).unwrap();
+        assert_eq!(Some(data.len() as u64), item["size"].as_u64(), "{context}");
+        assert_eq!(row.size, data.len() as u64, "{context}");
+        assert_eq!(
+            hex(&sha2::Sha256::digest(&data)),
+            text("sha256").unwrap(),
+            "{context}"
+        );
+        if let Some(EntryLink::HardLink { source }) = row.link {
+            links.insert(source, row.id);
+            assert!(detail(&doc, name, "Hard links").is_some());
+        }
+    }
+    let shared = want.values().any(|item| item.get("link").is_some());
+    assert_eq!(!links.is_empty(), shared, "{volume}");
+    (folder, doc)
+}
+
+#[test]
+fn every_item_of_an_ntfs_volume_is_read_or_marked() {
+    let (_folder, doc) = verify(FEATURES, "ntfs-features.img");
+    assert_eq!(fact(&doc, "Volume name").as_deref(), Some("Fotos ä"));
+    assert_eq!(fact(&doc, "File system").as_deref(), Some("NTFS 3.1"));
+    let row = |name| doc.entry(entry(&doc, name)).unwrap();
+    let link = |name| match &row(name).link {
+        Some(EntryLink::Symbolic {
+            directory,
+            junction,
+            ..
+        }) => (*directory, *junction),
+        other => panic!("{name}: {other:?}"),
+    };
+    assert_eq!(link("Links/Relative"), (Some(false), false));
+    assert_eq!(link("Links/Absolute"), (Some(true), false));
+    assert_eq!(link("Links/Junction"), (Some(true), true));
+    assert_eq!(
+        detail(&doc, "Links/null", "Device").as_deref(),
+        Some("1, 3")
+    );
+    for (name, codec) in [
+        ("Packed/Words.txt", "lznt1"),
+        ("System/XPRESS8K.txt", "xpress"),
+        ("System/LZX.txt", "lzx"),
+        ("Palette.bin", "stored"),
+    ] {
+        let facts = &row(name).container;
+        assert_eq!(facts.codec.as_deref(), Some(codec), "{name}");
+        assert_eq!(facts.packed_size < facts.size, codec != "stored", "{name}");
+    }
+    // The stream that holds the compressed data is not an extra one.
+    assert_eq!(row("System/LZX.txt").warnings, [""; 0]);
+}
+
+#[test]
+fn ntfs_sectors_of_4_kib_and_clusters_over_64_kib_are_read() {
+    let (_folder, doc) = verify(SECTORS, "ntfs-sector-4096.img");
+    assert_eq!(fact(&doc, "File record size").as_deref(), Some("4096"));
+    let (_folder, doc) = verify(CLUSTERS, "ntfs-cluster-128k.img");
+    assert_eq!(fact(&doc, "Cluster size").as_deref(), Some("131072"));
+}
+
+/// Open a changed volume, and return why the item `name` is not read. The
+/// other file still has its contents.
+fn problem(data: &[u8], name: &str) -> String {
+    let (_folder, doc) = open_bytes(data).unwrap();
+    if name == "Palette.bin" {
+        let other = entry(&doc, "Field notes.txt");
+        assert_eq!(read_entry(&doc, other).unwrap(), b"Blue notes.\n");
+    } else {
+        let other = entry(&doc, "Palette.bin");
+        assert_eq!(read_entry(&doc, other).unwrap(), palette());
+    }
+    let reason = detail(&doc, name, "Not read").unwrap();
+    match read_entry(&doc, entry(&doc, name)) {
+        Err(ArchiveError::InvalidArchive(text)) => assert_eq!(text, reason),
+        other => panic!("{name}: {other:?}"),
+    }
+    reason
+}
+
+#[test]
+fn a_damaged_ntfs_item_is_marked_and_the_other_is_read() {
+    let original = image(IMAGE);
+    for (offset, change, name, message) in [
+        (SMALL + 510, 1, "Field notes.txt", "update sequence"),
+        (SMALL, 1, "Field notes.txt", "signature"),
+        (SMALL + 22, 1, "Field notes.txt", "deleted"),
+        (SMALL + 356, 40, "Field notes.txt", "wrong length"),
+        (SMALL + 20, 48, "Field notes.txt", "wrong"),
+        (LARGE + 44, 1, "Palette.bin", "number of another"),
+        (FILE_DATA + 65, 1, "Palette.bin", "run list"),
+        (FILE_DATA + 64, 0xd1, "Palette.bin", "run list"),
+        (FILE_DATA + 49, 0x40, "Palette.bin", "map ends"),
+        (INDEX + 1240 + 6, 1, "Field notes.txt", "another file"),
+    ] {
+        let mut b = original.clone();
+        b[offset] ^= change;
+        let found = std::panic::catch_unwind(|| problem(&b, name));
+        let found = found.unwrap_or_else(|_| panic!("{name} at {offset}: expected {message}"));
+        assert!(found.contains(message), "{found}: wanted {message}");
+    }
+    let mut b = original.clone();
+    b[FILE_DATA + 66..FILE_DATA + 68].copy_from_slice(&4u16.to_le_bytes());
+    assert!(problem(&b, "Palette.bin").contains("another item"));
+    let mut b = original.clone();
+    b[FILE_DATA + 66..FILE_DATA + 68].copy_from_slice(&0x7000u16.to_le_bytes());
+    assert!(problem(&b, "Palette.bin").contains("outside the volume"));
+    // The bitmaps say what is free, which a reader does not need.
+    let mut b = original;
+    b[BITMAP + 361 / 8] ^= 2;
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    assert_eq!(
+        read_entry(&doc, entry(&doc, "Palette.bin")).unwrap(),
+        palette()
+    );
+}
+
+#[test]
+fn an_ntfs_name_that_differs_from_the_file_record_is_noted() {
+    for offset in [INDEX + 1240 + 82, SMALL + 128 + 24] {
+        let mut b = image(IMAGE);
+        b[offset] ^= 1;
+        let (_folder, doc) = open_bytes(&b).unwrap();
+        let noted = doc
+            .entries
+            .iter()
+            .filter(|row| {
+                row.warnings
+                    .iter()
+                    .any(|w| w.contains("does not have this name"))
+            })
+            .count();
+        assert_eq!(noted, 1, "{offset}");
+    }
+}
+
+#[test]
+fn damage_in_an_ntfs_index_is_damage_of_its_folder() {
+    let original = image(IMAGE);
+    for (offset, change) in [(INDEX + 1022, 1), (INDEX + 1240 + 8, 112), (INDEX + 16, 1)] {
+        let mut b = original.clone();
+        b[offset] ^= change;
+        let (_folder, doc) = open_bytes(&b).unwrap();
+        let damage = doc.session.damage().unwrap();
+        assert!(damage.contains("top folder"), "{damage}");
+    }
+}
+
+#[test]
+fn ntfs_reads_the_copy_of_the_first_record_and_refuses_without_a_table() {
+    let mut b = image(IMAGE);
+    b[MFT] = 0;
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    assert!(doc.warnings.iter().any(|w| w.contains("copy")));
+    assert_eq!(
+        read_entry(&doc, entry(&doc, "Palette.bin")).unwrap(),
+        palette()
+    );
+    let mut b = image(IMAGE);
+    b[13] = 3;
+    invalid(&b, "wrong sizes");
+    let mut b = image(IMAGE);
+    b[MFT + 5 * 1024] = 0;
+    invalid(&b, "signature");
+}
+
+#[test]
+fn a_cut_ntfs_volume_opens_and_marks_what_is_past_the_end() {
+    let data = image(IMAGE);
+    // The last sector has a copy of the boot record, and no data.
+    let (_folder, doc) = open_bytes(&data[..data.len() - 512]).unwrap();
+    assert_eq!(doc.session.damage(), None);
+    assert_eq!(doc.entries.len(), 2);
+    let data = image(FEATURES);
+    let mut reached = 0;
+    for part in 1..8 {
+        let Ok((_folder, doc)) = open_bytes(&data[..data.len() * part / 8]) else {
+            continue;
+        };
+        reached += 1;
+        assert!(doc.session.damage().unwrap().contains("image ends"));
+        for row in doc.entries.iter().filter(|e| e.kind == EntryKind::File) {
+            match read_entry(&doc, row.id) {
+                Ok(_) => {}
+                Err(ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_)) => {
+                    assert!(!row.warnings.is_empty(), "{}", row.name.display)
+                }
+                Err(error) => panic!("{}: {error}", row.name.display),
+            }
+        }
+    }
+    assert!(reached >= 4);
+}
+
+#[test]
+fn an_ntfs_volume_says_that_it_is_dirty_and_which_version_it_has() {
+    let info = {
+        // The value of $VOLUME_INFORMATION: version 3.1 and no flags.
+        let b = image(IMAGE);
+        let record = &b[MFT + 3 * 1024..MFT + 4 * 1024];
+        let at = record.windows(4).position(|w| w == [3, 1, 0, 0]).unwrap();
+        MFT + 3 * 1024 + at
+    };
+    let mut b = image(IMAGE);
+    b[info + 2] = 1;
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    assert!(fact(&doc, "State").unwrap().contains("dirty"));
+    assert!(doc.warnings.iter().any(|w| w.contains("not replay")));
+    assert_eq!(doc.entries.len(), 2);
+    let mut b = image(IMAGE);
+    b[info] = 4;
+    match open_bytes(&b) {
+        Err(ArchiveError::Unsupported(text)) => assert!(text.contains("version 4.1"), "{text}"),
+        other => panic!("{:?}", other.map(|(_, doc)| doc.entries.len())),
+    }
+}
+
+#[test]
+fn a_file_that_windows_encrypted_is_marked() {
+    let mut b = image(IMAGE);
+    b[FILE_DATA + 13] = 0x40;
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    let id = entry(&doc, "Palette.bin");
+    match read_entry(&doc, id) {
+        Err(ArchiveError::Unsupported(text)) => assert!(text.contains("EFS"), "{text}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(doc.entry(id).unwrap().container.size, Some(12544));
+    let note = entry(&doc, "Field notes.txt");
+    assert_eq!(read_entry(&doc, note).unwrap(), b"Blue notes.\n");
+}
+
+#[test]
+fn a_file_with_only_a_short_ntfs_name_keeps_it() {
+    let mut b = image(IMAGE);
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    assert_eq!(doc.entries.len(), 2);
+    // The form of the name in the index: 2 is a DOS name.
+    b[INDEX + 1240 + 16 + 65] = 2;
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    let note = entry(&doc, "Field notes.txt");
+    assert_eq!(read_entry(&doc, note).unwrap(), b"Blue notes.\n");
+}
+
+/// Undo or redo the update sequence of the file record at `at`.
+fn sequence(b: &mut [u8], at: usize, redo: bool) {
+    let array = at + usize::from(b[at + 4]);
+    for i in 1..3 {
+        let end = at + i * 512 - 2;
+        if redo {
+            b.copy_within(end..end + 2, array + 2 * i);
+            b.copy_within(array..array + 2, end);
+        } else {
+            b.copy_within(array + 2 * i..array + 2 * i + 2, end);
+        }
+    }
+}
+
+/// Put `attributes` after the header of the record at `at`.
+fn set_attributes(b: &mut [u8], at: usize, attributes: &[u8]) {
+    let first = usize::from(b[at + 20]);
+    b[at + first..at + 1024].fill(0);
+    b[at + first..at + first + attributes.len()].copy_from_slice(attributes);
+    let end = at + first + attributes.len();
+    b[end..end + 4].fill(0xff);
+    let used = (first + attributes.len() + 8) as u32;
+    b[at + 24..at + 28].copy_from_slice(&used.to_le_bytes());
+}
+
+#[test]
+fn the_ntfs_table_itself_can_need_a_list_of_records() {
+    let mut b = image(IMAGE);
+    sequence(&mut b, MFT, false);
+    let record = b[MFT..MFT + 1024].to_vec();
+    // The attributes of the first record, and its map.
+    let mut at = usize::from(record[20]);
+    let (mut others, mut data) = (Vec::new(), Vec::new());
+    while record[at..at + 4] != [0xff; 4] {
+        let len = usize::from(record[at + 4]);
+        let part = &record[at..at + len];
+        if part[0] == 0x80 {
+            data = part.to_vec();
+        } else {
+            others.push(part.to_vec());
+        }
+        at += len;
+    }
+    // One run becomes two, and the second goes to record 24.
+    assert_eq!((data[64] & 15, data[64] >> 4), (1, 1));
+    let (count, start) = (data[65], data[66]);
+    let half = |first: u8, count: u8, start: u8| {
+        let mut half = data.clone();
+        half[16] = first;
+        half[24] = first + count - 1;
+        half[64..68].copy_from_slice(&[0x11, count, start, 0]);
+        half
+    };
+    let split = 7;
+    assert!(count > split);
+    let first = half(0, split, start);
+    let second = half(split, count - split, start + split);
+    let mut list = Vec::new();
+    for (kind, vcn, reference) in [
+        (0x10u32, 0u64, 1u64 << 48),
+        (0x80, 0, 1 << 48),
+        (0x80, u64::from(split), (1 << 48) | 24),
+    ] {
+        list.extend(kind.to_le_bytes());
+        list.extend([32, 0, 0, 26]);
+        list.extend(vcn.to_le_bytes());
+        list.extend(reference.to_le_bytes());
+        list.extend([0; 8]);
+    }
+    let mut attribute = vec![0x20, 0, 0, 0, 24 + list.len() as u8, 0, 0, 0];
+    attribute.extend([
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        list.len() as u8,
+        0,
+        0,
+        0,
+        24,
+        0,
+        0,
+        0,
+    ]);
+    attribute.extend(list);
+    let mut base = others[0].clone();
+    base.extend(attribute);
+    others[1..].iter().for_each(|part| base.extend(part));
+    base.extend(first);
+    set_attributes(&mut b, MFT, &base);
+    sequence(&mut b, MFT, true);
+    let extra = MFT + 24 * 1024;
+    let header = b[SMALL..SMALL + 1024].to_vec();
+    b[extra..extra + 1024].copy_from_slice(&header);
+    sequence(&mut b, extra, false);
+    b[extra + 44] = 24;
+    b[extra + 16..extra + 18].copy_from_slice(&1u16.to_le_bytes());
+    b[extra + 32..extra + 40].copy_from_slice(&(1u64 << 48).to_le_bytes());
+    set_attributes(&mut b, extra, &second);
+    sequence(&mut b, extra, true);
+    // The two files are in the second part of the table.
+    assert!(SMALL - MFT > usize::from(split) * 4096);
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    assert_eq!(
+        read_entry(&doc, entry(&doc, "Palette.bin")).unwrap(),
+        palette()
+    );
+    // Without that record the files in the second part have no record.
+    b[extra] = 0;
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    assert!(doc.session.damage().unwrap().contains("master file table"));
+    for name in ["Palette.bin", "Field notes.txt"] {
+        assert!(detail(&doc, name, "Not read").is_some());
+    }
+}
+
+#[test]
+fn changed_bytes_never_stop_the_ntfs_reader() {
+    // The boot record, the system records, the two files and the index.
+    mutate(
+        IMAGE,
+        &[
+            0..84,
+            MFT..MFT + 6 * 1024,
+            SMALL..LARGE + 1024,
+            INDEX..INDEX + 2048,
+        ],
+        400,
+    );
+}
+
+#[test]
+fn changed_bytes_in_compressed_and_listed_ntfs_files_never_stop_the_reader() {
+    let (_folder, doc) = open_bytes(&image(FEATURES)).unwrap();
+    let mut places = Vec::new();
+    for row in &doc.entries {
+        let name = &row.name.display;
+        if ["Packed/", "System/", "Links/", "Fragments"]
+            .iter()
+            .any(|start| name.starts_with(start))
+        {
+            let at = row.local_header_offset as usize;
+            places.push(at..at + 1024);
+        }
+    }
+    drop(doc);
+    mutate(FEATURES, &places, 60);
 }

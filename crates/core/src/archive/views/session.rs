@@ -444,6 +444,9 @@ impl Reader<'_> {
                     Piece::Packed(block) => {
                         block.copy(session.source.as_ref(), &mut self.totals, &mut output)?
                     }
+                    Piece::Ntfs(packed) => {
+                        packed.copy(session.source.as_ref(), &mut self.totals, &mut output)?
+                    }
                     Piece::BinHex(fork) => {
                         fork.copy(session.source.as_ref(), &mut self.totals, &mut output)?
                     }

@@ -61,7 +61,7 @@ pub(super) struct Listing {
 
 /// The target of a symbolic link or junction.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) struct Target {
+pub(in crate::archive) struct Target {
     /// With `/` between components.
     pub text: String,
     /// As Windows shows it.
@@ -69,7 +69,7 @@ pub(super) struct Target {
 }
 
 /// The target in `data`, the reparse data of a link with `tag`.
-pub(super) fn link_target(tag: u32, data: &[u8]) -> Option<Target> {
+pub(in crate::archive) fn link_target(tag: u32, data: &[u8]) -> Option<Target> {
     let field = |at: usize| {
         Some(usize::from(u16::from_le_bytes(
             *data.get(at..)?.first_chunk()?,
@@ -174,7 +174,7 @@ fn time_text(time: u64) -> Option<String> {
 }
 
 /// The names of file attributes.
-fn attribute_names(attributes: u32) -> String {
+pub(in crate::archive) fn attribute_names(attributes: u32) -> String {
     const NAMES: [(u32, &str); 17] = [
         (0x1, "Read-only"),
         (0x2, "Hidden"),
