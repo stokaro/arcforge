@@ -666,6 +666,14 @@ fn links_in_7z_are_listed_with_their_target_and_created() {
         assert!(stream.copy_entry(id, &mut sink, &mut |_| {}).is_err());
         assert!(sink.is_empty());
         drop(stream);
+        // Its preview is the target, as in a ZIP.
+        let preview = preview_entry(
+            &snapshot,
+            id,
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        );
+        assert_eq!(preview.unwrap().text.as_deref(), Some("a.txt"));
         let report = extract_all(&file);
         assert_eq!(
             skipped(&report),
