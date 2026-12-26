@@ -295,15 +295,24 @@ fn unsafe_paths_are_rejected_before_destination_creation() {
     for name in [
         "../outside",
         "/absolute",
-        "C:drive",
         "C:/drive",
         "folder//file",
-        "./file",
         "folder/../file",
         "a\0b",
     ] {
         let fixture = Fixture::new(&[Entry::file(name, b"data")]);
-        let result = fixture.extract(ExtractionSelection::All);
+        let result = extract_archive_with(
+            &fixture.snapshot(),
+            &ExtractionSelection::All,
+            &fixture.output(),
+            &ExtractionOptions {
+                names: NameChoice::Stop,
+                ..ExtractionOptions::default()
+            },
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        );
         assert!(
             matches!(result, Err(ArchiveError::UnsafeEntryPath { .. })),
             "{name:?}: {result:?}"
@@ -377,11 +386,11 @@ fn a_backslash_in_a_zip_from_windows_separates_folders_on_every_system() {
         b"data"
     );
     let (fixture, result) = extract("\\\\server\\share");
-    assert!(
-        matches!(result, Err(ArchiveError::UnsafeEntryPath { .. })),
-        "{result:?}"
+    assert_eq!(result.unwrap().relative_paths, 1);
+    assert_eq!(
+        fs::read(fixture.output().join("server").join("share")).unwrap(),
+        b"data"
     );
-    assert!(!fixture.output().exists());
 }
 
 #[test]
@@ -649,14 +658,6 @@ fn path_and_plan_budgets_are_enforced_before_destination_creation() {
     let fixture = Fixture::new(&[Entry::file("one/two/file", b"data")]);
     let snapshot = fixture.snapshot();
     for limits in [
-        ExtractionLimits {
-            max_path_depth: 2,
-            ..Default::default()
-        },
-        ExtractionLimits {
-            max_path_bytes: 5,
-            ..Default::default()
-        },
         ExtractionLimits {
             max_plan_bytes: 4,
             ..Default::default()
@@ -2062,4 +2063,43 @@ fn a_rename_over_an_empty_folder_replaces_nothing_else() {
     // A rename that fails takes the empty folder away again.
     rename_over_empty_folder(&dir, "missing", &dir, "other").unwrap_err();
     assert!(!dir.exists("other"));
+}
+
+#[test]
+fn a_path_past_the_bounds_is_left_out_alone() {
+    let fixture = Fixture::new(&[
+        Entry::file("one/two/file", b"data"),
+        Entry::file("a", b"data"),
+    ]);
+    for (limits, reason) in [
+        (
+            ExtractionLimits {
+                max_path_depth: 2,
+                ..Default::default()
+            },
+            "more folders",
+        ),
+        (
+            ExtractionLimits {
+                max_path_bytes: 5,
+                ..Default::default()
+            },
+            "longer than",
+        ),
+    ] {
+        let report = extract_archive(
+            &fixture.snapshot(),
+            &ExtractionSelection::All,
+            &fixture.output(),
+            &limits,
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(report.skipped.len(), 1);
+        assert_eq!(report.skipped[0].reason, SkipReason::UnsafePath);
+        assert!(report.warnings[0].contains(reason), "{:?}", report.warnings);
+        assert_eq!(fs::read(fixture.output().join("a")).unwrap(), b"data");
+        fs::remove_dir_all(fixture.output()).unwrap();
+    }
 }

@@ -614,6 +614,12 @@ pub(super) fn report_counts(report: &ExtractionReport) -> Option<String> {
             "new names",
         ));
     }
+    if report.relative_paths > 0 {
+        parts.push(format!(
+            "{} made relative",
+            super::counted(report.relative_paths, "path", "paths")
+        ));
+    }
     // Those that are missing have lines of their own.
     let skipped = report.skipped.len() as u64 - report.left_out();
     if skipped > 0 {

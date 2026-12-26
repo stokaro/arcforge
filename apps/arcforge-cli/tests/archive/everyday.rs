@@ -92,3 +92,47 @@ fn an_extraction_that_leaves_something_out_ends_with_that_and_with_11() {
     );
     assert_eq!(code, Some(0), "{text}");
 }
+
+#[test]
+fn a_path_out_of_the_destination_does_not_stop_the_other_files() {
+    let fixture = Fixture::new();
+    // Written while it is read, and from the opened archive.
+    for (folder, args) in [
+        ("streamed", &[][..]),
+        ("planned", &["--entry", "0", "--entry", "1"]),
+    ] {
+        let archive = everyday(&fixture, "tar-parent.tar");
+        let out = fixture.0.join(folder);
+        let (code, text) = extract_text(&archive, &out, args);
+        assert_eq!(code, Some(11), "{text}");
+        assert!(
+            text.contains("Skipped: ../d/b.txt (its path leads out"),
+            "{text}"
+        );
+        assert_eq!(fs::read(out.join("a.txt")).unwrap(), b"hello\n");
+        assert!(!fixture.0.join("d").exists());
+        let last = text.lines().last().unwrap();
+        assert!(
+            last.starts_with("Extraction finished without 1 entry."),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn absolute_paths_are_extracted_and_counted() {
+    let fixture = Fixture::new();
+    let archive = everyday(&fixture, "tar-absolute.tar");
+    let out = fixture.0.join("out");
+    let (code, text) = extract_text(&archive, &out, &[]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.contains("Paths made relative to the destination: 3 "),
+        "{text}"
+    );
+    assert_eq!(fs::read(out.join("d/b.txt")).unwrap(), b"world\n");
+    let plan = success(extract(&archive, &fixture.0.join("plan"), &["--dry-run"]));
+    assert_eq!(plan["data"]["relative_paths"], 3);
+    let (code, _) = extract_text(&archive, &fixture.0.join("strict"), &["--names", "stop"]);
+    assert_eq!(code, Some(4));
+}

@@ -170,11 +170,14 @@ fn local_unicode_traversal_is_rejected_before_placement() {
     let file = TempArchive::new(&fixture.bytes);
     let snapshot = file.open();
     assert_eq!(snapshot.entries[0].name.display, "../outside.txt");
-    assert!(matches!(
-        plan_all(&snapshot),
-        Err(ArchiveError::UnsafeEntryPath { .. })
-    ));
-    assert_rejected_before_output(&snapshot, &file);
+    let plan = plan_all(&snapshot).unwrap();
+    assert!(plan.entries.is_empty());
+    assert_eq!(
+        plan.skipped[0].reason,
+        crate::archive::SkipReason::UnsafePath
+    );
+    let report = extract_all(&snapshot, &file.directory.join("output")).unwrap();
+    assert_eq!((report.left_out(), report.files_written), (1, 0));
     assert!(!file.directory.join("outside.txt").exists());
     assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
 }

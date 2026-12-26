@@ -5,7 +5,8 @@ use std::io::Read as _;
 
 use super::*;
 use crate::archive::{
-    ExtractionLimits, ExtractionReport, ExtractionSelection, SkipReason, extract_archive,
+    AppleDoubleChoice, ExtractionLimits, ExtractionOptions, ExtractionReport, ExtractionSelection,
+    ExtractionStatus, NameChoice, SkipReason, extract_archive, extract_archive_with,
 };
 
 const CORPUS: &str = include_str!("../../../../../tests/fixtures/everyday-corpus.txt");
@@ -208,7 +209,6 @@ fn names_in_utf8_without_the_flag_are_read_and_extracted() {
 /// decomposed one, and puts the metadata of a file under the same name.
 #[test]
 fn names_of_the_finder_and_their_metadata_are_read_in_both_forms() {
-    use crate::archive::{AppleDoubleChoice, ExtractionOptions, extract_archive_with};
     let file = on_disk("finder.zip");
     let snapshot = file.open();
     for entry in &snapshot.entries {
@@ -455,5 +455,168 @@ fn a_zip_behind_a_script_or_a_header_opens_when_its_program_reads_it() {
     assert!(
         matches!(error, ArchiveError::InterpretationRequired { .. }),
         "{error:?}"
+    );
+}
+
+/// The skipped outputs of a report: the path and the reason.
+fn skipped(report: &ExtractionReport) -> Vec<(&str, SkipReason)> {
+    report
+        .skipped
+        .iter()
+        .map(|output| (output.path.as_str(), output.reason))
+        .collect()
+}
+
+#[test]
+fn paths_from_the_root_and_doubled_separators_are_written_below_the_destination() {
+    let root = pairs(&[("a.txt", "hello\n"), ("d", "/"), ("d/b.txt", "world\n")]);
+    let seven = pairs(&[
+        ("a.txt", "hello\n"),
+        ("tmp", "/"),
+        ("tmp/arcforge-everyday", "/"),
+        ("tmp/arcforge-everyday/a.txt", "hello\n"),
+    ]);
+    for (archive, expected, relative) in [
+        ("tar-absolute.tar", &root, 3),
+        ("tar-doubled.tar", &root, 1),
+        ("7z-absolute.7z", &seven, 1),
+    ] {
+        let file = on_disk(archive);
+        let report = extract_all(&file);
+        assert!(report.is_complete(), "{archive}: {report:?}");
+        assert!(report.changed_names.is_empty(), "{archive}: {report:?}");
+        assert_eq!(report.relative_paths, relative, "{archive}");
+        assert_eq!(&written(&file), expected, "{archive}");
+    }
+}
+
+#[test]
+fn a_path_out_of_the_destination_is_left_out_alone() {
+    let file = on_disk("tar-parent.tar");
+    let report = extract_all(&file);
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    assert_eq!(skipped(&report), [("../d/b.txt", SkipReason::UnsafePath)]);
+    assert!(!report.is_whole() && !report.is_complete());
+    assert_eq!(
+        report.warnings,
+        ["“../d/b.txt” cannot be extracted: its path leads out of the destination."]
+    );
+    assert_eq!(written(&file), pairs(&[("a.txt", "hello\n")]));
+    assert!(!file.directory.join("d").exists());
+}
+
+#[test]
+fn every_kind_of_path_is_extracted_or_left_out_for_itself() {
+    let long = "p/".repeat(3000) + "a.txt";
+    let names: [&[u8]; 14] = [
+        b"ok.txt",
+        b"/etc/passwd",
+        b"C:/Windows/win.ini",
+        b"d//x.txt",
+        b"d/./y.txt",
+        b"d/../z.txt",
+        b"../up.txt",
+        b"d/../../up2.txt",
+        b"/../up3.txt",
+        b"//server/share/s.txt",
+        b"n\0ul.txt",
+        b"m/._.",
+        long.as_bytes(),
+        b"/ok.txt",
+    ];
+    let file = from_system(3, &names);
+    let report = extract_all(&file);
+    assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+    let left: BTreeSet<_> = skipped(&report).into_iter().map(|(path, _)| path).collect();
+    assert_eq!(
+        left,
+        BTreeSet::from(["../up.txt", "d/../../up2.txt", "/../up3.txt", long.as_str()])
+    );
+    assert_eq!(report.left_out(), 4);
+    let files: BTreeSet<_> = written(&file)
+        .into_iter()
+        .filter(|(_, data)| data == "data")
+        .map(|(name, _)| name)
+        .collect();
+    let expected = [
+        "ok.txt",
+        "ok (1).txt",
+        "etc/passwd",
+        "Windows/win.ini",
+        "d/x.txt",
+        "d/y.txt",
+        "z.txt",
+        "server/share/s.txt",
+        "n_ul.txt",
+        "m/.__",
+    ];
+    assert_eq!(files, expected.map(str::to_owned).into());
+    // Nothing but the archive and its output is there.
+    assert_eq!(fs::read_dir(&file.directory).unwrap().count(), 2);
+    assert_eq!(report.relative_paths, 7);
+}
+
+/// A script that needs the names of the archive gets them or nothing.
+#[test]
+fn names_that_must_stay_are_not_made_relative() {
+    let options = ExtractionOptions {
+        names: NameChoice::Stop,
+        ..ExtractionOptions::default()
+    };
+    for name in [&b"/etc/passwd"[..], b"d//x.txt", b"../x.txt"] {
+        let file = from_system(3, &[name]);
+        let out = file.directory.join("out");
+        let error = extract_archive_with(
+            &file.open(),
+            &ExtractionSelection::All,
+            &out,
+            &options,
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap_err();
+        assert!(
+            matches!(error, ArchiveError::UnsafeEntryPath { .. }),
+            "{error:?}"
+        );
+        assert!(!out.exists());
+    }
+}
+
+#[test]
+fn a_name_with_a_colon_is_an_ordinary_one_except_on_windows() {
+    let file = from_system(3, &[b"a:b.txt"]);
+    assert!(extract_all(&file).is_complete());
+    let name = if cfg!(windows) { "a_b.txt" } else { "a:b.txt" };
+    assert_eq!(written(&file), pairs(&[(name, "data")]));
+}
+
+/// A link of the archive is never a way out, whatever its own path was.
+#[test]
+fn a_link_at_an_absolute_path_is_checked_from_where_it_is_written() {
+    let mut entries = [
+        EntryFixture::stored(b"/l/in", b"../a.txt"),
+        EntryFixture::stored(b"d/../out", b"../a.txt"),
+        EntryFixture::stored(b"/l/in/through.txt", b"data"),
+        EntryFixture::stored(b"/a.txt", b"data"),
+    ];
+    entries[3].data = b"data".to_vec();
+    let mut fixture = zip_fixture(&entries, b"");
+    for (index, &central) in fixture.central_headers.iter().enumerate() {
+        fixture.bytes[central + 5] = 3;
+        let mode: u32 = if index < 2 { 0o120_777 } else { 0o100_644 };
+        fixture.bytes[central + 38..central + 42].copy_from_slice(&(mode << 16).to_le_bytes());
+    }
+    let file = TempArchive::new(&fixture.bytes);
+    let report = extract_all(&file);
+    assert_eq!(skipped(&report), [("out", SkipReason::LinkTargetOutside)]);
+    let out = file.directory.join("out");
+    assert_eq!(fs::read(out.join("a.txt")).unwrap(), b"data");
+    assert_eq!(fs::read(out.join("l/in (1)/through.txt")).unwrap(), b"data");
+    #[cfg(unix)]
+    assert_eq!(
+        fs::read_link(out.join("l/in")).unwrap(),
+        Path::new("../a.txt")
     );
 }

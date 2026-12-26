@@ -114,6 +114,7 @@ impl WrittenNames {
     /// The path below the destination of `path`, which has no slash at its
     /// end, in the archive. `entry` has that path, if any does.
     pub fn of(&self, entry: Option<EntryId>, path: &str, directory: bool) -> String {
+        let path = &*below_destination(path, directory).unwrap_or(Cow::Borrowed(""));
         if let Some(written) = entry.and_then(|id| self.entries.get(&id)) {
             return written.clone();
         }
@@ -405,7 +406,7 @@ impl NameRules {
     }
 
     fn takes(self, c: char) -> bool {
-        self.characters == Characters::Any || apfs_takes(c)
+        c != '\0' && (self.characters == Characters::Any || apfs_takes(c))
     }
 
     pub(super) fn fits(self, name: &str) -> bool {
@@ -424,6 +425,7 @@ impl NameRules {
     /// Why the destination cannot hold `name`, one component of a path.
     pub(super) fn problem(self, name: &str) -> Option<NameProblem> {
         let allowed = match self.held {
+            _ if only_for_others(name) => false,
             Held::Windows => {
                 !name.ends_with(['.', ' '])
                     && !name.contains(|c: char| c.is_control() || reserved_on_windows(c))
@@ -476,6 +478,13 @@ impl NameRules {
             Held::MacOs | Held::Unix => name.replace(|c| !self.takes(c), "_"),
             Held::LinuxFat => windows_name(name, false),
         };
+        let name = if name == "._." {
+            ".__".to_owned()
+        } else if only_for_others(&name) {
+            format!("_{}", &name[1..])
+        } else {
+            name
+        };
         if self.fits(&name) {
             name
         } else {
@@ -511,6 +520,13 @@ pub fn local_file_name(name: &str) -> String {
 /// writes it as it is unless another item has it.
 pub fn is_local_file_name(name: &str) -> bool {
     NameRules::STRICTEST.problem(name).is_none()
+}
+
+/// Whether no entry gets `name`: macOS keeps a folder's own metadata at `._.`,
+/// and an extraction removes what an earlier one left under the name of a
+/// stage.
+fn only_for_others(name: &str) -> bool {
+    name == "._." || stage::reserved_name(name)
 }
 
 fn reserved_on_windows(c: char) -> bool {
@@ -573,8 +589,65 @@ fn folds_case(folder: &Dir) -> bool {
     }
 }
 
-/// Refuse a path that may leave the destination, or that a new name does not
-/// make writable. `._.` is where macOS keeps a folder's own metadata.
+/// What is left of `path` without a drive that an absolute path starts with.
+/// `C:` alone is one when it is the path of a folder. On Linux and macOS
+/// `a:b.txt` is an ordinary name.
+fn without_drive(path: &str, directory: bool) -> &str {
+    match path.as_bytes() {
+        [b'a'..=b'z' | b'A'..=b'Z', b':'] if directory => "",
+        [b'a'..=b'z' | b'A'..=b'Z', b':', b'/', ..] => &path[2..],
+        _ => path,
+    }
+}
+
+/// The path below the destination for `path` in an archive, which has no slash
+/// at its end. What starts it at the root of a disk or a server is left out,
+/// and so are empty and `.` parts. A `..` takes away the folder before it.
+/// `None` when it leads out of the destination.
+pub(in crate::archive) fn below_destination(path: &str, directory: bool) -> Option<Cow<'_, str>> {
+    let rest = without_drive(path, directory);
+    if !rest.split('/').any(|name| matches!(name, "" | "." | "..")) {
+        return Some(Cow::Borrowed(rest));
+    }
+    let mut names = Vec::new();
+    for name in rest.split('/') {
+        match name {
+            "" | "." => {}
+            ".." => drop(names.pop()?),
+            name => names.push(name),
+        }
+    }
+    Some(Cow::Owned(names.join("/")))
+}
+
+/// Refuse a path that [`below_destination`] could not bring into the
+/// destination, or that is out of the bounds of an extraction. Its names are
+/// checked by [`NameRules::problem`], and get others where they do not fit.
+pub(in crate::archive) fn check_reach(
+    entry_id: EntryId,
+    path: &str,
+    limits: &ExtractionLimits,
+) -> Result<(), ArchiveError> {
+    let reason = if path.is_empty() {
+        "it has no name"
+    } else if path.len() > limits.max_path_bytes {
+        "its path is longer than an extraction writes"
+    } else if path.split('/').count() > limits.max_path_depth {
+        "its path has more folders than an extraction writes"
+    } else if path.split('/').any(|name| matches!(name, "" | "." | "..")) {
+        "its path leads out of the destination"
+    } else {
+        return Ok(());
+    };
+    Err(ArchiveError::UnsafeEntryPath {
+        entry_id,
+        reason: reason.into(),
+    })
+}
+
+/// Refuse a path that is not a plain one below the destination. A caller that
+/// may give other names uses [`check_reach`]. `._.` is where macOS keeps a
+/// folder's own metadata.
 pub(super) fn check_inside(
     entry_id: EntryId,
     path: &str,
@@ -592,7 +665,8 @@ pub(super) fn check_inside(
     if path.starts_with('/') || path.contains('\0') {
         return fail("an absolute path or a zero byte in the path");
     }
-    if matches!(path.as_bytes(), [b'a'..=b'z' | b'A'..=b'Z', b':', ..]) {
+    let drive = matches!(path.as_bytes(), [b'a'..=b'z' | b'A'..=b'Z', b':', ..]);
+    if drive && (cfg!(windows) || without_drive(path, true) != path) {
         return fail("a path that starts with a drive letter");
     }
     if cfg!(windows) && path.starts_with('\\') {
@@ -1320,13 +1394,61 @@ mod tests {
     }
 
     #[test]
-    fn no_new_name_is_offered_for_a_path_that_leaves_the_destination() {
+    fn a_path_is_a_plain_one_where_no_other_name_is_given() {
         let limits = ExtractionLimits::default();
         for path in ["../a", "/a", "a//b", "a/./b", "C:/a", "a\0b", "._.", ""] {
             assert!(check_inside(1, path, &limits).is_err(), "{path:?}");
         }
+        assert_eq!(check_inside(1, "a:b.txt", &limits).is_err(), cfg!(windows));
         let stage = format!(".arcforge-extract-{}", "0".repeat(32));
         assert!(check_not_a_stage(1, &format!("a/{stage}")).is_err());
+    }
+
+    #[test]
+    fn a_path_is_brought_below_the_destination_or_refused() {
+        for (path, below) in [
+            ("a/b", Some("a/b")),
+            ("/etc/hosts", Some("etc/hosts")),
+            ("//server/share/a", Some("server/share/a")),
+            ("C:/dir/a.txt", Some("dir/a.txt")),
+            ("c://a", Some("a")),
+            ("a:b.txt", Some("a:b.txt")),
+            ("a/C:/b", Some("a/C:/b")),
+            ("d//a.txt", Some("d/a.txt")),
+            ("./a/./b", Some("a/b")),
+            ("d/../a.txt", Some("a.txt")),
+            ("a/b/../../c", Some("c")),
+            ("/", Some("")),
+            ("..", None),
+            ("../a", None),
+            ("/../a", None),
+            ("C:/../a", None),
+            ("a/../../b", None),
+            ("a/../../a/b", None),
+        ] {
+            assert_eq!(below_destination(path, false).as_deref(), below, "{path}");
+        }
+        assert_eq!(below_destination("C:", true).as_deref(), Some(""));
+        assert_eq!(below_destination("C:", false).as_deref(), Some("C:"));
+    }
+
+    #[test]
+    fn a_name_that_no_entry_gets_becomes_another_one() {
+        let stage = format!(".arcforge-extract-{}", "0".repeat(32));
+        for rules in [LINUX, MAC, WINDOWS, FAT] {
+            let (written, changed) = place(rules, &["._.", &stage, "a\0b"]);
+            assert_eq!(written[0], ".__");
+            assert_eq!(written[1], format!("_{}", &stage[1..]));
+            assert_eq!(written[2], "a_b");
+            assert_eq!(changed.len(), 3);
+        }
+    }
+
+    #[test]
+    fn a_written_path_never_starts_at_the_root() {
+        let names = WrittenNames::new(&[]);
+        assert_eq!(names.of(None, "/etc/hosts", false), "etc/hosts");
+        assert_eq!(names.of(None, "../a", false), "");
     }
 
     #[test]

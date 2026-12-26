@@ -139,6 +139,9 @@ pub enum SkipReason {
     /// The system refused to create the link, for example a symbolic link
     /// on Windows without Developer Mode. A warning gives the reason.
     LinkNotCreated,
+    /// The path leads out of the destination with `..`, or is longer or deeper
+    /// than an extraction writes. A warning gives the reason.
+    UnsafePath,
     /// A device, FIFO or socket, which extraction never creates.
     SpecialFile,
     /// An entry of a type that has no file to create, such as a Solaris
@@ -172,6 +175,7 @@ impl SkipReason {
             | Self::LinkTargetUnsupported
             | Self::LinkNotCreated
             | Self::LinkUnresolved
+            | Self::UnsafePath
             | Self::SpecialFile
             | Self::UnknownType
             | Self::NotRead

@@ -799,8 +799,8 @@ fn other_names_with_a_trailing_dot_or_a_colon_follow_the_system() {
     };
     assert_eq!(only_name(&folder.path("colon")), written);
 
-    // `._.` below a folder that is not in the archive is no metadata, and
-    // its trailing dot is refused as before.
+    // `._.` below a folder that is not in the archive is no metadata. It
+    // gets another name, because macOS keeps that of a folder there.
     let unpaired = Raw::default()
         .file(
             Magic::Ustar,
@@ -811,15 +811,14 @@ fn other_names_with_a_trailing_dot_or_a_colon_follow_the_system() {
     let archive = folder.write("unpaired.tar", &unpaired);
     let snapshot = open(&archive).unwrap();
     assert_eq!(snapshot.apple_double(0), None);
-    assert!(matches!(
-        extract(
-            &snapshot,
-            ExtractionSelection::All,
-            &folder.path("out"),
-            &ExtractionOptions::default(),
-        ),
-        Err(ArchiveError::UnsafeEntryPath { .. })
-    ));
+    let result = extract(
+        &snapshot,
+        ExtractionSelection::All,
+        &folder.path("out"),
+        &ExtractionOptions::default(),
+    );
+    result.unwrap();
+    assert_eq!(only_name(&folder.path("out").join("Missing")), ".__");
 }
 
 /// Keep as ._ Files writes each member as an ordinary file with its exact

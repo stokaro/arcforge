@@ -296,7 +296,10 @@ fn remove_incomplete(root: &Path, report: &ExtractionReport) -> Option<String> {
 }
 
 fn is_unread(reason: SkipReason) -> bool {
-    matches!(reason, SkipReason::Damaged | SkipReason::NotRead)
+    matches!(
+        reason,
+        SkipReason::Damaged | SkipReason::NotRead | SkipReason::UnsafePath
+    )
 }
 
 /// The entries that could not be read or that a failed extraction did not

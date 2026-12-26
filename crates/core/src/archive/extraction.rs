@@ -78,7 +78,8 @@ pub(in crate::archive) use names::test_rules;
 pub use names::{
     ChangedName, NameChoice, NameProblem, WrittenNames, is_local_file_name, local_file_name,
 };
-use names::{NameRules, Namer, Numbers, check_inside, check_not_a_stage};
+use names::{NameRules, Namer, Numbers, check_not_a_stage};
+pub(in crate::archive) use names::{below_destination, check_reach};
 #[path = "extraction_characters.rs"]
 mod characters;
 #[path = "extraction_disk_names.rs"]
@@ -313,6 +314,11 @@ pub struct ExtractionReport {
     /// the one in the archive.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub changed_names: Vec<ChangedName>,
+    /// How many entries were written below the destination although their path
+    /// in the archive starts at the root of a disk, or without its empty, `.`
+    /// and `..` parts.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub relative_paths: u64,
     /// Where each entry was written, below the destination: files, links and
     /// folders that have an entry. Not in the JSON form, which names the
     /// outputs that differ from the archive.
@@ -403,12 +409,13 @@ impl ExtractionReport {
         )
     }
 
-    /// Whether everything that was asked for could be read: no file was left
-    /// out because of its data, and the archive was read to its end.
-    /// [`Self::is_complete`] also says whether all of it was created.
+    /// Whether everything that was asked for could be taken out: no entry was
+    /// left out because of its data or its path, and the archive was read to
+    /// its end. [`Self::is_complete`] also says whether all of it was created.
     pub fn is_whole(&self) -> bool {
         self.status == ExtractionStatus::Completed
             && self.unread() == 0
+            && !(self.skipped.iter()).any(|output| output.reason == SkipReason::UnsafePath)
             && self.archive_damage.is_none()
     }
 
@@ -416,6 +423,11 @@ impl ExtractionReport {
     pub fn is_complete(&self) -> bool {
         self.is_whole() && self.left_out() == 0
     }
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference.
+fn is_zero(count: &u64) -> bool {
+    *count == 0
 }
 
 /// Where extraction writes.
@@ -609,6 +621,9 @@ pub struct ExtractionPreview {
     /// Outputs that get another name than in the archive.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub changed_names: Vec<ChangedName>,
+    /// See [`ExtractionReport::relative_paths`].
+    #[serde(skip_serializing_if = "is_zero")]
+    pub relative_paths: u64,
     pub total_bytes: u64,
     /// Per-entry metadata for outputs that will be written in preservation mode.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -653,7 +668,7 @@ pub fn plan_extraction_paths(
     cancel: &CancellationToken,
 ) -> Result<ExtractionPlan, ArchiveError> {
     prepare_plan(
-        snapshot,
+        &Below::of(snapshot, NameChoice::Change).snapshot,
         selection,
         limits,
         cancel,
@@ -675,7 +690,7 @@ pub(super) fn plan_conversion_paths(
     cancel: &CancellationToken,
 ) -> Result<ExtractionPlan, ArchiveError> {
     prepare_plan(
-        snapshot,
+        &Below::of(snapshot, NameChoice::Change).snapshot,
         &ExtractionSelection::All,
         limits,
         cancel,
@@ -700,6 +715,8 @@ pub(crate) fn plan_with_apple_double(
     cancel: &CancellationToken,
 ) -> Result<ExtractionPlan, ArchiveError> {
     let started = Instant::now();
+    let below = Below::of(snapshot, NameChoice::Change);
+    let snapshot = &*below.snapshot;
     let layout = Layout {
         apple_double,
         change_names: true,
@@ -1346,6 +1363,101 @@ impl From<&ExtractionOptions> for Layout<'_> {
     }
 }
 
+/// An archive with the paths its entries have below a destination.
+struct Below<'a> {
+    snapshot: Cow<'a, ArchiveSnapshot>,
+    /// The entries whose path in the archive is another one.
+    changed: HashSet<EntryId>,
+}
+
+impl<'a> Below<'a> {
+    /// The paths of `snapshot`, brought below the destination unless `names`
+    /// asks for those of the archive. One that leads out of the destination
+    /// stays and is refused by the plan.
+    fn of(snapshot: &'a ArchiveSnapshot, names: NameChoice) -> Self {
+        let mut found = Vec::new();
+        if names == NameChoice::Change {
+            for (index, entry) in snapshot.entries.iter().enumerate() {
+                found.extend(relative_name(entry).map(|name| (index, name)));
+            }
+        }
+        if found.is_empty() {
+            return Self {
+                snapshot: Cow::Borrowed(snapshot),
+                changed: HashSet::new(),
+            };
+        }
+        let mut below = snapshot.clone();
+        let changed = found
+            .into_iter()
+            .map(|(index, name)| {
+                let entry = &mut below.entries[index];
+                entry.name.display = name;
+                entry.id
+            })
+            .collect();
+        Self {
+            snapshot: Cow::Owned(below),
+            changed,
+        }
+    }
+
+    /// `report` with the number of its entries that have a changed path.
+    fn counted(&self, mut report: ExtractionReport) -> ExtractionReport {
+        report.relative_paths = written_below(&self.changed, &report);
+        report
+    }
+
+    /// How many entries of `plan` would be written under a changed path when
+    /// `items` get their actions.
+    fn planned(&self, plan: &ExtractionPlan, items: &[PreviewItem]) -> u64 {
+        if self.changed.is_empty() {
+            return 0;
+        }
+        let left_out: HashSet<EntryId> = (items.iter())
+            .filter(|item| matches!(item.action, OutputAction::Skip { .. }))
+            .filter_map(|item| item.entry_id)
+            .collect();
+        (plan.entries.iter())
+            .map(|entry| entry.entry_id)
+            .filter(|id| self.changed.contains(id) && !left_out.contains(id))
+            .count() as u64
+    }
+}
+
+/// How many of the entries `changed` are written in `report`.
+fn written_below(changed: &HashSet<EntryId>, report: &ExtractionReport) -> u64 {
+    if changed.is_empty() {
+        return 0;
+    }
+    let left_out: HashSet<EntryId> = (report.skipped.iter())
+        .filter_map(|output| output.entry_id)
+        .collect();
+    (report.completed_entries.iter())
+        .filter(|id| changed.contains(id) && !left_out.contains(id))
+        .count() as u64
+}
+
+/// The name of `entry` below a destination, when it is not that of the archive.
+fn relative_name(entry: &ArchiveEntry) -> Option<String> {
+    let name = &*entry.name.display;
+    let directory = entry.kind == EntryKind::Directory;
+    let path = if directory {
+        name.strip_suffix('/').unwrap_or(name)
+    } else {
+        name
+    };
+    let below = below_destination(path, directory)?;
+    match &*below {
+        // A file without a name has none below the destination either.
+        "" if !directory => None,
+        "" => (!entry.is_top_folder()).then(|| "./".to_owned()),
+        below if below == path => None,
+        below if directory => Some(format!("{below}/")),
+        below => Some(below.to_owned()),
+    }
+}
+
 /// The outputs of `selection` with their paths. Where the archive's names
 /// cannot be used and `layout` allows others, the plan lists the new ones.
 fn prepare_plan(
@@ -1601,6 +1713,14 @@ fn build_plan(
         // never written. Keep writes a member whatever its bytes hold, so
         // a member it has not read is kept by its name. A damaged member that
         // is to be left out is left out by its name too: it is no loss.
+        let refused = |error: ArchiveError| match error {
+            ArchiveError::UnsafeEntryPath { .. } if change_names => Ok(SkippedOutput {
+                entry_id: Some(id),
+                path: entry.name.display.clone(),
+                reason: SkipReason::UnsafePath,
+            }),
+            error => Err(error),
+        };
         if let Some(of) = snapshot.apple_double(id).or_else(|| {
             snapshot
                 .apple_double_member(id)
@@ -1616,13 +1736,16 @@ fn build_plan(
                 })
                 .and_then(|member| member.named_association())
         }) {
-            apple_double.push((id, of));
             if layout.apple_double != AppleDoubleChoice::Keep
                 || folder_metadata(&entry.name.display)
             {
-                validated_apple_double_path(entry, limits, change_names)?;
+                match validated_apple_double_path(entry, limits, change_names) {
+                    Ok(()) => apple_double.push((id, of)),
+                    Err(error) => plan.skipped.push(refused(error)?),
+                }
                 continue;
             }
+            apple_double.push((id, of));
         }
         if let Some(reason) = output_kind(entry) {
             plan.skipped.push(SkippedOutput {
@@ -1644,7 +1767,13 @@ fn build_plan(
             }
             result => result?,
         }
-        let mut path = output_path(entry, limits, layout.rules, change_names)?;
+        let mut path = match output_path(entry, limits, layout.rules, change_names) {
+            Ok(path) => path,
+            Err(error) => {
+                plan.skipped.push(refused(error)?);
+                continue;
+            }
+        };
         if layout.flatten {
             if entry.kind == EntryKind::Directory {
                 plan.skipped.push(SkippedOutput {
@@ -1823,7 +1952,7 @@ fn output_kind(entry: &ArchiveEntry) -> Option<SkipReason> {
 /// The output path of an entry the plan writes, within the size limit of
 /// one entry and the path policy.
 /// With `change_names` it is still the archive's path, which only has to
-/// stay inside the destination.
+/// lead into the destination.
 fn output_path(
     entry: &ArchiveEntry,
     limits: &ExtractionLimits,
@@ -1838,11 +1967,11 @@ fn output_path(
     }
     let path = entry_path(entry);
     if change_names {
-        check_inside(entry.id, path, limits)?;
+        check_reach(entry.id, path, limits)?;
     } else {
         rules.check(entry.id, path, limits)?;
+        check_not_a_stage(entry.id, path)?;
     }
-    check_not_a_stage(entry.id, path)?;
     Ok(path.to_owned())
 }
 
@@ -1977,9 +2106,7 @@ fn takes_a_name(
         Some(reason) => reason == SkipReason::LinkUnresolved,
         None => !metadata && output_kind(entry).is_none(),
     };
-    written
-        && check_inside(entry.id, path, limits).is_ok()
-        && check_not_a_stage(entry.id, path).is_ok()
+    written && check_reach(entry.id, path, limits).is_ok()
 }
 
 /// Leave only the outputs in `nodes` that are written: no name that was given
@@ -2508,10 +2635,9 @@ fn validated_apple_double_path(
         path => path.strip_suffix("/._.").unwrap_or(path),
     };
     if change_names {
-        check_inside(entry.id, path, limits)?;
-    } else {
-        NameRules::default().check(entry.id, path, limits)?;
+        return check_reach(entry.id, path, limits);
     }
+    NameRules::default().check(entry.id, path, limits)?;
     check_not_a_stage(entry.id, path)
 }
 
@@ -2637,7 +2763,7 @@ pub(super) fn validate_archive_path(
 /// Linux. They can hold names that Windows cannot, such as `What's new?.txt`.
 ///
 /// A path that leaves the destination is refused, and so is one that starts
-/// with a drive letter. `._.` is refused too: macOS keeps a folder's own
+/// at the root of a drive. `._.` is refused too: macOS keeps a folder's own
 /// metadata there.
 pub(super) fn validate_unix_path(
     entry_id: EntryId,
@@ -2649,7 +2775,7 @@ pub(super) fn validate_unix_path(
     };
     let held =
         |component: &str| !matches!(component, "" | "." | ".." | "._.") && component.len() <= 255;
-    let drive = matches!(path.as_bytes(), [b'a'..=b'z' | b'A'..=b'Z', b':', ..]);
+    let drive = matches!(path.as_bytes(), [b'a'..=b'z' | b'A'..=b'Z', b':', b'/', ..]);
     if !drive
         && path.len() <= limits.max_path_bytes
         && !path.contains('\0')
@@ -2882,6 +3008,13 @@ fn extract_promised_in(
     let started = Instant::now();
     progress(checking());
     check_options(&options)?;
+    let below = Below::of(snapshot, options.names);
+    let snapshot = &*below.snapshot;
+    let archive_path = below_destination(root.archive_path, root.directory);
+    let root = PromisedRoot {
+        archive_path: archive_path.as_deref().unwrap_or(root.archive_path),
+        ..root
+    };
     let selection = ExtractionSelection::ExactEntries(promise.entries.to_vec());
     let Selected {
         selection,
@@ -2909,6 +3042,7 @@ fn extract_promised_in(
         #[cfg(test)]
         None,
     )
+    .map(|report| below.counted(report))
 }
 
 fn promise_paths(
@@ -3154,6 +3288,9 @@ pub fn extract_archive_reviewed(
     let mut started = Instant::now();
     progress(checking());
     check_options(options)?;
+    let archive = snapshot;
+    let below = Below::of(archive, options.names);
+    let snapshot = &*below.snapshot;
     let Selected {
         selection: selected,
         warnings,
@@ -3171,7 +3308,7 @@ pub fn extract_archive_reviewed(
     let Some(spool) = spool else {
         return match point {
             ReviewPoint::Always => preview_selected(
-                snapshot,
+                &below,
                 &selected,
                 destination,
                 options,
@@ -3194,15 +3331,14 @@ pub fn extract_archive_reviewed(
                 #[cfg(test)]
                 None,
             )
-            .map(Box::new)
-            .map(Reviewed::Extracted),
+            .map(|report| Reviewed::Extracted(Box::new(below.counted(report)))),
         };
     };
     let mut options = options.clone();
     let mut ask = point == ReviewPoint::Always;
     loop {
         let preview = preview_selected(
-            snapshot,
+            &below,
             &selected,
             destination,
             &options,
@@ -3222,11 +3358,11 @@ pub fn extract_archive_reviewed(
         // The time the review was open is not the extraction's.
         started = Instant::now();
         check_options(&next)?;
-        if !spool.serves(destination, &next) {
+        if !spool.serves(destination, &next) || next.names != options.names {
             drop(spool);
             return if again {
                 preview_extraction_with_progress(
-                    snapshot,
+                    archive,
                     selection,
                     destination,
                     &next,
@@ -3238,7 +3374,7 @@ pub fn extract_archive_reviewed(
                 .map(Reviewed::Preview)
             } else {
                 extract_archive_with(
-                    snapshot,
+                    archive,
                     selection,
                     destination,
                     &next,
@@ -3265,8 +3401,7 @@ pub fn extract_archive_reviewed(
         #[cfg(test)]
         None,
     )
-    .map(Box::new)
-    .map(Reviewed::Extracted)
+    .map(|report| Reviewed::Extracted(Box::new(below.counted(report))))
 }
 
 /// Plan an extraction and check it against the destination without writing.
@@ -3302,6 +3437,8 @@ pub fn preview_extraction_with_progress(
 ) -> Result<ExtractionPreview, ArchiveError> {
     let started = Instant::now();
     check_options(options)?;
+    let below = Below::of(snapshot, options.names);
+    let snapshot = &*below.snapshot;
     let layout = Layout::from(options);
     let Selected {
         selection,
@@ -3311,7 +3448,7 @@ pub fn preview_extraction_with_progress(
         snapshot, selection, layout, limits, cancel, started, progress, None,
     )?;
     preview_selected(
-        snapshot,
+        &below,
         &selection,
         destination,
         options,
@@ -3322,10 +3459,28 @@ pub fn preview_extraction_with_progress(
     )
 }
 
+/// Why entries among `skipped` were left out because of their paths.
+fn path_notes(skipped: &[SkippedOutput], limits: &ExtractionLimits) -> Vec<String> {
+    let mut reasons = damaged::Reasons::default();
+    for output in skipped {
+        if output.reason == SkipReason::UnsafePath
+            && let Err(ArchiveError::UnsafeEntryPath { reason, .. }) = check_reach(
+                output.entry_id.unwrap_or_default(),
+                output.path.trim_end_matches('/'),
+                limits,
+            )
+        {
+            reasons.add(&reason, &output.path);
+        }
+    }
+    reasons.notes(damaged::NOT_READ, damaged::NOT_READ, "")
+}
+
 /// What the provider says about the files of `plan`, each note once.
 fn extraction_notes<'a>(
     snapshot: &'a ArchiveSnapshot,
     plan: &'a ExtractionPlan,
+    limits: &ExtractionLimits,
 ) -> impl Iterator<Item = String> + 'a {
     let mut seen = HashSet::new();
     plan.entries
@@ -3334,6 +3489,7 @@ fn extraction_notes<'a>(
         .filter(move |note| seen.insert(*note))
         .map(str::to_owned)
         .chain(unread_notes(snapshot, plan))
+        .chain(path_notes(&plan.skipped, limits))
 }
 
 /// Why entries of `plan` were left out because they cannot be read.
@@ -3362,7 +3518,7 @@ fn unread_notes(snapshot: &ArchiveSnapshot, plan: &ExtractionPlan) -> Vec<String
 /// could not be read.
 #[allow(clippy::too_many_arguments)]
 fn preview_selected(
-    snapshot: &ArchiveSnapshot,
+    below: &Below<'_>,
     selection: &ExtractionSelection,
     destination: &Path,
     options: &ExtractionOptions,
@@ -3371,6 +3527,7 @@ fn preview_selected(
     started: Instant,
     unread_metadata: Vec<String>,
 ) -> Result<ExtractionPreview, ArchiveError> {
+    let snapshot = &*below.snapshot;
     let layout = Layout::at(destination, options);
     let mut plan = prepare_plan(snapshot, selection, limits, cancel, started, layout)?;
     let settled = settle_names(&mut plan, snapshot, destination, (options, false), || {
@@ -3465,7 +3622,8 @@ fn preview_selected(
         None
     };
     let apple_double = apple_double::review(&plan, &walk.items, options.placement);
-    let notes: Vec<_> = extraction_notes(snapshot, &plan).collect();
+    let notes: Vec<_> = extraction_notes(snapshot, &plan, limits).collect();
+    let relative_paths = below.planned(&plan, &walk.items);
     Ok(ExtractionPreview {
         snapshot_id: plan.snapshot_id,
         metadata_revision: plan.metadata_revision,
@@ -3475,6 +3633,7 @@ fn preview_selected(
         items: walk.items,
         blocked: walk.blocked,
         changed_names: plan.changed_names,
+        relative_paths,
         total_bytes: plan.total_bytes,
         metadata,
         metadata_policy: options.metadata_policy(snapshot),
@@ -4173,6 +4332,8 @@ fn extract_impl(
     let started = Instant::now();
     progress(checking());
     check_options(options)?;
+    let below = Below::of(snapshot, options.names);
+    let snapshot = &*below.snapshot;
     let Selected {
         selection,
         warnings,
@@ -4199,6 +4360,7 @@ fn extract_impl(
         #[cfg(test)]
         hook,
     )
+    .map(|report| below.counted(report))
 }
 
 fn checking() -> ExtractionProgress {
@@ -4439,6 +4601,7 @@ fn extract_selected<'s>(
         replaced: Vec::new(),
         kept_both: Vec::new(),
         changed_names: Vec::new(),
+        relative_paths: 0,
         outputs: Vec::new(),
         skipped: plan.skipped.clone(),
         damage: None,
@@ -4453,7 +4616,7 @@ fn extract_selected<'s>(
             .preserve_metadata
             .then(ExtractionMetadataReport::default),
         metadata_policy: options.metadata_policy(snapshot),
-        warnings: extraction_notes(snapshot, &plan)
+        warnings: extraction_notes(snapshot, &plan, limits)
             .chain(unread_metadata)
             .collect(),
         apple_double: Vec::new(),

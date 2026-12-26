@@ -18,11 +18,11 @@ use crate::archive::{
     ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken, CreateFormat,
     CreateOptions, EntryKind, EntryLink, ExtractionLimits, ExtractionOptions, ExtractionReport,
     ExtractionSelection, FilenamePolicy, InputLimits, IntegrityMode, InventoryError,
-    NO_STAGED_FILES, NameChoice, NewArchiveEncryption, Renames, SaveTarget, StreamLimits,
-    Utf8Conversions, archive_properties, create_archive_encrypted, diagnose_open, entry_properties,
-    export_entry, extract_archive_with, message_files, open_archive_with_password,
-    plan_new_archive_inputs, preview_entry, save_archive, scan_entries, test_archive,
-    write_archive_inventory,
+    NO_STAGED_FILES, NameChoice, NewArchiveEncryption, Renames, SaveTarget, SkipReason,
+    StreamLimits, Utf8Conversions, archive_properties, create_archive_encrypted, diagnose_open,
+    entry_properties, export_entry, extract_archive_with, message_files,
+    open_archive_with_password, plan_new_archive_inputs, preview_entry, save_archive, scan_entries,
+    test_archive, write_archive_inventory,
 };
 
 use crate::archive::support::inputs::case_definition;
@@ -1451,9 +1451,16 @@ fn negative_problems(
                 }
             }
         }
-        // Two outputs with one name: a strict extraction refuses them and
-        // writes nothing, and any other gives one of them a new name.
-        "raw_extract" if expect.error.as_deref() == Some("path_collision") => {
+        // Two outputs with one name, or a path out of the destination: a
+        // strict extraction refuses them and writes nothing. Any other gives
+        // one of the two a new name, and leaves the path out.
+        "raw_extract"
+            if matches!(
+                expect.error.as_deref(),
+                Some("path_collision" | "unsafe_entry_path")
+            ) =>
+        {
+            let unsafe_path = expect.error.as_deref() == Some("unsafe_entry_path");
             let extract = |names| {
                 extract_named(
                     &snapshot,
@@ -1471,10 +1478,19 @@ fn negative_problems(
                 problems.push("the refused extraction wrote something".into());
             }
             match extract(NameChoice::Change) {
+                Ok(report) if unsafe_path => {
+                    if !report
+                        .skipped
+                        .iter()
+                        .any(|output| output.reason == SkipReason::UnsafePath)
+                    {
+                        problems.push("the extraction reports no path that it left out".into());
+                    }
+                }
                 Ok(report) if report.changed_names.is_empty() => {
                     problems.push("the extraction reports no new name".into());
                 }
-                Err(error) if kind(&error) == "path_collision" => {
+                Err(error) if Some(&*kind(&error)) == expect.error.as_deref() => {
                     problems.push(format!("{error}, although names may change"));
                 }
                 // The change to the fixture can also damage its data.

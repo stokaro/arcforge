@@ -4,13 +4,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use arcforge_core::archive::{
-    ArchiveCapability, ArchiveEdits, ArchivePassword, ArchiveSnapshot, ConflictChoice,
-    EntryKind as CoreKind, ExtractionOptions, ExtractionPhase, ExtractionProgress,
+    ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchivePassword, ArchiveSnapshot,
+    ConflictChoice, EntryKind as CoreKind, ExtractionOptions, ExtractionPhase, ExtractionProgress,
     ExtractionSelection, ExtractionStatus, FilenamePolicy, IntegrityMode, NO_STAGED_FILES,
     NameChoice, NewFolders, OpenProgress, OpenProgressSink, PasswordStatus, Placement,
-    RenameTarget, SaveTarget, TestOutcome as CoreOutcome, TestProgress, WorkPhase, WorkProgress,
-    WorkProgressSink, extract_archive_with, open_archive_with_progress, plan_rename,
-    save_archive_with_progress, test_archive,
+    RenameTarget, SaveTarget, SkipReason, TestOutcome as CoreOutcome, TestProgress, WorkPhase,
+    WorkProgress, WorkProgressSink, extract_archive_with, open_archive_with_progress,
+    plan_extraction_paths, plan_rename, save_archive_with_progress, test_archive,
 };
 
 use crate::error::{Error, ErrorCode, Result};
@@ -465,6 +465,28 @@ impl Archive {
         })
     }
 
+    /// Fail when a selected entry leads out of any destination. The app leaves
+    /// such an entry out and says so. A program that only looks at the result
+    /// of the call has to learn of it there.
+    fn check_reach(&self, selection: &ExtractionSelection, job: &Job) -> Result<()> {
+        let climbs = |entry: &ArchiveEntry| entry.name.display.split('/').any(|name| name == "..");
+        if !self.snapshot.entries.iter().any(climbs) {
+            return Ok(());
+        }
+        let limits = job.limits().extraction();
+        let plan = plan_extraction_paths(&self.snapshot, selection, &limits, job.token())?;
+        let unsafe_path = plan
+            .skipped
+            .into_iter()
+            .find(|output| output.reason == SkipReason::UnsafePath);
+        unsafe_path.map_or(Ok(()), |output| {
+            Err(Error::from(ArchiveError::UnsafeEntryPath {
+                entry_id: output.entry_id.unwrap_or_default(),
+                reason: format!("{} leads out of the destination", output.path),
+            }))
+        })
+    }
+
     /// Extract into `destination`: a new folder, or an existing one with
     /// [`ExtractOptions::into_existing`]. Nothing is written outside it; an
     /// entry whose path would leave it fails the extraction before any
@@ -500,6 +522,7 @@ impl Archive {
             choices: BTreeMap::new(),
             ..ExtractionOptions::default()
         };
+        self.check_reach(&selection, job)?;
         let reporter = job.reporter();
         let report = extract_archive_with(
             &self.snapshot,

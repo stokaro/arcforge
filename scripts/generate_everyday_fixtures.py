@@ -159,6 +159,20 @@ def around(work):
     shutil.rmtree(os.path.join(work.tree, "d"))
 
 
+def paths(work):
+    """#1115: paths from the root, with doubled separators and with `..`."""
+    work.write("d/b.txt", b"world\n")
+    work.settle()
+    tar = "tar -b1 --owner=0 --group=0 --numeric-owner"
+    work.run("tar-absolute.tar", tar + " -P --transform 's,^,/,' -cf $A a.txt d")
+    work.run("tar-doubled.tar", tar + " -cf $A d//b.txt a.txt")
+    work.run("tar-parent.tar", tar + " -P --transform 's,^d,../d,' -cf $A d/b.txt a.txt")
+    work.run("7z-absolute.7z", "rm -rf /tmp/arcforge-everyday; mkdir /tmp/arcforge-everyday; "
+             "cp -p a.txt /tmp/arcforge-everyday; 7z a -spf $A /tmp/arcforge-everyday/a.txt a.txt; "
+             "rm -r /tmp/arcforge-everyday")
+    shutil.rmtree(os.path.join(work.tree, "d"))
+
+
 def main():
     print("# Archives of everyday programs, for the tests of #1109 to #1115.")
     print("# Written by scripts/generate_everyday_fixtures.py.")
@@ -176,6 +190,7 @@ def main():
     pipes(work)
     names(work)
     around(work)
+    paths(work)
     shutil.rmtree(work.folder)
 
 

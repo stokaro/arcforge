@@ -277,14 +277,13 @@ fn preview_rejects_case_normalization_file_and_directory_collisions_including_ou
 }
 
 #[test]
-fn preview_validates_decoded_paths_before_any_placement() {
-    // An extraction gives a name that only Windows refuses another one there.
-    for (name, accepted) in [
-        ("../escape.txt", false),
-        ("/absolute", false),
-        ("CON.txt", true),
-        ("folder\\file.txt", true),
-        ("a//b", false),
+fn a_path_that_an_extraction_changes_or_leaves_out_does_not_stop_the_choice() {
+    for name in [
+        "../escape.txt",
+        "/absolute",
+        "CON.txt",
+        "folder\\file.txt",
+        "a//b",
     ] {
         let fixture = zip_fixture(&[EntryFixture::stored(name.as_bytes(), b"payload")], b"");
         let file = TempArchive::new(&fixture.bytes);
@@ -295,8 +294,8 @@ fn preview_validates_decoded_paths_before_any_placement() {
             &FilenameDecisionScope::Archive,
             choice(FilenameEncoding::Cp850),
         );
-        assert_eq!(preview.can_apply, accepted, "{name}");
-        assert_eq!(preview.rows[0].problems.is_empty(), accepted, "{name}");
+        assert!(preview.can_apply && preview.can_place, "{name}");
+        assert!(preview.rows[0].problems.is_empty(), "{name}");
         assert_eq!(fs::read_dir(&file.directory).unwrap().count(), 1);
         assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
     }
@@ -457,7 +456,14 @@ fn public_preview_fields_cannot_authorize_or_substitute_a_decision() {
     );
 
     let unsafe_file = TempArchive::new(
-        &zip_fixture(&[EntryFixture::stored(b"../escape.txt", b"payload")], b"").bytes,
+        &zip_fixture(
+            &[
+                EntryFixture::stored(b"same.txt", b"payload"),
+                EntryFixture::stored(b"SAME.txt", b"payload"),
+            ],
+            b"",
+        )
+        .bytes,
     );
     let unsafe_source = Arc::new(unsafe_file.open());
     let mut invalid = review(

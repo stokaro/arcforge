@@ -1828,6 +1828,7 @@ fn preview_text(preview: &ExtractionPreview) -> String {
     for name in &preview.changed_names {
         text.push_str(&changed_name_line(name));
     }
+    text.push_str(&relative_line(preview.relative_paths));
     for item in &preview.apple_double {
         use arcforge_core::archive::AppleDoubleAction;
         let action = match &item.action {
@@ -1891,6 +1892,17 @@ fn preview_text(preview: &ExtractionPreview) -> String {
         );
     }
     text
+}
+
+/// How many paths lost the start, or the parts, that no path below the
+/// destination has.
+fn relative_line(paths: u64) -> String {
+    match paths {
+        0 => String::new(),
+        count => format!(
+            "Paths made relative to the destination: {count} (without the first /, a drive, or empty, . and .. parts)\n"
+        ),
+    }
 }
 
 /// The path in the archive, the new path, and why the first cannot be used.
@@ -1979,6 +1991,7 @@ fn skip_reason(reason: arcforge_core::archive::SkipReason) -> &'static str {
         R::LinkTargetOutside => "link target is outside the destination",
         R::LinkTargetUnsupported => "link target cannot be written safely",
         R::LinkNotCreated => "the system did not create the link",
+        R::UnsafePath => "its path leads out of the destination or is too long",
         R::SpecialFile => "devices and FIFOs are not created",
         R::UnknownType => "the entry type has no file to create",
         R::LinkUnresolved => "the hard link names no file in the archive",
@@ -2179,6 +2192,7 @@ fn placement_lines(report: &ExtractionReport) -> String {
     for name in &report.changed_names {
         text.push_str(&changed_name_line(name));
     }
+    text.push_str(&relative_line(report.relative_paths));
     for skipped in &report.skipped {
         let _ = writeln!(
             text,
@@ -3541,6 +3555,7 @@ mod tests {
                 replaced: Vec::new(),
                 kept_both: Vec::new(),
                 changed_names: Vec::new(),
+                relative_paths: 0,
                 outputs: Vec::new(),
                 skipped: Vec::new(),
                 damage: None,
@@ -3596,6 +3611,7 @@ mod tests {
             replaced: Vec::new(),
             kept_both: Vec::new(),
             changed_names: Vec::new(),
+            relative_paths: 0,
             outputs: Vec::new(),
             skipped: Vec::new(),
             damage: None,
@@ -3645,6 +3661,7 @@ mod tests {
             replaced: Vec::new(),
             kept_both: Vec::new(),
             changed_names: Vec::new(),
+            relative_paths: 0,
             outputs: Vec::new(),
             skipped: Vec::new(),
             damage: None,

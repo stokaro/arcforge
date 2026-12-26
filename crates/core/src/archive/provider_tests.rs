@@ -1066,19 +1066,19 @@ fn cp850_names_are_resolved_before_placement_without_rewriting_source_or_payload
         resolved.entries[0].raw_name_hex,
         original.entries[0].raw_name_hex
     );
-    let refused_destination = file.directory.join("rejected");
-    assert!(matches!(
-        extract_archive(
-            &resolved,
-            &ExtractionSelection::All,
-            &refused_destination,
-            &ExtractionLimits::default(),
-            &cancel,
-            &mut |_| {}
-        ),
-        Err(ArchiveError::UnsafeEntryPath { entry_id: 1, .. })
-    ));
-    assert!(!refused_destination.exists());
+    let whole = file.directory.join("whole");
+    let report = extract_archive(
+        &resolved,
+        &ExtractionSelection::All,
+        &whole,
+        &ExtractionLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.skipped[0].entry_id, Some(1));
+    assert_eq!(report.skipped[0].path, "../ø.txt");
+    assert!(!file.directory.join("ø.txt").exists());
     let destination = file.directory.join("selected");
     let report = extract_archive(
         &resolved,

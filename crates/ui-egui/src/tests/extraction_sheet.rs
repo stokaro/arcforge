@@ -1288,9 +1288,10 @@ fn the_list_has_no_row_for_a_new_name() {
     assert_eq!(fs::read(out.join("b.txt")).unwrap(), b"mine");
 }
 
-/// No new name makes a path fit that leaves the folder.
+/// No new name makes a path fit that leaves the folder. Its file is left out,
+/// and the alert says so.
 #[test]
-fn a_path_out_of_the_folder_is_refused_without_a_list() {
+fn a_path_out_of_the_folder_is_left_out_without_a_list() {
     let fixture = archive(&[(b"a.txt", b"a"), (b"../b.txt", b"b")]);
     let out = folder(&fixture);
     let context = egui::Context::default();
@@ -1302,7 +1303,16 @@ fn a_path_out_of_the_folder_is_refused_without_a_list() {
         workspace.extraction.state,
         ExtractionState::Conflicts(_)
     ));
-    assert_eq!(names(&out), Vec::<String>::new());
+    assert_eq!(names(&out), ["a.txt"]);
+    assert!(!out.with_file_name("b.txt").exists());
+    let report = report(&workspace);
+    assert_eq!(
+        crate::extraction_report::heading(report),
+        "Some files were not extracted"
+    );
+    let lines = crate::extraction_report::counts_lines(report);
+    let missing = "1 item was not created. Activity says why.".to_owned();
+    assert!(lines.contains(&missing), "{lines:?}");
 }
 
 fn late_background_conflict(
@@ -2063,6 +2073,7 @@ fn reviewed(
         items,
         blocked,
         changed_names: Vec::new(),
+        relative_paths: 0,
         total_bytes: 3,
         metadata: metadata.then(Vec::new),
         metadata_policy: None,

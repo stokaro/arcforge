@@ -403,33 +403,30 @@ fn a_later_entry_with_the_same_name_replaces_the_earlier_one() {
 }
 
 #[test]
-fn an_unsafe_path_stops_the_stream_with_the_refusal_of_an_opened_archive() {
+fn a_path_out_of_the_destination_is_left_out_as_from_an_opened_archive() {
     let mut raw = Raw::default();
     raw.file(Magic::Ustar, "first.txt", b"first\n")
         .file(Magic::Ustar, "../../escape.txt", b"outside\n")
         .file(Magic::Ustar, "last.txt", b"last\n");
     let folder = Folder::new();
     let path = folder.write("unsafe.tar", &raw.end());
-    let refused = indexed(
+    let planned = indexed(
         &path,
         &folder.path("indexed"),
         &ExtractionOptions::default(),
     )
-    .unwrap_err();
-    assert!(
-        matches!(refused, ArchiveError::UnsafeEntryPath { .. }),
-        "{refused:?}"
-    );
+    .unwrap();
     let output = folder.path("streamed");
     let stream = streamed(&path, &output, &ExtractionOptions::default()).unwrap();
-    assert_eq!(stream.report.status, ExtractionStatus::Failed);
-    assert_eq!(stream.report.error, Some(refused));
-    // What came before is written; nothing leaves the destination.
+    assert_eq!(stream.report.status, ExtractionStatus::Completed);
+    assert_eq!(stream.report.left_out(), 1);
+    assert_eq!(stream.report.skipped, planned.skipped);
+    assert_eq!(stream.report.warnings, planned.warnings);
+    // The others are written; nothing leaves the destination.
     assert_eq!(fs::read(output.join("first.txt")).unwrap(), b"first\n");
-    assert!(!output.join("last.txt").exists());
+    assert_eq!(fs::read(output.join("last.txt")).unwrap(), b"last\n");
     assert!(!folder.path("escape.txt").exists());
     assert!(!folder.0.parent().unwrap().join("escape.txt").exists());
-    assert!(stream.metadata_revision.is_empty());
 }
 
 #[test]
@@ -878,11 +875,6 @@ fn damage_inside_the_first_member_leaves_the_file_to_the_open() {
 #[test]
 fn a_refusal_before_anything_is_written_leaves_no_folder() {
     let folder = Folder::new();
-    let mut raw = Raw::default();
-    raw.file(Magic::Ustar, "../escape.txt", b"outside\n")
-        .file(Magic::Ustar, "last.txt", b"last\n");
-    let path = folder.write("unsafe.tar", &raw.end());
-    not_written(&path, &folder.path("unsafe-out"));
     // A name that needs an encoding choice, in a folder made for it.
     let mut raw = Raw::default();
     raw.header(&super::fixtures::Header::new(
@@ -904,47 +896,39 @@ fn a_later_entry_that_is_refused_leaves_the_earlier_one() {
         },
         ..ExtractionLimits::default()
     };
-    let later = |raw: &mut Raw| {
-        raw.file(Magic::Ustar, "a", b"precious");
-    };
-    let mut empty_name = Raw::default();
-    later(&mut empty_name);
-    empty_name.directory(Magic::Ustar, "a//");
     let mut too_large = Raw::default();
-    later(&mut too_large);
+    too_large.file(Magic::Ustar, "a", b"precious");
     too_large.file(Magic::Ustar, "a", &[b'x'; 32]);
     let folder = Folder::new();
-    for (name, mut raw) in [("empty-name.tar", empty_name), ("too-large.tar", too_large)] {
-        let path = folder.write(name, &raw.end());
-        let refused = indexed_within(
-            &path,
-            &folder.path(&format!("{name}-indexed")),
-            &ExtractionOptions::default(),
-            &small,
-        )
-        .unwrap_err();
-        let output = folder.path(&format!("{name}-out"));
-        let StreamedExtraction::Extracted(stream) = streamed_within(
-            &path,
-            &output,
-            &ExtractionOptions::default(),
-            &small,
-            (&CancellationToken::new(), &mut |_| {}),
-        )
-        .unwrap() else {
-            panic!("{name}: not streamed");
-        };
-        let report = stream.report;
-        assert_eq!(report.status, ExtractionStatus::Failed, "{name}");
-        assert_eq!(report.error, Some(refused), "{name}");
-        // The earlier entry stays written and reported.
-        assert_eq!(fs::read(output.join("a")).unwrap(), b"precious", "{name}");
-        assert_eq!(report.files_written, 1, "{name}");
-        assert_eq!(report.bytes_written, 8, "{name}");
-        assert_eq!(report.completed_entries, vec![0], "{name}");
-        assert_eq!(report.outputs, vec!["a".to_owned()], "{name}");
-        assert!(report.skipped.is_empty(), "{name}: {:?}", report.skipped);
-    }
+    let path = folder.write("too-large.tar", &too_large.end());
+    let refused = indexed_within(
+        &path,
+        &folder.path("indexed"),
+        &ExtractionOptions::default(),
+        &small,
+    )
+    .unwrap_err();
+    let output = folder.path("out");
+    let StreamedExtraction::Extracted(stream) = streamed_within(
+        &path,
+        &output,
+        &ExtractionOptions::default(),
+        &small,
+        (&CancellationToken::new(), &mut |_| {}),
+    )
+    .unwrap() else {
+        panic!("not streamed");
+    };
+    let report = stream.report;
+    assert_eq!(report.status, ExtractionStatus::Failed);
+    assert_eq!(report.error, Some(refused));
+    // The earlier entry stays written and reported.
+    assert_eq!(fs::read(output.join("a")).unwrap(), b"precious");
+    assert_eq!(report.files_written, 1);
+    assert_eq!(report.bytes_written, 8);
+    assert_eq!(report.completed_entries, vec![0]);
+    assert_eq!(report.outputs, vec!["a".to_owned()]);
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
 }
 
 /// `skipped`, in one order.

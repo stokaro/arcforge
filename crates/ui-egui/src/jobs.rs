@@ -4042,10 +4042,13 @@ fn written_items(
     items: &[String],
     changed: &[ChangedName],
 ) -> Vec<String> {
-    if changed.is_empty() {
-        return items.to_vec();
-    }
     let names = WrittenNames::new(changed);
+    if changed.is_empty() {
+        return items
+            .iter()
+            .map(|item| names.of(None, item, true))
+            .collect();
+    }
     let mut found: BTreeMap<&str, BTreeSet<String>> = items
         .iter()
         .map(|item| (item.as_str(), BTreeSet::new()))
