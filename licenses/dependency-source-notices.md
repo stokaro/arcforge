@@ -586,7 +586,7 @@ SHA-256: `1bc7e6f475b3ec99b7e2643411950ae2368c250dd4c5c325f80f9811362a94a1`.
 
 [Full notice](#notice-1bc7e6f475b3ec99b7e2643411950ae2368c250dd4c5c325f80f9811362a94a1).
 
-## arrayvec@0.7.8
+## arrayvec@0.7.9
 
 Declared license: `MIT OR Apache-2.0`.
 
@@ -5180,7 +5180,7 @@ Source: <https://github.com/rust-windowing/gl-rs/blob/ea503e8d5fb6d73c6030e6191c
 
 [Full notice](#notice-eb3e21cfe1e6d8d8702381336180735a3ebf6aceb55e027ec5286364e41ef810).
 
-## kurbo@0.13.1
+## kurbo@0.13.2
 
 Declared license: `Apache-2.0 OR MIT`.
 

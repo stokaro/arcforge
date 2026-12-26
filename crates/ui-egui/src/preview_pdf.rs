@@ -1114,6 +1114,104 @@ mod tests {
         }
     }
 
+    /// Draws a page that has kept the renderer busy without an end. A test that waits for it would
+    /// never end either, so this one gives up.
+    fn render_soon(pdf: Arc<Vec<u8>>) -> egui::ColorImage {
+        let (done, wait) = mpsc::channel();
+        std::thread::spawn(move || done.send(render(pdf)));
+        wait.recv_timeout(Duration::from_secs(10))
+            .expect("the page is still not drawn")
+            .unwrap()
+    }
+
+    #[test]
+    fn a_dash_can_have_a_negative_length() {
+        let line = |dashes| {
+            let operators = format!("9 w [{dashes}] 0 d 0 200 m 400 200 l S");
+            page_with_operators(&operators, "", &[])
+        };
+        let blank = render(page_with_operators("", "", &[])).unwrap();
+        for dashes in ["-3 2", "-100 100.0001"] {
+            // Each negative dash counts as one without a length, and such a dash has no ink.
+            let shown = render_soon(line(dashes));
+            assert!(shown == blank, "{dashes}");
+        }
+        assert!(render_soon(line("3 2")) != blank);
+    }
+
+    /// Open Sans with this table in place of its own `GSUB`.
+    fn open_sans_with_substitutions(table: &[u8]) -> Vec<u8> {
+        let mut font = OPEN_SANS.to_vec();
+        let count = usize::from(u16::from_be_bytes([font[4], font[5]]));
+        let mut records = (0..count).map(|index| 12 + index * 16);
+        let record = records
+            .find(|record| &font[*record..][..4] == b"GSUB")
+            .unwrap();
+        let place = font.len().next_multiple_of(4);
+        font.resize(place, 0);
+        font[record + 8..][..4].copy_from_slice(&(place as u32).to_be_bytes());
+        font[record + 12..][..4].copy_from_slice(&(table.len() as u32).to_be_bytes());
+        font.extend(table);
+        font
+    }
+
+    /// One lookup with ligatures. It has the same table `tables` times, this table has the same set
+    /// `sets` times, and the set the same ligature `ligatures` times.
+    fn substitutions(tables: u16, sets: u16, ligatures: u16) -> Vec<u8> {
+        let mut table = Vec::new();
+        let mut add = |numbers: &[u16]| {
+            table.extend(numbers.iter().flat_map(|number| number.to_be_bytes()));
+        };
+        let tag = |tag: &[u8; 4]| [0, 2].map(|at| u16::from_be_bytes([tag[at], tag[at + 1]]));
+        // The places of the scripts, the features and the lookups.
+        add(&[1, 0, 10, 30, 44]);
+        let [one, two] = tag(b"latn");
+        add(&[1, one, two, 8, 4, 0, 0, 0xffff, 1, 0]);
+        let [one, two] = tag(b"liga");
+        add(&[1, one, two, 8, 0, 1, 0]);
+        add(&[1, 4, 4, 0, tables]);
+        add(&vec![6 + 2 * tables; usize::from(tables)]);
+        let (set, ligature) = (6 + 2 * sets, 2 + 2 * ligatures);
+        add(&[1, set + ligature + 6, sets]);
+        add(&vec![set; usize::from(sets)]);
+        add(&[ligatures]);
+        add(&vec![ligature; usize::from(ligatures)]);
+        // Glyphs 4 and 6 become glyph 5, and the table is for glyph 4.
+        add(&[5, 2, 6, 1, 1, 4]);
+        table
+    }
+
+    /// A small table can stand for billions of ligatures, because its parts can be used many times.
+    #[test]
+    fn a_font_with_endless_substitutions_does_not_hold_up_the_page() {
+        let page = |font: &[u8]| {
+            let descriptor =
+                "<< /Type /FontDescriptor /FontName /Own /Flags 32 /FontFile2 6 0 R >>";
+            page_with_operators(
+                "BT /F 40 Tf 10 200 Td (Text) Tj ET",
+                "/Font << /F << /Type /Font /Subtype /TrueType /BaseFont /Own \
+                 /FontDescriptor 5 0 R /Encoding /WinAnsiEncoding >> >>",
+                &[
+                    descriptor.into(),
+                    stream("/Filter /FlateDecode", &deflated(font)),
+                ],
+            )
+        };
+        let good = page(&open_sans_with_substitutions(&substitutions(1, 1, 1)));
+        let bad = page(&open_sans_with_substitutions(&substitutions(
+            8000, 20_000, 6000,
+        )));
+        let (good, bad) = (render_soon(good), render_soon(bad));
+        // The text is there, and only its edges are not fitted to the pixels.
+        let dark = |page: &egui::ColorImage| {
+            let pixels = page.pixels().iter();
+            pixels.filter(|pixel| pixel.r() < 100).count()
+        };
+        assert!(dark(&good) > 300);
+        assert!(dark(&bad).abs_diff(dark(&good)) < dark(&good) / 5);
+        assert!(good != bad);
+    }
+
     #[test]
     fn a_page_that_asks_for_too_much_ends_with_an_error() {
         const FLATE: &str = "/Filter /FlateDecode";

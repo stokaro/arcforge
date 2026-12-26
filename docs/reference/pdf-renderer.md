@@ -26,6 +26,9 @@ Apache-2.0. The parser and the crate for fonts are changed copies.
 | hayro-syntax | 0.10.0 | [`vendor/hayro-syntax`](../../vendor/hayro-syntax), with the changes below |
 | vello_cpu, vello_common | 0.4.0 | crates.io; egui uses the same version |
 
+kurbo 0.13.2 or later is needed. The version before it never ends with a line whose dashes
+have a negative length ([#1127](https://github.com/stokaro/arcforge/issues/1127)).
+
 The embedded Foxit fonts, the CGATS color profile and the Adobe character maps
 have their own licenses. The
 [bundled dependency notices](../../licenses/dependency-source-notices.md)
@@ -96,6 +99,14 @@ published crate with these changes in `src`:
   `character_width` gives the widths of the standard fonts to ArcForge.
 - `outline.rs`: the box that a font has for missing characters is not drawn.
 - `program/mod.rs` keeps the answer with the font.
+- `program/substitutions.rs` is new ([#1127](https://github.com/stokaro/arcforge/issues/1127)).
+  It has the same source as the copy in
+  [stokaro/uturis](https://github.com/stokaro/uturis/blob/8ca3caae1edc18bbe7adbb3f3f9d4ff888c0c397/vendor/hayro-font/src/program/substitutions.rs).
+  The auto-hinter of skrifa fits the edges of letters to the pixels. It reads the table of
+  substitutions in a font, and nothing can stop it. A PDF of 90 KB with a few changed bytes
+  kept it busy for 210 seconds. The new code counts the steps first. A font that needs more
+  than 2²⁰ is drawn without the hinter, so its edges are a little softer. Of 1,936 fonts from
+  Debian, the highest needs 50,231.
 
 Update it like hayro-syntax. Its tests need no feature.
 

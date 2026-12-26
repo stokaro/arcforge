@@ -4210,7 +4210,7 @@ THE SOFTWARE.
 
 ## 82. MIT License (MIT)
 
-Applies to: `fearless_simd@1.4.0`, `kurbo@0.13.1`, `peniko@0.6.1`, `polycool@0.4.0`.
+Applies to: `fearless_simd@1.4.0`, `kurbo@0.13.2`, `peniko@0.6.1`, `polycool@0.4.0`.
 
 ````text
 Copyright (c) 2018 Raph Levien
@@ -5822,7 +5822,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 135. MIT License (MIT)
 
-Applies to: `arrayvec@0.7.8`.
+Applies to: `arrayvec@0.7.9`.
 
 ````text
 Copyright (c) Ulrik Sverdrup "bluss" 2015-2023

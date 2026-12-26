@@ -21,6 +21,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 mod pen;
+mod substitutions;
 
 use pen::OutlinePath;
 
@@ -216,7 +217,14 @@ impl FontProgram {
         let scaler = cache.get_or_insert_with(self.content_hash(), ppem, || {
             // Like FreeType's light hinting, TrueType outlines use the auto-hinter.
             let options = match self.font().outline_glyphs().source() {
-                Some(OutlineSource::Glyf) => HintOptions::auto(),
+                Some(OutlineSource::Glyf) => {
+                    // ArcForge: nothing can stop the auto-hinter.
+                    let substitutions = self.font().tables().gsub();
+                    if substitutions.is_ok_and(|table| !substitutions::are_small(&table)) {
+                        return None;
+                    }
+                    HintOptions::auto()
+                }
                 _ => HintOptions::interpreter(),
             };
             let scaler = ScalerFont::hinted(

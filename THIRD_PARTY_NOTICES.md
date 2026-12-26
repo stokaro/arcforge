@@ -82,7 +82,8 @@ of its crates are copies that ArcForge changed.
 [`vendor/hayro-syntax`](vendor/hayro-syntax/) 0.10.0 has limits, can be
 stopped, decodes large JPEG images at a reduced size, and can be built without
 its ciphers. [`vendor/hayro-font`](vendor/hayro-font/) 0.6.0 can use the fonts
-of the computer. The license texts are kept beside both. The
+of the computer, and draws a font without the auto-hinter if that would take
+too long. The license texts are kept beside both. The
 [bundled dependency notices](licenses/dependency-source-notices.md) have the
 licenses of all crates and of the embedded fonts, color profile and character
 maps. The [PDF renderer inventory](docs/reference/pdf-renderer.md) records the
