@@ -33,7 +33,8 @@ place for it. The place is the folder of the first item, as Finder and
 Explorer do it. So someone who drops files and wants a ZIP finds the first
 page filled in and Create on: one click ends it. Someone who wants to see
 everything presses Continue five times. When the name is taken, the question
-comes at that moment, with the next free name as its answer.
+comes at that moment, with the next free name as its answer. With items that
+cannot be packed, the button is **Create Anyway**.
 
 ### Buttons and keys
 
@@ -58,7 +59,11 @@ reason. The path, the time and the permissions of a file are in the text
 field under the list, for the selected row only.
 
 A disclosure, **Leave Files Out**, holds the saved filters and the switch for
-what Git ignores.
+what Git ignores. Without files the page also offers **Start Empty**, for an
+archive that is filled later.
+
+The lists show the first 1,000 rows and say how many there are. The archive
+gets all of them.
 
 ### Purpose
 
@@ -114,7 +119,9 @@ default.
 | Several parts | For mail, or for a disk that does not take the whole archive. |
 
 With parts, **Size of a Part** offers a size for mail, the usual disks, FAT32
-and an own size. The line under it says how many parts there will be at most.
+and an own size. The line under it says how many parts there will be at most,
+and their names. A ZIP has **Kind of Parts** too: the parts of the format
+(`.z01`), or one file cut into numbered pieces (`.zip.001`).
 **If the Archive Gets Damaged** has the recovery data and the spare parts of a
 RAR.
 
@@ -134,8 +141,9 @@ nothing else.
 
 A change of the format keeps what the new one has too. The compression keeps
 its meaning, not its number: Normal stays Normal, and the smallest stays the
-smallest. What does not fit is named on the Purpose page: "RAR 5 parts and
-recovery data are gone: ZIP has none." A password is not dropped in silence.
+smallest. What does not fit is kept and not used, and the Purpose page and
+the summary name it: "ZIP has no recovery data. This choice is not used."
+Back at RAR it is used again. A password is not dropped in silence.
 It stays, Create is off, and the Protection page asks for a format that has
 one or for **No password**.
 
@@ -144,7 +152,9 @@ one or for **No password**.
 The format, its compression settings and the last chosen folder. Not a
 password, and not what belongs to one archive: its name, parts, filter and
 what follows. A person who made one set of parts for mail does not expect the
-next archive in parts. A default preset wins over what is remembered.
+next archive in parts. A default preset wins over what is remembered. The
+remembered folder is in the list of folders, but the folder of the files stays
+the default.
 
 ## Where the password is
 
@@ -214,4 +224,8 @@ Writing starts when Create is pressed. The window closes, and the archive
 window shows the progress with Stop, as before. When the writing fails before
 anything is saved, for example because the name is taken, the window comes
 back on the page where the problem can be solved, with everything that was
-entered. The report about several archives stays an alert: it asks nothing.
+entered.
+
+Parts of an earlier archive in the folder are a question of their own, because
+a reader would take them for parts of the new one. ArcForge names them and
+offers a free name or the Trash. It never deletes them without this answer. The report about several archives stays an alert: it asks nothing.

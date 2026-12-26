@@ -267,7 +267,11 @@ pub(super) fn validate_page(value: &Value, scene: &str) -> Result<()> {
     let missing: Vec<&&str> = expected
         .texts
         .iter()
-        .filter(|text| !texts.contains(&os_case(os, text).as_str()) && !texts.contains(text))
+        .filter(|wanted| {
+            let cased = os_case(os, wanted);
+            let shows = |text: &&str| text.contains(**wanted) || text.contains(&cased);
+            !texts.iter().any(shows)
+        })
         .collect();
     if !has_archive(value, expected.archive)
         || !has_window(value)

@@ -77,10 +77,11 @@ planned encryption, entries and checksums before publishing.
 
 ## Create a standalone 7z archive
 
-Choose **File > New Archive**, review the inputs and select **7z archive**
-in the save panel (#502). Choose LZMA2 or Store. **Options…** in the review
-lets you change the method. **Password…** offers content encryption and
-the option to encrypt names too.
+Choose **File > New Archive…** and, on the page Purpose, **As small as
+possible**, or **7z** under **I choose the format myself**. The page
+Compression has the level, from no compression to the smallest, and the block
+size, dictionary and threads under **Advanced**. The page Protection has a
+password for the files, and one that hides their names too.
 
 The CLI accepts `afc create Example.7z InputFolder`. Use `--ask-password`
 or `--password-stdin` and optionally `--encrypt-names`. Level 0 stores
@@ -104,13 +105,13 @@ replacement data from being published without the archive's password.
 
 ## Self-extracting archives for Windows
 
-A self-extracting 7z is a Windows program with a 7z archive after it: run, it extracts the archive into a new folder beside itself (#120). ArcForge for Windows writes one when asked: choose **Self-extracting 7z archive** (`.exe`) as the type in New Archive's save panel, or type a name ending in `.exe` there, then LZMA2 or Store as for a 7z; the review offers no Password… for it, and the panel on macOS and Linux does not list the type. Or run
+A self-extracting 7z is a Windows program with a 7z archive after it: run, it extracts the archive into a new folder beside itself (#120). ArcForge for Windows writes one when asked: choose **Self-extracting 7z** in the list of formats in New Archive, or type a name ending in `.exe` on its page Save. The page Protection says that it has no password and offers 7z. New Archive on macOS and Linux does not list the format. Or run
 
 ```sh
 afc create Photos.exe Photos --format 7z --self-extracting
 ```
 
-Use `--level` and `--solid` as for a 7z. On Windows on Arm, New Archive asks which processor will run the archive after you choose the compression method. Choose **Arm64** for an Arm PC, including Windows 10 on Arm. Choose **x64** to share with Intel or AMD PCs. [Windows 11 on Arm](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation) can also run that version through emulation.
+Use `--level` and `--solid` as for a 7z. On Windows on Arm, New Archive has **Runs on** for the processor, under **Advanced** on the page Compression. Choose **Arm64** for an Arm PC, including Windows 10 on Arm. Choose **x64** to share with Intel or AMD PCs. [Windows 11 on Arm](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation) can also run that version through emulation.
 
 ```sh
 afc create Photos.exe Photos --format 7z --self-extracting=x64

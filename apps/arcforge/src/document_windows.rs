@@ -625,16 +625,15 @@ impl DocumentDesktop {
     /// something to show, and close them when it was canceled.
     #[cfg(target_os = "macos")]
     fn settle_new_archives(&mut self, context: &egui::Context) {
-        let waiting = |(id, child): (&ViewportId, &Child)| child.behind_new_archive.then_some(*id);
+        let waiting = |(id, child): (&ViewportId, &Child)| {
+            (child.behind_new_archive && !child.window.workspace.new_archive_window_open())
+                .then_some(*id)
+        };
         for id in self.children.iter().filter_map(waiting).collect::<Vec<_>>() {
             let Some(child) = self.children.get_mut(&id) else {
                 continue;
             };
-            if child.window.workspace.new_archive_window_open() {
-                if self.root_hidden && self.root.native_shell.shows_menus() {
-                    self.hand_over_menus();
-                }
-            } else if child.window.workspace.has_nothing_to_show() {
+            if child.window.workspace.has_nothing_to_show() {
                 self.remove_child(id, context);
             } else {
                 child.behind_new_archive = false;
@@ -644,6 +643,16 @@ impl DocumentDesktop {
                 context.send_viewport_cmd(ViewportCommand::RequestPaintWhileHidden);
             }
         }
+    }
+
+    /// The menu bar belongs to an archive window that is there.
+    #[cfg(target_os = "macos")]
+    fn shows_menus(&self) -> bool {
+        !self.root_hidden && self.root.native_shell.shows_menus()
+            || self
+                .children
+                .values()
+                .any(|child| child.window.native_shell.shows_menus())
     }
 
     /// Give the menu bar to another archive window, when it still belongs to
@@ -1142,7 +1151,11 @@ impl eframe::App for DocumentDesktop {
             for id in self.children.keys().copied() {
                 context.request_repaint_of(id);
             }
-        } else if let Some(child) = self.children.get_mut(&context.viewport_id()) {
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        let shows_menus = self.shows_menus();
+        if let Some(child) = self.children.get_mut(&context.viewport_id()) {
             #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             self.wayland_targets
                 .associate(frame, context, &child.window.wayland_drops);
@@ -1159,6 +1172,18 @@ impl eframe::App for DocumentDesktop {
                     .file_manager_action_on_owned_archive(&path, action, context);
             }
             child.window.logic(context, frame);
+            #[cfg(target_os = "macos")]
+            if child.behind_new_archive {
+                if child.window.workspace.new_archive_window_open() {
+                    // The menu bar follows the archive windows, and none of
+                    // them is on screen.
+                    if !shows_menus {
+                        child.window.native_shell.show_menus();
+                    }
+                } else {
+                    context.request_repaint_of(ViewportId::ROOT);
+                }
+            }
         }
     }
 

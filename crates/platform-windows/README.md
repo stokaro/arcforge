@@ -275,7 +275,7 @@ and COM interfaces on the same thread.
   cannot have without a registry key or a shortcut.
   [Notifications and the notification area](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)
 
-- New Archive's save panel (#502) is the common item Save dialog,
+- The save panel of Convert Archive (#502) is the common item Save dialog,
   `IFileSaveDialog` from the `windows` crate. Its "Save as type" list is
   the archive type: `SetFileTypes` lists each type with the pattern
   `*.<suffix>`, `SetFileTypeIndex` selects the current one, and
@@ -293,7 +293,7 @@ and COM interfaces on the same thread.
   keeps the text in an `Rc<RefCell<…>>` it shares with `save_file`; it
   always returns S_OK. When the result is that text with the default suffix
   added and the text ends in another offered type's suffix, `save_file`
-  reports the text (safe code in `typed_name`), so New Archive switches to
+  reports the text (safe code in `typed_name`), so the workspace switches to
   that type. The other events return S_OK or `E_NOTIMPL`, so the dialog
   keeps its own overwrite question (`FOS_OVERWRITEPROMPT`). The sink is
   advised before `Show` and unadvised after it. The dialog runs on

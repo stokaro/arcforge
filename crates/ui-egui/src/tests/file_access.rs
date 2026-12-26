@@ -908,3 +908,64 @@ fn the_other_editions_ask_nothing_and_start_at_once() {
     assert!(fixture.directory.join("notes.txt").exists());
     assert_eq!(asked(), []);
 }
+
+/// The files were chosen, and the folder beside them was not. One question
+/// comes before anything looks into the folder, and none for a free name.
+#[test]
+fn a_new_archive_asks_once_for_the_folder_beside_its_files() {
+    use crate::forms::FormWindow;
+    use crate::new_archive::{Step, page_key as key};
+    use arcforge_form::FormEvent;
+
+    let directory = tempfile::tempdir().unwrap();
+    let folder = directory.path().join("Trip");
+    fs::create_dir(&folder).unwrap();
+    let notes = folder.join("notes.txt");
+    fs::write(&notes, b"hello").unwrap();
+    let context = egui::Context::default();
+    let (mut workspace, state) = sandboxed(&context);
+    state.name(&notes);
+    let send = |workspace: &mut ArchiveWorkspace, event| {
+        workspace.apply_form_event(FormWindow::NewArchive, event, &context);
+        for _ in 0..4 {
+            settle(workspace, &context);
+        }
+    };
+    let create = |workspace: &mut ArchiveWorkspace| {
+        workspace.dispatch_command(WorkspaceCommand::NewArchive, &context);
+        send(workspace, FormEvent::Files(vec![notes.clone()]));
+        send(workspace, FormEvent::Finish);
+    };
+
+    answer(Answer::Cancel);
+    create(&mut workspace);
+    assert_eq!(
+        asked(),
+        [(
+            folder.clone(),
+            "Allow ArcForge to use “Trip” to save “notes.zip” there.".to_owned()
+        )]
+    );
+    let form = workspace.new_archive_form().expect("the window stays");
+    assert_eq!(form.page, Step::Save as usize);
+    assert_eq!(
+        form.row(key::PROBLEM).map(|row| row.label.as_str()),
+        Some("ArcForge may not write there. Choose another folder.")
+    );
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+
+    answer(Answer::Allow);
+    send(&mut workspace, FormEvent::Finish);
+    assert_eq!(asked().len(), 1);
+    assert!(folder.join("notes.zip").exists(), "{:?}", workspace.error);
+    // The name is taken now. Another one in the same folder needs no question.
+    script_alerts(&mut workspace, &[NativeAlertAnswer::Action(0)]);
+    workspace.set_native_file_picker(panel);
+    create(&mut workspace);
+    assert_eq!(asked(), []);
+    assert!(
+        folder.join("notes (1).zip").exists(),
+        "{:?}",
+        workspace.error
+    );
+}

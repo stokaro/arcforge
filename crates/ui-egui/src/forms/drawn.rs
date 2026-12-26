@@ -69,7 +69,7 @@ fn sizes(window: FormWindow) -> ([f32; 2], [f32; 2]) {
         FormWindow::Commands => ([600.0, 480.0], [400.0, 300.0]),
         FormWindow::Filter => ([680.0, 780.0], [560.0, 400.0]),
         FormWindow::Preset => ([740.0, 560.0], [560.0, 360.0]),
-        FormWindow::NewArchive => ([800.0, 600.0], [620.0, 420.0]),
+        FormWindow::NewArchive => ([800.0, 640.0], [620.0, 420.0]),
     }
 }
 
@@ -860,9 +860,10 @@ fn scale(
         });
     }
     ui.horizontal(|ui| {
-        note(ui, &ends[0]);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-            ui.label(egui::RichText::new(&ends[1]).small().weak());
+        let end = |text: &str| egui::RichText::new(text).small().weak();
+        ui.label(end(&ends[0]));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(end(&ends[1]));
         });
     });
     note(ui, &row.detail);
@@ -913,13 +914,24 @@ fn notice(ui: &mut egui::Ui, row: &Row, warning: bool, button: Option<&str>) -> 
         match button {
             None => text(ui),
             Some(title) => {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let font = egui::TextStyle::Button.resolve(ui.style());
+                let words =
+                    ui.painter()
+                        .layout_no_wrap(title.to_owned(), font, egui::Color32::PLACEHOLDER);
+                let spacing = ui.spacing();
+                let taken =
+                    words.size().x + 2.0 * spacing.button_padding.x + spacing.item_spacing.x;
+                let width = (ui.available_width() - taken).max(0.0);
+                ui.horizontal(|ui| {
+                    ui.scope(|ui| {
+                        ui.set_width(width);
+                        text(ui);
+                    });
                     let button = ui.add_enabled(row.enabled, egui::Button::new(title));
                     ui.ctx().accesskit_node_builder(button.id, |node| {
                         node.set_description(row.label.as_str());
                     });
                     pressed = button.clicked();
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), text);
                 });
             }
         }
@@ -1632,4 +1644,42 @@ fn list_keys(
 fn is_commands(ui: &egui::Ui) -> bool {
     ui.ctx().viewport_id() == viewport(ui.ctx().parent_viewport_id(), FormWindow::Commands)
         || ui.ctx().embed_viewports()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// With a button beside it the note took all the height that was left,
+    /// and the rows after it were out of sight.
+    #[test]
+    fn a_note_is_as_tall_as_its_text_with_a_button_and_without_one() {
+        let row = Row {
+            key: 1,
+            label: "ZIP cannot hide names. 7z and RAR can.".into(),
+            enabled: true,
+            ..Row::heading("")
+        };
+        let height = |button: Option<&str>| {
+            let context = egui::Context::default();
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 600.0),
+                )),
+                ..Default::default()
+            };
+            let mut height = 0.0;
+            let mut output = context.run_ui(input, |ui| {
+                let top = ui.cursor().top();
+                notice(ui, &row, false, button);
+                height = ui.cursor().top() - top;
+            });
+            output.textures_delta.clear();
+            height
+        };
+        let plain = height(None);
+        assert!(plain > 10.0);
+        assert!(height(Some("Use 7z")) < plain + 20.0);
+    }
 }

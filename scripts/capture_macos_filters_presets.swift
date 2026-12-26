@@ -682,12 +682,11 @@ func captureCreation() throws {
     var panel = try awaitState("New Archive did not ask for the files") { sheets().first }
     pause(1)
     record("asked for the files", keys: "Return", ["buttons": buttons(panel), "texts": texts(panel)])
-    if buttons(panel).contains("Add Files…") {
-        try shootArchive("19-choose-items")
-        try press(Key.enter)
-        panel = try awaitState("Add Files… did not show the panel") { sheets().first { !buttons($0).contains("Add Files…") } }
-        pause(1)
-    }
+    try shootArchive("19-choose-items")
+    let assistant = panel
+    try pressButton("Add Files…")
+    panel = try awaitState("Add Files… did not show the panel") { elements(assistant).first { role($0) == "AXSheet" } }
+    pause(1)
     try press(Key.g, [.maskCommand, .maskShift])
     pause(1)
     NSPasteboard.general.clearContents()
@@ -698,13 +697,12 @@ func captureCreation() throws {
     pause(1)
     try press(Key.enter)
     pause(1.5)
-    if let sheet = sheets().first, buttons(sheet).contains("Review Contents…") {
-        record("chose the files", keys: "Command-Shift-G, the path, Return, Return", ["texts": texts(sheet), "buttons": buttons(sheet)])
-        try pressButton("Review Contents…")
+    _ = try awaitState("New Archive did not take the file") {
+        texts(assistant).contains { $0.contains("1 file, ") } ? true : nil
     }
-    try answer(until: "Create Archive")
-    try shootArchive("20-creation-review")
-    try press(Key.enter)
+    record("chose the files", keys: "Command-Shift-G, the path, Return, Return", ["texts": texts(assistant), "buttons": buttons(assistant)])
+    try shootArchive("20-new-archive-files")
+    try press(Key.enter, .maskCommand)
     try answer(until: "Try Again")
     try shootArchive("21-action-failed")
     let summary = files.appendingPathComponent("Reports/Summary.txt").path

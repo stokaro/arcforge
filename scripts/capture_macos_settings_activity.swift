@@ -1466,7 +1466,7 @@ func captureFreeSettings() throws {
     try require(!pages.contains { ["Presets", "Filters"].contains($0) }, "Settings has a page for what is left out: \(pages)")
 }
 
-/// From the menu to the list of formats in the save panel. Nothing is written.
+/// The pages of New Archive in the free edition. Nothing is written.
 func captureFreeNewArchive() throws {
     let (file, how) = try openMenu("File")
     try highlight("New Archive…", in: file)
@@ -1474,57 +1474,41 @@ func captureFreeNewArchive() throws {
     record("chose New Archive…", keys: how + ", Down, Return")
     let notes = fixtures.appendingPathComponent("Meeting notes.txt")
     try Data("Monday: pack the photos of the trip.\n".utf8).write(to: notes)
-    var chosen = false
-    var review: AXUIElement?
-    for _ in 0..<8 where review == nil {
-        pause(1.2)
-        let sheet = try awaitState("New Archive shows nothing") { sheets(archiveWindow()).first }
-        let offered = buttons(sheet)
-        record("a sheet of New Archive", keys: "", ["buttons": offered, "texts": texts(sheet)])
-        if offered.contains("Choose Destination…") {
-            review = sheet
-        } else if offered.contains("Review Contents…") && chosen {
-            try pressButton("Review Contents…", in: sheet)
-        } else if offered.contains("Add Files…") {
-            try pressButton("Add Files…", in: sheet)
-        } else {
-            try press(Key.g, [.maskCommand, .maskShift])
-            pause(1)
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(notes.path, forType: .string)
-            try press(Key.v, .maskCommand)
-            pause(1)
-            try press(Key.enter)
-            pause(1)
-            try press(Key.enter)
-            chosen = true
-        }
+    func assistant() -> AXUIElement? { sheets(archiveWindow()).first }
+    let sheet = try awaitState("New Archive shows nothing") {
+        assistant().flatMap { buttons($0).contains("Add Files…") ? $0 : nil }
     }
-    guard let review else { throw Failure("New Archive did not come to its review") }
-    let said = texts(review).joined(separator: "\n")
-    _ = shoot("12-new-archive-review", area: union([archiveWindow(), review]))
-    try pressButton("Choose Destination…", in: review)
-    pause(1.5)
-    func format() -> AXUIElement? {
-        sheets(archiveWindow()).first.flatMap { panel in
-            descendants(panel).first { role($0) == "AXPopUpButton" && text($0, "AXValue")?.contains("(.") == true }
-        }
+    try pressButton("Add Files…", in: sheet)
+    _ = try awaitState("Add Files… did not show the panel") { sheets(sheet).first }
+    try press(Key.g, [.maskCommand, .maskShift])
+    pause(1)
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(notes.path, forType: .string)
+    try press(Key.v, .maskCommand)
+    pause(1)
+    try press(Key.enter)
+    pause(1)
+    try press(Key.enter)
+    _ = try awaitState("New Archive did not take the file") {
+        sheets(sheet).isEmpty && texts(sheet).contains { $0.contains("1 file, ") } ? true : nil
     }
-    let popup = try awaitState("The save panel has no list of formats", format)
-    let initial = text(popup, "AXValue") ?? ""
-    AXUIElementSetMessagingTimeout(popup, 0.5)
-    AXUIElementPerformAction(popup, "AXPress" as CFString)
-    let menu = try awaitState("The list of formats did not open") {
-        elements(popup).first { role($0) == "AXMenu" && bounds($0) != nil } ?? popUp()
+    _ = shoot("12-new-archive-files", area: union([archiveWindow(), sheet]))
+    var said: [String] = []
+    for (step, picture) in [("Purpose", "13-new-archive-purpose"), ("Compression", nil),
+                            ("Protection", "13b-new-archive-protection"), ("Parts", nil), ("Save", nil)] {
+        try pressButton("Continue", in: sheet)
+        let page = texts(sheet)
+        said += page
+        record("New Archive at \(step)", keys: "", ["buttons": buttons(sheet), "texts": page])
+        if let picture { _ = shoot(picture, area: union([archiveWindow(), sheet])) }
     }
-    pause(0.6)
-    let formats = lines(menu)
-    record("opened the list of formats", keys: "AXPress", ["items": formats, "selected": initial])
-    _ = shoot("13-new-archive-formats", area: union([archiveWindow(), sheets(archiveWindow()).first, menu]))
-    for _ in 0..<6 where !sheets(archiveWindow()).isEmpty { try press(Key.escape); pause(0.6) }
-    try requireAbsent(formats, "The list of formats")
-    try require(initial.contains("(.zip)"), "New Archive starts with \(initial)")
-    try require(!said.localizedCaseInsensitiveContains("encrypt"), "The review speaks of encryption: \(said)")
+    try pressButton("Cancel", in: sheet)
+    _ = try awaitState("New Archive did not close") { sheets(archiveWindow()).isEmpty ? true : nil }
+    try require(said.contains("ArcForge Free writes archives without a password."), "Protection does not name the edition: \(said)")
+    try require(said.contains { $0.contains("RAR, which ArcForge Free does not write") }, "Purpose does not say why there is no RAR: \(said)")
+    for part in ["preset", "upgrade", "buy", "encrypt"] {
+        try require(!said.contains { $0.localizedCaseInsensitiveContains(part) }, "New Archive speaks of \(part): \(said)")
+    }
 }
 
 func captureAbout() throws {
@@ -4549,38 +4533,51 @@ func captureListingCreation(
         try pressButton("Add Files…", in: sources)
         _ = try? awaitState("New Archive's file picker", timeout: 3, sandboxOpenPicker)
         try chooseSandboxPath(input.appendingPathComponent(name))
-        let count = index + 1
-        let expected = count == 1 ? "1 item selected." : "\(count) items selected."
+        let expected = index == 0 ? "1 file, " : "\(index + 1) files, "
         _ = try awaitState("New Archive did not accept \(name)") {
-            currentPicker("Review Contents…").flatMap { sheet in
+            currentPicker("Create").flatMap { sheet in
                 texts(sheet).contains { $0.contains(expected) } ? sheet : nil
             }
         }
     }
-    let selected = try awaitState("New Archive did not offer to review both inputs") { currentPicker("Review Contents…") }
-    try pressButton("Review Contents…", in: selected)
-    let review = try awaitState("The selected files were not visible in the ZIP review") {
-        currentPicker("Choose Destination…").flatMap { sheet in
+    let review = try awaitState("The selected files were not visible in New Archive") {
+        currentPicker("Create").flatMap { sheet in
             let detail = ([label(sheet) ?? ""] + texts(sheet)).joined(separator: "\n")
-            return detail.contains("Review New ZIP Archive") && inputs.keys.allSatisfy { detail.contains($0) } ? sheet : nil
+            return inputs.keys.allSatisfy { detail.contains($0) } ? sheet : nil
         }
     }
     try require(files.contentsOfDirectory(atPath: destination.path).isEmpty,
-                "New Archive wrote to the destination before confirmation")
-    _ = try awaitState("The review sheet did not settle on the listing display") {
+                "New Archive wrote to the destination before Create")
+    _ = try awaitState("The sheet of New Archive did not settle on the listing display") {
         bounds(review).flatMap { !$0.isEmpty && frame.contains($0) ? true : nil }
     }
-    try capture("03-create-zip-review", window, frame)
+    try capture("03-create-zip", window, frame)
 
-    try pressButton("Choose Destination…", in: review)
-    let save = try awaitState("New Archive did not show a native Save panel") { currentPicker("Save") }
-    try require(descendants(save).contains { role($0) == "AXPopUpButton"
-                && text($0, "AXValue")?.contains("(.zip)") == true },
-                "The Save panel did not show the chosen ZIP format")
-    let name = "Design Brief.zip"
-    try saveListingZip(named: name, in: destination, through: save) {
-        try require(files.contentsOfDirectory(atPath: destination.path).isEmpty, "New Archive wrote before Save")
+    // The folder comes from the panel of the system, which lets the sandbox
+    // use it.
+    for _ in 0..<5 { try pressButton("Continue", in: review) }
+    let folders = try awaitState("The page Save has no list of folders") {
+        descendants(review).first { role($0) == "AXPopUpButton" && label($0)?.contains("Folder") == true }
     }
+    AXUIElementSetMessagingTimeout(folders, 0.5)
+    AXUIElementPerformAction(folders, "AXPress" as CFString)
+    let choose = try awaitState("The list of folders did not open") {
+        descendants(folders).first { role($0) == "AXMenuItem" && text($0, "AXTitle") == "Choose Folder…" && bounds($0) != nil }
+    }
+    AXUIElementPerformAction(choose, "AXPress" as CFString)
+    _ = try? awaitState("New Archive's folder picker", timeout: 3, sandboxOpenPicker)
+    try chooseSandboxPath(destination)
+    let name = "Design Brief.zip"
+    let field = try awaitState("The page Save has no name field") {
+        descendants(review).first { role($0) == "AXTextField" }
+    }
+    AXUIElementSetAttributeValue(field, "AXFocused" as CFString, kCFBooleanTrue)
+    try press(Key.a, .maskCommand)
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(name, forType: .string)
+    try press(Key.v, .maskCommand)
+    try require(files.contentsOfDirectory(atPath: destination.path).isEmpty, "New Archive wrote before Create")
+    try press(Key.enter)
 
     let archive = destination.appendingPathComponent(name)
     let created = try awaitState("The paid application did not open the ZIP it created", timeout: 35) {

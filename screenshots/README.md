@@ -186,12 +186,13 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Update from Disk](native-update-from-disk/README.md) | Native reviews for Update, Freshen and scoped Synchronize, plus the folder commands from File and archive row menus on Windows, GNOME and Plasma |
 | [Add and Replace](zip-add-and-replace/README.md) | The macOS 26 workspace with the AppKit review, the Windows TaskDialog and outline, and the Linux libadwaita review, Cancel, and Stage Changes |
 | [Packed totals after staging disk files](pending-compression/README.md) | The affected folder and entries show their packed totals after saving |
-| [New Archive](zip-creation/README.md) | Native review, the type in the save panel (#502), compression and compatibility settings, occupied destination, and verified output after retry |
-| [CAB in New Archive](cab-creation/README.md) | The CAB format in the native save-panel readiness records on macOS, Windows, and Linux, plus packaged output checked by 7-Zip |
-| [Links in a new archive's review](created-links/README.md) | New Archive's review of a folder with a link inside it and a link to an absolute path, with the warning, on macOS 15, Windows and Linux |
+| [New Archive with pages](new-archive-assistant/README.md) | Every page of New Archive in both appearances, the question about a name that is taken, and what it creates, on macOS, Windows and Linux |
+| [New Archive before the pages](zip-creation/README.md) | The alerts that #1124 replaced: review, the type in the save panel (#502), compression and compatibility settings, occupied destination, and verified output after retry |
+| [CAB in New Archive](cab-creation/README.md) | From before #1124: the CAB format in the native save-panel readiness records on macOS, Windows, and Linux, plus packaged output checked by 7-Zip |
+| [Links in a new archive's review](created-links/README.md) | From before #1124: New Archive's review of a folder with a link inside it and a link to an absolute path, with the warning, on macOS 15, Windows and Linux |
 | [LHA and LZH preview](lha-preview/README.md) | Japanese names and a member CRC mismatch in Quick Look and Explorer on x64 and ARM64 |
 | [Zstandard questions](zstandard-dialogs/README.md) | Compression level, explicit dictionary selection, default buttons and cancellation on macOS, Windows and Linux |
-| [Compress one file without a ZIP](stream-creation/README.md) | XZ chosen in the save panel (#502), XZ level and stream review dialogs, and the created XZ document with its check, on macOS 26, Windows and Linux |
+| [Compress one file without a ZIP](stream-creation/README.md) | From before #1124: XZ chosen in the save panel (#502), XZ level and stream review dialogs, and the created XZ document with its check, on macOS 26, Windows and Linux |
 | [Reviewed ZIP input permissions](zip-input-permissions/README.md) | Native Add and New Archive reviews for macOS, Windows, and Linux, plus the Linux Save refusal after a disk permission change |
 | [ZIP write limits](zip-write-limits/README.md) | No Limits as the default in the ZIP Write Limits dialog and the Add review on macOS 26, Windows and Linux, earlier Linux large-file write scenes, and complete UTC modification labels on macOS, Windows, and Linux |
 | [Extraction metadata review](extraction-metadata/README.md) | Linux libadwaita choice, per-entry preview and applied results. [macOS permission review and results](mac-app-store-access/README.md#reviewed-extraction-permissions). Windows capture pending |

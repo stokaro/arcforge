@@ -509,7 +509,7 @@ Finder’s Open With, the Dock, and `open -a ArcForge archive.zip` deliver files
 
 On macOS, the direct-download ArcForge app adds **Compress with ArcForge**, **Extract with ArcForge**, and **Test with ArcForge** to Finder’s **Services** menu. Compress opens **New Archive** with the selected local files or folders. Select one supported archive for **Extract** or **Test**. Extract opens the normal destination chooser and review. Test checks the archive on disk and reports the result in ArcForge. Both actions reuse the window that already holds the archive. Save or discard staged changes before running Extract through Finder.
 
-On Linux, choose **Compress with ArcForge…** in Dolphin's context menu to start **New Archive** with the selected local files or folders. If ArcForge already has an archive open, its workspace keeps its selection and unsaved edits while the creation dialog opens in a separate workspace. **Review Contents…** checks the selected inputs before writing. Choose the destination in the save panel or confirm **Create Archive** when the default preset already supplies a destination.
+On Linux, choose **Compress with ArcForge…** in Dolphin's context menu to start **New Archive** with the selected local files or folders. If ArcForge already has an archive open, its workspace keeps its selection and unsaved edits while New Archive opens in a separate workspace. **Create** writes the archive beside the files, or into the folder of the default preset.
 
 For one selected local archive of any [registered type](release.md#application-icon), **Extract with ArcForge…** uses the normal extraction destination and review, including the default extraction preset. **Test with ArcForge** checks the archive on disk and reports the result in ArcForge. Both actions reuse a workspace that already holds the archive. Save or discard staged changes before extracting from that workspace through Dolphin.
 
@@ -538,7 +538,7 @@ A window without an archive shows a **Drop Bar** under Open Archive and New Arch
 While files are dragged over the window, the tile under the pointer is highlighted and says what a drop there does; elsewhere the window's own drop area is highlighted, and a drop there opens the archive as before. A drop on:
 
 - **Test** tests each dropped archive where it is, as Test with ArcForge does, one queued operation in the Activity window for each archive. Nothing is extracted or changed. When the last test ends, one alert lists each archive: intact, with problems (with the problem), or not tested (with the reason, such as a file that is not an archive). A file dropped twice is tested once. The result has one **OK** button. Testing has already finished, so there is nothing left to cancel.
-- **a preset for new archives** starts New Archive with that preset and the dropped files and folders, through the same review as a preset chosen in File > New Archive with Preset.
+- **a preset for new archives** starts New Archive with that preset and the dropped files and folders, in the same window as a preset chosen in File > New Archive with Preset.
 - **a preset for extraction** opens the dropped archive and extracts it with that preset, through the same review as Archive > Extract with Preset. It takes one archive at a time; a drop of more says so and does nothing.
 
 The window learns where the files are while they are dragged from the system's drop target: macOS, Windows and X11 report the drag position through ArcForge's copy of winit ([winit record](reference/winit.md), item 8), and Wayland through its copy of smithay-clipboard. On Wayland the tile follows the last position even if the list of files arrives after the pointer stops. A drop whose position the system did not report opens the files, as a drop on the window did before.
@@ -547,7 +547,7 @@ The window learns where the files are while they are dragged from the system's d
 
 The window says the mode is on: the list fills the window under the title "Collecting Copied Files", File > Collect Copied Files is checked, and the window's subtitle on macOS, or the status bar on Windows and Linux, reads "Collecting copied files: 3 items". On macOS the Collect segment of the Modes group, which Customize Toolbar adds, is selected. A click selects an item, Command-click or Ctrl+click adds one to the selection, Delete or Backspace takes the selected items out of the list, and the context menu offers **Remove from Collection**, **New Archive from Collection…** and **Clear Collection**. Removing an item never touches the file.
 
-**Create Archive…** under the list, or File > New Archive from Collection…, starts New Archive with the collected items, as with files chosen in its panel: the same review, filter, metadata and conflict rules. An item that is no longer where it was copied from is left out, and the status says how many. When the archive is written it opens in the window and Collect Mode ends. A canceled or failed New Archive keeps the collection. **Stop Collecting** ends the mode and drops the list; the files stay where they are. Collect Mode needs an edition with presets and a window that can read the clipboard's files; otherwise File > Collect Copied Files is unavailable and its tooltip says why. See the [decision](decisions/drop-bar.md).
+**Create Archive…** under the list, or File > New Archive from Collection…, starts New Archive with the collected items on its first page: the same pages, filter, metadata and conflict rules. An item that is no longer where it was copied from is left out, and the status says how many. When the archive is written it opens in the window and Collect Mode ends. A canceled or failed New Archive keeps the collection. **Stop Collecting** ends the mode and drops the list; the files stay where they are. Collect Mode needs an edition with presets and a window that can read the clipboard's files; otherwise File > Collect Copied Files is unavailable and its tooltip says why. See the [decision](decisions/drop-bar.md).
 
 ### Recent archives
 
@@ -724,15 +724,16 @@ items can also be seen and deleted in Keychain Access, Credential Manager or
 Seahorse: each is named “ArcForge archive password” and names no file (see
 the [store schema](architecture.md#remembered-passwords)).
 
-New Archive's password prompt for a ZIP or RAR archive has **Suggest Password**
+The page Protection of New Archive on macOS and Windows, and the password
+prompt that it opens on Linux, have **Suggest Password**
 (**Suggest** on Windows and in the GTK dialog), which fills both fields with
 six random words from the EFF large word list joined by hyphens, about 77
 bits ([passphrase suggestions](reference/passphrase-words.md)); a way to
 show what the fields hold (**Show Password** on macOS, **Show password** on
 Windows, the fields' own icons in the GTK dialog); and a line that says
-whether the two fields match. OK stays disabled while they differ. Under
-Plasma, KDE's new-password dialog has its own match line and strength meter
-and no Suggest button. The prompt also offers to remember the password,
+whether the two fields match. Create, and OK in the prompt, stay disabled
+while they differ. Under Plasma, KDE's new-password dialog has its own match line and strength meter
+and no Suggest button. New Archive also offers to remember the password,
 which is stored once the new archive is written and verified. In the GTK
 dialog, reveal a field with its eye icon to compose text with an input method.
 Hiding it restores GTK's password input mode. The field requests private input
@@ -760,16 +761,14 @@ wrong or the archive damaged, the password is forgotten, and the next read
 asks again. A RAR 5 entry whose data fails its checksum with a password its
 check value accepts is reported as damaged.
 
-New Archive asks, for a RAR archive, whether to set a password after the
-level and solid choices: **No Password**, **Encrypt Files…** or **Encrypt
-Files and Names…**. The last one also encrypts the headers. The password is
-typed twice in the platform's prompt, and the read-back that verifies every
-new RAR archive decrypts it with that password. For a ZIP archive it asks
-the same with **No Password** and **Encrypt Files…** only (see [encrypted
-ZIP archives](#encrypted-zip-archives)). A type that ArcForge writes
-without a password keeps the password that was typed but writes nothing:
-the review says that the type has none, and waits for ZIP or RAR again or
-for **No Password** in **Options…**.
+The page Protection of New Archive has **No password**, **A password for the
+files** and **A password for the files and their names**. The last one also
+encrypts the headers of a RAR or 7z archive. The password is typed twice, and
+the read-back that verifies every new archive decrypts it with that password.
+A ZIP archive cannot hide names (see [encrypted ZIP
+archives](#encrypted-zip-archives)). A format that ArcForge writes without a
+password keeps the password that was typed but writes nothing: Create is off,
+and the page offers a format that has a password, or **No password**.
 
 The CLI reads a password only when asked to: `--ask-password` prompts on
 the terminal without echo, up to three times after a wrong password, and
@@ -854,17 +853,17 @@ such as CPython for Deflate64 or PPMd, still cannot read it.
 
 #### Creating and saving with a password
 
-New Archive's ZIP password is typed twice in the same prompt as RAR's, with
+New Archive's ZIP password is typed twice as RAR's, with
 Suggest Password. Every file is encrypted with AES-256 in WinZip's AE-2
 form; 7-Zip 26.06, libarchive 3.8.11 and pyzipper 0.4.0 decrypt what
-ArcForge writes. The names stay readable, and the question in New Archive
-says so. The salt of every
+ArcForge writes. The names stay readable, and the page Protection of New
+Archive says so. The salt of every
 file is new, from the system's random generator, and the zip crate does the
 encryption. The read-back that verifies every new ZIP decrypts each file with
 the password and checks its authentication code before the archive is
-published. **Encrypt Files and Names…** is not offered for ZIP: a preset or
-a review that asks for hidden names is refused with the reason, and asks for
-RAR or for files only.
+published. **A password for the files and their names** is off for a ZIP. A
+preset that asks for hidden names in a ZIP writes nothing before 7z, RAR or a
+password for the files only is chosen.
 
 ArcForge never writes ZipCrypto. It is broken by known-plaintext attacks,
 so a file encrypted with it is not protected, and every reader that takes
@@ -1407,104 +1406,67 @@ Portable cleanup still requires its separate `--expect-plan` content proof.
 
 ### Creating an archive
 
-Choose **File > New Archive** on macOS, or press **Ctrl+N** on Windows or
-Linux. You can select files and folders in separate passes and review the
-relative names and any skipped inputs. Choose **Options…** and then **One ZIP
-per Input** in the review to preview a separate ZIP for each selected file or
-folder. Next choose an existing folder for those ZIPs. Review without selecting
-inputs to create an empty archive. Compression… in the review's Options…
-offers Store or Deflate, Deflate levels 1 through 9, and automatic ZIP64 or
-classic ZIP. ArcForge checks
-the selected settings before opening the native Save panel. Choose an unused
-filename. A rejected destination returns to the same review. The existing
-document stays open until ArcForge publishes a combined ZIP, which opens with
-a clean edit history. Per-input creation leaves the current document open and
-reports all ZIPs it saved.
+Choose **File > New Archive…**, or press **Command-N** on macOS and
+**Ctrl+N** on Windows and Linux. One window asks six questions on six pages.
+The list at its side shows the pages with what is chosen on each, and every
+page can be opened at any time. The
+[decision](decisions/new-archive-assistant.md) has the reasons.
 
-To set a 7z dictionary limit, compression threads and solid block size,
-edit the **Format** page of a creation preset in **Settings > Presets**.
-Use **File > New Archive with Preset** to review those settings. See
-[ZIP and 7z creation settings](verification/creation-settings.md) for the
-resource estimate and how per-file ZIP compression differs.
+| Page | What is on it |
+| --- | --- |
+| Files | The chosen files and folders, all their contents, and what is left out with the reason. Files can be dropped on the window. **Leave Files Out** has the saved filters and what Git ignores. |
+| Purpose | What the archive is for, which chooses the format, or the format itself. The presets for new archives are here too. |
+| Compression | One slider from Faster to Smaller. **Advanced** has the settings of the format: ZIP64 and the [ZIP write limits](#zip-write-limits), the version and solid mode of a RAR, block size, dictionary, threads and processor of a 7z, the header format of a TAR, and what the format keeps of a file. |
+| Protection | No password, a password for the files, or one that hides their names too. |
+| Parts | One file or several parts, recovery data and spare parts. |
+| Save | Name, folder, one archive for each item, what happens afterward, and a summary of everything. **Save as Preset…** keeps the choices as a [preset](presets.md). |
 
-The archive type is chosen in the Save panel (#502): the Format pop-up on
-macOS, the file type list on Windows and the file filters on Linux. It offers
-ZIP, 7z, RAR, TAR, and TAR with gzip, XZ, Zstandard, bzip2, lzip, Brotli or
-zlib, and, when the plan is exactly one file, the same seven formats as a
-single-file stream. ArcForge for Windows also lists **Self-extracting 7z
-archive** (`.exe`) after 7z: a program that extracts its files when run
-([self-extracting 7z](sevenz.md#self-extracting-archives-for-windows)).
-Changing the type changes the suffix in the name field.
-Saving with the reviewed type writes the archive. Saving with another type
-asks for that type's method and level first, each in a short native alert
-with the default first and at most three buttons besides Cancel (Other
-Levels… opens the next page), and then shows that type's review; Choose
-Destination opens the panel again with the name and type filled in. Cancel
-in those alerts keeps the previous type. On Windows the New Archive
-titles and buttons use sentence case, such as Choose destination…; macOS and
-GNOME use title case.
+**Create** works on every page as soon as there are files and a folder. The
+folder is that of the first file until another one is chosen. So files that
+are dropped on the window can become a ZIP beside them with one click.
+Return goes to the next page, and on the last one it creates.
+Command-Return or Ctrl+Enter creates on every page, and Escape cancels.
 
-When the type changes in the panel, the name follows one rule on every
-platform (#549). The longest
-known suffix that ends the name is replaced by the chosen type's: each
-offered suffix is known, and the last part of a two-part one, such as `.gz`
-of `.tar.gz`. A name without a known suffix gets the chosen one added. A
-single-file type never keeps a compressed TAR's suffix, so
-`notes.txt.tar.gz` becomes `notes.txt.gz` as a gzip file, with one
-exception: the input's own name, so a gzip file of `Notes.tar` is
-`Notes.tar.gz`. When the type changes in the panel, a name made of the
-input's name and a known suffix keeps the input's name before the new
-suffix, so the same file as a TAR with gzip is `Notes.tar.tar.gz`; a name
-typed with the chosen suffix is kept when the panel answers. Windows may
-change the suffix itself before it reports the new type; the name comes out
-the same either way.
+A choice that the format does not have stays on its page, turned off, with
+the reason and a button for a format that has it. A change of the format
+keeps every choice that the new format has too. The others are named on the
+page Purpose and in the summary, and they come back with the format.
 
-A suffix typed for another type chooses that type (#502). `Notes.rar`
-saved with ZIP selected is a RAR archive: New Archive asks for the RAR
-method and level, shows the RAR review and keeps the chosen folder and
-name, as when the type is changed in the panel's list. Nothing is written
-before that review. A two-part suffix counts as a whole, so `Notes.tar.xz`
-is a TAR with XZ. The longest typed suffix decides also with a single-file
-type selected, so `Report.tar.gz` saved as a gzip file is a TAR with gzip
-under that name, never `Report.gz`. Only the one input's name with the
-selected stream's suffix stays that stream: `Notes.tar.gz` saved as a gzip
-file of `Notes.tar` is that gzip file. A name without an offered suffix, or
-with an unknown one, keeps the selected type and gets its suffix:
-`Report.txt` becomes `Report.txt.zip`.
-So does the name the panel opened with, left as it was, since a chooser
-that does not rename when its filter changes answers with the old suffix.
-On Windows the dialog may add the selected type's suffix to a typed suffix
-it does not know, as in `Notes.rar.zip`; ArcForge reads the name as typed.
-On Linux, a portal that does not report the chosen filter, or reports one
-ArcForge did not offer, leaves the type to the typed name. So does rfd's
-chooser, which Linux uses without ArcForge's GTK helper and which never
-reports the filter. With no type reported, the one input's name with a
-stream's suffix, the name the panel gives that stream, is that stream;
-otherwise the longest offered suffix decides, and the type selected when the
-chooser opened applies only to a name without an offered suffix.
+The name follows the format, and the format follows the name (#549, #502).
+Another format replaces the longest known suffix at the end of the name. A
+typed suffix of another format chooses that format: `Notes.rar` typed for a
+ZIP is a RAR archive. A two-part suffix counts as a whole, so `Notes.tar.xz`
+is a TAR with XZ. A name without a known suffix gets the one of the format:
+`Report.txt` becomes `Report.txt.zip`. One exception is the name of the only
+file: a gzip file of `Notes.tar` is `Notes.tar.gz`.
 
-No New Archive alert has more than three buttons besides Cancel (#502). The
-first alert offers Add Files…, Add Folders… and Review Contents…. The review
-asks one question and offers Choose Destination… (the default), Add More
-Inputs… and Options…. Where the platform does not scroll the review's rows
-(Windows and Linux), a review of more than five rows offers Next Page in
-place of Add More Inputs…, which moves into Options…. Options… opens the
-reviewed type's settings in an alert of its own, three to a page, with More
-Options… for the next page. Every type has Compression… for its method and
-level. A ZIP adds One ZIP per Input… (or Combine in One ZIP…) and ZIP Write
-Limits…; a RAR archive adds Password…, Volumes… and Recovery…. A 7z, TAR or
-stream has only its method and level, so Options… asks for them at once.
-One ZIP per Input… adds Format… first, which makes each output a ZIP or a
-single-file stream (#379); the folder panel has no type list, so the type
-is chosen there, two types to a page with Other Formats….
-Each setting returns to the review, which states every setting that will be
-written; Cancel in Options… returns to the review unchanged.
+ArcForge never replaces a file with a new archive. When the name is taken,
+Create asks and offers the next free name, such as `Notes (1).zip`. Parts of
+an earlier archive that would be read as parts of the new one are named
+before anything is written. They can be moved to the Trash, or the new
+archive gets another name.
 
-The first plan is made within the ZIP write limits, because no type is chosen
-yet. If the limits refuse an input, the first alert offers ZIP Write Limits…
-in place of Review Contents… and plans again with the limits chosen; ZIP
-Write Limits… in the ZIP review's Options… does the same. A 7z, RAR, TAR or
-stream chosen later is planned again without them.
+Files that cannot be packed are listed under **Left Out**, and the button
+says **Create Anyway** then. The ZIP write limits can refuse the files as a
+whole; the page Files says so and offers **Remove Limits**. The other
+formats have no such limits.
+
+While the archive is written, the window is closed and the archive window
+shows the progress with Stop. The document that was open stays until the new
+archive is checked and published. It opens then with a clean edit history.
+One archive for each item leaves the open document as it is and lists the
+archives it saved.
+
+The format, its settings and the folder are remembered for the next archive.
+A password, the name, the parts, the filter and what happens afterward are
+not. A default preset comes before what is remembered. For the memory that a
+7z needs and how the ZIP levels differ, see
+[ZIP and 7z creation settings](verification/creation-settings.md).
+
+On macOS the window is a sheet on the archive window. Compress in the Finder
+opens it alone, and the archive window comes when the archive is written. On
+Linux ArcForge draws the window, and the password is typed in the prompt of
+the desktop.
 
 ```sh
 afc create project.zip notes.txt project --dry-run --json
@@ -1520,8 +1482,8 @@ written by mistake.
 
 `create FILE.gz FILE`, and the same with `.zz`, `.bz2`, `.xz`, `.zst`, `.br`
 or `.lz`, compresses one file as a single-file stream instead of a ZIP; see
-[single-file streams](streams.md#writing). New Archive offers the same formats
-in the Save panel when exactly one file is selected. With `--each DIR` and
+[single-file streams](streams.md#writing). New Archive lists the same formats
+under **I choose the format myself**. With `--each DIR` and
 `--format` in place of the archive name, each selected file becomes a stream of its own,
 and a selected folder is skipped; see
 [Separate Outputs](streams.md#separate-outputs).
@@ -1533,10 +1495,9 @@ and a selected folder is skipped; see
 `--level 0` stores the files; levels 1 to 5 are RAR's Fastest, Fast, Normal
 (the default), Good and Best. `--solid` compresses the files as one stream,
 as `rar -s` does: similar files take less space, and opening or extracting
-one file decodes the files before it. New Archive offers the same choices
-after **RAR archive** is chosen in the Save panel, one dialog each for the
-format, the level and solid compression. One ZIP per Input writes ZIPs, or
-with Format… single-file streams, not RAR, 7z or TAR archives.
+one file decodes the files before it. New Archive has the level on its page
+Compression, and the version and Solid under **Advanced** there. One archive
+for each item writes ZIPs or single-file streams, not RAR, 7z or TAR archives.
 
 ```sh
 afc create project.rar notes.txt project --solid
@@ -1565,8 +1526,8 @@ volume (256 MiB, or a twentieth of a volume under 5 GiB) and stops, leaving
 nothing, before it would use it. rars writes the archive itself, so it is
 asked to stop through the same poll as Cancel, within 10 ms of the volume
 reaching its reserve, which covers what rars spools beside the archive too;
-each volume of a set is also checked as a ZIP stage is, every 32 MiB. New Archive plans the inputs again when RAR or a stream is
-chosen after a plan made for a ZIP, or the other way round. In the CLI the
+each volume of a set is also checked as a ZIP stage is, every 32 MiB. New Archive reads the inputs again when another format
+has other limits, names or links than the one before. In the CLI the
 `--max-*` and `--time-limit-seconds` options apply when given, as they do to
 a ZIP: the entries are checked as the inputs are planned, and the time and
 the archive bytes read back to check the stage while the work runs, and once
@@ -1617,7 +1578,7 @@ them, is not an archive (exit code 6). At most 32 volumes are held open at once;
 others are opened again when they are read, and each must still be the file
 that was checked.
 
-**Volumes…** in the Options… of the New Archive review of a RAR archive, or
+**Several parts** on the page Parts of New Archive for a RAR archive, or
 `create --volume-size SIZE`, writes a volume set: RAR 5 names it
 `name.part01.rar` on, RAR 4 `name.rar`, `name.r00` on. Every volume is
 written into a private stage beside the destination, the set is opened from
@@ -1633,9 +1594,9 @@ cannot be published, the volumes already published are removed again, and
 cancelling, or a volume down to its free-space reserve, leaves no volume. A volume size too small for a volume's headers
 and the header of a file to add stops the set with that reason (exit 2 in the
 CLI, as for another option that cannot be used), and leaves nothing. RAR 4
-sets are not written encrypted, since rars writes no such set: the review
-says so as soon as RAR 4, volumes and a password are all chosen, the check
-before the destination panel refuses them, and the CLI refuses
+sets are not written encrypted, since rars writes no such set: New Archive
+says so as soon as RAR 4, parts and a password are all chosen, keeps Create
+off and offers RAR 5, and the CLI refuses
 `--format rar4 --volume-size` with a password before asking for it.
 
 <a id="rar-recovery-data"></a>
@@ -1648,18 +1609,18 @@ set, `name.part01.rev` and on (RAR 3 and 4: `name01.rev`, or
 damaged volume. ArcForge writes both, repairs from a record and rebuilds
 from recovery volumes, as RAR's `-rr`, `-rv`, `r` and `rc` do.
 
-**Recovery…** in the Options… of the New Archive review of a RAR archive, or
+**Recovery Data** on the page Parts of New Archive for a RAR archive, or
 `create --recovery-record PERCENT`, adds a recovery record of 1% to 100% of
-the archive (Recovery… offers 3%, RAR's default, 5% and 10%). Each volume of
+the archive (the page offers 3%, RAR's default, 5% and 10%). Each volume of
 a RAR 5 set gets its own record; a RAR 4 set gets none, as rars writes no
-record into one, and the review and the CLI say so. For a RAR 5 volume set
-the review then asks for recovery volumes, and `--recovery-volumes COUNT`
+record into one, and the page and the CLI say so. For a RAR 5 volume set
+**Spare Parts** on the same page adds recovery volumes, and `--recovery-volumes COUNT`
 or `--recovery-volumes PERCENT%` gives them: a percent counts the data
 volumes, rounded up, as RAR counts it, so 10% of 20 volumes is 2. They are
 written from the staged set after it is checked, read back, and published
 with it under the same rules: no file is replaced, and a failure or Cancel
-leaves no volume and no recovery volume. Changing to one file or to RAR 4
-after choosing recovery volumes drops them, and the review says why.
+leaves no volume and no recovery volume. One file and RAR 4 have no spare
+parts: the choice is not used then, and New Archive says why.
 ArcForge writes the header flags RAR writes, so RAR 7.23 repairs ArcForge's
 archives from their records byte for byte and rebuilds their volumes from
 ArcForge's recovery volumes, and ArcForge does the same with RAR's.
@@ -1924,9 +1885,10 @@ cannot:
   Windows allows.
 
 A file with such a name is a problem of the plan, with the reason, for a new
-archive and for files added to an open one. The review shows it, and nothing
-is written until it is left out with `--skip-problems`, or with Create with
-Eligible Items in New Archive. ArcForge does not change the name.
+archive and for files added to an open one. The review of added files and
+the view **Left Out** of New Archive show it, and nothing is written until it
+is left out with `--skip-problems`, or with **Create Anyway** in New Archive.
+ArcForge does not change the name.
 
 #### Links in created archives
 
@@ -1977,7 +1939,7 @@ ArcForge never follows a link while it creates an archive:
   letter as in `C:name`, or is longer than the path limits is a problem,
   as an unreadable file is. On Windows so is a target with a name that
   Windows does not allow. The creation stops unless
-  `--skip-problems`, or Create with Eligible Items in New Archive, leaves it
+  `--skip-problems`, or **Create Anyway** in New Archive, leaves it
   out. Where a target leads is decided first: an absolute target, or one
   whose leading `..` leave the archive, skips the checks of its names and
   length and is stored with a warning (below), but a control character is
@@ -2709,14 +2671,14 @@ agree with its verdict on the source.
 
 #### ZIP write limits
 
-Open **ZIP Write Limits…** from the Archive menu. In **New Archive**, the same option is in the ZIP
-review's Options…, and in the first alert after the limits refused an input.
+Open **ZIP Write Limits…** from the Archive menu. **New Archive** has the same
+choice for a ZIP on its page Compression, under **Advanced**.
 The system dialog shows the three profiles, marks
 the active one and offers the other two as its buttons (**Remove Limits**,
 **Use Standard**, **Use Large Archives**). Cancel keeps your choice. ArcForge
 remembers an explicit change for subsequent ZIP writes. Windows writes the
 command, the dialog title and its buttons in sentence case, as the rest of its
-menus and New Archive's dialogs: **ZIP write limits…**, **Remove limits**,
+menus and dialogs: **ZIP write limits…**, **Remove limits**,
 **Use standard** and **Use large archives** (#502).
 
 | Profile | Each entry | Total input | Cumulative reads | Time | Entries |
@@ -2740,7 +2702,7 @@ value written by a newer version that this one does not know keeps the
 Standard limits until you choose again.
 
 New Archive carries the same profile from the input check through the final
-write. If you change the profile during New Archive, review the inputs again.
+write. If you change the profile during New Archive, it reads the files again.
 Add and Replace uses the active profile to plan the changes and shows that
 profile in the review. **Save** and **Save As** each use the profile active when
 the write starts. If a lower limit blocks a save, the staged edits stay

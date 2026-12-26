@@ -32,7 +32,7 @@ with the program's provenance known and an ordinary 7z never presented as one.
   every archive a user gives away.
 - **Processor.** Both packages keep the app and CLI native. The Arm64
   package also builds the same small program for x64 with its own Cargo
-  invocation. New Archive on Arm asks which processor the recipient uses.
+  invocation. New Archive on Arm has a choice for the recipient's processor.
   Arm64 stays the default because Windows 10 on Arm lacks
   [x64 emulation](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation).
   The x64 option uses only the packaged `arcforge-sfx-x64.exe`. The reader
@@ -66,16 +66,13 @@ with the program's provenance known and an ordinary 7z never presented as one.
   them, one character to its single uppercase, so final and medial sigma
   are one letter and `ß` stays itself. Only the Windows package carries the program,
   so other hosts refuse with that reason.
-- **New Archive.** The choice is a type in the native save panel,
-  **Self-extracting 7z archive** (`.exe`), after 7z, and only in ArcForge
-  for Windows. 7-Zip's Add to Archive window and WinRAR's offer a "Create
-  SFX archive" check box beside the archive name instead; ArcForge has no
-  window of its own for that, and a drawn check box is what the platform
-  rule forbids. The panel's type list already chooses the format (#502),
-  sets the `.exe` suffix the program needs, and a typed `Name.exe` chooses
-  it as the list does. LZMA2 or Store follows as for a 7z. The review
-  offers no Password… for it, and a password chosen earlier is refused with
-  the reason and No Password, as for a type without passwords.
+- **New Archive.** The choice is a format in the list of the page Purpose,
+  **Self-extracting 7z**, after 7z, and only in ArcForge for Windows. 7-Zip's
+  Add to Archive window and WinRAR's offer a "Create SFX archive" check box
+  beside the archive name instead. The format sets the `.exe` suffix the
+  program needs, and a typed `Name.exe` chooses it as the list does. The page
+  Protection says that it has no password and offers 7z; a password chosen
+  earlier keeps Create off, as for any format without passwords.
 - **Detection.** The 7z provider looks for an archive only after a Windows
   program's image, as its PE headers say, and at most 64 KiB past it, which
   covers ArcForge's layout, 7-Zip's and a short configuration block before

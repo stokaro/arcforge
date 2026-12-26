@@ -169,8 +169,8 @@ real sparse 1 GiB + 17-byte inputs. The tests supply paths at the file picker
 boundary and exercise the real review, controller, archive worker, and
 output checks.
 
-- **New Archive.** Standard skips the input in the review. Choosing Large
-  Archives recalculates the review and shows its 16 GiB per-entry limit.
+- **New Archive.** Standard leaves the input out, and the page Files offers
+  other limits. Large Archives reads the files again and takes the input.
   The requested archive is written with the full input length.
 - **Add and Save.** Standard explains the refusal and points to ZIP Write
   Limits. Switching to Large Archives makes the replacement reviewable.

@@ -71,7 +71,7 @@ large ESD can then take much longer.
 
 ## Create
 
-Choose **WIM image** in New Archive, or use the command line:
+Choose **WIM** in the list of formats in New Archive, or use the command line:
 
 ```sh
 afc create Documents.wim Documents/

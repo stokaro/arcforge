@@ -148,6 +148,8 @@ pub(super) struct CreationFindings {
     pub password: Option<ArchivePassword>,
     /// Why there is no password from the store.
     pub no_password: Option<String>,
+    /// What the files have that the archive does not keep.
+    pub extras: arcforge_core::archive::InputExtras,
 }
 
 impl CreationLook {

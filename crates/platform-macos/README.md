@@ -197,7 +197,7 @@ Rust buffer. The macOS calls of the core and the command-line program are in
   is dropped. `NSURL` is thread-safe, and these calls run on worker threads.
   macOS makes such bookmarks only for signed code.
   [startAccessingSecurityScopedResource](https://developer.apple.com/documentation/foundation/nsurl/startaccessingsecurityscopedresource())
-- New Archive's save sheet (#502) is an `NSSavePanel` with an accessory view
+- The save sheet of Convert Archive (#502) is an `NSSavePanel` with an accessory view
   holding a Format label and an `NSPopUpButton` of the archive types. Its
   target is an `NSObject` subclass with no custom `Drop`, which holds the panel
   weakly and the suffixes as owned strings; when the selection changes it

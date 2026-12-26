@@ -218,6 +218,8 @@ pub(super) struct NewArchive {
     inputs: Option<CreationPlan>,
     summary: PlanSummary,
     contents: Contents,
+    /// What the files have that no archive keeps.
+    extras: arcforge_core::archive::InputExtras,
     /// What `inputs` was made for, and what the worker plans now.
     planned: Option<PlanKey>,
     planning: Option<PlanKey>,
@@ -1185,6 +1187,7 @@ impl ArchiveWorkspace {
         creation.contents = Contents::of(&inputs, &creation.sources, zip);
         creation.inputs = Some(inputs);
         creation.summary = summary;
+        creation.extras = found.extras;
         if let Some(text) = found.folder {
             creation.draft.folder = None;
             creation.problem = Some(Obstacle {
@@ -1248,7 +1251,52 @@ impl ArchiveWorkspace {
             creation.create_when_ready = true;
             return;
         }
-        self.check_creation(Vec::new(), context);
+        self.open_place(context);
+    }
+
+    /// Get access to the place, which the check reads and the writer fills.
+    fn open_place(&mut self, context: &egui::Context) {
+        let Some(creation) = &mut self.new_archive else {
+            return;
+        };
+        let Some(destination) = creation.destination() else {
+            return;
+        };
+        let each = creation.draft.each();
+        // The other files of a set lie beside the first one.
+        let several = creation.draft.part_size().is_some() || creation.draft.spare().is_some();
+        let mut needs = vec![if each {
+            Need::change_folder(&destination, "save the new archives there")
+        } else if several {
+            let folder = destination.parent().unwrap_or(&destination);
+            Need::change_folder(folder, "save the parts there")
+        } else {
+            Need::save(&destination)
+        }];
+        creation.stage = Stage::Starting;
+        let (after, sources) = (creation.draft.after.clone(), creation.sources.clone());
+        let after = match self.follow_up(&after, &sources) {
+            Ok(after) => after,
+            Err(reason) => {
+                if let Some(creation) = &mut self.new_archive {
+                    creation.fail(Step::Save, reason);
+                }
+                return;
+            }
+        };
+        if let Some(folder) = after.as_ref().and_then(FollowUp::folder) {
+            needs.push(Need::change_folder(folder, "move the files there"));
+        }
+        self.with_access(needs, context, move |workspace, allowed, context| {
+            if allowed {
+                workspace.check_creation(Vec::new(), context);
+            } else if let Some(creation) = &mut workspace.new_archive {
+                creation.fail(
+                    Step::Save,
+                    "ArcForge may not write there. Choose another folder.".into(),
+                );
+            }
+        });
     }
 
     /// Let the worker check the choices and the place, after it moved
@@ -1384,7 +1432,7 @@ impl ArchiveWorkspace {
         self.new_archive = None;
     }
 
-    /// Get access to the place, then write.
+    /// The checks are done: write.
     fn start_creation(&mut self, context: &egui::Context) {
         let Some(creation) = &mut self.new_archive else {
             return;
@@ -1394,41 +1442,15 @@ impl ArchiveWorkspace {
             return;
         };
         creation.stage = Stage::Starting;
-        let after = creation.draft.after.clone();
-        let sources = creation.sources.clone();
-        let each = creation.draft.each();
-        // The other files of a set lie beside the first one.
-        let several = creation.draft.part_size().is_some() || creation.draft.spare().is_some();
-        let after = match self.follow_up(&after, &sources) {
-            Ok(after) => after,
+        let (after, sources) = (creation.draft.after.clone(), creation.sources.clone());
+        match self.follow_up(&after, &sources) {
+            Ok(after) => self.create_at(&sources, inputs, destination, after, context),
             Err(reason) => {
                 if let Some(creation) = &mut self.new_archive {
                     creation.fail(Step::Save, reason);
                 }
-                return;
             }
-        };
-        let mut needs = vec![if each {
-            Need::change_folder(&destination, "save the new archives there")
-        } else if several {
-            let folder = destination.parent().unwrap_or(&destination);
-            Need::change_folder(folder, "save the parts there")
-        } else {
-            Need::save(&destination)
-        }];
-        if let Some(folder) = after.as_ref().and_then(FollowUp::folder) {
-            needs.push(Need::change_folder(folder, "move the files there"));
         }
-        self.with_access(needs, context, move |workspace, allowed, context| {
-            if allowed {
-                workspace.create_at(&sources, inputs, destination, after, context);
-            } else if let Some(creation) = &mut workspace.new_archive {
-                creation.fail(
-                    Step::Save,
-                    "ArcForge may not write there. Choose another folder.".into(),
-                );
-            }
-        });
     }
 
     fn create_at(

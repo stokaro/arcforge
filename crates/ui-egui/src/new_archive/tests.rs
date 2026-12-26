@@ -1091,6 +1091,15 @@ fn the_summary_has_all_pages_in_sentences() {
         text.ends_with("Compression: Good. No password. In parts of 100 MB. 5% recovery data."),
         "{text}"
     );
+    // What the files have is named only when they have it.
+    let creation = window.workspace.new_archive.as_mut().unwrap();
+    creation.extras.attributes = true;
+    creation.extras.other_owner = true;
+    let text = summary(&mut window);
+    assert!(
+        text.ends_with("The archive does not keep them. Some files belong to other users. The archive does not keep who owns them."),
+        "{text}"
+    );
 }
 
 /// Escape and Cancel end it, whatever it does, and nothing is written.
@@ -1283,7 +1292,10 @@ fn a_link_that_leads_out_is_named_and_a_format_without_links_leaves_it_out() {
     window.send(FormEvent::Files(vec![window.path("Notes")]));
     window.settle();
     let note = window.row(Step::Files, key::LINKS).label;
-    assert!(note.contains("/etc/hosts"), "{note}");
+    assert_eq!(
+        note,
+        "“Notes/hosts” is a link to “/etc/hosts”. On another computer it can lead somewhere else or nowhere."
+    );
     window.kind("7z");
     assert!(window.find(Step::Files, key::LINKS).is_none());
     assert_eq!(window.creation().contents.count(contents::View::LeftOut), 2);
@@ -1395,4 +1407,21 @@ fn the_archive_window_takes_no_input_beside_the_window() {
     let mut input = press();
     workspace.hold_input_under_a_dialog(&mut input);
     assert_eq!(input.events.len(), 1);
+}
+
+/// The text under the list says what a person wants to know, without the
+/// words of the format.
+#[test]
+fn the_text_of_a_file_has_its_place_time_and_permissions() {
+    let mut window = Window::open(&["notes.txt"]);
+    let Control::Table(files) = window.row(Step::Files, key::FILES).control else {
+        panic!("the page Files has a list");
+    };
+    assert_eq!(files.selected, Some(0), "the text is never empty");
+    let text = &files.rows[0].detail;
+    assert!(text.starts_with(&native_path::display(&window.path("notes.txt"))));
+    assert!(text.contains("\nChanged 20"), "{text}");
+    assert_eq!(text.contains(" · Permissions 0"), cfg!(unix), "{text}");
+    assert!(!text.contains("mode") && !text.contains("disk"), "{text}");
+    assert_eq!(contents::counted(3000, "file", "files"), "3,000 files");
 }

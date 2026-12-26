@@ -16,7 +16,8 @@ use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat};
 use arcforge_core::archive::tar::TarVariant;
 use arcforge_core::archive::wim::WIM_CREATE_POLICY;
 use arcforge_core::archive::{
-    BatchOutput, CreateFormat, VolumeKind, ZipSizeMode, escape_display, volume_size_label,
+    BatchOutput, CreateFormat, InputExtras, VolumeKind, ZipSizeMode, escape_display,
+    volume_size_label,
 };
 use arcforge_core::settings::ZipWriteProfile;
 use arcforge_form::{
@@ -24,7 +25,7 @@ use arcforge_form::{
     Secret, Suggestion, Table, TableRow,
 };
 
-use super::contents::{self, View as Files};
+use super::contents::{self, View as Files, counted};
 use super::kinds::{ArchiveKind, Purpose};
 use super::parts::{self, Missing, WayOut};
 use super::{Draft, NewArchive, Stage, Typed, platform_case};
@@ -32,7 +33,7 @@ use crate::forms::rows::{binary_size, column, press, row, table_button};
 use crate::password_prompt::{CONFIRM, FIELD, new_password_aids};
 use crate::preferences::{PresetChange, write_profile_summary};
 use crate::recovery::{rebuild_menu_path, repair_menu_path};
-use crate::{ArchiveWorkspace, NativePickerPurpose, counted, native_path, relocation};
+use crate::{ArchiveWorkspace, NativePickerPurpose, native_path, relocation};
 
 /// The steps, in the order of the list at the side.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -362,7 +363,9 @@ impl NewArchive {
         let selected = self
             .view
             .selected
-            .and_then(|key| rows.iter().position(|row| row.key == key));
+            .and_then(|key| rows.iter().position(|row| row.key == key))
+            // The text under the list is never empty.
+            .or((!rows.is_empty()).then_some(0));
         let third = if list == Files::LeftOut {
             "Why"
         } else {
@@ -400,6 +403,7 @@ impl NewArchive {
                     column("Size", widths[1]),
                     column(third, widths[2]),
                 ],
+                shows_detail: !rows.is_empty(),
                 rows,
                 selected,
                 filters,
@@ -422,7 +426,6 @@ impl NewArchive {
                     Files::LeftOut => "Nothing is left out.",
                 }
                 .into(),
-                shows_detail: true,
                 short: true,
                 delete: Some(button::REMOVE),
                 ..Table::default()
@@ -460,14 +463,8 @@ impl NewArchive {
                     (self.view.list != Files::LeftOut).then(|| "Show Them".into()),
                 ));
             }
-            let links = self.link_warnings();
-            if !links.is_empty() {
-                rows.push(note(
-                    key::LINKS,
-                    true,
-                    super::link_warning_text(&links),
-                    None,
-                ));
+            if let Some(text) = self.link_note() {
+                rows.push(note(key::LINKS, true, text, None));
             }
         }
         if self.has(EditionFeature::Automation) {
@@ -500,13 +497,32 @@ impl NewArchive {
         rows
     }
 
-    fn link_warnings(&self) -> Vec<String> {
-        let stores = self.draft.format().stores_links();
-        self.inputs
-            .as_ref()
-            .filter(|_| stores)
-            .map(super::CreationPlan::link_warnings)
-            .unwrap_or_default()
+    /// The links whose target is a place on this computer or is missing.
+    /// The text of each one under the list has the rest.
+    fn link_note(&self) -> Option<String> {
+        let plan = self.inputs.as_ref()?;
+        if !self.draft.format().stores_links() {
+            return None;
+        }
+        let mut links = Vec::new();
+        plan.for_each(&mut |plan| {
+            links.extend(plan.items.iter().filter_map(|item| {
+                item.link_warning()?;
+                Some((&item.path, &item.link.as_ref()?.target))
+            }));
+        });
+        let (path, target) = links.first()?;
+        let first = [path, target].map(|text| format!("“{}”", crate::bounded_display(text)));
+        let [path, target] = first;
+        Some(match links.len() {
+            1 => format!(
+                "{path} is a link to {target}. On another computer it can lead somewhere else or nowhere."
+            ),
+            count => format!(
+                "{}, such as {path} to {target}, can lead somewhere else or nowhere on another computer.",
+                counted(count as u64, "link", "links")
+            ),
+        })
     }
 
     fn purpose_rows(&self, workspace: &ArchiveWorkspace) -> Vec<Row> {
@@ -1345,8 +1361,40 @@ impl NewArchive {
             text.push(' ');
             text.push_str(&unused);
         }
+        if !self.sources.is_empty() && !self.needs_plan() {
+            text.push_str(&left_behind(self.extras));
+        }
         text
     }
+}
+
+/// What the files have and the archive does not keep.
+fn left_behind(extras: InputExtras) -> String {
+    let attributes = if cfg!(target_os = "macos") {
+        "Finder tags, comments or resource forks"
+    } else {
+        "extended attributes"
+    };
+    let has: Vec<_> = [
+        (extras.attributes, attributes),
+        (extras.access_lists, "access lists"),
+    ]
+    .into_iter()
+    .filter_map(|(has, what)| has.then_some(what))
+    .collect();
+    let mut text = String::new();
+    if !has.is_empty() {
+        let has = has.join(" and ");
+        text.push_str(&format!(
+            " Some files have {has}. The archive does not keep them."
+        ));
+    }
+    if extras.other_owner {
+        text.push_str(
+            " Some files belong to other users. The archive does not keep who owns them.",
+        );
+    }
+    text
 }
 
 /// "ZIP has no parts and no recovery data. These choices are not used."

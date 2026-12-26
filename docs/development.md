@@ -714,7 +714,7 @@ renames, saves, extracts, sorts and closes an archive with the keyboard alone,
 and reads the state after each step from the accessibility tree. Then it starts
 ArcForge again with **Keyboard navigation** on, and Tab must reach each enabled
 control of every page of Settings, of the filename review, of **Open by Path…**,
-of the extraction sheets and of New Archive with its password sheet. Settings
+of the extraction sheets and of New Archive. Settings
 is a native window of its own: the check opens it with Command-Comma, moves
 through its pages with the arrow keys, and expects the keyboard back in the
 archive list after Command-W.

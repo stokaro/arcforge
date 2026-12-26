@@ -214,13 +214,14 @@ do {
     else { throw Failure("Finder offered an archive action for plain text files") }
     try click(compress)
     _ = try wait("The warm Compress command did not show both selected files") {
-        includesText("2 items selected.", in: app) ? button("Review Contents…", in: app) : nil
+        includesText("What goes into the archive?", in: app) && includesText("2 files, ", in: app)
+            ? button("Create", in: app) : nil
     }
     try capture("04-finder-compress-selection")
     let cancelCompress = try wait("New Archive did not offer Cancel") { button("Cancel", in: app) }
     try click(cancelCompress)
     _ = try wait("New Archive did not close") {
-        button("Review Contents…", in: app) == nil ? true : nil
+        button("Create", in: app) == nil ? true : nil
     }
     _ = try wait("ArcForge did not regain focus after New Archive closed") {
         workspace.frontmostApplication?.processIdentifier == process.processIdentifier ? true : nil

@@ -32,7 +32,7 @@ are displayed and not applied to extracted files.
 
 ## Create a standalone CAB
 
-Choose **CAB archive** in the New Archive save panel. The same format is available from the command line.
+Choose **CAB** in the list of formats in New Archive. The same format is available from the command line.
 
 ```sh
 afc create Documents.cab Documents/

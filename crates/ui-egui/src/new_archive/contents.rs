@@ -4,11 +4,15 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use arcforge_core::archive::{InputAction, InputPlan, PlannedInput, escape_display};
+use arcforge_core::archive::{
+    InputAction, InputPlan, PlannedInput, ZipInputMetadata, ZipInputPermissions, ZipInputTime,
+    escape_display,
+};
 use arcforge_form::TableRow;
 
 use super::CreationPlan;
-use crate::{counted, display, forms, native_path};
+use crate::open_failure::group_digits;
+use crate::{display, forms, native_path};
 
 /// The form with these rows is made again in each frame, so a list has no
 /// more than this. The number of all of them is over the list.
@@ -200,7 +204,10 @@ impl Contents {
     /// Why the list is shorter than its number, or nothing.
     pub(super) fn shortened(&self, view: View) -> Option<String> {
         let count = self.count(view);
-        (count > SHOWN).then(|| format!("The list shows the first {SHOWN} of {count}."))
+        (count > SHOWN).then(|| {
+            let [shown, count] = [SHOWN, count].map(|number| group_digits(number as u64));
+            format!("The list shows the first {shown} of {count}.")
+        })
     }
 }
 
@@ -266,13 +273,50 @@ fn detail(item: &PlannedInput, zip: bool) -> String {
         lines.push(escape_display(&warning).to_string());
     }
     if let Some(metadata) = item.metadata() {
-        lines.push(if zip {
-            metadata.to_string()
-        } else {
-            metadata.modification_time.to_string()
-        });
+        let permissions = zip.then(|| permissions(&metadata)).flatten();
+        let words: Vec<_> = [Some(changed(metadata.modification_time)), permissions]
+            .into_iter()
+            .flatten()
+            .collect();
+        lines.push(words.join(" · "));
     }
     lines.join("\n")
+}
+
+/// "Changed 2026-12-26 15:53:59 UTC".
+fn changed(time: ZipInputTime) -> String {
+    match time {
+        ZipInputTime::Utc { .. } | ZipInputTime::DosOnly { .. } => {
+            let text = time.to_string();
+            let text = text.trim_start_matches("Modification time ");
+            format!("Changed {}", text.trim_end_matches(" only"))
+        }
+        ZipInputTime::UnsupportedRange => "Changed at a time that a ZIP cannot hold".into(),
+        ZipInputTime::Unknown => "The time of its last change is not known".into(),
+    }
+}
+
+/// The permissions that the archive gets, and those on the disk if a ZIP
+/// cannot hold them.
+fn permissions(metadata: &ZipInputMetadata) -> Option<String> {
+    let kept = metadata.disk_mode;
+    match metadata.permissions {
+        ZipInputPermissions::PosixMode { mode } if mode == kept => {
+            Some(format!("Permissions {mode:04o}"))
+        }
+        ZipInputPermissions::PosixMode { mode } => Some(format!(
+            "Permissions {kept:04o} in the archive, {mode:04o} on the disk"
+        )),
+        ZipInputPermissions::ReadOnlyAttribute { read_only } => {
+            read_only.then(|| "Read-only".into())
+        }
+    }
+}
+
+/// "3,000 files".
+pub(super) fn counted(count: u64, singular: &str, plural: &str) -> String {
+    let word = if count == 1 { singular } else { plural };
+    format!("{} {word}", group_digits(count))
 }
 
 /// A reason of the core as a sentence of its own: "Does not exist."

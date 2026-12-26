@@ -1,6 +1,6 @@
 # Passphrase suggestions
 
-New Archive's password prompt for a RAR archive has a Suggest button
+New Archive has a Suggest button for the password of an archive
 ([#49](https://github.com/stokaro/arcforge/issues/49)). It fills both
 fields with a passphrase that `arcforge_core::archive::passphrase` makes.
 

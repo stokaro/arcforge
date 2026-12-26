@@ -16,9 +16,9 @@ use arcforge_core::archive::{
     CreateFormat, CreateOptions, CreateProgress, CreateReport, CreatedArchiveBatch, DecoderMemory,
     EditReport, EntryAccess, EntryId, EntryPreviewPayload, ExtractionLimits, ExtractionOptions,
     ExtractionPhase, ExtractionPreview, ExtractionProgress, ExtractionReport, ExtractionSelection,
-    ExtractionStatus, FilenamePolicy, InputLimits, InputNames, InputPlan, InputRequest,
-    IntegrityMode, ListingFormat, ListingLimits, ListingReport, ListingRequest, ModifiedTime,
-    NameProvenance, NameResolution, NameState, NewFolders, OpenPhase, OpenProgress,
+    ExtractionStatus, FilenamePolicy, InputAction, InputExtras, InputLimits, InputNames, InputPlan,
+    InputRequest, IntegrityMode, ListingFormat, ListingLimits, ListingReport, ListingRequest,
+    ModifiedTime, NameProvenance, NameResolution, NameState, NewFolders, OpenPhase, OpenProgress,
     OpenProgressSink, PasswordChange, PlanSummary, RenameTarget, ReviewPoint, Reviewed, SaveTarget,
     StagedFiles, StoredNames, StreamLimits, WorkPhase, WorkProgress, WorkProgressSink,
     WrittenNames, archive_properties, check_create_batch_options, check_creation_options,
@@ -2704,11 +2704,17 @@ pub(super) fn execute(
                 (CreationPlan::Combined(Arc::new(inputs)), summary)
             };
             let found = look.as_ref().map(|look| look.run());
-            Ok(Completed::CreationPlanned(
-                plan,
-                summary,
-                found.unwrap_or_default(),
-            ))
+            let mut found = found.unwrap_or_default();
+            let mut files = Vec::new();
+            plan.for_each(&mut |plan| {
+                let kept = plan
+                    .items
+                    .iter()
+                    .filter(|item| !matches!(item.action, InputAction::Skip { .. }));
+                files.extend(kept.filter_map(|item| item.source.as_deref()));
+            });
+            found.extras = InputExtras::of(files, &request.cancel)?;
+            Ok(Completed::CreationPlanned(plan, summary, found))
         }
         Task::CheckCreation {
             inputs,

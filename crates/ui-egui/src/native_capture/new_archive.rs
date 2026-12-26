@@ -160,6 +160,7 @@ impl Scene {
             Self::NewArchiveAdvanced => &[
                 Choose(key::PARTS, "One file"),
                 Page(Step::Compression),
+                Choose(key::LEVEL, "Normal"),
                 Toggle(key::ADVANCED, true),
                 Choose(key::RAR, "RAR 4"),
                 Toggle(key::SOLID, true),

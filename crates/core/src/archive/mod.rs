@@ -48,6 +48,7 @@ pub mod folder_volume;
 mod free_space;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod games;
+mod input_extras;
 mod inputs;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod installers;
@@ -184,6 +185,7 @@ pub use filter::*;
 #[cfg(target_os = "macos")]
 pub(crate) use folder::may_save;
 pub use free_space::{FREE_SPACE_RESERVE, check_room_in};
+pub use input_extras::InputExtras;
 pub use inputs::{
     ArchiveItem, InputAction, InputLimits, InputNames, InputPlan, InputRequest, InputSkip,
     KeepReason, LinkWarning, MAX_CLASSIC_FILE_BYTES, NO_STAGED_FILES, NewArchiveInputs,
