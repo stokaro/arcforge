@@ -484,6 +484,8 @@ pub(in crate::archive) fn create_parts(
         &archive_limits,
         cancel,
         password,
+        None,
+        &OpenProgressSink::default(),
     )?;
     let verification_limits = StreamLimits {
         max_read_bytes: limits.max_read_bytes - metadata_reads,

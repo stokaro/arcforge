@@ -23,8 +23,8 @@ use super::super::source_files::SourceFiles;
 use super::super::temporary::TemporaryCopy;
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot,
-    DecoderMemory, EntryId, EntryKind, FilenamePolicy, OpenPhase, OpenProgress, OpenProgressSink,
-    StreamProgress, UnsupportedLayout, tar,
+    DecoderMemory, EntryId, EntryKind, FilenamePolicy, IntegrityMode, OpenPhase, OpenProgress,
+    OpenProgressSink, StreamLimits, StreamProgress, UnsupportedLayout, tar, test_archive,
 };
 use super::detect::{Confidence, Route};
 use tar::volumes::Ending;
@@ -83,6 +83,10 @@ pub struct OpenRequest<'a> {
     /// copy. The copy has a budget of its own: this size, as much temporary
     /// disk, and the time the open has left.
     pub(in crate::archive) lent_copy: u64,
+    /// Read numbered parts where they are, without a private copy of them
+    /// joined. ArcForge just wrote them, so no other reading of the selected
+    /// file is looked for.
+    pub(in crate::archive) in_place: bool,
 }
 
 impl<'a> OpenRequest<'a> {
@@ -104,6 +108,7 @@ impl<'a> OpenRequest<'a> {
             sidecars: None,
             default_limits: false,
             lent_copy: 0,
+            in_place: false,
         }
     }
 
@@ -451,12 +456,33 @@ fn open_named_part(
         return Ok(offer(snapshot, offered));
     }
     let joined = super::split::open_split(path, split, request.sidecars, request.budget);
+    if request.in_place {
+        let joined = joined?;
+        return if joined.joined_parts() < 2 {
+            open_file(registry, path, request)
+        } else {
+            let inner = chosen.flatten().flatten();
+            open_joined(
+                registry,
+                joined.read_in_place(),
+                split,
+                path,
+                inner,
+                request,
+            )
+        };
+    }
     if let Some(Some(inner)) = chosen {
         let snapshot = open_joined(registry, joined?, split, path, inner, request)?;
         let alone = file_interpretations(registry, path, request)?;
         return Ok(alone
             .into_iter()
             .fold(snapshot, |snapshot, choice| offer(snapshot, Some(choice))));
+    }
+    if let Ok(joined) = &joined
+        && let Some(missing) = joined.missing_end()?
+    {
+        return Err(missing);
     }
     let (split_error, offered) = match joined {
         // A part with no others beside it is the file's own bytes.
@@ -498,10 +524,11 @@ fn open_named_part(
     };
     match open_file(registry, path, request) {
         // The first part of a compressed stream opens by itself, up to where
-        // the missing part starts.
+        // the missing part starts. A whole stream only has such a name.
         Ok(snapshot)
             if matches!(split_error, ArchiveError::MissingSidecar { .. })
-                && !ends_in_the_file(&snapshot) =>
+                && !ends_in_the_file(&snapshot)
+                && !whole_stream(&snapshot, split, request)? =>
         {
             Err(split_error)
         }
@@ -548,6 +575,53 @@ fn file_interpretations(
 fn ends_in_the_file(alone: &ArchiveSnapshot) -> bool {
     alone.capabilities().provider != crate::archive::stream::STREAM_PROVIDER
         && alone.session.damage().is_none()
+}
+
+/// Whether the compressed stream that opened from the file alone, named as
+/// part `split.index` of a split, also ends there: it is read to its end. A
+/// `.Z` does not say where it ends, but a later part of one would not start
+/// as a `.Z` does.
+fn whole_stream(
+    alone: &ArchiveSnapshot,
+    split: &super::SplitName,
+    request: &OpenRequest<'_>,
+) -> Result<bool, ArchiveError> {
+    use crate::archive::stream::{STREAM_PROVIDER, StreamFormat};
+    if alone.capabilities().provider != STREAM_PROVIDER {
+        return Ok(false);
+    }
+    if alone.capabilities().format.id == StreamFormat::Compress.id() {
+        return Ok(split.index > 1);
+    }
+    let budget = request.budget;
+    let limits = StreamLimits {
+        max_read_bytes: budget.remaining_read(),
+        operation_timeout: request
+            .limits
+            .operation_timeout
+            .min(budget.remaining_time()),
+        decoder_memory: request.limits.decoder_memory,
+        ..StreamLimits::user_started()
+    };
+    let read = test_archive(
+        alone,
+        &std::collections::BTreeSet::new(),
+        IntegrityMode::Test,
+        &limits,
+        budget.cancellation(),
+        &mut |sample| {
+            let step = OpenProgress::new(OpenPhase::Reading).decoded(sample.bytes_done, None);
+            request.progress.report(step);
+        },
+    );
+    match read {
+        Ok(report) => {
+            budget.charge_read(report.bytes_read)?;
+            Ok(report.damaged == 0 && report.not_tested == 0 && report.archive_damage.is_none())
+        }
+        Err(ArchiveError::Cancelled) => Err(ArchiveError::Cancelled),
+        Err(_) => Ok(false),
+    }
 }
 
 /// Whether two openings list the same records: the same raw names,
@@ -1171,6 +1245,10 @@ fn open_interpretation(
             "This archive is inside “{}”. This kind of nested archive is read-only.",
             parent_name(parent)
         )),
+        None if request.in_place && joined > 1 => Some(format!(
+            "This {} archive was just written in {joined} volumes and is read where they are. Open it again to change it and save it as a new file.",
+            chosen.label
+        )),
         None if source.in_place_set().is_some() => Some(format!(
             "This {} archive is split into {joined} volumes. ArcForge reads a split archive but does not change it; extract its files to work with them.",
             chosen.label
@@ -1186,6 +1264,9 @@ fn open_interpretation(
         )),
         None => None,
     };
+    if joined > 1 {
+        capabilities = capabilities.in_several_files();
+    }
     if let Some(reason) = &read_only {
         capabilities = capabilities.read_only(reason.clone());
         if source.lent() {

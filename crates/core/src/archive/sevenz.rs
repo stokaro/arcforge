@@ -257,6 +257,36 @@ impl ArchiveProvider for SevenZipProvider {
     ) -> Result<OpenedArchive, ArchiveError> {
         self.open_at(source, 0, limits, cancel, password, progress)
     }
+
+    fn reads_sets(&self) -> bool {
+        true
+    }
+
+    fn open_set(
+        &self,
+        selected: ProviderSource,
+        set: Arc<dyn ReadSource>,
+        meter: &ReadMeter,
+        _policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        let ProviderSource { path, file, .. } = selected;
+        let (contents, mut session, _) = open_parts(
+            &set,
+            &path,
+            file,
+            limits,
+            cancel,
+            password,
+            Some(meter.clone()),
+            progress,
+        )?;
+        session.set = Some(set);
+        Self::opened(contents, session, limits, meter.clone(), cancel)
+    }
 }
 
 impl SevenZipProvider {
@@ -272,8 +302,18 @@ impl SevenZipProvider {
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
         let meter = source.meter.clone();
-        let (mut contents, session, _) =
+        let (contents, session, _) =
             open_source(source, None, start, limits, cancel, password, progress)?;
+        Self::opened(contents, session, limits, meter, cancel)
+    }
+
+    fn opened(
+        mut contents: ArchiveContents,
+        session: Session,
+        limits: &ArchiveLimits,
+        meter: ReadMeter,
+        cancel: &CancellationToken,
+    ) -> Result<OpenedArchive, ArchiveError> {
         list_targets(&session, &mut contents.entries, limits, meter, cancel)?;
         if let Some(reason) = session.edit_blocker() {
             contents
@@ -380,8 +420,8 @@ fn open_source(
     read_source(reader, source, binding, limits, password, progress)
 }
 
-/// Read the header of a new archive in the stage from its parts, whose
-/// first one is `first`.
+/// Read the header of an archive from its parts, whose first one is `first`.
+#[allow(clippy::too_many_arguments)] // The parts, and the open's terms.
 fn open_parts(
     parts: &Arc<dyn ReadSource>,
     path: &Path,
@@ -389,6 +429,8 @@ fn open_parts(
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
     password: Option<&ArchivePassword>,
+    meter: Option<ReadMeter>,
+    progress: &OpenProgressSink,
 ) -> Result<(ArchiveContents, Session, u64), ArchiveError> {
     let source = OpenedSource {
         path: path.to_owned(),
@@ -400,12 +442,12 @@ fn open_parts(
         },
     };
     read_source(
-        BudgetReader::over_source(Arc::clone(parts), None, limits, cancel),
+        BudgetReader::over_source(Arc::clone(parts), meter, limits, cancel),
         source,
         Binding::Parts(parts),
         limits,
         password,
-        &OpenProgressSink::default(),
+        progress,
     )
 }
 
@@ -484,6 +526,7 @@ fn read_source(
             skipped,
             blocks,
             path,
+            set: None,
             start,
             identity,
             stamp,
@@ -1280,7 +1323,7 @@ fn list_targets(
         decoder_memory: limits.decoder_memory,
         ..StreamLimits::default()
     };
-    let binding = Binding::Archive(&session.path);
+    let binding = session.binding();
     let Ok(mut stream) = session.stream_for(binding, &stream_limits, Some(meter), cancel) else {
         return cancel.check();
     };
@@ -1304,6 +1347,9 @@ struct Session {
     skipped: Skipped,
     blocks: Vec<BlockLayout>,
     path: PathBuf,
+    /// The files that hold the archive, read where they are. `path` is the
+    /// one of them that was opened.
+    set: Option<Arc<dyn ReadSource>>,
     /// Where the archive starts in its file: after the program of a
     /// self-extracting archive, else 0. Every offset of the archive counts
     /// from it.
@@ -1324,6 +1370,14 @@ struct Session {
 }
 
 impl Session {
+    /// What the session reads.
+    fn binding(&self) -> Binding<'_> {
+        match &self.set {
+            Some(set) => Binding::Parts(set),
+            None => Binding::Archive(&self.path),
+        }
+    }
+
     /// The password the session keeps, if any.
     fn password(&self) -> Option<ArchivePassword> {
         self.password

@@ -23,7 +23,7 @@ use same_file::Handle;
 use sha2::{Digest, Sha256};
 
 use super::registry::{ArchiveContents, ArchiveProvider, OpenedArchive, ProviderSource};
-use super::source::ReadMeter;
+use super::source::{ReadMeter, ReadSource, SourceFile, split};
 use super::stream::{
     DecodeBudget, Points, StreamFailure, StreamFormat, XzWindows, read_facts_with_xz_windows,
 };
@@ -368,7 +368,8 @@ impl ArchiveProvider for TarProvider {
         // TAR has no encryption of its own.
         _password: Option<&super::ArchivePassword>,
     ) -> Result<OpenedArchive, ArchiveError> {
-        open(source, policy, limits, cancel, &OpenProgressSink::default())
+        let progress = OpenProgressSink::default();
+        open(source, None, policy, limits, cancel, &progress)
     }
 
     fn open_with_progress(
@@ -380,7 +381,26 @@ impl ArchiveProvider for TarProvider {
         _password: Option<&super::ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
-        open(source, policy, limits, cancel, progress)
+        open(source, None, policy, limits, cancel, progress)
+    }
+
+    fn reads_sets(&self) -> bool {
+        true
+    }
+
+    fn open_set(
+        &self,
+        mut selected: ProviderSource,
+        set: Arc<dyn ReadSource>,
+        meter: &ReadMeter,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _password: Option<&super::ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        selected.meter = meter.clone();
+        open(selected, Some(set), policy, limits, cancel, progress)
     }
 }
 
@@ -394,7 +414,7 @@ fn hex(bytes: &[u8]) -> String {
 /// Use the same recognition and stream facts for document opens and the
 /// read-back of a new TAR. The latter does not need a browser index.
 fn container(
-    file: &mut File,
+    file: &mut (impl Read + Seek),
     path: &std::path::Path,
     meter: &ReadMeter,
 ) -> Result<(Vec<u8>, Option<StreamFormat>), ArchiveError> {
@@ -423,7 +443,7 @@ fn container(
 }
 
 fn outer_facts(
-    file: &mut File,
+    file: &mut (impl Read + Seek),
     format: StreamFormat,
     meter: &ReadMeter,
     limits: &ArchiveLimits,
@@ -466,8 +486,11 @@ fn outer_facts(
     Ok((facts, facts_read))
 }
 
+/// Open the TAR in the file of `source`, or in `set`, whose first file that
+/// is.
 pub(super) fn open(
     source: ProviderSource,
+    set: Option<Arc<dyn ReadSource>>,
     policy: &FilenamePolicy,
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
@@ -475,12 +498,18 @@ pub(super) fn open(
 ) -> Result<OpenedArchive, ArchiveError> {
     let ProviderSource {
         path,
-        mut file,
+        file: pinned,
         meter,
     } = source;
-    let identity = Handle::from_file(file.try_clone()?)?;
-    let stamp = Stamp::of(&file)?;
-    let (head, outer_format) = container(&mut file, &path, &meter)?;
+    let identity = Handle::from_file(pinned.try_clone()?)?;
+    let (mut file, stamp) = match &set {
+        Some(set) => (SourceFile::set(set), Stamp::of_set(set)),
+        None => (pinned.try_clone()?.into(), Stamp::of(&pinned)?),
+    };
+    let name = set
+        .as_ref()
+        .map_or_else(|| path.clone(), |_| split::joined_name(&path));
+    let (head, outer_format) = container(&mut file, &name, &meter)?;
     let walk = WalkBudget {
         max_metadata: limits.max_metadata_bytes,
         max_members: limits.max_entries,
@@ -608,7 +637,7 @@ pub(super) fn open(
     }));
     finish_open(
         path,
-        file,
+        (pinned, set),
         identity,
         stamp,
         (head, facts_read + read),
@@ -620,13 +649,13 @@ pub(super) fn open(
 }
 
 /// Counts the bytes a read of the stream's facts takes from the file.
-struct Counted<'a> {
-    file: &'a mut File,
+struct Counted<'a, F> {
+    file: &'a mut F,
     count: u64,
     meter: &'a ReadMeter,
 }
 
-impl Read for Counted<'_> {
+impl<F: Read> Read for Counted<'_, F> {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
         let count = self.file.read(buffer)?;
         self.count += count as u64;
@@ -635,7 +664,7 @@ impl Read for Counted<'_> {
     }
 }
 
-impl Seek for Counted<'_> {
+impl<F: Seek> Seek for Counted<'_, F> {
     fn seek(&mut self, position: std::io::SeekFrom) -> std::io::Result<u64> {
         self.file.seek(position)
     }
@@ -688,7 +717,7 @@ const TRAILING_REPORT_EVERY: u64 = 4 * TRAILING_PIECE;
 #[allow(clippy::too_many_arguments)]
 fn finish_open(
     path: PathBuf,
-    file: File,
+    (file, set): (File, Option<Arc<dyn ReadSource>>),
     identity: Handle,
     stamp: Stamp,
     (head, read): (Vec<u8>, u64),
@@ -794,6 +823,7 @@ fn finish_open(
     let mut session = TarSession {
         path,
         file: Mutex::new(file),
+        set,
         identity,
         stamp,
         outer,

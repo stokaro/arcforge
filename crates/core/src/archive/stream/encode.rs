@@ -17,9 +17,7 @@ use same_file::Handle;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use super::super::creation::parts::{
-    PartsTarget, PartsWriter, PublishedParts, SourceReader, joined, publish,
-};
+use super::super::creation::parts::{PartsTarget, PartsWriter, PublishedParts, joined, publish};
 use super::super::destination::DestinationParent;
 use super::super::free_space::SpaceChecked;
 use super::super::metadata_policy::{
@@ -28,6 +26,7 @@ use super::super::metadata_policy::{
 };
 use super::super::provider::{StagingZip, check_zip_destination, copy_verified};
 use super::super::registry::{ArchiveProvider, ProviderSource, hold_published, snapshot_id};
+use super::super::source::SourceFile;
 use super::super::{
     ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, CreatePhase, CreateProgress,
     CreateReport, CreatedArchive, FilenamePolicy, InputAction, NewArchiveInputs, StagedInput,
@@ -934,10 +933,7 @@ pub(in crate::archive) fn create_stream_parts(
     sample.bytes_done = 0;
     progress(sample);
     let source = joined(&staging, &parts, &place.set, cancel)?;
-    let mut reader = SourceReader {
-        source: std::sync::Arc::clone(&source),
-        at: 0,
-    };
+    let mut reader = SourceFile::set(&source);
     verify_stream(
         options.format,
         &mut reader,

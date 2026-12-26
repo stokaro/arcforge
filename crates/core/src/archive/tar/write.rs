@@ -39,7 +39,7 @@ use super::super::inputs::tape::Tape;
 use super::super::clock::local_zone;
 use super::super::creation::CreationGuard;
 use super::super::creation::parts::{
-    PartsTarget, PublishedParts, SourceReader, check_room, joined, publish, write_through,
+    PartsTarget, PublishedParts, check_room, joined, publish, write_through,
 };
 use super::super::destination::DestinationParent;
 pub(super) use super::super::free_space::SpaceChecked;
@@ -49,7 +49,7 @@ use super::super::metadata_policy::{
 };
 use super::super::provider::{InputFolders, SourceStamp, StagingZip, check_zip_destination};
 use super::super::registry::{ArchiveProvider, ProviderSource, hold_published, snapshot_id};
-use super::super::source::{ReadMeter, ReadSource};
+use super::super::source::{ReadMeter, ReadSource, SourceFile};
 use super::super::stream::{
     CompressWriter, KeptHeader, StreamFormat, StreamWriteOptions, check_write_options,
 };
@@ -1317,7 +1317,9 @@ fn verify_stage(
         None => {
             let mut input = match staged {
                 Staged::File(file) => FileInput::new(file.try_clone()?, bytes_written, budget)?,
-                Staged::Parts(source) => FileInput::of_parts(Arc::clone(source), budget)?,
+                Staged::Parts(source) => {
+                    FileInput::new(SourceFile::set(source), bytes_written, budget)?
+                }
             }
             .metered(meter);
             // Every byte is read in order: in large reads, not a header
@@ -1333,13 +1335,11 @@ fn verify_stage(
                 facts.and_then(|facts| facts.dictionary_window),
                 Some(meter),
             )?,
-            Staged::Parts(source) => PipeInput::spawn_reader(
-                SourceReader {
-                    source: Arc::clone(source),
-                    at: 0,
-                },
+            Staged::Parts(source) => PipeInput::spawn_metered(
+                SourceFile::set(source),
                 format,
                 &budget,
+                facts.and_then(|facts| facts.dictionary_window),
                 Some(meter),
             )?,
         }),

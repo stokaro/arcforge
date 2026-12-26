@@ -27,7 +27,9 @@
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod beside;
 mod budget;
+mod cut;
 mod detect;
+mod file;
 mod host_stream;
 pub(in crate::archive) mod layout;
 mod nested;
@@ -50,6 +52,7 @@ pub(in crate::archive) use detect::Route;
 pub(in crate::archive) use detect::detect_with_progress;
 pub(in crate::archive) use detect::group_digits;
 pub use detect::{Confidence, Detection, Interpretation, detect};
+pub(in crate::archive) use file::SourceFile;
 pub use host_stream::{HostReader, HostStamp, HostStream};
 pub use nested::{
     LayerEntry, NestedOpenFailure, OpenRequest, SPLIT_CHOICE, SPLIT_PREFIX, Siblings,
@@ -251,6 +254,10 @@ pub struct SourceWindow {
     /// the start of this window, which has a script or a program in front.
     #[serde(skip)]
     pub(in crate::archive) first_entry: u64,
+    /// What is before the first entry is only the mark of a split ZIP, on
+    /// one that has one volume. A save does without it.
+    #[serde(skip)]
+    pub(in crate::archive) split_mark: bool,
 }
 
 impl SourceWindow {
@@ -265,6 +272,7 @@ impl SourceWindow {
             end,
             end_record: None,
             first_entry: 0,
+            split_mark: false,
         })
     }
 
@@ -276,6 +284,7 @@ impl SourceWindow {
             end: len,
             end_record: None,
             first_entry: 0,
+            split_mark: false,
         }
     }
 
@@ -289,6 +298,11 @@ impl SourceWindow {
 
     pub fn is_empty(self) -> bool {
         self.len == 0
+    }
+
+    /// The bytes before the first entry of a ZIP that a save would lose.
+    pub(in crate::archive) fn data_before(self) -> u64 {
+        if self.split_mark { 0 } else { self.first_entry }
     }
 
     /// The offset after the last byte.

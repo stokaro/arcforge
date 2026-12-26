@@ -595,6 +595,10 @@ pub struct JoinedSource {
     skips: Vec<u64>,
     length: u64,
     identity: SourceIdentity,
+    /// The provider reads the parts where they are, without a private copy.
+    in_place: Option<super::InPlaceSet>,
+    /// The error for the part after the last one, which is not there.
+    next: Option<ArchiveError>,
 }
 
 impl JoinedSource {
@@ -634,7 +638,46 @@ impl JoinedSource {
             skips: skips.to_vec(),
             length,
             identity,
+            in_place: None,
+            next: None,
         })
+    }
+
+    pub(super) fn followed_by(mut self, missing: ArchiveError) -> Self {
+        self.next = Some(missing);
+        self
+    }
+
+    /// The error for the part that is missing after the last one, when the
+    /// archive in the parts goes on there. The last part of a set may be
+    /// shorter than the others, and then nothing follows it.
+    pub(in crate::archive) fn missing_end(&self) -> Result<Option<ArchiveError>, ArchiveError> {
+        let cut = match self.files.as_slice() {
+            [first, .., last] => first.len() == last.len(),
+            _ => true,
+        };
+        Ok(match &self.next {
+            Some(missing) if cut && super::cut::goes_on(self)? => Some(missing.clone()),
+            _ => None,
+        })
+    }
+
+    /// Have a provider that can read the parts where they are do so. The
+    /// archive is read only then.
+    pub(in crate::archive) fn read_in_place(mut self) -> Self {
+        if self.files.len() > 1 {
+            let files = self.files.iter().map(|file| {
+                let name = file.path().file_name().unwrap_or_default();
+                (name.to_string_lossy().into_owned(), file.length)
+            });
+            self.in_place = Some(super::InPlaceSet {
+                volumes: self.files.len(),
+                total: self.files.iter().map(|file| file.length).sum(),
+                details: super::split_zip::set_details(files.collect(), 0),
+                selected: Arc::clone(&self.files[0]),
+            });
+        }
+        self
     }
 
     pub fn parts(&self) -> &Arc<Parts> {
@@ -697,6 +740,10 @@ impl ReadSource for JoinedSource {
 
     fn joined_parts(&self) -> usize {
         self.files.len()
+    }
+
+    fn in_place_set(&self) -> Option<&super::InPlaceSet> {
+        self.in_place.as_ref()
     }
 
     fn set_files(&self) -> Vec<PathBuf> {

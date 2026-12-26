@@ -4,13 +4,14 @@
 //! without waiting for that read.
 
 use std::cell::RefCell;
-use std::fs::{self, File};
+use std::fs;
 use std::io::{self, Read, Write};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use super::super::super::source::SourceFile;
 use super::super::super::stream::StreamFormat;
 use super::super::super::{
     ArchiveError, ArchiveLimits, CancellationToken, FilenamePolicy, OpenPhase, OpenProgress,
@@ -174,7 +175,7 @@ thread_local! {
 
 /// The probe gates the next decoder started on its own preparation thread.
 /// The provider still opens and verifies the regular file before handing it over.
-pub(in crate::archive::tar) fn observe_file_reads(file: File) -> impl Read + Send + 'static {
+pub(in crate::archive::tar) fn observe_file_reads(file: SourceFile) -> impl Read + Send + 'static {
     StalledReader {
         reader: file,
         position: 0,

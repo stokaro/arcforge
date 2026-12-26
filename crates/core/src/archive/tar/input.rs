@@ -15,7 +15,6 @@
 //! is still in the operating system. The decoder thread then ends at its
 //! next check or write and closes its handle of the file.
 
-use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -23,7 +22,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use super::super::source::{ReadMeter, ReadSource};
+use super::super::source::{ReadMeter, SourceFile};
 use super::super::stream::{
     DecodeBudget, Decoded, Point, Points, StreamFailure, StreamFormat, decode_part, decode_with,
 };
@@ -111,7 +110,7 @@ impl ReadBudget {
 /// A raw TAR file. Seeks pass data without reading it, so listing reads
 /// only headers. Every read names its offset, so a seek costs no call.
 pub(in crate::archive) struct FileInput {
-    file: Backing,
+    file: SourceFile,
     length: u64,
     position: u64,
     read: u64,
@@ -135,21 +134,6 @@ pub(in crate::archive) struct FileInput {
     passed: u64,
 }
 
-/// Where a raw TAR is: in one file, or in the parts of a new one.
-enum Backing {
-    File(File),
-    Parts(Arc<dyn ReadSource>),
-}
-
-impl Backing {
-    fn read_at(&self, buffer: &mut [u8], offset: u64) -> io::Result<usize> {
-        match self {
-            Self::File(file) => read_at(file, buffer, offset),
-            Self::Parts(source) => source.read_at(offset, buffer).map_err(io::Error::other),
-        }
-    }
-}
-
 /// The most bytes one read takes ahead of what the caller asked for,
 /// within [`FileInput::read_through`].
 const READ_AHEAD: usize = 256 * 1024;
@@ -160,25 +144,12 @@ const HEADER_AHEAD: u64 = 64 * 1024;
 
 impl FileInput {
     pub(in crate::archive) fn new(
-        file: File,
+        file: impl Into<SourceFile>,
         length: u64,
         budget: ReadBudget,
     ) -> Result<Self, ArchiveError> {
-        Self::over(Backing::File(file), length, budget)
-    }
-
-    /// The TAR in the staged parts that `source` joins.
-    pub(in crate::archive) fn of_parts(
-        source: Arc<dyn ReadSource>,
-        budget: ReadBudget,
-    ) -> Result<Self, ArchiveError> {
-        let length = source.len();
-        Self::over(Backing::Parts(source), length, budget)
-    }
-
-    fn over(file: Backing, length: u64, budget: ReadBudget) -> Result<Self, ArchiveError> {
         Ok(Self {
-            file,
+            file: file.into(),
             length,
             position: 0,
             read: 0,
@@ -212,7 +183,7 @@ impl FileInput {
 
     /// Read into `buffer` from the file at `at`. Returns the bytes read,
     /// fewer only where the system reads fewer, and 0 at the file's end.
-    fn read_file(file: &Backing, at: u64, buffer: &mut [u8]) -> io::Result<usize> {
+    fn read_file(file: &SourceFile, at: u64, buffer: &mut [u8]) -> io::Result<usize> {
         loop {
             match file.read_at(buffer, at) {
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
@@ -272,25 +243,6 @@ impl FileInput {
         self.position = offset;
         Ok(())
     }
-}
-
-/// Read at `offset` without moving a position another reader relies on.
-#[cfg(unix)]
-fn read_at(file: &File, buffer: &mut [u8], offset: u64) -> io::Result<usize> {
-    std::os::unix::fs::FileExt::read_at(file, buffer, offset)
-}
-
-/// Read at `offset`. Windows moves the handle's position too, which no
-/// reader of this handle relies on.
-#[cfg(windows)]
-fn read_at(file: &File, buffer: &mut [u8], offset: u64) -> io::Result<usize> {
-    std::os::windows::fs::FileExt::seek_read(file, buffer, offset)
-}
-
-#[cfg(not(any(unix, windows)))]
-fn read_at(mut file: &File, buffer: &mut [u8], offset: u64) -> io::Result<usize> {
-    file.seek(SeekFrom::Start(offset))?;
-    file.read(buffer)
 }
 
 impl TarInput for FileInput {
@@ -479,7 +431,7 @@ pub(in crate::archive) struct PipeInput {
 impl PipeInput {
     /// Start decoding an open file from its start.
     pub(in crate::archive) fn spawn(
-        file: File,
+        file: impl Into<SourceFile>,
         format: StreamFormat,
         budget: &ReadBudget,
         dictionary_window: Option<u64>,
@@ -489,7 +441,7 @@ impl PipeInput {
 
     /// As [`Self::spawn`], adding each compressed read to `meter` as well.
     pub(in crate::archive) fn spawn_metered(
-        file: File,
+        file: impl Into<SourceFile>,
         format: StreamFormat,
         budget: &ReadBudget,
         dictionary_window: Option<u64>,
@@ -501,13 +453,14 @@ impl PipeInput {
     /// Start decoding an open file at `from`, or at its start without one,
     /// and note in `points` where later decodes can start.
     pub(in crate::archive) fn spawn_part(
-        mut file: File,
+        file: impl Into<SourceFile>,
         format: StreamFormat,
         budget: &ReadBudget,
         dictionary_window: Option<u64>,
         (from, points): (Option<Point>, Option<Arc<Points>>),
         meter: Option<&ReadMeter>,
     ) -> Result<Self, ArchiveError> {
+        let mut file = file.into();
         let (start, output) = from.as_ref().map_or((0, 0), |at| (at.input, at.output));
         file.seek(SeekFrom::Start(start))?;
         #[cfg(test)]

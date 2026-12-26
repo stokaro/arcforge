@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use super::destination::DestinationParent;
 use super::{
-    ArchiveError, ArchivePassword, CancellationToken, CreateProgress, CreatedArchive,
+    ArchiveError, ArchivePassword, CancellationToken, CreateProgress, CreatedFiles,
     NewArchiveEncryption, NewArchiveInputs, StreamLimits, WorkProgressSink,
 };
 
@@ -72,7 +72,7 @@ pub fn create_rar(
     _limits: &StreamLimits,
     _cancel: &CancellationToken,
     _progress: &mut dyn FnMut(CreateProgress),
-) -> Result<CreatedArchive, ArchiveError> {
+) -> Result<CreatedFiles, ArchiveError> {
     absent()
 }
 

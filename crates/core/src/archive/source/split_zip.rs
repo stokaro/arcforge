@@ -233,8 +233,11 @@ impl TailWriter {
 pub(in crate::archive) struct SetName {
     /// The name before the extension, as raw bytes.
     stem: Vec<u8>,
-    /// Whether the extension is in capitals, as in `NAME.Z01`.
+    /// Whether the extension is all in capitals, as in `NAME.Z01`.
     capitals: bool,
+    /// The extension of the last file, as it was typed when it is the one
+    /// that was named: `name.Zip` keeps its name.
+    last: Vec<u8>,
     /// The disk the file is, from 0, or `None` for `name.zip`, the last.
     disk: Option<u32>,
 }
@@ -250,7 +253,7 @@ impl SetName {
         if stem.is_empty() {
             return None;
         }
-        let capitals = extension.first().is_some_and(u8::is_ascii_uppercase);
+        let capitals = !extension.iter().any(u8::is_ascii_lowercase);
         let disk = if extension.eq_ignore_ascii_case(b"zip") {
             None
         } else {
@@ -263,9 +266,15 @@ impl SetName {
             let number: u32 = std::str::from_utf8(digits).ok()?.parse().ok()?;
             Some(number.checked_sub(1)?)
         };
+        let last: &[u8] = match disk {
+            None => extension,
+            Some(_) if capitals => b"ZIP",
+            Some(_) => b"zip",
+        };
         Some(Self {
             stem: stem.to_vec(),
             capitals,
+            last: last.to_vec(),
             disk,
         })
     }
@@ -293,22 +302,19 @@ impl SetName {
 
     /// The file name of part `number`, from 1, which is not the last.
     pub fn part_number(&self, number: u64) -> OsString {
-        self.with_extension(&format!("z{number:02}"))
+        let letter = if self.capitals { 'Z' } else { 'z' };
+        self.with_extension(format!("{letter}{number:02}").as_bytes())
     }
 
     /// The file name of the last disk, `name.zip`.
     pub fn last(&self) -> OsString {
-        self.with_extension("zip")
+        self.with_extension(&self.last)
     }
 
-    fn with_extension(&self, extension: &str) -> OsString {
+    fn with_extension(&self, extension: &[u8]) -> OsString {
         let mut name = self.stem.clone();
         name.push(b'.');
-        if self.capitals {
-            name.extend(extension.to_ascii_uppercase().bytes());
-        } else {
-            name.extend(extension.bytes());
-        }
+        name.extend_from_slice(extension);
         super::split::os_string_from_bytes(name)
     }
 }
@@ -1078,7 +1084,7 @@ pub(in crate::archive) fn open_set(
     let set = InPlaceSet {
         volumes: disks.files.len(),
         total,
-        details: details(&disks, selected_disk, total),
+        details: details(&disks, selected_disk),
         selected: Arc::clone(&chosen),
     };
     let set = SplitZipSet {
@@ -1446,18 +1452,22 @@ fn volume_files(
 
 /// The set's rows for Info: each file with its size, the size of all of
 /// them, and which one was opened.
-fn details(disks: &Disks, selected: usize, total: u64) -> Vec<FormatDetail> {
+fn details(disks: &Disks, selected: usize) -> Vec<FormatDetail> {
     let files = (0..disks.files.len()).map(|disk| (disks.name(disk), disks.map.lengths[disk]));
+    set_details(files.collect(), selected)
+}
+
+/// The rows of [`details`] for `files`, the name and the size of each.
+pub(super) fn set_details(files: Vec<(String, u64)>, selected: usize) -> Vec<FormatDetail> {
+    let total = files.iter().map(|(_, length)| length).sum();
+    let opened = format!("volume {} ({})", selected + 1, files[selected].0);
     vec![
-        volume_files(files, PARTS_LISTED),
+        volume_files(files.into_iter(), PARTS_LISTED),
         FormatDetail::new(
             "Size of all volumes",
             super::super::free_space::size_with_bytes(total),
         ),
-        FormatDetail::new(
-            "Opened from",
-            format!("volume {} ({})", selected + 1, disks.name(selected)),
-        ),
+        FormatDetail::new("Opened from", opened),
     ]
 }
 
@@ -1543,7 +1553,14 @@ mod tests {
         let capitals = SetName::parse(Path::new("NOTES.Z05")).unwrap();
         assert_eq!(capitals.part(0), "NOTES.Z01");
         assert_eq!(capitals.last(), "NOTES.ZIP");
-        assert_eq!(SetName::parse(Path::new("a.ZiP")).unwrap().disk, None);
+        // The last file keeps the name that was given to it.
+        for (name, first) in [("a.Zip", "a.z01"), ("a.zIP", "a.z01"), ("A.ZIP", "A.Z01")] {
+            let last = SetName::parse(Path::new(name)).unwrap();
+            assert_eq!(
+                (last.disk, last.last(), last.part(0)),
+                (None, name.into(), first.into())
+            );
+        }
         assert_eq!(SetName::parse(Path::new("a.z100")).unwrap().disk, Some(99));
         for name in ["a.z1", "a.z00", ".z01", "a.z0x", "a.zip.001", "a.zipx", "a"] {
             assert_eq!(SetName::parse(Path::new(name)), None, "{name}");

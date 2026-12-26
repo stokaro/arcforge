@@ -147,6 +147,39 @@ impl ArchiveProvider for WimProvider {
         true
     }
 
+    fn reads_sets(&self) -> bool {
+        true
+    }
+
+    /// The volumes of one image that was cut. The parts of a split image
+    /// are found by [`Self::open_with_sidecars`].
+    fn open_set(
+        &self,
+        selected: ProviderSource,
+        set: Arc<dyn ReadSource>,
+        meter: &ReadMeter,
+        _policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _password: Option<&super::ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        let ProviderSource { path, file, .. } = selected;
+        let bytes = host_cabinet(set, meter.counter(), &file_name(&path));
+        read(
+            Selected {
+                bytes,
+                path,
+                file,
+                whole: false,
+            },
+            None,
+            meter,
+            limits,
+            (cancel, progress),
+        )
+    }
+
     fn open(
         &self,
         source: ProviderSource,

@@ -215,6 +215,10 @@ pub struct ArchiveCapabilities {
     /// The edition of the desktop app these are limited to.
     #[serde(skip)]
     edition: BuildVariant,
+    /// The archive is in several files, which an edition can leave out of
+    /// what it changes.
+    #[serde(skip)]
+    several_files: bool,
 }
 
 impl ArchiveCapabilities {
@@ -227,6 +231,7 @@ impl ArchiveCapabilities {
             declared_operations: Arc::from(format.operations.as_slice()),
             declared_metadata_policies: Arc::from(format.metadata_policies.as_slice()),
             edition: BuildVariant::Full,
+            several_files: false,
             format,
         }
     }
@@ -291,9 +296,14 @@ impl ArchiveCapabilities {
         self
     }
 
-    /// What `edition` of the desktop app leaves of these. An archive in a
-    /// format the edition does not write is read-only, for that reason
-    /// unless it has another one.
+    pub(super) fn in_several_files(mut self) -> Self {
+        self.several_files = true;
+        self
+    }
+
+    /// What `edition` of the desktop app leaves of these. An archive that the
+    /// edition does not write, for its format or as it is in several files, is
+    /// read-only, for that reason unless it has another one.
     pub(super) fn for_edition(mut self, edition: BuildVariant) -> Self {
         self.edition = edition;
         if self.left_out() {
@@ -302,6 +312,12 @@ impl ArchiveCapabilities {
                 format!(
                     "This edition of ArcForge reads {label} archives but does not change them; extract the files to work with them."
                 )
+            });
+            return self.read_only(reason);
+        }
+        if self.several_files && !edition.has(EditionFeature::ProtectedArchives) {
+            let reason = self.read_only.take().unwrap_or_else(|| {
+                "This edition of ArcForge reads an archive in several files but does not change it; extract the files to work with them.".into()
             });
             return self.read_only(reason);
         }

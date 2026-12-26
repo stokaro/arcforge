@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex};
 use super::registry::{
     ArchiveContents, ArchivePlacement, ArchiveProvider, OpenedArchive, ProviderSource,
 };
-use super::source::{HostFile, Parts, ReadSource, SidecarAccess};
+use super::source::{HostFile, Parts, ReadMeter, ReadSource, SidecarAccess};
 use super::zip_metadata::policy::EXTRACT_DEFAULT;
 use super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, CancellationToken, FilenamePolicy,
@@ -185,6 +185,34 @@ impl ArchiveProvider for CabProvider {
             ArchivePlacement::AfterProgram { .. } => Ok(None),
         }
     }
+
+    fn reads_sets(&self) -> bool {
+        true
+    }
+
+    /// The volumes of one cabinet that was cut. Cabinets that name each
+    /// other are found by [`Self::open_with_sidecars`].
+    fn open_set(
+        &self,
+        mut selected: ProviderSource,
+        set: Arc<dyn ReadSource>,
+        meter: &ReadMeter,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _password: Option<&super::ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        selected.meter = meter.clone();
+        opened(read_cabinet_of(
+            selected,
+            Some(set),
+            None,
+            policy,
+            limits,
+            (cancel, progress),
+        )?)
+    }
 }
 
 /// What the open has used of the metadata limit and the entry count.
@@ -232,8 +260,12 @@ fn open(
     limits: &ArchiveLimits,
     control: (&CancellationToken, &OpenProgressSink),
 ) -> Result<OpenedArchive, ArchiveError> {
-    let (contents, metadata_revision, session) =
-        read_cabinet(source, sidecars, policy, limits, control)?;
+    opened(read_cabinet(source, sidecars, policy, limits, control)?)
+}
+
+fn opened(
+    (contents, metadata_revision, session): (ArchiveContents, String, CabSession),
+) -> Result<OpenedArchive, ArchiveError> {
     Ok(OpenedArchive {
         format: "cab".into(),
         metadata_revision,
