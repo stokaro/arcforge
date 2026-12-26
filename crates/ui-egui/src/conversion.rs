@@ -661,6 +661,13 @@ impl Review {
                 );
             }
         }
+        match review.relative_paths {
+            0 => {}
+            1 => detail.push_str("1 path is made relative.\n"),
+            count => {
+                let _ = writeln!(detail, "{count} paths are made relative.");
+            }
+        }
         let mut actions = vec![AlertAction {
             label: "Convert".into(),
             access_key: 'v',

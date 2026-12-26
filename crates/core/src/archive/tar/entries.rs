@@ -1,6 +1,7 @@
 //! The entries a TAR listing shows: names decoded under the filename
 //! policy, kinds, links and the facts Info shows for each member.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
@@ -63,6 +64,30 @@ pub(super) fn trim_current(raw: &[u8]) -> &[u8] {
         }
     }
     name
+}
+
+/// The name that a hard link finds a member by, without a `./` at its start: the
+/// place of the member below the destination, where a streamed extraction looks
+/// for it. A name that has none stays.
+fn place(name: &[u8]) -> Cow<'_, [u8]> {
+    let plain = |part: &[u8]| !matches!(part, b"" | b"." | b"..");
+    let (path, slash) = match name.strip_suffix(b"/") {
+        Some(path) => (path, "/"),
+        None => (name, ""),
+    };
+    let drive = matches!(name, [b'a'..=b'z' | b'A'..=b'Z', b':', b'/', ..]);
+    if !drive && path.split(|&byte| byte == b'/').all(plain) {
+        return Cow::Borrowed(name);
+    }
+    // Whatever encoding the name has, each byte is one character here.
+    let text: String = path.iter().map(|&byte| char::from(byte)).collect();
+    match super::super::extraction::below_destination(&text, false) {
+        Some(below) => (below.chars().map(|c| c as u8))
+            .chain(slash.bytes())
+            .collect::<Vec<u8>>()
+            .into(),
+        None => Cow::Borrowed(name),
+    }
 }
 
 fn escaped(raw: &[u8], encoding: Option<FilenameEncoding>) -> NameResolution {
@@ -249,7 +274,7 @@ pub(super) fn build(
             skips.insert(id, reason);
         }
         if member.kind == MemberKind::HardLink && member.stored_size == 0 {
-            let earlier = by_name.get(trim_current(&member.link)).copied();
+            let earlier = by_name.get(&*place(trim_current(&member.link))).copied();
             links.push(HardLink {
                 id,
                 named: earlier,
@@ -276,7 +301,7 @@ pub(super) fn build(
                 folded.insert(key, id);
             }
         }
-        by_name.insert(stored.to_vec(), id);
+        by_name.insert(place(stored).into_owned(), id);
         if let Some(found) = &member.apple_double
             && entry.kind == EntryKind::File
             && entry.link.is_none()
@@ -461,7 +486,7 @@ fn resolve_links(
         .map(|link| {
             let named = link.named.or_else(|| {
                 let name = link.link.as_deref()?;
-                by_name.get(name).copied().filter(|&found| found != link.id)
+                (by_name.get(&*place(name)).copied()).filter(|&found| found != link.id)
             });
             (link.id, named)
         })

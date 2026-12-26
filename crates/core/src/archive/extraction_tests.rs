@@ -357,6 +357,41 @@ fn a_name_that_only_windows_refuses_is_written_as_it_is_elsewhere() {
     }
 }
 
+/// The list of a large archive takes much memory. An extraction copies it only
+/// for paths that it changes, and without what it does not read.
+#[test]
+fn the_list_is_copied_only_for_paths_that_change() {
+    let fixture = Fixture::new(&[
+        Entry::file("/etc/hosts", b"one"),
+        Entry::file("plain.txt", b"two"),
+    ]);
+    let snapshot = fixture.snapshot();
+    let below = |ids: &[EntryId], names| {
+        let selection = ExtractionSelection::ExactEntries(ids.to_vec());
+        Below::of(&snapshot, &selection, names)
+    };
+    // As a drag of the second item asks for.
+    for shared in [
+        below(&[1], NameChoice::Change),
+        below(&[0, 1], NameChoice::Stop),
+    ] {
+        assert!(matches!(shared.snapshot, Cow::Borrowed(_)));
+        assert!(shared.changed.is_empty());
+    }
+    let changed = below(&[0, 1], NameChoice::Change);
+    assert_eq!(changed.changed, HashSet::from([0]));
+    for (entry, name) in changed
+        .snapshot
+        .entries
+        .iter()
+        .zip(["etc/hosts", "plain.txt"])
+    {
+        assert_eq!(entry.name.display, name);
+        assert!(entry.raw_name_hex.is_empty() && entry.warnings.is_empty());
+    }
+    assert!(!snapshot.entries[0].raw_name_hex.is_empty());
+}
+
 /// ZIP requires `/`, but some programs on Windows write a backslash, as .NET
 /// did before 4.6.1.
 #[test]

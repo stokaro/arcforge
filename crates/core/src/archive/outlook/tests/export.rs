@@ -308,6 +308,30 @@ fn a_message_that_cannot_be_read_has_no_file_and_is_named() {
     assert!(unread.reason.contains("wrong checksum"), "{unread:?}");
 }
 
+/// No name of a store leads out of its folder. If one did, its message would be
+/// named as the others that have no file.
+#[test]
+fn a_message_whose_path_leads_out_of_the_folder_is_named() {
+    let snapshot = direct("export.pst");
+    let folder = Folder::new();
+    let to = folder.write("in", b"").with_file_name("out");
+    std::fs::create_dir(&to).unwrap();
+    let mut files = files(&snapshot, &select(&snapshot, &["Inbox/Secured"]));
+    files.set_path(0, "../escape.eml");
+    let report = write(&files, &to, &CancellationToken::new());
+    assert!(report.incomplete());
+    assert_eq!((report.planned, report.files.len()), (4, 3));
+    let [unread] = &report.unread[..] else {
+        panic!("{report:?}")
+    };
+    assert_eq!(unread.path, "../escape.eml");
+    assert!(
+        unread.reason.contains("leads out of the folder"),
+        "{unread:?}"
+    );
+    assert!(!to.with_file_name("escape.eml").exists());
+}
+
 #[test]
 fn a_folder_stands_for_its_messages_and_keeps_its_folders() {
     let snapshot = direct("export.pst");

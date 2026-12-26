@@ -136,9 +136,9 @@ impl Target {
         if text.len() > max_bytes {
             return Err(Refusal::Unsupported(TOO_LONG));
         }
-        // `C:name` starts at the current folder of a drive. An entry path that
-        // starts so is refused on every system too.
-        if matches!(text.as_bytes(), [b'a'..=b'z' | b'A'..=b'Z', b':', ..]) {
+        // `C:name` starts at the current folder of a drive on Windows. It is an
+        // ordinary name elsewhere, as in the path of an entry.
+        if cfg!(windows) && matches!(text.as_bytes(), [b'a'..=b'z' | b'A'..=b'Z', b':', ..]) {
             return Err(Refusal::Unsupported(
                 "the target starts with a drive letter",
             ));
@@ -1506,20 +1506,25 @@ mod tests {
                 "{text:?}"
             );
         }
-        for text in ["a\u{7}b", "", "C:name", "c:a/b"] {
+        for text in ["a\u{7}b", ""] {
             assert!(
                 matches!(Target::check(text, 5, 4096), Err(Refusal::Unsupported(_))),
                 "{text:?}"
             );
         }
         // Names on macOS and Linux that Windows does not allow.
-        for text in ["x\\y", "10:30", "name.", "name ", "con", "nul.txt"] {
+        for text in [
+            "x\\y", "10:30", "name.", "name ", "con", "nul.txt", "C:name", "c:a/b",
+        ] {
             let checked = Target::check(text, 5, 4096);
             if cfg!(windows) {
                 assert!(matches!(checked, Err(Refusal::Unsupported(_))), "{text:?}");
             } else {
                 assert_eq!(checked.unwrap().render('/'), text);
             }
+        }
+        for text in ["C:", "C:/x", "/x"] {
+            assert_eq!(Target::check(text, 5, 4096), Err(Refusal::Outside));
         }
         assert_eq!(
             Target::check(&"a".repeat(20), 0, 16),

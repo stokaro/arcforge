@@ -844,6 +844,13 @@ fn the_volumes_of_a_tar_open_together_from_any_of_them() {
                     "{case}: {}",
                     layer.interpretation.evidence
                 );
+                let info = archive_properties(
+                    &snapshot,
+                    &BTreeSet::new(),
+                    &BTreeSet::new(),
+                    &CancellationToken::new(),
+                );
+                assert_eq!(info.unwrap().volume_count, Some(count), "{case}");
                 assert!(
                     !snapshot
                         .capabilities()
@@ -941,6 +948,11 @@ fn a_volume_can_end_between_members_and_inside_a_long_name() {
     ] {
         let (mut file, count) = volumes(set, |number| format!("x-{number}.tar"));
         for selected in 1..=count {
+            // It is an archive of its own as well, and on macOS a look beside
+            // it could ask the user for access to the folder.
+            if cfg!(target_os = "macos") && set == "folder" && selected == count {
+                continue;
+            }
             file.path = file.directory.join(format!("x-{selected}.tar"));
             let report = extract_all(&file);
             // Windows creates links only in its developer mode.
@@ -1190,4 +1202,44 @@ fn the_holes_of_a_file_take_no_room() {
             }
         }
     }
+}
+
+/// `./` is the folder that everything is extracted to. When it has data, that
+/// data would be lost, so it is an entry that is left out.
+#[test]
+fn a_top_folder_that_has_data_is_not_lost_without_a_word() {
+    for name in [&b"./"[..], b"/"] {
+        let file = from_system(3, &[name, b"a.txt"]);
+        let snapshot = file.open();
+        assert!(!snapshot.entries[0].is_top_folder());
+        let report = extract_all(&file);
+        assert_eq!(report.left_out(), 1, "{report:?}");
+        assert_eq!(report.skipped[0].reason, SkipReason::UnknownType);
+        assert_eq!(report.files_written, 1);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_name_with_a_colon_is_created() {
+    let mut fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"a:b.txt", b"data"),
+            EntryFixture::stored(b"link", b"a:b.txt"),
+            EntryFixture::stored(b"drive", b"C:/a.txt"),
+        ],
+        b"",
+    );
+    for link in [1, 2] {
+        // The external attributes, with the Unix mode of a link.
+        let at = fixture.central_headers[link] + 38;
+        fixture.bytes[at..at + 4].copy_from_slice(&(0o120_777_u32 << 16).to_le_bytes());
+    }
+    let file = TempArchive::new(&fixture.bytes);
+    let report = extract_all(&file);
+    assert_eq!(skipped(&report), [("drive", SkipReason::LinkTargetOutside)]);
+    assert_eq!(
+        written(&file),
+        pairs(&[("a:b.txt", "data"), ("link", "-> a:b.txt")])
+    );
 }

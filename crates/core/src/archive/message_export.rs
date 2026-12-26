@@ -204,6 +204,11 @@ pub fn message_files(
 }
 
 impl MessageFiles {
+    #[cfg(test)]
+    pub(in crate::archive) fn set_path(&mut self, index: usize, path: &str) {
+        self.list.entries[index].name.display = path.into();
+    }
+
     pub fn count(&self) -> usize {
         self.list.entries.len()
     }
@@ -257,13 +262,14 @@ impl MessageFiles {
         let mut left_out = HashSet::new();
         let mut unread = Vec::new();
         for output in &report.skipped {
-            let (Some(id), SkipReason::NotRead | SkipReason::Damaged) =
-                (output.entry_id, output.reason)
-            else {
+            let Some(id) = output.entry_id.filter(|_| output.reason.is_missing()) else {
                 continue;
             };
             left_out.insert(id);
             let reason = match self.list.session.unread_reason(id) {
+                _ if output.reason == SkipReason::UnsafePath => {
+                    "its path leads out of the folder or is too long".into()
+                }
                 Some(reason) => reason.into_owned(),
                 None => {
                     let problem = self.log.take(id).and_then(Result::err);

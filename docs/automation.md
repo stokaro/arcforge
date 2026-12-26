@@ -467,9 +467,12 @@ Without `--dry-run`, the shared conversion writes a new ZIP, 7z, or raw
 PAX TAR. It requires `--allow-comment-loss` to omit recorded comments
 and `--allow-encryption-loss` to write plaintext from encrypted input.
 An encrypted source still requires its original password. Unresolved
-names, portable path collisions, links, special files, and sources
+names, links, special files, paths that lead out of the archive, and sources
 with a known unlisted portion are refused. The preview describes the
 metadata that the target can retain and how its representation changes.
+`changed_names` lists the entries that get another name because theirs is
+taken. `relative_paths` counts those whose path starts at the root of a disk or
+has empty, `.` or `..` parts, which the new archive does not have.
 
 ArcForge decodes the files in the source provider's stream order into
 private temporary storage bounded by the disk's free-space reserve and

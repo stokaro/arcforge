@@ -1166,3 +1166,48 @@ fn damage_after_complete_members_is_reported_by_both_extractions() {
         assert_eq!(report.files_written, planned.files_written, "{name}");
     }
 }
+
+/// A hard link names its file as the archive spells it, and both ways find it
+/// by its place in the destination.
+#[test]
+fn hard_links_to_unclean_paths_are_found_alike_from_a_stream() {
+    let mut raw = Raw::default();
+    raw.file(Magic::Ustar, "x//c", b"one\n")
+        .link(b'1', "same", "x//c")
+        .link(b'1', "clean", "x/c")
+        .file(Magic::Ustar, "/top", b"two\n")
+        .link(b'1', "from-root", "/top")
+        .link(b'1', "up-and-down", "x/../top")
+        .file(Magic::Ustar, "../evil", b"evil\n")
+        .link(b'1', "to-evil", "../evil");
+    let folder = Folder::new();
+    let path = folder.write("links.tar", &raw.end());
+    let opened = folder.path("opened");
+    let planned = indexed(&path, &opened, &ExtractionOptions::default()).unwrap();
+    let output = folder.path("streamed");
+    let stream = streamed(&path, &output, &ExtractionOptions::default()).unwrap();
+    for (report, output) in [(&planned, &opened), (&stream.report, &output)] {
+        for (name, data) in [
+            ("x/c", b"one\n"),
+            ("same", b"one\n"),
+            ("clean", b"one\n"),
+            ("top", b"two\n"),
+            ("from-root", b"two\n"),
+            ("up-and-down", b"two\n"),
+        ] {
+            assert_eq!(&fs::read(output.join(name)).unwrap(), data, "{name}");
+        }
+        let skipped: Vec<_> = (report.skipped.iter())
+            .map(|output| (output.path.as_str(), output.reason))
+            .collect();
+        assert_eq!(
+            skipped,
+            [
+                ("../evil", SkipReason::UnsafePath),
+                ("to-evil", SkipReason::LinkUnresolved)
+            ]
+        );
+        assert_eq!(report.left_out(), 2);
+    }
+    assert!(!folder.path("evil").exists());
+}

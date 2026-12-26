@@ -282,7 +282,7 @@ pub fn archive_properties(
         format: capabilities.format.id.clone(),
         capabilities: capabilities.format.operations.clone(),
         header_encrypted: details.header_encrypted,
-        volume_count: details.volume_count,
+        volume_count: snapshot.volumes.or(details.volume_count),
         metadata_available: true,
         save_copy_supported: capabilities.supports(ArchiveCapability::SaveCopy),
         provider_write_supported: capabilities.format.write,

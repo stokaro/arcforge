@@ -370,6 +370,7 @@ fn open_tar_volumes(
             set.volumes
         );
     }
+    snapshot.volumes = u32::try_from(set.volumes).ok();
     if let Some(volume) = &set.by_name {
         snapshot.add_caution(format!(
             "Nothing in the volume “{}” says that it belongs to this archive. It is read as the next one because of its name.",
