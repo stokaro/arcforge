@@ -1437,6 +1437,9 @@ pub(super) enum Task {
         folders: BTreeSet<String>,
         destination: PathBuf,
         options: ExtractionOptions,
+        /// Ask what to do with the macOS metadata once some is found,
+        /// instead of the choice in `options` (#1108).
+        ask_mac_metadata: bool,
         /// Of the selection only what this takes.
         filter: Option<arcforge_core::archive::FilterRules>,
         /// What follows once everything is extracted (#64).
@@ -1464,6 +1467,7 @@ pub(super) enum Task {
         folders: BTreeSet<String>,
         destination: PathBuf,
         options: ExtractionOptions,
+        ask_mac_metadata: bool,
         filter: Option<arcforge_core::archive::FilterRules>,
         after: Option<FollowUp>,
         #[cfg(feature = "native-capture")]
@@ -1635,8 +1639,8 @@ pub(super) enum Completed {
     },
     /// The clipboard named nothing a paste can take.
     NothingToPaste,
-    /// The rows of a transfer, extracted: the native paths of its items.
-    TransferPrepared(Vec<PathBuf>, Vec<ChangedName>),
+    /// The rows of a transfer, extracted.
+    TransferPrepared(TransferItems),
     ListingDetails(Box<super::listing::PreparedListing>),
     ListingExported(ListingReport),
     MessagesPrepared(Arc<arcforge_core::archive::MessageFiles>),
@@ -3721,6 +3725,7 @@ pub(super) fn execute(
             folders,
             destination,
             options,
+            ask_mac_metadata,
             filter,
             after,
         } => {
@@ -3730,6 +3735,7 @@ pub(super) fn execute(
                 folders,
                 destination,
                 options,
+                ask_mac_metadata: *ask_mac_metadata,
                 filter: filter.as_ref(),
                 after: after.as_ref(),
             };
@@ -3782,6 +3788,7 @@ pub(super) fn execute(
             folders,
             destination,
             options,
+            ask_mac_metadata,
             filter,
             after,
             ..
@@ -3792,6 +3799,7 @@ pub(super) fn execute(
                 folders,
                 destination,
                 options,
+                ask_mac_metadata: *ask_mac_metadata,
                 filter: filter.as_ref(),
                 after: after.as_ref(),
             };
@@ -3814,6 +3822,8 @@ struct ExtractionJob<'a> {
     folders: &'a BTreeSet<String>,
     destination: &'a std::path::Path,
     options: &'a ExtractionOptions,
+    /// The user chooses what happens to macOS metadata, once some is found.
+    ask_mac_metadata: bool,
     filter: Option<&'a arcforge_core::archive::FilterRules>,
     after: Option<&'a FollowUp>,
 }
@@ -3856,6 +3866,9 @@ impl ExtractionJob<'_> {
             } => capture_checkpoint.as_deref(),
             _ => None,
         };
+        let mut choose = |count| {
+            super::held_extraction::choose_mac_metadata(count, &request.cancel, &**progress)
+        };
         let result = extract_archive_reviewed(
             &document.snapshot,
             &selection,
@@ -3874,6 +3887,7 @@ impl ExtractionJob<'_> {
             },
             point,
             &mut |preview| super::held_extraction::review(preview, &request.cancel, &**progress),
+            self.ask_mac_metadata.then_some(&mut choose),
         );
         #[cfg(feature = "native-capture")]
         if matches!(&result, Err(ArchiveError::Cancelled))
@@ -3956,6 +3970,16 @@ fn takes_folders(
         }
 }
 
+/// The items of a transfer, extracted for other windows and applications.
+pub(super) struct TransferItems {
+    /// Their native paths.
+    pub paths: Vec<PathBuf>,
+    pub names: Vec<ChangedName>,
+    /// Some `._` files were macOS metadata, which the default of the system
+    /// decided about: a transfer cannot ask.
+    pub mac_metadata: bool,
+}
+
 /// Extract the rows of a transfer into its folder and record them there,
 /// or record why they could not be.
 fn prepare_transfer(
@@ -3995,7 +4019,11 @@ fn prepare_transfer(
         Ok(report) if report.is_whole() => {
             let written = written_items(document, items, &report.changed_names);
             return match outgoing.publish(&written, &report.changed_names) {
-                Ok(paths) => Ok(Completed::TransferPrepared(paths, report.changed_names)),
+                Ok(paths) => Ok(Completed::TransferPrepared(TransferItems {
+                    paths,
+                    names: report.changed_names,
+                    mac_metadata: !report.apple_double.is_empty(),
+                })),
                 Err(error) => {
                     let error = ArchiveError::from(error);
                     let _ = outgoing.fail(&error.to_string());

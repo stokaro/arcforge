@@ -7,7 +7,7 @@ use crate::archive::credentials::StoreKind;
 use crate::archive::post_action::{ProgramAction, ProgramArgument, SourceAction};
 use crate::archive::rar::RarVersion;
 use crate::archive::stream::StreamFormat;
-use crate::archive::{FilterRule, TextRule, TextTest};
+use crate::archive::{AppleDoubleChoice, FilterRule, TextRule, TextTest};
 use crate::settings::{Settings, ZipWriteProfile};
 
 const SECRET: &str = "correct horse battery staple";
@@ -66,7 +66,7 @@ fn every_extract_setting() -> ExtractPreset {
         flat: Some(true),
         skip_empty_folders: Some(true),
         preserve_metadata: Some(true),
-        apple_double: Some(AppleDoubleChoice::Keep),
+        apple_double: Some(AppleDoublePolicy::Always(AppleDoubleChoice::Keep)),
         leave_out_download_mark: Some(true),
         filter: every_create_setting().filter,
         password: Some(PasswordPolicy::Ask),
@@ -252,8 +252,8 @@ fn what_is_not_a_preset_is_refused_with_the_setting() {
         }
     }
     assert_eq!(
-        Preset::from_value(&json!({"version": 3, "kind": "sync", "new": true})),
-        Err(PresetError::NewerVersion { version: 3 })
+        Preset::from_value(&json!({"version": 4, "kind": "sync", "new": true})),
+        Err(PresetError::NewerVersion { version: 4 })
     );
 }
 
@@ -656,7 +656,7 @@ fn a_setting_that_cannot_be_used_is_named_before_the_work() {
         problem_at(&resolved.problems(None), setting);
     }
     let values = ExtractPreset {
-        apple_double: Some(AppleDoubleChoice::Apply),
+        apple_double: Some(AppleDoublePolicy::Always(AppleDoubleChoice::Apply)),
         ..ExtractPreset::default()
     };
     let resolved = resolve_extract(&extract(&values, &archive), &Settings::default());
@@ -664,6 +664,63 @@ fn a_setting_that_cannot_be_used_is_named_before_the_work() {
         resolved.problems(None).is_empty(),
         AppleDoubleChoice::Apply.is_available()
     );
+}
+
+/// A preset may ask what happens to the macOS metadata (#1108). The plan
+/// says so and has the default of the system for a host that cannot ask.
+/// Only such a preset has version 3, which an older ArcForge keeps as it is.
+#[test]
+fn a_preset_can_ask_about_macos_metadata() {
+    let archive = full("photos.zip");
+    let asks = ExtractPreset {
+        apple_double: Some(AppleDoublePolicy::Ask),
+        ..ExtractPreset::default()
+    };
+    let stored = json!({"version": 3, "kind": "extract", "apple_double": "ask"});
+    assert_eq!(Preset::Extract(asks.clone()).to_value(), stored);
+    assert_eq!(
+        Preset::from_value(&stored).unwrap(),
+        Preset::Extract(asks.clone())
+    );
+    let older = json!({"version": 1, "kind": "extract", "apple_double": "ask"});
+    assert!(
+        Preset::from_value(&older)
+            .unwrap_err()
+            .to_string()
+            .contains("version 3")
+    );
+
+    let value = |plan: &ResolvedExtract| {
+        let setting = PresetSetting::AppleDouble;
+        let value = plan.values.iter().find(|value| value.setting == setting);
+        value
+            .map(|value| (value.value.clone(), value.text.clone(), value.from))
+            .unwrap()
+    };
+    let plan = resolve_extract(&extract(&asks, &archive), &Settings::default());
+    assert!(plan.ask_apple_double);
+    assert_eq!(plan.options.apple_double, AppleDoubleChoice::default());
+    assert_eq!(value(&plan), (json!("ask"), "Ask".into(), Origin::Preset));
+
+    // The settings ask, unless the preset or an option says what to do.
+    let mut settings = Settings::default();
+    settings.set_apple_double(AppleDoublePolicy::Ask);
+    let silent = ExtractPreset::default();
+    let plan = resolve_extract(&extract(&silent, &archive), &settings);
+    assert!(plan.ask_apple_double);
+    assert_eq!(value(&plan), (json!("ask"), "Ask".into(), Origin::Settings));
+    let keeps = ExtractPreset {
+        apple_double: Some(AppleDoublePolicy::Always(AppleDoubleChoice::Keep)),
+        ..ExtractPreset::default()
+    };
+    let plan = resolve_extract(&extract(&keeps, &archive), &settings);
+    assert!(!plan.ask_apple_double);
+    assert_eq!(plan.options.apple_double, AppleDoubleChoice::Keep);
+    let mut request = extract(&asks, &archive);
+    request.explicit.apple_double = keeps.apple_double;
+    let plan = resolve_extract(&request, &settings);
+    assert!(!plan.ask_apple_double);
+    assert_eq!(plan.options.apple_double, AppleDoubleChoice::Keep);
 }
 
 /// Reading a preset refuses such rules; an editor can still put them
@@ -977,7 +1034,7 @@ fn a_file_that_is_no_preset_file_is_refused_whole() {
         (
             json!({"version": 1, "presets": [good, {
                 "name": "Later",
-                "preset": {"version": 3, "kind": "create"},
+                "preset": {"version": 4, "kind": "create"},
             }]})
             .to_string(),
             "newer ArcForge",

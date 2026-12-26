@@ -1784,10 +1784,13 @@ fn extraction_preview_output(
         &mut show_metadata_step(&line),
     );
     drop(line);
-    let preview = match previewed {
+    let mut preview = match previewed {
         Ok(preview) => preview,
         Err(error) => return filename_commands::operation_error(snapshot, error, json),
     };
+    if let Some(choice) = plan.and_then(|plan| plan.unasked_metadata) {
+        preview.cannot_ask_apple_double(choice);
+    }
     if json {
         let mut document = serde_json::json!({"kind":"extract_preview","data":preview});
         preset::Plan::add_to(plan, &mut document);
@@ -2038,10 +2041,13 @@ fn left_out_ending(report: &ExtractionReport, left_out: u64) -> String {
 fn extraction_report_output(
     snapshot_id: &str,
     metadata_revision: &str,
-    report: ExtractionReport,
+    mut report: ExtractionReport,
     json: bool,
     plan: Option<&preset::Plan>,
 ) -> Output {
+    if let Some(choice) = plan.and_then(|plan| plan.unasked_metadata) {
+        report.could_not_ask_apple_double(choice);
+    }
     if report.status == ExtractionStatus::Completed {
         let left_out = report.left_out();
         let code = if report.is_complete() {

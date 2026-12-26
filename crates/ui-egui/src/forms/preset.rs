@@ -21,9 +21,8 @@ use arcforge_core::archive::rar::{
 };
 use arcforge_core::archive::sevenz::{SEVENZ_DICTIONARIES, SEVENZ_THREADS, SOLID_BLOCK_BYTES};
 use arcforge_core::archive::tar::TarVariant;
-use arcforge_core::archive::{
-    AppleDoubleChoice, FilterRules, Placement, escape_display, password_formats,
-};
+use arcforge_core::archive::{FilterRules, Placement, escape_display, password_formats};
+use arcforge_core::settings::AppleDoublePolicy;
 use arcforge_core::settings::saved::Saved;
 use arcforge_form::{Control, Form, FormEvent, Page, Row, Table, TableRow};
 
@@ -584,7 +583,7 @@ impl ArchiveWorkspace {
     }
 
     fn extraction_file_lines(&self, values: &Values<'_, ExtractPreset>) -> Vec<Line> {
-        let metadata = |choice: &AppleDoubleChoice| preferences::mac_metadata_name(*choice);
+        let metadata = |policy: &AppleDoublePolicy| preferences::mac_metadata_policy_name(*policy);
         vec![
             values.filter(
                 |values| &mut values.filter,
@@ -615,9 +614,9 @@ impl ArchiveWorkspace {
                     PresetSetting::AppleDouble,
                     "What happens to the ._ files that a Mac adds to an archive.",
                     |values| &mut values.apple_double,
-                    AppleDoubleChoice::AVAILABLE
+                    AppleDoublePolicy::AVAILABLE
                         .iter()
-                        .map(|choice| (*choice, metadata(choice)))
+                        .map(|policy| (*policy, metadata(policy)))
                         .collect(),
                     metadata,
                 )

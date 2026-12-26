@@ -76,6 +76,7 @@ something needs them:
   extraction show the pass as **Reading macOS metadata**, with the `._`
   files read and the bytes decoded, in the desktop's sheet and on the CLI's
   progress line, and Cancel stops it before anything is written.
+- [Ask](#ask) reads the members that the default of the system would read.
 - Keep as ._ Files reads no member first: it writes each one with its exact
   bytes whatever they hold, so a member of an item is listed as kept by its
   name. Only `._.` is read, as no file may have that name: metadata there
@@ -194,8 +195,10 @@ decoder open instead:
   of items that already exist and the metadata review answer that job,
   and Extract goes on from the held stream; Back, Cancel and Escape end it
   with nothing written. The workspace starts nothing else while the job
-  waits. Options that change the destination, the placement or the macOS
-  metadata choice let the held read go, and the extraction starts over.
+  waits. The question of [Ask](#ask) waits in the same way, and every
+  answer goes on from the held stream. Later options that change the
+  destination, the placement or the macOS metadata choice let the held read
+  go, and the extraction starts over.
   The CLI does not wait for a review, so `extract` without `--dry-run`
   decodes once too; `--dry-run` reads the members in a pass of its own.
 - When no stage can be made (on Unix it needs a protected folder on the
@@ -247,16 +250,18 @@ What extraction does with associated members is one setting for every
 format, **Archive > macOS Metadata in Archives…** in the desktop (Windows:
 "macOS metadata in archives…") and `extract --apple-double apply|keep|skip`
 in the CLI. It was **macOS Metadata in TAR…** while it covered only TAR;
-the choice saved then carries over unchanged.
+the choice saved then carries over unchanged. Settings > Extracting has the
+same setting, and so does a [preset](presets.md) for extraction.
 
 | Choice | CLI | Systems | Default | What happens to each member |
 | --- | --- | --- | --- | --- |
+| Ask | none | every system | none | you choose for each extraction, see [Ask](#ask) |
 | Apply to Files | `apply` | macOS | macOS | set as the metadata of the file or folder it describes; no `._` file is written |
 | Keep as ._ Files | `keep` | every system | none | written as an ordinary file with its exact bytes |
 | Leave Out | `skip` | every system | Windows and Linux | neither applied nor written |
 
 Windows and Linux store no macOS metadata, so they do not offer Apply to
-Files: the desktop alert has two choices there, and the CLI refuses
+Files: the desktop alert has three choices there, and the CLI refuses
 `--apple-double apply` with a usage error (exit status 2). A choice saved on
 a Mac that the system does not offer falls back to the system's default.
 The desktop alert states the current choice and makes it the default
@@ -271,6 +276,50 @@ nothing to write, is not created and is reported as skipped
 like any other file: it goes through the same path policy, collision
 checks, placement, conflict choices and **Keep both** names, and its bytes
 are written unchanged, `__MACOSX` folders included.
+
+### Ask
+
+With **Ask** (#1108), an extraction reads the members of its selection, and
+then a system dialog says how many of the selected files are macOS
+metadata and offers the choices of the system and Cancel:
+
+> This archive has 12 files with macOS metadata.
+>
+> These ._ files hold Finder tags, icons and other attributes of the files
+> and folders they belong to.
+
+- The default button is the default of the system. The answer is for this
+  extraction and is not saved.
+- The question comes once, before anything is written and before the list of
+  items that already exist and the metadata review. Cancel writes nothing
+  and shows the options again.
+- It counts the members that the choice decides about. A `._` file that is
+  an ordinary file under every choice is not one of them.
+- An extraction whose selection has no such member starts at once. That is
+  also so for a file or folder whose member is not selected with it, such as
+  one under `__MACOSX`: the default of the system applies.
+- The members are read by the job of the extraction, with its progress and
+  Cancel, and the window stays free. The job waits for the answer with its
+  decoder open and goes on from there with any choice, so a
+  [solid archive](#solid-archives) is decoded once.
+- An extraction in the background keeps its question in Activity, as it
+  keeps its other questions.
+- An extraction takes one archive, so there is one question for it. File
+  managers start it for one archive as well.
+
+Where nobody can be asked, the default of the system is used, and the
+report says so: "ArcForge could not ask what to do with the macOS metadata.
+It was left out, the default on this system." This holds for
+
+- a drag out of the window, and items copied for another app. Both always
+  use the default of the system, whatever the setting is;
+- the Extract Archive action of Shortcuts, and `afc extract` with a preset.
+  Without a preset `afc` reads no settings;
+- a system that cannot show the dialog.
+
+A version of ArcForge without Ask reads the setting as the default of its
+system and leaves it in the file. It lists a preset with Ask as one from a
+newer version, and does not use or change it.
 
 ### Partial selection
 

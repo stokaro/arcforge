@@ -425,6 +425,32 @@ impl ExtractionReport {
     pub fn is_complete(&self) -> bool {
         self.is_whole() && self.left_out() == 0
     }
+
+    /// Say in the warnings that the user wanted to be asked about the macOS
+    /// metadata and could not be, and that `choice` was used. An extraction
+    /// that had none of it needs no such note.
+    pub fn could_not_ask_apple_double(&mut self, choice: AppleDoubleChoice) {
+        if !self.apple_double.is_empty() {
+            self.warnings.push(could_not_ask_apple_double(choice));
+        }
+    }
+}
+
+/// The note of [`ExtractionReport::could_not_ask_apple_double`].
+pub fn could_not_ask_apple_double(choice: AppleDoubleChoice) -> String {
+    format!(
+        "ArcForge could not ask what to do with the macOS metadata. It was {}, the default on this system.",
+        metadata_is(choice)
+    )
+}
+
+/// What `choice` does with the metadata, after "it was" or "it will be".
+fn metadata_is(choice: AppleDoubleChoice) -> &'static str {
+    match choice {
+        AppleDoubleChoice::Apply => "applied to the files",
+        AppleDoubleChoice::Keep => "kept in ._ files",
+        AppleDoubleChoice::Skip => "left out",
+    }
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference.
@@ -642,6 +668,19 @@ pub struct ExtractionPreview {
     /// checked against the destination as it is now.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub apple_double: Vec<AppleDoubleItem>,
+}
+
+impl ExtractionPreview {
+    /// [`ExtractionReport::could_not_ask_apple_double`] before anything is
+    /// written.
+    pub fn cannot_ask_apple_double(&mut self, choice: AppleDoubleChoice) {
+        if !self.apple_double.is_empty() {
+            self.warnings.push(format!(
+                "ArcForge cannot ask here what to do with the macOS metadata. It will be {}, the default on this system.",
+                metadata_is(choice)
+            ));
+        }
+    }
 }
 
 /// Validate the complete selection without touching the destination filesystem.
@@ -2478,12 +2517,29 @@ fn apple_double_selection<'s>(
     progress: &mut dyn FnMut(ExtractionProgress),
     target: Option<spool::Target<'_>>,
 ) -> Result<Selected<'s>, ArchiveError> {
+    let choice = layout.apple_double;
+    read_involved_members(
+        snapshot, selection, layout, limits, cancel, started, progress, target,
+    )
+    .map(|read| read.select(snapshot, selection, choice))
+}
+
+/// The members an extraction involves, once they are read: the first half
+/// of [`apple_double_selection`]. What Apply or Leave Out reads is enough
+/// for Keep as well.
+#[allow(clippy::too_many_arguments)]
+fn read_involved_members<'s>(
+    snapshot: &'s ArchiveSnapshot,
+    selection: &ExtractionSelection,
+    layout: Layout<'_>,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+    started: Instant,
+    progress: &mut dyn FnMut(ExtractionProgress),
+    target: Option<spool::Target<'_>>,
+) -> Result<InvolvedMembers<'s>, ArchiveError> {
     if !snapshot.has_apple_double() {
-        return Ok(Selected {
-            selection: selection.clone(),
-            warnings: Vec::new(),
-            spool: None,
-        });
+        return Ok(InvolvedMembers::default());
     }
     check_job(started, limits, cancel)?;
     let ids = selected_ids(snapshot, selection, limits, cancel, started)?;
@@ -2536,58 +2592,91 @@ fn apple_double_selection<'s>(
         if spool.is_none() {
             read_members(snapshot, &unread, &stream_limits, cancel, &mut report)?;
         }
-        progress(ExtractionProgress {
-            phase: ExtractionPhase::Checking,
-            completed_entries: 0,
-            total_entries: 0,
-            bytes_written: 0,
-            total_bytes: 0,
-            current_entry: None,
-        });
+        progress(checking());
     }
-    if !apply || *selection == ExtractionSelection::All {
-        return Ok(Selected {
-            selection: selection.clone(),
-            warnings: Vec::new(),
-            spool,
-        });
-    }
-    // A selected item whose metadata cannot be read is extracted without
-    // it, as with Leave Out, and the review and the report say so. A
-    // member the user selected goes on as an ordinary file, as any other.
-    let mut warnings = Vec::new();
-    for &id in &members {
-        if !ids.contains(&id)
-            && let Some(member) = snapshot.apple_double_member(id)
-            && let AppleDoubleContent::Unreadable { reason } = &member.content
-        {
-            warnings.push(format!(
-                "The macOS metadata of {:?} in {:?} is not applied: {reason}.",
-                member.describes, member.path
-            ));
-        }
-    }
-    let mut ids = ids;
-    let mut added = false;
-    for id in members {
-        if !ids.contains(&id)
-            && let Some(AppleDoubleOf::Entry(item)) = snapshot.apple_double(id)
-            && ids.contains(&item)
-        {
-            ids.insert(id);
-            added = true;
-        }
-    }
-    let selection = if added {
-        ExtractionSelection::ExactEntries(ids.into_iter().collect())
-    } else {
-        selection.clone()
-    };
-    Ok(Selected {
-        selection,
-        warnings,
+    Ok(InvolvedMembers {
+        ids,
+        members,
         spool,
     })
+}
+
+/// What [`read_involved_members`] read, from which the selection for a
+/// choice is made.
+#[derive(Default)]
+struct InvolvedMembers<'s> {
+    /// The selected entries.
+    ids: BTreeSet<EntryId>,
+    members: BTreeSet<EntryId>,
+    /// See [`Selected::spool`].
+    spool: Option<spool::Spool<'s>>,
+}
+
+impl<'s> InvolvedMembers<'s> {
+    /// How many of the selected entries are the metadata of an item, which
+    /// the choice decides about. Any other `._` file is an ordinary file
+    /// under every choice.
+    fn metadata_selected(&self, snapshot: &ArchiveSnapshot) -> u64 {
+        self.ids
+            .iter()
+            .filter(|&&id| snapshot.apple_double(id).is_some())
+            .count() as u64
+    }
+
+    fn select(
+        self,
+        snapshot: &ArchiveSnapshot,
+        selection: &ExtractionSelection,
+        choice: AppleDoubleChoice,
+    ) -> Selected<'s> {
+        let Self {
+            mut ids,
+            members,
+            spool,
+        } = self;
+        if choice != AppleDoubleChoice::Apply || *selection == ExtractionSelection::All {
+            return Selected {
+                selection: selection.clone(),
+                warnings: Vec::new(),
+                spool,
+            };
+        }
+        // A selected item whose metadata cannot be read is extracted without
+        // it, as with Leave Out, and the review and the report say so. A
+        // member the user selected goes on as an ordinary file, as any other.
+        let mut warnings = Vec::new();
+        for &id in &members {
+            if !ids.contains(&id)
+                && let Some(member) = snapshot.apple_double_member(id)
+                && let AppleDoubleContent::Unreadable { reason } = &member.content
+            {
+                warnings.push(format!(
+                    "The macOS metadata of {:?} in {:?} is not applied: {reason}.",
+                    member.describes, member.path
+                ));
+            }
+        }
+        let mut added = false;
+        for id in members {
+            if !ids.contains(&id)
+                && let Some(AppleDoubleOf::Entry(item)) = snapshot.apple_double(id)
+                && ids.contains(&item)
+            {
+                ids.insert(id);
+                added = true;
+            }
+        }
+        let selection = if added {
+            ExtractionSelection::ExactEntries(ids.into_iter().collect())
+        } else {
+            selection.clone()
+        };
+        Selected {
+            selection,
+            warnings,
+            spool,
+        }
+    }
 }
 
 /// The selection an extraction works on, from [`apple_double_selection`].
@@ -3275,6 +3364,13 @@ pub enum Reviewed {
 /// [`ReviewPoint::Always`] the review is returned to be shown, and with
 /// [`ReviewPoint::OnConflicts`] the extraction runs, and fails with
 /// [`ArchiveError::OutputConflicts`] where something needs a choice.
+///
+/// With `choose`, the caller makes the choice for the `._` members once they
+/// are read, instead of `options.apple_double`. It is called on this thread,
+/// at most once and before any review, with how many of the selected entries
+/// are macOS metadata. Its answer goes on from the same read, whatever it
+/// is. A selection with none takes the system's default and does not call
+/// it. An error from it ends the extraction as one from `review` does.
 #[allow(clippy::too_many_arguments)]
 pub fn extract_archive_reviewed(
     snapshot: &ArchiveSnapshot,
@@ -3286,34 +3382,52 @@ pub fn extract_archive_reviewed(
     progress: &mut dyn FnMut(ExtractionProgress),
     point: ReviewPoint,
     review: &mut dyn FnMut(ExtractionPreview) -> Result<ReviewAnswer, ArchiveError>,
+    choose: Option<&mut dyn FnMut(u64) -> Result<AppleDoubleChoice, ArchiveError>>,
 ) -> Result<Reviewed, ArchiveError> {
     let mut started = Instant::now();
     progress(checking());
-    check_options(options)?;
+    let mut options = options.clone();
+    if choose.is_some() {
+        options.apple_double = AppleDoubleChoice::default();
+    }
+    check_options(&options)?;
     let archive = snapshot;
     let below = Below::of(archive, options.names);
     let snapshot = &*below.snapshot;
-    let Selected {
-        selection: selected,
-        warnings,
-        spool,
-    } = apple_double_selection(
+    let mut target = spool_target(destination, &options);
+    // Each answer but Leave Out reads the members again.
+    target.reads_members |= choose.is_some();
+    let read = read_involved_members(
         snapshot,
         selection,
-        Layout::from(options),
+        Layout::from(&options),
         limits,
         cancel,
         started,
         &mut *progress,
-        Some(spool_target(destination, options)),
+        Some(target),
     )?;
+    if let Some(choose) = choose {
+        let count = read.metadata_selected(snapshot);
+        if count > 0 {
+            options.apple_double = choose(count)?;
+            cancel.check()?;
+            // The time the question was open is not the extraction's.
+            started = Instant::now();
+        }
+    }
+    let Selected {
+        selection: selected,
+        warnings,
+        spool,
+    } = read.select(snapshot, selection, options.apple_double);
     let Some(spool) = spool else {
         return match point {
             ReviewPoint::Always => preview_selected(
                 &below,
                 &selected,
                 destination,
-                options,
+                &options,
                 limits,
                 cancel,
                 started,
@@ -3325,7 +3439,7 @@ pub fn extract_archive_reviewed(
                 snapshot,
                 &selected,
                 (destination, None),
-                options,
+                &options,
                 (limits, cancel, started),
                 progress,
                 warnings,
@@ -3336,7 +3450,6 @@ pub fn extract_archive_reviewed(
             .map(|report| Reviewed::Extracted(Box::new(below.counted(report)))),
         };
     };
-    let mut options = options.clone();
     let mut ask = point == ReviewPoint::Always;
     loop {
         let preview = preview_selected(
@@ -3360,7 +3473,11 @@ pub fn extract_archive_reviewed(
         // The time the review was open is not the extraction's.
         started = Instant::now();
         check_options(&next)?;
-        if !spool.serves(destination, &next) || next.names != options.names {
+        // The selection was made for the choice that the review showed.
+        if next.apple_double != options.apple_double
+            || next.names != options.names
+            || !spool.serves(destination, &next)
+        {
             drop(spool);
             return if again {
                 preview_extraction_with_progress(
@@ -4381,7 +4498,7 @@ fn spool_target<'a>(destination: &'a Path, options: &ExtractionOptions) -> spool
     spool::Target {
         destination,
         placement: options.placement,
-        apple_double: options.apple_double,
+        reads_members: options.apple_double == AppleDoubleChoice::Apply,
     }
 }
 

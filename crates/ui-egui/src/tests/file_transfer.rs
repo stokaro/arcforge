@@ -308,6 +308,44 @@ fn copy_extracts_nothing_until_the_window_loses_focus() {
     assert!(!clipboard.0.lock().unwrap().private);
 }
 
+/// The files are made when another app may ask for them, which is no time
+/// for a question about macOS metadata (#1108).
+#[test]
+fn copied_rows_take_the_default_for_macos_metadata_and_say_so() {
+    let _serial = serial();
+    let member = crate::tests::extraction_sheet::mac_metadata::finder_member();
+    for policy in [AppleDoublePolicy::Ask, AppleDoublePolicy::default()] {
+        let fixture = Fixture::new(b"unused.txt");
+        fs::write(
+            &fixture.path,
+            stored_zip_entries(&[(b"Docs/a.txt", b"alpha"), (b"Docs/._a.txt", &member)]),
+        )
+        .unwrap();
+        let context = egui::Context::default();
+        let mut workspace = opened_workspace(&fixture, &context);
+        workspace.apple_double_policy = policy;
+        let clipboard = TestClipboard::default();
+        clipboard.install(&mut workspace);
+        select_folder(&mut workspace, "Docs/");
+        workspace.dispatch_command(WorkspaceCommand::Copy, &context);
+        clipboard.set_text(&copied_text(&workspace));
+        frames_until(&mut workspace, &context, true, |workspace| {
+            workspace.current_transfer_folder().is_some()
+        });
+        frame(&mut workspace, &context, false);
+        finish_job(&mut workspace);
+        let files = clipboard.files().expect("the files went on the clipboard");
+        assert!(files[0].join("a.txt").is_file());
+        assert!(!files[0].join("._a.txt").exists());
+        assert_eq!(
+            workspace.status == crate::tests::extraction_sheet::mac_metadata::could_not_ask(),
+            policy == AppleDoublePolicy::Ask,
+            "{}",
+            workspace.status
+        );
+    }
+}
+
 /// Without the damaged file the others would look like the whole selection.
 #[test]
 fn copied_rows_with_a_damaged_file_stay_off_the_clipboard_and_it_is_named() {

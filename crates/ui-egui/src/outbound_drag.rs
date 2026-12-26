@@ -12,14 +12,16 @@ use std::sync::{Arc, Mutex};
 use arcforge_core::archive::temporary::{
     CopyOptions, CopyOrigin, PrivateFolder, Sensitivity, Session, TemporaryCopy,
 };
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+use arcforge_core::archive::{
+    AppleDoubleChoice, ArchiveError, ExtractionLimits, ExtractionStatus, PromisedExtraction,
+    extract_promised,
+};
 use arcforge_core::archive::{
     ArchiveCapability, CancellationToken, EntryId, EntryKind, ExtractionProgress, NameState,
     local_file_name,
 };
-#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
-use arcforge_core::archive::{
-    ArchiveError, ExtractionLimits, ExtractionStatus, PromisedExtraction, extract_promised,
-};
+use arcforge_core::settings::AppleDoublePolicy;
 
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use arcforge_core::archive::{ArchiveLimits, DecoderMemory, MemoryLimit};
@@ -281,6 +283,9 @@ struct Progress {
     #[cfg(target_os = "macos")]
     reviewed_drop_files: BTreeMap<std::path::PathBuf, ReviewedPromiseReplacement>,
     drop_status: Option<&'static str>,
+    /// The settings are Ask for macOS metadata, and the drag has not said
+    /// yet that it could not ask.
+    wants_mac_metadata_choice: bool,
     /// Items that need more memory than their decoder may take. The hosts
     /// hand errors back as text, so the message finds its refusal once the
     /// drop has failed with it.
@@ -378,7 +383,14 @@ impl DraggedItem<'_> {
     }
 
     /// How the extraction of the item ended.
-    fn outcome(&self, report: arcforge_core::archive::ExtractionReport) -> PromiseOutcome {
+    fn outcome(&self, mut report: arcforge_core::archive::ExtractionReport) -> PromiseOutcome {
+        // A drop that has begun cannot wait for an answer, and says so once.
+        if !report.apple_double.is_empty()
+            && let Ok(mut progress) = self.progress.lock()
+            && std::mem::take(&mut progress.wants_mac_metadata_choice)
+        {
+            report.could_not_ask_apple_double(AppleDoubleChoice::default());
+        }
         let refused = report
             .error
             .clone()
@@ -500,7 +512,7 @@ impl ArchiveWorkspace {
             document: self.document_token,
             generation: self.generation,
         };
-        let work = ArchiveDragWork::new(&selections);
+        let work = self.archive_drag_work(&selections);
         let for_apps = offers_apps(&document, &selections);
         let ready = self
             .drag_file_urls
@@ -871,7 +883,7 @@ impl ArchiveWorkspace {
             document: self.document_token,
             generation: self.generation,
         };
-        let work = ArchiveDragWork::new(&selections);
+        let work = self.archive_drag_work(&selections);
         let explorer_copies = offers_apps(&document, &selections)
             && selections
                 .iter()
@@ -990,7 +1002,7 @@ impl ArchiveWorkspace {
             document: self.document_token,
             generation: self.generation,
         };
-        let work = ArchiveDragWork::new(&selections);
+        let work = self.archive_drag_work(&selections);
         let checks = work.cancel.clone();
         let results = work.state.clone();
         let pointing = work.state.clone();
@@ -1602,6 +1614,16 @@ fn extract_finder_replacement(
         cancel,
         progress,
     )
+}
+
+impl ArchiveWorkspace {
+    fn archive_drag_work(&self, selections: &[(String, Selection)]) -> ArchiveDragWork {
+        let work = ArchiveDragWork::new(selections);
+        if let Ok(mut progress) = work.state.lock() {
+            progress.wants_mac_metadata_choice = self.apple_double_policy == AppleDoublePolicy::Ask;
+        }
+        work
+    }
 }
 
 impl ArchiveDragWork {

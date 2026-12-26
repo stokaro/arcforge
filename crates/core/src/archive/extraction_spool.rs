@@ -39,9 +39,9 @@ use cap_std::fs::{Dir, File};
 
 use super::super::apple_double_index::{Limited, MembersRead, member_content, readable_members};
 use super::{
-    AppleDoubleChoice, ArchiveError, ArchiveSnapshot, CancellationToken, EntryAccess, EntryId,
-    EntryKind, EntryLink, EntryStream, ExtractionOptions, Placement, StreamLimits, StreamProgress,
-    StreamedEntry, begin_stream,
+    ArchiveError, ArchiveSnapshot, CancellationToken, EntryAccess, EntryId, EntryKind, EntryLink,
+    EntryStream, ExtractionOptions, Placement, StreamLimits, StreamProgress, StreamedEntry,
+    begin_stream,
 };
 use crate::archive::free_space::{self, SpaceGuard};
 use crate::archive::{ArchiveStream, DownloadMark, StreamTotals};
@@ -63,7 +63,9 @@ pub(super) fn is_staged_name(name: &str) -> bool {
 pub(super) struct Target<'a> {
     pub destination: &'a Path,
     pub placement: Placement,
-    pub apple_double: AppleDoubleChoice,
+    /// The extraction may read the members again: Apply does, and so does
+    /// one whose choice is made after this read.
+    pub reads_members: bool,
 }
 
 /// A read that went up to the last member, with its stream still open.
@@ -72,17 +74,14 @@ pub(super) struct Spool<'s> {
     staging: Rc<Staging>,
     destination: PathBuf,
     placement: Placement,
-    apple_double: AppleDoubleChoice,
 }
 
 impl<'s> Spool<'s> {
     /// Whether an extraction into `destination` with `options` can go on
-    /// from this read: what was staged, and where, depends on the
-    /// destination, the placement and what happens to the `._` members.
+    /// from this read: where the files were staged depends on the
+    /// destination and the placement.
     pub(super) fn serves(&self, destination: &Path, options: &ExtractionOptions) -> bool {
-        self.destination == destination
-            && self.placement == options.placement
-            && self.apple_double == options.apple_double
+        self.destination == destination && self.placement == options.placement
     }
 
     /// Whether each staged file among `entries`, the planned entries,
@@ -614,10 +613,9 @@ pub(super) fn read<'s>(
                 .then_some(group)
         })
         .collect();
-    let reads_members = target.apple_double == AppleDoubleChoice::Apply;
     if !wanted
         .iter()
-        .filter(|&&id| (reads_members || !members.contains(&id)) && readable_entry(id))
+        .filter(|&&id| (target.reads_members || !members.contains(&id)) && readable_entry(id))
         .filter_map(|&id| session.solid_group(id))
         .any(|group| passed.contains(&group))
     {
@@ -766,7 +764,6 @@ pub(super) fn read<'s>(
         staging: Rc::new(staging),
         destination: target.destination.to_owned(),
         placement: target.placement,
-        apple_double: target.apple_double,
     }))
 }
 
