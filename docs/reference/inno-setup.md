@@ -24,7 +24,7 @@ program is shipped.
 | `layout.rs`, `records.rs`, `chunks.rs` | `Struct.pas`, later `Shared.Struct.pas`: the IDs, the records and the options | One description of the differences instead of one unit for each release. Every count, length and offset is checked. Fields without a use are passed over. |
 | `slices.rs` | `Extract.pas`, later `Setup.FileExtractor.pas`: the names and headers of data files, and how a chunk goes on in the next one | Files are found by the shared resolver. |
 | `protection.rs` | `Main.pas`, `Extract.pas`, `Shared.EncryptionFunc.pas`: the password check, the keys and the nonces | Written in Rust. ARC4, XChaCha20 and PBKDF2 in `cipher.rs` are written from their public descriptions and tested with published values. |
-| `names.rs` | `CmnFunc2.pas`, later `Shared.CommonFunc.pas`: `SkipPastConst`, which finds the end of a constant | The constant stays in the path and is not replaced. |
+| `names.rs` | `CmnFunc2.pas`, later `Shared.CommonFunc.pas`: `SkipPastConst`, which finds the end of a constant | All constants are found in one pass. They stay in the path and are not replaced. |
 | `calls.rs` | `Compress.pas`, later `Compression.Base.pas`: `TransformCallInstructions` | Only the way back. It works on a stream in blocks of 64 KiB. |
 
 ## Test data

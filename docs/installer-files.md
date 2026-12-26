@@ -131,14 +131,18 @@ no further than its length, and nothing runs.
   start inside it. Otherwise each path keeps its constant as the first folder:
   `{app}/bin/guide.exe`, `{tmp}/helper.dll`, `{code:Folder|x}/data.txt`.
   ArcForge replaces no constant, because only a running setup knows the value.
-  A `\` or `/` inside a constant becomes `_`, and `{{`, which stands for one
-  brace, stays as it is. The colon of a drive becomes `_`, a folder `..` becomes
-  `__`, and a separator at the start is left out, so that no file is written
-  outside the folder that you choose. Info shows the original destination.
+  A `\` or `/` inside a constant becomes `_`. Outside a constant `{{` stands for
+  one brace, as in the names of files that a wildcard found: `{{0F2A}.dat` is
+  listed as `{0F2A}.dat`. The colon of a drive becomes `_`, a folder `..`
+  becomes `__`, and a separator at the start is left out, so that no file is
+  written outside the folder that you choose. Info shows the original
+  destination.
 - **Names**: the builds without Unicode, up to 5.6.1, do not record the encoding
   of their names. You can choose one, as for a ZIP file.
-- **Times**: a file has a time in UTC or, when the author asked for it, a time
-  without a zone.
+- **Times**: the compiler stores the local time of the author's computer without
+  its zone, or UTC when `TimeStampsInUTC` is on. That is the default only since
+  7.0.0.2, so nearly all older installers have times without a zone. ArcForge
+  shows such a time as it is stored.
 - **Compression**: stored, zlib, bzip2, LZMA and LZMA2 with any dictionary. The
   memory limit counts what the decoder takes for the data that is there, not the
   size that the dictionary could have. Files in a solid chunk are read in one
@@ -159,15 +163,21 @@ no further than its length, and nothing runs.
   PBKDF2 from 6.4 on. From 6.5 on an author can encrypt the list of files too.
   ArcForge then asks for the password when it opens the file. Many setups only
   ask for a password and encrypt nothing. They open without one, and Info says
-  so. The four bytes let one of about four billion wrong passwords pass. Its
-  files then fail their checksum.
+  so. A wrong password that is given with the open is refused there, as for a ZIP
+  or RAR file, also when the list needs none. An installer inside an archive is
+  first tried with the password of that archive. The four bytes let one of about
+  four billion wrong passwords pass. Its files then fail their checksum.
 
 ArcForge follows the PE resource directory to RCDATA 11111. A file name or a
 string somewhere in a program does not select this reader. **Open As** keeps
 the original PE bytes separate from the list. When the settings after the file
 list do not have the expected form, the files are listed with a warning.
-Limits, cancellation and the deadline apply during the listing, the password
-check included.
+Limits, cancellation and the deadline apply during the listing, also inside a
+long name and while the key of a password is made.
+
+A setup made with `UseSetupLdr=no` is not recognized. Its `setup.exe` has no
+loader record, and the tables are in `setup-0.bin` beside it. ArcForge shows the
+resources of the program instead.
 
 ### Versions
 
@@ -190,8 +200,10 @@ compiler of these versions wrote was at hand, except for 6.0.5.
 | 7.0.0.1, 7.0.0.3, 7.1.1 | 7.x | Author's structures only |
 
 Every other ID is refused as unsupported, and the message shows it. This
-includes the versions before 5.5.0, whose checksums were Adler-32, CRC-32 and
-MD5, and editions such as "My Inno Setup Extensions".
+includes the versions before 5.5.0 and editions such as "My Inno Setup
+Extensions". The versions just before 5.5.0 already have SHA-1. In the
+description of innoextract, files have MD5 from 4.2.0 to 5.3.8, CRC-32 in 4.0.1
+to 4.1, and Adler-32 before that. ArcForge does not read these.
 
 ### Inno Setup evidence
 
