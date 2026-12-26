@@ -341,6 +341,8 @@ fn another_format_takes_the_options_it_cannot_use_with_it() {
         values,
         arcforge_core::archive::preset::CreatePreset {
             format: Some(PresetFormat::SevenZip),
+            // Each of the formats can have parts of this size.
+            volume_size: Some(100_000_000),
             password: Some(PasswordPolicy::Ask),
             ..Default::default()
         }

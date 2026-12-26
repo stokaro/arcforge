@@ -344,7 +344,7 @@ fn separate_streams_scene_reviews_a_gzip_file_and_skips_the_folder() {
     );
     assert_eq!(
         review.options,
-        cased(&["Format…", "Compression…", "Combine in One ZIP…"])
+        cased(&["Format…", "Compression…", "Volumes…", "Combine in One ZIP…"])
     );
     let rows = format!("{}\n{}", alert.detail, alert.details.unwrap_or_default());
     for text in [
@@ -516,6 +516,7 @@ fn created_links_scene_reviews_both_links_and_warns_about_the_absolute_one() {
         cased(&[
             "Compression…",
             "Password…",
+            "Volumes…",
             "One ZIP per Input…",
             "ZIP Write Limits…"
         ])

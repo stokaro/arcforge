@@ -1621,9 +1621,9 @@ fn refused_by_decoder(error: &std::io::Error) -> bool {
     }
 }
 
-/// What a write says when the file system has no room for so large a file.
-const FILE_TOO_LARGE: &str =
-    "the file system of the destination holds no file this large; FAT32 ends at 4 GiB";
+/// What a write says at the largest file that the file system, or a limit
+/// of the process, allows.
+const FILE_TOO_LARGE: &str = "the file is too large: its file system, or a limit set for this program, holds no more; FAT32 ends at 4 GiB";
 
 impl From<std::io::Error> for ArchiveError {
     fn from(error: std::io::Error) -> Self {

@@ -1492,10 +1492,11 @@ Inputs… and Options…. Where the platform does not scroll the review's rows
 (Windows and Linux), a review of more than five rows offers Next Page in
 place of Add More Inputs…, which moves into Options…. Options… opens the
 reviewed type's settings in an alert of its own, three to a page, with More
-Options… for the next page. Every type has Compression… for its method and
-level. A ZIP adds One ZIP per Input… (or Combine in One ZIP…) and ZIP Write
-Limits…; a RAR archive adds Password…, Volumes… and Recovery…. A 7z, TAR or
-stream has only its method and level, so Options… asks for them at once.
+Options… for the next page. Every type but CAB and WIM has Compression… for its
+method and level, and every type but a self-extracting 7z has Volumes…. ZIP, 7z
+and RAR add Password…. A ZIP also has One ZIP per Input… (or Combine in One
+ZIP…) and ZIP Write Limits…, and a RAR archive has Recovery…. For a type with
+one setting Options… asks for it at once.
 One ZIP per Input… adds Format… first, which makes each output a ZIP or a
 single-file stream (#379); the folder panel has no type list, so the type
 is chosen there, two types to a page with Other Formats….

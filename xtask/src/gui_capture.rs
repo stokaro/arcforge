@@ -4469,6 +4469,7 @@ fn validate_new_archive_state(value: &Value, scene: &str) -> Result<()> {
         &[
             "Compression…",
             "Password…",
+            "Volumes…",
             "One ZIP per Input…",
             "ZIP Write Limits…",
         ],
@@ -4549,7 +4550,10 @@ fn validate_separate_streams_state(value: &Value) -> Result<()> {
                 &["Use Eligible Items…", "Add More Inputs…", "Options…"],
             )
         && review["options"]
-            == cased(value, &["Format…", "Compression…", "Combine in One ZIP…"])
+            == cased(
+                value,
+                &["Format…", "Compression…", "Volumes…", "Combine in One ZIP…"],
+            )
         && detail.contains(SEPARATE_STREAM_SETTINGS)
         && detail.contains("1 item will be skipped.")
         && detail.contains(
@@ -4622,6 +4626,7 @@ fn validate_created_links_state(value: &Value) -> Result<()> {
                 &[
                     "Compression…",
                     "Password…",
+                    "Volumes…",
                     "One ZIP per Input…",
                     "ZIP Write Limits…",
                 ],
@@ -4681,8 +4686,7 @@ fn validate_new_stream_state(value: &Value, scene: &str) -> Result<()> {
                         value,
                         &["Choose Destination…", "Add More Inputs…", "Options…"],
                     )
-                // A stream's one setting, its level, opens from Options….
-                && review["options"] == cased(value, &["Compression…"])
+                && review["options"] == cased(value, &["Compression…", "Volumes…"])
                 && detail.contains("1 entry")
                 && detail.contains(STREAM_SETTINGS)
                 // The input row is in the detail or, where the platform
@@ -8165,7 +8169,13 @@ mod tests {
                     "{LINK_INPUT}/\n{LINK_INPUT}/{absolute} · Link to {absolute_target} · absolute target · ZIP mode 0777\n{LINK_INPUT}/{relative} · Link to {relative_target} · ZIP mode 0777\n{LINK_INPUT}/readme.txt · ZIP mode 0644"
                 ),
                 "actions": ["Choose Destination…", "Add More Inputs…", "Options…"],
-                "options": ["Compression…", "Password…", "One ZIP per Input…", "ZIP Write Limits…"],
+                "options": [
+                    "Compression…",
+                    "Password…",
+                    "Volumes…",
+                    "One ZIP per Input…",
+                    "ZIP Write Limits…"
+                ],
             },
         });
         let scene = "155-created-links-review";
@@ -8222,6 +8232,7 @@ mod tests {
         review["new_archive_review"]["options"] = json!([
             "Compression…",
             "Password…",
+            "Volumes…",
             "One ZIP per input…",
             "ZIP write limits…"
         ]);
@@ -8270,7 +8281,7 @@ mod tests {
                 ),
                 "details": "Skipped input\n    Station Log/ · Skip · is a folder, and a compressed file holds one file\nAgenda.txt.gz\n    Agenda.txt",
                 "actions": ["Use Eligible Items…", "Add More Inputs…", "Options…"],
-                "options": ["Format…", "Compression…", "Combine in One ZIP…"],
+                "options": ["Format…", "Compression…", "Volumes…", "Combine in One ZIP…"],
             },
         });
         assert!(alert_scene("94-separate-streams-review"));
@@ -8324,7 +8335,7 @@ mod tests {
         review["new_archive_review"]["actions"] =
             json!(["Use eligible items…", "Add more inputs…", "Options…"]);
         review["new_archive_review"]["options"] =
-            json!(["Format…", "Compression…", "Combine in one ZIP…"]);
+            json!(["Format…", "Compression…", "Volumes…", "Combine in one ZIP…"]);
         assert!(validate_alert_state(&review, "94-separate-streams-review").is_ok());
     }
 
@@ -8342,7 +8353,7 @@ mod tests {
                 "detail": format!("1 entry · 26 bytes · {STREAM_SETTINGS}\nEncryption is unavailable."),
                 "details": "Agenda.txt",
                 "actions": ["Choose Destination…", "Add More Inputs…", "Options…"],
-                "options": ["Compression…"],
+                "options": ["Compression…", "Volumes…"],
             },
         });
         assert!(validate_new_stream_state(&review, "68-new-stream-review").is_ok());
@@ -8351,9 +8362,10 @@ mod tests {
         review["new_archive_review"]["details"] = json!("Agenda.txt");
         // A stream has no per-input layout, and the review offers three
         // actions at most (#502).
-        review["new_archive_review"]["options"] = json!(["Compression…", "One ZIP per Input…"]);
+        review["new_archive_review"]["options"] =
+            json!(["Compression…", "Volumes…", "One ZIP per Input…"]);
         assert!(validate_new_stream_state(&review, "68-new-stream-review").is_err());
-        review["new_archive_review"]["options"] = json!(["Compression…"]);
+        review["new_archive_review"]["options"] = json!(["Compression…", "Volumes…"]);
         review["new_archive_review"]["actions"] = json!([
             "Choose Destination…",
             "Compression Options…",
@@ -8411,17 +8423,28 @@ mod tests {
                 "detail": format!("1 entry · Store · ZIP64 when needed\nNo password.\n{error}"),
                 "details": format!("Agenda.txt · 1970-01-01 00:16:40 UTC only · {AGENDA_SOURCE_LABEL} · ZIP mode {AGENDA_ZIP_MODE:04o}"),
                 "actions": ["Choose Destination…", "Add More Inputs…", "Options…"],
-                "options": ["Compression…", "Password…", "One ZIP per Input…", "ZIP Write Limits…"],
+                "options": [
+                    "Compression…",
+                    "Password…",
+                    "Volumes…",
+                    "One ZIP per Input…",
+                    "ZIP Write Limits…"
+                ],
             },
         });
         assert!(validate_new_archive_state(&scene, "59-new-archive-error").is_ok());
         // Password must be available behind Options….
-        scene["new_archive_review"]["options"] =
-            json!(["Compression…", "One ZIP per Input…", "ZIP Write Limits…"]);
+        scene["new_archive_review"]["options"] = json!([
+            "Compression…",
+            "Volumes…",
+            "One ZIP per Input…",
+            "ZIP Write Limits…"
+        ]);
         assert!(validate_new_archive_state(&scene, "59-new-archive-error").is_err());
         scene["new_archive_review"]["options"] = json!([
             "Compression…",
             "Password…",
+            "Volumes…",
             "One ZIP per Input…",
             "ZIP Write Limits…"
         ]);

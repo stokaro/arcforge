@@ -700,7 +700,6 @@ fn a_wim_asks_for_room_for_the_whole_file_before_it_writes() {
     // Stored files need their size, and one part that is there twice.
     options.format = CreateFormat::Wim(WimWriteOptions {
         compression: WimCompression::Stored,
-        ..WimWriteOptions::default()
     });
     let bytes = place.tree().preview().summary().bytes;
     let _space = test_space::set(FREE_SPACE_RESERVE + bytes + PART - 1);

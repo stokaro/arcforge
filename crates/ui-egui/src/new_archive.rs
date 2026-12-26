@@ -1058,7 +1058,10 @@ impl NewArchive {
         if can_choose_destination && rar {
             items.push(("Volumes…", 'V', Choice::VolumeSizes(0)));
             items.push(("Recovery…", 'R', Choice::RarRecovery));
-        } else if can_choose_destination && !self.options.format.volume_kinds().is_empty() {
+        } else if can_choose_destination
+            && self.edition().has(EditionFeature::ProtectedArchives)
+            && !self.options.format.volume_kinds().is_empty()
+        {
             items.push(("Volumes…", 'V', Choice::VolumeSizes(0)));
         }
         if !self.options.format.encrypts() && self.password_problem().is_some() {
@@ -3908,7 +3911,7 @@ mod tests {
     /// The save panel of the free edition has no 7z and RAR, the review
     /// does not name what is missing, and the worker refuses both (#784).
     #[test]
-    fn the_free_edition_offers_zip_and_tar_and_no_password() {
+    fn the_free_edition_offers_zip_and_tar_and_no_password_or_volumes() {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("notes.txt");
         std::fs::write(&file, b"meeting notes").unwrap();
@@ -3951,17 +3954,31 @@ mod tests {
             "Free displayed a password control"
         );
 
-        let checked = |format, encrypted| {
+        let offers = |workspace: &ArchiveWorkspace| {
+            let creation = workspace.new_archive.as_ref().unwrap();
+            let items = creation.option_items(false);
+            items.iter().any(|(label, ..)| *label == "Volumes…")
+        };
+        assert!(offers(&full) && !offers(&free));
+
+        let checked_in = |format, encrypted, volumes| {
             let task = super::super::jobs::Task::CheckCreation {
                 inputs: creation.inputs.clone().unwrap(),
                 options: CreateOptions {
                     format,
+                    volumes,
                     ..creation.options
                 },
                 encrypted,
             };
             super::super::edition::check(BuildVariant::Free, &task).is_ok()
         };
+        let checked = |format, encrypted| checked_in(format, encrypted, None);
+        let volumes = VolumeOptions {
+            size: 100_000_000,
+            kind: VolumeKind::Native,
+        };
+        assert!(!checked_in(CreateFormat::Zip, false, Some(volumes)));
         assert!(checked(CreateFormat::Zip, false));
         assert!(checked(PanelFormat::Tar(None).default_format(), false));
         assert!(!checked(CreateFormat::Zip, true));
@@ -4202,7 +4219,12 @@ mod tests {
         let review = (shown(&workspace).detail, names(&workspace));
         for path in [
             &["Options…"][..],
-            &["Options…", "More Options…", "ZIP Write Limits…"],
+            &[
+                "Options…",
+                "More Options…",
+                "More Options…",
+                "ZIP Write Limits…",
+            ],
         ] {
             for label in path {
                 choose(&mut workspace, &context, label);
@@ -4664,9 +4686,10 @@ mod tests {
         let review = shown(&workspace);
         assert_eq!(review.question, platform_case("Review New CAB Archive"));
         assert!(review.detail.contains("Store · CAB archive"));
+        // Volumes… is the only option.
         assert_eq!(
             names(&workspace),
-            cased(&["Choose Destination…", "Add More Inputs…"])
+            cased(&["Choose Destination…", "Add More Inputs…", "Options…"])
         );
 
         choose_destination(&mut workspace, &context);
@@ -4700,9 +4723,10 @@ mod tests {
         let review = shown(&workspace);
         assert_eq!(review.question, platform_case("Review New WIM Image"));
         assert!(review.detail.contains("LZX · WIM with one image"));
+        // Volumes… is the only option.
         assert_eq!(
             names(&workspace),
-            cased(&["Choose Destination…", "Add More Inputs…"])
+            cased(&["Choose Destination…", "Add More Inputs…", "Options…"])
         );
 
         choose_destination(&mut workspace, &context);
@@ -6633,6 +6657,7 @@ mod tests {
                 "Format…",
                 "Compression…",
                 "Password…",
+                "Volumes…",
                 "Combine in One ZIP…",
                 ZIP_WRITE_LIMITS
             ])
@@ -6703,7 +6728,7 @@ mod tests {
         );
         assert_eq!(
             settings(&workspace),
-            cased(&["Format…", "Compression…", "Combine in One ZIP…"])
+            cased(&["Format…", "Compression…", "Volumes…", "Combine in One ZIP…"])
         );
 
         // The folder panel is named for the files, and the progress line
