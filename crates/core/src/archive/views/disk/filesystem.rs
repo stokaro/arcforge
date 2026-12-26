@@ -129,7 +129,7 @@ pub(super) fn note_names(ix: &mut Index<'_>, count: u64, encoding: &str) {
             1 => "One name is".to_owned(),
             n => format!("{n} names are"),
         };
-        ix.warnings.push(format!(
+        ix.note(format!(
             "{names} not {encoding}. ArcForge shows “\u{FFFD}” for each byte that it cannot read."
         ));
     }

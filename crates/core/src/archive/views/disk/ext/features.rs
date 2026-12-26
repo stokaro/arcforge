@@ -8,6 +8,7 @@ pub(super) type Flags = [(u64, &'static str)];
 
 pub(super) const HAS_JOURNAL: u64 = 0x4;
 pub(super) const SPARSE_SUPER2: u64 = 0x200;
+pub(super) const ORPHAN_FILE: u64 = 0x1000;
 
 /// None of these changes how a file is found or read.
 const COMPATIBLE: &Flags = &[
@@ -33,7 +34,7 @@ const COMPATIBLE: &Flags = &[
     // A promise not to renumber inodes.
     (0x800, "stable_inodes"),
     // A hidden file for files that are deleted while they are open.
-    (0x1000, "orphan_file"),
+    (ORPHAN_FILE, "orphan_file"),
 ];
 
 /// These only forbid writing to a program that does not know them.
@@ -55,7 +56,7 @@ const READ_ONLY: &Flags = &[
     (0x40, "extra_isize"),
     (0x80, "snapshot"),
     // Hidden files with the usage of users, groups and projects.
-    (0x100, "quota"),
+    (QUOTA, "quota"),
     // Space is given in clusters. A map still counts blocks.
     (BIGALLOC, "bigalloc"),
     // CRC-32C of the metadata, which is checked.
@@ -63,7 +64,7 @@ const READ_ONLY: &Flags = &[
     (0x800, "replica"),
     // Asks to mount read-only.
     (0x1000, "read-only"),
-    (0x2000, "project"),
+    (PROJECT, "project"),
     // Files with equal data use the same blocks, as in Android images.
     (SHARED_BLOCKS, "shared_blocks"),
     // The hash tree of a file is after its last byte, and not read.
@@ -73,8 +74,10 @@ const READ_ONLY: &Flags = &[
 ];
 
 pub(super) const GDT_CSUM: u64 = 0x10;
+pub(super) const QUOTA: u64 = 0x100;
 pub(super) const BIGALLOC: u64 = 0x200;
 pub(super) const METADATA_CSUM: u64 = 0x400;
+pub(super) const PROJECT: u64 = 0x2000;
 pub(super) const SHARED_BLOCKS: u64 = 0x4000;
 pub(super) const ORPHAN_PRESENT: u64 = 0x1_0000;
 

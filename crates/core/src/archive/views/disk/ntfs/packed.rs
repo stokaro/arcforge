@@ -102,8 +102,8 @@ impl Packed {
         }
     }
 
-    /// Every unit is stored as it is, as a hole, or as fewer clusters with
-    /// LZNT1 data and a hole after them.
+    /// Every unit is a hole, or it has LZNT1 data and a hole after it, or it is
+    /// stored as it is and has no hole. The last one can end early.
     fn copy_units(
         &self,
         source: &dyn ReadSource,
@@ -126,7 +126,8 @@ impl Packed {
             } else {
                 runs.copy(source, at, &mut input, &mut totals.bytes_read)? as usize
             };
-            let data = if stored == unit {
+            let holes = runs.parts(at, runs.unit).any(|(_, area)| area.is_none());
+            let data = if stored > 0 && !holes {
                 &mut input
             } else {
                 output.fill(0);
@@ -138,8 +139,11 @@ impl Packed {
                     if !whole {
                         return Err(bad("a compressed unit has a hole in its data"));
                     }
-                    lznt1(&input[..stored], &mut output)
+                    let decoded = lznt1(&input[..stored], &mut output)
                         .ok_or_else(|| bad("LZNT1 data is damaged"))?;
+                    if decoded < written {
+                        return Err(bad("LZNT1 data ends before the file does"));
+                    }
                 }
                 &mut output
             };
@@ -255,18 +259,19 @@ fn entry_width(size: u64, head: [u8; 8]) -> u64 {
     }
 }
 
-/// Decode LZNT1 as Microsoft describes it in [MS-XCA]. Every chunk stands for
-/// 4 KiB; `output` is zero where the data ends early. `None` for data that
-/// is no LZNT1.
-fn lznt1(mut input: &[u8], output: &mut [u8]) -> Option<()> {
+/// Decode LZNT1 as Microsoft describes it in [MS-XCA], and return how far
+/// `output` is filled. Every chunk but the last stands for 4 KiB. `None` for
+/// data that is no LZNT1.
+fn lznt1(mut input: &[u8], output: &mut [u8]) -> Option<usize> {
     const CHUNK: usize = 4096;
-    for out in output.chunks_mut(CHUNK) {
+    let mut filled = 0;
+    for (n, out) in output.chunks_mut(CHUNK).enumerate() {
         if input.len() < 2 {
-            return Some(());
+            return Some(filled);
         }
         let header = le16(input, 0) as usize;
         if header == 0 {
-            return Some(());
+            return Some(filled);
         }
         if header >> 12 & 7 != 3 {
             return None;
@@ -275,6 +280,7 @@ fn lznt1(mut input: &[u8], output: &mut [u8]) -> Option<()> {
         input = rest;
         if header & 0x8000 == 0 {
             out.get_mut(..chunk.len())?.copy_from_slice(chunk);
+            filled = n * CHUNK + chunk.len();
             continue;
         }
         let (mut from, mut to) = (0, 0);
@@ -307,8 +313,9 @@ fn lznt1(mut input: &[u8], output: &mut [u8]) -> Option<()> {
                 to += length;
             }
         }
+        filled = n * CHUNK + to;
     }
-    Some(())
+    Some(filled)
 }
 
 #[cfg(test)]
@@ -337,7 +344,7 @@ mod tests {
         ];
         let text = b"F# F# G A A G F# E D D E F# F# E E F# F# G A A G F# E D D E F# E D D E E F# D E F# G F# D E F# G F# E D E A F# F# G A A G F# E D D E F# E D D\0";
         let mut output = vec![0; 4096];
-        lznt1(&packed, &mut output).unwrap();
+        assert_eq!(lznt1(&packed, &mut output), Some(text.len()));
         assert_eq!(&output[..text.len()], text);
         assert!(output[text.len()..].iter().all(|&byte| byte == 0));
         // A distance before the start, and a chunk that is cut.

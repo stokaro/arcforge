@@ -287,6 +287,8 @@ fn files_that_windows_itself_compressed_are_read() {
     let doc = open(&path, &budget(), None).unwrap();
     assert_eq!(doc.session.damage(), None);
     assert_eq!(fact(&doc, "File system").as_deref(), Some("NTFS 3.1"));
+    // Windows closed the log when the disk was detached.
+    assert_eq!(fact(&doc, "State").as_deref(), Some("Clean"));
     const PROGRAM: &str = "53b6ff16b7e8fe903c82b613e82470e6e2c0799b57d9a2ee03c1966bab7e0a6e";
     const TEXT: &str = "164e51ae30f174af00a1e5e22126d61d992f7013f2509a7d113ac8c9fe9983bf";
     for (method, codec, files) in [
@@ -424,10 +426,15 @@ fn ntfs_reads_the_copy_of_the_first_record_and_refuses_without_a_table() {
 #[test]
 fn a_cut_ntfs_volume_opens_and_marks_what_is_past_the_end() {
     let data = image(IMAGE);
-    // The last sector has a copy of the boot record, and no data.
-    let (_folder, doc) = open_bytes(&data[..data.len() - 512]).unwrap();
-    assert_eq!(doc.session.damage(), None);
-    assert_eq!(doc.entries.len(), 2);
+    // The sectors after the last whole cluster have a copy of the boot record,
+    // and no data.
+    for whole in [data.len() - 512, data.len() / 4096 * 4096 - 4096] {
+        let (_folder, doc) = open_bytes(&data[..whole]).unwrap();
+        assert_eq!(doc.session.damage(), None);
+        assert_eq!(doc.entries.len(), 2);
+    }
+    let (_folder, doc) = open_bytes(&data[..data.len() - 8192]).unwrap();
+    assert!(doc.session.damage().unwrap().contains("image ends"));
     let data = image(FEATURES);
     let mut reached = 0;
     for part in 1..8 {
@@ -462,6 +469,7 @@ fn an_ntfs_volume_says_that_it_is_dirty_and_which_version_it_has() {
     b[info + 2] = 1;
     let (_folder, doc) = open_bytes(&b).unwrap();
     assert!(fact(&doc, "State").unwrap().contains("dirty"));
+    assert!(fact(&doc, "State").unwrap().contains("another file"));
     assert!(doc.warnings.iter().any(|w| w.contains("not replay")));
     assert_eq!(doc.entries.len(), 2);
     let mut b = image(IMAGE);
@@ -535,6 +543,180 @@ fn first_cluster(b: &[u8], attribute: usize) -> std::ops::Range<usize> {
     let run = attribute + usize::from(b[attribute + 32]);
     let start = run + 1 + usize::from(b[run] & 15);
     start..start + usize::from(b[run] >> 4)
+}
+
+/// The first cluster of a run, as a number.
+fn cluster(b: &[u8], place: std::ops::Range<usize>) -> usize {
+    b[place]
+        .iter()
+        .rev()
+        .fold(0, |n, byte| n << 8 | usize::from(*byte))
+}
+
+/// A restart page of the log, as Windows writes two of them.
+fn restart_page(version: u8, lsn: u8, in_use: [u8; 2], flags: u8) -> Vec<u8> {
+    let mut page = vec![0; 4096];
+    page[..4].copy_from_slice(b"RSTR");
+    (page[4], page[6]) = (30, 9);
+    (page[17], page[21], page[24], page[26], page[28]) = (16, 16, 48, 1, version);
+    (page[48], page[56], page[62]) = (lsn, 1, flags);
+    page[58..60].fill(0xff);
+    page[60..62].copy_from_slice(&in_use);
+    // The update sequence, and what it replaced.
+    page[30] = 5;
+    for sector in 1..9 {
+        page[30 + 2 * sector] = page[512 * sector - 2];
+        page[512 * sector - 2] = 5;
+    }
+    page
+}
+
+#[test]
+fn an_ntfs_volume_whose_log_is_open_is_not_clean() {
+    const CLOSED: u8 = 2;
+    let original = image(IMAGE);
+    let log = attribute(&original, MFT + 2 * 1024, 0x80);
+    let log = 4096 * cluster(&original, first_cluster(&original, log));
+    // A new volume has no pages in its log.
+    assert_eq!(original[log..log + 4], [0xff; 4]);
+    let (none, some) = ([0xff; 2], [0; 2]);
+    let mut torn = restart_page(1, 9, some, CLOSED);
+    torn[1022] = 4;
+    for (first, second, state) in [
+        (
+            restart_page(1, 7, some, CLOSED),
+            restart_page(1, 7, some, CLOSED),
+            "Clean",
+        ),
+        (
+            restart_page(1, 7, none, 0),
+            restart_page(1, 7, none, 0),
+            "Clean",
+        ),
+        (
+            restart_page(1, 7, some, 0),
+            restart_page(1, 7, some, 0),
+            "log is open",
+        ),
+        // Windows 8 and later write version 2 until the volume is closed.
+        (
+            restart_page(2, 7, some, CLOSED),
+            restart_page(2, 7, none, 0),
+            "log is open",
+        ),
+        // The page with the higher number is the newer one.
+        (
+            restart_page(1, 7, some, CLOSED),
+            restart_page(1, 8, some, 0),
+            "log is open",
+        ),
+        (
+            restart_page(1, 8, some, CLOSED),
+            restart_page(1, 7, some, 0),
+            "Clean",
+        ),
+        (torn.clone(), restart_page(1, 8, some, CLOSED), "Clean"),
+        (torn, vec![0; 4096], "cannot be read"),
+        (vec![0; 4096], vec![0; 4096], "cannot be read"),
+    ] {
+        let mut b = original.clone();
+        b[log..log + 4096].copy_from_slice(&first);
+        b[log + 4096..log + 8192].copy_from_slice(&second);
+        let (_folder, doc) = open_bytes(&b).unwrap();
+        let shown = fact(&doc, "State").unwrap();
+        assert!(shown.contains(state), "{shown}: wanted {state}");
+        assert_eq!(doc.warnings.contains(&shown), state != "Clean");
+        assert_eq!(doc.entries.len(), 2);
+    }
+}
+
+#[test]
+fn an_ntfs_file_with_clusters_of_the_file_system_is_marked() {
+    let original = image(IMAGE);
+    let data = |record: usize| attribute(&original, MFT + record * 1024, 0x80);
+    // The index of the top folder, the table of capital letters, the log.
+    let upcase = cluster(&original, first_cluster(&original, data(10)));
+    let log = cluster(&original, first_cluster(&original, data(2)));
+    for start in [INDEX / 4096, upcase, log + 1] {
+        let mut b = original.clone();
+        b[FILE_DATA + 66..FILE_DATA + 68].copy_from_slice(&(start as u16).to_le_bytes());
+        assert!(
+            problem(&b, "Palette.bin").contains("another item"),
+            "{start}"
+        );
+    }
+}
+
+/// Put one more attribute at the end of the file record at `at`.
+fn add_attribute(b: &mut [u8], at: usize, bytes: &[u8]) {
+    sequence(b, at, false);
+    let used = usize::from(b[at + 24]) + 256 * usize::from(b[at + 25]);
+    let end = at + used - 8;
+    assert_eq!(b[end..end + 4], [0xff; 4]);
+    assert!(used + bytes.len() < 1000);
+    b.copy_within(end..end + 8, end + bytes.len());
+    b[end..end + bytes.len()].copy_from_slice(bytes);
+    let used = (used + bytes.len()) as u16;
+    b[at + 24..at + 26].copy_from_slice(&used.to_le_bytes());
+    sequence(b, at, true);
+}
+
+#[test]
+fn a_cloud_file_that_ntfs_compressed_is_read_if_no_unit_is_missing() {
+    let mut b = image(FEATURES);
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    let mut point = vec![0; 40];
+    (point[0], point[4], point[16], point[20]) = (0xc0, 40, 8, 24);
+    point[24..28].copy_from_slice(&0x9000_701a_u32.to_le_bytes());
+    for name in ["Packed/Words.txt", "Packed/Mixed.bin"] {
+        let at = record_at(&doc, name);
+        add_attribute(&mut b, at, &point);
+    }
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    let words = entry(&doc, "Packed/Words.txt");
+    assert_eq!(read_entry(&doc, words).unwrap().len(), 300001);
+    // Two units of this file are only zeros, or they are in the cloud.
+    let reason = detail(&doc, "Packed/Mixed.bin", "Not read").unwrap();
+    assert!(reason.contains("does not say which"), "{reason}");
+}
+
+#[test]
+fn a_compressed_unit_without_a_hole_is_stored_as_it_is() {
+    let mut b = image(FEATURES);
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    let name = "Packed/Noise.bin";
+    let whole = read_entry(&doc, entry(&doc, name)).unwrap();
+    // Keep two clusters of data that did not get smaller. The map ends there.
+    let data = attribute(&b, record_at(&doc, name), 0x80);
+    let run = data + usize::from(b[data + 32]);
+    assert_eq!((b[run] & 15, b[run + 1]), (1, 18));
+    b[run + 1] = 2;
+    let end = first_cluster(&b, data).end;
+    b[end] = 0;
+    b[data + 24] = 1;
+    for (at, value) in [(40, 8192_u64), (48, 8000), (56, 8000), (64, 8192)] {
+        b[data + at..data + at + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    assert_eq!(read_entry(&doc, entry(&doc, name)).unwrap(), whole[..8000]);
+}
+
+#[test]
+fn lznt1_data_that_ends_before_the_file_is_damage() {
+    let mut b = image(FEATURES);
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    let name = "Packed/Words.txt";
+    let data = attribute(&b, record_at(&doc, name), 0x80);
+    let start = 4096 * cluster(&b, first_cluster(&b, data));
+    // The second chunk of the first unit becomes the end of the data.
+    let chunk = (usize::from(b[start]) + 256 * usize::from(b[start + 1]) & 0xfff) + 3;
+    assert_eq!(b[start + chunk + 1] >> 4, 0xb);
+    b[start + chunk..start + chunk + 2].fill(0);
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    match read_entry(&doc, entry(&doc, name)) {
+        Err(ArchiveError::InvalidArchive(text)) => assert!(text.contains("LZNT1"), "{text}"),
+        other => panic!("{:?}", other.map(|data| data.len())),
+    }
 }
 
 #[test]

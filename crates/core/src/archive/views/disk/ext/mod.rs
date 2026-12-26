@@ -11,6 +11,8 @@ mod volume;
 
 use super::super::super::ArchiveError;
 use super::super::index::{Index, Piece, Span, bad, le16, le32};
+use super::claims::SYSTEM;
+use super::filesystem::apart;
 use super::{EXT2, EXT3, EXT4};
 use crate::archive::FormatDetail;
 use files::Inode;
@@ -61,10 +63,32 @@ pub(super) fn read(ix: &mut Index<'_>, image: Span) -> Result<&'static str, Arch
         ix.info.push(FormatDetail::list("Features", features));
     }
     state(ix, &s, &volume);
+    reserve(ix, &s, &mut volume)?;
     // An inode and at most five external extent nodes can be live at
     // once. The mapped extents themselves are charged as they are built.
     ix.with_scratch(8 * volume.block, |ix| files::list(ix, &mut volume))?;
     Ok(format)
+}
+
+/// Give the blocks of the hidden files to the file system: the journal, the
+/// usage of users, groups and projects, and the list of deleted files. What is
+/// wrong with one of them does not matter to a reader.
+fn reserve(ix: &mut Index<'_>, s: &[u8], volume: &mut Volume) -> Result<(), ArchiveError> {
+    for (at, used) in [
+        (224, volume.compatible & features::HAS_JOURNAL),
+        (576, volume.read_only & features::QUOTA),
+        (580, volume.read_only & features::QUOTA),
+        (620, volume.read_only & features::PROJECT),
+        (640, volume.compatible & features::ORPHAN_FILE),
+    ] {
+        let number = le32(s, at);
+        if used != 0 && number != 0 {
+            let inode = Inode::read(ix, volume, number);
+            let blocks = inode.and_then(|inode| blocks::read(ix, volume, &inode, Some(SYSTEM)));
+            let _ = apart(blocks)?;
+        }
+    }
+    Ok(())
 }
 
 /// Say what the volume records about its own state. None of it stops the
@@ -75,13 +99,13 @@ fn state(ix: &mut Index<'_>, s: &[u8], volume: &Volume) {
     let mut text = Vec::new();
     if volume.incompatible & features::RECOVER != 0 {
         text.push(
-            "Not unmounted cleanly. The journal has changes that are not in place yet, and ArcForge does not replay it: files and folders that changed last can be missing, or have old names, sizes and contents."
+            "Not unmounted cleanly. The journal has changes that are not in place yet, and ArcForge does not replay it: files and folders that changed last can be missing, or have old names, sizes and contents, and a file can have the data of another file."
         );
     } else if state & 1 == 0 {
         text.push(if journal {
             "Not unmounted cleanly. The journal needs no replay."
         } else {
-            "Not unmounted cleanly. Files and folders that changed last can be incomplete."
+            "Not unmounted cleanly. Files and folders that changed last can be incomplete, and a file can have the data of another file."
         });
     }
     if state & 2 != 0 {
@@ -92,6 +116,6 @@ fn state(ix: &mut Index<'_>, s: &[u8], volume: &Volume) {
         return;
     }
     let text = text.join(" ");
-    ix.warnings.push(text.clone());
+    ix.note(text.clone());
     ix.fact("State", text);
 }

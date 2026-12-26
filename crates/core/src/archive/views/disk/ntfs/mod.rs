@@ -2,6 +2,7 @@
 //! its folders. No device handle, mount, journal replay or repair.
 mod directory;
 mod files;
+mod log;
 mod packed;
 mod record;
 mod reparse;
@@ -10,6 +11,7 @@ mod runs;
 use super::super::super::ArchiveError;
 use super::super::index::{Index, Piece, Span, bad, le16, le32, le64};
 use super::claims::{Claims, SYSTEM};
+use log::Log;
 pub(in crate::archive::views) use packed::Packed;
 use record::{File, LIST, Stream};
 use runs::{Extent, Runs};
@@ -84,7 +86,9 @@ impl Shape {
                 .ok_or_else(|| bad("the boot record points to no master file table"))
         };
         let places = [place(48)?, place(56).unwrap_or(0)];
-        if length > image.len {
+        // No file can be in the sectors after the last whole cluster, and a copy
+        // that Windows makes of a volume in use does not have them.
+        if shape.clusters * unit > image.len {
             ix.damaged(format!(
                 "The image ends after {} of the {length} bytes of its NTFS volume. Items that are past the end cannot be read.",
                 image.len
@@ -130,7 +134,7 @@ impl Master {
         let (bytes, file) = match first(ix, places[0]) {
             Err(error @ ArchiveError::InvalidArchive(_)) if places[1] > 0 => {
                 let copy = first(ix, places[1]).map_err(|_| error)?;
-                ix.warnings.push(
+                ix.note(
                     "The first record of the master file table is damaged. ArcForge read its copy."
                         .into(),
                 );
@@ -247,8 +251,7 @@ fn facts(ix: &mut Index<'_>, shape: &Shape, master: &mut Master) -> Result<Strin
         ix.fact("Volume name", text(name));
     }
     let Some(info) = file.values(0x70).next().filter(|info| info.len() >= 12) else {
-        ix.warnings
-            .push("The volume does not say its NTFS version.".into());
+        ix.note("The volume does not say its NTFS version.".into());
         return Ok("NTFS".into());
     };
     let version = (info[8], info[9]);
@@ -259,16 +262,29 @@ fn facts(ix: &mut Index<'_>, shape: &Shape, master: &mut Master) -> Result<Strin
         )));
     }
     let flags = le16(info, 10);
-    let state = if flags & 0x4000 != 0 {
-        "A repair by Windows (chkdsk) did not finish. Items that ArcForge finds damaged are marked."
-    } else if flags & 1 != 0 {
-        "Marked as dirty: not unmounted cleanly, or Windows found a problem. ArcForge does not replay the log, so files that changed last can be missing or old."
-    } else {
-        "Clean"
-    };
-    if state != "Clean" {
-        ix.warnings.push(state.into());
+    let mut text = Vec::new();
+    if flags & 0x4000 != 0 {
+        text.push("A repair by Windows (chkdsk) did not finish.");
     }
-    ix.fact("State", state);
+    if flags & 1 != 0 {
+        text.push("Marked as dirty: not unmounted cleanly, or Windows found a problem.");
+    }
+    match log::state(ix, shape, master)? {
+        Log::Closed => {}
+        Log::Open => {
+            text.push("Not unmounted cleanly: the log is open, as on a volume that is in use.");
+        }
+        Log::Unreadable => {
+            text.push("The log cannot be read, so the volume may not have been unmounted cleanly.");
+        }
+    }
+    if text.is_empty() {
+        ix.fact("State", "Clean");
+    } else {
+        text.push("ArcForge does not replay the log. Files and folders that changed last can be missing, or have old names, sizes and contents, and a file can have the data of another file.");
+        let text = text.join(" ");
+        ix.note(text.clone());
+        ix.fact("State", text);
+    }
     Ok(format!("NTFS {}.{}", version.0, version.1))
 }

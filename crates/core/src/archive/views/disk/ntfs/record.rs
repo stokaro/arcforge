@@ -6,15 +6,19 @@ use super::{ArchiveError, Index, Master, Shape, bad, le16, le32, le64, number, t
 
 pub(super) const LIST: u32 = 0x20;
 pub(super) const DATA: u32 = 0x80;
+/// The blocks of the index of a folder.
+pub(super) const INDEX: u32 = 0xa0;
 
 /// The longest attribute list Windows writes.
 const MAX_LIST: u64 = 256 * 1024;
 
-/// Undo the replacement in `bytes`, and return where the header ends.
+/// Undo the replacement in `bytes`, and return where the header ends. The
+/// sequence cannot start before `least`.
 pub(super) fn restore(
     shape: &Shape,
     bytes: &mut [u8],
     kind: &[u8; 4],
+    least: usize,
 ) -> Result<usize, ArchiveError> {
     if &bytes[..4] != kind {
         return Err(bad(match &bytes[..4] {
@@ -30,7 +34,7 @@ pub(super) fn restore(
         .into_iter()
         .find(|step| count == 1 + bytes.len() / step)
         .ok_or_else(|| bad("a record has a wrong update sequence"))?;
-    if off < 40 || !off.is_multiple_of(2) || end > step - 2 {
+    if off < least || !off.is_multiple_of(2) || end > step - 2 {
         return Err(bad("a record has a wrong update sequence"));
     }
     let key = le16(bytes, off);
@@ -87,7 +91,7 @@ struct Record {
 
 impl Record {
     fn parse(shape: &Shape, id: u64, mut bytes: Vec<u8>) -> Result<Self, ArchiveError> {
-        let reserved = restore(shape, &mut bytes, b"FILE")?;
+        let reserved = restore(shape, &mut bytes, b"FILE", 40)?;
         // Before NTFS 3.1 a record did not have its own number.
         if le16(&bytes, 4) >= 48 && le32(&bytes, 44) != id & 0xffff_ffff {
             return Err(bad("a file record has the number of another one"));
@@ -310,6 +314,15 @@ impl File {
         }
         let runs = Runs::join(shape, parts)?.complete()?;
         Ok(Some(Stream::Mapped(runs)))
+    }
+
+    /// The attributes that have clusters of their own, each once.
+    pub fn mapped(&self) -> Vec<(u32, String)> {
+        self.attributes
+            .iter()
+            .filter(|a| a.bytes[8] == 1 && a.first() == 0)
+            .map(|a| (a.kind, a.name.clone()))
+            .collect()
     }
 
     /// The parts of a map that the records at hand have, in any order.

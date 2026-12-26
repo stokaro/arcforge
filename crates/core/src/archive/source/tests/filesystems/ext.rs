@@ -484,9 +484,71 @@ fn ext4_checks_physical_and_logical_extent_bounds_even_without_checksums() {
 }
 
 #[test]
+fn a_file_with_blocks_of_the_ext_journal_is_marked() {
+    let mut b = image(EXT3);
+    let number: usize = {
+        let (_folder, doc) = open_bytes(&b).unwrap();
+        detail(&doc, "Cards", "Inode").unwrap().parse().unwrap()
+    };
+    let journal = inode_at(&b, "Cards") - (number - 8) * 256;
+    let block = word(&b, journal + 40) as u32 + 2;
+    let at = inode_at(&b, "Palette.bin");
+    b[at + 40..at + 44].copy_from_slice(&block.to_le_bytes());
+    assert!(problem(&b, "Palette.bin").contains("another item"));
+}
+
+#[test]
+fn a_block_of_zeros_in_an_ext_folder_is_damage_for_every_block_size() {
+    // A length of 0 is a whole block only where a block is longer than the
+    // field can say, and Linux writes 65535 for 64 KiB.
+    for (sample, folder) in [(LARGE_BLOCKS, "Many"), (CRC16, "Many"), (DEFAULT, "many")] {
+        let mut b = without_checksums(sample);
+        let (_folder, doc) = open_bytes(&b).unwrap();
+        let first = doc
+            .entries
+            .iter()
+            .find(|row| row.name.display.starts_with(&format!("{folder}/")))
+            .unwrap();
+        let name = first.name.display[folder.len() + 1..].as_bytes().to_vec();
+        let at = b.windows(name.len()).position(|part| part == name).unwrap();
+        let block = 1024 << word(&b, 1024 + 24);
+        let start = at / block * block;
+        b[start..start + block].fill(0);
+        let (_folder, doc) = open_bytes(&b).unwrap();
+        let damage = doc.session.damage().unwrap_or_default();
+        assert!(damage.contains(&format!("“{folder}”")), "{block}: {damage}");
+    }
+}
+
+#[test]
+fn the_index_of_an_ext_folder_has_its_own_checksum() {
+    let mut b = image(DEFAULT);
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    let inode = inode_at(&b, "many");
+    // The extents of the folder are in one more block. The first block of the
+    // folder has the index after the two links, a header and the counts.
+    assert_eq!(b[inode + 40 + 6], 1);
+    let extents = 1024 * word(&b, inode + 40 + 12 + 4);
+    let start = 1024 * word(&b, extents + 12 + 8);
+    assert_eq!(b[start + 29], 8);
+    let count = usize::from(b[start + 34]);
+    assert!(count > 1);
+    b[start + 32 + 8 * count - 1] ^= 1;
+    let (_folder, changed) = open_bytes(&b).unwrap();
+    let damage = changed.session.damage().unwrap();
+    assert!(
+        damage.contains("“many”") && damage.contains("block 0"),
+        "{damage}"
+    );
+    // The index is not needed for the names.
+    assert_eq!(changed.entries.len(), doc.entries.len());
+}
+
+#[test]
 fn an_unclean_ext_volume_opens_with_a_note() {
     for (at, byte, value, why) in [
         (1024 + 96, 4, 4, "does not replay"),
+        (1024 + 96, 4, 4, "data of another file"),
         (1024 + 58, 1, 0, "Not unmounted cleanly"),
         (1024 + 58, 2, 2, "found errors"),
     ] {

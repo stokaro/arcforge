@@ -9,20 +9,19 @@ const EXTENTS: u64 = 0x80000;
 /// The longest file: 2^32 blocks of 64 KiB.
 pub(super) const MOST: u64 = 1 << 48;
 
-/// The data of `inode`. The blocks of a `known` inode are claimed already: it
-/// is another name of the same file.
+/// The data of `inode`, whose blocks go to `owner`. Without one they are
+/// claimed already: it is another name of the same file.
 pub(super) fn read(
     ix: &mut Index<'_>,
     v: &mut Volume,
     inode: &Inode,
-    known: bool,
+    owner: Option<u64>,
 ) -> Result<Vec<Piece>, ArchiveError> {
     let size = inode.size;
     let total = size.div_ceil(v.block);
     if total > 1 << 32 {
         return Err(bad("its size is more than a file can have"));
     }
-    let owner = (!known).then_some(inode.number);
     let data = owner.filter(|_| !v.shares_blocks());
     let mut m = Mapping {
         v,

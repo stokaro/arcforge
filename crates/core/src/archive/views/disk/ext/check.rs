@@ -85,6 +85,20 @@ pub(super) fn directory(seed: u32, block: &[u8]) -> bool {
     tail[..8] == [0, 0, 0, 0, 12, 0, 0, 0xde] && u64::from(crc(seed, names)) == le32(tail, 8)
 }
 
+/// Whether a block of the index of a folder has the checksum it should have.
+/// It is behind the space for the entries, and covers those in use. The `first`
+/// block starts with two links and a header, the others with an empty record.
+pub(super) fn index(seed: u32, block: &[u8], first: bool) -> bool {
+    let at = if first { 32 } else { 8 };
+    let (limit, count) = (le16(block, at) as usize, le16(block, at + 2) as usize);
+    let tail = at + 8 * limit;
+    if count > limit || tail + 8 > block.len() || first && block[29] != 8 {
+        return false;
+    }
+    let state = crc(crc(seed, &block[..at + 8 * count]), &block[tail..tail + 4]);
+    u64::from(crc(state, &[0; 4])) == le32(block, tail + 4)
+}
+
 pub(super) fn extent(seed: u32, data: &[u8], tail: usize) -> Result<(), ArchiveError> {
     if tail + 4 > data.len() || u64::from(crc(seed, &data[..tail])) != le32(data, tail) {
         return Err(bad("the checksum of its extent tree is wrong"));

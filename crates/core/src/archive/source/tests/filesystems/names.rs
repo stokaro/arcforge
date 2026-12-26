@@ -9,6 +9,7 @@ use crate::archive::{
 const DEFAULT: &[u8] =
     include_bytes!("../../../../../../../tests/fixtures/disk/ext4-default.img.gz");
 const EXT2: &[u8] = include_bytes!("../../../../../../../tests/fixtures/disk/ext2-1024.img.gz");
+const EXT3: &[u8] = include_bytes!("../../../../../../../tests/fixtures/disk/ext3-1024.img.gz");
 const NTFS: &[u8] = include_bytes!("../../../../../../../tests/fixtures/disk/ntfs-features.img.gz");
 const CRAMFS: &[u8] = include_bytes!("../../../../../../../tests/fixtures/disk/little.cramfs");
 
@@ -128,6 +129,39 @@ fn special_files_on_ntfs_do_not_stop_an_extraction() {
         b"Blue notes.\n"
     );
     assert_eq!(fs::read(out.join("System/Tiny.txt")).unwrap().len(), 150);
+}
+
+#[test]
+fn an_extraction_says_that_the_volume_was_not_clean() {
+    let mut ext = image(EXT3);
+    ext[1024 + 96] |= 4;
+    let (_folder, doc, report) = extract(&ext);
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|w| w.contains("Not unmounted cleanly"))
+    );
+    assert_eq!(report.archive_damage, None);
+    // What is said of the list is said of the files once.
+    assert_eq!(report.warnings, doc.warnings);
+    // Inodes that no folder names are not checked, and Info does not say so.
+    assert!(doc.session.checks()[0].contains("that a folder names"));
+    let mut ntfs = image(NTFS);
+    let at = ntfs
+        .windows(8)
+        .position(|part| part == [0, 0, 0, 0, 3, 1, 0, 0])
+        .unwrap();
+    ntfs[at + 6] = 1;
+    let (_folder, _doc, report) = extract(&ntfs);
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|w| w.contains("Marked as dirty"))
+    );
+    let (_folder, _doc, report) = extract(&image(DEFAULT));
+    assert!(report.warnings.iter().any(|w| w.contains("not UTF-8")));
 }
 
 /// Change the UTF-16 name `from` everywhere, in the folder and in the record.

@@ -7,8 +7,9 @@ xpress8k, xpress16k and lzx, and `Dism /Apply-Image /Compact` wrote the fifth. T
     python3 ntfs_windows.py VOLUME OUT KEEP...
 
 VOLUME is the raw partition, OUT the new file, and each KEEP the path of a file whose data stays. The data of the other
-files and of the file system's own files is left out, except for the file table and the sizes in the boot record. The
-start program of Windows is not kept. OUT is a gzip file with a run of ranges: the offset (8 bytes), the length (4 bytes) and the data. Everything else reads as zeros."""
+files and of the file system's own files is left out, except for the file table, the sizes in the boot record and the
+state of the log. The start program of Windows is not kept. OUT is a gzip file with a run of ranges: the offset
+(8 bytes), the length (4 bytes) and the data. Everything else reads as zeros."""
 
 import gzip
 from pathlib import Path
@@ -83,7 +84,9 @@ def pack(volume, keep):
             if kind == 0x80 and a[8] and path(n) in keep:
                 kept.add(path(n))
             elif kind == 0x80 and a[8]:
-                left_out.update(c for at, count in runs(a) for c in range(at, at + count))
+                clusters = [c for at, count in runs(a) for c in range(at, at + count)]
+                # The first two pages of the log say whether the volume was closed.
+                left_out.update(clusters[max(1, 8192 // cluster):] if n == 2 else clusters)
     assert kept == keep, keep - kept
     left_out.discard(0)
     volume = volume[:512] + bytes(cluster - 512) + volume[cluster:]

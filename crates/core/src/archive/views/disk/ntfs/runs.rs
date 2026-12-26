@@ -204,6 +204,20 @@ impl Runs {
         self.stored() < self.mapped()
     }
 
+    /// Whether the volume has no data for a part of the file. The hole after
+    /// the data of a `compressed` unit is not one.
+    pub fn has_gaps(&self, compressed: bool) -> bool {
+        let unit = if compressed { self.unit.max(1) } else { 1 };
+        let mut start = 0u64;
+        self.runs.iter().any(|run| {
+            // The first unit that starts in the hole.
+            let first = start.checked_next_multiple_of(unit).unwrap_or(u64::MAX);
+            start = run.end;
+            let end = first.saturating_add(unit).min(self.mapped());
+            run.source.is_none() && first < self.size && end <= run.end
+        })
+    }
+
     /// Check that the image has all of its clusters.
     pub fn present(&self, shape: &Shape) -> Result<(), ArchiveError> {
         self.runs

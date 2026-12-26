@@ -21,10 +21,10 @@ pub(super) struct Layout {
 impl Layout {
     fn length(self, stored: u64) -> usize {
         // In blocks of 64 KiB, lengths are multiples of four, so the two low
-        // bits hold the high ones, and a whole block is written as 65535 or 0.
+        // bits hold the high ones, and a whole block is written as 65535.
         match stored as usize {
             len if self.block <= 0xffff => len,
-            0 | 0xffff => 0x1_0000,
+            0xffff => 0x1_0000,
             len => (len & 0xfffc) | ((len & 3) << 16),
         }
     }

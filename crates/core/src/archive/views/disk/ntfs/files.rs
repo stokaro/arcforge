@@ -1,8 +1,9 @@
 //! Go through the folders and publish each item. What is wrong with one item
 //! or one folder is said there, and the others are read.
+use super::super::claims::SYSTEM as SYSTEM_OWNER;
 use super::super::filesystem::{self, Problem, apart};
 use super::directory::{self, Child};
-use super::record::{DATA, File, Form, Stream};
+use super::record::{DATA, File, Form, INDEX, Stream};
 use super::reparse::{self, Meaning};
 use super::{
     ArchiveError, Claims, Index, Master, Packed, Piece, Shape, bad, le32, le64, number, text,
@@ -66,6 +67,7 @@ pub(super) fn list(
         items: Vec::new(),
         odd: 0,
     };
+    walk.reserve(ix)?;
     while let Some(folder) = walk.queue.pop_front() {
         walk.folder(ix, &folder)?;
     }
@@ -130,7 +132,7 @@ impl Contents {
 impl Walk<'_> {
     fn folder(&mut self, ix: &mut Index<'_>, folder: &Folder) -> Result<(), ArchiveError> {
         let file = File::read(ix, self.shape, self.master, folder.record);
-        let found = file.and_then(|file| directory::read(ix, self.shape, &mut self.claims, &file));
+        let found = file.and_then(|file| directory::read(ix, self.shape, &file));
         let (children, damage) = match found {
             Ok(found) => found,
             // Without the top folder there is nothing to show.
@@ -237,8 +239,8 @@ impl Walk<'_> {
         let info = file.values(0x10).next().filter(|info| info.len() >= 36);
         let flags = info.map_or(0, |info| le32(info, 32));
         let first = self.files.get(&id).cloned();
-        if first.is_none() && !file.directory {
-            self.claim(ix, id, file)?;
+        if first.is_none() {
+            self.claim(ix, file, id, id | STREAM)?;
         }
         let contents = match &first {
             Some((_, Some(problem))) => Err(problem.clone()),
@@ -428,19 +430,19 @@ impl Walk<'_> {
         }
         let data = file.stream(ix, self.shape, DATA, "");
         if cloud {
-            let whole = match &data {
-                Ok(Some(Stream::Mapped(runs))) => !runs.has_holes(),
-                Ok(Some(Stream::Inline(_))) => true,
-                _ => false,
+            let reason = if flags & (OFFLINE | RECALL) != 0 {
+                Some("A file of a cloud store. Its data is not on the volume.")
+            } else if matches!(&data, Ok(Some(Stream::Mapped(runs))) if runs.has_gaps(form.compression == 1))
+            {
+                Some(
+                    "A file of a cloud store. The volume has no data for a part of it: this part is in the cloud, or it is only zeros. The volume does not say which.",
+                )
+            } else {
+                None
             };
-            if !whole || flags & (OFFLINE | RECALL) != 0 {
-                return Ok(Contents::unread(
-                    EntryKind::File,
-                    Problem::unsupported(
-                        "A file of a cloud store. Its data, or a part of it, is not on the volume.",
-                    ),
-                    Some(size),
-                ));
+            if let Some(reason) = reason {
+                let problem = Problem::unsupported(reason);
+                return Ok(Contents::unread(EntryKind::File, problem, Some(size)));
             }
             details.push(FormatDetail::new(
                 "Reparse point",
@@ -477,27 +479,60 @@ impl Walk<'_> {
         })
     }
 
-    /// The clusters of a file belong to it alone, also when it is not read.
-    fn claim(&mut self, ix: &mut Index<'_>, id: u64, file: &File) -> Result<(), ArchiveError> {
-        let others = file.streams().into_iter().map(|(name, _)| name);
-        for name in std::iter::once(String::new()).chain(others) {
-            let owner = if name.is_empty() || name == WOF {
-                id
-            } else {
-                id | STREAM
+    /// The clusters of a file or folder belong to it alone, also when it is not
+    /// read. Those of something else than its data or its names go to
+    /// another owner.
+    fn claim(
+        &mut self,
+        ix: &mut Index<'_>,
+        file: &File,
+        owner: u64,
+        others: u64,
+    ) -> Result<(), ArchiveError> {
+        for (kind, name) in file.mapped() {
+            let own = match kind {
+                DATA => name.is_empty() || name == WOF,
+                _ => kind == INDEX && name == "$I30",
             };
-            // What is wrong with the map is said when the file is read.
-            if let Ok(Some(Stream::Mapped(runs))) = apart(file.stream(ix, self.shape, DATA, &name))?
+            // What is wrong with a map is said when it is read.
+            if let Ok(Some(Stream::Mapped(runs))) = apart(file.stream(ix, self.shape, kind, &name))?
             {
+                let owner = if own { owner } else { others };
                 runs.claim(ix, self.shape, &mut self.claims, owner)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Give the clusters of the hidden files to the file system. A file with
+    /// one of them is damaged. The top folder is among them, and in the list.
+    fn reserve(&mut self, ix: &mut Index<'_>) -> Result<(), ArchiveError> {
+        let mut seen = HashSet::new();
+        let mut rest: Vec<u64> = (1..FIRST_USER).collect();
+        while let Some(id) = rest.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            ix.retain(48)?;
+            let Ok(file) = apart(File::read(ix, self.shape, self.master, id))? else {
+                continue;
+            };
+            let owner = if id == ROOT { ROOT } else { SYSTEM_OWNER };
+            self.claim(ix, &file, owner, SYSTEM_OWNER)?;
+            // The folder $Extend has more of them, and folders.
+            if file.directory
+                && id != ROOT
+                && let Ok((children, _)) = apart(directory::read(ix, self.shape, &file))?
+            {
+                rest.extend(children.iter().map(|child| number(child.reference)));
             }
         }
         Ok(())
     }
 }
 
-/// Marks the owner of an alternate stream. The file itself can be read when
-/// something else has the clusters of one.
+/// Marks the owner of an alternate stream or another attribute. The file itself
+/// can be read when something else has the clusters of one.
 const STREAM: u64 = 1 << 62;
 
 /// The stream that holds the data of a file that Windows compressed.

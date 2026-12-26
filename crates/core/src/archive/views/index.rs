@@ -198,6 +198,8 @@ pub(super) struct Index<'a> {
     total: u64,
     pub info: Vec<FormatDetail>,
     pub warnings: Vec<String>,
+    /// Warnings that the files of an extraction need as well.
+    notes: Vec<String>,
     /// The first damage of the file itself, as a sentence that names no entry
     /// or an entry that is listed all the same: see [`Self::damaged`].
     pub damage: Option<String>,
@@ -251,10 +253,19 @@ impl<'a> Index<'a> {
             total: 0,
             info: Vec::new(),
             warnings: Vec::new(),
+            notes: Vec::new(),
             damage: None,
             doubt: false,
             ahead: None,
         }
+    }
+
+    /// Warn about something that is no damage and that also matters to those
+    /// who only see the extracted files, such as a volume that was in use. An
+    /// extraction and a test repeat it.
+    pub fn note(&mut self, sentence: String) {
+        self.notes.push(sentence.clone());
+        self.warnings.push(sentence);
     }
 
     /// Say that the file is damaged, so that the list lacks something. A test
@@ -817,6 +828,7 @@ impl<'a> Index<'a> {
                 read: self.meter.total(),
                 items: self.items,
                 info: self.info,
+                notes: self.notes,
                 damage: self.damage,
                 doubt: self.doubt,
             }),

@@ -33,7 +33,7 @@ pub(super) struct Inode {
 }
 
 impl Inode {
-    fn read(ix: &mut Index<'_>, v: &mut Volume, number: u64) -> Result<Self, ArchiveError> {
+    pub fn read(ix: &mut Index<'_>, v: &mut Volume, number: u64) -> Result<Self, ArchiveError> {
         let (at, data) = v.inode(ix, number)?;
         let seed = v
             .seed
@@ -235,7 +235,7 @@ impl Walk<'_> {
             }
             return Ok(());
         }
-        let parts = blocks::read(ix, self.v, inode, false)?;
+        let parts = blocks::read(ix, self.v, inode, Some(inode.number))?;
         if !inode.size.is_multiple_of(self.v.block) {
             damage.first = Some("its size is no whole number of blocks".into());
         }
@@ -254,21 +254,24 @@ impl Walk<'_> {
             };
             for n in 0..area.len / self.v.block {
                 let block = ix.read(area.part(n * self.v.block, self.v.block)?)?;
-                // The blocks of an index have a checksum in another place.
-                // They name no file, except for the two links of the first.
+                // The blocks of an index name no file, except for the two links
+                // of the first. Their checksum is in another place.
                 let index =
                     inode.flags & INDEXED != 0 && (number == 0 || is_index(&block, self.layout));
-                let names = match inode.seed {
-                    Some(seed) if !index => {
-                        if !check::directory(seed, &block) {
-                            damage.first.get_or_insert_with(|| {
-                                format!("the checksum of its block {number} is wrong")
-                            });
-                        }
-                        &block[..block.len() - 12]
+                let mut names = &block[..];
+                if let Some(seed) = inode.seed {
+                    let right = if index {
+                        check::index(seed, &block, number == 0)
+                    } else {
+                        names = &block[..block.len() - 12];
+                        check::directory(seed, &block)
+                    };
+                    if !right {
+                        damage.first.get_or_insert_with(|| {
+                            format!("the checksum of its block {number} is wrong")
+                        });
                     }
-                    _ => &block[..],
-                };
+                }
                 let place = format!("its block {number}");
                 self.records(ix, folder, names, damage, &place)?;
                 number += 1;
@@ -370,6 +373,11 @@ impl Walk<'_> {
         Ok(())
     }
 
+    /// Who gets the blocks of an inode: nobody for one that had a name before.
+    fn owner(&self, inode: &Inode) -> Option<u64> {
+        (!self.files.contains_key(&inode.number)).then_some(inode.number)
+    }
+
     /// The contents of an item, and the target of a link as text.
     fn contents(
         &mut self,
@@ -383,8 +391,8 @@ impl Walk<'_> {
                 Ok((vec![Piece::Ready(data)], None))
             }
             0x8000 => {
-                let known = self.files.contains_key(&inode.number);
-                blocks::read(ix, self.v, inode, known).map(|pieces| (pieces, None))
+                let owner = self.owner(inode);
+                blocks::read(ix, self.v, inode, owner).map(|pieces| (pieces, None))
             }
             0xa000 => {
                 let target = self.target(ix, inode, attributes)?;
@@ -411,9 +419,9 @@ impl Walk<'_> {
         if inode.size < 60 && inode.flags & EXTENTS == 0 {
             return Ok(inode.map()[..inode.size as usize].to_vec());
         }
-        let known = self.files.contains_key(&inode.number);
+        let owner = self.owner(inode);
         let mut target = Vec::new();
-        for piece in blocks::read(ix, self.v, inode, known)? {
+        for piece in blocks::read(ix, self.v, inode, owner)? {
             match piece {
                 Piece::Source(area) => target.extend_from_slice(&ix.read(area)?),
                 _ => return Err(bad("the target of the link is missing")),

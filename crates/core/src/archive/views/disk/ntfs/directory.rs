@@ -2,7 +2,7 @@
 //! the DOS form is a second name of a file in the same folder.
 use super::record::{File, Stream, restore};
 use super::runs::Runs;
-use super::{ArchiveError, Claims, Index, Shape, bad, le16, le32, le64, number};
+use super::{ArchiveError, Index, Shape, bad, le16, le32, le64, number};
 use std::collections::HashSet;
 
 /// The forms of a name. One of form 0 follows the rules of Unix, as further
@@ -47,7 +47,6 @@ struct Walk<'a> {
 pub(super) fn read(
     ix: &mut Index<'_>,
     shape: &Shape,
-    claims: &mut Claims,
     folder: &File,
 ) -> Result<(Vec<Child>, Option<ArchiveError>), ArchiveError> {
     let Some(Stream::Inline(root)) = folder.stream(ix, shape, 0x90, "$I30")? else {
@@ -69,10 +68,7 @@ pub(super) fn read(
         return Err(bad("its index has blocks of a wrong size"));
     }
     match folder.stream(ix, shape, 0xa0, "$I30") {
-        Ok(Some(Stream::Mapped(runs))) => {
-            runs.claim(ix, shape, claims, number(folder.reference))?;
-            walk.blocks = Some(runs);
-        }
+        Ok(Some(Stream::Mapped(runs))) => walk.blocks = Some(runs),
         Ok(_) => {}
         Err(error) => walk.keep(error)?,
     }
@@ -120,7 +116,7 @@ impl Walk<'_> {
             .as_ref()
             .ok_or_else(|| bad("the blocks of its index are missing"))?;
         let mut data = runs.read(ix, self.shape, at, self.size)?;
-        restore(self.shape, &mut data, b"INDX")?;
+        restore(self.shape, &mut data, b"INDX", 40)?;
         if le64(&data, 16) != number {
             return Err(bad("its index points to the block of another place"));
         }

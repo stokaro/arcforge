@@ -24,6 +24,8 @@ pub(super) struct Session {
     pub read: u64,
     pub items: Vec<Item>,
     pub info: Vec<FormatDetail>,
+    /// See [`super::index::Index::note`].
+    pub notes: Vec<String>,
     /// See [`super::index::Index::damage`].
     pub damage: Option<String>,
     /// See [`super::index::Index::doubt`].
@@ -165,6 +167,9 @@ impl ArchiveSession for Session {
     fn contents_in_doubt(&self) -> bool {
         self.doubt
     }
+    fn found_while_reading(&self) -> Vec<String> {
+        self.notes.clone()
+    }
     fn unlisted_part(&self) -> Option<String> {
         self.damage().or_else(|| {
             (self.format != super::disk::RAW)
@@ -228,10 +233,10 @@ impl ArchiveSession for Session {
                 "Opening checks the snapshot records and each snapshot's superblock. Opening a snapshot checks its files."
             }
             "ext2" | "ext3" | "ext4" => {
-                "Opening checks every inode, folder and file map, their checksums where the volume has them, and that no two files have the same blocks. The file system keeps no checksum of file contents."
+                "Opening checks the inode, the names and the file map of every item that a folder names, with their checksums where the volume has them, and that no two of these items have the same blocks. Inodes that no folder names are not looked at. The file system keeps no checksum of file contents."
             }
             "ntfs" => {
-                "Opening checks every file record and index block with its update sequence, and that no two files have the same clusters. The file system keeps no checksum of file contents."
+                "Opening checks the file records and index blocks of every item that a folder names, with their update sequence, and that no two of these items have the same clusters. Records that no folder names are not looked at. The file system keeps no checksum of file contents."
             }
             format if super::disk::is_volume(format) => {
                 "Volume layout, directory records and file allocation are checked. The filesystem does not verify the contents of ordinary files."
