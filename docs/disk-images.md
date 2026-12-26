@@ -177,7 +177,9 @@ An unknown flag of the third set refuses the volume by its number.
 A volume that was not unmounted cleanly opens with a warning. The
 journal can have changes that are not in place yet. ArcForge does not
 replay it, so files and folders that changed last can be missing or
-have old names, sizes and contents. Info shows this under **State**.
+have old names, sizes and contents, and a file can have the data of another
+file. Info shows this under **State**, and the report of an extraction says
+it too.
 
 What is damaged is marked, and the rest is read:
 
@@ -185,7 +187,8 @@ What is damaged is marked, and the rest is read:
 | --- | --- |
 | The superblock, or the group of the top folder | The volume is refused, with the place. |
 | Another group | The items whose inodes are in it are marked. |
-| An inode, a block map, an extent tree, blocks that two files have | The item is marked with the reason. |
+| An inode, a block map, an extent tree | The item is marked with the reason. |
+| Blocks that two items have, as an old inode leaves on a volume that was not unmounted cleanly | Both are marked with all of their names, because nothing says which one is right. A folder is read all the same, and says that its names can be wrong. A file with blocks of the journal or another hidden file is marked as well. |
 | A block of a folder | The names that can still be read are shown. The folder and the volume say that names can be missing, so Test and an extraction of everything do not pass. |
 | The end of the image is missing | The volume opens. Items that need what is not there are marked. |
 
@@ -198,9 +201,9 @@ ArcForge shows the names that are in the indexes of the folders, in their
 order, as Windows does. A short name of the DOS form (`FIELDN~1.TXT`) is
 not listed as a file of its own: Info shows it with the long name. A file
 that has only a short name keeps it. Further names of a file are hard
-links to the first. Two names that differ only in upper and lower case
-are both shown. The records of the file system itself, such as `$MFT` and
-`$Extend`, stay hidden.
+links to the first, and have no short name of their own. Two names that
+differ only in upper and lower case are both shown. The records of the file
+system itself, such as `$MFT` and `$Extend`, stay hidden.
 
 | What | How it is shown |
 | --- | --- |
@@ -209,8 +212,8 @@ are both shown. The records of the file system itself, such as `$MFT` and
 | Files compressed by Windows 10 and later (`compact /exe`, Compact OS) | Read: XPRESS in chunks of 4, 8 and 16 KiB, and LZX. The stream with the compressed data (`WofCompressedData`) is only shown in Info. |
 | Sparse files, and space that was never written | Read as zeros. |
 | Symbolic links, junctions, links of the Windows Subsystem for Linux and of Interix | As links with their target. |
-| Devices, FIFOs and sockets of those systems | Listed, never created. |
-| Files of OneDrive and other cloud stores | Read when all data is on the volume. Otherwise marked. |
+| Devices, FIFOs and sockets of those systems and of ntfs-3g | Listed, never created. NTFS has no mark for a FIFO or a socket of Interix or ntfs-3g: a system file with no data, or with one byte, is taken for one if it is not hidden and none of its names has a form that Windows gives. |
+| Files of OneDrive and other cloud stores | Read when the volume has data for all of it. Otherwise marked: a part without data is in the cloud or only zeros, and the volume does not say which. |
 | Encrypted files (EFS), deduplicated files, files whose data is in a WIM file (WIMBoot), files with another reparse point | Marked with the reason. |
 
 Sectors of 256 bytes to 4 KiB, clusters of 512 bytes to 2 MiB and file
@@ -219,14 +222,28 @@ further records and a master file table in fragments are followed. The
 update sequence of each record is checked, so a record that was written
 only in part is found.
 
-A volume with the dirty flag opens with a warning: files that changed last
-can be missing or old, because the log is not replayed. Info shows this
-under **State**. The volume is refused when its boot record, the first
-record of the master file table and its copy, or the index of the top
-folder cannot be read, or when its version is unknown. Damage of one file
-or folder is marked as for ext. If the record of a file says that it was
-given to another file, or if two files have the same clusters, the file is
-marked and not read.
+A volume that was not unmounted cleanly opens with the same warning as on
+ext, because the log is not replayed. ArcForge looks at the dirty flag and at
+the log (`$LogFile`): Windows closes it when it unmounts the volume, and the
+flag alone calls a copy of a volume in use clean. A log that cannot be read
+gives the warning as well. A new log of mkntfs or ntfs-3g is empty and counts
+as closed. Info shows this under **State**.
+
+The volume is refused when its boot record, the first record of the master
+file table and its copy, or the index of the top folder cannot be read, or
+when its version is unknown. Damage of one file or folder is marked as for
+ext. If the record of a file says that it was given to another file, the
+file is marked and not read. Two files with the same clusters are both
+marked, and so is one with clusters of a folder or of the file system.
+
+### Names that are no text (#1059)
+
+Linux keeps a name as bytes, and old volumes have names in other encodings
+than UTF-8. On ext, CramFS and NTFS, ArcForge shows “�” for each byte that
+it cannot read, and a warning says how many names have some. The inspector
+and the JSON output of `afc list` have the stored bytes. Such a name never
+stops an extraction. If two names look the same then, the second file gets a
+number.
 
 ### Reproduce the file system checks
 
@@ -240,6 +257,7 @@ arm64 checks used these tool versions.
 | [exfat.py](../research/disk-fixtures/exfat.py) | exfatprogs 1.4.3 with original data records, fsck.exfat, fls and icat 4.14.0. |
 | [ntfs.py](../research/disk-fixtures/ntfs.py) | NTFS-3G 2026.7.7 with ntfscat and icat 4.14.0. Resident text and a multi-cluster palette. |
 | [ntfs_features.py](../research/disk-fixtures/ntfs_features.py) | mkntfs and libntfs-3g 2022.10.3, wimlib 1.14 for the chunks of files that Windows compresses, ntfscat and fsntfsinfo 20240501. Links, streams, short names, compression, attribute lists, 4 KiB sectors and 128 KiB clusters. |
+| [ntfs_windows.py](../research/disk-fixtures/ntfs_windows.py) | Packs the part of a Windows volume that a test reads. The hashes are from Windows. |
 | [ext.py](../research/disk-fixtures/ext.py) | e2fsprogs 1.47.4 with e2fsck, debugfs and icat 4.14.0. Three generations, a 4 KiB variant and a multi-group ext4 image. |
 | [ext_features.py](../research/disk-fixtures/ext_features.py) | e2fsprogs 1.47.2. Seven volumes with the features above, and one with paths that are too long, compared with what debugfs reads: names, types, modes, owners, times, link targets, attributes, device numbers and contents. |
 
@@ -271,21 +289,31 @@ No code of the Linux kernel, e2fsprogs, ntfs-3g or 7-Zip was read or ported.
 
 What was compared, and what was not:
 
+- Volumes that Windows Server 2025 and Windows 11 wrote, with clusters of
+  4 and 64 KiB: the contents, sizes and times of all files equal what
+  Windows says, and the short names equal `dir /x`. They have compressed and
+  sparse files, hard links, junctions and symbolic links. An encrypted file
+  is marked.
+- Three copies of a volume of Windows Server 2025 that was in use, read from
+  the device: State says so for all, and no file has a wrong content. The
+  dirty flag was not set on them.
+- Files that Windows itself compressed, on both systems: `compact /exe` with
+  its four methods and `Dism /Apply-Image /Compact`, 15 files each. All
+  have the right contents. A part of one volume is a
+  [fixture](../tests/fixtures/disk/ntfs-windows.ranges.gz), made by
+  [ntfs_windows.py](../research/disk-fixtures/ntfs_windows.py).
+- ext2, ext3 and ext4 volumes that a Linux kernel wrote, one of them copied
+  while it was mounted, and an NTFS volume that ntfs-3g wrote. Contents,
+  sizes, times, modes and link targets equal what Linux says.
 - 51 ext volumes made with e2fsprogs 1.47.2, with the defaults of `mke2fs`
   and with its options for the layout one by one, and 39 NTFS volumes made
-  with mkntfs and libntfs-3g 2022.10.3. All open. Names, types, times, link
-  targets and contents equal the folder they were made from, and on ext
-  also what `debugfs` reads.
-- The chunks of files that Windows compresses were made by wimlib and put
-  on a volume with their reparse point. fsntfsinfo reads the same contents.
-  It does not read such a file over 4 GiB, so for these only the layout of a
-  WIM file was the model.
-- No volume that Windows wrote and none that a Linux kernel had mounted has
-  been checked. The states that only these leave, such as a journal with
-  changes, are made by editing bytes.
-- NTFS before version 3.1, revision 0 of ext as an old kernel wrote it,
-  attribute lists of the master file table, encrypted files and files of
-  cloud stores are covered by changed or built samples only.
+  with mkntfs and libntfs-3g 2022.10.3. Names, types, times, link targets
+  and contents equal the folder they were made from, and on ext also what
+  `debugfs` reads.
+- Not compared with another system: files over 4 GiB that Windows
+  compressed, NTFS before version 3.1, revision 0 of ext as an old kernel
+  wrote it, attribute lists of the master file table and files of cloud
+  stores. Changed or built samples cover them.
 
 ## Virtual disks (#107)
 
