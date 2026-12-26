@@ -601,7 +601,8 @@ impl ArchiveSession for Session {
         bytes
             .try_reserve_exact(count)
             .map_err(|_| ArchiveError::LimitExceeded("7z preview allocation".into()))?;
-        entries.copy_entry(id, &mut bytes, &mut |at| {
+        // The preview of a link is its target.
+        entries.verify_entry(id, &mut bytes, &mut |at| {
             progress.report(
                 OpenProgress::bytes(
                     OpenPhase::Copying,
