@@ -1,17 +1,22 @@
 //! The volumes of one TAR archive, as `tar --multi-volume` writes them (#1113).
 //!
-//! Each volume but the first starts with a header of its own, which says how
-//! the member that the volume before it could not hold goes on: a GNU `M`
-//! header, or a PAX global header with `GNU.volume` records before a member
-//! named `GNUFileParts`. A label with the number of the volume can come first.
-//! Without these headers, the volumes joined in order are the archive.
+//! GNU tar cuts an archive at any block. A volume that starts inside the data of
+//! a file has a header that names it: a GNU `M` header, or a PAX global header with
+//! `GNU.volume` records before a member named `GNUFileParts`. It says how much of
+//! the file is in the volumes before, and how much is left. One that starts
+//! between two members, or inside the records of a long name, has such a header
+//! only for the next file, whose own header follows, or none. A label with the
+//! number of the volume can come first. Without these headers, the volumes joined
+//! in order are the archive.
 //!
 //! No volume says how the others are called. They are looked for beside the
 //! selected one by the number in its name, through the sidecar resolver, and a
-//! file belongs to the set only when its first header continues the archive
-//! where it ended.
+//! file belongs to the set only when it goes on where the archive ended.
+//!
+//! On macOS a look beside the selected file can ask the user for access to the
+//! folder, so there is none for an archive that starts and ends by itself.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
@@ -22,11 +27,15 @@ use super::super::source::{
     SidecarReference, SidecarResolver, TraversalBudget, os_string_from_bytes,
 };
 use super::header::{
-    BLOCK, BLOCK_BYTES, Block, bytes, checksum_matches, field, is_zero, padded, text, unsigned,
+    BLOCK, BLOCK_BYTES, Block, HeaderFormat, bytes, checksum_matches, field, is_zero, padded, text,
+    unsigned,
 };
 
-/// The most bytes of PAX records read before a continued member.
+/// The most bytes of PAX records or of a long name that are read.
 const MAX_RECORDS: u64 = 1 << 20;
+/// What GNU tar writes at once, when nothing else is asked for. Its archives
+/// have a multiple of it.
+const RECORD: u64 = 20 * BLOCK;
 
 fn invalid(message: impl Into<String>) -> ArchiveError {
     ArchiveError::InvalidArchive(message.into())
@@ -43,6 +52,25 @@ fn block(source: &dyn ReadSource, at: u64) -> Result<Option<Block>, ArchiveError
         }
     }
     Ok(Some(block))
+}
+
+/// What a block of an archive is where a header is expected.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Found {
+    Header,
+    Zeros,
+    /// Data, or the end of the file.
+    Other,
+}
+
+impl Found {
+    fn at(source: &dyn ReadSource, at: u64) -> Result<Self, ArchiveError> {
+        Ok(match block(source, at)? {
+            Some(block) if is_zero(&block) => Self::Zeros,
+            Some(block) if checksum_matches(&block) => Self::Header,
+            _ => Self::Other,
+        })
+    }
 }
 
 /// The value of the PAX record `key` in `records`.
@@ -66,8 +94,14 @@ fn decimal(value: Option<&[u8]>) -> Option<u64> {
     std::str::from_utf8(value?).ok()?.parse().ok()
 }
 
-/// The PAX records behind the header at `at`, which says that it has `size`
-/// bytes of them.
+/// The size that `header` gives its data.
+fn size_of(header: &Block) -> Result<u64, ArchiveError> {
+    unsigned(bytes(header, field::SIZE))
+        .map(Option::unwrap_or_default)
+        .map_err(|_| invalid("a TAR header has no valid size"))
+}
+
+/// The `size` bytes behind the header at `at`, which are records or a name.
 fn records(source: &dyn ReadSource, at: u64, size: u64) -> Result<Vec<u8>, ArchiveError> {
     let mut data = Vec::new();
     let mut from = at + BLOCK;
@@ -82,98 +116,254 @@ fn records(source: &dyn ReadSource, at: u64, size: u64) -> Result<Vec<u8>, Archi
     Ok(data)
 }
 
-/// How a volume starts that is not the first one.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct Start {
-    /// Where the bytes go on that the volume before it could not hold.
+/// Where the data of the header at `at` ends, with its padding.
+fn after(at: u64, size: u64) -> Result<u64, ArchiveError> {
+    padded(size)
+        .and_then(|size| at.checked_add(BLOCK)?.checked_add(size))
+        .ok_or_else(|| invalid("a member is too large"))
+}
+
+/// The label of a volume, `Backup Volume 2`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct Label {
+    text: Vec<u8>,
+    number: u64,
+}
+
+impl Label {
+    fn parse(label: &[u8]) -> Option<Self> {
+        const NUMBER: &[u8] = b" Volume ";
+        let at = label
+            .windows(NUMBER.len())
+            .rposition(|part| part == NUMBER)?;
+        Some(Self {
+            text: label[..at].to_vec(),
+            number: decimal(Some(&label[at + NUMBER.len()..]))?,
+        })
+    }
+
+    fn is_before(&self, next: &Self) -> bool {
+        self.text == next.text && self.number.checked_add(1) == Some(next.number)
+    }
+}
+
+/// Whether `label` is that of a later volume. An archive of its own can have such
+/// a name as well.
+pub(super) fn is_later_label(label: &str) -> bool {
+    Label::parse(label.as_bytes()).is_some_and(|label| label.number > 1)
+}
+
+/// Whether `source` starts with such a label.
+pub(in crate::archive) fn has_later_label(source: &dyn ReadSource) -> Result<bool, ArchiveError> {
+    let label = Head::read(source)?.label;
+    Ok(label.is_some_and(|label| label.number > 1))
+}
+
+/// The file that the header at the start of a volume names.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct Rest {
+    name: Vec<u8>,
+    /// A GNU header has room for 100 bytes of a name.
+    cut_name: bool,
+    /// How much of the file is in the volumes before, holes included.
+    offset: u64,
+    /// How many of its stored bytes are left.
+    left: u64,
+}
+
+impl Rest {
+    fn names(&self, member: &[u8]) -> bool {
+        self.name == member || (self.cut_name && member.starts_with(&self.name))
+    }
+
+    /// Whether the rest of `member` is meant, of which `left` bytes are open.
+    fn continues(&self, member: &Member, left: u64) -> bool {
+        self.names(&member.name)
+            && self.left == left
+            && self.offset.checked_add(left) == Some(member.size)
+    }
+
+    /// Whether `member` is meant, which has its own header behind the one that
+    /// names it. GNU tar writes ahead, so folders and links can come first, and
+    /// the map of a sparse file can count as written.
+    fn announces(&self, member: &Member) -> bool {
+        self.names(&member.name)
+            && self.left <= member.stored
+            && self.offset.checked_add(self.left) == Some(member.size)
+    }
+}
+
+/// How a volume starts.
+#[derive(Clone, Debug)]
+struct Head {
+    /// The first block.
+    first: Found,
+    /// Where the archive goes on, behind the headers that only the volume has.
     data_at: u64,
-    /// How many bytes of a member are left there, when it says so.
-    left: Option<u64>,
+    label: Option<Label>,
+    rest: Option<Rest>,
 }
 
-/// The number at the end of a label, `Backup Volume 2`.
-fn labeled_number(label: &[u8]) -> Option<u64> {
-    let label = std::str::from_utf8(label).ok()?;
-    label.rsplit_once(" Volume ")?.1.parse().ok()
-}
+impl Head {
+    /// Whether the volume says that it is not the first one.
+    fn is_later(&self) -> bool {
+        self.rest.is_some() || self.label.as_ref().is_some_and(|label| label.number > 1)
+    }
 
-/// How `source` starts, when it is a volume after the first.
-fn start(source: &dyn ReadSource) -> Result<Option<Start>, ArchiveError> {
-    let mut at = 0;
-    let mut numbered = false;
-    // A label comes first, and at most two headers of PAX records follow it.
-    for _ in 0..4 {
-        let Some(header) = block(source, at)? else {
-            return Ok(None);
+    fn read(source: &dyn ReadSource) -> Result<Self, ArchiveError> {
+        let mut head = Self {
+            first: Found::at(source, 0)?,
+            data_at: 0,
+            label: None,
+            rest: None,
         };
-        if is_zero(&header) || !checksum_matches(&header) {
-            break;
+        if head.first != Found::Header {
+            return Ok(head);
         }
-        let size = unsigned(bytes(&header, field::SIZE)).ok().flatten();
-        let size = size.unwrap_or(0);
-        match header[field::TYPEFLAG] {
-            b'V' if at == 0 => {
-                numbered = labeled_number(text(&header, field::NAME)).is_some_and(|n| n > 1);
-                at += BLOCK;
+        if let Some(label) = block(source, 0)?.filter(|block| block[field::TYPEFLAG] == b'V') {
+            head.label = Label::parse(text(&label, field::NAME));
+            if head.label.is_none() {
+                return Ok(head);
             }
+            head.data_at = BLOCK;
+        }
+        let at = head.data_at;
+        let Some(header) = block(source, at)?.filter(checksum_matches) else {
+            return Ok(head);
+        };
+        let Ok(size) = size_of(&header) else {
+            return Ok(head);
+        };
+        match header[field::TYPEFLAG] {
             b'M' => {
-                return Ok(Some(Start {
-                    data_at: at + BLOCK,
-                    left: Some(size),
-                }));
+                let name = text(&header, field::NAME);
+                head.rest = Some(Rest {
+                    name: name.to_vec(),
+                    cut_name: name.len() == field::NAME.1,
+                    offset: unsigned(bytes(&header, field::GNU_OFFSET))
+                        .ok()
+                        .flatten()
+                        .unwrap_or(0),
+                    left: size,
+                });
+                head.data_at = at + BLOCK;
             }
             b'g' => {
-                let records = records(source, at, size)?;
-                let Some(length) = padded(size) else {
-                    return Ok(None);
+                let Ok(behind) = after(at, size) else {
+                    return Ok(head);
                 };
-                at += BLOCK + length;
-                if record(&records, "GNU.volume.filename").is_none() {
-                    continue;
+                let records = records(source, at, size)?;
+                if let Some(label) = record(&records, "GNU.volume.label").and_then(Label::parse) {
+                    head.label = Some(label);
+                    head.data_at = behind;
                 }
-                let left = decimal(record(&records, "GNU.volume.size"));
-                // The member that holds the rest, with its own records.
-                for _ in 0..2 {
-                    let Some(header) = block(source, at)? else {
-                        return Ok(None);
-                    };
-                    if !checksum_matches(&header) {
-                        return Ok(None);
-                    }
-                    at += BLOCK;
-                    if header[field::TYPEFLAG] != b'x' {
-                        return Ok(Some(Start { data_at: at, left }));
-                    }
-                    let size = unsigned(bytes(&header, field::SIZE)).ok().flatten();
-                    let Some(length) = padded(size.unwrap_or(0)) else {
-                        return Ok(None);
-                    };
-                    at += length;
+                if let Some(name) = record(&records, "GNU.volume.filename")
+                    && let Some(data_at) = behind_part(source, behind)?
+                {
+                    let number = |key| decimal(record(&records, key)).unwrap_or(0);
+                    head.rest = Some(Rest {
+                        name: name.to_vec(),
+                        cut_name: false,
+                        offset: number("GNU.volume.offset"),
+                        left: number("GNU.volume.size"),
+                    });
+                    head.data_at = data_at;
                 }
-                return Ok(None);
             }
-            _ => break,
+            _ => {}
         }
+        Ok(head)
     }
-    // The archive goes on with a whole member behind the label.
-    Ok(numbered.then_some(Start {
-        data_at: at,
-        left: None,
-    }))
 }
 
-/// Where the headers of an archive that is read volume by volume are.
-#[derive(Default)]
+/// Where the data of the member at `at` starts, which PAX volumes have for the
+/// rest of a file. Records of its own can come first.
+fn behind_part(source: &dyn ReadSource, mut at: u64) -> Result<Option<u64>, ArchiveError> {
+    for _ in 0..2 {
+        let Some(header) = block(source, at)?.filter(checksum_matches) else {
+            return Ok(None);
+        };
+        if header[field::TYPEFLAG] != b'x' {
+            return Ok(Some(at + BLOCK));
+        }
+        let Ok(behind) = size_of(&header).and_then(|size| after(at, size)) else {
+            return Ok(None);
+        };
+        at = behind;
+    }
+    Ok(None)
+}
+
+/// A member of the archive that has data.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct Member {
+    name: Vec<u8>,
+    /// Its size with the holes of a sparse file.
+    size: u64,
+    stored: u64,
+    /// Where its data ends, without the padding.
+    end: u64,
+    /// It is a file, and no folder, link or device.
+    file: bool,
+}
+
+/// The name in `header` itself.
+fn header_name(header: &Block) -> Vec<u8> {
+    let name = text(header, field::NAME);
+    match HeaderFormat::of(header) {
+        HeaderFormat::Ustar if !text(header, field::PREFIX).is_empty() => {
+            [text(header, field::PREFIX), b"/", name].concat()
+        }
+        _ => name.to_vec(),
+    }
+}
+
+/// Follows the headers of an archive that is read volume by volume.
+#[derive(Clone, Default)]
 struct Walk {
-    /// Where the next header is in the joined bytes, or where the data of the
-    /// last member ends.
+    /// Where the next header is in the joined bytes. This is past their end when
+    /// the data of a member goes on in the next volume.
     next: u64,
-    /// The size that PAX records give the next member.
+    /// Where what belongs to the header at `next` ends, when that is past the
+    /// end of the joined bytes, and whether another header follows there.
+    waits: Option<(u64, bool)>,
+    /// What records say of the next member.
+    name: Option<Vec<u8>>,
+    stored: Option<u64>,
     size: Option<u64>,
+    last: Option<Member>,
+    /// The block before `next` is zeros.
+    zeros: bool,
     ended: bool,
 }
 
 impl Walk {
+    /// From the start of `volume` alone, whose `head` is read. `None` when only
+    /// the volume before it says where its first header is.
+    fn alone(volume: &dyn ReadSource, head: &Head) -> Result<Option<Self>, ArchiveError> {
+        let mut walk = Self {
+            next: head.data_at,
+            ..Self::default()
+        };
+        let Some(rest) = &head.rest else {
+            return Ok(Some(walk));
+        };
+        // Records of its own can be in the volume before, so only the start of
+        // its name is sure.
+        let is_named = |member: &Member| {
+            let length = rest.name.len().min(member.name.len());
+            length > 0 && rest.name[..length] == member.name[..length]
+        };
+        let own = walk.clone().next_file(volume);
+        if !matches!(own, Ok(Some(member)) if is_named(&member)) {
+            if rest.offset == 0 && Found::at(volume, head.data_at)? != Found::Header {
+                return Ok(None);
+            }
+            walk.next = after(head.data_at, rest.left)? - BLOCK;
+        }
+        Ok(Some(walk))
+    }
+
     /// Follow the headers to the end of the archive, or of `source`.
     fn go_on(
         &mut self,
@@ -182,48 +372,167 @@ impl Walk {
     ) -> Result<(), ArchiveError> {
         while !self.ended && self.next < source.len() {
             budget.check()?;
-            let Some(header) = block(source, self.next)? else {
-                return Err(invalid("a volume ends inside a header"));
-            };
-            if is_zero(&header) {
-                self.next += BLOCK;
-                // The second block of the end can be in the next volume.
-                self.ended = self.next < source.len();
-                continue;
+            if !self.step(source)? {
+                break;
             }
-            if !checksum_matches(&header) {
-                return Err(invalid("a volume does not go on with a TAR header"));
-            }
-            let typeflag = header[field::TYPEFLAG];
-            let mut size = unsigned(bytes(&header, field::SIZE))
-                .map_err(|_| invalid("a TAR header has no valid size"))?
-                .unwrap_or(0);
-            if typeflag == b'x' {
-                let records = records(source, self.next, size)?;
-                self.size = decimal(record(&records, "size")).or(self.size);
-            } else if !matches!(typeflag, b'g' | b'L' | b'K') {
-                size = self.size.take().unwrap_or(size);
-            }
-            // Links, folders and devices have no data, and a label none.
-            if matches!(typeflag, b'1'..=b'6' | b'V') && !(typeflag == b'1' && size > 0) {
-                size = 0;
-            }
-            let mut next = self.next + BLOCK;
-            // The map of a GNU sparse file goes on in more blocks.
-            let mut more = typeflag == b'S' && header[field::GNU_IS_EXTENDED] != 0;
-            while more {
-                let Some(map) = block(source, next)? else {
-                    return Err(invalid("a volume ends inside a sparse map"));
-                };
-                more = map[504] != 0;
-                next += BLOCK;
-            }
-            self.next = padded(size)
-                .and_then(|size| next.checked_add(size))
-                .ok_or_else(|| invalid("a member is too large"))?;
         }
         Ok(())
     }
+
+    /// Go on to the next file, behind folders and links. `None` when `source`
+    /// ends before it.
+    fn next_file(&mut self, source: &dyn ReadSource) -> Result<Option<Member>, ArchiveError> {
+        while !self.zeros && self.next < source.len() && self.step(source)? {
+            if self.last.as_ref().is_some_and(|member| member.file) {
+                return Ok(self.last.clone());
+            }
+        }
+        Ok(None)
+    }
+
+    /// Read the header at `next`. `false` when what belongs to it goes on in the
+    /// next volume.
+    fn step(&mut self, source: &dyn ReadSource) -> Result<bool, ArchiveError> {
+        let at = self.next;
+        let Some(header) = block(source, at)? else {
+            return Err(invalid("a volume ends inside a header"));
+        };
+        self.waits = None;
+        self.last = None;
+        if is_zero(&header) {
+            self.next += BLOCK;
+            // The second block of the end can be in the next volume.
+            self.ended = self.zeros || self.next < source.len();
+            self.zeros = true;
+            return Ok(true);
+        }
+        if !checksum_matches(&header) {
+            return Err(invalid("a volume does not go on with a TAR header"));
+        }
+        let typeflag = header[field::TYPEFLAG];
+        let size = size_of(&header)?;
+        if matches!(typeflag, b'x' | b'g' | b'L' | b'K') {
+            let behind = after(at, size)?;
+            if behind > source.len() {
+                self.waits = Some((behind, true));
+                return Ok(false);
+            }
+            if typeflag == b'L' {
+                let mut name = records(source, at, size)?;
+                name.truncate(
+                    name.iter()
+                        .position(|&byte| byte == 0)
+                        .unwrap_or(name.len()),
+                );
+                self.name = Some(name);
+            } else if typeflag == b'x' {
+                let records = records(source, at, size)?;
+                let find = |key| record(&records, key);
+                if let Some(name) = find("GNU.sparse.name").or_else(|| find("path")) {
+                    self.name = Some(name.to_vec());
+                }
+                self.stored = decimal(find("size")).or(self.stored);
+                self.size = decimal(find("GNU.sparse.realsize"))
+                    .or_else(|| decimal(find("GNU.sparse.size")))
+                    .or(self.size);
+            }
+            self.next = behind;
+            return Ok(true);
+        }
+        let mut data_at = at + BLOCK;
+        // The map of a GNU sparse file goes on in more blocks.
+        let mut more = typeflag == b'S' && header[field::GNU_IS_EXTENDED] != 0;
+        while more {
+            let Some(map) = block(source, data_at)? else {
+                self.waits = Some((data_at + BLOCK, false));
+                return Ok(false);
+            };
+            more = map[504] != 0;
+            data_at += BLOCK;
+        }
+        let name = self.name.take().unwrap_or_else(|| header_name(&header));
+        let mut stored = self.stored.take().unwrap_or(size);
+        // Links, folders and devices have no data, and a label none.
+        if matches!(typeflag, b'1'..=b'6' | b'V') && !(typeflag == b'1' && stored > 0) {
+            stored = 0;
+        }
+        let holes = (typeflag == b'S')
+            .then(|| unsigned(bytes(&header, field::GNU_REALSIZE)).ok().flatten())
+            .flatten();
+        self.next = after(data_at - BLOCK, stored)?;
+        self.last = Some(Member {
+            name,
+            size: self.size.take().or(holes).unwrap_or(stored),
+            stored,
+            end: data_at + stored,
+            file: matches!(typeflag, b'0' | 0 | b'7' | b'S'),
+        });
+        Ok(true)
+    }
+
+    /// Whether the archive goes on behind `end`, the end of the volume, without
+    /// the data of a file: with a header, the records of one, or the end.
+    fn runs_on(&self, end: u64) -> bool {
+        !self.ended && (self.waits.is_some() || self.next == end)
+    }
+}
+
+/// How sure it is that a volume follows another one.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Joint {
+    /// Its headers say so.
+    Marked,
+    /// It is a later volume of some set, and starts with a whole member. Only its
+    /// name says that it is this set.
+    Later,
+    /// It starts with a whole member, and nothing says that it is a volume.
+    ByName,
+}
+
+/// How the archive that `walk` followed to `end` goes on in a volume that starts
+/// with `head`, or `None` when that is no volume behind it. `label` is that of the
+/// volume before, and `joined` has the new volume at its end.
+fn joint(
+    walk: &Walk,
+    end: u64,
+    label: Option<&Label>,
+    head: &Head,
+    joined: &dyn ReadSource,
+) -> Result<Option<Joint>, ArchiveError> {
+    let in_order = match (label, &head.label) {
+        (Some(label), Some(next)) => label.is_before(next),
+        (label, next) => label.is_none() && next.is_none(),
+    };
+    if !in_order {
+        return Ok(None);
+    }
+    if walk.waits.is_none() && walk.next > end {
+        let fits = (walk.last.as_ref().zip(head.rest.as_ref())).is_some_and(|(member, rest)| {
+            (member.end.checked_sub(end)).is_some_and(|left| rest.continues(member, left))
+        });
+        return Ok(fits.then_some(Joint::Marked));
+    }
+    let next = Found::at(joined, end)?;
+    if walk.zeros {
+        return Ok((next == Found::Zeros).then_some(Joint::Marked));
+    }
+    // The header that comes next has to be where the records before it end.
+    let mut own = walk.clone();
+    let file = match own.next_file(joined) {
+        Ok(file) => file,
+        Err(ArchiveError::InvalidArchive(_)) => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let announced = head.rest.as_ref().zip(file);
+    if announced.is_some_and(|(rest, file)| !rest.announces(&file)) {
+        return Ok(None);
+    }
+    let marked = walk.waits.is_some() || next == Found::Zeros || head.label.is_some();
+    Ok(Some(match &head.rest {
+        _ if marked => Joint::Marked,
+        Some(_) => Joint::Later,
+        None => Joint::ByName,
+    }))
 }
 
 /// The number in a file name that counts volumes: the last run of digits.
@@ -257,11 +566,27 @@ impl Numbered {
         os_string_from_bytes(name)
     }
 
-    /// The names that the volume before this one can have.
+    /// The names that the volume before this one can have. Before `x-10.tar`
+    /// comes `x-9.tar`, or `x-09.tar`.
     fn before(&self) -> Vec<OsString> {
-        let numbered = self.number.checked_sub(1).map(|number| self.name(number));
+        let Some(number) = self.number.checked_sub(1) else {
+            return Vec::new();
+        };
+        let padded = self.number.checked_ilog10().unwrap_or(0) as usize + 1 < self.width;
+        let shorter = number.checked_ilog10().unwrap_or(0) as usize + 1 < self.width;
+        let plain = (!padded && shorter).then(|| {
+            Self {
+                width: 1,
+                ..self.clone()
+            }
+            .name(number)
+        });
         let first = (self.number == 2).then(|| self.without_number()).flatten();
-        numbered.into_iter().chain(first).collect()
+        plain
+            .into_iter()
+            .chain([self.name(number)])
+            .chain(first)
+            .collect()
     }
 
     /// The name of a first volume without a number: `x.tar` before `x.tar-2`,
@@ -273,6 +598,13 @@ impl Numbered {
         }
         name.extend_from_slice(&self.after);
         (!name.is_empty()).then(|| os_string_from_bytes(name))
+    }
+
+    fn following(self) -> Option<Self> {
+        Some(Self {
+            number: self.number.checked_add(1)?,
+            ..self
+        })
     }
 }
 
@@ -289,6 +621,8 @@ fn second_names(first: &[u8]) -> Vec<Numbered> {
         names.push(([first, separator].concat(), Vec::new()));
         names.push(([stem, separator].concat(), extension.to_vec()));
     }
+    // `x-12.tar` does not follow `x-1.tar`.
+    names.retain(|(before, _)| !before.last().is_some_and(u8::is_ascii_digit));
     names
         .into_iter()
         .map(|(before, after)| Numbered {
@@ -300,10 +634,10 @@ fn second_names(first: &[u8]) -> Vec<Numbered> {
         .collect()
 }
 
-/// The set that a volume belongs to, joined, and how many volumes it has.
-pub(in crate::archive) struct VolumeSet {
-    pub source: JoinedSource,
-    pub volumes: usize,
+/// The names that the volume after `name`, the first one, can have.
+fn next_names(name: &[u8]) -> Vec<Numbered> {
+    let own = Numbered::parse(name).and_then(Numbered::following);
+    own.into_iter().chain(second_names(name)).collect()
 }
 
 struct Finder<'a> {
@@ -340,16 +674,20 @@ impl<'a> Finder<'a> {
         Ok(())
     }
 
-    /// Add the file `name` as the next volume. `None` when there is none.
-    fn take(&mut self, name: OsString) -> Result<Option<PartSource>, ArchiveError> {
-        self.budget.check()?;
+    fn resolve(&self, name: OsString) -> Result<Arc<super::super::source::PartFile>, ArchiveError> {
         let index = self.parts.files().len() as u64;
-        match self.parts.resolve(
+        self.parts.resolve(
             SidecarKind::Volume { index },
             SidecarReference::Derived(name),
             &self.chain,
             self.budget,
-        ) {
+        )
+    }
+
+    /// Add the file `name` as the next volume. `None` when there is none.
+    fn take(&mut self, name: OsString) -> Result<Option<PartSource>, ArchiveError> {
+        self.budget.check()?;
+        match self.resolve(name) {
             Ok(file) => {
                 self.chain.push(file.key());
                 Ok(Some(PartSource::new(Arc::clone(&self.parts), file)))
@@ -359,238 +697,358 @@ impl<'a> Finder<'a> {
         }
     }
 
+    /// Leave out the last file, which is no volume of the set.
+    fn forget_last(&mut self) {
+        self.chain.pop();
+        if let Some(last) = self.parts.files().last() {
+            self.parts.forget(last);
+        }
+    }
+
     fn missing(&self, name: OsString) -> ArchiveError {
-        let index = self.parts.files().len() as u64;
-        self.parts
-            .resolve(
-                SidecarKind::Volume { index },
-                SidecarReference::Derived(name),
-                &self.chain,
-                self.budget,
-            )
+        self.resolve(name)
             .err()
             .unwrap_or(ArchiveError::SourceChanged)
     }
 }
 
-/// Whether `source`, the file `selected`, is a later volume of a set, or has a
-/// file beside it that is the volume after it. This reads no more than the
-/// first headers of each.
-pub(in crate::archive) fn is_volume(
-    selected: &Path,
-    source: &dyn ReadSource,
-    sidecars: Option<&SidecarPolicy>,
+/// Where the selected file is, and which files beside it may be read.
+#[derive(Clone, Copy)]
+struct Place<'a> {
+    selected: &'a Path,
+    sidecars: Option<&'a SidecarPolicy>,
+    budget: &'a TraversalBudget,
+}
+
+impl<'a> Place<'a> {
+    fn finder(&self) -> Result<Finder<'a>, ArchiveError> {
+        Finder::new(self.selected, self.sidecars, self.budget)
+    }
+
+    /// The volume before the one that is called `name`, and its name.
+    fn before(&self, name: &OsStr) -> Result<Option<(OsString, PartSource)>, ArchiveError> {
+        let Some(numbers) = Numbered::parse(name.as_encoded_bytes()) else {
+            return Ok(None);
+        };
+        for name in numbers.before() {
+            let mut finder = self.finder()?;
+            finder.select(self.selected)?;
+            if let Some(volume) = finder.take(name.clone())? {
+                return Ok(Some((name, volume)));
+            }
+        }
+        Ok(None)
+    }
+}
+
+/// The first volume of the set that the selected file can belong to.
+struct First {
+    name: OsString,
+    /// The volume before it, which its label asks for and that is not there.
+    lacks: Option<OsString>,
+}
+
+impl First {
+    /// Go back from the selected file, `source`, as long as the volumes do not
+    /// start an archive.
+    fn find(place: Place<'_>, source: &dyn ReadSource) -> Result<Self, ArchiveError> {
+        let mut name = place.selected.file_name().unwrap_or_default().to_owned();
+        let mut head = Head::read(source)?;
+        loop {
+            place.budget.check()?;
+            let before = match place.before(&name)? {
+                Some((before, volume)) => {
+                    let other = Head::read(&volume)?;
+                    let goes_back = head.rest.is_some()
+                        || head.first == Found::Other
+                        || other.first == Found::Other
+                        || runs_on(&volume, &other, place.budget)?;
+                    if goes_back {
+                        (name, head) = (before, other);
+                        continue;
+                    }
+                    None
+                }
+                None => Numbered::parse(name.as_encoded_bytes())
+                    .and_then(|numbers| numbers.before().into_iter().next()),
+            };
+            let labeled = head.label.as_ref().is_some_and(|label| label.number > 1);
+            if head.rest.is_none() {
+                let lacks = before.filter(|_| labeled);
+                return Ok(Self { name, lacks });
+            }
+            return Err(match before {
+                Some(before) => place.finder()?.missing(before),
+                None => ArchiveError::Unsupported(
+                    "this file is a later volume of a TAR archive, and its name has no number that leads to the first one".into(),
+                ),
+            });
+        }
+    }
+}
+
+/// Whether the archive in `volume` goes on behind it, and not inside of a file.
+fn runs_on(
+    volume: &dyn ReadSource,
+    head: &Head,
     budget: &TraversalBudget,
 ) -> Result<bool, ArchiveError> {
-    let Some(header) = block(source, 0)? else {
-        return Ok(false);
-    };
-    let Some(name) = selected.file_name() else {
-        return Ok(false);
-    };
-    let name = name.as_encoded_bytes();
-    if !is_zero(&header) && !checksum_matches(&header) {
-        return Ok(false);
-    }
-    if start(source)?.is_some() {
+    let Some(mut walk) = Walk::alone(volume, head)? else {
         return Ok(true);
-    }
-    // One that starts with a whole member, or has only the end of the archive,
-    // follows a later volume that has no end.
-    if let Ok(Some((_, before))) = volume_before(selected, name, sidecars, budget)
-        && start(&before)?.is_some()
-        && runs_on(&before, budget)?
-    {
-        return Ok(true);
-    }
-    if is_zero(&header) {
-        return Ok(false);
-    }
-    let mut finder = Finder::new(selected, sidecars, budget)?;
-    finder.select(selected)?;
-    for numbers in next_names(name) {
-        // A file that may not be read is no volume here. The open says so.
-        let known = finder.chain.len();
-        if let Ok(Some(volume)) = finder.take(numbers.name(numbers.number)) {
-            if start(&volume)?.is_some() {
-                return Ok(true);
-            }
-            finder.forget_last(known);
-        }
-    }
-    Ok(false)
-}
-
-/// Whether the archive goes on after `volume` with a whole member, or with the
-/// end of the archive: its last member is complete, and nothing ends it.
-fn runs_on(volume: &dyn ReadSource, budget: &TraversalBudget) -> Result<bool, ArchiveError> {
-    let mut walk = Walk::default();
-    if let Some(Start { data_at, left }) = start(volume)? {
-        walk.next = padded(left.unwrap_or(0))
-            .and_then(|left| data_at.checked_add(left))
-            .unwrap_or(u64::MAX);
-    }
-    Ok(walk.go_on(volume, budget).is_ok() && !walk.ended && walk.next == volume.len())
-}
-
-/// The names that the volume after `name`, the first one, can have.
-fn next_names(name: &[u8]) -> Vec<Numbered> {
-    let own = Numbered::parse(name).map(|own| Numbered {
-        number: own.number + 1,
-        ..own
-    });
-    own.into_iter().chain(second_names(name)).collect()
-}
-
-/// The volume before the one that is called `name`, and its name.
-fn volume_before(
-    selected: &Path,
-    name: &[u8],
-    sidecars: Option<&SidecarPolicy>,
-    budget: &TraversalBudget,
-) -> Result<Option<(OsString, PartSource)>, ArchiveError> {
-    let Some(numbers) = Numbered::parse(name) else {
-        return Ok(None);
     };
-    for name in numbers.before() {
-        let mut finder = Finder::new(selected, sidecars, budget)?;
-        finder.select(selected)?;
-        if let Some(volume) = finder.take(name.clone())? {
-            return Ok(Some((name, volume)));
-        }
-    }
-    Ok(None)
+    Ok(walk.go_on(volume, budget).is_ok() && walk.runs_on(volume.len()))
 }
 
-/// The name of the first volume of the set that the file `selected` belongs
-/// to.
-fn first_volume(
-    selected: &Path,
-    source: &dyn ReadSource,
-    sidecars: Option<&SidecarPolicy>,
-    budget: &TraversalBudget,
-) -> Result<OsString, ArchiveError> {
-    let mut name = selected.file_name().unwrap_or_default().to_owned();
-    let mut continues = start(source)?.is_some();
-    loop {
-        budget.check()?;
-        let bytes = name.as_encoded_bytes();
-        match volume_before(selected, bytes, sidecars, budget)? {
-            Some((before, volume)) if continues || runs_on(&volume, budget)? => {
-                continues = start(&volume)?.is_some();
-                name = before;
+/// The set that a volume belongs to, joined.
+pub(in crate::archive) struct VolumeSet {
+    pub source: JoinedSource,
+    pub volumes: usize,
+    /// The first volume that only its name puts behind the one before it.
+    pub by_name: Option<OsString>,
+}
+
+/// Where a row of volumes stops.
+enum Stop {
+    /// The archive ends.
+    End,
+    /// The volume with this name is not there.
+    Missing(OsString),
+    /// The file that comes next is another one, for this reason. Its header
+    /// says that it is a volume.
+    Wrong(String, bool),
+}
+
+/// The volumes that follow each other from the first one on.
+struct Row {
+    names: Vec<OsString>,
+    source: JoinedSource,
+    joints: Vec<Joint>,
+    stop: Stop,
+}
+
+impl Row {
+    fn follow(place: Place<'_>, first: &OsStr) -> Result<Self, ArchiveError> {
+        let mut finder = place.finder()?;
+        if place.selected.file_name() == Some(first) {
+            finder.select(place.selected)?;
+        } else if finder.take(first.to_owned())?.is_none() {
+            return Err(finder.missing(first.to_owned()));
+        }
+        let mut row = Self {
+            names: vec![first.to_owned()],
+            source: JoinedSource::with_skips(Arc::clone(&finder.parts), &[])?,
+            joints: Vec::new(),
+            stop: Stop::End,
+        };
+        let mut namings = next_names(first.as_encoded_bytes());
+        // An archive that is alone is not read here.
+        let mut alone = true;
+        for numbers in &namings {
+            if finder.take(numbers.name(numbers.number))?.is_some() {
+                finder.forget_last();
+                alone = false;
+                break;
             }
-            _ if !continues => return Ok(name),
-            _ => {
-                let Some(missing) =
-                    Numbered::parse(bytes).and_then(|numbers| numbers.before().into_iter().next())
-                else {
-                    return Err(ArchiveError::Unsupported(
-                        "this file is a later volume of a TAR archive, and its name has no number that leads to the first one".into(),
-                    ));
+        }
+        let missing = |namings: &[Numbered]| {
+            let names = namings.first().map(|numbers| numbers.name(numbers.number));
+            Stop::Missing(names.unwrap_or_default())
+        };
+        if alone {
+            row.stop = missing(&namings);
+            return Ok(row);
+        }
+        let mut label = Head::read(&row.source)?.label;
+        let mut skips = vec![0];
+        let mut walk = Walk::default();
+        loop {
+            walk.go_on(&row.source, place.budget)?;
+            if walk.ended {
+                return Ok(row);
+            }
+            let end = row.source.len();
+            let mut next = None;
+            let mut wrong = None;
+            for numbers in &namings {
+                let name = numbers.name(numbers.number);
+                let Some(volume) = finder.take(name.clone())? else {
+                    continue;
                 };
-                return Err(Finder::new(selected, sidecars, budget)?.missing(missing));
+                let head = Head::read(&volume)?;
+                let mut skips = skips.clone();
+                skips.push(head.data_at);
+                let joined = JoinedSource::with_skips(Arc::clone(&finder.parts), &skips)?;
+                if let Some(joint) = joint(&walk, end, label.as_ref(), &head, &joined)? {
+                    next = Some((name, numbers.clone(), head, joint));
+                    break;
+                }
+                finder.forget_last();
+                if !matches!(wrong, Some(Stop::Wrong(_, true))) {
+                    let name = name.to_string_lossy();
+                    let message = match &walk.last {
+                        Some(member) if walk.next > end => format!(
+                            "“{}” is not continued in the volume “{name}”",
+                            String::from_utf8_lossy(&member.name)
+                        ),
+                        _ => format!(
+                            "the volume “{name}” does not go on where the one before it ends"
+                        ),
+                    };
+                    wrong = Some(Stop::Wrong(message, head.rest.is_some()));
+                }
             }
+            let Some((name, numbers, head, joint)) = next else {
+                // One zero block at the end of the last volume ends it as well.
+                row.stop = if walk.zeros {
+                    Stop::End
+                } else {
+                    wrong.unwrap_or_else(|| missing(&namings))
+                };
+                return Ok(row);
+            };
+            namings = numbers.following().into_iter().collect();
+            label = head.label;
+            skips.push(head.data_at);
+            row.names.push(name);
+            row.joints.push(joint);
+            row.source = JoinedSource::with_skips(Arc::clone(&finder.parts), &skips)?;
         }
+    }
+
+    /// Whether these are volumes, and not archives of their own whose names
+    /// count and that have no end marker. At least one header has to say so, or
+    /// all have to have the size that GNU tar gives its volumes.
+    fn is_set(&self, sizes: &[u64]) -> bool {
+        self.joints.iter().any(|&joint| joint != Joint::ByName)
+            || matches!(sizes, [first, between @ .., last]
+                if between.iter().all(|size| size == first)
+                    && last <= first
+                    && first % RECORD == 0
+                    && last % RECORD == 0)
     }
 }
 
-/// The volumes of the set that the file `selected` belongs to, joined, for one
-/// that [`is_volume`] says is one. `None` when the archive ends in it, or the
-/// file beside it does not go on with it.
+/// Whether an archive has its end, when that is known.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::archive) enum Ending {
+    Unknown,
+    There,
+    Missing,
+}
+
+/// Whether `source` says by itself that it is a later volume, so that it is not
+/// to be opened alone.
+pub(in crate::archive) fn is_later_volume(source: &dyn ReadSource) -> Result<bool, ArchiveError> {
+    Ok(Head::read(source)?.is_later())
+}
+
+/// Whether `name` is that of a TAR volume, `x-2.tar`, `x.tar-2` or `x.tar.002`,
+/// and not that of a compressed TAR.
+fn is_volume_name(name: &[u8]) -> bool {
+    let name = name.to_ascii_lowercase();
+    let after = name.windows(4).rposition(|part| part == b".tar");
+    after.is_some_and(|at| {
+        (name[at + 4..].iter()).all(|byte| byte.is_ascii_digit() || b"-._ ".contains(byte))
+    })
+}
+
+/// Whether to look for other volumes beside a file whose start is `head`.
+fn looks_beside(
+    name: &[u8],
+    source: &dyn ReadSource,
+    head: &Head,
+    ending: Ending,
+    budget: &TraversalBudget,
+) -> Result<bool, ArchiveError> {
+    // It can start inside a long name, or have only the end of the archive. Many
+    // other files start with zeros, such as disk images.
+    if head.first != Found::Header {
+        return Ok(is_volume_name(name));
+    }
+    if head.is_later() {
+        return Ok(true);
+    }
+    let ends = match ending {
+        Ending::There => true,
+        Ending::Missing => false,
+        Ending::Unknown => {
+            let mut walk = Walk::default();
+            walk.go_on(source, budget).is_ok() && (walk.ended || walk.zeros)
+        }
+    };
+    // The last volume can start with a whole member and has the end.
+    let numbered = || Numbered::parse(name).is_some_and(|numbers| numbers.number > 1);
+    Ok(!ends || (!cfg!(target_os = "macos") && numbered()))
+}
+
+/// The volumes of the set that the file `selected` belongs to, joined. `None`
+/// when it is an archive of its own, or no TAR.
+///
+/// A set that lacks its end is refused, and the missing or wrong volume is
+/// named: what is there would look like the whole archive.
 pub(in crate::archive) fn open_set(
     selected: &Path,
     source: &dyn ReadSource,
+    ending: Ending,
     sidecars: Option<&SidecarPolicy>,
     budget: &TraversalBudget,
 ) -> Result<Option<VolumeSet>, ArchiveError> {
     let Some(name) = selected.file_name() else {
         return Ok(None);
     };
-    let first = first_volume(selected, source, sidecars, budget)?;
-    let later = first != name;
-    let mut finder = Finder::new(selected, sidecars, budget)?;
-    if !later {
-        finder.select(selected)?;
-    } else if finder.take(first.clone())?.is_none() {
-        return Err(finder.missing(first));
+    let head = Head::read(source)?;
+    if !looks_beside(name.as_encoded_bytes(), source, &head, ending, budget)? {
+        return Ok(None);
     }
-    let mut namings = next_names(first.as_encoded_bytes());
-    let mut skips = vec![0];
-    let mut walk = Walk::default();
-    loop {
-        let joined = JoinedSource::with_skips(Arc::clone(&finder.parts), &skips)?;
-        walk.go_on(&joined, budget)?;
-        let volumes = skips.len();
-        if walk.ended {
-            return Ok((volumes > 1).then_some(VolumeSet {
-                source: joined,
-                volumes,
-            }));
-        }
-        let end = joined.len();
-        let mut next = None;
-        for numbers in &namings {
-            let name = numbers.name(numbers.number);
-            let known = finder.chain.len();
-            let Some(volume) = finder.take(name.clone())? else {
-                continue;
-            };
-            let left = walk.next.saturating_sub(end);
-            let fits = match start(&volume)? {
-                Some(Start {
-                    data_at,
-                    left: Some(bytes),
-                }) => (padded(bytes) == Some(left)).then_some(data_at),
-                Some(Start {
-                    data_at,
-                    left: None,
-                }) => (left == 0).then_some(data_at),
-                // A volume that starts with a whole member says nothing of
-                // the set. It goes on with one that is known.
-                None => (left == 0 && volumes > 1).then_some(0),
-            };
-            if let Some(data_at) = fits {
-                next = Some((numbers.clone(), data_at));
-                break;
-            }
-            if later || volumes > 1 {
-                return Err(invalid(format!(
-                    "the volume “{}” does not go on where the one before it ends",
+    let place = Place {
+        selected,
+        sidecars,
+        budget,
+    };
+    let mut first = First::find(place, source)?;
+    let mut row = Row::follow(place, &first.name);
+    let holds = |row: &Result<Row, ArchiveError>| {
+        (row.as_ref()).is_ok_and(|row| row.names.iter().any(|volume| volume == name))
+    };
+    if !holds(&row) {
+        if head.rest.is_some() {
+            return Err(match row?.stop {
+                Stop::Wrong(message, _) => invalid(message),
+                Stop::Missing(name) => place.finder()?.missing(name),
+                Stop::End => invalid(format!(
+                    "“{}” is a later volume of a TAR archive, and the files before it are not",
                     name.to_string_lossy()
-                )));
-            }
-            finder.forget_last(known);
+                )),
+            });
         }
-        let Some((numbers, data_at)) = next else {
-            // One volume alone, or the last one lacks the end of the archive.
-            if volumes == 1 && !later {
-                return Ok(None);
-            }
-            return match namings.first() {
-                Some(numbers) if walk.next > end => {
-                    Err(finder.missing(numbers.name(numbers.number)))
-                }
-                _ => Ok(Some(VolumeSet {
-                    source: joined,
-                    volumes,
-                })),
-            };
+        if head.first == Found::Other {
+            return Ok(None);
+        }
+        first = First {
+            name: name.to_owned(),
+            lacks: None,
         };
-        namings = vec![Numbered {
-            number: numbers.number + 1,
-            ..numbers
-        }];
-        skips.push(data_at);
+        row = Row::follow(place, name);
     }
-}
-
-impl Finder<'_> {
-    /// Leave out the last file, which is no volume of the set.
-    fn forget_last(&mut self, known: usize) {
-        self.chain.truncate(known);
-        if let Some(last) = self.parts.files().last() {
-            self.parts.forget(last);
-        }
+    let row = row?;
+    let volumes = row.names.len();
+    let sizes: Vec<_> = (row.source.parts().files().iter())
+        .map(|file| file.len())
+        .collect();
+    match row.stop {
+        Stop::Wrong(message, true) if volumes == 1 => Err(invalid(message)),
+        _ if volumes == 1 || !row.is_set(&sizes) => Ok(None),
+        Stop::Wrong(message, _) => Err(invalid(message)),
+        Stop::Missing(name) => Err(place.finder()?.missing(name)),
+        Stop::End => match first.lacks {
+            Some(before) => Err(place.finder()?.missing(before)),
+            None => Ok(Some(VolumeSet {
+                source: row.source,
+                volumes,
+                by_name: (row.joints.iter())
+                    .position(|&joint| joint != Joint::Marked)
+                    .map(|at| row.names[at + 1].clone()),
+            })),
+        },
     }
 }

@@ -4016,7 +4016,7 @@ fn prepare_transfer(
             )
         });
     let error = match extracted {
-        Ok(report) if report.is_whole() => {
+        Ok(report) if report.is_complete() => {
             let written = written_items(document, items, &report.changed_names);
             return match outgoing.publish(&written, &report.changed_names) {
                 Ok(paths) => Ok(Completed::TransferPrepared(TransferItems {
@@ -4038,6 +4038,7 @@ fn prepare_transfer(
             .clone()
             .or_else(|| report.unread_file())
             .or_else(|| damaged_transfer(&report))
+            .or_else(|| incomplete_transfer(&report))
             .unwrap_or_else(|| ArchiveError::Io("the items could not be extracted".into())),
         Err(error) => error,
     };
@@ -4047,6 +4048,27 @@ fn prepare_transfer(
         error.to_string()
     });
     Err(error)
+}
+
+/// What a transfer would lack, such as a device or a link that leads out of its
+/// folder. Rows that were cut would leave the archive with it.
+fn incomplete_transfer(report: &ExtractionReport) -> Option<ArchiveError> {
+    let missing = report
+        .skipped
+        .iter()
+        .find(|output| output.reason.is_missing())?;
+    let others = match report.left_out() {
+        1 => String::new(),
+        count => format!(
+            " and {}",
+            super::counted(count - 1, "other item", "other items")
+        ),
+    };
+    Some(ArchiveError::Unsupported(format!(
+        "“{}”{others} would be missing: {}. Use Extract to get the rest",
+        arcforge_core::archive::escape_display(&missing.path),
+        super::activity_log::skip_reason(missing.reason)
+    )))
 }
 
 /// Why rows of a damaged archive are not passed on, though each of them could

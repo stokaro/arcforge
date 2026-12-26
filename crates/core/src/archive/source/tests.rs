@@ -2832,9 +2832,20 @@ fn an_archive_that_needs_nothing_beside_it_leaves_its_folder_unopened() {
     encoder.write_all(&tar_of("notes.txt", b"hello")).unwrap();
     let tar_gz = folder.write("notes.tar.gz", &encoder.finish().unwrap());
     let zip = folder.write("notes.zip", &zip(&[("notes.txt", b"hello")]));
-    for path in [&tar_gz, &zip] {
+    let mut paths = vec![tar_gz, zip];
+    if cfg!(not(arcforge_variant = "unpacker-free")) {
+        paths.push(folder.write("notes.tar", &tar_of("notes.txt", b"hello")));
+        // This number can be that of a volume. Only macOS asks the user.
+        if cfg!(target_os = "macos") {
+            paths.push(folder.write("notes-2.tar", &tar_of("notes.txt", b"hello")));
+        }
+    }
+    for path in &paths {
         open_plainly(path, &CancellationToken::new()).unwrap();
     }
+    // The last volume of a TAR can be only zeros, but so can any other file.
+    let zeros = folder.write("disk-2.img", &[0; 4096]);
+    assert!(open_plainly(&zeros, &CancellationToken::new()).is_err());
     assert_eq!(root_opens(&folder.0), 0);
 }
 

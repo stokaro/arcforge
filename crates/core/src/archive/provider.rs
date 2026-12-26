@@ -1134,7 +1134,9 @@ fn read_zip_from(
             compressed_size,
             uncompressed_size,
             comment_hex: hex(&footer.comment),
-            warnings: ZIP_NOTES.map(str::to_owned).to_vec(),
+            warnings: (ZIP_NOTES.map(str::to_owned).into_iter())
+                .chain(behind.caution())
+                .collect(),
         },
         source: SourceState {
             path,
@@ -1262,13 +1264,16 @@ impl ArchiveSession for SourceState {
         ))
     }
 
+    fn cautions(&self) -> Vec<String> {
+        self.behind.caution().into_iter().collect()
+    }
+
     fn unlisted_part(&self) -> Option<String> {
-        let Behind {
-            bytes: count,
-            only_zeros,
-        } = self.behind;
-        (count != 0 && !only_zeros)
-            .then(|| format!("its file also has {} behind the archive", bytes(count)))
+        let count = self.behind.other_data()?;
+        Some(format!(
+            "its file also has {} behind the archive",
+            bytes(count)
+        ))
     }
 
     fn source_length(&self) -> Option<u64> {

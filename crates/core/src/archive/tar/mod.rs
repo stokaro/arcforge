@@ -68,6 +68,24 @@ use session::{Outer, Stamp, TarSession};
 /// The provider ID in descriptors and support records.
 pub const TAR_PROVIDER: &str = "tar-rs";
 
+/// Many healthy archives lack the end marker, so this is no damage.
+pub(in crate::archive) const NO_END_MARKER: &str = "The archive has no end marker. Every complete member was read. If the archive was cut off, or is one volume of a set, other files are missing.";
+
+/// What a list and an extraction say of an archive that may be a part of one.
+/// A compressed stream has an end of its own, and is no volume.
+fn cautions(listing: &parse::Listing, label: Option<&str>, compressed: bool) -> Vec<String> {
+    let mut cautions = Vec::new();
+    if !compressed && listing.damage.is_none() && listing.end == End::Missing {
+        cautions.push(NO_END_MARKER.to_owned());
+    }
+    if let Some(label) = label.filter(|label| volumes::is_later_label(label)) {
+        cautions.push(format!(
+            "The label “{label}” can mean that this is a later volume of a set. Then the files of the volumes before it are missing."
+        ));
+    }
+    cautions
+}
+
 /// A TAR header layout family. The IDs are the support record IDs in
 /// `docs/formats.md`.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize)]
@@ -745,10 +763,13 @@ fn finish_open(
              before them was read."
                 .into(),
         ),
-        (None, End::Missing) => {
+        (None, End::Missing) if outer.is_some() => {
             warnings.push("The archive has no end marker. Every complete member was read.".into())
         }
+        // One of the cautions.
+        (None, End::Missing) => {}
     }
+    warnings.extend(cautions(&listing, label.as_deref(), outer.is_some()));
     if listing.trailing_data {
         warnings.push("Data that is not part of the archive follows its end marker.".into());
     }

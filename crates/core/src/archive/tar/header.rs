@@ -61,6 +61,8 @@ pub(super) mod field {
     pub const STAR_PREFIX: (usize, usize) = (345, 131);
     pub const GNU_ATIME: (usize, usize) = (345, 12);
     pub const GNU_CTIME: (usize, usize) = (357, 12);
+    /// Where the rest of a file starts that a later volume has.
+    pub const GNU_OFFSET: (usize, usize) = (369, 12);
     pub const GNU_SPARSE: usize = 386;
     pub const GNU_IS_EXTENDED: usize = 482;
     pub const GNU_REALSIZE: (usize, usize) = (483, 12);

@@ -314,7 +314,7 @@ case.
 | Empty entry, 0 bytes | Exit 4, `unsupported`: "no registered provider recognized this archive". As a file: 5, `empty` | Classify the copy as a file is classified: "“empty.zip” in “children.zip” is empty". Do not offer Open Archive for a recorded size of 0 |
 | Empty archive, a 22-byte end record | Opens with 0 entries | Opens, empty |
 | Text under an archive name (`fake.zip`) | Exit 4, `unsupported`, as above. As a file: 6, `not_archive` | The open-failure alert, not an archive, with Open in Default App |
-| A local header signature and random bytes; the first half of a ZIP | Exit 4, `unsupported`: "requires a ZIP EOCD ending at EOF; trailing data is not supported". As a file: 8, `incomplete` | The alert says incomplete, as for a file |
+| A local header signature and random bytes; the first half of a ZIP | Exit 4, `unsupported`: "no ZIP EOCD that fits the archive is at its end". As a file: 8, `incomplete` | The alert says incomplete, as for a file |
 | A ZIP named `zip-named.txt` | Opens by its signature | Offered when the peek sees the signature; Open As otherwise |
 | A PNG with a ZIP at byte 1,024 | Exit 16, `interpretation_required`, `zip@1024`; `--inner ID=zip` opens it | The Open As alert, as for a file |
 | A folder entry | Exit 4: "entry 7 is not a file, so it cannot be opened as an archive" | Folders keep Open Folder |

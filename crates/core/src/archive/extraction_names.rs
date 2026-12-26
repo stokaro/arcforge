@@ -628,6 +628,12 @@ pub(in crate::archive) fn below_destination(path: &str, directory: bool) -> Opti
     Some(Cow::Owned(names.join("/")))
 }
 
+/// The path that `path`, which can end with a slash, has below a folder that
+/// everything is extracted to. `None` when it leads out of it.
+pub fn path_below(path: &str, directory: bool) -> Option<Cow<'_, str>> {
+    below_destination(path.trim_end_matches('/'), directory)
+}
+
 /// Refuse a path that [`below_destination`] could not bring into the
 /// destination, or that is out of the bounds of an extraction. Its names are
 /// checked by [`NameRules::problem`], and get others where they do not fit.

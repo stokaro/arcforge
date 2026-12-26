@@ -12,7 +12,7 @@ use std::{
 use serde::Serialize;
 
 use super::destination::DestinationParent;
-use super::extraction::plan_conversion_paths;
+use super::extraction::{has_relative_name, plan_conversion_paths};
 use super::{
     ArchiveError, ArchiveSnapshot, CancellationToken, ChangedName, EntryId, EntryKind,
     ExtractionLimits, MetadataAction, MetadataField, MetadataOperation, builtin_registry,
@@ -124,6 +124,9 @@ pub struct ConversionReview {
     /// entry before them has theirs.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub changed_names: Vec<ChangedName>,
+    /// How many entries have another path in the new archive because theirs
+    /// starts at the root of a disk, or has empty, `.` or `..` parts.
+    pub relative_paths: u64,
     pub total_bytes: Option<u64>,
     pub effects: Vec<ConversionEffect>,
     /// Additional consent required by this plan. Reviewing the listing reads no additional payload.
@@ -238,6 +241,7 @@ fn review_for_target(
             .is_some_and(|text| !text.is_empty());
     let mut encrypted_contents = false;
     let mut all_sizes_known = true;
+    let mut relative_paths = 0;
     let mut entries = Vec::with_capacity(paths.entries.len());
     for planned in paths.entries {
         cancel.check()?;
@@ -250,6 +254,7 @@ fn review_for_target(
                 entry.id
             )));
         }
+        relative_paths += u64::from(has_relative_name(entry));
         has_comments |= !entry.raw_comment_hex.is_empty();
         encrypted_contents |= entry.encrypted;
         let size = if entry.kind == EntryKind::Directory {
@@ -306,8 +311,14 @@ fn review_for_target(
                     MetadataAction::Preserve | MetadataAction::Transform
                 )
         });
-    let (effects, blocked_by) =
-        conversion_effects(&source, format, consent, has_comments, permissions_retained);
+    let paths_change = relative_paths > 0 || !paths.changed_names.is_empty();
+    let (effects, blocked_by) = conversion_effects(
+        &source,
+        (format, consent),
+        paths_change,
+        has_comments,
+        permissions_retained,
+    );
     Ok(ConversionReview {
         source,
         destination: ConversionDestination {
@@ -318,6 +329,7 @@ fn review_for_target(
         },
         entries,
         changed_names: paths.changed_names,
+        relative_paths,
         total_bytes: all_sizes_known.then_some(paths.total_bytes),
         effects,
         blocked_by,
@@ -326,8 +338,8 @@ fn review_for_target(
 
 fn conversion_effects(
     source: &ConversionSource,
-    format: ConversionFormat,
-    consent: ConversionConsent,
+    (format, consent): (ConversionFormat, ConversionConsent),
+    paths_change: bool,
     has_comments: bool,
     permissions_retained: bool,
 ) -> (Vec<ConversionEffect>, Vec<ConversionFeature>) {
@@ -348,7 +360,11 @@ fn conversion_effects(
         effect(
             Feature::Paths,
             Action::Transform,
-            "Encode the resolved names in the destination format, keeping their spelling and hierarchy.",
+            if paths_change {
+                "Encode the resolved names in the destination format. Some paths change: one that starts at the root of a disk or has empty, . or .. parts is written relative, and the second of two equal ones gets a number."
+            } else {
+                "Encode the resolved names in the destination format, keeping their spelling and hierarchy."
+            },
         ),
         effect(
             Feature::Compression,

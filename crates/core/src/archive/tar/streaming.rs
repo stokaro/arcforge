@@ -26,7 +26,7 @@ use super::super::{
 };
 use super::entries::{MemberEntry, member_entry, resolve, trim_current};
 use super::input::{FileInput, PipeInput, ReadBudget, TarInput};
-use super::parse::{self, Member, MemberKind, Piece, Role, WalkBudget, Walker};
+use super::parse::{self, End, Member, MemberKind, Piece, Role, WalkBudget, Walker};
 use super::session::Stamp;
 use super::sparse::MapStore;
 use super::{HEAD_BYTES, TarVariant, header, hex};
@@ -123,6 +123,8 @@ pub(in crate::archive) struct Ended {
     pub damage: Option<(u64, String)>,
     /// Whether the data of the complete members can be wrong too.
     pub doubt: bool,
+    /// The archive, which no stream holds, ends without the blocks that end it.
+    pub no_end_marker: bool,
     /// Bytes read from the file.
     pub bytes_read: u64,
     /// Bytes of the TAR passed: the decoded bytes of a compressed TAR.
@@ -488,6 +490,9 @@ impl TarStream {
         }
         Ok(Ended {
             metadata_revision: hex(&revision.finalize()),
+            no_end_marker: self.outer.is_none()
+                && damage.is_none()
+                && self.walker.end == Some(End::Missing),
             damage,
             doubt,
             bytes_read: self.head.len() as u64 + self.facts_read + self.input.bytes_read(),

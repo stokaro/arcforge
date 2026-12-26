@@ -1831,7 +1831,7 @@ fn preview_text(preview: &ExtractionPreview) -> String {
     for name in &preview.changed_names {
         text.push_str(&changed_name_line(name));
     }
-    text.push_str(&relative_line(preview.relative_paths));
+    text.push_str(&relative_line(preview.relative_paths, "destination"));
     for item in &preview.apple_double {
         use arcforge_core::archive::AppleDoubleAction;
         let action = match &item.action {
@@ -1897,13 +1897,12 @@ fn preview_text(preview: &ExtractionPreview) -> String {
     text
 }
 
-/// How many paths lost the start, or the parts, that no path below the
-/// destination has.
-fn relative_line(paths: u64) -> String {
+/// How many paths lost the start, or the parts, that no path below `place` has.
+fn relative_line(paths: u64, place: &str) -> String {
     match paths {
         0 => String::new(),
         count => format!(
-            "Paths made relative to the destination: {count} (without the first /, a drive, or empty, . and .. parts)\n"
+            "Paths made relative to the {place}: {count} (without the first /, a drive, or empty, . and .. parts)\n"
         ),
     }
 }
@@ -2198,7 +2197,7 @@ fn placement_lines(report: &ExtractionReport) -> String {
     for name in &report.changed_names {
         text.push_str(&changed_name_line(name));
     }
-    text.push_str(&relative_line(report.relative_paths));
+    text.push_str(&relative_line(report.relative_paths, "destination"));
     for skipped in &report.skipped {
         let _ = writeln!(
             text,

@@ -366,7 +366,16 @@ fn a_zip_with_padding_or_data_behind_it_opens_and_info_counts_that() {
         count.ends_with(" bytes, all of them zero"),
         "{count} of {length}"
     );
-    assert!(extract_all(&padded).is_complete());
+    let report = extract_all(&padded);
+    assert!(report.is_complete());
+    let other_data = |warnings: &[String]| {
+        (warnings.iter())
+            .filter(|warning| warning.contains("other data behind the ZIP archive"))
+            .count()
+    };
+    // Padding is nobody's data.
+    assert_eq!(other_data(&snapshot.warnings), 0);
+    assert_eq!(other_data(&report.warnings), 0);
     assert_eq!(written(&padded), pairs(&[("a.txt", "hello\n")]));
 
     let whole = zip_fixture(&[EntryFixture::stored(b"a.txt", b"hello")], b"a comment").bytes;
@@ -389,6 +398,11 @@ fn a_zip_with_padding_or_data_behind_it_opens_and_info_counts_that() {
             crate::settings::hex_encode(b"a comment")
         );
         assert_eq!(preview(&snapshot, 0).bytes, b"hello");
+        assert_eq!(other_data(&snapshot.warnings), 1);
+        let report = extract_all(&file);
+        assert!(report.is_complete());
+        assert_eq!(other_data(&report.warnings), 1, "{:?}", report.warnings);
+        fs::remove_dir_all(file.directory.join("out")).unwrap();
         // A save writes the archive alone, so it is refused with the reason.
         for capability in [ArchiveCapability::Delete, ArchiveCapability::ReplaceArchive] {
             let error = snapshot.require(capability).unwrap_err().to_string();
@@ -445,6 +459,31 @@ fn a_zip_behind_a_script_or_a_header_opens_when_its_program_reads_it() {
         detail(&adjusted, "Data before the archive").as_deref(),
         Some("17 bytes")
     );
+    // A disk or a download can add zeros, and somebody other data.
+    for (archive, expected) in [
+        ("zipapp.pyz", pairs(&[("__main__.py", "print(1)\n")])),
+        ("script-adjusted.zip", files.clone()),
+        ("script.zip", files.clone()),
+        ("extension.crx", files.clone()),
+        ("module.jmod", files.clone()),
+    ] {
+        for (rest, shown) in [
+            (vec![0; 100_000], "100,000 bytes, all of them zero"),
+            (vec![b'x'; 5000], "5,000 bytes"),
+        ] {
+            let file = on_disk(archive);
+            fs::write(&file.path, [corpus(archive), rest].concat()).unwrap();
+            let snapshot = file.open();
+            assert_eq!(
+                detail(&snapshot, "Data behind the archive").as_deref(),
+                Some(shown),
+                "{archive}"
+            );
+            assert!(snapshot.require(ArchiveCapability::Delete).is_err());
+            assert!(extract_all(&file).is_complete(), "{archive}");
+            assert_eq!(written(&file), expected, "{archive}");
+        }
+    }
     // Nothing says that a picture is read as a ZIP.
     let file = on_disk("picture-and.zip");
     let error = open_archive(
@@ -755,7 +794,7 @@ fn volumes(set: &str, name: impl Fn(u32) -> String) -> (TempArchive, u32) {
         let bytes = corpus(&format!("volume-{set}-{count}.tar"));
         fs::write(file.directory.join(name(count)), bytes).unwrap();
     }
-    assert!(count > 2, "{set}: {count}");
+    assert!(count > 1, "{set}: {count}");
     (file, count)
 }
 
@@ -789,8 +828,10 @@ fn the_volumes_of_a_tar_open_together_from_any_of_them() {
                 let case = format!("{set} {index} {selected}");
                 file.path = file.directory.join(name(selected));
                 let snapshot = file.open();
+                // A volume that starts with a header of the archive has no
+                // mark.
                 assert!(
-                    snapshot.warnings.is_empty(),
+                    (snapshot.warnings.iter()).all(|warning| warning.contains("its name")),
                     "{case}: {:?}",
                     snapshot.warnings
                 );
@@ -803,6 +844,13 @@ fn the_volumes_of_a_tar_open_together_from_any_of_them() {
                     "{case}: {}",
                     layer.interpretation.evidence
                 );
+                let info = archive_properties(
+                    &snapshot,
+                    &BTreeSet::new(),
+                    &BTreeSet::new(),
+                    &CancellationToken::new(),
+                );
+                assert_eq!(info.unwrap().volume_count, Some(count), "{case}");
                 assert!(
                     !snapshot
                         .capabilities()
@@ -855,6 +903,242 @@ fn a_missing_or_wrong_volume_is_named() {
     }
     file.path = file.directory.join(name(1));
     assert!(file.open().session.damage().is_some());
+}
+
+fn open_result(file: &TempArchive) -> Result<ArchiveSnapshot, ArchiveError> {
+    open_archive(
+        &file.path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+}
+
+/// GNU tar announces the next file when a volume ends between two members. In
+/// front of a folder, and inside the records of a long name, it says nothing.
+#[test]
+fn a_volume_can_end_between_members_and_inside_a_long_name() {
+    let (one, two, three) = ("1".repeat(30000), "2".repeat(9000), "3".repeat(12000));
+    let files = [
+        ("v", "/"),
+        ("v/one.bin", &*one),
+        ("v/three.bin", &*three),
+        ("v/two.bin", &*two),
+    ];
+    let long = format!("v/{}", "long-name-".repeat(12));
+    let (whole, pad, less) = ("7".repeat(19968), "8".repeat(3072), "9".repeat(2560));
+    let folder = [
+        ("v", "/"),
+        ("v/link", "-> one.bin"),
+        ("v/sub", "/"),
+        ("v/whole.bin", &*whole),
+    ];
+    let name = [
+        ("v", "/"),
+        ("v/link", "-> one.bin"),
+        (&*long, "long\n"),
+        ("v/pad.bin", &*pad),
+    ];
+    let label = [
+        ("v", "/"),
+        ("v/less.bin", &*less),
+        ("v/link", "-> one.bin"),
+        (&*long, "long\n"),
+    ];
+    for (set, expected) in [
+        ("between", &files),
+        ("between-label", &files),
+        ("between-posix", &files),
+        ("folder", &folder),
+        ("name", &name),
+        ("name-label", &label),
+    ] {
+        let (mut file, count) = volumes(set, |number| format!("x-{number}.tar"));
+        for selected in 1..=count {
+            // It is an archive of its own as well, and on macOS a look beside
+            // it could ask the user for access to the folder.
+            if cfg!(target_os = "macos") && set == "folder" && selected == count {
+                continue;
+            }
+            file.path = file.directory.join(format!("x-{selected}.tar"));
+            let report = extract_all(&file);
+            // Windows creates links only in its developer mode.
+            assert!(
+                report.is_complete() || cfg!(windows),
+                "{set} {selected}: {report:?}"
+            );
+            // Nothing but its name says that the volume comes next.
+            let by_name = (report.warnings.iter()).any(|warning| warning.contains("its name"));
+            let marked = !matches!(set, "folder" | "between");
+            assert_eq!(by_name, !marked, "{set}: {:?}", report.warnings);
+            if cfg!(unix) {
+                assert_eq!(written(&file), pairs(expected), "{set} {selected}");
+            }
+            fs::remove_dir_all(file.directory.join("out")).unwrap();
+        }
+        // Without its end the set is not whole, and nothing else says so.
+        fs::remove_file(file.directory.join(format!("x-{count}.tar"))).unwrap();
+        file.path = file.directory.join("x-1.tar");
+        match open_result(&file) {
+            Err(ArchiveError::MissingSidecar { reference, .. }) if count > 2 => {
+                assert_eq!(reference, format!("x-{count}.tar"), "{set}");
+            }
+            Ok(_) if count == 2 => {
+                let report = extract_all(&file);
+                let cautioned = report
+                    .warnings
+                    .iter()
+                    .any(|warning| warning.contains("no end marker"));
+                assert!(
+                    cautioned || report.archive_damage.is_some(),
+                    "{set}: {report:?}"
+                );
+            }
+            other => panic!("{set}: {other:?}"),
+        }
+    }
+}
+
+/// The volumes of two sets that have the same sizes.
+#[test]
+fn volumes_of_two_sets_are_never_joined() {
+    let name = |number| format!("x-{number}.tar");
+    for (first, second, changed) in [
+        ("between", "other", 2),
+        ("other", "between", 2),
+        ("between-label", "between", 2),
+        ("between", "between-label", 2),
+    ] {
+        let (mut file, count) = volumes(first, name);
+        let other = corpus(&format!("volume-{second}-{changed}.tar"));
+        fs::write(file.directory.join(name(changed)), other).unwrap();
+        for selected in 1..=count {
+            file.path = file.directory.join(name(selected));
+            let case = format!("{first} {second} {changed} {selected}");
+            let Err(error) = open_result(&file) else {
+                panic!("{case} opens");
+            };
+            let case = format!("{case}: {error}");
+            assert!(matches!(error, ArchiveError::InvalidArchive(_)), "{case}");
+            assert!(
+                error.to_string().contains(&format!("“{}”", name(changed))),
+                "{case}"
+            );
+        }
+    }
+}
+
+/// A volume that ends between two members does not say what comes next, and the
+/// one behind it does not say what came before. GNU tar cannot tell them apart
+/// either, so there is a note.
+#[test]
+fn a_volume_that_only_its_name_puts_in_its_place_is_named() {
+    for (third, expected) in [("between", "v/three.bin"), ("other", "w/three.bin")] {
+        let (mut file, _) = volumes("between", |number| format!("x-{number}.tar"));
+        let last = corpus(&format!("volume-{third}-3.tar"));
+        fs::write(file.directory.join("x-3.tar"), last).unwrap();
+        file.path = file.directory.join("x-1.tar");
+        let snapshot = file.open();
+        assert_eq!(snapshot.entries[2].name.display, expected);
+        for warnings in [&snapshot.warnings, &extract_all(&file).warnings] {
+            assert_eq!(warnings.len(), 1, "{warnings:?}");
+            assert!(warnings[0].contains("“x-3.tar”"), "{warnings:?}");
+        }
+    }
+}
+
+/// `x-9.tar` comes before `x-10.tar`, and `x-09.tar` as well.
+#[test]
+fn ten_and_more_volumes_open_from_any_of_them() {
+    for name in [
+        |number: u32| format!("x-{}.tar", number + 7),
+        |number: u32| format!("x-{:02}.tar", number + 7),
+        |number: u32| format!("x-{}.tar", number + 97),
+    ] {
+        let (mut file, count) = volumes("between", name);
+        for selected in 1..=count {
+            file.path = file.directory.join(name(selected));
+            assert_eq!(file.open().entries.len(), 3, "{}", name(selected));
+        }
+    }
+}
+
+/// A user can call an archive `Photos Volume 2`. It ends, and no volume before
+/// it goes on, so it is one of its own.
+#[test]
+fn an_archive_with_the_label_of_a_volume_opens_alone() {
+    for archive in ["tar-label-volume.tar", "tar-label-volume-posix.tar"] {
+        for (name, others) in [
+            ("holiday.tar", &[][..]),
+            ("holiday-2.tar", &["holiday-1.tar", "holiday-3.tar"]),
+        ] {
+            let mut file = TempArchive::new(b"");
+            for name in others.iter().chain([&name]) {
+                fs::write(file.directory.join(name), corpus(archive)).unwrap();
+            }
+            file.path = file.directory.join(name);
+            let snapshot = file.open();
+            assert_eq!(snapshot.entries.len(), 1, "{archive} {name}");
+            assert_eq!(
+                detail(&snapshot, "Volume label").as_deref(),
+                Some("Photos Volume 2")
+            );
+            assert!(
+                snapshot
+                    .capabilities()
+                    .supports(ArchiveCapability::ReplaceArchive)
+            );
+            let report = extract_all(&file);
+            assert!(report.is_complete());
+            // It could be a volume all the same.
+            assert!(
+                report
+                    .warnings
+                    .iter()
+                    .any(|warning| warning.contains("“Photos Volume 2”")),
+                "{:?}",
+                report.warnings
+            );
+        }
+    }
+}
+
+/// Many healthy archives have no end marker, so that is no damage. A volume
+/// that is alone looks the same, so the report has a note.
+#[test]
+fn an_archive_without_an_end_marker_is_whole_and_says_so() {
+    let mut file = TempArchive::new(b"");
+    file.path = file.directory.join("a.tar");
+    fs::write(&file.path, &corpus("tar-label.tar")[..1536]).unwrap();
+    let snapshot = file.open();
+    let said = |warnings: &[String]| {
+        warnings
+            .iter()
+            .filter(|text| text.contains("no end marker"))
+            .count()
+    };
+    assert_eq!(said(&snapshot.warnings), 1);
+    let opened = extract_all(&file);
+    let streamed = extract_archive_streaming(
+        &file.path,
+        &OpenRequest::new(
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &TraversalBudget::new(TraversalLimits::default(), &CancellationToken::new()),
+        ),
+        &file.directory.join("streamed"),
+        &ExtractionOptions::default(),
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    );
+    let StreamedExtraction::Extracted(streamed) = streamed.unwrap() else {
+        panic!("not streamed");
+    };
+    for report in [opened, streamed.report] {
+        assert!(report.is_complete());
+        assert_eq!(said(&report.warnings), 1, "{:?}", report.warnings);
+    }
 }
 
 /// Two archives whose names count are two archives.
@@ -925,4 +1209,44 @@ fn the_holes_of_a_file_take_no_room() {
             }
         }
     }
+}
+
+/// `./` is the folder that everything is extracted to. When it has data, that
+/// data would be lost, so it is an entry that is left out.
+#[test]
+fn a_top_folder_that_has_data_is_not_lost_without_a_word() {
+    for name in [&b"./"[..], b"/"] {
+        let file = from_system(3, &[name, b"a.txt"]);
+        let snapshot = file.open();
+        assert!(!snapshot.entries[0].is_top_folder());
+        let report = extract_all(&file);
+        assert_eq!(report.left_out(), 1, "{report:?}");
+        assert_eq!(report.skipped[0].reason, SkipReason::UnknownType);
+        assert_eq!(report.files_written, 1);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_name_with_a_colon_is_created() {
+    let mut fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"a:b.txt", b"data"),
+            EntryFixture::stored(b"link", b"a:b.txt"),
+            EntryFixture::stored(b"drive", b"C:/a.txt"),
+        ],
+        b"",
+    );
+    for link in [1, 2] {
+        // The external attributes, with the Unix mode of a link.
+        let at = fixture.central_headers[link] + 38;
+        fixture.bytes[at..at + 4].copy_from_slice(&(0o120_777_u32 << 16).to_le_bytes());
+    }
+    let file = TempArchive::new(&fixture.bytes);
+    let report = extract_all(&file);
+    assert_eq!(skipped(&report), [("drive", SkipReason::LinkTargetOutside)]);
+    assert_eq!(
+        written(&file),
+        pairs(&[("a:b.txt", "data"), ("link", "-> a:b.txt")])
+    );
 }

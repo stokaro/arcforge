@@ -456,6 +456,38 @@ fn the_sheet_proposes_a_new_folder_only_for_several_top_level_items() {
     assert!(workspace.extraction.placement_chosen);
 }
 
+/// What counts is the first name below the destination: a drive is none.
+#[test]
+fn a_drive_or_a_parent_is_no_top_folder() {
+    for (names, expected) in [
+        (["C:/a.txt", "C:/b.txt"], TopLevel::Several),
+        (["d/../a.txt", "d/b.txt"], TopLevel::Several),
+        (
+            ["C:/docs/a.txt", "/docs/b.txt"],
+            TopLevel::One {
+                name: "docs".into(),
+                folder: true,
+            },
+        ),
+        // One that leads out is left out.
+        (
+            ["docs/a.txt", "../b.txt"],
+            TopLevel::One {
+                name: "docs".into(),
+                folder: true,
+            },
+        ),
+    ] {
+        let fixture = archive(&names.map(|name| (name.as_bytes(), &b"x"[..])));
+        let workspace = open(&fixture);
+        assert_eq!(
+            workspace.extraction_top_level(ExtractionScope::All),
+            expected,
+            "{names:?}"
+        );
+    }
+}
+
 #[test]
 fn the_placement_follows_the_selection_and_layout_until_it_is_picked() {
     let fixture = archive(&[

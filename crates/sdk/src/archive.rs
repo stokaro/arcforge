@@ -4,12 +4,12 @@ use std::path::Path;
 use std::sync::Arc;
 
 use arcforge_core::archive::{
-    ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchivePassword, ArchiveSnapshot,
+    ArchiveCapability, ArchiveEdits, ArchiveError, ArchivePassword, ArchiveSnapshot,
     ConflictChoice, EntryKind as CoreKind, ExtractionOptions, ExtractionPhase, ExtractionProgress,
     ExtractionSelection, ExtractionStatus, FilenamePolicy, IntegrityMode, NO_STAGED_FILES,
     NameChoice, NewFolders, OpenProgress, OpenProgressSink, PasswordStatus, Placement,
     RenameTarget, SaveTarget, SkipReason, TestOutcome as CoreOutcome, TestProgress, WorkPhase,
-    WorkProgress, WorkProgressSink, extract_archive_with, open_archive_with_progress,
+    WorkProgress, WorkProgressSink, extract_archive_with, open_archive_with_progress, path_below,
     plan_extraction_paths, plan_rename, save_archive_with_progress, test_archive,
 };
 
@@ -469,8 +469,9 @@ impl Archive {
     /// such an entry out and says so. A program that only looks at the result
     /// of the call has to learn of it there.
     fn check_reach(&self, selection: &ExtractionSelection, job: &Job) -> Result<()> {
-        let climbs = |entry: &ArchiveEntry| entry.name.display.split('/').any(|name| name == "..");
-        if !self.snapshot.entries.iter().any(climbs) {
+        // A path that is only too long is left out, and counted there.
+        let climbs = |path: &str| path_below(path, path.ends_with('/')).is_none();
+        if !(self.snapshot.entries.iter()).any(|entry| climbs(&entry.name.display)) {
             return Ok(());
         }
         let limits = job.limits().extraction();
@@ -478,7 +479,7 @@ impl Archive {
         let unsafe_path = plan
             .skipped
             .into_iter()
-            .find(|output| output.reason == SkipReason::UnsafePath);
+            .find(|output| output.reason == SkipReason::UnsafePath && climbs(&output.path));
         unsafe_path.map_or(Ok(()), |output| {
             Err(Error::from(ArchiveError::UnsafeEntryPath {
                 entry_id: output.entry_id.unwrap_or_default(),

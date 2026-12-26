@@ -136,3 +136,30 @@ fn absolute_paths_are_extracted_and_counted() {
     let (code, _) = extract_text(&archive, &fixture.0.join("strict"), &["--names", "stop"]);
     assert_eq!(code, Some(4));
 }
+
+#[test]
+fn a_conversion_says_how_many_paths_it_changes() {
+    let fixture = Fixture::new();
+    let archive = everyday(&fixture, "tar-absolute.tar");
+    let convert = |output: &str, args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_afc"))
+            .args(["convert", "--format", "zip"])
+            .args(args)
+            .arg("--output")
+            .arg(fixture.0.join(output))
+            .arg("--")
+            .arg(&archive)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let line = "Paths made relative to the new archive: 3";
+    for (output, args) in [("a.zip", &["--dry-run"][..]), ("b.zip", &[])] {
+        let text = convert(output, args);
+        assert!(text.contains(line), "{text}");
+        assert!(!text.contains("keeping their spelling"), "{text}");
+    }
+    let review: Value = serde_json::from_str(&convert("c.zip", &["--dry-run", "--json"])).unwrap();
+    assert_eq!(review["data"]["relative_paths"], 3);
+}

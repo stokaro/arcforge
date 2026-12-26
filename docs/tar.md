@@ -208,19 +208,46 @@ other headers of GNU tar have
 ([#1113](https://github.com/stokaro/arcforge/issues/1113)). Info shows it as
 **Volume label**. It is no member.
 
-`tar --multi-volume` cuts an archive into files, and each one after the first
-starts with a header that says how the cut member goes on. The volumes open as one
-archive from any of them. Nothing in them says how the others are called, so they are
-looked for by the last number in the file name, in the folder of the opened file and
-through the same resolver as the volumes of other formats: `backup-1.tar`,
-`backup-2.tar` or `backup.tar.001`. The first one can lack the number, as the script
-in the manual of GNU tar names it: `backup.tar`, `backup.tar-2`. A file belongs to
-the set only when its first header goes on where the file before it ends. A missing
-volume is named with exit code 17, and `--sidecar NAME=PATH` gives it. The first
-volume alone, with no other beside it, is a cut archive and is listed as one. The
-volumes are joined in a private copy, so the archive is saved only as a new file. A
-label can say `Volume 2`; then a volume that starts with a whole member is
-recognized too.
+`tar --multi-volume` cuts an archive into files. They open as one archive from any of
+them. Nothing in them says how the others are called, so they are looked for by the
+last number in the file name, in the folder of the opened file and through the same
+resolver as the volumes of other formats: `backup-1.tar`, `backup-2.tar` or
+`backup.tar.001`. Before `backup-10.tar` comes `backup-9.tar` or `backup-09.tar`. The
+first one can lack the number, as the script in the manual of GNU tar names it:
+`backup.tar`, `backup.tar-2`.
+
+A file belongs to the set only when it goes on where the volume before it ends:
+
+- Inside the data of a file, the next volume has a header that names the file. Its
+  name, how much of it was written and how much is left have to agree.
+- Between two members, GNU tar can name the next file instead. Its own header then
+  has to follow. In front of a folder or a link there is no such header.
+- Inside the records of a long name there is none either. The next header has to be
+  where the records end.
+- With a label, each volume has the same label with the next number.
+
+A volume that starts with a whole member and has no label does not say which archive it
+belongs to. It is read as the next one because of its name, and a warning says so. GNU
+tar cannot tell either. When no volume of a row has a mark, the files are read as one
+archive only when they have the sizes that GNU tar writes, multiples of 10,240 bytes,
+and none but the last one has an end marker.
+
+A set that lacks a volume is refused. The missing volume is named with exit code 17, and
+`--sidecar NAME=PATH` gives it. A file that is not the next volume is named too. The
+first volume alone, with no other beside it, is listed as what it is: a cut archive, or
+one without an end marker. Many healthy archives have no end marker, so that is no
+damage. A list and an extraction say that files are missing if the archive was cut off
+or is one volume of a set. They also say so when a label like `Photos Volume 2` is on an
+archive that is whole by itself.
+
+An archive that starts and ends by itself needs no other file, so ArcForge does not look
+for one. The last volume can be such an archive when it starts with a whole member and
+has no label. On Linux and Windows it is still found by the number in its name. On macOS
+a look into a folder can ask the user for access, so there it opens alone.
+
+The volumes are joined in a private copy, so the archive is saved only as a new file.
+[`research/tar-volumes/compare_volumes.py`](../research/tar-volumes/compare_volumes.py)
+writes random sets with GNU tar and compares what both programs extract.
 
 `tar -cf x.tar -T /dev/null` writes nothing but zeros. A file of zeros whose name
 ends with `.tar`, or `.tar.gz` and the like, opens as an archive without members.
