@@ -379,6 +379,10 @@ pub struct ArchiveSnapshot {
     /// copy a save wrote and for a recovered listing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub location: Option<SourceLocation>,
+    /// What an extraction has to say about the archive itself, although its
+    /// session does not know it.
+    #[serde(skip)]
+    cautions: Vec<String>,
     #[serde(skip)]
     path: PathBuf,
     #[serde(skip)]
@@ -449,6 +453,7 @@ impl ArchiveSnapshot {
             policy,
             capabilities,
             location: None,
+            cautions: Vec::new(),
             path,
             session,
             origin: None,
@@ -463,6 +468,12 @@ impl ArchiveSnapshot {
             .iter()
             .map(String::as_str)
             .filter(|warning| !provider::ZIP_NOTES.contains(warning))
+    }
+
+    /// Warn of `caution` in the list and in the report of an extraction.
+    fn add_caution(&mut self, caution: String) {
+        self.warnings.push(caution.clone());
+        self.cautions.push(caution);
     }
 
     /// This snapshot read from `origin` at `location`.

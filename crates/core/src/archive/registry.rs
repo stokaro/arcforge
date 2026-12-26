@@ -721,6 +721,13 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         self.metadata_properties(entry)
     }
 
+    /// What someone who extracts from this archive should know about the whole
+    /// of it, such as that its end may be missing. It is no damage. The
+    /// warnings of the archive have it too.
+    fn cautions(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// What someone who extracts this entry should know about the file they
     /// get. The review and the report of an extraction give it once.
     fn extraction_note(&self, _entry: EntryId) -> Option<&'static str> {

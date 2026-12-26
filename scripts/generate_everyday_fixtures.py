@@ -228,6 +228,46 @@ def tars(work):
     shutil.rmtree(os.path.join(work.tree, "v"))
 
 
+def volume_breaks(work):
+    """#1113: volumes that end between members, or inside a long name, a set like
+    another one, and a label that only looks like that of a volume."""
+    tar = "tar --owner=0 --group=0 --numeric-owner --no-recursion"
+    records = "--pax-option=delete=atime,delete=ctime"
+    for folder, letters in (("v", "123"), ("w", "456")):
+        for name, letter, size in zip(("one.bin", "two.bin", "three.bin"), letters, (30000, 9000, 12000)):
+            work.write(f"{folder}/{name}", letter.encode() * size)
+    work.write("v/whole.bin", b"7" * 19968)
+    work.write("v/" + "long-name-" * 12, b"long\n")
+    work.write("v/pad.bin", b"8" * 3072)
+    os.symlink("one.bin", os.path.join(work.tree, "v/link"))
+    os.mkdir(os.path.join(work.tree, "v/sub"))
+    work.settle()
+    long_name = "v/" + "long-name-" * 12
+    three = "{0}/one.bin {0}/two.bin {0}/three.bin"
+    for name, options, members in (
+        ("between", "-L20", three.format("v")),
+        ("other", "-L20", three.format("w")),
+        ("between-label", "-L20 -V Set", three.format("v")),
+        ("between-posix", f"-L20 --format=posix {records}", three.format("v")),
+        # Only a folder and a link follow, which nothing announces.
+        ("folder", "-L20", "v/whole.bin v/sub v/link"),
+        # The second volume starts inside the long name.
+        ("name", "-b1 -L4", f"v/pad.bin {long_name} v/link"),
+    ):
+        folder = os.path.join(work.folder, "breaks-" + name)
+        os.mkdir(folder)
+        files = " ".join(f"-f {folder}/{name}-{number}.tar" for number in range(1, 13))
+        subprocess.run(["bash", "-euc", f"{tar} -M {options} -c {files} {members}"], cwd=work.tree,
+                       stdin=subprocess.DEVNULL, check=True, env=dict(os.environ, LC_ALL="C.UTF-8"))
+        for volume in sorted(os.listdir(folder)):
+            with open(os.path.join(folder, volume), "rb") as file:
+                work.emit("volume-" + volume, file.read())
+    work.run("tar-label-volume.tar", tar + " -b1 -V 'Photos Volume 2' -cf $A a.txt")
+    work.run("tar-label-volume-posix.tar", tar + f" -b1 --format=posix {records} -V 'Photos Volume 2' -cf $A a.txt")
+    for folder in "vw":
+        shutil.rmtree(os.path.join(work.tree, folder))
+
+
 def main():
     print("# Archives of everyday programs, for the tests of #1109 to #1115.")
     print("# Written by scripts/generate_everyday_fixtures.py.")
@@ -249,6 +289,7 @@ def main():
     links(work)
     help_file(work)
     tars(work)
+    volume_breaks(work)
     shutil.rmtree(work.folder)
 
 

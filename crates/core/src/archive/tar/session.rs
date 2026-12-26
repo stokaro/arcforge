@@ -683,6 +683,10 @@ impl ArchiveSession for TarSession {
         self.listing.doubt
     }
 
+    fn cautions(&self) -> Vec<String> {
+        super::cautions(&self.listing, self.label.as_deref(), self.outer.is_some())
+    }
+
     fn unlisted_part(&self) -> Option<String> {
         self.damage()
             .or_else(|| {

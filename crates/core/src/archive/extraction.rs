@@ -3613,6 +3613,8 @@ fn extraction_notes<'a>(
         .filter_map(|entry| snapshot.session.extraction_note(entry.entry_id))
         .filter(move |note| seen.insert(*note))
         .map(str::to_owned)
+        .chain(snapshot.cautions.iter().cloned())
+        .chain(snapshot.session.cautions())
         .chain(unread_notes(snapshot, plan))
         .chain(path_notes(&plan.skipped, limits))
 }

@@ -1014,7 +1014,9 @@ fn a_tar_without_its_empty_blocks_is_whole_in_both_extractions() {
             for report in [&planned, &stream.report] {
                 assert!(report.is_whole(), "{name}: {report:?}");
                 assert_eq!(report.files_written, 2, "{name}");
-                assert_eq!(report.warnings, Vec::<String>::new(), "{name}");
+                // A plain one can be the first volume of a set.
+                let noted = report.warnings.len();
+                assert_eq!(noted == 1, name == "end0.tar", "{:?}", report.warnings);
             }
             let snapshot = open(&path).unwrap();
             // A plain TAR has no checksums of its data.

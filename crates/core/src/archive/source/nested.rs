@@ -317,10 +317,7 @@ fn tar_volumes(
     source: &Arc<dyn ReadSource>,
     request: &OpenRequest<'_>,
 ) -> Result<Option<tar::volumes::VolumeSet>, ArchiveError> {
-    if request.open_as.is_some()
-        || !BuildVariant::CURRENT.has(EditionFeature::EveryFormat)
-        || !tar::volumes::is_volume(path, &**source, request.sidecars, request.budget)?
-    {
+    if request.open_as.is_some() || !BuildVariant::CURRENT.has(EditionFeature::EveryFormat) {
         return Ok(None);
     }
     tar::volumes::open_set(path, &**source, request.sidecars, request.budget)
@@ -345,6 +342,12 @@ fn open_tar_volumes(
             "The first of {} volumes that `tar --multi-volume` wrote. They are read as one archive.",
             set.volumes
         );
+    }
+    if let Some(volume) = &set.by_name {
+        snapshot.add_caution(format!(
+            "Nothing in the volume “{}” says that it belongs to this archive. It is read as the next one because of its name.",
+            volume.to_string_lossy()
+        ));
     }
     Ok(snapshot)
 }
