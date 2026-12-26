@@ -150,7 +150,7 @@ impl TarStream {
         if raw && !BuildVariant::CURRENT.has(EditionFeature::EveryFormat) {
             return Err(super::super::registry::unrecognized());
         }
-        let outer = if raw {
+        let mut outer = if raw {
             None
         } else {
             let name = path
@@ -199,6 +199,8 @@ impl TarStream {
                     &mut |_| {},
                     Some(XzWindows::Bounded),
                 )?;
+                let format = facts.format;
+                outer = Some(format);
                 file.rewind()?;
                 // The memory of every part of the stream, before any of it
                 // is decoded, as an extraction from an open archive checks.

@@ -506,6 +506,7 @@ pub(super) fn open(
         Some(format) => {
             let (facts, facts_read) =
                 outer_facts(&mut file, format, &meter, limits, cancel, &mut report)?;
+            let format = facts.format;
             // Listing a compressed TAR decodes all of it, and remembers
             // where a later read of one member can start.
             let points = Arc::<Points>::default();

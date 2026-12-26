@@ -10,7 +10,7 @@ use twox_hash::XxHash32;
 
 use super::super::{
     CHUNK, Input, LZ4_HISTORY, LZ4_LEGACY_BLOCK, LZ4_LEGACY_MAGIC, LZ4_LEGACY_PACKED, LZ4_MAGIC,
-    Lz4Frame, Output, Place, StreamFailure, lz4_memory, lz4_window, pass_end,
+    Lz4Frame, Output, Place, StreamFailure, ZSTD_MAGIC, lz4_memory, lz4_window, pass_end,
 };
 use super::skip_frame;
 
@@ -129,6 +129,10 @@ pub(super) fn decode(
                 frames += 1;
             }
             Some(0x184d_2a50..=0x184d_2a5f) => skip_frame(input)?,
+            // A large skippable frame hides from the detection what follows it.
+            Some(ZSTD_MAGIC) if !first && frames == 0 => {
+                return super::zstd(input, output, None, None);
+            }
             None if !head.is_empty()
                 && [LZ4_MAGIC, LZ4_LEGACY_MAGIC]
                     .iter()
@@ -263,6 +267,8 @@ impl Frame {
 
     /// The blocks of a legacy frame. Each except the last holds 8 MiB. The
     /// frame has no end mark: it ends with the file or where another starts.
+    /// `lz4` reads on behind a shorter block, so that is done here as well, but
+    /// only if a whole block follows it.
     fn legacy_blocks(
         &mut self,
         input: &mut Input<'_>,
@@ -270,14 +276,14 @@ impl Frame {
         window: &mut Window,
     ) -> Result<(), StreamFailure> {
         loop {
-            let last = !self.size.is_multiple_of(LZ4_LEGACY_BLOCK as u64);
+            let short = !self.size.is_multiple_of(LZ4_LEGACY_BLOCK as u64);
             window.at = 0;
-            if !last {
+            if !short {
                 self.point(input.position, output, window);
             }
             let head = input.peek(5)?;
             let Some(size) = head.first_chunk().map(|size| u32::from_le_bytes(*size)) else {
-                return if last || head.is_empty() {
+                return if short || head.is_empty() {
                     Ok(())
                 } else {
                     Err(StreamFailure::Truncated)
@@ -289,16 +295,22 @@ impl Frame {
                 return Ok(());
             }
             let size = size as usize;
-            if last || !(1..=LZ4_LEGACY_PACKED).contains(&size) {
+            if !(1..=LZ4_LEGACY_PACKED).contains(&size) {
                 return Ok(());
             }
             let packed = input.peek(4 + size)?;
             if packed.len() < 4 + size {
-                return Err(StreamFailure::Truncated);
+                return if short {
+                    Ok(())
+                } else {
+                    Err(StreamFailure::Truncated)
+                };
             }
-            let data = window
-                .block(&packed[4..], false, LZ4_LEGACY_BLOCK)
-                .map_err(|error| block_error(&error, false))?;
+            let data = match window.block(&packed[4..], false, LZ4_LEGACY_BLOCK) {
+                Ok(data) => data,
+                Err(_) if short => return Ok(()),
+                Err(error) => return Err(block_error(&error, false)),
+            };
             input.consume(4 + size);
             let empty = data.is_empty();
             self.write(data, output)?;

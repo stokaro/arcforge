@@ -480,6 +480,33 @@ fn a_signed_program_has_the_same_zip_as_the_unsigned_one() {
     }
 }
 
+/// Tools that sign a program with a JAR do this, so that the end record still
+/// ends the file.
+#[test]
+fn the_comment_of_a_zip_can_cover_the_signature() {
+    let program = reference!("program.bin");
+    let mut zip = zip_fixture(&[EntryFixture::stored(b"note", b"hello")], b"").bytes;
+    let padding =
+        vec![0; (program.len() + zip.len()).next_multiple_of(8) - program.len() - zip.len()];
+    let comment = zip.len() - 2;
+    zip[comment] = 16 + padding.len() as u8;
+    let b = signed(program, &zip, &padding, SECURITY[0]);
+    let id = format!("zip@{}", program.len());
+    assert_eq!(zips(&b), [id.as_str()]);
+    let file = TempArchive::new(&b);
+    let (policy, limits, budget) = (
+        FilenamePolicy::default(),
+        ArchiveLimits::default(),
+        budget(),
+    );
+    let mut request = OpenRequest::new(&policy, &limits, &budget);
+    request.open_as = Some(&id);
+    let doc = registry::builtin_registry()
+        .open_request(&file.path, &request)
+        .unwrap();
+    assert_eq!(bytes(&doc, "note"), b"hello");
+}
+
 #[test]
 fn only_a_signature_at_the_end_and_its_padding_can_follow_a_zip() {
     let program = reference!("program.bin");

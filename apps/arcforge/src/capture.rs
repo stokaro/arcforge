@@ -3187,7 +3187,7 @@ mod tests {
         let mut review_geometry = (None, None);
         let mut apply_keys = Vec::new();
         let mut buttons = Vec::new();
-        for frame in 0..360 {
+        for frame in 0..1200 {
             let mut input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
                 time: Some(f64::from(frame) / 60.0),
@@ -3269,6 +3269,10 @@ mod tests {
                 session.event_sender.send(Event::Saved).unwrap();
             } else if session.finished() {
                 break;
+            } else {
+                // Opening the archive and keeping the choice are work of
+                // another thread, which needs real time.
+                std::thread::sleep(Duration::from_millis(5));
             }
         }
         drop(session);

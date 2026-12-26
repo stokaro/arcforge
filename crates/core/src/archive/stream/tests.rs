@@ -2145,14 +2145,13 @@ fn a_skippable_frame_hides_neither_lz4_nor_zstandard() {
             (skippable(size), zstd, "zstd"),
         ] {
             let file = [&start, frame].map(Vec::as_slice).concat();
-            // Without a name of LZ4, a long one is taken for Zstandard, and
-            // the data is still right.
-            let named = open(&folder.write(&format!("a.{format}"), &file)).unwrap();
-            assert_eq!(named.capabilities().format.id, format, "{size}");
-            let other = open(&folder.write("a.bin", &file)).unwrap();
+            // Detection reads only the start, and opening finds the frame.
+            let start = &file[..file.len().min(512)];
             let expected = if small { format } else { "zstd" };
-            assert_eq!(other.capabilities().format.id, expected, "{size}");
-            for snapshot in [named, other] {
+            assert_eq!(StreamFormat::detect("a.bin", start).unwrap().id(), expected);
+            for name in ["a.lz4", "a.zst", "a.bin"] {
+                let snapshot = open(&folder.write(name, &file)).unwrap();
+                assert_eq!(snapshot.capabilities().format.id, format, "{size} {name}");
                 let limits = ArchiveLimits::default();
                 let bytes = preview_entry(&snapshot, 0, &limits, &CancellationToken::new())
                     .unwrap()

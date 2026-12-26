@@ -272,6 +272,7 @@ impl StreamProvider {
                 ));
             },
         )?;
+        let format = facts.format;
         let opened_read = counted.count;
         // ArcForge Unpacker Free decodes no Zstandard, so it asks for no
         // dictionary.

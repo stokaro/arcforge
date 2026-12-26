@@ -614,8 +614,10 @@ opens as the archive.
 
 A ZIP after a program is an Open As choice in the same way
 (`--open-as zip@OFFSET`). It has to end the file. In a signed Windows program
-it ends where the certificates start, with up to 7 zeros between them, and
-lists the same files as before signing. ArcForge does not check the signature.
+it ends where the certificates start, with up to 7 zeros between them, or has a
+comment that covers them, as some tools that sign a program with a JAR make it.
+It lists the same files as before signing. ArcForge does not check the
+signature.
 
 <a id="archives-after-a-program"></a>
 A program can carry an [ARJ](arj.md), [LHA](lha.md), [ARC](arc.md) or

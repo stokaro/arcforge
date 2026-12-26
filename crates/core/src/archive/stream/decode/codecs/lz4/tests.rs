@@ -309,7 +309,7 @@ fn each_check_is_named_when_it_fails() {
     assert_eq!(changed(end - 9), mismatch("LZ4 block checksum"));
     assert_eq!(changed(30), mismatch("LZ4 block checksum"));
     // A right header that names another size.
-    for size in [data.len() as u64 - 1, data.len() as u64 + 1, 0, u64::MAX] {
+    for size in [data.len() as u64 - 1, data.len() as u64 + 1, 1, u64::MAX] {
         let header = header_of(0x7c, 0x40, &size.to_le_bytes());
         let mut frame = frame.clone();
         frame[..header.len()].copy_from_slice(&header);
@@ -431,6 +431,17 @@ fn frames_of_every_kind_follow_each_other() {
     }
 }
 
+/// `lz4` takes a content size of zero for one that is not known.
+#[test]
+fn a_content_size_of_zero_says_nothing() {
+    let data = data(3000);
+    let plain = Writer::default().frame(&data);
+    let mut frame = header_of(0x6c, 0x40, &[0; 8]);
+    frame.extend(&plain[7..]);
+    let (found, result) = unpack(&frame);
+    assert!(found == data && result.unwrap().checked);
+}
+
 #[test]
 fn a_legacy_frame_ends_with_a_short_block_or_the_size_of_the_data() {
     let small = data(3000);
@@ -468,6 +479,18 @@ fn a_legacy_frame_ends_with_a_short_block_or_the_size_of_the_data() {
         };
         assert_eq!(failure(&other), expected, "{size}");
     }
+    // `lz4` reads on behind a short block.
+    let mut blocks = legacy(&small);
+    add_block(&mut blocks, &compress(&zeros[..500]), false, false);
+    add_block(&mut blocks, &compress(&small[..90]), false, false);
+    let (found, result) = unpack(&blocks);
+    assert!(found == [&small, &zeros[..500], &small[..90]].concat());
+    assert_eq!(result.unwrap().members, 1);
+    // What does not decode is other data.
+    let end = blocks.len() as u64;
+    add_block(&mut blocks, &[0xff; 40], false, false);
+    let expected = StreamFailure::TrailingData { offset: Some(end) };
+    assert_eq!(failure(&blocks), expected);
     // After a whole block, a rest of a size is a cut.
     let whole = legacy(&zeros[..block]);
     for rest in 1..4 {

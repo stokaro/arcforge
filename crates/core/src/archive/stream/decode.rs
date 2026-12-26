@@ -1268,7 +1268,9 @@ impl Lz4Frame {
         let set = |bit: u8| flags & bit != 0;
         let (content_size, rest) = if set(0x08) {
             let (size, rest) = rest.split_first_chunk()?;
-            (Some(u64::from_le_bytes(*size)), rest)
+            // `lz4` takes zero for a size that is not known.
+            let size = Some(u64::from_le_bytes(*size)).filter(|&size| size != 0);
+            (size, rest)
         } else {
             (None, rest)
         };
@@ -1314,8 +1316,23 @@ fn lz4_memory(block: usize, packed: usize) -> u64 {
     (lz4_window(block) + (packed + 8).next_multiple_of(CHUNK)) as u64
 }
 
+/// Whether the file is Zstandard or LZ4, which share the skippable frames that
+/// it starts with: the first other frame says it.
+fn behind_skippable(
+    file: &mut (impl Read + Seek),
+    length: u64,
+    budget: &DecodeBudget<'_>,
+) -> Result<Option<StreamFormat>, StreamFailure> {
+    let start = first_frame(file, length, budget)?;
+    let mut reader = FactReader::new(file, length, budget);
+    let format = reader
+        .bytes(start, 8)?
+        .and_then(StreamFormat::from_signature);
+    Ok(format.filter(|format| matches!(format, StreamFormat::Zstd | StreamFormat::Lz4)))
+}
+
 /// Where the first frame with data starts, after any skippable frames.
-fn lz4_first_frame(
+fn first_frame(
     file: &mut (impl Read + Seek),
     length: u64,
     budget: &DecodeBudget<'_>,
@@ -1409,6 +1426,13 @@ pub(in crate::archive) fn read_facts_with_xz_windows(
     }
     let mut head = Vec::new();
     (&mut *file).take(18).read_to_end(&mut head).map_err(io)?;
+    let format = match (format, &head[..]) {
+        (StreamFormat::Zstd | StreamFormat::Lz4, [0x50..=0x5f, 0x2a, 0x4d, 0x18, ..]) => {
+            behind_skippable(file, length, budget)?.unwrap_or(format)
+        }
+        _ => format,
+    };
+    facts.format = format;
     // What a decode of the whole stream with no output bound takes, once
     // the payload's size is known.
     let whole = |size| DecodeBudget {
@@ -1515,7 +1539,7 @@ pub(in crate::archive) fn read_facts_with_xz_windows(
             }
         }
         StreamFormat::Lz4 => {
-            let start = lz4_first_frame(file, length, budget)?;
+            let start = first_frame(file, length, budget)?;
             head.clear();
             file.seek(SeekFrom::Start(start)).map_err(io)?;
             (&mut *file)

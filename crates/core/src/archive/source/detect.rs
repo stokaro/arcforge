@@ -861,8 +861,10 @@ fn zip_inside(
     for limit in [Some(length), signature].into_iter().flatten() {
         let signed = signature == Some(limit);
         for (end_offset, start, end) in zips_before(cursor, limit, signed, budget)? {
-            // A ZIP that goes on into the signature is not one.
-            let overlaps = signature.is_some_and(|at| start < at && at < end);
+            // A ZIP that goes on into the signature is not one. Its comment
+            // can: with one that covers the signature, the end record still
+            // ends the file, as the readers of a JAR want it.
+            let overlaps = signature.is_some_and(|at| start < at && at < end_offset + 22);
             if overlaps || windows.iter().any(|window| window.offset == start) {
                 continue;
             }

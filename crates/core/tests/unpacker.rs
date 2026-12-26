@@ -373,6 +373,14 @@ fn a_signed_program_opens_as_the_zip_in_it() {
     program.extend(b"\x10\0\0\0\0\x02\x02\0testdata");
     let signed = folder.write("signed.exe", &program);
     assert_eq!(names(&open(&signed).unwrap()), expected);
+    // Some tools make the comment of the ZIP as long as what signing adds.
+    let end = program
+        .windows(4)
+        .rposition(|w| w == b"PK\x05\x06")
+        .unwrap();
+    program[end + 20] = u8::try_from(program.len() - end - 22).unwrap();
+    let covered = folder.write("covered.exe", &program);
+    assert_eq!(names(&open(&covered).unwrap()), expected);
 }
 
 /// Open As offers only what the unpacker opens: a TAR inside gzip opens as
