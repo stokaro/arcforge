@@ -259,7 +259,10 @@ pub(super) fn check(edition: BuildVariant, task: &Task) -> Result<(), ArchiveErr
         Task::PlanCreation { filter, .. } => filter.is_none() || edition.has(Automation),
         Task::CheckCreation {
             options, encrypted, ..
-        } => edition.creates(options.format) && (!encrypted || edition.has(ProtectedArchives)),
+        } => {
+            edition.creates(options.format)
+                && ((!encrypted && options.volumes().is_none()) || edition.has(ProtectedArchives))
+        }
         Task::Create {
             options,
             encryption,
@@ -267,7 +270,8 @@ pub(super) fn check(edition: BuildVariant, task: &Task) -> Result<(), ArchiveErr
             ..
         } => {
             edition.creates(options.format)
-                && (encryption.is_none() || edition.has(ProtectedArchives))
+                && ((encryption.is_none() && options.volumes().is_none())
+                    || edition.has(ProtectedArchives))
                 && (after.is_none() || edition.has(Automation))
         }
         Task::Extract { filter, after, .. } | Task::PreviewExtraction { filter, after, .. } => {
