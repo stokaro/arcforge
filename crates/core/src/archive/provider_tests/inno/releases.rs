@@ -37,7 +37,7 @@ fn place(made: &Made) -> TempArchive {
     file
 }
 
-fn read(file: &TempArchive) -> Result<ArchiveSnapshot, ArchiveError> {
+pub(super) fn read(file: &TempArchive) -> Result<ArchiveSnapshot, ArchiveError> {
     super::read(file, &Default::default())
 }
 
@@ -45,7 +45,7 @@ fn password(text: &str) -> ArchivePassword {
     ArchivePassword::new(text.into()).unwrap()
 }
 
-fn read_with(file: &TempArchive, text: &str) -> Result<ArchiveSnapshot, ArchiveError> {
+pub(super) fn read_with(file: &TempArchive, text: &str) -> Result<ArchiveSnapshot, ArchiveError> {
     open_archive_with_password(
         &file.path,
         &FilenamePolicy::default(),
@@ -76,7 +76,7 @@ fn details(doc: &ArchiveSnapshot, entry: Option<EntryId>) -> Vec<(String, String
         .collect()
 }
 
-fn detail(doc: &ArchiveSnapshot, entry: Option<EntryId>, label: &str) -> Option<String> {
+pub(super) fn detail(doc: &ArchiveSnapshot, entry: Option<EntryId>, label: &str) -> Option<String> {
     let found = details(doc, entry);
     found
         .into_iter()
@@ -214,6 +214,33 @@ fn every_layout_lists_files_with_conditions_and_reads_them_in_one_pass() {
             let doc = read(&file).unwrap_or_else(|error| panic!("{id} {unicode}: {error}"));
             check_sample(&doc, &installer);
         }
+    }
+}
+
+#[test]
+fn a_file_shows_only_the_windows_versions_that_its_own_line_names() {
+    let file = |name: &str, fields| {
+        let mut file = Source::new(name, b"text", 0);
+        file.fields = fields;
+        file
+    };
+    for id in ["5.5.7", "7.1.1"] {
+        let files = vec![
+            file(r"{app}\a.txt", vec![]),
+            file(
+                r"{app}\b.txt",
+                vec![("OnlyBelowVersion", TEN.to_vec().into())],
+            ),
+            file(r"{app}\c.txt", vec![("MinVersion", TEN.to_vec().into())]),
+        ];
+        let mut installer = Installer::new(id, STORED, files);
+        installer.windows = SEVEN;
+        let doc = read(&place(&installer.make())).unwrap();
+        let versions = |entry| detail(&doc, entry, "Windows versions");
+        assert_eq!(versions(None).unwrap(), "6.1 Service Pack 1 and later");
+        assert_eq!(versions(Some(0)), None);
+        assert_eq!(versions(Some(1)).unwrap(), "Before 10.0");
+        assert_eq!(versions(Some(2)).unwrap(), "10.0 and later");
     }
 }
 

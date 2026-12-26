@@ -299,6 +299,9 @@ pub(super) fn open(
     contents.fact("Format", layout.label());
     contents.fact("Application", setup.app);
     contents.fact("Version", setup.version);
+    if let Some(windows) = setup.windows {
+        contents.fact("Windows versions", windows);
+    }
     contents.fact(
         "File paths",
         if in_app {
