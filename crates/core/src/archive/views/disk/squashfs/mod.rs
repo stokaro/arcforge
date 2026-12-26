@@ -91,9 +91,11 @@ pub(super) fn read(ix: &mut Index<'_>, area: Span, b: &[u8]) -> Result<(), Archi
         le64(&ix.read(used.part(exports, 8)?)?, 0)
     };
     let attributes = attributes::Attributes::open(ix, &mut blocks, used, le64(b, 56))?;
+    // Without a file there is no list of names, and the next table starts
+    // where the directories do.
     let end = [ids.first, tails.first, exports, attributes.first, used.len]
         .into_iter()
-        .filter(|at| *at > dirs)
+        .filter(|at| *at >= dirs)
         .fold(used.len, u64::min);
     let files = files::Files::new(ix, Span::whole(nodes), codec, page, &tails.data)?;
     let nodes = blocks.table(ix, used.part(nodes, dirs - nodes)?)?;
