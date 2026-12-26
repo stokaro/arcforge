@@ -107,10 +107,12 @@ pub(super) fn locate(
         }
     }
     let mut marker = [0; 20];
-    if end.is_multiple_of(512) && read(end, &mut marker)? && marker[4..] == *nsis::MAGIC {
+    // The program of an NSIS installer is filled up to a multiple of 512.
+    let sector = end.next_multiple_of(512);
+    if read(sector, &mut marker)? && marker[4..] == *nsis::MAGIC {
         result.search.archive = ProgramArchive::Contents {
             format: PackageFormat::Nsis.id(),
-            start: end,
+            start: sector,
         };
     } else if let Some(resources) = resources
         && let Some(loader) = resources.offset_table(&mut read)?
@@ -158,21 +160,27 @@ fn certificate_table(opening: &Opening<'_>) -> Result<Option<(u64, u64)>, Archiv
     Ok((u32_at(&fields, 0) >= 5 && table.1 != 0).then_some(table))
 }
 
-/// The size of the digital signature behind installer data that ends at
-/// `end`, or None for a program without one. Nothing else may follow the
-/// data: only zeros up to a multiple of eight, and the certificate table to
-/// the end of the file. The certificate itself is not checked.
-pub(super) fn signature(
+/// What follows the data of an installer in its file.
+pub(super) struct Trailer {
+    /// The size of the certificate table of a digital signature. The
+    /// certificate itself is not checked.
+    pub signature: Option<u64>,
+    /// Bytes that are neither that table nor the zeros before it.
+    pub other: u64,
+}
+
+/// What is behind installer data that ends at `end`. A certificate table
+/// starts at a multiple of eight, with zeros before it.
+pub(super) fn trailer(
     opening: &Opening<'_>,
     end: u64,
     bad: fn(&str) -> ArchiveError,
-) -> Result<Option<u64>, ArchiveError> {
+) -> Result<Trailer, ArchiveError> {
     let Some((start, size)) = certificate_table(opening)? else {
-        return if end == opening.length {
-            Ok(None)
-        } else {
-            Err(bad("unexpected trailing data"))
-        };
+        return Ok(Trailer {
+            signature: None,
+            other: opening.length - end,
+        });
     };
     if start < end {
         return Err(bad("the certificate table overlaps the installer data"));
@@ -180,14 +188,31 @@ pub(super) fn signature(
     if start + size > opening.length {
         return Err(bad("the certificate table ends outside the file"));
     }
-    if end.checked_next_multiple_of(8) != Some(start) || start + size != opening.length {
-        return Err(bad("unexpected trailing data"));
-    }
+    let mut other = opening.length - start - size;
     let padding = Window::new(end, start - end, start).ok_or_else(|| bad("incorrect length"))?;
-    if opening.read(padding)?.iter().any(|byte| *byte != 0) {
+    if end.checked_next_multiple_of(8) != Some(start)
+        || opening.read(padding)?.iter().any(|byte| *byte != 0)
+    {
+        other += padding.length;
+    }
+    Ok(Trailer {
+        signature: Some(size),
+        other,
+    })
+}
+
+/// The size of the digital signature behind installer data that ends at
+/// `end`, or None for a program without one. Nothing else may follow it.
+pub(super) fn signature(
+    opening: &Opening<'_>,
+    end: u64,
+    bad: fn(&str) -> ArchiveError,
+) -> Result<Option<u64>, ArchiveError> {
+    let trailer = trailer(opening, end, bad)?;
+    if trailer.other > 0 {
         return Err(bad("unexpected trailing data"));
     }
-    Ok(Some(size))
+    Ok(trailer.signature)
 }
 
 /// What Info and a test say about the signature of an installer.

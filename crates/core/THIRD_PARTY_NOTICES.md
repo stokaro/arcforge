@@ -91,6 +91,13 @@ of the GEA archive in `src/archive/installers/createinstall.rs` follows the
 same sources. Copyright (c) 2006-2014 The Gentee Group. MIT license:
 [licenses/gentee-MIT.txt](licenses/gentee-MIT.txt).
 
+The layout of NSIS installers, their string codes and their instructions in
+`src/archive/package/nsis.rs` and `src/archive/package/nsis` follow the source of
+[NSIS](https://nsis.sourceforge.io/) 3.11, and
+`src/archive/package/input/nsis_bzip2.rs` follows its form of bzip2. Copyright
+(C) 1999-2025 Contributors, and for bzip2 (C) 1996-2000 Julian R Seward.
+zlib/libpng and bzip2 licenses: [licenses/nsis-Zlib.txt](licenses/nsis-Zlib.txt).
+
 The decoder in `src/archive/installshield/dcl.rs` is an altered version of
 `blast.c` 1.3 from zlib's `contrib/blast`. Copyright (C) 2003, 2012, 2013 Mark
 Adler. zlib license: [licenses/blast-Zlib.txt](licenses/blast-Zlib.txt).

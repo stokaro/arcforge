@@ -30,7 +30,7 @@ use super::super::{
 use super::PackageFormat;
 use super::digest::{Check, Checking};
 use super::input::{Layer, Part, PartInput, Window, WindowReader, open_part};
-use super::model::{Body, Contents, Encoding, Item, Kind, Place, Section, build};
+use super::model::{Body, Contents, Encoding, Item, Kind, Lead, Place, Section, build};
 
 /// The file as it was opened, to notice a change before reading it again.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -82,6 +82,23 @@ pub(super) struct PackageSession {
     pub part_memory: Mutex<HashMap<usize, Option<u64>>>,
 }
 
+impl Range<'_> {
+    fn whole(&self) -> u64 {
+        self.size + self.lead.map_or(0, |lead| lead.window.length)
+    }
+}
+
+/// The most data that a pass keeps for the next entry, when that is another
+/// file with the same data. A larger one is decoded again.
+const KEPT: u64 = 64 * 1024 * 1024;
+
+/// The data of the last entry, for the next one.
+struct Kept {
+    part: usize,
+    offset: u64,
+    bytes: Vec<u8>,
+}
+
 /// Where an entry's data is.
 enum Data<'a> {
     /// None to read: a folder, a link, an empty member without data, or a
@@ -103,7 +120,12 @@ struct Range<'a> {
     offset: u64,
     /// The first byte after the member in the part.
     end: u64,
+    /// The bytes in the part.
     size: u64,
+    /// What comes before them.
+    lead: Option<&'a Lead>,
+    /// The next entry has the same data: see [`Item::repeated`].
+    repeated: bool,
     /// The TAR that stores the member, which may have holes.
     tar: Option<(&'a TarPart, usize)>,
     check: Option<&'a Check>,
@@ -147,6 +169,8 @@ impl PackageSession {
                         offset: at.offset,
                         end: at.end,
                         size: at.size,
+                        lead: None,
+                        repeated: false,
                         tar: Some((tar.as_ref(), data)),
                         check: None,
                         listed: listed.get(&data),
@@ -173,16 +197,22 @@ impl PackageSession {
                     Body::None => Ok(Data::None {
                         attested: item.attested,
                     }),
-                    Body::Range { part, offset } => Ok(Data::Range(Range {
-                        part: *part,
-                        offset: *offset,
-                        end: offset + item.size,
-                        size: item.size,
-                        tar: None,
-                        check: item.check.as_ref(),
-                        listed: None,
-                        compared: item.compared,
-                    })),
+                    Body::Range { part, offset } => {
+                        let lead = item.lead.as_deref();
+                        let size = item.size - lead.map_or(0, |lead| lead.window.length);
+                        Ok(Data::Range(Range {
+                            part: *part,
+                            offset: *offset,
+                            end: offset + size,
+                            size,
+                            lead,
+                            repeated: item.repeated,
+                            tar: None,
+                            check: item.check.as_ref(),
+                            listed: None,
+                            compared: item.compared,
+                        }))
+                    }
                     Body::Alone { window, encoding } => Ok(Data::Alone {
                         window: *window,
                         encoding,
@@ -210,6 +240,7 @@ impl PackageSession {
             budget,
             retired: 0,
             current: None,
+            kept: None,
             claimed: BTreeSet::new(),
             damage: HashMap::new(),
             late: None,
@@ -225,6 +256,7 @@ struct Pass<'a> {
     /// Bytes read by inputs that are closed.
     retired: u64,
     current: Option<(usize, PartInput)>,
+    kept: Option<Kept>,
     /// Parts with an entry reported verified on the strength of the part's
     /// check, which the pass must then see to the end.
     claimed: BTreeSet<usize>,
@@ -327,6 +359,29 @@ impl Pass<'_> {
                 entry: true,
             });
         }
+        let lead = match range.lead {
+            Some(lead) => self.copy_lead(lead, sink).map_err(Failed::entry)?,
+            None => 0,
+        };
+        if let Some(kept) =
+            (self.kept.take()).filter(|kept| (kept.part, kept.offset) == (range.part, range.offset))
+        {
+            for chunk in kept.bytes.chunks(64 * 1024) {
+                self.budget.cancel.check()?;
+                sink(chunk)?;
+            }
+            if range.repeated {
+                self.kept = Some(kept);
+            }
+            return Ok(Copied {
+                bytes: range.whole(),
+                verified: range.compared,
+            });
+        }
+        let mut keep = (range.repeated
+            && range.size <= KEPT
+            && self.budget.memory.limit_for(range.size).is_none())
+        .then(Vec::new);
         let part = &self.session.contents.parts[range.part];
         // Only the part's own check covers the data: read for it.
         let claims = verify && range.check.is_none() && part.covered;
@@ -344,6 +399,9 @@ impl Pass<'_> {
             let mut sink = |chunk: &[u8]| {
                 for (checking, _) in &mut checking {
                     checking.update(chunk);
+                }
+                if let Some(keep) = &mut keep {
+                    keep.extend_from_slice(chunk);
                 }
                 sink(chunk)
             };
@@ -383,10 +441,31 @@ impl Pass<'_> {
         if claims {
             self.claimed.insert(range.part);
         }
-        Ok(Copied {
+        self.kept = keep.map(|bytes| Kept {
+            part: range.part,
+            offset: range.offset,
             bytes,
+        });
+        Ok(Copied {
+            bytes: lead + bytes,
             verified: checked || claims || range.compared,
         })
+    }
+
+    fn copy_lead(&mut self, lead: &Lead, sink: Sink<'_>) -> Result<u64, ArchiveError> {
+        let part = Part::stored(lead.window);
+        let mut input = open_part(&self.file, &part, &self.left(), None, false)?;
+        let mut at = 0;
+        let mut patched = Vec::new();
+        let result = copy_bytes(input.input(), lead.window.length, &mut |chunk| {
+            patched.clear();
+            patched.extend_from_slice(chunk);
+            lead.patch(at, &mut patched);
+            at += chunk.len() as u64;
+            sink(&patched)
+        });
+        self.retired += input.bytes_read();
+        result
     }
 
     /// Make `part` the current input, at or before `offset`.
@@ -763,7 +842,7 @@ impl ArchiveSession for PackageSession {
                 ));
             }
             Data::Range(range) => (
-                range.size,
+                range.whole(),
                 (!self.contents.parts[range.part].is_stored()).then_some(range.offset),
             ),
             Data::Alone { size, .. } => (*size, None),
@@ -911,7 +990,9 @@ impl PackageSession {
                 }
                 match part.layers.first() {
                     Some(Layer::Stream(format)) => (part.window, *format, Some(range.part)),
-                    Some(Layer::SetupLzma) => return Ok(self.first_memory[range.part]),
+                    Some(Layer::SetupLzma | Layer::NsisBzip2) => {
+                        return Ok(self.first_memory[range.part]);
+                    }
                     _ => return Ok(None),
                 }
             }
@@ -1035,7 +1116,7 @@ impl PackageEntries<'_> {
         let data = self.session.data(entry).map_err(Failed::entry)?;
         let entry_size = match &data {
             Data::None { .. } => 0,
-            Data::Range(range) => range.size,
+            Data::Range(range) => range.whole(),
             Data::Alone { size, .. } => *size,
         };
         self.size_fits(entry_size)?;
@@ -1100,7 +1181,7 @@ impl EntryStream for PackageEntries<'_> {
                 let known = match &data {
                     Data::None { .. } => continue,
                     Data::Range(range) => {
-                        total = total.saturating_add(range.size);
+                        total = total.saturating_add(range.whole());
                         !parts.insert(range.part)
                     }
                     Data::Alone { size, .. } => {

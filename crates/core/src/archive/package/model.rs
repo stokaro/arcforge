@@ -9,12 +9,14 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use super::super::code_page;
 use super::super::stream::StreamFormat;
 use super::super::tar::part::{self, TarPart, TarPartEntries};
 use super::super::{
     AppleDoubleContent, ArchiveEntry, ArchiveError, CancellationToken, EntryFacts, EntryId,
-    EntryKind, EntryLink, FilenamePolicy, FormatDetail, ModifiedTime, NameProvenance, OpenPhase,
-    OpenProgress, OpenProgressSink, SkipReason,
+    EntryKind, EntryLink, FilenameEncoding, FilenamePolicy, FormatDetail, ModifiedTime,
+    NameProvenance, NameResolution, NameState, OpenPhase, OpenProgress, OpenProgressSink,
+    SkipReason,
 };
 use super::digest::Check;
 use super::input::{Layer, Part, Window};
@@ -168,6 +170,38 @@ impl Owner {
     }
 }
 
+/// A code page of Windows, by its number.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct CodePage {
+    pub number: u32,
+    /// Nothing but its being the most common one speaks for it.
+    pub guess: bool,
+}
+
+/// A run of the file itself, with changes: what an installer copies from its
+/// own program when it writes the uninstaller.
+#[derive(Debug)]
+pub(super) struct Lead {
+    pub window: Window,
+    /// Offsets in the window and the bytes that go there, in this order.
+    pub patches: Vec<(u64, Vec<u8>)>,
+}
+
+impl Lead {
+    /// Make the changes to `bytes`, which are those at `at` in the window.
+    pub(super) fn patch(&self, at: u64, bytes: &mut [u8]) {
+        let end = at + bytes.len() as u64;
+        for (offset, new) in &self.patches {
+            let from = at.max(*offset);
+            let to = end.min(offset + new.len() as u64);
+            if from < to {
+                bytes[(from - at) as usize..(to - at) as usize]
+                    .copy_from_slice(&new[(from - offset) as usize..(to - offset) as usize]);
+            }
+        }
+    }
+}
+
 /// One member.
 #[derive(Clone, Debug)]
 pub(super) struct Item {
@@ -175,6 +209,9 @@ pub(super) struct Item {
     pub name: Vec<u8>,
     /// The format declares the name as UTF-8.
     pub utf8: bool,
+    /// Makes the path that the list shows from the decoded name, for a format
+    /// whose names are not paths of an archive.
+    pub path: Option<fn(&str) -> String>,
     /// The folder the document shows it in, with a slash at the end.
     pub folder: Option<Arc<str>>,
     pub kind: Kind,
@@ -182,6 +219,11 @@ pub(super) struct Item {
     pub target: Vec<u8>,
     /// The member of the same list whose data this hard link shares.
     pub shares: Option<usize>,
+    /// What the data starts with, when that is not in the part of the body.
+    pub lead: Option<Arc<Lead>>,
+    /// The next member of the list has the same data in a solid part.
+    pub repeated: bool,
+    /// The whole data, the lead included.
     pub size: u64,
     /// Bytes the data takes in the file, where the member has its own.
     pub packed: Option<u64>,
@@ -212,10 +254,13 @@ impl Item {
         Self {
             name,
             utf8: false,
+            path: None,
             folder: None,
             kind,
             target: Vec::new(),
             shares: None,
+            lead: None,
+            repeated: false,
             size: 0,
             packed: None,
             mode: None,
@@ -292,6 +337,9 @@ pub(super) struct Contents {
     /// Fingerprint of decoded tables when entry headers alone cannot
     /// identify the mapping from a displayed name to its stored data.
     pub index_digest: Option<[u8; 32]>,
+    /// The code page of names that are not UTF-8, when something in the
+    /// archive points to one.
+    pub code_page: Option<CodePage>,
     /// Thin AR members or installer chunks read from companion files.
     pub external: Option<Box<super::external::Files>>,
     pub parts: Vec<Part>,
@@ -405,7 +453,7 @@ pub(super) fn build(
                     .last()
                     .and_then(|layer| match layer {
                         Layer::Stream(format) => Some(*format),
-                        Layer::Apple(_) | Layer::SetupLzma => None,
+                        Layer::Apple(_) | Layer::SetupLzma | Layer::NsisBzip2 => None,
                     });
                 let first = built.entries.len() as EntryId;
                 let TarPartEntries {
@@ -487,6 +535,44 @@ pub(super) fn build(
     Ok(built)
 }
 
+fn in_code_page(raw: &[u8], page: CodePage) -> Option<NameResolution> {
+    if raw.is_ascii() {
+        return None;
+    }
+    let number = page.number;
+    let display = code_page::encoding(number)?
+        .decode_without_bom_handling_and_without_replacement(raw)?
+        .into_owned();
+    Some(NameResolution {
+        display,
+        encoding: match number {
+            932 => Some(FilenameEncoding::ShiftJis),
+            936 => Some(FilenameEncoding::Gbk),
+            949 => Some(FilenameEncoding::EucKr),
+            950 => Some(FilenameEncoding::Big5),
+            1251 => Some(FilenameEncoding::Windows1251),
+            1252 => Some(FilenameEncoding::Windows1252),
+            _ => None,
+        },
+        provenance: NameProvenance::DetectedEncoding,
+        state: if page.guess {
+            NameState::Provisional
+        } else {
+            NameState::Resolved
+        },
+        diagnostics: vec![format!(
+            "The archive does not say how its names are encoded. This one is read in Windows code page {number}, {}. If it is wrong, select a filename encoding.",
+            if page.guess {
+                "the most common one"
+            } else {
+                "which belongs to the language of the archive"
+            }
+        )],
+        candidates: Vec::new(),
+        selected_candidate: None,
+    })
+}
+
 fn entry(
     contents: &Contents,
     item: &Item,
@@ -495,7 +581,16 @@ fn entry(
     policy: &FilenamePolicy,
 ) -> ArchiveEntry {
     let choice = policy.choice_for(id);
-    let mut name = part::resolve(&item.name, item.utf8, choice);
+    let mut name = contents
+        .code_page
+        .filter(|_| !item.utf8 && choice.encoding.is_none())
+        .and_then(|page| in_code_page(&item.name, page))
+        .unwrap_or_else(|| part::resolve(&item.name, item.utf8, choice));
+    if let Some(path) = item.path
+        && name.provenance != NameProvenance::EscapedBytes
+    {
+        name.display = path(&name.display);
+    }
     if item.kind == Kind::Directory
         && name.provenance != NameProvenance::EscapedBytes
         && !name.display.ends_with('/')

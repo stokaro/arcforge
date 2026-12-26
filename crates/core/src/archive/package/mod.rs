@@ -83,7 +83,7 @@ impl PackageFormat {
         let named: &[&str] = match self {
             // Members of an `ar` archive are stored as they are.
             Self::Ar => &["stored"],
-            Self::Nsis => &["stored", "deflate", "lzma"],
+            Self::Nsis => &["stored", "deflate", "bzip2", "lzma"],
             Self::Inno => &["stored", "deflate", "bzip2", "lzma", "lzma2"],
             // A CPIO can be inside any stream.
             Self::Cpio => return read_codecs(),
@@ -597,6 +597,9 @@ fn first_memory(
             }
             if let Some(memory) = part.block_memory() {
                 return Ok(Some(memory));
+            }
+            if let Some(Layer::NsisBzip2) = part.layers.first() {
+                return Ok(Some(input::nsis_bzip2::MEMORY));
             }
             if let Some(Layer::SetupLzma) = part.layers.first() {
                 // A single LZMA dictionary, with no decoded size field.
