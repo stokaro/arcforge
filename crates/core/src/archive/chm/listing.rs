@@ -123,6 +123,7 @@ impl Archive {
             language,
             data_at,
             records,
+            damage: unlinked,
             ..
         } = contents;
         let compression = match Compression::read(reader, data_at, &records) {
@@ -141,11 +142,13 @@ impl Archive {
             .map(|record| record.offset + record.size)
             .max()
             .unwrap_or_default();
-        let mut damage = (needed > stored).then(|| {
-            format!(
-                "the file ends {} bytes before its data does",
-                needed - stored
-            )
+        let mut damage = unlinked.or_else(|| {
+            (needed > stored).then(|| {
+                format!(
+                    "the file ends {} bytes before its data does",
+                    needed - stored
+                )
+            })
         });
         if let Err(ArchiveError::InvalidArchive(problem)) = &compression {
             damage.get_or_insert_with(|| problem.clone());

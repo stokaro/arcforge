@@ -186,6 +186,18 @@ def links(work):
     shutil.rmtree(os.path.join(work.tree, "d"))
 
 
+def help_file(work):
+    """#1096: more files in a CHM than fit on one page of its directory."""
+    names = [f"page-{index:02}-{'x' * 100}.html" for index in range(60)]
+    for index, name in enumerate(names):
+        work.write("help/" + name, f"<html><body>text {index}</body></html>\n".encode())
+    project = "[OPTIONS]\nCompiled file=out.chm\nDefault topic=" + names[0] + "\n[FILES]\n"
+    work.write("help/p.hhp", (project + "\n".join(names) + "\n").encode())
+    work.settle()
+    work.run("chmcmd-pages.chm", "cd help; chmcmd p.hhp; mv out.chm $A")
+    shutil.rmtree(os.path.join(work.tree, "help"))
+
+
 def main():
     print("# Archives of everyday programs, for the tests of #1109 to #1115.")
     print("# Written by scripts/generate_everyday_fixtures.py.")
@@ -205,6 +217,7 @@ def main():
     around(work)
     paths(work)
     links(work)
+    help_file(work)
     shutil.rmtree(work.folder)
 
 

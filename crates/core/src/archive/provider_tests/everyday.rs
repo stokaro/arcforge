@@ -12,7 +12,7 @@ use crate::archive::{
 const CORPUS: &str = include_str!("../../../../../tests/fixtures/everyday-corpus.txt");
 
 /// The archive `name` of the corpus.
-pub(super) fn corpus(name: &str) -> Vec<u8> {
+pub(in crate::archive) fn corpus(name: &str) -> Vec<u8> {
     let hex = CORPUS
         .lines()
         .find_map(|line| line.strip_prefix(name)?.strip_prefix(' '))

@@ -17,8 +17,12 @@ const HEADER: usize = 0x60;
 const HEADER_2: usize = 0x58;
 /// The header of the directory.
 const DIRECTORY_HEADER: usize = 0x54;
-/// The header of a page that lists files.
+/// The header of a page that lists files, with the numbers of the pages before
+/// and after it.
 const PAGE_HEADER: usize = 0x14;
+const PAGE_BEFORE: usize = 0x0c;
+const PAGE_AFTER: usize = 0x10;
+const PAGE_SIGNATURE: &[u8] = b"PMGL";
 const LAST_PAGE: u32 = u32::MAX;
 /// More than this is no version of the format but damage.
 const HIGHEST_VERSION: u32 = 15;
@@ -79,6 +83,8 @@ pub(super) struct Contents {
     /// counts from.
     pub data_at: u64,
     pub records: Vec<Record>,
+    /// What is wrong with the directory, when the records can still be read.
+    pub damage: Option<String>,
     pub revision: String,
 }
 
@@ -170,34 +176,38 @@ pub(super) fn read(
         language: word(&header, 0x14),
         data_at,
         records: Vec::new(),
+        damage: None,
         revision: String::new(),
     };
+    let page_at =
+        |index: u32| directory_at + DIRECTORY_HEADER as u64 + u64::from(index) * page_len as u64;
     let mut page = vec![0; page_len];
     let mut metadata = 0_u64;
-    let mut index = word(&directory, 0x20);
-    let mut seen = 0;
+    let mut allow = |records: usize, name: usize| {
+        metadata += (size_of::<Record>() + name) as u64;
+        if records as u64 > limits.max_entries {
+            return Err(ArchiveError::LimitExceeded("CHM entry count".into()));
+        }
+        if metadata > limits.max_metadata_bytes {
+            return Err(ArchiveError::LimitExceeded("CHM directory bytes".into()));
+        }
+        Ok(())
+    };
+    let mut index = first_page(reader, word(&directory, 0x20), pages, page_at)?;
+    let mut reached = vec![false; pages as usize];
+    let mut seen = 0_u32;
     while index != LAST_PAGE {
-        // A chain longer than the directory has pages leads back to itself.
-        if index >= pages || seen == pages {
+        // A page that comes a second time leads back to itself.
+        if (reached.get_mut(index as usize)).is_none_or(|page| std::mem::replace(page, true)) {
             return Err(invalid(
                 "the pages of its directory are not linked correctly",
             ));
         }
         seen += 1;
-        let at = directory_at + DIRECTORY_HEADER as u64 + u64::from(index) * page_len as u64;
-        read_at(reader, at, &mut page, "the directory")?;
+        read_at(reader, page_at(index), &mut page, "the directory")?;
         hash.update(&page);
-        read_page(&page, &mut contents.records, |records, name| {
-            metadata += (size_of::<Record>() + name) as u64;
-            if records as u64 > limits.max_entries {
-                return Err(ArchiveError::LimitExceeded("CHM entry count".into()));
-            }
-            if metadata > limits.max_metadata_bytes {
-                return Err(ArchiveError::LimitExceeded("CHM directory bytes".into()));
-            }
-            Ok(())
-        })?;
-        index = word(&page, 0x10);
+        read_page(&page, &mut contents.records, &mut allow)?;
+        index = word(&page, PAGE_AFTER);
         progress.report(OpenProgress {
             entries: contents.records.len() as u64,
             ..OpenProgress::bytes(
@@ -207,8 +217,65 @@ pub(super) fn read(
             )
         });
     }
+    // The others are pages of the index, which list no files. One with files
+    // is damage, and its files are listed all the same.
+    let mut beside = 0_u32;
+    for index in (0..pages).filter(|&index| !reached[index as usize]) {
+        read_at(reader, page_at(index), &mut page, "the directory")?;
+        if !page.starts_with(PAGE_SIGNATURE) || page.ends_with(&[0, 0]) {
+            continue;
+        }
+        beside += 1;
+        hash.update(&page);
+        let known = contents.records.len();
+        match read_page(&page, &mut contents.records, &mut allow) {
+            Err(ArchiveError::InvalidArchive(_)) => contents.records.truncate(known),
+            read => read?,
+        }
+    }
+    contents.damage = (beside > 0).then(|| {
+        let pages = if beside == 1 {
+            "a page of its directory is".to_owned()
+        } else {
+            format!("{beside} pages of its directory are")
+        };
+        format!("{pages} not linked with the others, so files can be missing")
+    });
     contents.revision = format!("{:x}", hash.finalize());
     Ok(contents)
+}
+
+/// The page that the list of files starts with. The header names it, but
+/// chmcmd of Free Pascal always writes 1 there, although its list starts at 0.
+/// So the pages before that one are followed, as far as both name each other.
+fn first_page(
+    reader: &mut BudgetReader,
+    named: u32,
+    pages: u32,
+    page_at: impl Fn(u32) -> u64,
+) -> Result<u32, ArchiveError> {
+    let mut links = |index: u32| -> Result<Option<(u32, u32)>, ArchiveError> {
+        let mut header = [0; PAGE_HEADER];
+        if index >= pages {
+            return Ok(None);
+        }
+        read_at(reader, page_at(index), &mut header, "the directory")?;
+        Ok(header.starts_with(PAGE_SIGNATURE).then(|| {
+            let page = |at| u32_at(&header, at).unwrap_or(LAST_PAGE);
+            (page(PAGE_BEFORE), page(PAGE_AFTER))
+        }))
+    };
+    let mut first = named;
+    for _ in 0..pages {
+        let Some((before, _)) = links(first)? else {
+            break;
+        };
+        match links(before)? {
+            Some((_, after)) if after == first && before != first => first = before,
+            _ => break,
+        }
+    }
+    Ok(first)
 }
 
 /// Add the entries of a page. `allow` gets their number so far and the
@@ -219,7 +286,7 @@ fn read_page(
     mut allow: impl FnMut(usize, usize) -> Result<(), ArchiveError>,
 ) -> Result<(), ArchiveError> {
     let damaged = || invalid("a page of its directory is damaged");
-    if !page.starts_with(b"PMGL") {
+    if !page.starts_with(PAGE_SIGNATURE) {
         return Err(damaged());
     }
     let free = u32_at(page, 4).ok_or_else(damaged)? as usize;
