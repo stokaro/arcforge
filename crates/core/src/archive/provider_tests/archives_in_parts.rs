@@ -2,16 +2,18 @@
 //! open and test as one archive, and that a create that does not end leaves
 //! none of them.
 
+use super::super::creation::volumes::MOST_SPLIT_ZIP_VOLUMES;
 use super::super::free_space::{FREE_SPACE_RESERVE, test_space};
 use super::super::sevenz::SevenZipWriteOptions;
 use super::super::stream::{StreamFormat, StreamWriteOptions};
 use super::super::tar::{TarVariant, TarWriteOptions};
-use super::super::wim::WimWriteOptions;
+use super::super::wim::{WimCompression, WimWriteOptions};
 use super::no_hard_links::{holds_only, plan, tests_clean};
 use super::*;
 use crate::archive::{
     CreateCompression, CreatedArchive, MIN_VOLUME_SIZE, NewArchiveEncryption, VolumeKind,
-    VolumeOptions, ZipSizeMode, create_archive_encrypted, create_archive_files, earlier_volumes,
+    VolumeOptions, ZipSizeMode, check_creation, create_archive_encrypted, create_archive_files,
+    earlier_volumes,
 };
 
 const PART: u64 = MIN_VOLUME_SIZE;
@@ -595,7 +597,166 @@ fn a_part_that_is_left_of_another_archive_stops_the_create() {
     assert_eq!(fs::read(place.out().join("a.zip")).unwrap(), b"one file");
 }
 
-/// The formats that are written in the three ways.
+/// The largest file in `folder` and in the folders in it.
+fn largest_in(folder: &Path) -> u64 {
+    fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| {
+            let entry = entry.unwrap();
+            // A name in the stage can go between the listing and this.
+            match entry.metadata() {
+                Ok(metadata) if metadata.is_dir() => largest_in(&entry.path()),
+                Ok(metadata) => metadata.len(),
+                Err(_) => 0,
+            }
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// A volume that takes no file larger than a part, such as FAT32, takes the
+/// whole archive: nothing larger is there at any time. A WIM is one file
+/// first, and says so before it writes.
+#[test]
+fn no_file_is_larger_than_a_part_while_an_archive_is_written() {
+    let place = Place::new();
+    let mut ways = each_way(&place);
+    ways.push((
+        "a.tar.gz",
+        place.tree(),
+        options(tar(Some(StreamFormat::Gzip)), VolumeKind::Numbered),
+    ));
+    ways.push((
+        "a.tar.zst",
+        place.tree(),
+        options(tar(Some(StreamFormat::Zstd)), VolumeKind::Numbered),
+    ));
+    for (name, inputs, options) in ways {
+        let mut largest = 0;
+        create_archive(
+            &inputs,
+            &place.out().join(name),
+            &options,
+            &StreamLimits::user_started(),
+            &CancellationToken::new(),
+            &mut |_| largest = largest.max(largest_in(&place.out())),
+        )
+        .unwrap();
+        if name == "a.wim" {
+            assert!(largest > PART);
+        } else {
+            assert!((1..=PART).contains(&largest), "{name}: {largest}");
+        }
+        clear(&place);
+    }
+}
+
+#[test]
+fn a_wim_asks_for_room_for_the_whole_file_before_it_writes() {
+    let place = Place::new();
+    let destination = place.out().join("a.wim");
+    let mut options = options(
+        CreateFormat::Wim(WimWriteOptions::default()),
+        VolumeKind::Numbered,
+    );
+    let check = |options: &CreateOptions| {
+        let limits = StreamLimits::user_started();
+        let cancel = CancellationToken::new();
+        let checked = check_creation(
+            &place.tree(),
+            &destination,
+            options,
+            false,
+            &limits,
+            &cancel,
+        );
+        let mut started = false;
+        let created = create_archive(
+            &place.tree(),
+            &destination,
+            options,
+            &limits,
+            &cancel,
+            &mut |_| started = true,
+        )
+        .map(|_| ());
+        assert_eq!(checked, created);
+        if created.is_err() {
+            assert!(!started);
+            holds_only(&place.out(), &[], "a.wim");
+        } else {
+            clear(&place);
+        }
+        created
+    };
+    test_space::LARGEST_FILE.set(Some(PART));
+    let error = check(&options).unwrap_err().to_string();
+    test_space::LARGEST_FILE.set(None);
+    assert!(
+        error.contains("holds no file over 64 KiB")
+            && error.contains("written as one file before it is cut"),
+        "{error}"
+    );
+    // Stored files need their size, and one part that is there twice.
+    options.format = CreateFormat::Wim(WimWriteOptions {
+        compression: WimCompression::Stored,
+        ..WimWriteOptions::default()
+    });
+    let bytes = place.tree().preview().summary().bytes;
+    let _space = test_space::set(FREE_SPACE_RESERVE + bytes + PART - 1);
+    assert!(matches!(
+        check(&options).unwrap_err(),
+        ArchiveError::InsufficientSpace { needed: Some(needed), .. } if needed == bytes + PART
+    ));
+}
+
+/// The records of a split ZIP number its parts. Stored files that need more
+/// than there are numbers are refused before anything is written, and
+/// compressed ones once they are too many.
+#[test]
+fn a_split_zip_with_more_parts_than_it_can_number_is_refused() {
+    let place = Place::new();
+    let inputs = place.file("n.bin", &noise(3, 200_000));
+    let destination = place.out().join("a.zip");
+    MOST_SPLIT_ZIP_VOLUMES.set(Some(3));
+    for (compression, starts) in [
+        (CreateCompression::Stored, false),
+        (CreateCompression::Deflate { level: 6 }, true),
+    ] {
+        let options = CreateOptions {
+            compression,
+            ..options(CreateFormat::Zip, VolumeKind::Native)
+        };
+        let limits = StreamLimits::user_started();
+        let cancel = CancellationToken::new();
+        let checked = check_creation(&inputs, &destination, &options, false, &limits, &cancel);
+        assert_eq!(checked.is_ok(), starts);
+        let mut started = false;
+        let error = create_archive(
+            &inputs,
+            &destination,
+            &options,
+            &limits,
+            &cancel,
+            &mut |_| started = true,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("at most 3"), "{error}");
+        assert_eq!(started, starts);
+        holds_only(&place.out(), &[], &error);
+    }
+    MOST_SPLIT_ZIP_VOLUMES.set(Some(4));
+    let options = CreateOptions {
+        compression: CreateCompression::Stored,
+        ..options(CreateFormat::Zip, VolumeKind::Native)
+    };
+    let created = create(&inputs, &destination, &options, None).unwrap();
+    assert_eq!(created.report.volumes.len(), 4);
+    MOST_SPLIT_ZIP_VOLUMES.set(None);
+}
+
+/// The formats that are written in different ways.
 fn each_way(place: &Place) -> Vec<(&'static str, NewArchiveInputs, CreateOptions)> {
     vec![
         (
@@ -620,6 +781,19 @@ fn each_way(place: &Place) -> Vec<(&'static str, NewArchiveInputs, CreateOptions
             "a.tar",
             place.tree(),
             options(tar(None), VolumeKind::Numbered),
+        ),
+        (
+            "a.cab",
+            place.file("c.bin", &noise(4, 200_000)),
+            options(CreateFormat::Cab, VolumeKind::Numbered),
+        ),
+        (
+            "a.wim",
+            place.tree(),
+            options(
+                CreateFormat::Wim(WimWriteOptions::default()),
+                VolumeKind::Numbered,
+            ),
         ),
         (
             "n.bin.gz",
@@ -670,7 +844,7 @@ fn cancel_leaves_no_part_in_any_phase() {
                 clear(&place);
             }
         }
-        assert_eq!(phases.contains(&CreatePhase::Splitting), name == "a.tar");
+        assert_eq!(phases.contains(&CreatePhase::Splitting), name == "a.wim");
     }
 }
 
@@ -732,6 +906,7 @@ fn a_set_keeps_the_reserve_of_its_volume_free() {
         ("a.zip", zip),
         ("a.7z", options(sevenz, VolumeKind::Numbered)),
         ("a.tar", options(tar(None), VolumeKind::Numbered)),
+        ("a.cab", options(CreateFormat::Cab, VolumeKind::Numbered)),
     ] {
         let error = create(&place.tree(), &place.out().join(name), &options, None).unwrap_err();
         assert!(

@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex};
 use super::registry::{
     ArchiveContents, ArchivePlacement, ArchiveProvider, OpenedArchive, ProviderSource,
 };
-use super::source::{HostFile, Parts, SidecarAccess};
+use super::source::{HostFile, Parts, ReadSource, SidecarAccess};
 use super::zip_metadata::policy::EXTRACT_DEFAULT;
 use super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, CancellationToken, FilenamePolicy,
@@ -38,7 +38,7 @@ mod policy;
 mod session;
 mod write;
 pub use policy::CAB_CREATE_POLICY;
-pub(super) use write::{check_creation, create_cabinet, new_destination};
+pub(super) use write::{check_creation, create_cabinet, create_parts, new_destination};
 pub(in crate::archive) mod set;
 #[cfg(test)]
 mod tests;
@@ -248,6 +248,19 @@ fn read_cabinet(
     sidecars: Option<&SidecarAccess>,
     policy: &FilenamePolicy,
     limits: &ArchiveLimits,
+    control: (&CancellationToken, &OpenProgressSink),
+) -> Result<(ArchiveContents, String, CabSession), ArchiveError> {
+    read_cabinet_of(source, None, sidecars, policy, limits, control)
+}
+
+/// [`read_cabinet`], with its bytes from `whole` where it is in parts, whose
+/// first one is the file of `source`.
+fn read_cabinet_of(
+    source: ProviderSource,
+    whole: Option<Arc<dyn ReadSource>>,
+    sidecars: Option<&SidecarAccess>,
+    policy: &FilenamePolicy,
+    limits: &ArchiveLimits,
     (cancel, progress): (&CancellationToken, &OpenProgressSink),
 ) -> Result<(ArchiveContents, String, CabSession), ArchiveError> {
     let ProviderSource { path, file, meter } = source;
@@ -275,8 +288,11 @@ fn read_cabinet(
             (part_cabinet(selected, &name), Some((parts, access)))
         }
         None => {
-            let host = HostFile::from_open(path.clone(), file, None, true)?;
-            (host_cabinet(Arc::new(host), Arc::clone(&read), &name), None)
+            let host = match whole {
+                Some(whole) => whole,
+                None => Arc::new(HostFile::from_open(path.clone(), file, None, true)?),
+            };
+            (host_cabinet(host, Arc::clone(&read), &name), None)
         }
     };
     let selected = Cabinet::read(selected, &cancelled)?;

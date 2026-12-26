@@ -77,6 +77,44 @@ pub(crate) fn volume_space(handle: impl std::os::windows::io::AsHandle) -> Optio
     Some(Space::new(space.available, space.total))
 }
 
+/// The most bytes a file has on FAT, whose volumes are never larger.
+const LARGEST_FAT_FILE: u64 = u32::MAX as u64;
+
+/// The most bytes one file can have on the volume that holds `handle`, where
+/// that is a limit people meet: 4 GiB less one byte on FAT.
+#[cfg(unix)]
+pub(crate) fn largest_file(handle: impl std::os::fd::AsFd) -> Option<u64> {
+    #[cfg(test)]
+    if let Some(limit) = test_space::LARGEST_FILE.get() {
+        return Some(limit);
+    }
+    let volume = rustix::fs::fstatfs(handle).ok()?;
+    #[cfg(target_os = "linux")]
+    let fat = volume.f_type as u32 == 0x4d44;
+    // macOS says "msdos" and FreeBSD "msdosfs".
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+    let fat = volume.f_fstypename[..5]
+        .iter()
+        .map(|&byte| byte as u8)
+        .eq(b"msdos".iter().copied());
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]
+    let fat = {
+        let _ = volume;
+        false
+    };
+    fat.then_some(LARGEST_FAT_FILE)
+}
+
+#[cfg(windows)]
+pub(crate) fn largest_file(handle: impl std::os::windows::io::AsHandle) -> Option<u64> {
+    #[cfg(test)]
+    if let Some(limit) = test_space::LARGEST_FILE.get() {
+        return Some(limit);
+    }
+    let name = arcforge_platform_fs::file_system_name(&handle).ok()?;
+    matches!(name.as_str(), "FAT" | "FAT32").then_some(LARGEST_FAT_FILE)
+}
+
 /// Refuse up front when the recorded sizes already show that the output would
 /// leave less than the reserve.
 pub(crate) fn check_needed(space: Option<Space>, needed: u64) -> Result<(), ArchiveError> {
@@ -361,6 +399,8 @@ pub(crate) mod test_space {
     thread_local! {
         static SPACE: Cell<Option<u64>> = const { Cell::new(None) };
         pub(crate) static WRITE_LEFT: Cell<Option<usize>> = const { Cell::new(None) };
+        /// The largest file of every volume this thread asks about.
+        pub(crate) static LARGEST_FILE: Cell<Option<u64>> = const { Cell::new(None) };
     }
 
     pub(crate) fn get() -> Option<Space> {

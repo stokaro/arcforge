@@ -1617,13 +1617,22 @@ APPNOTE has for this case. ArcForge opens both, and a set of one volume from
 
 All volumes go into a private stage beside the destination, are read there as
 the archive they are and compared with the files on the disk. Then they get
-their names together. If that fails, or after Cancel, none of them stays. ZIP,
-7z and single-file streams are written into their volumes directly, so a FAT32
-disk takes an archive of any size. TAR, CAB and WIM are written as one file
-first. Their volumes are then taken off its end, which needs the space of one
-more volume and a file system that holds the whole archive in one file. The
-stage leaves the [reserve](#creating-an-archive) of 256 MiB free. Stored files
-are measured before anything is written.
+their names together. If that fails, or after Cancel, none of them stays.
+
+ZIP, 7z, TAR, compressed TAR, CAB, single-file streams and RAR are written into
+their volumes from the start. They need the space of the archive once, and a
+FAT32 disk takes an archive of any size. WIM is the exception: its writer goes
+back to what it wrote, so the WIM is one file first, and the volumes are taken
+off its end, one at a time. That needs the space of the archive and of one more
+volume, and a file system that holds the whole archive in one file. On FAT32,
+files of more than 4 GiB together are refused before anything is written, also
+when they might have compressed to less.
+
+The stage leaves the [reserve](#creating-an-archive) of 256 MiB free. Stored
+files are measured before anything is written. So is the number of volumes:
+the records of a split ZIP number at most 65,535 of them without ZIP64, and
+4,294,967,295 with it. Compressed files that need more are refused while they
+are written.
 
 A file in the folder that has a name of the set, such as `name.7z.004` of an
 earlier one, stops the create before it starts and is named. It is not

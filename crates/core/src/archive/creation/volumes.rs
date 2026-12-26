@@ -7,10 +7,11 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use super::{CreateCompression, CreateFormat, CreateOptions};
+use super::{CreateCompression, CreateFormat, CreateOptions, ZipSizeMode};
 use crate::archive::destination::DestinationParent;
 use crate::archive::extraction::portable_collision_key;
 use crate::archive::source::SplitName;
+use crate::archive::source::group_digits;
 use crate::archive::source::split::os_string_from_bytes;
 use crate::archive::source::split_zip::SetName;
 use crate::archive::{ArchiveError, NewArchiveInputs};
@@ -23,6 +24,26 @@ pub const MIN_VOLUME_SIZE: u64 = 64 * 1024;
 
 /// The largest part of a split ZIP: the ZIP format allows no larger one.
 pub const MAX_SPLIT_ZIP_VOLUME_SIZE: u64 = u32::MAX as u64;
+
+/// The most parts of a split ZIP: its records number them, from 0, in two
+/// bytes, or in four with ZIP64, and the last number stands for ZIP64.
+pub(in crate::archive) fn most_split_zip_volumes(mode: ZipSizeMode) -> u64 {
+    #[cfg(test)]
+    if let Some(most) = MOST_SPLIT_ZIP_VOLUMES.get() {
+        return most;
+    }
+    match mode {
+        ZipSizeMode::Classic => u16::MAX.into(),
+        ZipSizeMode::AllowZip64 => u32::MAX.into(),
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The most parts of every split ZIP on this thread.
+    pub(in crate::archive) static MOST_SPLIT_ZIP_VOLUMES: std::cell::Cell<Option<u64>> =
+        const { std::cell::Cell::new(None) };
+}
 
 /// The part sizes the desktop offers, with their labels: removable media
 /// and the largest file that FAT32 holds.
@@ -228,6 +249,39 @@ impl CreateOptions {
             return Some("a RAR has its volume size in its own options".into());
         }
         self.format.volume_problem(self.volumes()?)
+    }
+
+    /// Why the archive of `inputs` cannot be in the chosen parts, where that
+    /// shows before it is written: stored files that make more parts than a
+    /// split ZIP can number. Compressed files say it once they are written.
+    pub fn volume_count_problem(&self, inputs: &NewArchiveInputs) -> Option<String> {
+        let volumes = self.volumes()?;
+        if self.format != CreateFormat::Zip
+            || volumes.kind != VolumeKind::Native
+            || self.compresses()
+        {
+            return None;
+        }
+        let bytes = inputs.staged().fold(0_u64, |total, (name, input)| {
+            // The local and the central header with the name in both.
+            total
+                .saturating_add(input.size)
+                .saturating_add(76 + 2 * name.len() as u64)
+        });
+        let least = bytes.div_ceil(volumes.size.max(1));
+        let most = most_split_zip_volumes(self.size_mode);
+        (least > most).then(|| {
+            format!(
+                "these files need at least {} parts of {}, and a split ZIP{} has at most {}; choose a larger part size",
+                group_digits(least),
+                volume_size_label(volumes.size),
+                match self.size_mode {
+                    ZipSizeMode::Classic => " without ZIP64",
+                    ZipSizeMode::AllowZip64 => "",
+                },
+                group_digits(most),
+            )
+        })
     }
 
     /// How many parts the archive of `inputs` probably has. `None` for one

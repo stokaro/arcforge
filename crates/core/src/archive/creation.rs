@@ -4,7 +4,7 @@ mod batch;
 mod controls;
 mod cut;
 pub(in crate::archive) mod parts;
-mod volumes;
+pub(in crate::archive) mod volumes;
 
 pub use batch::*;
 pub use controls::{CompressionPlan, WriterControl};
@@ -415,7 +415,7 @@ pub fn check_creation_options(
     if encrypted && let Some(problem) = options.format.encryption_problem(false) {
         return Err(ArchiveError::Unsupported(problem));
     }
-    check_volumes(options)?;
+    check_volumes(inputs, options)?;
     let inputs = &*inputs.for_format(&options.format);
     match &options.format {
         CreateFormat::Zip => {
@@ -470,7 +470,13 @@ pub fn check_creation(
     super::capabilities::require_creating()?;
     check_creation_options(inputs, options, encrypted, limits, cancel)?;
     if options.volumes.is_some() {
-        return parts::PartsTarget::new(destination, options).map(|_| ());
+        let place = parts::PartsTarget::new(destination, options)?;
+        return match options.format {
+            CreateFormat::Wim(_) => {
+                cut::check_one_file(&place, &inputs.for_format(&options.format), options)
+            }
+            _ => Ok(()),
+        };
     }
     match options.format {
         CreateFormat::Zip => super::provider::new_zip_destination(destination).map(|_| ()),
@@ -504,11 +510,14 @@ pub fn create_archive(
     create_archive_encrypted(inputs, destination, options, None, limits, cancel, progress)
 }
 
-fn check_volumes(options: &CreateOptions) -> Result<(), ArchiveError> {
-    if let Some(problem) = options.volumes_problem() {
-        return Err(ArchiveError::Unsupported(problem));
+fn check_volumes(inputs: &NewArchiveInputs, options: &CreateOptions) -> Result<(), ArchiveError> {
+    match options
+        .volumes_problem()
+        .or_else(|| options.volume_count_problem(inputs))
+    {
+        Some(problem) => Err(ArchiveError::Unsupported(problem)),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 fn check_encryption(
@@ -587,7 +596,7 @@ pub fn create_archive_files(
 ) -> Result<CreatedFiles, ArchiveError> {
     super::capabilities::require_creating()?;
     check_encryption(options, encryption)?;
-    check_volumes(options)?;
+    check_volumes(inputs, options)?;
     if options.volumes.is_some() {
         return create_in_parts(
             inputs,
@@ -615,8 +624,9 @@ pub fn create_archive_files(
     })
 }
 
-/// Create an archive in parts. ZIP, 7z and single-file streams are written
-/// into their parts; the other formats are written as one file and cut.
+/// Create an archive in parts. Every format is written into its parts but
+/// WIM, whose writer goes back to what it wrote: it is one file first and is
+/// then cut.
 fn create_in_parts(
     inputs: &NewArchiveInputs,
     destination: &Path,
@@ -688,10 +698,31 @@ fn create_in_parts(
             progress,
         )
         .map(|report| files(report, super::stream::STREAM_CREATE_POLICY)),
-        CreateFormat::Cab | CreateFormat::Wim(_) | CreateFormat::Tar(_) | CreateFormat::Rar(_) => {
-            if !options.compresses() {
-                parts::check_room(&place.target, written.preview().summary().bytes)?;
-            }
+        CreateFormat::Tar(tar) => {
+            check_created_entries(written, limits, "TAR creation")?;
+            super::tar::create_parts(
+                written,
+                &place,
+                tar,
+                options.skip_problems,
+                limits,
+                cancel,
+                progress,
+            )
+            .map(|report| files(report, tar.variant.create_policy()))
+        }
+        CreateFormat::Cab => super::cab::create_parts(
+            written,
+            &place,
+            options.skip_problems,
+            limits,
+            cancel,
+            progress,
+        )
+        .map(|report| files(report, super::cab::CAB_CREATE_POLICY)),
+        // The volumes of a RAR are in its own options.
+        CreateFormat::Wim(_) | CreateFormat::Rar(_) => {
+            cut::check_one_file(&place, written, options)?;
             let one_file = CreateOptions {
                 volumes: None,
                 ..options.clone()

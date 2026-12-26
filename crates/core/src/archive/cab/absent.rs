@@ -43,3 +43,15 @@ pub(in crate::archive) fn create_cabinet(
 ) -> Result<CreatedArchive, ArchiveError> {
     absent()
 }
+
+#[allow(clippy::too_many_arguments)] // The same call as the full provider.
+pub(in crate::archive) fn create_parts(
+    _inputs: &NewArchiveInputs,
+    _place: &super::creation::parts::PartsTarget,
+    _skip_problems: bool,
+    _limits: &StreamLimits,
+    _cancel: &CancellationToken,
+    _progress: &mut dyn FnMut(CreateProgress),
+) -> Result<super::CreateReport, ArchiveError> {
+    absent()
+}

@@ -7,8 +7,8 @@ use std::time::Instant;
 
 use serde::Serialize;
 
+use super::check_encryption;
 use super::parts::PartsTarget;
-use super::{check_encryption, check_volumes};
 use crate::archive::destination::DestinationParent;
 use crate::archive::extraction::portable_collision_key;
 use crate::archive::inputs::plan_archive_roots;
@@ -338,7 +338,6 @@ pub fn create_archive_batch_encrypted(
 ) -> Result<CreatedArchiveBatch, ArchiveError> {
     super::super::capabilities::require_creating()?;
     check_encryption(options, encryption)?;
-    check_volumes(options)?;
     let started = Instant::now();
     let target = check_batch_destination(
         plan,

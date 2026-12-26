@@ -11,6 +11,7 @@ use std::fs::File;
 use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::mpsc::{SyncSender, sync_channel};
 
 use same_file::Handle;
 
@@ -335,6 +336,99 @@ impl Seek for PartsWriter<'_, '_> {
         })?;
         Ok(self.at)
     }
+}
+
+/// What [`PartsSink`] sends.
+enum Piece {
+    Data(Vec<u8>),
+    /// Everything is written. Without it the parts are given up.
+    End,
+}
+
+/// Takes the bytes of an archive for a [`PartsWriter`] on another thread.
+/// An encoder that keeps its sink on a thread of its own cannot borrow the
+/// stage, and this borrows nothing.
+pub(in crate::archive) struct PartsSink {
+    sender: SyncSender<Piece>,
+    buffer: Vec<u8>,
+}
+
+impl PartsSink {
+    fn send(&mut self, piece: Piece) -> io::Result<()> {
+        self.sender
+            .send(piece)
+            .map_err(|_| io::Error::other("the parts of the archive are not written any more"))
+    }
+
+    fn send_buffer(&mut self) -> io::Result<()> {
+        if self.buffer.is_empty() {
+            return Ok(());
+        }
+        let full = std::mem::replace(&mut self.buffer, Vec::with_capacity(BUFFER));
+        self.send(Piece::Data(full))
+    }
+}
+
+impl Write for PartsSink {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let count = bytes.len().min(BUFFER - self.buffer.len());
+        self.buffer.extend_from_slice(&bytes[..count]);
+        if self.buffer.len() == BUFFER {
+            self.send_buffer()?;
+        }
+        Ok(count)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Write the parts of an archive that `write` writes into the sink it gets
+/// and returns.
+pub(in crate::archive) fn write_through<T>(
+    staging: &StagingZip<'_>,
+    place: &PartsTarget,
+    cancel: &CancellationToken,
+    write: impl FnOnce(PartsSink) -> Result<(PartsSink, T), ArchiveError>,
+) -> Result<(Vec<StagedPart>, T), ArchiveError> {
+    let (sender, receiver) = sync_channel(4);
+    #[cfg(test)]
+    let space = free_space::test_space::get();
+    std::thread::scope(|scope| {
+        let writer = scope.spawn(move || -> Result<Vec<StagedPart>, ArchiveError> {
+            // The space that a test reports is one of its thread.
+            #[cfg(test)]
+            let _space = space.map(|space| free_space::test_space::set(space.available));
+            let mut parts = PartsWriter::new(staging, &place.set, place.size);
+            for piece in receiver {
+                match piece {
+                    Piece::Data(bytes) => parts.write_all(&bytes)?,
+                    Piece::End => return parts.finish(cancel),
+                }
+            }
+            Err(ArchiveError::Cancelled)
+        });
+        let written = write(PartsSink {
+            sender,
+            buffer: Vec::with_capacity(BUFFER),
+        })
+        .and_then(|(mut sink, result)| {
+            sink.send_buffer()?;
+            sink.send(Piece::End)?;
+            Ok(result)
+        });
+        let parts = writer
+            .join()
+            .unwrap_or_else(|_| Err(ArchiveError::Io("the writer of the parts stopped".into())));
+        match (written, parts) {
+            (Ok(result), parts) => Ok((parts?, result)),
+            // The sink says only that the writer ended, and the writer why.
+            // It gives up without a reason of its own when `write` failed.
+            (Err(error), Err(ArchiveError::Cancelled) | Ok(_)) => Err(error),
+            (Err(_), Err(reason)) => Err(reason),
+        }
+    })
 }
 
 /// Reads the bytes of `source` in order, for a decoder that takes a
