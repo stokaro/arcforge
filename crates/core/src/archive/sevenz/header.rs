@@ -598,7 +598,7 @@ fn decode(
     header_memory(limits).check(header_need(block.size, memory, limits))?;
     input.total = input.total.saturating_add(block.packed_size);
     let input = HeaderSource(Rc::new(RefCell::new((input, None))));
-    let mut decoder = Stage::new(&spec, &input, password, None)?;
+    let mut decoder = Stage::new(&spec, &input, password, header_memory(limits), None)?;
     let header = Pieces::read(&mut decoder, block.size).map_err(super::decoder_error)?;
     let crc = block.crc.or(file.has_crc.then_some(file.crc as u32));
     if crc.is_some_and(|crc| crc != header.crc) {

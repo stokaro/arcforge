@@ -14,7 +14,7 @@ use super::coders::{
     BUFFER_BYTES, BlockDecoderSpec, Branch, Filter, Input, Kind, Method, Node, Packed, window,
 };
 use super::forks::{BrotliReader, ZstdReader};
-use super::{ArchiveError, decoder_error, invalid};
+use super::{ArchiveError, DecoderMemory, decoder_error, invalid};
 
 /// Where the packed streams of an archive are read from. The streams of one block
 /// are read by turns.
@@ -207,15 +207,17 @@ impl<S: PackedSource> Stage<S> {
         spec: &BlockDecoderSpec,
         source: &S,
         password: Option<&Password>,
+        memory: DecoderMemory,
         allowance: Option<&Allowance>,
     ) -> Result<Self, ArchiveError> {
-        Self::of(&spec.root, source, password, allowance)
+        Self::of(&spec.root, source, password, memory, allowance)
     }
 
     fn of(
         node: &Node,
         source: &S,
         password: Option<&Password>,
+        memory: DecoderMemory,
         allowance: Option<&Allowance>,
     ) -> Result<Self, ArchiveError> {
         // Below a method, the bytes are packed ones again.
@@ -234,7 +236,7 @@ impl<S: PackedSource> Stage<S> {
                 )),
                 Input::Coder(node) => Source::Coder(BufReader::with_capacity(
                     BUFFER_BYTES,
-                    Box::new(Self::of(node, source, password, allowance)?),
+                    Box::new(Self::of(node, source, password, memory, allowance)?),
                 )),
             })
         };
@@ -245,7 +247,7 @@ impl<S: PackedSource> Stage<S> {
                 Decoder::Aes(Box::new(Decrypted::new(input, properties, password)?))
             }
             Kind::Method { method, input } => {
-                Decoder::method(*method, node.size, open(input, below)?)?
+                Decoder::method(*method, node.size, memory, open(input, below)?)?
             }
             Kind::Filter { filter, input } => Decoder::filter(*filter, open(input, below)?),
             Kind::Bcj2([main, call, jump, choices]) => {
@@ -328,7 +330,12 @@ impl<S: PackedSource> Stage<S> {
 }
 
 impl<S: PackedSource> Decoder<S> {
-    fn method(method: Method, size: u64, input: Source<S>) -> Result<Self, ArchiveError> {
+    fn method(
+        method: Method,
+        size: u64,
+        memory: DecoderMemory,
+        input: Source<S>,
+    ) -> Result<Self, ArchiveError> {
         Ok(match method {
             Method::Stored => Self::Stored(input),
             Method::Lzma {
@@ -351,7 +358,7 @@ impl<S: PackedSource> Decoder<S> {
             Method::Deflate64 => {
                 Self::Deflate64(Box::new(deflate64::Deflate64Decoder::with_buffer(input)))
             }
-            Method::Zstd => Self::Zstd(Box::new(ZstdReader::new(input, size))),
+            Method::Zstd => Self::Zstd(Box::new(ZstdReader::new(input, size, memory))),
             Method::Brotli => Self::Brotli(Box::new(BrotliReader::new(input, size))),
             Method::Ppmd { order, memory } => {
                 let reader = ppmd_rust::Ppmd7Decoder::new(input, order, memory);

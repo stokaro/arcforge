@@ -6,10 +6,10 @@
 //! is coded: its packed bytes byte for byte, with its coders, sizes and
 //! CRCs, and its files under their new names. That needs no password for
 //! an encrypted block and keeps a block in a method ArcForge does not
-//! decode, such as PPMd or BCJ2. A block that loses a file, or holds a
+//! decode, such as LZ4. A block that loses a file, or holds a
 //! replaced one, is decoded, every file in it checked against its CRC, and
 //! coded again with the files it keeps, as one block: Copy stays Copy and
-//! every other method becomes LZMA2, its filter is kept, and it is
+//! every other method becomes LZMA2, a single filter is kept, and it is
 //! encrypted again with the session's password when it was encrypted. A
 //! block ArcForge does not decode cannot be split, and the save is refused
 //! before anything is written. Entries without data keep their records.

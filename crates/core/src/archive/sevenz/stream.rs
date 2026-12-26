@@ -891,7 +891,7 @@ impl Cursor {
         Ok(Self {
             block: block_index,
             next_entry: layout.first_entry,
-            decoder: Stage::new(spec, input, password, Some(decoded_remaining))?,
+            decoder: Stage::new(spec, input, password, memory, Some(decoded_remaining))?,
             block_crc: Hasher::new(),
             damaged: false,
         })

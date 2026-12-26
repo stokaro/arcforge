@@ -613,6 +613,8 @@ fn header_error(error: sevenz_rust2::Error) -> ArchiveError {
         | Error::UnsupportedVersion { .. }
         | Error::ExternalUnsupported
         | Error::Unsupported(_)) => unsupported(&error.to_string()),
+        // Its own text has the name of the variant around the reason.
+        Error::Other(reason) => invalid(&reason),
         error => invalid(&error.to_string()),
     }
 }

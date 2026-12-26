@@ -4,9 +4,8 @@
 
 use sevenz_rust2::{Block, Coder, EncoderMethod};
 
-use super::forks::{BROTLI_MEMORY, zstd_window};
+use super::forks::{BROTLI_MEMORY, zstd_need};
 use super::{ArchiveError, invalid, u32_field, unsupported};
-use crate::archive::stream::zstd_memory;
 
 /// The most coders of a block. 7-Zip makes up to nine: BCJ2 with a method and
 /// AES for each of its streams.
@@ -143,7 +142,7 @@ impl Method {
             // A window of 256 KiB, for matches of up to 64 KiB.
             Self::Deflate64 => 320 * 1024,
             Self::Ppmd { memory, .. } => u64::from(memory) + PPMD_STATE,
-            Self::Zstd => zstd_memory(zstd_window(size)),
+            Self::Zstd => zstd_need(size),
             Self::Brotli => BROTLI_MEMORY,
         }
     }

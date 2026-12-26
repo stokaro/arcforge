@@ -10,8 +10,14 @@ use super::*;
 const CORPUS: &str = include_str!("../../../../../tests/fixtures/sevenz-corpus.txt");
 pub(super) const PASSWORD: &str = "seven";
 
-/// Each archive with its method and filters as Info shows them.
-pub(super) const CASES: [(&str, &str, Option<(&str, &str)>); 16] = [
+/// The name of an archive, its method, and the line for its filters in Info.
+type Case = (
+    &'static str,
+    &'static str,
+    Option<(&'static str, &'static str)>,
+);
+
+pub(super) const CASES: [Case; 16] = [
     ("bcj2.7z", "lzma2", Some(("Filter", "BCJ2"))),
     ("bcj2-files.7z", "lzma2", Some(("Filter", "BCJ2"))),
     ("bcj2-bare.7z", "stored", Some(("Filter", "BCJ2"))),
@@ -92,7 +98,7 @@ fn every_coder_of_a_7z_block_is_read() {
             let shown = details
                 .iter()
                 .find(|detail| detail.label.starts_with("Filter"))
-                .map(|detail| (&*detail.label, detail.value.as_str()));
+                .map(|detail| (detail.label, detail.value.as_str()));
             assert_eq!(shown, filters, "{name}");
         }
     }
@@ -187,7 +193,8 @@ fn the_memory_of_a_block_is_that_of_all_its_coders() {
             };
             preview_entry_payload(&snapshot, 0, &limits, &cancel)
         };
-        let needed = match preview(1024) {
+        // Enough for the packed header, which is read again, and for no block.
+        let needed = match preview(96 * 1024) {
             Err(ArchiveError::MemoryNeeded { needed, .. }) => needed,
             other => panic!("{name}: {:?}", other.map(|_| ())),
         };

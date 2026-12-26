@@ -117,7 +117,7 @@ def one(chance, afc, programs, count):
 
     if len(files) > 1 and not password:
         saved = os.path.join(folder, "saved.7z")
-        done = run([afc, "delete", "--output", saved, archive, "f1"], folder)
+        done = run([afc, "delete", "--include", "f1", "--output", saved, "--", archive], folder)
         if done.returncode != 0:
             return f"{what}: delete, exit {done.returncode}, {folder}\n{done.stderr.decode()}"
         again = os.path.join(folder, "again")
@@ -149,14 +149,17 @@ def one(chance, afc, programs, count):
             return f"{what}: exit {done.returncode} with byte {at} changed, {broken}\n{done.stderr.decode()}"
         if done.returncode == 0 and at < start and extracted(out, files) != files:
             return f"{what}: other data and exit 0 with byte {at} changed, {broken}"
+        try:
+            json.loads(done.stdout or done.stderr)
+        except ValueError:
+            return f"{what}: no report with byte {at} changed, {broken}\n{done.stderr.decode()}"
         count["damaged, exit " + str(done.returncode)] += 1
-        json.loads(done.stdout)
     shutil.rmtree(folder)
     return None
 
 
 def main():
-    afc, folder = sys.argv[1:3]
+    afc, folder = map(os.path.abspath, sys.argv[1:3])
     rounds = int(sys.argv[3]) if len(sys.argv) > 3 else 200
     seed = int(sys.argv[4]) if len(sys.argv) > 4 else 1112
     os.environ["LC_ALL"] = "C.UTF-8"
