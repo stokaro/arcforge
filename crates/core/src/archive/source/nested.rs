@@ -27,6 +27,8 @@ use super::super::{
     StreamProgress, UnsupportedLayout, tar,
 };
 use super::detect::{Confidence, Route};
+use tar::volumes::Ending;
+
 use super::{
     Detection, FileKey, HostFile, Interpretation, ReadMeter, ReadSource, SidecarAccess,
     SidecarPolicy, SidecarResolver, SourceCursor, SourceIdentity, SourceLayer, SourceSlice,
@@ -297,10 +299,16 @@ fn open_file(
         };
     let opened = if numbered {
         Err(ArchiveError::UnsupportedLayout(UnsupportedLayout::SplitZip))
-    } else if let Some(set) = tar_volumes(&path, &source, request)? {
+    } else if tar::volumes::is_later_volume(&*source)?
+        && let Some(set) = tar_volumes(&path, &source, Ending::Unknown, request)?
+    {
         open_tar_volumes(registry, set, &name, &path, request)
     } else {
-        open_detected(registry, source, &name, &path, None, request)
+        let alone = open_detected(registry, Arc::clone(&source), &name, &path, None, request);
+        match other_volumes(&path, &source, &alone, request)? {
+            Some(set) => open_tar_volumes(registry, set, &name, &path, request),
+            None => alone,
+        }
     };
     match opened {
         Err(ArchiveError::UnsupportedLayout(UnsupportedLayout::SplitZip)) => {
@@ -310,17 +318,36 @@ fn open_file(
     }
 }
 
+/// The volumes that go with the selected file, which `alone` is without them: a
+/// TAR that lacks its end, or that can be the last volume, or no archive.
+fn other_volumes(
+    path: &Path,
+    source: &Arc<dyn ReadSource>,
+    alone: &Result<ArchiveSnapshot, ArchiveError>,
+    request: &OpenRequest<'_>,
+) -> Result<Option<tar::volumes::VolumeSet>, ArchiveError> {
+    let ending = match alone {
+        Ok(snapshot) if snapshot.capabilities.provider != tar::TAR_PROVIDER => return Ok(None),
+        Ok(snapshot) if snapshot.session.unlisted_part().is_none() => Ending::There,
+        Ok(_) => Ending::Missing,
+        Err(ArchiveError::Cancelled) => return Ok(None),
+        Err(_) => Ending::Unknown,
+    };
+    tar_volumes(path, source, ending, request)
+}
+
 /// The volumes of the TAR that the selected file is one of (#1113), unless the
 /// request says how to read the file itself.
 fn tar_volumes(
     path: &Path,
     source: &Arc<dyn ReadSource>,
+    ending: Ending,
     request: &OpenRequest<'_>,
 ) -> Result<Option<tar::volumes::VolumeSet>, ArchiveError> {
     if request.open_as.is_some() || !BuildVariant::CURRENT.has(EditionFeature::EveryFormat) {
         return Ok(None);
     }
-    tar::volumes::open_set(path, &**source, request.sidecars, request.budget)
+    tar::volumes::open_set(path, &**source, ending, request.sidecars, request.budget)
 }
 
 /// Open the volumes `set` as the one archive that they are.

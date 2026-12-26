@@ -12,6 +12,9 @@
 //! No volume says how the others are called. They are looked for beside the
 //! selected one by the number in its name, through the sidecar resolver, and a
 //! file belongs to the set only when it goes on where the archive ended.
+//!
+//! On macOS a look beside the selected file can ask the user for access to the
+//! folder, so there is none for an archive that starts and ends by itself.
 
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
@@ -202,6 +205,11 @@ struct Head {
 }
 
 impl Head {
+    /// Whether the volume says that it is not the first one.
+    fn is_later(&self) -> bool {
+        self.rest.is_some() || self.label.as_ref().is_some_and(|label| label.number > 1)
+    }
+
     fn read(source: &dyn ReadSource) -> Result<Self, ArchiveError> {
         let mut head = Self {
             first: Found::at(source, 0)?,
@@ -920,6 +928,59 @@ impl Row {
     }
 }
 
+/// Whether an archive has its end, when that is known.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::archive) enum Ending {
+    Unknown,
+    There,
+    Missing,
+}
+
+/// Whether `source` says by itself that it is a later volume, so that it is not
+/// to be opened alone.
+pub(in crate::archive) fn is_later_volume(source: &dyn ReadSource) -> Result<bool, ArchiveError> {
+    Ok(Head::read(source)?.is_later())
+}
+
+/// Whether `name` is that of a TAR volume, `x-2.tar`, `x.tar-2` or `x.tar.002`,
+/// and not that of a compressed TAR.
+fn is_volume_name(name: &[u8]) -> bool {
+    let name = name.to_ascii_lowercase();
+    let after = name.windows(4).rposition(|part| part == b".tar");
+    after.is_some_and(|at| {
+        (name[at + 4..].iter()).all(|byte| byte.is_ascii_digit() || b"-._ ".contains(byte))
+    })
+}
+
+/// Whether to look for other volumes beside a file whose start is `head`.
+fn looks_beside(
+    name: &[u8],
+    source: &dyn ReadSource,
+    head: &Head,
+    ending: Ending,
+    budget: &TraversalBudget,
+) -> Result<bool, ArchiveError> {
+    // It can start inside a long name, or have only the end of the archive. Many
+    // other files start with zeros, such as disk images.
+    if head.first != Found::Header {
+        return Ok(is_volume_name(name));
+    }
+    if head.is_later() {
+        return Ok(true);
+    }
+    let ends = match ending {
+        Ending::There => true,
+        Ending::Missing => false,
+        Ending::Unknown => {
+            let mut walk = Walk::default();
+            walk.go_on(source, budget).is_ok() && (walk.ended || walk.zeros)
+        }
+    };
+    // The last volume can start with a whole member and has the end.
+    let numbered = || Numbered::parse(name).is_some_and(|numbers| numbers.number > 1);
+    Ok(!ends || (!cfg!(target_os = "macos") && numbered()))
+}
+
 /// The volumes of the set that the file `selected` belongs to, joined. `None`
 /// when it is an archive of its own, or no TAR.
 ///
@@ -928,6 +989,7 @@ impl Row {
 pub(in crate::archive) fn open_set(
     selected: &Path,
     source: &dyn ReadSource,
+    ending: Ending,
     sidecars: Option<&SidecarPolicy>,
     budget: &TraversalBudget,
 ) -> Result<Option<VolumeSet>, ArchiveError> {
@@ -935,12 +997,7 @@ pub(in crate::archive) fn open_set(
         return Ok(None);
     };
     let head = Head::read(source)?;
-    // A volume can start inside a long name.
-    let named_tar = || {
-        let name = name.as_encoded_bytes().to_ascii_lowercase();
-        name.windows(4).any(|part| part == b".tar")
-    };
-    if head.first == Found::Other && !named_tar() {
+    if !looks_beside(name.as_encoded_bytes(), source, &head, ending, budget)? {
         return Ok(None);
     }
     let place = Place {

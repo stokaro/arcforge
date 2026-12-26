@@ -168,7 +168,8 @@ pub fn extract_archive_streaming(
     }
     let file = HostFile::open_selected(path)?;
     // An open says what is wrong with a set.
-    let set = tar::volumes::open_set(path, &file, request.sidecars, request.budget);
+    let unknown = tar::volumes::Ending::Unknown;
+    let set = tar::volumes::open_set(path, &file, unknown, request.sidecars, request.budget);
     if !matches!(set, Ok(None)) || tar::volumes::has_later_label(&file)? {
         return Ok(StreamedExtraction::NotStreamed(
             "the file is one of several volumes",

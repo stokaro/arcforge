@@ -240,6 +240,11 @@ damage. A list and an extraction say that files are missing if the archive was c
 or is one volume of a set. They also say so when a label like `Photos Volume 2` is on an
 archive that is whole by itself.
 
+An archive that starts and ends by itself needs no other file, so ArcForge does not look
+for one. The last volume can be such an archive when it starts with a whole member and
+has no label. On Linux and Windows it is still found by the number in its name. On macOS
+a look into a folder can ask the user for access, so there it opens alone.
+
 The volumes are joined in a private copy, so the archive is saved only as a new file.
 [`research/tar-volumes/compare_volumes.py`](../research/tar-volumes/compare_volumes.py)
 writes random sets with GNU tar and compares what both programs extract.
