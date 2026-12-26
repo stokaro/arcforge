@@ -17,7 +17,8 @@ BASIC = {
 }
 # Fields that a test sets or reads. The others are written as zeros.
 NAMED = re.compile(
-    r"^(AppName|AppVersion|SevenZipLibraryName|CompiledCodeText|LeadBytes|Num\w+|Password\w+|"
+    r"^(AppName|AppVersion|SevenZipLibraryName|CompiledCodeText|LeadBytes|LanguageID|"
+    r"LanguageCodePage|Num\w+|Password\w+|"
     r"Encryption\w+|SlicesPerDisk|CompressMethod|Options|SourceFilename|DestName|Components|"
     r"Tasks|Languages|Check|AfterInstall|BeforeInstall|MinVersion|OnlyBelowVersion|"
     r"LocationEntry|Attribs|Bitness|FileType|FirstSlice|LastSlice|StartOffset|ChunkSuboffset|"

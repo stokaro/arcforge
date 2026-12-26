@@ -25,6 +25,7 @@ program is shipped.
 | `slices.rs` | `Extract.pas`, later `Setup.FileExtractor.pas`: the names and headers of data files, and how a chunk goes on in the next one | Files are found by the shared resolver. |
 | `protection.rs` | `Main.pas`, `Extract.pas`, `Shared.EncryptionFunc.pas`: the password check, the keys and the nonces | Written in Rust. ARC4, XChaCha20 and PBKDF2 in `cipher.rs` are written from their public descriptions and tested with published values. |
 | `names.rs` | `CmnFunc2.pas`, later `Shared.CommonFunc.pas`: `SkipPastConst`, which finds the end of a constant | All constants are found in one pass. They stay in the path and are not replaced. |
+| `code_page.rs` | `Compile.pas`, `CmnFunc2.pas`: the bytes that start a character of two bytes, from the computer that compiles. `SelLangForm.pas`: a language with the code page 0 is offered on every computer | The author's setup leaves the names to the computer that it runs on. ArcForge guesses their code page from these bytes and the languages. |
 | `calls.rs` | `Compress.pas`, later `Compression.Base.pas`: `TransformCallInstructions` | Only the way back. It works on a stream in blocks of 64 KiB. |
 
 ## Test data

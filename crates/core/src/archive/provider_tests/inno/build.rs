@@ -256,6 +256,9 @@ pub(super) struct Installer {
     /// What comes after the last record besides what is due.
     pub extra: Vec<u8>,
     pub lead_bytes: Vec<u8>,
+    /// The numbers and code pages of the languages, in place of those that
+    /// `others` makes.
+    pub languages: Vec<(u64, u64)>,
 }
 
 pub(super) struct Made {
@@ -425,6 +428,7 @@ impl Installer {
             image_lists: false,
             extra: Vec::new(),
             lead_bytes: Vec::new(),
+            languages: Vec::new(),
         }
     }
 
@@ -702,6 +706,7 @@ impl Installer {
             let number = match record {
                 "" => location_count,
                 "FileEntry" => self.files.len() as u64,
+                "LanguageEntry" if !self.languages.is_empty() => self.languages.len() as u64,
                 _ => others,
             };
             values.push((count, number.into()));
@@ -734,6 +739,16 @@ impl Installer {
             if record == "FileEntry" {
                 for (file, location) in self.files.iter().zip(locations) {
                     self.file(records, &mut out, file, *location);
+                }
+                continue;
+            }
+            if record == "LanguageEntry" && !self.languages.is_empty() {
+                for (language, page) in &self.languages {
+                    let mut values = vec![("LanguageID", (*language).into())];
+                    if !self.unicode {
+                        values.push(("LanguageCodePage", (*page).into()));
+                    }
+                    records.write(&mut out, record, self.fill, values);
                 }
                 continue;
             }

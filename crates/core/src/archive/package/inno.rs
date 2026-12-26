@@ -7,6 +7,7 @@
 mod calls;
 mod chunks;
 mod cipher;
+mod code_page;
 mod layout;
 mod names;
 mod protection;
@@ -274,6 +275,7 @@ pub(super) fn open(
     };
     let mut contents = Contents {
         index_digest: Some(index.finalize().into()),
+        code_page: setup.code_page,
         ..Contents::default()
     };
     let locks = locations.parts(opening, layout, setup.codec, &mut payload, &mut contents)?;

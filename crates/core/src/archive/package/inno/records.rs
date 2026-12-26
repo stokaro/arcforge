@@ -2,8 +2,9 @@
 //! start each record, and fields of a fixed width follow.
 use std::ops::Range;
 
-use super::super::model::{Item, Kind};
+use super::super::model::{CodePage, Item, Kind};
 use super::chunks::Codec;
+use super::code_page;
 use super::layout::{Layout, PasswordFields, Section};
 use super::names::Strings;
 use super::protection::Check;
@@ -36,6 +37,8 @@ pub(super) struct Setup {
     pub encryption: Encryption,
     pub asks_password: bool,
     pub script: bool,
+    /// What the names of a build without Unicode are most likely in.
+    pub code_page: Option<CodePage>,
     /// Each file with data, and the number of its location.
     pub files: Vec<(Item, u32)>,
     /// All of them go to the application folder.
@@ -70,11 +73,12 @@ impl<'a> Cursor<'a> {
         let length = self.number()?;
         self.take(length as usize)
     }
-    fn record(&mut self, (strings, bytes): (usize, usize)) -> Result<(), ArchiveError> {
+    /// Pass over the strings of a record and give the bytes after them.
+    fn record(&mut self, (strings, bytes): (usize, usize)) -> Result<&'a [u8], ArchiveError> {
         for _ in 0..strings {
             self.string()?;
         }
-        self.take(bytes).map(drop)
+        self.take(bytes)
     }
 }
 
@@ -178,19 +182,25 @@ pub(super) fn parse(
     };
 
     opening.count_members(u64::from(count(Section::Files)))?;
-    let strings = Strings::new(layout, lead);
     let stored = Section::ALL
         .into_iter()
         .filter(|section| *section != Section::Locations && layout.has(*section));
+    let mut languages = Vec::new();
     let mut files = Vec::new();
     let mut in_app = true;
     let mut absent = 0;
     for section in stored.clone().take_while(|s| *s != Section::Files) {
         for _ in 0..count(section) {
             opening.check()?;
-            cursor.record(layout.record(section))?;
+            let fields = cursor.record(layout.record(section))?;
+            if section == Section::Languages && lead.is_some() {
+                opening.charge(size_of::<(u32, u32)>() as u64)?;
+                languages.push((u32_at(fields, 0), u32_at(fields, 4)));
+            }
         }
     }
+    let code_page = lead.map(|lead| code_page::guess(lead, &languages));
+    let strings = Strings::new(layout, lead, code_page);
     for _ in 0..count(Section::Files) {
         opening.check()?;
         let offset = (bytes.len() - cursor.rest.len()) as u64;
@@ -254,6 +264,7 @@ pub(super) fn parse(
         encryption,
         asks_password: bit(options, layout.password_option()),
         script,
+        code_page,
         files,
         in_app,
         absent,

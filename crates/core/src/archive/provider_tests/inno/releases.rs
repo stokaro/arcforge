@@ -292,18 +292,106 @@ fn an_unknown_release_is_unsupported_and_named() {
     }
 }
 
+/// The set of the bytes that start a character of two bytes.
+fn lead_bytes(bytes: impl IntoIterator<Item = usize>) -> Vec<u8> {
+    let mut lead = vec![0; 32];
+    for byte in bytes {
+        lead[byte / 8] |= 1 << (byte % 8);
+    }
+    lead
+}
+
+fn japanese() -> Vec<u8> {
+    lead_bytes((0x81..=0x9f).chain(0xe0..=0xfc))
+}
+
+/// A name in Windows-1251.
+const HELLO: &[u8] = b"\xcf\xf0\xe8\xe2\xe5\xf2.txt";
+
+/// An installer without Unicode, with one file.
+fn ansi(id: &'static str, name: &[u8], languages: &[(u64, u64)]) -> Installer {
+    let mut file = Source::new("", b"text", 0);
+    file.destination = [&br"{app}\"[..], name].concat().into();
+    let mut installer = Installer::new(id, STORED, vec![file]);
+    installer.unicode = false;
+    installer.languages = languages.to_vec();
+    installer
+}
+
+#[test]
+fn ansi_names_are_read_in_the_code_page_of_the_languages() {
+    const ENGLISH: (u64, u64) = (1033, 0);
+    const RUSSIAN: (u64, u64) = (1049, 1251);
+    const JAPANESE: (u64, u64) = (1041, 932);
+    const KOREAN: (u64, u64) = (1042, 949);
+    use NameState::{Provisional, Resolved};
+    // The bytes that start a character of two bytes are those of the
+    // computer that made the installer.
+    let single = Vec::new();
+    let japanese = japanese();
+    let double = lead_bytes(0x81..=0xfe);
+    let cases: [(&[(u64, u64)], &[u8], u32, NameState); 15] = [
+        (&[RUSSIAN], &single, 1251, Resolved),
+        (&[ENGLISH, RUSSIAN], &single, 1251, Provisional),
+        (&[ENGLISH], &single, 1252, Provisional),
+        (&[], &single, 1252, Provisional),
+        // A language without a code page has the one of its number.
+        (&[(1049, 0)], &single, 1251, Resolved),
+        // No computer of the time had UTF-8 as its code page.
+        (&[(1092, 65001)], &single, 1251, Resolved),
+        (&[(1033, 1251)], &single, 1251, Resolved),
+        (&[(0, 0), ENGLISH], &single, 1252, Provisional),
+        (&[(1036, 1252), RUSSIAN], &single, 1252, Provisional),
+        (&[JAPANESE], &japanese, 932, Resolved),
+        (&[ENGLISH, RUSSIAN], &japanese, 932, Provisional),
+        (&[JAPANESE, RUSSIAN], &single, 1251, Provisional),
+        (&[JAPANESE], &single, 1252, Provisional),
+        (&[JAPANESE, KOREAN], &double, 949, Provisional),
+        (&[ENGLISH], &double, 936, Provisional),
+    ];
+    for (number, (languages, lead, page, state)) in cases.into_iter().enumerate() {
+        let (name, display) = match page {
+            1251 => (HELLO, "Привет.txt"),
+            1252 => (HELLO, "Ïðèâåò.txt"),
+            932 => (&b"\x95\x5c\x83\x5c.txt"[..], "表ソ.txt"),
+            949 => (&b"\xc7\xd1.txt"[..], "한.txt"),
+            _ => (&b"\xd6\xd0.txt"[..], "中.txt"),
+        };
+        let id = ["5.5.0", "5.5.6", "5.5.7"][number % 3];
+        let mut installer = ansi(id, name, languages);
+        installer.lead_bytes = lead.to_vec();
+        let doc = read(&place(&installer.make())).unwrap();
+        let found = &doc.entries[0].name;
+        assert_eq!(found.display, display, "{number}");
+        assert_eq!(found.provenance, NameProvenance::DetectedEncoding);
+        assert_eq!(found.state, state, "{number}");
+        let page = format!("code page {page}, ");
+        assert!(found.diagnostics[0].contains(&page), "{number}: {found:?}");
+        let destination = detail(&doc, Some(0), "Destination").unwrap();
+        assert_eq!(destination, format!(r"{{app}}\{display}"), "{number}");
+    }
+}
+
+#[test]
+fn languages_do_not_change_the_names_of_a_build_with_unicode() {
+    for id in ["5.5.7", "6.1.0"] {
+        let files = vec![Source::new(r"{app}\Été.txt", b"text", 0)];
+        let mut installer = Installer::new(id, STORED, files);
+        installer.languages = vec![(1033, 0), (1049, 0)];
+        let doc = read(&place(&installer.make())).unwrap();
+        let name = &doc.entries[0].name;
+        assert_eq!(name.display, "Été.txt");
+        assert_eq!(name.state, NameState::Resolved);
+        assert!(name.diagnostics.is_empty(), "{name:?}");
+    }
+}
+
 #[test]
 fn names_of_a_build_without_unicode_use_the_chosen_encoding() {
     // Shift JIS, where the second byte of a character can be a backslash.
-    let mut lead = vec![0; 32];
-    for byte in (0x81..=0x9f).chain(0xe0..=0xfc_usize) {
-        lead[byte / 8] |= 1 << (byte % 8);
-    }
-    let mut file = Source::new("", b"text", 0);
-    file.destination = b"{app}\\\x95\x5c\\\x83\x5c.txt".to_vec().into();
-    let mut installer = Installer::new("5.5.7", STORED, vec![file]);
-    installer.unicode = false;
-    installer.lead_bytes = lead;
+    // The choice goes before the language.
+    let mut installer = ansi("5.5.7", b"\x95\x5c\\\x83\x5c.txt", &[(1049, 1251)]);
+    installer.lead_bytes = japanese();
     let file = place(&installer.make());
     let policy = FilenamePolicy {
         archive: FilenameChoice {
@@ -806,5 +894,9 @@ fn write_installers_for_another_reader() {
         let mut installer = sliced(id, LZMA2, 1);
         installer.unicode = unicode;
         write(format!("{id}{build}-sliced"), &installer);
+        if !unicode {
+            let installer = ansi(id, HELLO, &[(1049, 1251)]);
+            write(format!("{id}{build}-russian"), &installer);
+        }
     }
 }

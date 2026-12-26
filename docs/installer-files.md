@@ -259,7 +259,19 @@ no further than its length, and nothing runs.
   written outside the folder that you choose. Info shows the original
   destination.
 - **Names**: the builds without Unicode, up to 5.6.1, do not record the encoding
-  of their names. You can choose one, as for a ZIP file.
+  of their names. It is the code page of the author's computer. The languages of
+  the setup point to it, with the same rule as for names in
+  [ANSI installers of NSIS](#nsis): the first language that is not English
+  counts. A language can name its code page, and otherwise it is the one that
+  Windows has for this language. English and Russian give Windows-1251, and
+  English alone gives Windows-1252. These names are marked as provisional in the
+  same cases, and you can choose another encoding.
+- **Asian code pages**: the setup data also has the bytes that start a character
+  of two bytes on the author's computer. A language whose code page has other
+  bytes is passed over. For example, Japanese does not count when the computer
+  had no such bytes. When no language is left, the bytes of code page 932 mean
+  Shift JIS. Those that 936, 949 and 950 have in common mean GBK, which is only
+  the most common of the three. Both are marked as provisional.
 - **Times**: the compiler stores the local time of the author's computer without
   its zone, or UTC when `TimeStampsInUTC` is on. That is the default only since
   7.0.0.2, so nearly all older installers have times without a zone. ArcForge

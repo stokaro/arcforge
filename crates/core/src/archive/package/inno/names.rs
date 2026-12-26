@@ -1,8 +1,13 @@
 //! Strings of the setup data, and the paths made of its destinations.
 use std::ops::Range;
 
+use encoding_rs::Encoding;
+
+use super::super::model::CodePage;
 use super::ArchiveError;
+use super::code_page::has;
 use super::layout::Layout;
+use crate::archive::code_page;
 
 /// How the strings of one installer are read.
 pub(super) struct Strings<'a> {
@@ -10,6 +15,8 @@ pub(super) struct Strings<'a> {
     /// The bytes that start a character of two bytes, a bit for each, in a
     /// build without Unicode.
     lead: Option<&'a [u8]>,
+    /// What the text for Info of such a build is most likely in.
+    encoding: &'static Encoding,
 }
 
 pub(super) const APP: &[u8] = b"{app}";
@@ -75,10 +82,13 @@ impl Names {
 }
 
 impl<'a> Strings<'a> {
-    pub(super) fn new(layout: Layout, lead: Option<&'a [u8]>) -> Self {
+    pub(super) fn new(layout: Layout, lead: Option<&'a [u8]>, page: Option<CodePage>) -> Self {
         Self {
             unicode: layout.unicode,
             lead,
+            encoding: page
+                .and_then(|page| code_page::encoding(page.number))
+                .unwrap_or(encoding_rs::WINDOWS_1252),
         }
     }
 
@@ -99,14 +109,15 @@ impl<'a> Strings<'a> {
         Ok(text.into_bytes())
     }
 
-    /// The string for Info. A build without Unicode is taken as Windows
-    /// Latin text, which is only a guess for the letters beyond ASCII.
+    /// The string for Info. The encoding of a build without Unicode is only a
+    /// guess for the letters beyond ASCII.
     pub(super) fn text(&self, stored: &[u8], poll: Poll<'_>) -> Result<String, ArchiveError> {
         let bytes = self.bytes(stored, poll)?;
         poll()?;
         let text = match String::from_utf8(bytes) {
             Ok(text) => text,
-            Err(error) => encoding_rs::WINDOWS_1252
+            Err(error) => self
+                .encoding
                 .decode_without_bom_handling(error.as_bytes())
                 .0
                 .into_owned(),
@@ -119,9 +130,7 @@ impl<'a> Strings<'a> {
     }
 
     fn is_lead(&self, byte: u8) -> bool {
-        self.lead
-            .and_then(|table| table.get(usize::from(byte / 8)))
-            .is_some_and(|bits| bits >> (byte % 8) & 1 == 1)
+        self.lead.is_some_and(|set| has(set, byte))
     }
 
     /// The path of a destination, as [`Self::bytes`] gives it. A constant
@@ -201,6 +210,14 @@ impl<'a> Strings<'a> {
 mod tests {
     use super::*;
 
+    fn kept(unicode: bool, lead: Option<&[u8]>) -> Strings<'_> {
+        Strings {
+            unicode,
+            lead,
+            encoding: encoding_rs::WINDOWS_1252,
+        }
+    }
+
     fn path(strings: &Strings<'_>, destination: &[u8]) -> (String, bool) {
         let path = strings.path(destination, &mut || Ok(())).unwrap();
         let names = String::from_utf8_lossy(&path.names).into_owned();
@@ -209,10 +226,7 @@ mod tests {
 
     #[test]
     fn a_path_keeps_its_constants_and_stays_inside() {
-        let strings = Strings {
-            unicode: true,
-            lead: None,
-        };
+        let strings = kept(true, None);
         for (destination, path) in [
             (r"{app}\bin\a.exe", "{app}/bin/a.exe"),
             (r"{app}\\bin/a.exe", "{app}/bin/a.exe"),
@@ -277,10 +291,7 @@ mod tests {
         lead[0x83 / 8] = 1 << (0x83 % 8);
         let mut seed = 7_u32;
         for lead in [None, Some(&lead[..])] {
-            let strings = Strings {
-                unicode: lead.is_none(),
-                lead,
-            };
+            let strings = kept(lead.is_none(), lead);
             for _ in 0..20_000 {
                 let text: Vec<u8> = (0..seed >> 28)
                     .map(|_| {
@@ -314,10 +325,7 @@ mod tests {
     #[test]
     fn only_the_constant_is_the_application_folder() {
         for unicode in [false, true] {
-            let strings = Strings {
-                unicode,
-                lead: None,
-            };
+            let strings = kept(unicode, None);
             for (destination, in_app) in [
                 (r"{app}\a", true),
                 (r"\.\{app}/a", true),
@@ -340,10 +348,7 @@ mod tests {
 
     #[test]
     fn a_long_string_can_be_stopped() {
-        let strings = Strings {
-            unicode: true,
-            lead: None,
-        };
+        let strings = kept(true, None);
         let text = "{a".repeat(5 * STEP);
         let stored: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
         // The first look that says stop ends the work.
@@ -376,10 +381,7 @@ mod tests {
         for byte in (0x81..=0x9f).chain(0xe0..=0xfc_usize) {
             lead[byte / 8] |= 1 << (byte % 8);
         }
-        let strings = Strings {
-            unicode: false,
-            lead: Some(&lead),
-        };
+        let strings = kept(false, Some(&lead));
         let name = b"{app}\\\x95\x5c\\\x83\x5c.txt";
         let names = |text| strings.path(text, &mut || Ok(())).unwrap().names;
         assert_eq!(names(name), b"{app}/\x95\x5c/\x83\x5c.txt");
@@ -395,15 +397,9 @@ mod tests {
     fn text_for_info_is_always_readable() {
         let text =
             |strings: &Strings<'_>, stored: &[u8]| strings.text(stored, &mut || Ok(())).unwrap();
-        let strings = Strings {
-            unicode: true,
-            lead: None,
-        };
+        let strings = kept(true, None);
         assert_eq!(text(&strings, b"a\0\0\0\x0d\xd8b\0c"), "a \u{fffd}b");
-        let strings = Strings {
-            unicode: false,
-            lead: None,
-        };
+        let strings = kept(false, None);
         assert_eq!(text(&strings, b"caf\xe9\x01"), "caf\u{e9} ");
     }
 }

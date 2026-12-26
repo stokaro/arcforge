@@ -183,6 +183,8 @@ pub(super) struct CodePage {
 pub(super) enum CodePageReason {
     /// Only that it is the most common one.
     MostCommon,
+    /// It fits what the archive says about the computer that made it.
+    Computer,
     /// One of the languages of the archive. Others have another one.
     OneLanguage,
     /// Every language of the archive.
@@ -591,6 +593,7 @@ fn in_code_page(raw: &[u8], page: CodePage) -> Option<NameResolution> {
             "The archive does not say how its names are encoded. This one is read in Windows code page {number}, {}. If it is wrong, select a filename encoding.",
             match page.reason {
                 CodePageReason::MostCommon => "the most common one",
+                CodePageReason::Computer => "which fits the computer that made the archive",
                 CodePageReason::OneLanguage =>
                     "which belongs to one of the languages of the archive",
                 CodePageReason::Languages => "which belongs to the language of the archive",
