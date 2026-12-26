@@ -432,7 +432,7 @@ pub trait ArchiveProvider: Send + Sync {
     /// it decodes to. Detection then offers this provider, which reads the
     /// stream itself, as the file's default interpretation, and the
     /// stream's own provider as the alternative.
-    fn recognizes_payload(&self, _decoded: &[u8]) -> bool {
+    fn recognizes_payload(&self, _name: &str, _decoded: &[u8]) -> bool {
         false
     }
 
@@ -905,6 +905,12 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         false
     }
 
+    /// How much room an entry with holes takes on a volume that keeps them
+    /// free. `None` for an entry without holes: every byte takes room.
+    fn room_without_holes(&self, _entry: EntryId) -> Option<u64> {
+        None
+    }
+
     /// How many bytes this file's decoder has to pass before its data, such
     /// as the earlier files of a solid block. A listing answers this.
     fn decoded_before(&self, _entry: EntryId) -> u64 {
@@ -1302,6 +1308,12 @@ pub(super) fn unavailable(capability: ArchiveCapability) -> ArchiveError {
 /// Distance between a speculative request and its ordered copy.
 pub(crate) const STREAM_LOOKAHEAD: usize = 12;
 
+/// An output that takes the holes of a file without their zeros.
+pub trait SparseSink: Write {
+    /// The next `length` bytes are zeros that need no room.
+    fn hole(&mut self, length: u64) -> std::io::Result<()>;
+}
+
 pub trait EntryStream {
     /// Validate the selected entries and their source metadata before the caller
     /// creates a destination. This consumes no payload output and must honor the
@@ -1336,6 +1348,17 @@ pub trait EntryStream {
         &mut self,
         entry: EntryId,
         sink: &mut dyn Write,
+        progress: &mut dyn FnMut(StreamProgress),
+    ) -> Result<StreamedEntry, ArchiveError> {
+        self.copy_entry(entry, sink, progress)
+    }
+
+    /// [`Self::copy_entry`] for an output that can have holes. A format that
+    /// does not know of holes writes every byte.
+    fn copy_sparse_entry(
+        &mut self,
+        entry: EntryId,
+        sink: &mut dyn SparseSink,
         progress: &mut dyn FnMut(StreamProgress),
     ) -> Result<StreamedEntry, ArchiveError> {
         self.copy_entry(entry, sink, progress)

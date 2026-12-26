@@ -20,7 +20,7 @@ use std::time::{Instant, SystemTime};
 use crc32fast::Hasher;
 use same_file::Handle;
 
-use super::super::registry::{ArchiveSession, EntryAccess, WrittenArchive};
+use super::super::registry::{ArchiveSession, EntryAccess, SparseSink, WrittenArchive};
 use super::super::stream::{
     DecodeBudget, Decoded, Point, Points, StreamFacts, StreamFormat, declared_memory,
 };
@@ -34,7 +34,7 @@ use super::super::{
 use super::TarVariant;
 use super::entries::{is_v7, member_details};
 use super::input::{FileInput, PipeInput, ReadBudget, TarInput};
-use super::parse::{self, End, ListedAppleDouble, Listing, Member, MemberKind};
+use super::parse::{self, End, ListedAppleDouble, Listing, Member, MemberKind, Piece};
 
 /// The file as it was opened, to notice a change before reading it again.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -100,6 +100,8 @@ pub(super) struct TarSession {
     pub legacy_names: bool,
     /// The uninterpreted keys of the PAX global headers.
     pub global_keys: parse::Shown<String>,
+    /// The label that `tar --label` gave the archive or its first volume.
+    pub label: Option<String>,
     /// Bytes of the file the open read: the headers of a raw TAR, and all
     /// of a compressed TAR's stream, as compressed bytes.
     pub opened_read: u64,
@@ -244,6 +246,9 @@ impl TarSession {
             variant.push_str(" (V7 headers, before POSIX)");
         }
         push("TAR format", variant);
+        if let Some(label) = &self.label {
+            push("Volume label", label.clone());
+        }
         match &self.outer {
             None => push("Compression", "None".into()),
             Some(outer) => {
@@ -290,6 +295,20 @@ impl TarSession {
         }
         details
     }
+}
+
+/// The room that `member` takes where its holes take none: its stored data,
+/// and what the ends of each piece can add in blocks of the disk.
+pub(super) fn holes_room(member: &Member) -> Option<u64> {
+    const DISK_BLOCK: u64 = 4096;
+    let sparse = member.sparse.as_ref()?;
+    Some(
+        sparse
+            .segments
+            .saturating_add(1)
+            .saturating_mul(2 * DISK_BLOCK)
+            .saturating_add(member.stored_size),
+    )
 }
 
 /// Where a session's reads come from.
@@ -775,6 +794,13 @@ impl ArchiveSession for TarSession {
         a.sparse.is_none() && b.sparse.is_none() && a.end_offset() == b.header_offset
     }
 
+    fn room_without_holes(&self, entry: EntryId) -> Option<u64> {
+        if !self.listing.members.any_sparse {
+            return None;
+        }
+        holes_room(&*self.member(entry).ok()?)
+    }
+
     fn decoded_before(&self, entry: EntryId) -> u64 {
         // An uncompressed TAR seeks to the member, a compressed one to the
         // last point before it.
@@ -945,7 +971,7 @@ struct TarEntries<'a> {
 
 /// Counts what a sink accepted, for the totals of a failed entry.
 struct Counting<'s> {
-    sink: &'s mut dyn Write,
+    sink: Sink<'s>,
     written: u64,
     limit: u64,
     limit_name: &'static str,
@@ -985,7 +1011,7 @@ impl TarEntries<'_> {
     fn read(
         &mut self,
         entry: EntryId,
-        sink: &mut dyn Write,
+        sink: Sink<'_>,
         progress: &mut dyn FnMut(StreamProgress),
     ) -> Result<u64, ArchiveError> {
         self.check()?;
@@ -1015,6 +1041,7 @@ impl TarEntries<'_> {
         }
         let before = self.totals.bytes_written;
         let entry_size = if content { member.size } else { 0 };
+        let whole_holes = matches!(sink, Sink::Sparse(_));
         let mut counting = Counting {
             sink,
             written: 0,
@@ -1053,8 +1080,8 @@ impl TarEntries<'_> {
                 return Ok(0);
             }
             let discarded = discarded_before + discarded;
-            parse::copy_content(input, &member, &session.listing.maps, &mut |chunk| {
-                counting.write(chunk)?;
+            let mut take = |piece: Piece<'_>| {
+                counting.take(piece)?;
                 progress(StreamProgress {
                     entry_id: entry,
                     bytes_discarded: discarded,
@@ -1063,7 +1090,13 @@ impl TarEntries<'_> {
                     entry_size: member.size,
                 });
                 Ok(())
-            })
+            };
+            let maps = &session.listing.maps;
+            if whole_holes {
+                parse::copy_pieces(input, &member, maps, &mut take)
+            } else {
+                parse::copy_content(input, &member, maps, &mut |bytes| take(Piece::Data(bytes)))
+            }
         })();
         self.totals.bytes_discarded = discarded_before + discarded;
         self.totals.bytes_written += counting.written;
@@ -1106,6 +1139,22 @@ impl TarEntries<'_> {
         Ok(())
     }
 
+    fn copy_to(
+        &mut self,
+        entry: EntryId,
+        sink: Sink<'_>,
+        progress: &mut dyn FnMut(StreamProgress),
+    ) -> Result<StreamedEntry, ArchiveError> {
+        let result = self.read(entry, sink, progress).map(|bytes| StreamedEntry {
+            entry_id: entry,
+            bytes_written: bytes,
+            // An extraction stops after the last member it needs, before
+            // the compressed stream's check; raw TAR records no data check.
+            crc32_verified: false,
+        });
+        self.poison(result)
+    }
+
     fn poison<T>(&mut self, result: Result<T, ArchiveError>) -> Result<T, ArchiveError> {
         if let Err(error) = &result
             && !self.entry_error
@@ -1122,15 +1171,32 @@ impl TarEntries<'_> {
 }
 
 impl Counting<'_> {
-    fn write(&mut self, chunk: &[u8]) -> Result<(), ArchiveError> {
-        let total = self.written + chunk.len() as u64;
+    fn take(&mut self, piece: Piece<'_>) -> Result<(), ArchiveError> {
+        let length = match piece {
+            Piece::Data(bytes) => bytes.len() as u64,
+            Piece::Hole(length) => length,
+        };
+        let total = self.written.saturating_add(length);
         if total > self.limit {
             return Err(ArchiveError::LimitExceeded(self.limit_name.into()));
         }
-        self.sink.write_all(chunk).map_err(ArchiveError::from)?;
+        match (piece, &mut self.sink) {
+            (Piece::Data(bytes), Sink::Plain(sink)) => sink.write_all(bytes),
+            (Piece::Data(bytes), Sink::Sparse(sink)) => sink.write_all(bytes),
+            (Piece::Hole(length), Sink::Sparse(sink)) => sink.hole(length),
+            (Piece::Hole(_), Sink::Plain(_)) => Ok(()),
+        }
+        .map_err(ArchiveError::from)?;
         self.written = total;
         Ok(())
     }
+}
+
+/// Where the content of a member goes.
+enum Sink<'a> {
+    Plain(&'a mut dyn Write),
+    /// Holes stay holes.
+    Sparse(&'a mut dyn SparseSink),
 }
 
 impl EntryStream for TarEntries<'_> {
@@ -1190,14 +1256,16 @@ impl EntryStream for TarEntries<'_> {
         sink: &mut dyn Write,
         progress: &mut dyn FnMut(StreamProgress),
     ) -> Result<StreamedEntry, ArchiveError> {
-        let result = self.read(entry, sink, progress).map(|bytes| StreamedEntry {
-            entry_id: entry,
-            bytes_written: bytes,
-            // An extraction stops after the last member it needs, before
-            // the compressed stream's check; raw TAR records no data check.
-            crc32_verified: false,
-        });
-        self.poison(result)
+        self.copy_to(entry, Sink::Plain(sink), progress)
+    }
+
+    fn copy_sparse_entry(
+        &mut self,
+        entry: EntryId,
+        sink: &mut dyn SparseSink,
+        progress: &mut dyn FnMut(StreamProgress),
+    ) -> Result<StreamedEntry, ArchiveError> {
+        self.copy_to(entry, Sink::Sparse(sink), progress)
     }
 
     fn verify_entry(
@@ -1208,7 +1276,8 @@ impl EntryStream for TarEntries<'_> {
     ) -> Result<StreamedEntry, ArchiveError> {
         let covered = self.covered();
         self.reader.read_whole();
-        let result = self.read(entry, sink, progress).map(|bytes| StreamedEntry {
+        let read = self.read(entry, Sink::Plain(sink), progress);
+        let result = read.map(|bytes| StreamedEntry {
             entry_id: entry,
             bytes_written: bytes,
             // The compressed stream's check covers every byte; `finish`

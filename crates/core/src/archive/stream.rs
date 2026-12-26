@@ -174,7 +174,7 @@ impl StreamFormat {
 
     /// Suffixes that name the payload without the format's own suffix,
     /// compared without case.
-    const fn suffixes(self) -> &'static [&'static str] {
+    pub(crate) const fn suffixes(self) -> &'static [&'static str] {
         match self {
             Self::Gzip => &["gz"],
             Self::Zlib => &["zz"],

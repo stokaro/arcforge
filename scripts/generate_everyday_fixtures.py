@@ -8,7 +8,7 @@ front or behind (#1109 to #1115). Each line of the output is
     <name> <zlib data as hexadecimal digits>
 
 Run it on Debian 13 with zip, 7zip, libarchive-tools, tar, python3,
-libarchive-zip-perl and a JDK:
+libarchive-zip-perl, fp-utils (chmcmd) and a JDK:
 
     python3 -I scripts/generate_everyday_fixtures.py > tests/fixtures/everyday-corpus.txt
 """
@@ -198,6 +198,36 @@ def help_file(work):
     shutil.rmtree(os.path.join(work.tree, "help"))
 
 
+def tars(work):
+    """#1113: labels, volumes, no members and holes."""
+    tar = "tar --owner=0 --group=0 --numeric-owner"
+    work.write("v/one.bin", b"one\n" * 1000)
+    work.write("v/two.txt", b"two\n")
+    work.write("v/three.txt", b"three\n" * 700)
+    work.settle()
+    work.run("tar-label.tar", tar + " -b1 -V Backup -cf $A a.txt")
+    work.run("tar-label.tar.gz", tar + " -b1 -V Backup -cf - a.txt | gzip -n > $A")
+    work.run("tar-label-posix.tar", tar + " -b1 --format=posix -V Backup -cf $A a.txt")
+    work.run("tar-empty.tar", tar + " -cf $A -T /dev/null")
+    work.run("tar-empty.tar.gz", tar + " -cf - -T /dev/null | gzip -n > $A")
+    for name, options in (("gnu", ""), ("label", "-V Set"), ("posix", "--format=posix")):
+        folder = os.path.join(work.folder, "volumes-" + name)
+        os.mkdir(folder)
+        files = " ".join(f"-f {folder}/{name}-{number}.tar" for number in range(1, 13))
+        subprocess.run(["bash", "-euc", f"{tar} -b2 -M -L4 {options} -c {files} v"], cwd=work.tree,
+                       stdin=subprocess.DEVNULL, check=True, env=dict(os.environ, LC_ALL="C.UTF-8"))
+        for volume in sorted(os.listdir(folder)):
+            with open(os.path.join(folder, volume), "rb") as file:
+                work.emit("volume-" + volume, file.read())
+    for name, options in (("gnu", "--format=gnu"), ("pax", "--format=posix"),
+                          ("pax-0.1", "--format=posix --sparse-version=0.1")):
+        work.run(f"tar-sparse-{name}.tar", "truncate -s 64M disk.img; "
+                 "printf x | dd of=disk.img bs=1 seek=33554432 conv=notrunc 2>/dev/null; "
+                 "touch -d @1700000000 disk.img; "
+                 + tar + f" -b1 -S {options} -cf $A disk.img; rm disk.img")
+    shutil.rmtree(os.path.join(work.tree, "v"))
+
+
 def main():
     print("# Archives of everyday programs, for the tests of #1109 to #1115.")
     print("# Written by scripts/generate_everyday_fixtures.py.")
@@ -218,6 +248,7 @@ def main():
     paths(work)
     links(work)
     help_file(work)
+    tars(work)
     shutil.rmtree(work.folder)
 
 

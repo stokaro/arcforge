@@ -642,7 +642,7 @@ fn payloads(
         .providers()
         .filter(|other| {
             other.descriptor.id != stream.descriptor.id
-                && other.adapter.recognizes_payload(&decoded)
+                && other.adapter.recognizes_payload(name, &decoded)
         })
         .collect();
     let [inner] = inner.as_slice() else {

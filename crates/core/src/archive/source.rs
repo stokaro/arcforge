@@ -67,6 +67,7 @@ pub use sidecar::{
     SidecarRequest, SidecarResolver, SidecarSeal, validate_sidecar_name,
 };
 pub use split::SplitName;
+pub(in crate::archive) use split::os_string_from_bytes;
 
 use std::fmt;
 use std::fs::File;

@@ -711,8 +711,8 @@ fn members_that_hold_more_than_metadata_are_ordinary_files() {
         }
     }
 
-    // `._.` that holds more than metadata is a file named `._.`, which the
-    // path policy refuses, as before: nothing is written.
+    // `._.` that holds more than metadata is a file named `._.`, which gets
+    // another name.
     let (payload, _) = &cases[0];
     let root = Raw::default()
         .file(Magic::Ustar, "./._.", payload)
@@ -722,18 +722,16 @@ fn members_that_hold_more_than_metadata_are_ordinary_files() {
     let archive = folder.write("root.tar", &root);
     let snapshot = open(&archive).unwrap();
     assert_eq!(snapshot.apple_double(id(&snapshot, "._.")), None);
-    let error = extract(
+    let report = extract(
         &snapshot,
         ExtractionSelection::All,
         &folder.path("root"),
         &ExtractionOptions::default(),
     )
-    .unwrap_err();
-    assert!(
-        matches!(&error, ArchiveError::UnsafeEntryPath { reason, .. } if reason.contains("trailing dot")),
-        "{error:?}"
-    );
-    assert!(!folder.path("root").exists());
+    .unwrap();
+    assert_eq!(report.changed_names[0].path, "._.");
+    assert_eq!(&fs::read(folder.path("root").join(".__")).unwrap(), payload);
+    assert!(!folder.path("root").join("._.").exists());
 }
 
 /// The name of the only item in `folder`.

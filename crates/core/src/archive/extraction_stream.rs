@@ -34,7 +34,7 @@
 //! to the earlier one.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::io::{self, Write as _};
+use std::io;
 use std::path::Path;
 use std::time::Instant;
 
@@ -43,10 +43,12 @@ use cap_std::fs::{Dir, File};
 
 use super::super::apple_double::{self as format, NotAppliedMetadata};
 use super::super::apple_double_index::{apple_double_describes, classify};
+use super::super::registry::SparseSink as _;
 use super::super::registry::{builtin_registry, snapshot_id};
-use super::super::source::{OpenRequest, Route, SplitName};
+use super::super::source::{HostFile, OpenRequest, Route, SplitName};
+use super::super::tar::Piece;
 use super::super::tar::streaming::{Next, StreamedMember, TarStream};
-use super::super::tar::{TAR_PROVIDER, damage_warning, extraction_metadata_policy};
+use super::super::tar::{self, TAR_PROVIDER, damage_warning, extraction_metadata_policy};
 use super::apple_double::{MAX_WAITING_BYTES, folder_identity, set_on};
 use super::disk_names::has_second_names;
 use super::links::{Identity, Target, create_symlink, refusal_text};
@@ -61,8 +63,8 @@ use super::{
     IncompleteExtractionEntry, Marker, NameChoice, NameRules, NameState, PathNode, Placement,
     Quoted, Root, SEQUESTERED_FOLDER, SkipReason, SkippedOutput, SpaceGuard, StageHomes, Volume,
     below_destination, check_job, check_options, check_reach, checking, create_file_with_read,
-    create_output_directory, directory_identity, flush_failed, folder_metadata, network_flush,
-    open_path, open_search_directory, output_kind, output_path, path_notes,
+    create_output_directory, directory_identity, flush_failed, folder_metadata, holes,
+    network_flush, open_path, open_search_directory, output_kind, output_path, path_notes,
     private_directory_builder, relative_name, require_absent_extraction_target, split_path,
     validated_apple_double_path, written_below,
 };
@@ -164,6 +166,13 @@ pub fn extract_archive_streaming(
             "the file is not a whole TAR archive",
         ));
     }
+    let file = HostFile::open_selected(path)?;
+    if tar::volumes::is_volume(path, &file, request.sidecars, request.budget)? {
+        return Ok(StreamedExtraction::NotStreamed(
+            "the file is one of several volumes",
+        ));
+    }
+    drop(file);
     stream_tar(
         path,
         request,
@@ -1957,10 +1966,7 @@ impl Writer<'_, '_> {
         // file, including when a subdirectory is a separate mount.
         let mut writer = file;
         let mut guard = SpaceGuard::new(&mut writer, file);
-        let mut sink = |chunk: &[u8]| -> Result<(), ArchiveError> {
-            check_job(started, limits, cancel)?;
-            guard.write_all(chunk)?;
-            let count = chunk.len() as u64;
+        let mut taken = |count: u64| {
             report.bytes_written = report.bytes_written.saturating_add(count);
             if let Some(incomplete) = &mut report.incomplete {
                 incomplete.bytes_written = incomplete.bytes_written.saturating_add(count);
@@ -1973,16 +1979,46 @@ impl Writer<'_, '_> {
                 total_bytes: 0,
                 current_entry: Some(id),
             });
+        };
+        let write = |guard: &mut dyn io::Write,
+                     bytes: &[u8],
+                     taken: &mut dyn FnMut(u64)|
+         -> Result<(), ArchiveError> {
+            check_job(started, limits, cancel)?;
+            guard.write_all(bytes)?;
+            taken(bytes.len() as u64);
             Ok(())
         };
         match data {
-            Data::Stream(stream) => match stream.copy(&mut sink) {
-                Ok(_) => Ok(()),
-                Err(_) if stream.damage().is_some() => Err(Copy::Damaged),
-                Err(error) if stream.damaged_early() => Err(Copy::Early(error)),
-                Err(error) => Err(Copy::Failed(error)),
-            },
-            Data::Bytes(bytes) => sink(&bytes).map_err(Copy::Failed),
+            Data::Stream(stream) => {
+                let copied = if stream.has_holes() && holes::kept_in(file) {
+                    let shared = file
+                        .try_clone()
+                        .map_err(|error| Copy::Failed(error.into()))?;
+                    let mut sparse = holes::HoleWriter::new(&mut guard, shared);
+                    let copied = stream.copy_pieces(&mut |piece| match piece {
+                        Piece::Data(bytes) => write(&mut sparse, bytes, &mut taken),
+                        Piece::Hole(length) => {
+                            check_job(started, limits, cancel)?;
+                            sparse.hole(length)?;
+                            taken(length);
+                            Ok(())
+                        }
+                    });
+                    copied.and_then(|_| Ok(sparse.finish()?))
+                } else {
+                    stream
+                        .copy(&mut |chunk| write(&mut guard, chunk, &mut taken))
+                        .map(drop)
+                };
+                match copied {
+                    Ok(()) => Ok(()),
+                    Err(_) if stream.damage().is_some() => Err(Copy::Damaged),
+                    Err(error) if stream.damaged_early() => Err(Copy::Early(error)),
+                    Err(error) => Err(Copy::Failed(error)),
+                }
+            }
+            Data::Bytes(bytes) => write(&mut guard, &bytes, &mut taken).map_err(Copy::Failed),
             Data::Written(mut source) => {
                 let mut buffer = vec![0_u8; 64 * 1024];
                 loop {
@@ -1992,7 +2028,7 @@ impl Writer<'_, '_> {
                         Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                         Err(error) => return Err(Copy::Failed(error.into())),
                     };
-                    sink(&buffer[..read]).map_err(Copy::Failed)?;
+                    write(&mut guard, &buffer[..read], &mut taken).map_err(Copy::Failed)?;
                 }
             }
         }

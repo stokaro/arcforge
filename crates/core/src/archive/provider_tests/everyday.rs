@@ -4,9 +4,11 @@
 use std::io::Read as _;
 
 use super::*;
+use crate::archive::source::{OpenRequest, TraversalBudget, TraversalLimits};
 use crate::archive::{
     AppleDoubleChoice, ExtractionLimits, ExtractionOptions, ExtractionReport, ExtractionSelection,
-    ExtractionStatus, NameChoice, SkipReason, extract_archive, extract_archive_with,
+    ExtractionStatus, NameChoice, SkipReason, StreamedExtraction, extract_archive,
+    extract_archive_streaming, extract_archive_with,
 };
 
 const CORPUS: &str = include_str!("../../../../../tests/fixtures/everyday-corpus.txt");
@@ -692,5 +694,227 @@ fn links_in_7z_are_listed_with_their_target_and_created() {
             &mut |_| {},
         );
         assert_eq!(tested.unwrap().outcome, TestOutcome::Verified, "{archive}");
+    }
+}
+
+#[test]
+fn a_tar_with_a_label_opens_and_info_shows_it() {
+    for archive in ["tar-label.tar", "tar-label.tar.gz", "tar-label-posix.tar"] {
+        let file = on_disk(archive);
+        let snapshot = file.open();
+        assert_eq!(snapshot.entries.len(), 1, "{archive}");
+        assert!(snapshot.warnings.is_empty(), "{:?}", snapshot.warnings);
+        assert_eq!(detail(&snapshot, "Volume label").as_deref(), Some("Backup"));
+        assert!(extract_all(&file).is_complete());
+        assert_eq!(written(&file), pairs(&[("a.txt", "hello\n")]));
+    }
+}
+
+#[test]
+fn a_tar_without_members_is_an_empty_archive() {
+    for archive in ["tar-empty.tar", "tar-empty.tar.gz"] {
+        let file = on_disk(archive);
+        assert!(file.open().entries.is_empty(), "{archive}");
+        let report = extract_all(&file);
+        assert!(report.is_complete() && !report.wrote_something());
+        assert!(written(&file).is_empty());
+    }
+    // Zeros without the name of a TAR, or with something behind them, are none.
+    let mut bytes = corpus("tar-empty.tar");
+    let mut file = TempArchive::new(&bytes);
+    let open = |path: &Path| {
+        open_archive(
+            path,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        )
+    };
+    assert!(open(&file.path).is_err());
+    file.path = file.directory.join("disk.tar");
+    bytes[9000] = 1;
+    fs::write(&file.path, &bytes).unwrap();
+    assert!(open(&file.path).is_err());
+}
+
+/// The volumes `volume-SET-N.tar` of the corpus in one folder, called as
+/// `name` says. The set has the number of the last one.
+fn volumes(set: &str, name: impl Fn(u32) -> String) -> (TempArchive, u32) {
+    let file = TempArchive::new(b"");
+    let mut count = 0;
+    while CORPUS.contains(&format!("\nvolume-{set}-{}.tar ", count + 1)) {
+        count += 1;
+        let bytes = corpus(&format!("volume-{set}-{count}.tar"));
+        fs::write(file.directory.join(name(count)), bytes).unwrap();
+    }
+    assert!(count > 2, "{set}: {count}");
+    (file, count)
+}
+
+#[test]
+fn the_volumes_of_a_tar_open_together_from_any_of_them() {
+    let expected = pairs(&[
+        ("v", "/"),
+        ("v/one.bin", &"one\n".repeat(1000)),
+        ("v/three.txt", &"three\n".repeat(700)),
+        ("v/two.txt", "two\n"),
+    ]);
+    let namings: [fn(u32) -> String; 5] = [
+        |number| format!("backup-{number}.tar"),
+        |number| format!("backup.{number:03}.tar"),
+        |number| format!("backup.tar.{number}"),
+        // The script in the manual of GNU tar leaves the number out of the
+        // first name.
+        |number| match number {
+            1 => "backup.tar".to_owned(),
+            number => format!("backup.tar-{number}"),
+        },
+        |number| match number {
+            1 => "backup.tar".to_owned(),
+            number => format!("backup-{number}.tar"),
+        },
+    ];
+    for set in ["gnu", "label", "posix"] {
+        for (index, name) in namings.iter().enumerate() {
+            let (mut file, count) = volumes(set, name);
+            for selected in 1..=count {
+                let case = format!("{set} {index} {selected}");
+                file.path = file.directory.join(name(selected));
+                let snapshot = file.open();
+                assert!(
+                    snapshot.warnings.is_empty(),
+                    "{case}: {:?}",
+                    snapshot.warnings
+                );
+                let layer = snapshot.location.as_ref().unwrap().layers.last().unwrap();
+                assert!(
+                    layer
+                        .interpretation
+                        .evidence
+                        .contains(&format!("{count} volumes")),
+                    "{case}: {}",
+                    layer.interpretation.evidence
+                );
+                assert!(
+                    !snapshot
+                        .capabilities()
+                        .supports(ArchiveCapability::ReplaceArchive)
+                );
+                let report = extract_all(&file);
+                assert!(report.is_complete(), "{case}: {report:?}");
+                assert_eq!(written(&file), expected, "{case}");
+                fs::remove_dir_all(file.directory.join("out")).unwrap();
+            }
+        }
+    }
+}
+
+#[test]
+fn a_missing_or_wrong_volume_is_named() {
+    let name = |number| format!("backup-{number}.tar");
+    let open = |file: &TempArchive| {
+        open_archive(
+            &file.path,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        )
+    };
+    for set in ["gnu", "label", "posix"] {
+        // The last volume of two sets has only the end of the archive, which
+        // does not say that there are others.
+        for missing in [1, 2] {
+            let (mut file, _) = volumes(set, name);
+            fs::remove_file(file.directory.join(name(missing))).unwrap();
+            file.path = file.directory.join(name(3));
+            match open(&file) {
+                Err(ArchiveError::MissingSidecar { reference, .. }) => {
+                    assert_eq!(reference, name(missing), "{set}");
+                }
+                other => panic!("{set} {missing}: {other:?}"),
+            }
+        }
+        // The third one is there twice.
+        let (mut file, _) = volumes(set, name);
+        fs::copy(file.directory.join(name(3)), file.directory.join(name(2))).unwrap();
+        file.path = file.directory.join(name(3));
+        assert!(open(&file).is_err(), "{set}");
+    }
+    // Without the others the first one is what it was: a cut archive.
+    let (mut file, count) = volumes("gnu", name);
+    for number in 2..=count {
+        fs::remove_file(file.directory.join(name(number))).unwrap();
+    }
+    file.path = file.directory.join(name(1));
+    assert!(file.open().session.damage().is_some());
+}
+
+/// Two archives whose names count are two archives.
+#[test]
+fn a_file_with_the_next_number_that_continues_nothing_stays_out() {
+    let mut file = TempArchive::new(b"");
+    for number in 1..=3 {
+        let path = file.directory.join(format!("day-{number}.tar"));
+        fs::write(path, corpus("tar-label.tar")).unwrap();
+    }
+    file.path = file.directory.join("day-2.tar");
+    let snapshot = file.open();
+    assert_eq!(snapshot.entries.len(), 1);
+    assert!(
+        snapshot
+            .capabilities()
+            .supports(ArchiveCapability::ReplaceArchive)
+    );
+}
+
+#[test]
+fn the_holes_of_a_file_take_no_room() {
+    for archive in [
+        "tar-sparse-gnu.tar",
+        "tar-sparse-pax.tar",
+        "tar-sparse-pax-0.1.tar",
+    ] {
+        let file = on_disk(archive);
+        for streamed in [false, true] {
+            let out = file
+                .directory
+                .join(if streamed { "streamed" } else { "out" });
+            if streamed {
+                let budget =
+                    TraversalBudget::new(TraversalLimits::default(), &CancellationToken::new());
+                let (policy, limits) = (FilenamePolicy::default(), ArchiveLimits::default());
+                let done = extract_archive_streaming(
+                    &file.path,
+                    &OpenRequest::new(&policy, &limits, &budget),
+                    &out,
+                    &ExtractionOptions::default(),
+                    &ExtractionLimits::default(),
+                    &CancellationToken::new(),
+                    &mut |_| {},
+                );
+                let Ok(StreamedExtraction::Extracted(done)) = done else {
+                    panic!("{archive}: {done:?}");
+                };
+                assert_eq!(done.report.bytes_written, 64 << 20);
+            } else {
+                assert!(extract_all(&file).is_complete());
+            }
+            let image = out.join("disk.img");
+            let bytes = fs::read(&image).unwrap();
+            assert_eq!(bytes.len(), 64 << 20, "{archive}");
+            let set: Vec<_> = (0..bytes.len()).filter(|&at| bytes[at] != 0).collect();
+            assert_eq!(set, [32 << 20], "{archive}");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt as _;
+                let used = fs::metadata(&image).unwrap().blocks() * 512;
+                // The disk of the test may be one without holes.
+                let probe = file.directory.join("probe");
+                File::create(&probe).unwrap().set_len(1 << 20).unwrap();
+                if fs::metadata(&probe).unwrap().blocks() == 0 {
+                    assert!(used < 1 << 20, "{archive}: {used}");
+                }
+            }
+        }
     }
 }

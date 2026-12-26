@@ -557,6 +557,14 @@ const fn keeps_case(kind: u32) -> bool {
     )
 }
 
+/// A Linux file system from its `statfs` type on which a part of a file that
+/// nothing was written to takes no room.
+#[cfg(target_os = "linux")]
+pub(super) const fn keeps_holes(kind: u32) -> bool {
+    const ZFS_SUPER_MAGIC: u32 = 0x2fc1_2fc1;
+    keeps_case(kind) || kind == ZFS_SUPER_MAGIC
+}
+
 /// A Linux file system from its `statfs` type that finds an item by its own
 /// name only. FAT and NTFS also have short names, and so can the disk behind a
 /// network volume or FUSE.

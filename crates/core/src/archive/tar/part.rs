@@ -29,7 +29,6 @@ pub(in crate::archive) struct TarPartEntries {
     pub data: Vec<usize>,
     pub skips: HashMap<EntryId, SkipReason>,
     pub apple_double: HashMap<EntryId, AppleDoubleContent>,
-    pub warnings: Vec<String>,
 }
 
 /// Where a member's data is in the TAR, and how much of it there is.
@@ -117,7 +116,6 @@ impl TarPart {
                 .into_iter()
                 .map(|(id, found)| (id + first_id, content(found)))
                 .collect(),
-            warnings: built.warnings,
         })
     }
 

@@ -66,6 +66,8 @@ mod metadata;
 mod apple_double;
 #[path = "extraction_damaged.rs"]
 pub(in crate::archive) mod damaged;
+#[path = "extraction_holes.rs"]
+mod holes;
 #[path = "extraction_links.rs"]
 mod links;
 // Creation applies extraction's rule to the links it stores.
@@ -4523,10 +4525,13 @@ fn extract_selected<'s>(
     let root = if let Some(target) = new_target {
         target.verify_parent()?;
         require_absent_extraction_target(&target)?;
+        let holes = holes::kept_in(&target.parent);
+        let needed = (plan.entries.iter()).fold(0_u64, |total, entry| {
+            total.saturating_add(holes::room(snapshot, entry.entry_id, entry.size, holes))
+        });
         free_space::check_needed(
             free_space::volume_space(&target.parent),
-            plan.total_bytes
-                .saturating_sub(staged_bytes(&HashSet::new())),
+            needed.saturating_sub(staged_bytes(&HashSet::new())),
         )?;
         target
             .parent
@@ -4569,11 +4574,14 @@ fn extract_selected<'s>(
             .filter(|item| matches!(item.action, OutputAction::Skip { .. }))
             .filter_map(|item| item.entry_id)
             .collect();
+        let holes = holes::kept_in(&existing.dir);
         let needed = plan
             .entries
             .iter()
             .filter(|entry| !skipped.contains(&entry.entry_id))
-            .fold(0_u64, |total, entry| total.saturating_add(entry.size));
+            .fold(0_u64, |total, entry| {
+                total.saturating_add(holes::room(snapshot, entry.entry_id, entry.size, holes))
+            });
         // A staged file that is skipped frees its space now.
         if let Some(staging) = &staging {
             staging.keep_only(|id| !skipped.contains(&id));
@@ -5108,6 +5116,12 @@ impl<'p> Output<'_, 'p> {
                 .file(&file, self.display_root, on_disk.as_deref())?;
             // The file is in `directory`, so on its volume.
             let volume: &Dir = &directory;
+            let has_holes = matches!(data, FileData::Stream)
+                && (self.snapshot.session)
+                    .room_without_holes(entry.entry_id)
+                    .is_some()
+                && holes::kept_in(volume);
+            let shared = has_holes.then(|| file.try_clone()).transpose()?;
             let verified = {
                 #[cfg(test)]
                 let mut writer = TestWriter {
@@ -5133,9 +5147,20 @@ impl<'p> Output<'_, 'p> {
                                 (local, link),
                             );
                         };
-                        stream
-                            .copy_entry(entry.entry_id, &mut guard, &mut update)?
-                            .crc32_verified
+                        if let Some(shared) = shared {
+                            let mut sparse = holes::HoleWriter::new(&mut guard, shared);
+                            let copied = stream.copy_sparse_entry(
+                                entry.entry_id,
+                                &mut sparse,
+                                &mut update,
+                            )?;
+                            sparse.finish()?;
+                            copied.crc32_verified
+                        } else {
+                            stream
+                                .copy_entry(entry.entry_id, &mut guard, &mut update)?
+                                .crc32_verified
+                        }
                     }
                     FileData::Written {
                         file: mut source,

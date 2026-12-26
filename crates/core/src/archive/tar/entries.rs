@@ -30,7 +30,6 @@ pub(super) struct Built {
     pub skips: HashMap<EntryId, SkipReason>,
     /// What the listing found in each regular file named `._name`.
     pub apple_double: HashMap<EntryId, ListedAppleDouble>,
-    pub warnings: Vec<String>,
     /// Some name is neither UTF-8 nor declared UTF-8.
     pub legacy_names: bool,
 }
@@ -217,7 +216,6 @@ pub(super) fn build(
     let mut entries: Vec<ArchiveEntry> = Vec::new();
     let mut members = Vec::new();
     let mut data = Vec::new();
-    let mut warnings = Vec::new();
     let mut legacy_names = false;
     // The latest entry with each stored name, for hard links.
     let mut by_name: HashMap<Vec<u8>, EntryId> = HashMap::new();
@@ -240,14 +238,7 @@ pub(super) fn build(
         visit(member);
         match &member.role {
             Role::Entry => {}
-            Role::Label => {
-                warnings.push(format!(
-                    "The archive has the volume label {}.",
-                    String::from_utf8_lossy(&member.name)
-                ));
-                return Ok(());
-            }
-            Role::Global | Role::Root => return Ok(()),
+            Role::Label | Role::Global | Role::Root => return Ok(()),
         }
         let id = entries.len() as EntryId;
         legacy_names |= !member.name_declared_utf8 && std::str::from_utf8(&member.name).is_err();
@@ -316,7 +307,6 @@ pub(super) fn build(
         targets,
         skips,
         apple_double,
-        warnings,
         legacy_names,
     })
 }
