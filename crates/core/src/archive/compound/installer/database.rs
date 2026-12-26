@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use super::super::layout::{short, word};
 use super::{Context, invalid, unsupported};
-use crate::archive::{ArchiveError, FilenameEncoding, names};
+use crate::archive::{ArchiveError, FilenameEncoding, code_page, names};
 
 pub(super) const VIEWS: &[&str] = &[
     "Registry",
@@ -59,14 +59,9 @@ impl Pool {
         let flags = word(header, 0);
         let width = if flags >> 31 == 1 { 3 } else { 2 };
         let encoding = match flags & 0x7fff_ffff {
-            0 | 1252 => FilenameEncoding::Windows1252,
-            1251 => FilenameEncoding::Windows1251,
-            65001 => FilenameEncoding::Utf8,
-            932 => FilenameEncoding::ShiftJis,
-            936 => FilenameEncoding::Gbk,
-            949 => FilenameEncoding::EucKr,
-            950 => FilenameEncoding::Big5,
-            code => return Err(unsupported(&format!("string code page {code}"))),
+            0 => FilenameEncoding::Windows1252,
+            code => code_page::filename_encoding(code)
+                .ok_or_else(|| unsupported(&format!("string code page {code}")))?,
         };
         if records.len() > 0xff_ffff {
             return Err(invalid("too many string pool records"));

@@ -372,6 +372,12 @@ fn chm_a_title_follows_the_language_of_the_file() {
         detail(&snapshot, None, "Title")
     };
     assert_eq!(title(&system).as_deref(), Some("Привет"));
+    // The same bytes in the code pages of Greek and of Polish.
+    for (language, expected) in [(0x08, "Οπθβες"), (0x15, "Ďđčâĺň")] {
+        system[8] = language;
+        assert_eq!(title(&system).as_deref(), Some(expected));
+    }
+    system[8] = 0x19;
     // A length past the end of the stream ends what is read of it.
     system[14] = 200;
     assert_eq!(title(&system), None);

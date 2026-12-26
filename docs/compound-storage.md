@@ -87,8 +87,9 @@ An approved loose file must have the declared length. That does not establish
 authenticity. ArcForge protects external inputs from output placement and
 refuses to automatically move or trash an installer with shared inputs.
 
-The reader accepts two- or three-byte string references and code pages
-0 (Windows-1252), 1251, 1252, 65001, 932, 936, 949 and 950. Unrecognized
+The reader accepts two- or three-byte string references, code page 0
+(Windows-1252), 65001 (UTF-8), and the DOS, Windows, KOI8 and East Asian code
+pages of the [filename encodings](filename-codecs.md). Unrecognized
 schemas and encodings leave the raw streams available with a diagnostic.
 A malformed directory chain or broken table reference makes the whole
 archive test report damage even if each raw stream is readable. Unknown

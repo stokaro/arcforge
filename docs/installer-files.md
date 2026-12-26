@@ -110,9 +110,7 @@ about the author. English and Russian give Windows-1251, French and Greek give
 Windows-1252, and English alone gives Windows-1252. A name with letters outside
 ASCII is marked as provisional, unless all languages of the installer have the
 same code page and one of them is not English. As for a ZIP, you choose a
-filename encoding for a provisional name before it is extracted. Windows-1250
-and a few other code pages are not among these encodings, so a name in one of
-them is not marked. Info still says that it is a guess.
+filename encoding for a provisional name before it is extracted.
 
 **Checks.** An installer has at most one CRC32, from byte 512 to the end of its
 data. Files have no checksum, and the bzip2 of NSIS leaves out the checksums of

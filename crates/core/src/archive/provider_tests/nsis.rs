@@ -934,46 +934,59 @@ fn ansi_names_are_read_in_the_code_page_of_the_language_or_as_the_user_says() {
 
 /// The first language of a script that is not English is the best sign of
 /// where its author wrote the names. A name is provisional unless all
-/// languages have one code page, or no one can choose this page to confirm it.
+/// languages have one code page.
 #[test]
 fn the_code_page_of_ansi_names_follows_the_languages_in_the_order_of_the_script() {
-    for (data, languages, page, name, state) in [
+    for (data, languages, page, encoding, name) in [
         (
             reference!("ansi-russian-english.bin"),
             "1049, 1033",
             "1251",
+            FilenameEncoding::Windows1251,
             "Привет.txt",
-            NameState::Provisional,
         ),
         (
             reference!("ansi-english-russian.bin"),
             "1033, 1049",
             "1251",
+            FilenameEncoding::Windows1251,
             "Привет.txt",
-            NameState::Provisional,
         ),
         (
             reference!("ansi-french-greek.bin"),
             "1036, 1032",
             "1252",
+            FilenameEncoding::Windows1252,
             "Été.txt",
-            NameState::Provisional,
         ),
         (
             reference!("ansi-greek-french.bin"),
             "1032, 1036",
             "1253",
+            FilenameEncoding::Windows1253,
             "Γεια.txt",
-            NameState::Resolved,
         ),
     ] {
-        let doc = read(&TempArchive::new(data), &Default::default()).unwrap();
+        let file = TempArchive::new(data);
+        let doc = read(&file, &Default::default()).unwrap();
         assert_eq!(fact(&doc, "Languages").unwrap(), languages);
         let found = &doc.entries.last().unwrap().name;
         assert_eq!(found.display, name, "{languages}");
-        assert_eq!(found.state, state, "{languages}");
+        assert_eq!(found.encoding, Some(encoding), "{languages}");
+        assert_eq!(found.state, NameState::Provisional, "{languages}");
         assert!(found.diagnostics[0].contains(page), "{found:?}");
         assert!(found.diagnostics[0].contains("one of the languages"));
+        let chosen = FilenamePolicy {
+            archive: FilenameChoice {
+                encoding: Some(encoding),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let confirmed = reinterpret(&doc, &chosen, &CancellationToken::new()).unwrap();
+        let out = file.directory.join("extracted");
+        assert_eq!(extract(&confirmed, &out), ExtractionStatus::Completed);
+        assert!(out.join(name).is_file(), "{languages}");
     }
 
     let with = |second: u16, first: u16| {

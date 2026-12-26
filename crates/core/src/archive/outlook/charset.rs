@@ -23,21 +23,15 @@ impl Charset {
 
     /// The code page `number`, when ArcForge can read 8-bit text in it.
     pub fn of_page(number: u32) -> Option<Self> {
-        match number {
-            437 => Some(Self::Dos(FilenameEncoding::Cp437)),
-            850 => Some(Self::Dos(FilenameEncoding::Cp850)),
-            number => code_page::encoding(number)
-                .filter(|encoding| encoding.is_ascii_compatible())
-                .map(Self::Web),
-        }
+        code_page::encoding(number)
+            .filter(|encoding| encoding.is_ascii_compatible())
+            .map(Self::Web)
+            .or_else(|| code_page::filename_encoding(number).map(Self::of_choice))
     }
 
     fn of_choice(choice: FilenameEncoding) -> Self {
-        match choice {
-            FilenameEncoding::Cp437 | FilenameEncoding::Cp850 => Self::Dos(choice),
-            choice => Encoding::for_label(choice.codec().canonical_name.as_bytes())
-                .map_or(Self::Dos(choice), Self::Web),
-        }
+        Encoding::for_label(choice.codec().canonical_name.as_bytes())
+            .map_or(Self::Dos(choice), Self::Web)
     }
 
     pub fn name(self) -> &'static str {
@@ -82,9 +76,15 @@ impl Decoder {
         match self {
             // One byte is one character in these.
             Self::Dos(encoding) => {
-                let decoded = decode(bytes, *encoding);
-                text.push_str(decoded.as_deref().unwrap_or_default());
-                decoded.is_some()
+                if let Some(decoded) = decode(bytes, *encoding) {
+                    text.push_str(&decoded);
+                    return true;
+                }
+                for &byte in bytes {
+                    let decoded = decode(&[byte], *encoding);
+                    text.push_str(decoded.as_deref().unwrap_or("\u{fffd}"));
+                }
+                false
             }
             Self::Web(decoder) => {
                 let (mut rest, mut sound) = (bytes, true);
@@ -367,9 +367,19 @@ mod tests {
         ] {
             assert_eq!(Page::of(message, internet), expected, "{message:?}");
         }
-        assert!(
-            matches!(Page::of(Some(852), None), Page::Hint(page) if page.name() == "windows-1250")
-        );
+        for (page, choice) in [
+            (737, FilenameEncoding::Cp737),
+            (775, FilenameEncoding::Cp775),
+            (852, FilenameEncoding::Cp852),
+            (857, FilenameEncoding::Cp857),
+            (862, FilenameEncoding::Cp862),
+        ] {
+            assert_eq!(
+                Page::of(Some(page), None),
+                Page::Known(Charset::Dos(choice))
+            );
+        }
+        assert_eq!(Page::of(Some(855), None), Page::Hint(CYRILLIC));
         // 8-bit text is never in an encoding where ASCII is something else.
         for page in [1200, 1201, 50220, 65000] {
             assert_eq!(Charset::of_page(page), None, "{page}");
@@ -415,6 +425,15 @@ mod tests {
             read(Page::Hint(CYRILLIC), chosen, None),
             ("План".into(), Basis::Message)
         );
+    }
+
+    /// CP857 does not define 0xd5.
+    #[test]
+    fn a_byte_that_a_page_of_dos_does_not_define_is_replaced_alone() {
+        let turkish = Charset::Dos(FilenameEncoding::Cp857);
+        let mut text = String::new();
+        assert!(!turkish.decoder().feed(b"\xa7\xd5\x8d", true, &mut text));
+        assert_eq!(text, "ğ\u{fffd}ı");
     }
 
     #[test]

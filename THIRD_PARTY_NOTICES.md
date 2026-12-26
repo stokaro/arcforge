@@ -349,8 +349,9 @@ revision. The [reuse inventory](docs/reference/gentee.md) lists the changes.
 
 The layout of NSIS installers, their string codes and their instructions in
 `crates/core/src/archive/package/nsis.rs` and `nsis` beside it follow the source
-of [NSIS](https://nsis.sourceforge.io/) 3.11, and `input/nsis_bzip2.rs` follows
-its form of bzip2. Copyright (C) 1999-2025 Contributors, and for bzip2
+of [NSIS](https://nsis.sourceforge.io/) 3.11, and so does the table of languages
+in `crates/core/src/archive/code_page.rs`. `input/nsis_bzip2.rs` follows its form
+of bzip2. Copyright (C) 1999-2025 Contributors, and for bzip2
 (C) 1996-2000 Julian R Seward.
 [zlib/libpng and bzip2 licenses](licenses/nsis-Zlib.txt). The
 [reuse inventory](docs/reference/nsis.md) lists the files and changes.

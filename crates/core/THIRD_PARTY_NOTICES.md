@@ -99,7 +99,8 @@ same sources. Copyright (c) 2006-2014 The Gentee Group. MIT license:
 
 The layout of NSIS installers, their string codes and their instructions in
 `src/archive/package/nsis.rs` and `src/archive/package/nsis` follow the source of
-[NSIS](https://nsis.sourceforge.io/) 3.11, and
+[NSIS](https://nsis.sourceforge.io/) 3.11, and so does the table of languages in
+`src/archive/code_page.rs`.
 `src/archive/package/input/nsis_bzip2.rs` follows its form of bzip2. Copyright
 (C) 1999-2025 Contributors, and for bzip2 (C) 1996-2000 Julian R Seward.
 zlib/libpng and bzip2 licenses: [licenses/nsis-Zlib.txt](licenses/nsis-Zlib.txt).
