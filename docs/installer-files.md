@@ -480,9 +480,10 @@ have the full encryption, downloads, archives to extract and signed files, from
 
 Each file was compared by SHA-256, and its path, conditions, version and date
 with the script. The hashes and versions are also those of the manifest that
-the compiler writes with `OutputManifestFile`. A wrong password, a missing data
-file and one changed byte were found in each case. One installer of each
-compiler has no loader, and ArcForge does not recognize it. The files of the
+the compiler writes with `OutputManifestFile`. ArcForge refused each wrong
+password, named each missing data file and found one changed byte in the largest
+chunk of every installer. One installer of each compiler has no loader. ArcForge
+does not recognize it, so only its count is in the table. The files of the
 examples are equal to those beside the scripts and, up to 6.2.2, to those from
 innoextract.
 
@@ -496,8 +497,8 @@ setup data.
 
 Up to 6.3 the compiler encrypts with `ISCrypt.dll`, which was a download of its
 own. The comparison used [our own library](../research/installer-fixtures/iscrypt.c)
-with the same three functions of ARC4. The check value, the salts and the keys
-are from the compiler.
+with the same three functions of ARC4, beside `ISCC.exe`. The check value, the
+salts and the keys are from the compiler.
 
 The fixtures `real-*.bin` in [`inno`](../tests/fixtures/inno/) and
 [`nsis`](../tests/fixtures/nsis/) are small installers from this run with our
@@ -519,5 +520,7 @@ python3 -B research/installer-fixtures/samples.py check WORK --afc target/releas
 python3 -B research/installer-fixtures/samples.py reduce WORK tests/fixtures
 ```
 
-`check` needs 7-Zip and innoextract. The dates depend on the time zone of the
-container, one hour ahead of UTC here; `--bias` takes another one.
+A second run gave the same fixtures, except for the encrypted ones: the compiler
+makes new salts each time. `check` needs 7-Zip and innoextract. The dates depend
+on the time zone of the container, one hour ahead of UTC here; `--bias` takes
+another one.

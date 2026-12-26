@@ -74,8 +74,10 @@ fn samples() -> [Sample; 10] {
     ]
 }
 
-/// The path, the contents or the start of their SHA-256, and a condition.
-fn files() -> Vec<(&'static str, Vec<u8>, Option<(&'static str, &'static str)>)> {
+/// The path, the contents or the start of their SHA-256, and a line of Info.
+type Expected = (&'static str, Vec<u8>, Option<(&'static str, &'static str)>);
+
+fn files() -> Vec<Expected> {
     vec![
         (
             "{app}/bin/tool.dll",
@@ -106,7 +108,7 @@ fn files() -> Vec<(&'static str, Vec<u8>, Option<(&'static str, &'static str)>)>
     ]
 }
 
-fn check(doc: &ArchiveSnapshot, files: &[(&str, Vec<u8>, Option<(&str, &str)>)], format: &str) {
+fn check(doc: &ArchiveSnapshot, files: &[Expected], format: &str) {
     let kind = detail(doc, None, "Format").unwrap();
     assert_eq!(kind, format!("Inno Setup {format}"));
     assert!(doc.warnings.is_empty(), "{format}: {:?}", doc.warnings);
