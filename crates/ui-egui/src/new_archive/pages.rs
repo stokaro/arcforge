@@ -1079,8 +1079,15 @@ impl NewArchive {
         rows
     }
 
-    /// How many parts there will be, and their names.
+    /// How many parts there will be, and their names, or why there cannot be
+    /// so many.
     fn parts_sentence(&self) -> String {
+        // A size that is not allowed is said under the size.
+        if self.draft.size_problem().is_none()
+            && let Some(problem) = self.parts_problem()
+        {
+            return problem;
+        }
         let options = self.draft.options();
         let estimate = match &self.inputs {
             Some(super::CreationPlan::Combined(inputs)) if !self.needs_plan() => {

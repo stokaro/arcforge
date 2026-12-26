@@ -25,7 +25,8 @@ use super::super::super::creation::VolumeKind;
 use super::super::super::creation::parts::{
     PartsTarget, PartsWriter, StagedPart, check_room, joined, publish, stage_budget,
 };
-use super::super::super::source::{ReadSource, split_zip};
+use super::super::super::creation::volumes::most_split_zip_volumes;
+use super::super::super::source::{ReadSource, group_digits, split_zip};
 use super::super::headers::{u16_at, u32_at, u64_at};
 use super::*;
 
@@ -191,11 +192,9 @@ impl<'s, 'a> ZipParts<'s, 'a> {
         }
         let (part, offset) = self.write_record(record)?;
         if self.split {
-            if part >= u64::from(u16::MAX) && !self.allow_zip64 {
-                return Err(needs_zip64());
-            }
+            self.check_count(part)?;
             self.places.push((
-                u32::try_from(part).map_err(|_| too_many_parts())?,
+                u32::try_from(part).map_err(io::Error::other)?,
                 // A part has less than 4 GiB.
                 u32::try_from(offset).map_err(io::Error::other)?,
             ));
@@ -209,6 +208,23 @@ impl<'s, 'a> ZipParts<'s, 'a> {
             return Err(io::Error::other("a new ZIP entry has no data descriptor"));
         }
         Ok(())
+    }
+
+    /// Refuse part number `part`, from 0, where the records cannot hold it.
+    fn check_count(&self, part: u64) -> io::Result<()> {
+        let mode = if self.allow_zip64 {
+            ZipSizeMode::AllowZip64
+        } else {
+            ZipSizeMode::Classic
+        };
+        let most = most_split_zip_volumes(mode);
+        if part < most {
+            return Ok(());
+        }
+        Err(io::Error::other(ArchiveError::LimitExceeded(format!(
+            "a split ZIP of this kind has at most {} parts; choose a larger part size",
+            group_digits(most)
+        ))))
     }
 
     /// Write data of an entry, over the ends of the parts.
@@ -226,6 +242,7 @@ impl<'s, 'a> ZipParts<'s, 'a> {
             let early = u64::from((self.size - from).is_multiple_of(INFO_ZIP_BUFFER));
             let room = (self.size - early).saturating_sub(length);
             if room == 0 {
+                self.check_count(part + 1)?;
                 self.parts.start_part()?;
                 continue;
             }
@@ -376,6 +393,7 @@ impl<'s, 'a> ZipParts<'s, 'a> {
                 self.parts.start_part()?;
                 footer = self.split_footer(false);
             }
+            self.check_count(self.parts.place().0)?;
             if footer.len() > 22 {
                 if !self.allow_zip64 {
                     return Err(needs_zip64().into());
@@ -471,12 +489,6 @@ impl Write for ZipParts<'_, '_> {
 fn needs_zip64() -> io::Error {
     io::Error::other(ArchiveError::LimitExceeded(
         "archive would require ZIP64".into(),
-    ))
-}
-
-fn too_many_parts() -> io::Error {
-    io::Error::other(ArchiveError::LimitExceeded(
-        "the parts of a split ZIP; choose a larger part size".into(),
     ))
 }
 

@@ -1023,6 +1023,42 @@ fn an_archive_in_parts_is_written_and_opens() {
     }
 }
 
+/// The files are holes, which take no room on these systems.
+#[cfg(unix)]
+#[test]
+fn more_parts_than_a_split_zip_can_number_are_refused_on_the_page() {
+    let mut window = Window::new();
+    for name in ["Film/one.raw", "Film/two.raw"] {
+        window.write(name, b"");
+        let file = std::fs::File::options()
+            .write(true)
+            .open(window.path(name))
+            .unwrap();
+        file.set_len(2_200_000_000).unwrap();
+    }
+    window
+        .workspace
+        .dispatch_command(WorkspaceCommand::NewArchive, &window.context);
+    window.send(FormEvent::Files(vec![window.path("Film")]));
+    window.settle();
+    window.choose(Step::Compression, key::LEVEL, "No compression");
+    window.toggle(Step::Compression, key::ADVANCED, true);
+    window.choose(Step::Compression, key::ZIP64, "Never");
+    window.choose(Step::Parts, key::PARTS, "Several parts");
+    assert!(window.can_create());
+    window.choose(Step::Parts, key::PART_SIZE, "Another size");
+    window.text(Step::Parts, key::OWN_SIZE, "64 KiB");
+    let reason = window.row(Step::Parts, key::PART_SIZE).detail;
+    assert!(reason.starts_with("These files need at least"), "{reason}");
+    assert!(reason.contains("at most 65,535"), "{reason}");
+    assert!(!window.can_create());
+
+    window.text(Step::Parts, key::OWN_SIZE, "1 MB");
+    let sentence = window.row(Step::Parts, key::PART_SIZE).detail;
+    assert!(sentence.contains("parts: Film.z01"), "{sentence}");
+    assert!(window.can_create());
+}
+
 #[test]
 fn each_item_becomes_an_archive_of_its_own() {
     let mut window = Window::new();

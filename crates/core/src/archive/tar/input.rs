@@ -23,7 +23,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use super::super::source::ReadMeter;
+use super::super::source::{ReadMeter, ReadSource};
 use super::super::stream::{
     DecodeBudget, Decoded, Point, Points, StreamFailure, StreamFormat, decode_part, decode_with,
 };
@@ -111,7 +111,7 @@ impl ReadBudget {
 /// A raw TAR file. Seeks pass data without reading it, so listing reads
 /// only headers. Every read names its offset, so a seek costs no call.
 pub(in crate::archive) struct FileInput {
-    file: File,
+    file: Backing,
     length: u64,
     position: u64,
     read: u64,
@@ -135,6 +135,21 @@ pub(in crate::archive) struct FileInput {
     passed: u64,
 }
 
+/// Where a raw TAR is: in one file, or in the parts of a new one.
+enum Backing {
+    File(File),
+    Parts(Arc<dyn ReadSource>),
+}
+
+impl Backing {
+    fn read_at(&self, buffer: &mut [u8], offset: u64) -> io::Result<usize> {
+        match self {
+            Self::File(file) => read_at(file, buffer, offset),
+            Self::Parts(source) => source.read_at(offset, buffer).map_err(io::Error::other),
+        }
+    }
+}
+
 /// The most bytes one read takes ahead of what the caller asked for,
 /// within [`FileInput::read_through`].
 const READ_AHEAD: usize = 256 * 1024;
@@ -149,6 +164,19 @@ impl FileInput {
         length: u64,
         budget: ReadBudget,
     ) -> Result<Self, ArchiveError> {
+        Self::over(Backing::File(file), length, budget)
+    }
+
+    /// The TAR in the staged parts that `source` joins.
+    pub(in crate::archive) fn of_parts(
+        source: Arc<dyn ReadSource>,
+        budget: ReadBudget,
+    ) -> Result<Self, ArchiveError> {
+        let length = source.len();
+        Self::over(Backing::Parts(source), length, budget)
+    }
+
+    fn over(file: Backing, length: u64, budget: ReadBudget) -> Result<Self, ArchiveError> {
         Ok(Self {
             file,
             length,
@@ -184,9 +212,9 @@ impl FileInput {
 
     /// Read into `buffer` from the file at `at`. Returns the bytes read,
     /// fewer only where the system reads fewer, and 0 at the file's end.
-    fn read_file(file: &File, at: u64, buffer: &mut [u8]) -> io::Result<usize> {
+    fn read_file(file: &Backing, at: u64, buffer: &mut [u8]) -> io::Result<usize> {
         loop {
-            match read_at(file, buffer, at) {
+            match file.read_at(buffer, at) {
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 result => return result,
             }

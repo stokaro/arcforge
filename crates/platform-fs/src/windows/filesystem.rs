@@ -47,7 +47,8 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_GENERIC_WRITE, FILE_ID_INFO, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
     FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TRAVERSE, FILE_WRITE_ATTRIBUTES, FileAttributeTagInfo,
     FileBasicInfo, FileDispositionInfo, FileDispositionInfoEx, FileIdInfo,
-    GetFileInformationByHandleEx, READ_CONTROL, SYNCHRONIZE, SetFileInformationByHandle, WRITE_DAC,
+    GetFileInformationByHandleEx, GetVolumeInformationByHandleW, READ_CONTROL, SYNCHRONIZE,
+    SetFileInformationByHandle, WRITE_DAC,
 };
 use windows_sys::Win32::System::IO::{DeviceIoControl, IO_STATUS_BLOCK};
 use windows_sys::Win32::System::Memory::LocalSize;
@@ -633,6 +634,34 @@ pub fn volume_space(file: &impl AsHandle) -> io::Result<Option<VolumeSpace>> {
         available: bytes(info.CallerAvailableAllocationUnits),
         total,
     }))
+}
+
+/// The name of the file system that holds `file`, such as `NTFS` or `FAT32`.
+pub fn file_system_name(file: &impl AsHandle) -> io::Result<String> {
+    let mut name = [0_u16; 64];
+    // SAFETY: The handle is borrowed for the synchronous call. The API
+    // writes at most the given length into `name`, and the null pointers
+    // stand for what is not asked for.
+    let done = unsafe {
+        GetVolumeInformationByHandleW(
+            file.as_handle().as_raw_handle(),
+            ptr::null_mut(),
+            0,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            name.as_mut_ptr(),
+            name.len() as u32,
+        )
+    };
+    if done == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let end = name
+        .iter()
+        .position(|&unit| unit == 0)
+        .unwrap_or(name.len());
+    Ok(String::from_utf16_lossy(&name[..end]))
 }
 
 /// Whether the volume that holds `file` is remote: a share reached through a

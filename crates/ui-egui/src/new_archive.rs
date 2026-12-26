@@ -414,8 +414,8 @@ impl NewArchive {
         if let Some((_, Some(reason))) = &self.view.own_size {
             return at(Step::Parts, reason.clone());
         }
-        if let Some(problem) = self.draft.size_problem() {
-            return at(Step::Parts, contents::sentence(&problem));
+        if let Some(problem) = self.parts_problem() {
+            return at(Step::Parts, problem);
         }
         if self.folder().is_none() {
             return at(Step::Save, "Choose a folder for the archive.".into());
@@ -426,6 +426,19 @@ impl NewArchive {
             return at(Step::Save, reason.into());
         }
         None
+    }
+
+    /// Why the files cannot be in parts of this size.
+    fn parts_problem(&self) -> Option<String> {
+        self.draft
+            .size_problem()
+            .or_else(|| match &self.inputs {
+                Some(CreationPlan::Combined(inputs)) if !self.needs_plan() => {
+                    self.draft.options().volume_count_problem(inputs)
+                }
+                _ => None,
+            })
+            .map(|problem| contents::sentence(&problem))
     }
 
     /// Where the archive goes: the chosen folder, or the one of the first
