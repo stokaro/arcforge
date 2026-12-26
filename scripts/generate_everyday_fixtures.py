@@ -133,6 +133,32 @@ def names(work):
     ]))
 
 
+def around(work):
+    """#1114: `./` before names, sizes of 8 bytes, and data around a ZIP."""
+    work.write("d/b.txt", b"world\n")
+    work.settle()
+    work.run("bsdtar-dot.zip", "bsdtar --format=zip -cf $A .")
+    work.run("bsdtar-dot.7z", "bsdtar --format=7zip -cf $A .")
+    work.run("bsdtar-stdout.zip", "bsdtar --format=zip -cf - a.txt > $A")
+    work.run("bsdtar-zip64.zip", "bsdtar --format=zip --options zip:zip64 -cf $A a.txt")
+    work.write("app/__main__.py", b"print(1)\n")
+    work.settle()
+    work.run("zipapp.pyz", "python3 -m zipapp app -p '/usr/bin/env python3' -o $A")
+    shutil.rmtree(os.path.join(work.tree, "app"))
+    work.run("script-adjusted.zip", "zip -q $A.part a.txt d/b.txt; "
+             "{ printf '#!/bin/sh\\nexit 0\\n'; cat $A.part; } > $A; zip -qA $A")
+    work.run("script.zip", "{ printf '#!/bin/sh\\nexit 0\\n'; cat ${A%/*}/script-adjusted.zip.part; } > $A")
+    with open(os.path.join(work.out, "script-adjusted.zip.part"), "rb") as file:
+        packed = file.read()
+    # A Chrome extension of version 3 has the length of its header, which holds
+    # the signatures, and a module of a JDK has four bytes.
+    header = b"\x12\x04test"
+    work.emit("extension.crx", b"Cr24" + struct.pack("<II", 3, len(header)) + header + packed)
+    work.emit("module.jmod", b"JM\x01\x00" + packed)
+    work.emit("picture-and.zip", b"\x89PNG\r\n\x1a\n" + bytes(64) + packed)
+    shutil.rmtree(os.path.join(work.tree, "d"))
+
+
 def main():
     print("# Archives of everyday programs, for the tests of #1109 to #1115.")
     print("# Written by scripts/generate_everyday_fixtures.py.")
@@ -149,6 +175,7 @@ def main():
     work.settle()
     pipes(work)
     names(work)
+    around(work)
     shutil.rmtree(work.folder)
 
 

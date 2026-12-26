@@ -308,3 +308,152 @@ fn names_in_another_encoding_follow_the_code_page_rule_beside_utf8_names() {
     let windows = read(&from_system(10, &[names[0], names[2]]));
     assert_eq!(windows, [long, short(NameState::Provisional)]);
 }
+
+fn detail(snapshot: &ArchiveSnapshot, label: &str) -> Option<String> {
+    let none = BTreeSet::new();
+    let info = archive_properties(snapshot, &none, &none, &CancellationToken::new()).unwrap();
+    info.format_details
+        .into_iter()
+        .find(|detail| detail.label == label)
+        .map(|detail| detail.value)
+}
+
+#[test]
+fn a_dot_in_front_of_each_name_is_no_folder() {
+    for archive in ["bsdtar-dot.zip", "bsdtar-dot.7z"] {
+        let file = on_disk(archive);
+        let snapshot = file.open();
+        let names: BTreeSet<_> = snapshot
+            .entries
+            .iter()
+            .map(|entry| (entry.name.display.as_str(), entry.is_top_folder()))
+            .collect();
+        assert_eq!(
+            names.into_iter().collect::<Vec<_>>(),
+            [
+                ("./", true),
+                ("a.txt", false),
+                ("d/", false),
+                ("d/b.txt", false)
+            ]
+        );
+        let report = extract_all(&file);
+        assert!(report.is_complete(), "{archive}: {report:?}");
+        assert!(report.skipped.is_empty(), "{archive}: {report:?}");
+        assert_eq!(
+            written(&file),
+            pairs(&[("a.txt", "hello\n"), ("d", "/"), ("d/b.txt", "world\n")])
+        );
+    }
+}
+
+#[test]
+fn sizes_of_eight_bytes_behind_the_data_of_a_small_entry_are_read() {
+    let file = on_disk("bsdtar-zip64.zip");
+    assert_eq!(preview(&file.open(), 0).bytes, b"hello\n");
+    assert!(extract_all(&file).is_complete());
+}
+
+#[test]
+fn a_zip_with_padding_or_data_behind_it_opens_and_info_counts_that() {
+    let padded = on_disk("bsdtar-stdout.zip");
+    let length = fs::metadata(&padded.path).unwrap().len();
+    let snapshot = padded.open();
+    let count = detail(&snapshot, "Data behind the archive").unwrap();
+    assert!(
+        count.ends_with(" bytes, all of them zero"),
+        "{count} of {length}"
+    );
+    assert!(extract_all(&padded).is_complete());
+    assert_eq!(written(&padded), pairs(&[("a.txt", "hello\n")]));
+
+    let whole = zip_fixture(&[EntryFixture::stored(b"a.txt", b"hello")], b"a comment").bytes;
+    assert_eq!(
+        detail(&TempArchive::new(&whole).open(), "Data behind the archive"),
+        None
+    );
+    for rest in [
+        &b"junk"[..],
+        &[b'x'; 300_000],
+        b"PK\x05\x06 is no end record, PK\x01\x02 no entry\0\0",
+    ] {
+        let bytes = [&whole, rest].concat();
+        let file = TempArchive::new(&bytes);
+        let snapshot = file.open();
+        let count = detail(&snapshot, "Data behind the archive").unwrap();
+        assert_eq!(count.replace(',', ""), format!("{} bytes", rest.len()));
+        assert_eq!(
+            snapshot.comment_hex,
+            crate::settings::hex_encode(b"a comment")
+        );
+        assert_eq!(preview(&snapshot, 0).bytes, b"hello");
+        // A save writes the archive alone, so it is refused with the reason.
+        for capability in [ArchiveCapability::Delete, ArchiveCapability::ReplaceArchive] {
+            let error = snapshot.require(capability).unwrap_err().to_string();
+            assert!(
+                error.contains("behind its end, which a save would lose"),
+                "{error}"
+            );
+        }
+        assert_eq!(fs::read(&file.path).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn a_zip_inside_the_data_of_a_cut_one_is_not_taken_for_it() {
+    let inner = zip_fixture(&[EntryFixture::stored(b"inner.txt", b"inner")], b"").bytes;
+    let outer = zip_fixture(
+        &[
+            EntryFixture::stored(b"inner.zip", &inner),
+            EntryFixture::stored(b"later.txt", &[b'x'; 5000]),
+        ],
+        b"",
+    );
+    let cut = &outer.bytes[..outer.bytes.len() - 3000];
+    let error = open_archive(
+        &TempArchive::new(cut).path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("EOCD"), "{error}");
+}
+
+#[test]
+fn a_zip_behind_a_script_or_a_header_opens_when_its_program_reads_it() {
+    let files = pairs(&[("a.txt", "hello\n"), ("d", "/"), ("d/b.txt", "world\n")]);
+    for (archive, expected) in [
+        ("zipapp.pyz", pairs(&[("__main__.py", "print(1)\n")])),
+        ("script-adjusted.zip", files.clone()),
+        ("script.zip", files.clone()),
+        ("extension.crx", files.clone()),
+        ("module.jmod", files.clone()),
+    ] {
+        let file = on_disk(archive);
+        let snapshot = file.open();
+        assert!(snapshot.capabilities().format.id.starts_with("zip"));
+        assert!(!snapshot.capabilities().supports(ArchiveCapability::Delete));
+        assert!(snapshot.require(ArchiveCapability::Delete).is_err());
+        assert!(extract_all(&file).is_complete(), "{archive}");
+        assert_eq!(written(&file), expected, "{archive}");
+    }
+    let adjusted = on_disk("script-adjusted.zip").open();
+    assert_eq!(
+        detail(&adjusted, "Data before the archive").as_deref(),
+        Some("17 bytes")
+    );
+    // Nothing says that a picture is read as a ZIP.
+    let file = on_disk("picture-and.zip");
+    let error = open_archive(
+        &file.path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(error, ArchiveError::InterpretationRequired { .. }),
+        "{error:?}"
+    );
+}

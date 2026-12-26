@@ -731,6 +731,22 @@ impl NameResolution {
             self.display = self.display.replace("\\/", "/").replace('\\', "/");
         }
     }
+
+    /// Leave out `./` at the start, which bsdtar and others write before each
+    /// name when they pack the folder they are in. That folder itself, `./`,
+    /// keeps its name.
+    pub(super) fn leave_out_current_folder(&mut self) {
+        if self.provenance == NameProvenance::EscapedBytes {
+            return;
+        }
+        let mut name = &*self.display;
+        while let Some(rest) = name.strip_prefix("./") {
+            name = rest.trim_start_matches('/');
+        }
+        if !name.is_empty() && name.len() < self.display.len() {
+            self.display = name.to_owned();
+        }
+    }
 }
 
 struct CollectedNames {

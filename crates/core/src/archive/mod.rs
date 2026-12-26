@@ -667,6 +667,20 @@ impl ArchiveSnapshot {
     }
 }
 
+impl ArchiveEntry {
+    /// Whether this is the folder that the archive was made in, `./`, which
+    /// some programs store. It is the place the archive is extracted to and no
+    /// item of its own.
+    pub fn is_top_folder(&self) -> bool {
+        self.is_directory
+            && self
+                .name
+                .display
+                .split('/')
+                .all(|name| matches!(name, "" | "."))
+    }
+}
+
 /// How a verified archive becomes visible at its destination path.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]

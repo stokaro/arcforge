@@ -208,8 +208,10 @@ fn review_for_target(
         })
         .ok_or_else(|| ArchiveError::Unsupported(format!("no writer for {}", format.id())))?;
     let paths = plan_conversion_paths(snapshot, limits, cancel)?;
-    if paths.entries.len() != snapshot.entries.len() {
-        let omitted = snapshot.entries.len().saturating_sub(paths.entries.len());
+    let items = snapshot.entries.iter();
+    let items = items.filter(|entry| !entry.is_top_folder()).count();
+    if paths.entries.len() != items {
+        let omitted = items.saturating_sub(paths.entries.len());
         let first = paths
             .skipped
             .iter()

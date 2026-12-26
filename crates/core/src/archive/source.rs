@@ -238,6 +238,10 @@ pub struct SourceWindow {
     /// directory. A narrower view does not inherit the parent's record.
     #[serde(skip)]
     pub(in crate::archive) end_record: Option<u64>,
+    /// Where detection found the first entry of a ZIP whose offsets count from
+    /// the start of this window, which has a script or a program in front.
+    #[serde(skip)]
+    pub(in crate::archive) first_entry: u64,
 }
 
 impl SourceWindow {
@@ -251,6 +255,7 @@ impl SourceWindow {
             len,
             end,
             end_record: None,
+            first_entry: 0,
         })
     }
 
@@ -261,6 +266,7 @@ impl SourceWindow {
             len,
             end: len,
             end_record: None,
+            first_entry: 0,
         }
     }
 

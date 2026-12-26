@@ -88,8 +88,14 @@ pub(in crate::archive) enum Route {
     #[default]
     Window,
     /// Open a checked ZIP window. A second ZIP in the comment can have
-    /// the very same end, so keep the selected end record, too.
-    ZipWindow { directory_end: u64 },
+    /// the very same end, so keep the selected end record, too. The offsets
+    /// of a ZIP made with a program or a script in front can count from the
+    /// start of the file: the window starts there, and `first_entry` is where
+    /// the ZIP does. Else it is 0.
+    ZipWindow {
+        directory_end: u64,
+        first_entry: u64,
+    },
     /// The provider opens the archive after the program itself: from
     /// `start`, where its search during detection found it, or by
     /// searching again, as for a self-extracting RAR whose position needs
@@ -127,7 +133,12 @@ impl Interpretation {
 
     /// Whether the source has a program or other data before the archive.
     pub(in crate::archive) fn starts_after_program(&self) -> bool {
-        self.offset != 0 || matches!(self.route, Route::AfterProgram { .. })
+        self.offset != 0
+            || match self.route {
+                Route::Window => false,
+                Route::ZipWindow { first_entry, .. } => first_entry != 0,
+                Route::AfterProgram { .. } => true,
+            }
     }
 
     /// The format family the ID starts with: the part before the first `-`
@@ -164,11 +175,16 @@ impl Interpretation {
                     PackageFormat::from_id(&self.format).is_some_and(PackageFormat::is_package);
                 format!("{label} {}", if package { "package" } else { "archive" })
             }
-            Confidence::Structure if self.offset == 0 => {
-                format!("{label} archive inside the file")
-            }
             Confidence::Structure => {
-                format!("{label} archive at byte {}", group_digits(self.offset))
+                let start = match self.route {
+                    Route::ZipWindow { first_entry, .. } => self.offset + first_entry,
+                    _ => self.offset,
+                };
+                if start == 0 {
+                    format!("{label} archive inside the file")
+                } else {
+                    format!("{label} archive at byte {}", group_digits(start))
+                }
             }
         }
     }
@@ -480,7 +496,7 @@ pub(in crate::archive) fn detect_with_progress(
         // The installer that a program without a view of its own is, such as
         // a 16-bit one, rather than the ZIP that it packs its files in.
         (0, 0, _) if count(Confidence::Contents) == 1 => position(Confidence::Contents),
-        (0, 0, 1) if program.is_some() => position(Confidence::Structure),
+        (0, 0, 1) if program.is_some() || opens_as_zip(&prefix) => position(Confidence::Structure),
         _ => None,
     };
     // Add whole-image views only for a provider that actually recognized
@@ -538,6 +554,15 @@ pub(in crate::archive) fn detect_with_progress(
         interpretations,
         default,
     })
+}
+
+/// Whether a file that starts with `prefix` is a ZIP with something in front
+/// for the program that reads it: a script that Python or a shell runs, a
+/// Chrome extension, or a module of a JDK.
+fn opens_as_zip(prefix: &[u8]) -> bool {
+    [b"#!".as_slice(), b"Cr24", b"JM\x01\x00"]
+        .iter()
+        .any(|start| prefix.starts_with(start))
 }
 
 /// What ArcForge Unpacker Free opens, whatever the file is called and
@@ -860,12 +885,17 @@ fn zip_inside(
     let mut windows: Vec<Interpretation> = Vec::new();
     for limit in [Some(length), signature].into_iter().flatten() {
         let signed = signature == Some(limit);
-        for (end_offset, start, end) in zips_before(cursor, limit, signed, budget)? {
+        for (end_offset, ZipStart { offset, first }, end) in
+            zips_before(cursor, limit, signed, budget)?
+        {
+            // Where the ZIP itself starts, whatever its offsets count from.
+            let start = offset + first;
             // A ZIP that goes on into the signature is not one. Its comment
             // can: with one that covers the signature, the end record still
             // ends the file, as the readers of a JAR want it.
             let overlaps = signature.is_some_and(|at| start < at && at < end_offset + 22);
-            if overlaps || windows.iter().any(|window| window.offset == start) {
+            let id = format!("zip@{start}");
+            if overlaps || windows.iter().any(|window| window.id == id) {
                 continue;
             }
             let place = match program {
@@ -873,22 +903,28 @@ fn zip_inside(
                 Some(kind) => format!("after {kind}"),
                 None => "after other content".to_owned(),
             };
+            let counted = if first == 0 {
+                ""
+            } else {
+                " from the start of the file"
+            };
             let evidence = format!(
-                "ZIP end record at byte {} whose central directory and first local header are where its offsets say, for a ZIP starting at byte {}, {place}.",
+                "ZIP end record at byte {} whose central directory and first local header are where its offsets{counted} say, for a ZIP starting at byte {}, {place}.",
                 group_digits(end_offset),
                 group_digits(start)
             );
             windows.push(Interpretation {
-                id: format!("zip@{start}"),
+                id,
                 format: "zip".into(),
                 label: "ZIP".into(),
                 provider: provider.descriptor.id.clone(),
-                offset: start,
-                length: end - start,
+                offset,
+                length: end - offset,
                 confidence: Confidence::Structure,
                 evidence,
                 route: Route::ZipWindow {
-                    directory_end: end_offset - start,
+                    directory_end: end_offset - offset,
+                    first_entry: first,
                 },
             });
         }
@@ -903,7 +939,7 @@ fn zips_before(
     limit: u64,
     signed: bool,
     budget: &TraversalBudget,
-) -> Result<Vec<(u64, u64, u64)>, ArchiveError> {
+) -> Result<Vec<(u64, ZipStart, u64)>, ArchiveError> {
     let mut found = Vec::new();
     if limit < 22 {
         return Ok(found);
@@ -931,7 +967,7 @@ fn zips_before(
         candidates += 1;
         let end_offset = tail_start + position as u64;
         if let Some(start) = zip_start(cursor, &tail, position, end_offset, budget)? {
-            found.push((end_offset, start.offset, tail_start + end as u64));
+            found.push((end_offset, start, tail_start + end as u64));
         }
         if candidates == ZIP_CANDIDATES {
             break;
@@ -941,7 +977,10 @@ fn zips_before(
 }
 
 struct ZipStart {
+    /// What its offsets count from.
     offset: u64,
+    /// Where its first entry is from there: 0 when it starts with it.
+    first: u64,
 }
 
 /// Where the ZIP whose end record is at `end_offset` starts, when its
@@ -1007,14 +1046,20 @@ fn zip_start(
     {
         return Ok(None);
     }
-    // The ZIP provider reads an archive that starts with a local header,
-    // so a ZIP whose offsets were adjusted to count from the start of the
-    // whole file is not one it opens.
-    let mut first = [0; 4];
-    if read_at(cursor, start, &mut first).is_err() || &first != b"PK\x03\x04" {
+    let mut signature = [0; 4];
+    if read_at(cursor, start, &mut signature).is_err() {
         return Ok(None);
     }
     let local_offset = u64::from(u32_at(&central, 42));
+    // The offsets can count from the start of the whole file, as `zip -A` and
+    // Python's zipapp write them. A ZIP64 offset there is not looked for.
+    let first = if &signature == b"PK\x03\x04" {
+        0
+    } else if start == 0 && local_offset != 0 && local_offset != 0xffff_ffff {
+        local_offset
+    } else {
+        return Ok(None);
+    };
     if local_offset != 0xffff_ffff {
         let Some(local) = start.checked_add(local_offset) else {
             return Ok(None);
@@ -1027,7 +1072,10 @@ fn zip_start(
             return Ok(None);
         }
     }
-    Ok(Some(ZipStart { offset: start }))
+    Ok(Some(ZipStart {
+        offset: start,
+        first,
+    }))
 }
 
 fn read_at(cursor: &mut SourceCursor, offset: u64, buffer: &mut [u8]) -> Result<(), ArchiveError> {

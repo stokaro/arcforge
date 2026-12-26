@@ -1077,17 +1077,19 @@ fn entry_at(
     } else {
         Some(0)
     };
+    let mut name = NameResolution {
+        display,
+        encoding: None,
+        provenance: NameProvenance::SourceName,
+        state: NameState::Resolved,
+        diagnostics: Vec::new(),
+        candidates: Vec::new(),
+        selected_candidate: None,
+    };
+    name.leave_out_current_folder();
     ArchiveEntry {
         id: index as EntryId,
-        name: NameResolution {
-            display,
-            encoding: None,
-            provenance: NameProvenance::SourceName,
-            state: NameState::Resolved,
-            diagnostics: Vec::new(),
-            candidates: Vec::new(),
-            selected_candidate: None,
-        },
+        name,
         raw_name_hex: name_hex,
         raw_extra_hex: String::new(),
         raw_comment_hex: String::new(),

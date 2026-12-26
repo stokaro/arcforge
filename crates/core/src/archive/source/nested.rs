@@ -835,8 +835,13 @@ fn open_interpretation(
         }
         Route::Window | Route::ZipWindow { .. } => {
             let selected_window = |mut window: super::SourceWindow| {
-                if let Route::ZipWindow { directory_end } = chosen.route {
+                if let Route::ZipWindow {
+                    directory_end,
+                    first_entry,
+                } = chosen.route
+                {
                     window.end_record = Some(directory_end);
+                    window.first_entry = first_entry;
                 }
                 window
             };

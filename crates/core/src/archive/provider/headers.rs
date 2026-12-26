@@ -1,4 +1,4 @@
-use super::super::source::layout;
+use super::super::source::{SourceWindow, layout};
 use super::super::zip_metadata::policy::is_alignment_tail;
 use super::super::{ArchiveError, ArchiveLimits, UnsupportedLayout};
 use super::io::BudgetReader;
@@ -163,11 +163,14 @@ fn read_local_parts(
 /// central directory/footer, and an EOCD whose comment ends at physical EOF.
 pub(super) fn preflight(
     reader: &mut BudgetReader,
-    window: super::super::source::SourceWindow,
+    window: SourceWindow,
     limits: &ArchiveLimits,
 ) -> Result<Footer, ArchiveError> {
     let footer = read_footer(reader, window, limits)?;
-    if footer.count == 0 {
+    if window.first_entry != 0 {
+        // Something else is at the start. Detection found an entry where the
+        // directory says, and opening reads the header of each one.
+    } else if footer.count == 0 {
         if footer.directory_offset != 0 {
             return unsupported("prefixed empty ZIP archives");
         }
@@ -181,10 +184,116 @@ pub(super) fn preflight(
     Ok(footer)
 }
 
+/// How many zeros at the end of a file are passed to find a ZIP before them.
+/// bsdtar fills its last block with some, and media can add more.
+const PADDING_LIMIT: u64 = 64 << 20;
+/// How far before the padding the end record of a ZIP is looked for: a comment
+/// of the greatest length, and as much of other data behind it.
+const OTHER_DATA_LIMIT: u64 = 1 << 20;
+/// End records that are checked before the file is taken for no such ZIP.
+const END_CANDIDATES: usize = 16;
+
+/// What follows a ZIP in its file.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Behind {
+    pub bytes: u64,
+    /// Padding, and nothing that belongs to somebody.
+    pub only_zeros: bool,
+}
+
+/// No end record ends the file.
+pub(in crate::archive) fn no_end_record() -> ArchiveError {
+    ArchiveError::Unsupported("no ZIP EOCD that fits the archive is at its end".into())
+}
+
+/// The part of `window` that is a ZIP, when no end record ends the window but
+/// one with other bytes behind it is there. The end record has to agree with
+/// the directory before it, which one of a ZIP inside the data of this one
+/// does not.
+pub(super) fn before_other_data(
+    reader: &mut BudgetReader,
+    window: SourceWindow,
+    limits: &ArchiveLimits,
+) -> Result<Option<(SourceWindow, Behind)>, ArchiveError> {
+    let file_len = window.len();
+    if window != SourceWindow::new(window.start(), file_len)? || file_len < 22 {
+        return Ok(None);
+    }
+    let mut start = [0; 4];
+    reader.read_at(0, &mut start)?;
+    // Only what starts with an entry, or with the end record of an empty ZIP.
+    // The first file of a split ZIP is not whole.
+    if start != *b"PK\x03\x04" && start != *b"PK\x05\x06" {
+        return Ok(None);
+    }
+    let mut chunk = vec![0; 64 * 1024];
+    let mut data_end = file_len;
+    while data_end > 0 {
+        if file_len - data_end > PADDING_LIMIT {
+            return Ok(None);
+        }
+        reader.check()?;
+        let size = data_end.min(chunk.len() as u64);
+        let part = &mut chunk[..size as usize];
+        reader.read_at(data_end - size, part)?;
+        if let Some(last) = part.iter().rposition(|&byte| byte != 0) {
+            data_end = data_end - size + last as u64 + 1;
+            break;
+        }
+        data_end -= size;
+    }
+    // The end record itself can end with zeros.
+    let tail_end = file_len.min(data_end + 22);
+    let tail_start = data_end.saturating_sub(OTHER_DATA_LIMIT + 22 + u64::from(u16::MAX));
+    let mut tail = vec![0; (tail_end - tail_start) as usize];
+    reader.read_at(tail_start, &mut tail)?;
+    let mut candidates = 0;
+    for position in (0..=tail.len().saturating_sub(22)).rev() {
+        if !tail[position..].starts_with(b"PK\x05\x06") {
+            continue;
+        }
+        let record = tail_start + position as u64;
+        let end = record + 22 + u64::from(u16_at(&tail, position + 20));
+        if end > file_len {
+            continue;
+        }
+        let mut part = window.narrow(0, end)?;
+        part.end_record = Some(record);
+        reader.show_only(end);
+        let checked = preflight(reader, part, limits).and_then(|footer| {
+            let mut signature = [0; 4];
+            reader.read_at(footer.directory_offset, &mut signature)?;
+            Ok(footer.count == 0 || signature == *b"PK\x01\x02")
+        });
+        reader.show_only(file_len);
+        match checked {
+            Ok(true) => {
+                let behind = Behind {
+                    bytes: file_len - end,
+                    only_zeros: data_end <= end,
+                };
+                return Ok(Some((part, behind)));
+            }
+            Ok(false)
+            | Err(
+                ArchiveError::InvalidArchive(_)
+                | ArchiveError::Unsupported(_)
+                | ArchiveError::UnsupportedLayout(_),
+            ) => {}
+            Err(error) => return Err(error),
+        }
+        candidates += 1;
+        if candidates == END_CANDIDATES {
+            break;
+        }
+    }
+    Ok(None)
+}
+
 /// [`preflight`] for a ZIP that can have a program before its first entry.
 pub(super) fn read_footer(
     reader: &mut BudgetReader,
-    window: super::super::source::SourceWindow,
+    window: SourceWindow,
     limits: &ArchiveLimits,
 ) -> Result<Footer, ArchiveError> {
     let file_len = window.len();
@@ -213,9 +322,7 @@ pub(super) fn read_footer(
         if starts_spanned(reader, file_len)? {
             return split_zip();
         }
-        return Err(ArchiveError::Unsupported(
-            "requires a ZIP EOCD ending at EOF; trailing data is not supported".into(),
-        ));
+        return Err(no_end_record());
     };
     let eocd = &tail[end..end + 22];
     let eocd_offset = tail_start + end as u64;

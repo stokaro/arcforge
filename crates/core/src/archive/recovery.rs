@@ -799,6 +799,7 @@ fn entries(
             // A local header does not say which system made the entry. Names
             // with a backslash as a separator are far more common.
             name.separate_backslashes();
+            name.leave_out_current_folder();
             let directory =
                 record.directory() || (record.may_be_directory() && name.display.ends_with('/'));
             Ok(ArchiveEntry {

@@ -420,6 +420,9 @@ impl<'a> Builder<'a> {
             if self.ids.contains(&entry.id) {
                 return Err(PreviewFailure::Corrupt);
             }
+            if entry.is_top_folder() {
+                continue;
+            }
             let (payload, diagnostic) = payload_availability(snapshot, entry);
             self.control()?;
             let plan = self.plan(entry, payload, diagnostic)?;

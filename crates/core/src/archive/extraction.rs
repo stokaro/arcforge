@@ -1543,6 +1543,9 @@ fn build_plan(
     for id in order {
         check_job(started, limits, cancel)?;
         let entry = entry_by_id(snapshot, id)?;
+        if entry.is_top_folder() {
+            continue;
+        }
         let archived = entry.name.display.trim_end_matches('/');
         let directory = entry.kind == EntryKind::Directory;
         let mut naming = Naming {

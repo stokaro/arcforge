@@ -21,6 +21,7 @@ pub(super) use create::{
 };
 mod file_metadata;
 mod headers;
+pub(in crate::archive) use headers::no_end_record;
 mod io;
 mod package;
 mod payload;
@@ -99,8 +100,8 @@ use super::{
 use crate::settings::hex_encode as hex;
 use crypt::Encryption;
 use headers::{
-    CentralRecord, Footer, LocalRecord, checked_end, invalid, preflight, read_central, read_local,
-    u16_at, u32_at, u64_at, zip64_extra, zip64_value,
+    Behind, CentralRecord, Footer, LocalRecord, before_other_data, checked_end, invalid, preflight,
+    read_central, read_local, u16_at, u32_at, u64_at, zip64_extra, zip64_value,
 };
 pub(super) use io::BudgetReader;
 #[cfg(test)]
@@ -427,6 +428,8 @@ struct SourceState {
     apk_signed: bool,
     /// Some name declares no encoding and is not UTF-8.
     code_page_names: bool,
+    /// What is behind the archive in its file.
+    behind: Behind,
 }
 
 impl SourceState {
@@ -568,6 +571,20 @@ impl SourceState {
                 signatures.push(kind.label());
             }
         }
+        if self.window.first_entry != 0 {
+            push("Data before the archive", bytes(self.window.first_entry));
+        }
+        if self.behind.bytes != 0 {
+            let zeros = if self.behind.only_zeros {
+                ", all of them zero"
+            } else {
+                ""
+            };
+            push(
+                "Data behind the archive",
+                format!("{}{zeros}", bytes(self.behind.bytes)),
+            );
+        }
         if !signatures.is_empty() {
             push(
                 "Signed",
@@ -600,9 +617,11 @@ impl SourceState {
         // A ZIP in part of a file would be saved without the rest of it.
         // A split ZIP is read only: its directory is rewritten in memory.
         // An Android package's signing block covers every byte of it.
+        // Neither would what is in front of the first entry be saved.
         if self.footer.has_zip64_extension
             || self.apk_signed
             || self.set.is_some()
+            || self.window.first_entry != 0
             || self.window.start() != 0
             || self.window.len() != self.stamp.get().len
         {
@@ -890,10 +909,19 @@ fn read_zip_from(
         path,
         identity,
         stamp,
-        window,
+        mut window,
         set,
     } = origin;
-    let footer = preflight(&mut reader, window, limits)?;
+    let mut behind = Behind::default();
+    let mut footer = preflight(&mut reader, window, limits);
+    if footer == Err(no_end_record())
+        && let Some((part, rest)) = before_other_data(&mut reader, window, limits)?
+    {
+        (window, behind) = (part, rest);
+        reader.show_only(window.len());
+        footer = preflight(&mut reader, window, limits);
+    }
+    let footer = footer?;
     validate_policy(policy, Some(footer.count))?;
     #[cfg(test)]
     if let Some(hook) = mutation_hook {
@@ -1094,6 +1122,7 @@ fn read_zip_from(
             password: Mutex::new(None),
             apk_signed,
             code_page_names,
+            behind,
         },
     })
 }
@@ -1183,7 +1212,34 @@ impl ArchiveSession for SourceState {
     }
 
     fn disabled_reason(&self, capability: ArchiveCapability) -> Option<String> {
-        (self.apk_signed && EDITING.contains(&capability)).then(|| APK_SIGNED.to_owned())
+        if !EDITING.contains(&capability) {
+            return None;
+        }
+        if self.apk_signed {
+            return Some(APK_SIGNED.to_owned());
+        }
+        let what = match (self.window.first_entry, self.behind.bytes) {
+            (0, 0) => return None,
+            (first, 0) => format!("{} before its first entry", bytes(first)),
+            (0, behind) => format!("{} behind its end", bytes(behind)),
+            (first, behind) => format!(
+                "{} before its first entry and {} behind its end",
+                bytes(first),
+                bytes(behind)
+            ),
+        };
+        Some(format!(
+            "this ZIP file has {what}, which a save would lose. Extract its files and create a new archive to change it"
+        ))
+    }
+
+    fn unlisted_part(&self) -> Option<String> {
+        let Behind {
+            bytes: count,
+            only_zeros,
+        } = self.behind;
+        (count != 0 && !only_zeros)
+            .then(|| format!("its file also has {} behind the archive", bytes(count)))
     }
 
     fn source_length(&self) -> Option<u64> {
@@ -1586,6 +1642,12 @@ impl ArchiveSession for SourceState {
         )?;
         Ok((written, output_sha256.get()))
     }
+}
+
+/// A number of bytes in a sentence.
+fn bytes(count: u64) -> String {
+    let digits = super::source::group_digits(count);
+    format!("{digits} byte{}", if count == 1 { "" } else { "s" })
 }
 
 fn supports_codec(method: u16) -> bool {
@@ -2105,12 +2167,9 @@ fn open_source_reader(
 ) -> Result<BudgetReader, ArchiveError> {
     if let Some(set) = &source.set {
         set.check_unchanged()?;
-        return Ok(BudgetReader::over_source(
-            Arc::clone(set),
-            None,
-            limits,
-            cancel,
-        ));
+        let mut reader = BudgetReader::over_source(Arc::clone(set), None, limits, cancel);
+        reader.show_only(source.window.len());
+        return Ok(reader);
     }
     let file =
         super::source::open_regular(&source.path).map_err(|_| ArchiveError::SourceChanged)?;
@@ -2320,6 +2379,7 @@ fn resolve_record_name(
     if backslash_separates(record) {
         name.separate_backslashes();
     }
+    name.leave_out_current_folder();
     name
 }
 
@@ -2431,22 +2491,19 @@ fn validate_descriptor(
         || u32_at(&local_sizes, 4) == u32::MAX;
     let central_sizes = u32_at(&raw.header, 20) == u32::MAX || u32_at(&raw.header, 24) == u32::MAX;
     // A central size sentinel may be the only width declaration. Do not
-    // treat a ZIP64 offset as evidence about the descriptor sizes.
+    // treat a ZIP64 offset as evidence about the descriptor sizes. Nothing
+    // declares the width in a ZIP64 file of bsdtar whose entries are small.
     let widths: &[bool] = if wide_required {
         &[true]
     } else if central_sizes {
         &[true, false]
     } else {
-        &[false]
+        &[false, true]
     };
     let minimum = if wide_required { 20 } else { 12 };
     checked_end(offset, minimum, directory_offset, "data descriptor")?;
     let mut bytes = [0; 24];
-    let available = (directory_offset - offset).min(if wide_required || central_sizes {
-        24
-    } else {
-        16
-    }) as usize;
+    let available = (directory_offset - offset).min(24) as usize;
     reader.read_at(offset, &mut bytes[..available])?;
     for &wide in widths {
         let length = if wide { 20 } else { 12 };

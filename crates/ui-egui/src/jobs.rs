@@ -378,7 +378,9 @@ impl PreparedDocument {
             unresolved_names +=
                 usize::from(entry.name.state != arcforge_core::archive::NameState::Resolved);
             search_keys.push(entry.name.display.to_lowercase());
-            folders.add_entry(index, cancel)?;
+            if !entry.is_top_folder() {
+                folders.add_entry(index, cancel)?;
+            }
         }
         // The index count is complete. There is still a view to finalize,
         // which takes about as long again for a million entries.
@@ -491,7 +493,7 @@ impl PreparedDocument {
             .collect();
         for (index, entry) in snapshot.entries.iter().enumerate() {
             check_cancel(cancel)?;
-            if edits.removed.contains(&entry.id) {
+            if edits.removed.contains(&entry.id) || entry.is_top_folder() {
                 continue;
             }
             // Some formats, such as RAR, name a folder without the trailing
@@ -661,6 +663,7 @@ impl PreparedDocument {
         for (index, entry) in self.snapshot.entries.iter().enumerate() {
             check_cancel(cancel)?;
             if !self.edits.removed.contains(&entry.id)
+                && !entry.is_top_folder()
                 && folder.is_none_or(|prefix| entry.name.display.starts_with(prefix))
                 && self.search_keys[index].contains(&query)
             {

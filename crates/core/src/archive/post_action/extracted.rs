@@ -77,6 +77,9 @@ pub(super) fn check_whole(
         .map(|outcome| (outcome.entry_id, &outcome.result))
         .collect();
     let missing = snapshot.entries.iter().filter_map(|entry| {
+        if entry.is_top_folder() {
+            return None;
+        }
         let why = match (skipped.get(&entry.id), metadata.get(&entry.id)) {
             // A folder without anything of its own.
             (Some(SkipReason::Layout | SkipReason::MacMetadataFolder), _) if entry.is_directory => {

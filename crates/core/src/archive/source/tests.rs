@@ -365,20 +365,31 @@ fn a_program_with_one_checked_zip_opens_it_read_only_by_default() {
 }
 
 #[test]
-fn a_zip_whose_offsets_count_from_the_program_is_not_offered() {
-    // The ZIP provider reads archives that start with a local header; one
-    // whose offsets were adjusted to the whole file is still a program.
+fn a_zip_whose_offsets_count_from_the_program_opens_as_one_after_it() {
+    // `zip -A` adjusts the offsets of a ZIP after a program so.
     let folder = Folder::new();
     let mut bytes = program(2048);
     bytes.extend_from_slice(&zip_based(&[("a.txt", b"adjusted")], 2048));
     let path = folder.write("adjusted.exe", &bytes);
     let detection = detect_file(&path, &budget()).unwrap();
-    assert!(detection.interpretations.is_empty(), "{detection:?}");
+    let [found] = &detection.interpretations[..] else {
+        panic!("{detection:?}");
+    };
+    assert_eq!((&*found.id, found.offset), ("zip@2048", 0));
+    assert_eq!(found.description(), "ZIP archive at byte 2,048");
     assert_eq!(detection.program, Some("a Windows program"));
-    assert!(matches!(
-        open(&path, &budget(), None),
-        Err(ArchiveError::Unsupported(_))
-    ));
+    let snapshot = open(&path, &budget(), None).unwrap();
+    assert_eq!(snapshot.entries[0].name.display, "a.txt");
+    assert!(
+        !snapshot
+            .capabilities()
+            .supports(crate::archive::ArchiveCapability::Rename)
+    );
+    // An entry that is not where the offset says is none.
+    bytes[2048] = b'X';
+    let path = folder.write("broken.exe", &bytes);
+    let detection = detect_file(&path, &budget()).unwrap();
+    assert!(detection.interpretations.is_empty(), "{detection:?}");
 }
 
 #[test]
@@ -1810,8 +1821,14 @@ fn an_archive_that_ends_inside_part_one_opens_alone() {
         )
         .unwrap();
     expect_alone(&defaults, "default limits");
-    // Joined, the bytes after the ZIP's end record are not a ZIP.
-    assert!(open(&first, &budget(), Some(SPLIT_CHOICE)).is_err());
+    // Joined, the ZIP has the other file behind it.
+    let joined = open(&first, &budget(), Some(SPLIT_CHOICE)).unwrap();
+    assert_eq!(joined.entries.len(), 2);
+    assert!(
+        !joined
+            .capabilities()
+            .supports(crate::archive::ArchiveCapability::ReplaceArchive)
+    );
 
     let lone = folder.0.join("w.001");
     fs::write(&lone, &bytes).unwrap();
