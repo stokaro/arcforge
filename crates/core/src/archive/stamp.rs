@@ -219,6 +219,19 @@ impl Evidence {
         Self { stamp, ends }
     }
 
+    /// The evidence of the same file, open again with the stamp `stamp`: its
+    /// ends are read again only if the stamp tells of a change.
+    pub(in crate::archive) fn again(&self, file: &File, stamp: SourceStamp) -> Self {
+        if self.stamp.same_data(&stamp) {
+            Self {
+                stamp,
+                ends: self.ends,
+            }
+        } else {
+            Self::of(file, stamp)
+        }
+    }
+
     pub(in crate::archive) fn stamp(&self) -> &SourceStamp {
         &self.stamp
     }

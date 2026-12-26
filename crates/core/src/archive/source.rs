@@ -448,6 +448,18 @@ impl HostFile {
         slot: Option<sidecar::HandleSlot>,
         follow: bool,
     ) -> Result<Self, ArchiveError> {
+        let evidence = Evidence::of(&file, SourceStamp::of(&file)?);
+        Self::with_evidence(path, file, slot, follow, evidence)
+    }
+
+    /// [`Self::from_open`] with the evidence just taken of `file`.
+    fn with_evidence(
+        path: PathBuf,
+        file: File,
+        slot: Option<sidecar::HandleSlot>,
+        follow: bool,
+        evidence: Evidence,
+    ) -> Result<Self, ArchiveError> {
         let metadata = file.metadata()?;
         if !metadata.is_file() {
             return Err(ArchiveError::Unsupported(
@@ -455,7 +467,6 @@ impl HostFile {
             ));
         }
         let length = metadata.len();
-        let evidence = Evidence::of(&file, SourceStamp::of(&file)?);
         #[cfg(test)]
         nested::opened_host_file(&path);
         let handle = Handle::from_file(file.try_clone()?)?;

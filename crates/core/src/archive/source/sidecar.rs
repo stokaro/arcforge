@@ -747,10 +747,12 @@ impl SidecarResolver {
                 false,
             ));
         }
-        let seal = SidecarSeal {
-            key,
-            evidence: Evidence::of(&file, SourceStamp::of(&file)?),
+        let stamp = SourceStamp::of(&file)?;
+        let evidence = match &request.expect {
+            Some(expected) if expected.key == key => expected.evidence.again(&file, stamp),
+            _ => Evidence::of(&file, stamp),
         };
+        let seal = SidecarSeal { key, evidence };
         if request
             .expect
             .as_ref()
@@ -760,7 +762,8 @@ impl SidecarResolver {
         }
         let slot = budget.take_file_handle(self.policy.max_open_handles)?;
         let follow = found == SidecarFound::Chosen;
-        let source = HostFile::from_open(path.clone(), file, Some(slot), follow)?;
+        let evidence = seal.evidence.clone();
+        let source = HostFile::with_evidence(path.clone(), file, Some(slot), follow, evidence)?;
         Ok(ResolvedSidecar {
             path,
             key,
