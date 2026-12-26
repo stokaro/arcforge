@@ -242,8 +242,9 @@ pub(in crate::archive) struct SetSource {
     /// Those of the file the set was opened from.
     identity: SourceIdentity,
     origin: Option<Arc<ImageOrigin>>,
-    /// Whether the files after the first are no parts of the archive.
-    companions: bool,
+    /// How many of the first files are the archive. The others are no parts of
+    /// it.
+    own: usize,
 }
 
 impl SetSource {
@@ -265,15 +266,18 @@ impl SetSource {
             length: 0,
             identity: selected.identity().clone(),
             origin,
-            companions: false,
+            own: usize::MAX,
         })
     }
 
-    /// A set whose first file is the whole archive. The others only lie
-    /// beside it, so a move or a save of the archive leaves them alone.
-    pub fn with_companions(selected: &Arc<dyn ReadSource>) -> Result<Self, ArchiveError> {
+    /// A set whose first `own` files are the whole archive. The others only
+    /// lie beside it, so a move or a save of the archive leaves them alone.
+    pub fn with_companions(
+        selected: &Arc<dyn ReadSource>,
+        own: usize,
+    ) -> Result<Self, ArchiveError> {
         Ok(Self {
-            companions: true,
+            own,
             ..Self::new(selected)?
         })
     }
@@ -281,7 +285,7 @@ impl SetSource {
     /// The same set with its first file under another name.
     pub fn rebound(&self, first: Arc<dyn ReadSource>) -> Result<Self, ArchiveError> {
         let mut set = Self {
-            companions: self.companions,
+            own: self.own,
             ..Self::new(&first)?
         };
         set.push(first)?;
@@ -293,11 +297,7 @@ impl SetSource {
 
     /// The files that the archive is made of.
     fn own_files(&self) -> &[Arc<dyn ReadSource>] {
-        if self.companions {
-            &self.files[..self.files.len().min(1)]
-        } else {
-            &self.files
-        }
+        &self.files[..self.files.len().min(self.own)]
     }
 
     /// Add a file and return where it starts.

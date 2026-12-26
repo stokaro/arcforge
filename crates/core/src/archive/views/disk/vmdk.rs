@@ -135,9 +135,15 @@ impl Descriptor {
         if extents.is_empty() {
             return Err(bad("a VMDK descriptor without an extent"));
         }
-        let parent = match (parent.unwrap_or(BASE), hint) {
-            (BASE, _) => None,
-            (parent, Some(hint)) if !hint.is_empty() => Some((parent, hint)),
+        let parent = match (parent.unwrap_or(BASE), hint.filter(|hint| !hint.is_empty())) {
+            (BASE, None) => None,
+            // Without the parent, what the disk leaves to it would be zeros.
+            (BASE, Some(hint)) => {
+                return Err(bad(&format!(
+                    "the VMDK disk is based on “{hint}”, but the identifier of that disk is missing"
+                )));
+            }
+            (parent, Some(hint)) => Some((parent, hint)),
             _ => return Err(bad("a VMDK descriptor does not name the parent disk")),
         };
         Ok(Self {
@@ -152,21 +158,24 @@ impl Descriptor {
 /// `RW 4192256 SPARSE "disk-s001.vmdk"`, with the first sector of a flat
 /// extent behind the name.
 fn extent(line: &str) -> Result<Option<Extent>, ArchiveError> {
-    let mut words = line
-        .splitn(4, char::is_whitespace)
-        .filter(|w| !w.is_empty());
-    let access = words.next().unwrap_or_default().to_ascii_uppercase();
+    let mut rest = line;
+    let mut word = || {
+        let (word, behind) = rest
+            .trim_start()
+            .split_once(char::is_whitespace)
+            .unwrap_or((rest.trim_start(), ""));
+        rest = behind;
+        word
+    };
+    let access = word().to_ascii_uppercase();
     if !matches!(access.as_str(), "RW" | "RDONLY" | "NOACCESS") {
         return Ok(None);
     }
     let invalid = || bad("invalid VMDK extent");
-    let sectors: u64 = words
-        .next()
-        .and_then(|w| w.parse().ok())
-        .ok_or_else(invalid)?;
+    let sectors: u64 = word().parse().map_err(|_| invalid())?;
     offset(sectors)?;
-    let word = words.next().unwrap_or_default().to_ascii_uppercase();
-    let kind = match word.as_str() {
+    let name = word().to_ascii_uppercase();
+    let kind = match name.as_str() {
         "SPARSE" | "VMFSSPARSE" => Kind::Sparse,
         "FLAT" | "VMFS" => Kind::Flat,
         "ZERO" => Kind::Zero,
@@ -185,8 +194,8 @@ fn extent(line: &str) -> Result<Option<Extent>, ArchiveError> {
             start: 0,
         }));
     }
-    let rest = words.next().unwrap_or_default().trim();
     let (name, start) = rest
+        .trim()
         .strip_prefix('"')
         .and_then(|rest| rest.rsplit_once('"'))
         .ok_or_else(invalid)?;
@@ -397,13 +406,17 @@ impl Grains<'_, '_> {
         let size = self.end - self.disk.map.len;
         let count = size.div_ceil(self.unit).div_ceil(slots);
         self.claims.add(ix, self.file.part(0, SECTOR)?)?;
-        let first = self.directory(ix, self.sparse.directory, count)?;
-        // The second list is a copy for repairs.
-        let second = if self.sparse.flags & REDUNDANT != 0 && self.sparse.second != 0 {
-            Some(self.directory(ix, self.sparse.second, count)?)
-        } else {
-            None
-        };
+        let first = self.directory(self.sparse.directory, count)?;
+        self.claims.add(ix, first)?;
+        // The second list is a copy for repairs. What is wrong with it does
+        // not stop the first one.
+        let has_copy = self.sparse.flags & REDUNDANT != 0 && self.sparse.second != 0;
+        let second = has_copy.then(|| self.directory(self.sparse.second, count).ok());
+        let mut differs = second == Some(None);
+        let second = second.flatten();
+        if self.compressed {
+            self.disk.map.starts_grains(ix)?;
+        }
         ix.with_scratch(2 * (4096 + slots * 4), |ix| {
             for at in (0..first.len).step_by(4096) {
                 let part = (first.len - at).min(4096);
@@ -413,11 +426,20 @@ impl Grains<'_, '_> {
                     None => None,
                 };
                 for (n, row) in rows.as_chunks::<4>().0.iter().enumerate() {
-                    let table = self.table(ix, le32(row, 0))?;
-                    if let Some(copy) = &copy
-                        && self.table(ix, le32(copy, n * 4))? != table
-                    {
-                        return Err(bad("conflicting VMDK grain table copies"));
+                    let area = self.table(le32(row, 0))?;
+                    let table = match area {
+                        Some(area) => {
+                            self.claims.add_table(ix, area)?;
+                            Some(ix.read(area)?)
+                        }
+                        None => None,
+                    };
+                    if let Some(copy) = copy.as_ref().filter(|_| !differs) {
+                        differs = match self.table(le32(copy, n * 4)) {
+                            Ok(Some(area)) => Some(ix.read(area)?) != table,
+                            Ok(None) => table.is_some(),
+                            Err(_) => true,
+                        };
                     }
                     match table {
                         Some(table) => self.grains(ix, &table)?,
@@ -430,6 +452,12 @@ impl Grains<'_, '_> {
             }
             Ok(())
         })?;
+        if differs {
+            ix.note(
+                "The two copies of the grain tables of the VMDK disk are different. ArcForge read the first one."
+                    .into(),
+            );
+        }
         let used = self.claims.finish(ix)?;
         // Only the grain itself says how long its data is. What follows it in
         // the file is a limit.
@@ -447,31 +475,21 @@ impl Grains<'_, '_> {
         Ok(())
     }
 
-    fn directory(
-        &mut self,
-        ix: &mut Index<'_>,
-        sector: u64,
-        count: u64,
-    ) -> Result<Span, ArchiveError> {
-        let area = self
-            .file
+    fn directory(&self, sector: u64, count: u64) -> Result<Span, ArchiveError> {
+        self.file
             .table(offset(sector)?, count, 4)
-            .map_err(|_| bad("the VMDK grain directory is outside the file"))?;
-        self.claims.add(ix, area)?;
-        Ok(area)
+            .map_err(|_| bad("the VMDK grain directory is outside the file"))
     }
 
     /// A grain table, or `None` where nothing in its range was written.
-    fn table(&mut self, ix: &mut Index<'_>, sector: u64) -> Result<Option<Vec<u8>>, ArchiveError> {
+    fn table(&self, sector: u64) -> Result<Option<Span>, ArchiveError> {
         if sector == 0 {
             return Ok(None);
         }
-        let area = self
-            .file
+        self.file
             .table(offset(sector)?, self.sparse.slots, 4)
-            .map_err(|_| bad("a VMDK grain table is outside the file"))?;
-        self.claims.add_table(ix, area)?;
-        ix.read(area).map(Some)
+            .map(Some)
+            .map_err(|_| bad("a VMDK grain table is outside the file"))
     }
 
     fn grains(&mut self, ix: &mut Index<'_>, table: &[u8]) -> Result<(), ArchiveError> {

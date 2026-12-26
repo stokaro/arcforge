@@ -1,6 +1,6 @@
 //! Compressed clusters of a virtual disk. Reads come in any order and in
 //! small parts, so the data of the last clusters stays.
-use super::super::index::{bad, le32};
+use super::super::index::{bad, le32, le64};
 use super::ArchiveError;
 use super::decoder::Decoder;
 use super::packed::Codec;
@@ -77,10 +77,12 @@ impl Cache {
     /// What the clusters that stay take.
     pub const MEMORY: u64 = 8 << 20;
 
-    /// The data of `cluster`. Every byte read is added to `charged`.
+    /// The data of `cluster`. Every byte read is added to `charged`. A grain
+    /// says which sector it is, and `fits` whether that is its place.
     pub fn data(
         &mut self,
         cluster: &Cluster,
+        fits: impl Fn(u64) -> bool,
         source: &dyn ReadSource,
         charged: &mut u64,
     ) -> Result<&[u8], ArchiveError> {
@@ -93,7 +95,7 @@ impl Cache {
             }
         } else {
             let mut data = self.room(cluster.size());
-            self.read(cluster, source, charged, &mut data)?;
+            self.read(cluster, fits, source, charged, &mut data)?;
             self.kept.push_back((cluster.at, data));
         }
         Ok(self.kept.back().map_or(&[], |(_, data)| data))
@@ -116,6 +118,7 @@ impl Cache {
     fn read(
         &mut self,
         cluster: &Cluster,
+        fits: impl Fn(u64) -> bool,
         source: &dyn ReadSource,
         charged: &mut u64,
         data: &mut Vec<u8>,
@@ -133,10 +136,11 @@ impl Cache {
         let packed = match cluster.form {
             Form::Bare(_) => &self.packed[..],
             Form::Grain => {
-                let len = self
-                    .packed
-                    .get(..GRAIN as usize)
-                    .map_or(0, |head| le32(head, 8) as usize);
+                let head = self.packed.get(..GRAIN as usize);
+                if head.is_some_and(|head| !fits(le64(head, 0))) {
+                    return Err(bad("a VMDK grain belongs to another place of the disk"));
+                }
+                let len = head.map_or(0, |head| le32(head, 8) as usize);
                 self.packed
                     .get(GRAIN as usize..)
                     .and_then(|rest| rest.get(..len))

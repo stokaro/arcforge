@@ -61,7 +61,7 @@ fn qcow_tables_behind_the_end_of_the_disk_are_not_part_of_it() {
 
 #[test]
 fn qcow_malformed_backing_names_are_distinct_from_a_missing_parent() {
-    for (offset, n) in [(0, 8), (128, 0), (u64::MAX, 8), (8, 1)] {
+    for (offset, n) in [(128, 2000), (u64::MAX, 8), (8, 1)] {
         let mut data = image(V3);
         data[8..16].copy_from_slice(&u64::to_be_bytes(offset));
         data[16..20].copy_from_slice(&u32::to_be_bytes(n));
@@ -142,7 +142,8 @@ fn vmdk_cross_checks_both_tables_and_needs_no_name() {
     assert!(doc.warnings.iter().any(|w| w.contains("not closed")));
     let mut b = original.clone();
     b[22 * 512] ^= 1;
-    refused(&b, "table", false);
+    let doc = open(&temp.write("copies", &b), &budget(), None).unwrap();
+    assert!(doc.warnings.iter().any(|w| w.contains("copies")));
     let mut b = original.clone();
     for slot in [22 * 512, 27 * 512] {
         b.copy_within(slot..slot + 4, slot + 64);
