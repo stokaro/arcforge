@@ -57,6 +57,8 @@ The CP437 high-byte mapping in `crates/core/src/archive/names.rs` is adapted fro
 
 The CP850 high-byte table in the same file is derived from Microsoft's `cp850_DOSLatin1` table 2.00 (1996-04-24), distributed by [Unicode](https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/PC/CP850.TXT). The unchanged source data is retained in `tests/fixtures/unicode-cp850.txt`; the full [Unicode License v3](licenses/Unicode-3.0.txt), **Copyright © 1991–2026 Unicode, Inc.**, accompanies the data and derived table. [Filename codec provenance](docs/filename-codecs.md#cp850-provenance-and-verification) records source hashes, transformation and independent verification. Binary bundles include the complete license.
 
+The tables of CP737, CP775, CP852, CP857 and CP862 in `crates/core/src/archive/names/dos_pages.rs` hold the mappings of Microsoft's `CP737.TXT`, `CP775.TXT`, `CP852.TXT`, `CP857.TXT` and `CP862.TXT`, distributed by Unicode in the same place under the same license. `scripts/generate_filename_codec_vectors.py` writes them from the codecs of CPython, which are generated from these files. No Python code is copied. [Provenance](docs/filename-codecs.md#cp737-cp775-cp852-cp857-and-cp862-provenance).
+
 ## EFF large word list
 
 New Archive's Suggest button builds a passphrase from the Electronic Frontier Foundation's large word list for dice-generated passphrases ([#49](https://github.com/stokaro/arcforge/issues/49)):
@@ -361,8 +363,9 @@ reads. The [reuse inventory](docs/reference/inno-setup.md) lists what was taken.
 
 The layout of NSIS installers, their string codes and their instructions in
 `crates/core/src/archive/package/nsis.rs` and `nsis` beside it follow the source
-of [NSIS](https://nsis.sourceforge.io/) 3.11, and `input/nsis_bzip2.rs` follows
-its form of bzip2. Copyright (C) 1999-2025 Contributors, and for bzip2
+of [NSIS](https://nsis.sourceforge.io/) 3.11, and so does the table of languages
+in `crates/core/src/archive/code_page.rs`. `input/nsis_bzip2.rs` follows its form
+of bzip2. Copyright (C) 1999-2025 Contributors, and for bzip2
 (C) 1996-2000 Julian R Seward.
 [zlib/libpng and bzip2 licenses](licenses/nsis-Zlib.txt). The
 [reuse inventory](docs/reference/nsis.md) lists the files and changes.

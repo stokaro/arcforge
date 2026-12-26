@@ -2,6 +2,40 @@
 
 use encoding_rs::Encoding;
 
+use super::names::FilenameEncoding;
+
+/// The encoding that a user can choose for names in the code page `number`.
+pub(super) fn filename_encoding(number: u32) -> Option<FilenameEncoding> {
+    Some(match number {
+        437 => FilenameEncoding::Cp437,
+        737 => FilenameEncoding::Cp737,
+        775 => FilenameEncoding::Cp775,
+        850 => FilenameEncoding::Cp850,
+        852 => FilenameEncoding::Cp852,
+        857 => FilenameEncoding::Cp857,
+        862 => FilenameEncoding::Cp862,
+        866 => FilenameEncoding::Cp866,
+        874 => FilenameEncoding::Windows874,
+        932 => FilenameEncoding::ShiftJis,
+        936 => FilenameEncoding::Gbk,
+        949 => FilenameEncoding::EucKr,
+        950 => FilenameEncoding::Big5,
+        1250 => FilenameEncoding::Windows1250,
+        1251 => FilenameEncoding::Windows1251,
+        1252 => FilenameEncoding::Windows1252,
+        1253 => FilenameEncoding::Windows1253,
+        1254 => FilenameEncoding::Windows1254,
+        1255 => FilenameEncoding::Windows1255,
+        1256 => FilenameEncoding::Windows1256,
+        1257 => FilenameEncoding::Windows1257,
+        1258 => FilenameEncoding::Windows1258,
+        20866 => FilenameEncoding::Koi8R,
+        21866 => FilenameEncoding::Koi8U,
+        65001 => FilenameEncoding::Utf8,
+        _ => return None,
+    })
+}
+
 /// The code page that Windows has for a language, as in the language files of
 /// NSIS 3.11. `None` for a language that has none there or is not known.
 pub(super) fn of_language(language: u16) -> Option<u32> {
@@ -60,7 +94,8 @@ pub(super) fn encoding(number: u32) -> Option<&'static Encoding> {
 
 #[cfg(test)]
 mod tests {
-    use super::{encoding, of_language};
+    use super::{encoding, filename_encoding, of_language};
+    use crate::archive::names::decode;
 
     /// The number and the code page in each language file of NSIS 3.11. Those
     /// with no code page or only with Unicode are not here.
@@ -105,6 +140,25 @@ mod tests {
         }
         assert!(encoding(437).is_none());
         assert!(encoding(0).is_none());
+    }
+
+    #[test]
+    fn an_encoding_for_names_is_the_one_of_the_same_code_page() {
+        for number in 0..=65535 {
+            // `encoding_rs` has no page of DOS but the Cyrillic one.
+            let (Some(names), Some(text)) = (filename_encoding(number), encoding(number)) else {
+                continue;
+            };
+            for byte in 0..=u8::MAX {
+                let raw = [byte];
+                let text = text.decode_without_bom_handling_and_without_replacement(&raw);
+                assert_eq!(
+                    decode(&raw, names).as_deref(),
+                    text.as_deref(),
+                    "{number} {byte:02x}"
+                );
+            }
+        }
     }
 
     #[test]

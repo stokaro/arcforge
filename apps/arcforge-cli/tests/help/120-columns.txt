@@ -1475,8 +1475,9 @@ Archives inside the archive
 
 Filename recovery
       --filename-encoding <encoding>
-          Encoding of names that do not declare one. One of auto, utf-8, cp437, cp850, cp866, windows-1251,
-          windows-1252, koi8-r, koi8-u, shift-jis, gbk, big5, euc-kr.
+          Encoding of names that do not declare one. One of auto, utf-8, cp437, cp737, cp775, cp850, cp852, cp857,
+          cp862, cp866, windows-874, windows-1250, windows-1251, windows-1252, windows-1253, windows-1254, windows-1255,
+          windows-1256, windows-1257, windows-1258, koi8-r, koi8-u, shift-jis, gbk, big5, euc-kr.
       --filename-encoding-mode <mode>
           When --filename-encoding applies. fallback, the default, decodes only names that declare no encoding. force
           also decodes names that declare another one.

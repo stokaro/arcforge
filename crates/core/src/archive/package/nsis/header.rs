@@ -7,7 +7,6 @@ use std::ops::Range;
 
 use super::super::super::code_page;
 use super::super::installer::u32_at;
-use super::super::languages;
 use super::super::model::{CodePage, CodePageReason};
 use super::strings::Strings;
 use super::{ArchiveError, unsupported};
@@ -109,11 +108,31 @@ impl<'a> Header<'a> {
     }
 
     /// The code page that the names of an ANSI installer are most likely in.
+    /// Nothing in the installer says it.
+    ///
+    /// Every script has English unless it names another language, so the first
+    /// language that is not English points to where the author is. That is
+    /// certain enough only when all languages have the same code page.
     pub(super) fn code_page(&self) -> CodePage {
-        let pages = |language: &u16| (*language, code_page::of_language(*language));
-        languages::code_page(self.languages.iter().map(pages)).unwrap_or(CodePage {
-            number: 1252,
-            reason: CodePageReason::MostCommon,
-        })
+        let mut others = self.languages.iter().filter(|number| !english(**number));
+        let Some(number) = others.find_map(|number| code_page::of_language(*number)) else {
+            return CodePage {
+                number: 1252,
+                reason: CodePageReason::MostCommon,
+            };
+        };
+        let same = |language: &u16| code_page::of_language(*language) == Some(number);
+        CodePage {
+            number,
+            reason: if self.languages.iter().all(same) {
+                CodePageReason::Languages
+            } else {
+                CodePageReason::OneLanguage
+            },
+        }
     }
+}
+
+const fn english(language: u16) -> bool {
+    language & 0x3ff == 0x09
 }

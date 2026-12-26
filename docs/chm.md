@@ -29,8 +29,8 @@ Names are UTF-8. The format has no dates, permissions or comments.
 
 Info shows the title, the first page, the program that wrote the file, the
 Windows language ID, the format version and the LZX window. The title is in
-the code page of its language. It is left out when that is one that ArcForge
-does not decode.
+the Windows code page of its language. It is left out when the language has none
+or the title is not possible in it.
 
 Opening a page shows that page. ArcForge does not follow links between pages
 and does not show the table of contents or the index.

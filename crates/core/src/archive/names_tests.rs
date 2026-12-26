@@ -46,32 +46,72 @@ fn single_byte_codecs_match_independent_vectors_for_every_byte() {
         let mut fields = line.split_whitespace();
         let label = fields.next().unwrap();
         let encoding = FilenameEncoding::parse(label).unwrap();
-        let expected: String = fields
-            .map(|value| char::from_u32(u32::from_str_radix(value, 16).unwrap()).unwrap())
+        let expected: Vec<_> = fields
+            .map(|value| {
+                (value != "----")
+                    .then(|| char::from_u32(u32::from_str_radix(value, 16).unwrap()).unwrap())
+            })
             .collect();
-        assert_eq!(expected.chars().count(), 256, "{label}");
-        assert_eq!(decode(&raw, encoding), Some(expected.clone()), "{label}");
-        for (byte, scalar) in raw.iter().zip(expected.chars()) {
+        assert_eq!(expected.len(), 256, "{label}");
+        let whole: Option<String> = expected.iter().copied().collect();
+        assert_eq!(decode(&raw, encoding), whole, "{label}");
+        for (byte, scalar) in raw.iter().zip(expected) {
             assert_eq!(
                 decode(&[*byte], encoding),
-                Some(scalar.to_string()),
+                scalar.map(String::from),
                 "{label} {byte:02x}"
             );
         }
         tested.push(encoding);
     }
+    let single_byte: Vec<_> = FilenameEncoding::ALL
+        .iter()
+        .copied()
+        .filter(|encoding| {
+            !matches!(
+                encoding,
+                FilenameEncoding::Utf8
+                    | FilenameEncoding::ShiftJis
+                    | FilenameEncoding::Gbk
+                    | FilenameEncoding::Big5
+                    | FilenameEncoding::EucKr
+            )
+        })
+        .collect();
+    assert_eq!(tested, single_byte);
+}
+
+#[test]
+fn a_menu_of_the_encodings_keeps_related_ones_together() {
+    let names: Vec<_> = FilenameEncoding::ALL
+        .iter()
+        .map(|encoding| encoding.as_str())
+        .collect();
     assert_eq!(
-        tested,
-        [
-            FilenameEncoding::Cp437,
-            FilenameEncoding::Cp850,
-            FilenameEncoding::Cp866,
-            FilenameEncoding::Windows1251,
-            FilenameEncoding::Windows1252,
-            FilenameEncoding::Koi8R,
-            FilenameEncoding::Koi8U,
-        ]
+        names.join(" "),
+        "utf-8 cp437 cp737 cp775 cp850 cp852 cp857 cp862 cp866 \
+         windows-874 windows-1250 windows-1251 windows-1252 windows-1253 windows-1254 \
+         windows-1255 windows-1256 windows-1257 windows-1258 \
+         koi8-r koi8-u shift-jis gbk big5 euc-kr"
     );
+}
+
+/// A byte that the code page does not define is not replaced: the name is
+/// invalid and shows its bytes.
+#[test]
+fn an_undefined_byte_of_a_code_page_makes_the_name_invalid() {
+    for (encoding, raw, shown) in [
+        (FilenameEncoding::Cp857, b"a\xd5", "\\x61\\xd5"),
+        (FilenameEncoding::Windows874, b"a\xdb", "\\x61\\xdb"),
+        (FilenameEncoding::Windows1253, b"a\xd2", "\\x61\\xd2"),
+        (FilenameEncoding::Windows1255, b"a\xd9", "\\x61\\xd9"),
+        (FilenameEncoding::Windows1257, b"a\xa5", "\\x61\\xa5"),
+    ] {
+        let found = resolve_name(raw, 0, &[], choice(encoding));
+        assert_eq!(found.state, NameState::Invalid, "{encoding:?}");
+        assert_eq!(found.provenance, NameProvenance::EscapedBytes);
+        assert_eq!(found.display, shown);
+    }
 }
 
 #[test]

@@ -41,7 +41,6 @@ mod external;
 mod inno;
 mod input;
 mod installer;
-mod languages;
 mod model;
 mod nsis;
 mod opening;

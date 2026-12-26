@@ -330,9 +330,10 @@ fn ansi_names_are_read_in_the_code_page_of_the_languages() {
     let single = Vec::new();
     let japanese = japanese();
     let double = lead_bytes(0x81..=0xfe);
-    let cases: [(&[(u64, u64)], &[u8], u32, NameState); 15] = [
+    let cases: [(&[(u64, u64)], &[u8], u32, NameState); 16] = [
         (&[RUSSIAN], &single, 1251, Resolved),
         (&[ENGLISH, RUSSIAN], &single, 1251, Provisional),
+        (&[ENGLISH, (1045, 1250)], &single, 1250, Provisional),
         (&[ENGLISH], &single, 1252, Provisional),
         (&[], &single, 1252, Provisional),
         // A language without a code page has the one of its number.
@@ -351,6 +352,7 @@ fn ansi_names_are_read_in_the_code_page_of_the_languages() {
     ];
     for (number, (languages, lead, page, state)) in cases.into_iter().enumerate() {
         let (name, display) = match page {
+            1250 => (&b"\xb9.txt"[..], "ą.txt"),
             1251 => (HELLO, "Привет.txt"),
             1252 => (HELLO, "Ïðèâåò.txt"),
             932 => (&b"\x95\x5c\x83\x5c.txt"[..], "表ソ.txt"),

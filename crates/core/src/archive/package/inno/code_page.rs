@@ -2,9 +2,11 @@
 //! the computer that made the installer, and no field has its number.
 use std::ops::RangeInclusive;
 
-use super::super::languages;
 use super::super::model::{CodePage, CodePageReason};
 use crate::archive::code_page;
+
+/// The low ten bits of every language number for English.
+const ENGLISH: u16 = 0x09;
 
 /// The bytes that start a character of two bytes, and the code pages with
 /// these bytes that a computer with Windows can have, the most common first.
@@ -42,14 +44,22 @@ pub(super) fn guess(lead: &[u8], languages: &[(u32, u32)]) -> CodePage {
         let page = Some(page)
             .filter(fits)
             .or_else(|| code_page::of_language(language).filter(fits));
-        (language, page)
+        (language & 0x3ff == ENGLISH, page)
     });
-    languages::code_page(pages).unwrap_or(CodePage {
-        number: possible[0],
-        reason: if possible[0] == 1252 {
-            CodePageReason::MostCommon
-        } else {
-            CodePageReason::Computer
-        },
-    })
+    // The rule for NSIS: every script has English unless it names another
+    // language, so the first one that is not English points to where the
+    // author is.
+    let first = pages
+        .clone()
+        .filter(|(english, page)| !(*english && *page == Some(1252)))
+        .find_map(|(_, page)| page);
+    let (number, reason) = match first {
+        Some(number) if pages.clone().all(|(_, page)| page == Some(number)) => {
+            (number, CodePageReason::Languages)
+        }
+        Some(number) => (number, CodePageReason::OneLanguage),
+        None if possible[0] == 1252 => (1252, CodePageReason::MostCommon),
+        None => (possible[0], CodePageReason::Computer),
+    };
+    CodePage { number, reason }
 }

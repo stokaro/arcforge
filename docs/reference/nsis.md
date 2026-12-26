@@ -23,7 +23,7 @@ compare files. Its source was not used.
 | --- | --- | --- |
 | `nsis.rs` | `Source/exehead/fileform.h`, `fileform.c`: the first header, its flags, the lengths of blocks and the CRC32. `Source/build.cpp`: the order of the parts | Written in Rust. Every length and offset is checked, the codec is found from the data, and a layout that does not fit is refused. |
 | `nsis/header.rs` | `fileform.h`: the tables of the header, sections and instructions. `Source/lang.cpp`: the order of the language tables | The width of offsets and the size of a section are found from the tables, so builds with longer strings open. |
-| `crates/core/src/archive/code_page.rs` | `Contrib/Language files/*.nlf`: the code page of each language | A table by language number. Installers of Inno Setup use it too. |
+| `crates/core/src/archive/code_page.rs` | `Contrib/Language files/*.nlf`: the code page of each language | A table by language number. Installers of Inno Setup and CHM files use it too. |
 | `nsis/strings.rs` | `fileform.h`, `util.c`, `build.cpp`, `Source/Platform.h`: the string codes, and the names of variables and of the folders of Windows | A code gives a name for display. Nothing is looked up on the computer. The string codes of NSIS 2 are not in this source: they are from general knowledge of the format, and only 7-Zip confirms them. |
 | `nsis/script.rs` | `fileform.h`, `exec.c`: the numbers and operands of the instructions that place files, jump or write a variable. `build.cpp`: the zeros in the place of an unused function | No instruction is run. |
 | `nsis/uninstaller.rs` | `exec.c`, `build.cpp`: how the installer writes the uninstaller | The changes to the program are checked first and applied while it is copied. |

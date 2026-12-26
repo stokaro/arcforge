@@ -10,13 +10,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::super::code_page;
+use super::super::names;
 use super::super::stream::StreamFormat;
 use super::super::tar::part::{self, TarPart, TarPartEntries};
 use super::super::{
     AppleDoubleContent, ArchiveEntry, ArchiveError, CancellationToken, EntryFacts, EntryId,
-    EntryKind, EntryLink, FilenameEncoding, FilenamePolicy, FormatDetail, ModifiedTime,
-    NameProvenance, NameResolution, NameState, OpenPhase, OpenProgress, OpenProgressSink,
-    SkipReason,
+    EntryKind, EntryLink, FilenamePolicy, FormatDetail, ModifiedTime, NameProvenance,
+    NameResolution, NameState, OpenPhase, OpenProgress, OpenProgressSink, SkipReason,
 };
 use super::digest::Check;
 use super::input::{Layer, Part, Window};
@@ -565,29 +565,16 @@ fn in_code_page(raw: &[u8], page: CodePage) -> Option<NameResolution> {
         return None;
     }
     let number = page.number;
-    let display = code_page::encoding(number)?
-        .decode_without_bom_handling_and_without_replacement(raw)?
-        .into_owned();
-    let encoding = match number {
-        932 => Some(FilenameEncoding::ShiftJis),
-        936 => Some(FilenameEncoding::Gbk),
-        949 => Some(FilenameEncoding::EucKr),
-        950 => Some(FilenameEncoding::Big5),
-        1251 => Some(FilenameEncoding::Windows1251),
-        1252 => Some(FilenameEncoding::Windows1252),
-        _ => None,
-    };
-    // Extraction waits until the user confirms a provisional name by choosing
-    // its encoding. That is not possible for one that nobody can choose.
-    let certain = page.reason == CodePageReason::Languages || encoding.is_none();
+    let encoding = code_page::filename_encoding(number)?;
     Some(NameResolution {
-        display,
-        encoding,
+        display: names::decode(raw, encoding)?,
+        encoding: Some(encoding),
         provenance: NameProvenance::DetectedEncoding,
-        state: if certain {
-            NameState::Resolved
-        } else {
-            NameState::Provisional
+        state: match page.reason {
+            CodePageReason::Languages => NameState::Resolved,
+            CodePageReason::MostCommon | CodePageReason::Computer | CodePageReason::OneLanguage => {
+                NameState::Provisional
+            }
         },
         diagnostics: vec![format!(
             "The archive does not say how its names are encoded. This one is read in Windows code page {number}, {}. If it is wrong, select a filename encoding.",

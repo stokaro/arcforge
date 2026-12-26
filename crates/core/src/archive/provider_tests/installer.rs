@@ -76,6 +76,44 @@ fn installer_files_follow_the_directory_component_file_and_media_tables() {
     }
 }
 
+/// The first number of the string pool is the code page of the strings.
+#[test]
+fn the_strings_of_a_database_are_read_in_its_code_page() {
+    let pool = [0, 0, 0, 0, 5, 0, 6, 0, 6, 0, 1, 0];
+    let in_page = |page: u32, name: &[u8; 11]| {
+        let mut data = EMBEDDED.to_vec();
+        let find = |bytes: &[u8]| {
+            let mut found = EMBEDDED.windows(bytes.len()).enumerate();
+            found.find(|(_, at)| *at == bytes).unwrap().0
+        };
+        let (page_at, name_at) = (find(&pool), find(b"Read me.txt"));
+        data[page_at..page_at + 4].copy_from_slice(&page.to_le_bytes());
+        data[name_at..name_at + 11].copy_from_slice(name);
+        let file = TempArchive::new(&data);
+        let doc = file.open();
+        (file, doc)
+    };
+    for (page, name, shown) in [
+        (0, b"Lire \xe9t.txt", "Lire ét.txt"),
+        (1250, b"\xc8ti mne.txt", "Čti mne.txt"),
+        (1253, b"\xc4\xe9\xdc\xe2\xe1\xf3\xe5.txt", "Διάβασε.txt"),
+        (874, b"\xcd\xe8\xd2\xb9\xa9\xd1\xb9.txt", "อ่านฉัน.txt"),
+    ] {
+        let (_file, doc) = in_page(page, name);
+        assert!(doc.warnings.is_empty(), "{page}: {:?}", doc.warnings);
+        let path = format!("Files/Field Notes/{shown}");
+        assert_eq!(read(&doc, &path).unwrap(), b"Read me.\n");
+    }
+    let (_file, doc) = in_page(855, b"Read me.txt");
+    assert!(
+        doc.warnings
+            .iter()
+            .any(|warning| warning.contains("string code page 855")),
+        "{:?}",
+        doc.warnings
+    );
+}
+
 #[test]
 fn installer_source_names_the_exact_file_or_table_in_the_inspector() {
     let source = TempArchive::new(EMBEDDED);

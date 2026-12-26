@@ -1018,6 +1018,7 @@ fn filename_encoding(encoding: LegacyNameEncoding) -> Option<FilenameEncoding> {
     Some(match encoding {
         LegacyNameEncoding::Cp437 => FilenameEncoding::Cp437,
         LegacyNameEncoding::Cp850 => FilenameEncoding::Cp850,
+        LegacyNameEncoding::Cp852 => FilenameEncoding::Cp852,
         LegacyNameEncoding::Cp866 => FilenameEncoding::Cp866,
         LegacyNameEncoding::Windows1251 => FilenameEncoding::Windows1251,
         LegacyNameEncoding::Windows1252 => FilenameEncoding::Windows1252,
