@@ -2035,6 +2035,22 @@
       "entry_point": "explicit"
     },
     {
+      "id": "el-torito/isohybrid",
+      "provider": "disk-images-rs",
+      "format": "el-torito",
+      "source": "tests/fixtures/disk/tables/isohybrid.iso.gz#disk",
+      "name": "isohybrid.iso.gz#disk",
+      "creator": {"name": "xorriso", "version": "1.5.6", "generator": "research/disk-fixtures/tables.py"},
+      "input_sha256": "b27348bdd36db510bf402266bef140d65a52bf4634f44ddb80a293142c31b5b8",
+      "expected_by": {"name": "xorriso", "version": "1.5.6"},
+      "entries": [
+        {"id": 0, "path": "Boot image 1 - BIOS.img", "kind": "file", "size": 6000, "sha256": "785214feabada286500db94bf5462f244642b6842302adffd6fc6f0e4f38f5ce"},
+        {"id": 1, "path": "Boot image 2 - EFI.img", "kind": "file", "size": 65536, "sha256": "cb83868dd77135aa426954e8510aa18fe0860990f9118b5920a1492fa2cbd004"}
+      ],
+      "test": "unverified",
+      "entry_point": "explicit"
+    },
+    {
       "id": "fat/fat12",
       "provider": "disk-images-rs",
       "format": "fat",
@@ -2460,6 +2476,48 @@
       "test": "unverified"
     },
     {
+      "id": "qcow2/zlib",
+      "provider": "disk-images-rs",
+      "format": "qcow2",
+      "source": "tests/fixtures/disk/linked/zlib.qcow2.gz#disk",
+      "name": "zlib.qcow2.gz#disk",
+      "creator": {"name": "qemu-img", "version": "10.0.13", "generator": "research/disk-fixtures/linked.py"},
+      "input_sha256": "a2e478a18503d53de4e83ff92209dc7c3ef8ccc34ccae9ddaab0fd7ae84506b3",
+      "expected_by": {"name": "qemu-img", "version": "10.0.13"},
+      "entries": [
+        {"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "qcow2/zstd",
+      "provider": "disk-images-rs",
+      "format": "qcow2",
+      "source": "tests/fixtures/disk/linked/zstd.qcow2.gz#disk",
+      "name": "zstd.qcow2.gz#disk",
+      "creator": {"name": "qemu-img", "version": "10.0.13", "generator": "research/disk-fixtures/linked.py"},
+      "input_sha256": "8b225c454fc1ffef3f127f6ae797ebe12ba6e50c2335f397aae68d29e9ecdc0b",
+      "expected_by": {"name": "qemu-img", "version": "10.0.13"},
+      "entries": [
+        {"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "vmdk/stream",
+      "provider": "disk-images-rs",
+      "format": "vmdk",
+      "source": "tests/fixtures/disk/linked/stream.vmdk.gz#disk",
+      "name": "stream.vmdk.gz#disk",
+      "creator": {"name": "qemu-img", "version": "10.0.13", "generator": "research/disk-fixtures/linked.py"},
+      "input_sha256": "614097bb6a0ddf1076cc23f602cfe9a47c75c6cf3c18940d33a6c570088af17b",
+      "expected_by": {"name": "qemu-img", "version": "10.0.13"},
+      "entries": [
+        {"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}
+      ],
+      "test": "unverified"
+    },
+    {
       "id": "vhdx/dynamic",
       "provider": "disk-images-rs",
       "format": "vhdx",
@@ -2630,6 +2688,144 @@
         {"id": 2, "path": "Notes/Blue.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
         {"id": 3, "path": "Notes/Empty", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
         {"id": 4, "path": "Notes/Samples.bin", "kind": "file", "size": 12299, "sha256": "4bb853718f9e70d653b125c34d8d4bea978ba6d2f324d3d34f64442da552c9a6"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "squashfs/xz",
+      "provider": "disk-images-rs",
+      "format": "squashfs",
+      "source": "tests/fixtures/disk/squashfs/xz-x86.sqfs",
+      "name": "xz-x86.sqfs",
+      "creator": {"name": "mksquashfs", "version": "4.6.1", "generator": "research/disk-fixtures/squashfs.py"},
+      "input_sha256": "dc0155edfe84c26f62af3f441fae0e4efcea564660d71d928eb3fac1b243cb1f",
+      "expected_by": {"name": "unsquashfs", "version": "4.6.1"},
+      "entries": [
+        {"id": 0, "path": "Code.bin", "kind": "file", "size": 12000, "sha256": "dcff7aa8d52528ba7755f8a7fba14646597a03643878fe42034c171f5ee08a3c"},
+        {"id": 1, "path": "Guide.txt", "kind": "file", "size": 22, "sha256": "484b2ad25e5129aac44e26c465c5823aa44898b9f61ca50ea99e1a747eddcaf4"},
+        {"id": 2, "path": "Notes", "kind": "directory"},
+        {"id": 3, "path": "Notes/Blue.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 4, "path": "Notes/Empty", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 5, "path": "Notes/Lines.txt", "kind": "file", "size": 33390, "sha256": "7c690d1af7259e3f251b22b1f7425fb6ea524141a936de2ad3cd17a450fd190d"},
+        {"id": 6, "path": "Notes/Link", "kind": "symlink"},
+        {"id": 7, "path": "Notes/Noise.bin", "kind": "file", "size": 5000, "sha256": "33e67edf02f4a6d479a72734338d0a4c670a83f4d121580008ef8ec2e5c59a30"},
+        {"id": 8, "path": "Notes/Same.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 9, "path": "Notes/Sparse.bin", "kind": "file", "size": 45067, "sha256": "ddb54bcde2efd03cfcb6c38247300e2d49b7f129345f09ddb13a27d015fb18bd"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "squashfs/zstd",
+      "provider": "disk-images-rs",
+      "format": "squashfs",
+      "source": "tests/fixtures/disk/squashfs/zstd.sqfs",
+      "name": "zstd.sqfs",
+      "creator": {"name": "mksquashfs", "version": "4.6.1", "generator": "research/disk-fixtures/squashfs.py"},
+      "input_sha256": "9759fa417265627f0fc7d4aebaa90d7d599ae982254f9e8aa4fafd624cfa2f73",
+      "expected_by": {"name": "unsquashfs", "version": "4.6.1"},
+      "entries": [
+        {"id": 0, "path": "Code.bin", "kind": "file", "size": 12000, "sha256": "dcff7aa8d52528ba7755f8a7fba14646597a03643878fe42034c171f5ee08a3c"},
+        {"id": 1, "path": "Guide.txt", "kind": "file", "size": 22, "sha256": "484b2ad25e5129aac44e26c465c5823aa44898b9f61ca50ea99e1a747eddcaf4"},
+        {"id": 2, "path": "Notes", "kind": "directory"},
+        {"id": 3, "path": "Notes/Blue.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 4, "path": "Notes/Empty", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 5, "path": "Notes/Lines.txt", "kind": "file", "size": 33390, "sha256": "7c690d1af7259e3f251b22b1f7425fb6ea524141a936de2ad3cd17a450fd190d"},
+        {"id": 6, "path": "Notes/Link", "kind": "symlink"},
+        {"id": 7, "path": "Notes/Noise.bin", "kind": "file", "size": 5000, "sha256": "33e67edf02f4a6d479a72734338d0a4c670a83f4d121580008ef8ec2e5c59a30"},
+        {"id": 8, "path": "Notes/Same.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 9, "path": "Notes/Sparse.bin", "kind": "file", "size": 45067, "sha256": "ddb54bcde2efd03cfcb6c38247300e2d49b7f129345f09ddb13a27d015fb18bd"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "squashfs/lzo",
+      "provider": "disk-images-rs",
+      "format": "squashfs",
+      "source": "tests/fixtures/disk/squashfs/lzo.sqfs",
+      "name": "lzo.sqfs",
+      "creator": {"name": "mksquashfs", "version": "4.6.1", "generator": "research/disk-fixtures/squashfs.py"},
+      "input_sha256": "cffcbee0ec0334d12cfcd5f383a48beb99af7eaae215da81df021804b1fd698b",
+      "expected_by": {"name": "unsquashfs", "version": "4.6.1"},
+      "entries": [
+        {"id": 0, "path": "Code.bin", "kind": "file", "size": 12000, "sha256": "dcff7aa8d52528ba7755f8a7fba14646597a03643878fe42034c171f5ee08a3c"},
+        {"id": 1, "path": "Guide.txt", "kind": "file", "size": 22, "sha256": "484b2ad25e5129aac44e26c465c5823aa44898b9f61ca50ea99e1a747eddcaf4"},
+        {"id": 2, "path": "Notes", "kind": "directory"},
+        {"id": 3, "path": "Notes/Blue.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 4, "path": "Notes/Empty", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 5, "path": "Notes/Lines.txt", "kind": "file", "size": 33390, "sha256": "7c690d1af7259e3f251b22b1f7425fb6ea524141a936de2ad3cd17a450fd190d"},
+        {"id": 6, "path": "Notes/Link", "kind": "symlink"},
+        {"id": 7, "path": "Notes/Noise.bin", "kind": "file", "size": 5000, "sha256": "33e67edf02f4a6d479a72734338d0a4c670a83f4d121580008ef8ec2e5c59a30"},
+        {"id": 8, "path": "Notes/Same.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 9, "path": "Notes/Sparse.bin", "kind": "file", "size": 45067, "sha256": "ddb54bcde2efd03cfcb6c38247300e2d49b7f129345f09ddb13a27d015fb18bd"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "squashfs/lz4",
+      "provider": "disk-images-rs",
+      "format": "squashfs",
+      "source": "tests/fixtures/disk/squashfs/lz4.sqfs",
+      "name": "lz4.sqfs",
+      "creator": {"name": "mksquashfs", "version": "4.6.1", "generator": "research/disk-fixtures/squashfs.py"},
+      "input_sha256": "51839b8f9e8ba62c8558cca3475de01521bd6d3a6a82865c650411864eb32a6e",
+      "expected_by": {"name": "unsquashfs", "version": "4.6.1"},
+      "entries": [
+        {"id": 0, "path": "Code.bin", "kind": "file", "size": 12000, "sha256": "dcff7aa8d52528ba7755f8a7fba14646597a03643878fe42034c171f5ee08a3c"},
+        {"id": 1, "path": "Guide.txt", "kind": "file", "size": 22, "sha256": "484b2ad25e5129aac44e26c465c5823aa44898b9f61ca50ea99e1a747eddcaf4"},
+        {"id": 2, "path": "Notes", "kind": "directory"},
+        {"id": 3, "path": "Notes/Blue.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 4, "path": "Notes/Empty", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 5, "path": "Notes/Lines.txt", "kind": "file", "size": 33390, "sha256": "7c690d1af7259e3f251b22b1f7425fb6ea524141a936de2ad3cd17a450fd190d"},
+        {"id": 6, "path": "Notes/Link", "kind": "symlink"},
+        {"id": 7, "path": "Notes/Noise.bin", "kind": "file", "size": 5000, "sha256": "33e67edf02f4a6d479a72734338d0a4c670a83f4d121580008ef8ec2e5c59a30"},
+        {"id": 8, "path": "Notes/Same.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 9, "path": "Notes/Sparse.bin", "kind": "file", "size": 45067, "sha256": "ddb54bcde2efd03cfcb6c38247300e2d49b7f129345f09ddb13a27d015fb18bd"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "squashfs/lzma",
+      "provider": "disk-images-rs",
+      "format": "squashfs",
+      "source": "tests/fixtures/disk/squashfs/lzma.sqfs",
+      "name": "lzma.sqfs",
+      "creator": {"name": "mksquashfs", "version": "4.6.1", "generator": "research/disk-fixtures/squashfs.py"},
+      "input_sha256": "c10fbca48196ee4398a63fca9330f6558c03e4741610e856526a12d0993c6797",
+      "expected_by": {"name": "unsquashfs", "version": "4.6.1"},
+      "entries": [
+        {"id": 0, "path": "Code.bin", "kind": "file", "size": 12000, "sha256": "dcff7aa8d52528ba7755f8a7fba14646597a03643878fe42034c171f5ee08a3c"},
+        {"id": 1, "path": "Guide.txt", "kind": "file", "size": 22, "sha256": "484b2ad25e5129aac44e26c465c5823aa44898b9f61ca50ea99e1a747eddcaf4"},
+        {"id": 2, "path": "Notes", "kind": "directory"},
+        {"id": 3, "path": "Notes/Blue.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 4, "path": "Notes/Empty", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 5, "path": "Notes/Lines.txt", "kind": "file", "size": 33390, "sha256": "7c690d1af7259e3f251b22b1f7425fb6ea524141a936de2ad3cd17a450fd190d"},
+        {"id": 6, "path": "Notes/Link", "kind": "symlink"},
+        {"id": 7, "path": "Notes/Noise.bin", "kind": "file", "size": 5000, "sha256": "33e67edf02f4a6d479a72734338d0a4c670a83f4d121580008ef8ec2e5c59a30"},
+        {"id": 8, "path": "Notes/Same.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 9, "path": "Notes/Sparse.bin", "kind": "file", "size": 45067, "sha256": "ddb54bcde2efd03cfcb6c38247300e2d49b7f129345f09ddb13a27d015fb18bd"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "squashfs/tar2sqfs",
+      "provider": "disk-images-rs",
+      "format": "squashfs",
+      "source": "tests/fixtures/disk/squashfs/tar2sqfs.sqfs",
+      "name": "tar2sqfs.sqfs",
+      "creator": {"name": "tar2sqfs", "version": "1.3.2", "generator": "research/disk-fixtures/squashfs.py"},
+      "input_sha256": "310be206ee107e484fa3f3e859a85cc6c1cf15db177dc231aba52ab49e055f44",
+      "expected_by": {"name": "unsquashfs", "version": "4.6.1"},
+      "entries": [
+        {"id": 0, "path": "Code.bin", "kind": "file", "size": 12000, "sha256": "dcff7aa8d52528ba7755f8a7fba14646597a03643878fe42034c171f5ee08a3c"},
+        {"id": 1, "path": "Guide.txt", "kind": "file", "size": 22, "sha256": "484b2ad25e5129aac44e26c465c5823aa44898b9f61ca50ea99e1a747eddcaf4"},
+        {"id": 2, "path": "Notes", "kind": "directory"},
+        {"id": 3, "path": "Notes/Blue.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 4, "path": "Notes/Empty", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 5, "path": "Notes/Lines.txt", "kind": "file", "size": 33390, "sha256": "7c690d1af7259e3f251b22b1f7425fb6ea524141a936de2ad3cd17a450fd190d"},
+        {"id": 6, "path": "Notes/Link", "kind": "symlink"},
+        {"id": 7, "path": "Notes/Noise.bin", "kind": "file", "size": 5000, "sha256": "33e67edf02f4a6d479a72734338d0a4c670a83f4d121580008ef8ec2e5c59a30"},
+        {"id": 8, "path": "Notes/Same.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 9, "path": "Notes/Sparse.bin", "kind": "file", "size": 45067, "sha256": "ddb54bcde2efd03cfcb6c38247300e2d49b7f129345f09ddb13a27d015fb18bd"}
       ],
       "test": "unverified"
     },
@@ -5746,17 +5942,17 @@
       "id": "gpt/primary/truncated",
       "category": "truncated",
       "from": "gpt/primary",
-      "mutation": [{"truncate": 97792}],
+      "mutation": [{"truncate": 1000}],
       "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
-      "note": "Remove the backup header."
+      "note": "Cut inside the first header, so that neither header is left."
     },
     {
       "id": "gpt/primary/corrupt_header",
       "category": "corrupt_header",
       "from": "gpt/primary",
-      "mutation": [{"set": {"offset": 568, "hex": "ff"}}],
+      "mutation": [{"set": {"offset": 568, "hex": "ff"}}, {"set": {"offset": 97848, "hex": "ff"}}],
       "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
-      "note": "The primary header checksum no longer covers the disk GUID."
+      "note": "The checksum of neither header covers the disk GUID."
     },
     {
       "id": "apm/apple/unsupported_method",
