@@ -475,7 +475,8 @@ pub(super) fn build(
                         Layer::Apple(_)
                         | Layer::SetupLzma
                         | Layer::SetupLzma2
-                        | Layer::NsisBzip2 => None,
+                        | Layer::NsisBzip2
+                        | Layer::NsisDeflate => None,
                     });
                 let first = built.entries.len() as EntryId;
                 let TarPartEntries {
