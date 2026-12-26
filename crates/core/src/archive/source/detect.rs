@@ -20,8 +20,9 @@
 //!   and the archive itself stays an alternative.
 //! - Inside a program (a self-extracting archive) or other content, an
 //!   archive counts only when its structure checks out: a ZIP end record
-//!   that ends the file and agrees with its central directory and first
-//!   local header, or a RAR archive whose headers pass their checksums.
+//!   that ends the file, or stands before the signature of a Windows
+//!   program, and agrees with its central directory and first local header,
+//!   or a RAR archive whose headers pass their checksums.
 //!   Magic bytes alone, as a program holds them as constants, are never
 //!   an interpretation.
 //! - A supported program keeps its outer view and offers checked
@@ -37,6 +38,8 @@ use serde::Serialize;
 
 use super::super::diagnosis::program_kind;
 use super::super::package::PackageFormat;
+use super::super::program as program_parts;
+use super::super::provider::BudgetReader;
 use super::super::registry::{
     ProgramArchive, ProgramSearch, ProviderRegistry, RegisteredProvider, SignatureRank,
 };
@@ -49,6 +52,9 @@ use crate::{BuildVariant, EditionFeature};
 pub(in crate::archive) const PROBE_BYTES: usize = 512;
 /// A ZIP end record is in the last 22 bytes plus at most a 64 KiB comment.
 const ZIP_TAIL: u64 = 22 + u16::MAX as u64;
+/// The most zeros that signing puts before the certificates, which start at a
+/// multiple of 8.
+const SIGNATURE_PADDING: u64 = 7;
 /// End-record candidates checked before the tail is taken for no ZIP.
 const ZIP_CANDIDATES: usize = 16;
 /// The most a search after a program may hold in memory at once.
@@ -398,7 +404,17 @@ pub(in crate::archive) fn detect_with_progress(
             .iter()
             .any(|item| item.confidence == Confidence::Signature)
     {
-        interpretations.extend(zip_inside(registry, &mut cursor, length, program, budget)?);
+        let signature = match program {
+            Some(_) if prefix.starts_with(b"MZ") => signature(source, budget, limits)?,
+            _ => None,
+        };
+        interpretations.extend(zip_inside(
+            registry,
+            &mut cursor,
+            (length, signature),
+            program,
+            budget,
+        )?);
         // A shell script can carry an installer's files as a program does.
         // It is no program for the rules about archives inside.
         // An old program that says so only by its name or two bytes is one
@@ -809,13 +825,29 @@ fn after_program(
     }))
 }
 
+/// Where the signature of the Windows program in `source` starts, when it is
+/// the last thing in the file.
+fn signature(
+    source: &Arc<dyn ReadSource>,
+    budget: &TraversalBudget,
+    limits: &ArchiveLimits,
+) -> Result<Option<u64>, ArchiveError> {
+    let granted = budget.provider_limits(limits)?;
+    let cancel = budget.cancellation();
+    let mut reader = BudgetReader::over_source(Arc::clone(source), None, &granted, cancel);
+    let found = program_parts::signature(&mut reader);
+    budget.charge_read(reader.bytes_read())?;
+    found
+}
+
 /// Collect distinct ZIP windows whose end records reach the end of the
-/// source. A valid ZIP can have a second ZIP in its comment. Do not select
-/// between them by the order in which the end records appear.
+/// source, or the signature of the program. A valid ZIP can have a second ZIP
+/// in its comment. Do not select between them by the order in which the end
+/// records appear.
 fn zip_inside(
     registry: &ProviderRegistry,
     cursor: &mut SourceCursor,
-    length: u64,
+    (length, signature): (u64, Option<u64>),
     program: Option<&str>,
     budget: &TraversalBudget,
 ) -> Result<Vec<Interpretation>, ArchiveError> {
@@ -825,69 +857,85 @@ fn zip_inside(
     else {
         return Ok(Vec::new());
     };
-    if length < 22 {
-        return Ok(Vec::new());
+    let mut windows: Vec<Interpretation> = Vec::new();
+    for limit in [Some(length), signature].into_iter().flatten() {
+        let signed = signature == Some(limit);
+        for (end_offset, start, end) in zips_before(cursor, limit, signed, budget)? {
+            // A ZIP that goes on into the signature is not one.
+            let overlaps = signature.is_some_and(|at| start < at && at < end);
+            if overlaps || windows.iter().any(|window| window.offset == start) {
+                continue;
+            }
+            let place = match program {
+                Some(kind) if signed => format!("between {kind} and its signature"),
+                Some(kind) => format!("after {kind}"),
+                None => "after other content".to_owned(),
+            };
+            let evidence = format!(
+                "ZIP end record at byte {} whose central directory and first local header are where its offsets say, for a ZIP starting at byte {}, {place}.",
+                group_digits(end_offset),
+                group_digits(start)
+            );
+            windows.push(Interpretation {
+                id: format!("zip@{start}"),
+                format: "zip".into(),
+                label: "ZIP".into(),
+                provider: provider.descriptor.id.clone(),
+                offset: start,
+                length: end - start,
+                confidence: Confidence::Structure,
+                evidence,
+                route: Route::ZipWindow {
+                    directory_end: end_offset - start,
+                },
+            });
+        }
     }
-    let tail_length = length.min(ZIP_TAIL);
-    let tail_start = length - tail_length;
+    Ok(windows)
+}
+
+/// The ZIPs that end at `limit`, or at the zeros before a signature there: the
+/// end record, the start and the end of each.
+fn zips_before(
+    cursor: &mut SourceCursor,
+    limit: u64,
+    signed: bool,
+    budget: &TraversalBudget,
+) -> Result<Vec<(u64, u64, u64)>, ArchiveError> {
+    let mut found = Vec::new();
+    if limit < 22 {
+        return Ok(found);
+    }
+    let padding = if signed { SIGNATURE_PADDING } else { 0 };
+    let tail_length = limit.min(ZIP_TAIL + padding);
+    let tail_start = limit - tail_length;
     let _memory = budget.reserve_memory(tail_length)?;
     let mut tail = vec![0; usize::try_from(tail_length).expect("at most 64 KiB")];
     cursor.seek(SeekFrom::Start(tail_start))?;
     cursor.read_exact(&mut tail)?;
     let mut candidates = 0;
-    let mut windows: Vec<Interpretation> = Vec::new();
-    let mut position = tail.len() - 22;
-    loop {
-        if tail[position..].starts_with(b"PK\x05\x06") {
-            let comment = u64::from(u16_at(&tail, position + 20));
-            // The tail lies inside the source, so its offsets fit; the sum
-            // with the record and its comment may not.
-            let end_offset = tail_start.checked_add(position as u64);
-            let record_end = end_offset
-                .and_then(|end| end.checked_add(22))
-                .and_then(|end| end.checked_add(comment));
-            if let (Some(end_offset), Some(length_end)) = (end_offset, record_end)
-                && length_end == length
-            {
-                candidates += 1;
-                if let Some(start) = zip_start(cursor, &tail, position, end_offset, budget)?
-                    && !windows.iter().any(|w| w.offset == start.offset)
-                {
-                    let label = "ZIP".to_owned();
-                    let place = match program {
-                        Some(kind) => format!("after {kind}"),
-                        None => "after other content".to_owned(),
-                    };
-                    let evidence = format!(
-                        "ZIP end record at byte {} whose central directory and first local header are where its offsets say, for a ZIP starting at byte {}, {place}.",
-                        group_digits(end_offset),
-                        group_digits(start.offset)
-                    );
-                    windows.push(Interpretation {
-                        id: format!("zip@{}", start.offset),
-                        format: "zip".into(),
-                        label,
-                        provider: provider.descriptor.id.clone(),
-                        offset: start.offset,
-                        length: length.saturating_sub(start.offset),
-                        confidence: Confidence::Structure,
-                        evidence,
-                        route: Route::ZipWindow {
-                            directory_end: end_offset - start.offset,
-                        },
-                    });
-                }
-                if candidates == ZIP_CANDIDATES {
-                    break;
-                }
-            }
+    for position in (0..=tail.len() - 22).rev() {
+        if !tail[position..].starts_with(b"PK\x05\x06") {
+            continue;
         }
-        if position == 0 {
+        // Only zeros may follow the record and its comment.
+        let end = position + 22 + usize::from(u16_at(&tail, position + 20));
+        let ends = tail
+            .get(end..)
+            .is_some_and(|rest| rest.len() as u64 <= padding && rest.iter().all(|&byte| byte == 0));
+        if !ends {
+            continue;
+        }
+        candidates += 1;
+        let end_offset = tail_start + position as u64;
+        if let Some(start) = zip_start(cursor, &tail, position, end_offset, budget)? {
+            found.push((end_offset, start.offset, tail_start + end as u64));
+        }
+        if candidates == ZIP_CANDIDATES {
             break;
         }
-        position -= 1;
     }
-    Ok(windows)
+    Ok(found)
 }
 
 struct ZipStart {

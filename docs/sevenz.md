@@ -130,7 +130,7 @@ New Archive and the CLI refuse before writing anything:
 
 The creation is the same staged transaction as a 7z's: Stop or a failure leaves nothing, and an existing file keeps its bytes. Before publishing, ArcForge checks the new file as the program will read it: its first bytes are the program's, the program finds the archive where it was written with nothing after it, and every block uses a method the program decodes.
 
-ArcForge opens a self-extracting 7z, its own or another writer's, as the program first, with the archive a choice of Open As (`--open-as 7z@OFFSET`), as a ZIP after a program opens. The archive counts when its start header and next header match their CRCs within 64 KiB of the end of the program's image; the 7z signature alone, which every 7z reader holds, never counts. Info shows where the archive starts. Editing is off, as a save would leave the program out.
+ArcForge opens a self-extracting 7z, its own or another writer's, as the program first, with the archive a choice of Open As (`--open-as 7z@OFFSET`), as a ZIP after a program opens. The archive counts when its start header and next header match their CRCs within 64 KiB of the end of the program, which its headers give for Windows, Linux and macOS programs ([#1084](https://github.com/stokaro/arcforge/issues/1084)); the 7z signature alone, which every 7z reader holds, never counts. Info shows where the archive starts. Editing is off, as a save would leave the program out.
 
 Limitations, open:
 

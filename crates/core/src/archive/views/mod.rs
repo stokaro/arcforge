@@ -8,11 +8,12 @@ mod image;
 mod index;
 pub(in crate::archive) mod mac;
 pub(in crate::archive) mod mail;
-mod objects;
+pub(in crate::archive) mod objects;
 mod pdf;
 mod resources;
 mod session;
 
+use super::program::{PE_PROBE, pe_header, pe_offset};
 use super::registry::{ArchiveProvider, OpenedArchive, ProviderSource, SignatureProbe};
 use super::source::{HostFile, ReadSource};
 use super::zip_metadata::policy::EXTRACT_DEFAULT;
@@ -21,7 +22,7 @@ use super::{
     FilenamePolicy, FormatCapabilities, MetadataOperation, MetadataPolicy, OpenProgressSink,
     ProviderDescriptor,
 };
-use index::{Index, Span, le16, le32};
+use index::{Index, Span};
 use std::sync::Arc;
 
 pub(super) const PROVIDER: &str = "object-views-rs";
@@ -112,30 +113,6 @@ impl ObjectProvider {
             variants: vec![pe, objects, hex, uefi, quake, pdf],
         }
     }
-}
-
-pub(super) fn pe_offset(bytes: &[u8]) -> Option<u64> {
-    if !bytes.starts_with(b"MZ") || bytes.len() < 64 {
-        return None;
-    }
-    let offset = le32(bytes, 60);
-    (offset >= 64).then_some(offset)
-}
-
-// A stub may contain the PE magic without an image header. Recognize
-// the combination of signature, section count and optional header
-// layout before offering an outer view, even after a long DOS stub.
-const PE_PROBE: usize = 26;
-
-pub(super) fn pe_header(header: &[u8]) -> bool {
-    header.len() >= PE_PROBE
-        && header.starts_with(b"PE\0\0")
-        && le16(header, 6) != 0
-        && match le16(header, 24) {
-            0x10b => le16(header, 20) >= 96,
-            0x20b => le16(header, 20) >= 112,
-            _ => false,
-        }
 }
 
 pub(super) fn signature(bytes: &[u8]) -> Option<&'static str> {

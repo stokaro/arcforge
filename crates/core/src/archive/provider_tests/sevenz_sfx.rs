@@ -1,5 +1,6 @@
-//! A 7z archive after a Windows program, as in the self-extracting
-//! archives ArcForge creates (#120), opens like the archive alone. The
+//! A 7z archive after a program, as in the self-extracting archives that
+//! ArcForge creates for Windows (#120) and 7-Zip for Linux (#1084), opens
+//! like the archive alone. The
 //! archive counts only when its structure checks out: a program that holds
 //! the 7z signature, a damaged archive after one, or an archive inside the
 //! program's own image stays a program.
@@ -192,6 +193,93 @@ fn a_7z_after_a_windows_program_opens_like_the_archive_alone() {
         "{:?}",
         sfx.warnings
     );
+}
+
+#[test]
+fn a_7z_after_a_linux_or_macos_program_opens_like_the_archive_alone() {
+    macro_rules! sample {
+        ($name:literal) => {
+            (
+                $name,
+                include_bytes!(concat!(
+                    "../../../../../tests/fixtures/object-views/",
+                    $name,
+                    ".bin"
+                ))
+                .as_slice(),
+            )
+        };
+    }
+    let data = vec![7_u8; 70_000];
+    let archive = sevenz_of(&[("docs/readme.txt", b"read me\n"), ("data.bin", &data)]);
+    for (name, program) in [
+        sample!("linux"),
+        sample!("linux32"),
+        sample!("silicon"),
+        sample!("intel32"),
+        sample!("universal"),
+    ] {
+        for gap in [0, 300] {
+            let mut bytes = program.to_vec();
+            bytes.resize(program.len() + gap, 0);
+            let start = bytes.len();
+            bytes.extend_from_slice(&archive);
+            let (holder, path) = executable(name, &bytes);
+            let (found, default) = detected(&path);
+            assert_eq!(default.as_deref(), Some("object-files@0"), "{name}");
+            assert!(found.contains(&format!("7z@{start}")), "{name}: {found:?}");
+            let sfx = open_sfx(&path, start);
+            assert_eq!(
+                extracted(&sfx, &holder.directory.join("out")),
+                [
+                    ("docs/readme.txt".to_owned(), b"read me\n".to_vec()),
+                    ("data.bin".to_owned(), data.clone())
+                ],
+                "{name}"
+            );
+            assert!(!sfx.capabilities().supports(ArchiveCapability::Delete));
+        }
+        // One in the program itself is a part of it.
+        let (_holder, path) = executable(name, program);
+        let (found, _) = detected(&path);
+        assert_eq!(found, ["object-files@0"], "{name}");
+    }
+}
+
+/// A Linux program without a table of sections, whose segment is `code`.
+fn linux_program(code: &[u8]) -> Vec<u8> {
+    let mut bytes = b"\x7fELF\x02\x01\x01".to_vec();
+    bytes.resize(64 + 56, 0);
+    let mut put = |at: usize, value: u64, width: usize| {
+        bytes[at..at + width].copy_from_slice(&value.to_le_bytes()[..width]);
+    };
+    // The version, where the segments are, and the size and count of them.
+    put(20, 1, 4);
+    put(32, 64, 8);
+    put(54, 56, 2);
+    put(56, 1, 2);
+    // A segment to load, its place and its size.
+    put(64, 1, 4);
+    put(64 + 8, 120, 8);
+    put(64 + 32, code.len() as u64, 8);
+    bytes.extend_from_slice(code);
+    bytes
+}
+
+#[test]
+fn a_7z_in_a_segment_of_a_linux_program_is_not_one_after_it() {
+    let archive = sevenz_of(&[("a.txt", b"alpha\n")]);
+    let mut bytes = linux_program(&archive);
+    let (_holder, path) = executable("tool", &bytes);
+    assert_eq!(detected(&path).0, ["object-files@0"]);
+    // This one has no sections to show, so it opens as the archive.
+    let start = bytes.len();
+    bytes.extend_from_slice(&archive);
+    let (_holder, path) = executable("tool", &bytes);
+    let id = format!("7z@{start}");
+    let found = vec!["object-files@0".into(), id.clone()];
+    assert_eq!(detected(&path), (found, Some(id)));
+    assert_eq!(open_path(&path).unwrap().entries[0].name.display, "a.txt");
 }
 
 #[test]

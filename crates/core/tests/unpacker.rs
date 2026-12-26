@@ -354,6 +354,27 @@ fn other_formats_and_an_encrypted_zip_are_refused_whatever_their_names() {
     }
 }
 
+/// This edition has no view of programs, so one with a ZIP opens as the ZIP,
+/// also when a signature is behind it (#1083).
+#[test]
+fn a_signed_program_opens_as_the_zip_in_it() {
+    let folder = Folder::new("signed");
+    let mut program = include_bytes!("../../../tests/fixtures/object-views/program.bin").to_vec();
+    program.extend(ordinary_zip());
+    let expected = ["docs/readme.txt", "notes.txt"];
+    let unsigned = folder.write("unsigned.exe", &program);
+    assert_eq!(names(&open(&unsigned).unwrap()), expected);
+    program.resize(program.len().next_multiple_of(8), 0);
+    let at = u32::try_from(program.len()).unwrap();
+    // The fifth data directory of the PE32+ header names the certificates.
+    let directory = 120 + 24 + 112 + 4 * 8;
+    program[directory..directory + 4].copy_from_slice(&at.to_le_bytes());
+    program[directory + 4..directory + 8].copy_from_slice(&16_u32.to_le_bytes());
+    program.extend(b"\x10\0\0\0\0\x02\x02\0testdata");
+    let signed = folder.write("signed.exe", &program);
+    assert_eq!(names(&open(&signed).unwrap()), expected);
+}
+
 /// Open As offers only what the unpacker opens: a TAR inside gzip opens as
 /// that TAR, never as the gzip stream alone.
 #[test]

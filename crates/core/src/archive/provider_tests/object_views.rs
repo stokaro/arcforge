@@ -404,6 +404,114 @@ fn executable_stays_default_and_the_checked_embedded_zip_has_its_own_identity() 
     assert_eq!(read(&file, &limits).unwrap().capabilities().format.id, "pe");
 }
 
+/// `program` and `zip`, signed: `between`, and 16 bytes of certificates that
+/// the header at `directory` names.
+fn signed(program: &[u8], zip: &[u8], between: &[u8], directory: usize) -> Vec<u8> {
+    let mut b = [program, zip, between].concat();
+    let at = b.len() as u32;
+    number(&mut b, directory, at);
+    number(&mut b, directory + 4, 16);
+    b.extend(b"\x10\x00\x00\x00\x00\x02\x02\x00testdata");
+    b
+}
+
+/// The security directories of the 64-bit and the 32-bit sample.
+const SECURITY: [usize; 2] = [120 + 24 + 112 + 4 * 8, 120 + 24 + 96 + 4 * 8];
+
+/// The ZIPs that detection finds in `b`.
+fn zips(b: &[u8]) -> Vec<String> {
+    let choices = registry::builtin_registry()
+        .detect(
+            &TempArchive::new(b).path,
+            &budget(),
+            &ArchiveLimits::default(),
+        )
+        .unwrap();
+    let ids = choices.interpretations.into_iter().map(|i| i.id);
+    ids.filter(|id| id.starts_with("zip@")).collect()
+}
+
+#[test]
+fn a_signed_program_has_the_same_zip_as_the_unsigned_one() {
+    let samples = [reference!("program.bin"), reference!("library32.bin")];
+    for (program, directory) in samples.into_iter().zip(SECURITY) {
+        // The end of the ZIP is at every distance from a multiple of 8.
+        for comment in 0..9 {
+            let files = [
+                EntryFixture::stored(b"greeting.txt", b"Hello\n"),
+                EntryFixture::stored(b"docs/note.txt", b"A note\n"),
+            ];
+            let zip = zip_fixture(&files, &b"a comment"[..comment]).bytes;
+            let end = program.len() + zip.len();
+            let padding = vec![0; end.next_multiple_of(8) - end];
+            let id = format!("zip@{}", program.len());
+            let open = |b: &[u8]| {
+                let file = TempArchive::new(b);
+                let (policy, limits, budget) = (
+                    FilenamePolicy::default(),
+                    ArchiveLimits::default(),
+                    budget(),
+                );
+                let mut request = OpenRequest::new(&policy, &limits, &budget);
+                request.open_as = Some(&id);
+                let doc = registry::builtin_registry()
+                    .open_request(&file.path, &request)
+                    .unwrap();
+                assert!(!doc.capabilities().supports(ArchiveCapability::Rename));
+                let names = doc.entries.iter().map(|entry| &entry.name.display);
+                names
+                    .map(|name| (name.clone(), bytes(&doc, name)))
+                    .collect::<Vec<_>>()
+            };
+            let b = signed(program, &zip, &padding, directory);
+            assert_eq!(zips(&b), [id.as_str()], "{comment}");
+            let files = open(&b);
+            assert_eq!(files, open(&[program, &zip].concat()));
+            assert_eq!(files[0].1, b"Hello\n");
+            assert_eq!(
+                read(&TempArchive::new(&b), &ArchiveLimits::default())
+                    .unwrap()
+                    .capabilities()
+                    .format
+                    .id,
+                "pe"
+            );
+        }
+    }
+}
+
+#[test]
+fn only_a_signature_at_the_end_and_its_padding_can_follow_a_zip() {
+    let program = reference!("program.bin");
+    let zip = zip_fixture(&[EntryFixture::stored(b"note", b"hello")], b"").bytes;
+    let directory = SECURITY[0];
+    let id = format!("zip@{}", program.len());
+    assert_eq!(zips(&signed(program, &zip, &[0; 7], directory)), [id]);
+    for between in [&[0; 8][..], &[0, 0, 1], b"x"] {
+        let b = signed(program, &zip, between, directory);
+        assert_eq!(zips(&b), [""; 0], "{between:?}");
+    }
+    let whole = signed(program, &zip, &[], directory);
+    let at = (program.len() + zip.len()) as u32;
+    for (case, start, size) in [
+        ("no table", 0, 0),
+        ("ends before the end of the file", at, 8),
+        ("ends outside the file", at, 24),
+        ("overlaps the ZIP", at - 8, 24),
+        ("starts behind other bytes", at + 8, 8),
+    ] {
+        let mut b = whole.clone();
+        number(&mut b, directory, start);
+        number(&mut b, directory + 4, size);
+        assert_eq!(zips(&b), [""; 0], "{case}");
+    }
+    // The ZIP ends the file, but its last part is the table.
+    let mut b = [program, &zip].concat();
+    number(&mut b, directory, at - 16);
+    number(&mut b, directory + 4, 16);
+    assert_eq!(zips(&b), [""; 0]);
+}
+
 #[test]
 fn two_checked_zip_end_records_leave_both_choices_and_the_executable_default() {
     let mut b = reference!("program.bin").to_vec();

@@ -36,6 +36,7 @@ use same_file::Handle;
 use sevenz_rust2::{Archive, ArchiveEntry as SevenZipEntry, Block, Coder, EncoderMethod};
 use sha2::Sha256;
 
+use super::diagnosis::program_kind;
 use super::provider::{BudgetReader, StagingZip};
 use super::registry::{ArchivePlacement, ProgramArchive, ProgramSearch};
 use super::source::{SidecarAccess, SourceWindow};
@@ -137,14 +138,13 @@ impl ArchiveProvider for SevenZipProvider {
         prefix.starts_with(b"7z\xbc\xaf\x27\x1c")
     }
 
-    /// A self-extracting 7z is a Windows program with the archive after
-    /// its image (#120).
+    /// A self-extracting 7z is a program with the archive after it (#120).
     fn recognizes_after_program(&self, prefix: &[u8]) -> bool {
-        prefix.starts_with(b"MZ")
+        program_kind(prefix).is_some()
     }
 
     /// The same search [`Self::open_after_program`] makes, for detection:
-    /// the program's headers, then at most 64 KiB after its image, and the
+    /// the program's headers, then at most 64 KiB after its end, and the
     /// headers of each candidate.
     fn locate_after_program(
         &self,

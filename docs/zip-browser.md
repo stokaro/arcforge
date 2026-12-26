@@ -601,13 +601,21 @@ more than 1 MiB, the status shows how much it has read (“Looking for the
 archive… 1.5 MiB of 8.0 MiB”). Detection searches the file, and the open
 searches it again to find the archive; both report. An archive further into the file is not found.
 
-A Windows program can carry a 7z archive after its image, as the
-self-extracting 7z archives ArcForge for Windows creates do. The 7z provider
-looks at most 64 KiB past the end of the image its PE headers name, and a
-candidate counts only when its start header and next header match their
-CRCs. The program stays the file's default view; the archive is an Open As
-choice (`--open-as 7z@OFFSET`), read-only, and Info shows **Self-extracting**
-and **Archive starts at** ([7z archives](sevenz.md#self-extracting-archives-for-windows)).
+A program can carry a 7z archive after its end, as the self-extracting 7z
+archives do that ArcForge for Windows and `7z a -sfx` on Linux create. The
+headers of a Windows, Linux or macOS program say where it ends. The 7z
+provider looks at most 64 KiB past that place, and a candidate counts only
+when its start header and next header match their CRCs. The program stays the
+file's default view; the archive is an Open As choice
+(`--open-as 7z@OFFSET`), read-only, and Info shows **Self-extracting** and
+**Archive starts at** ([7z archives](sevenz.md#self-extracting-archives-for-windows)).
+A program without a view of its own, such as a Linux program without sections,
+opens as the archive.
+
+A ZIP after a program is an Open As choice in the same way
+(`--open-as zip@OFFSET`). It has to end the file. In a signed Windows program
+it ends where the certificates start, with up to 7 zeros between them, and
+lists the same files as before signing. ArcForge does not check the signature.
 
 <a id="archives-after-a-program"></a>
 A program can carry an [ARJ](arj.md), [LHA](lha.md), [ARC](arc.md) or

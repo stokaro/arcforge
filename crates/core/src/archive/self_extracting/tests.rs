@@ -96,6 +96,7 @@ fn linux(class: u8) -> Vec<u8> {
     let mut bytes = vec![0x90; 0x240];
     bytes[..64].fill(0);
     bytes[..7].copy_from_slice(&[0x7f, b'E', b'L', b'F', class, 1, 1]);
+    bytes[20] = 1;
     // Two entries of 64 bytes, or three of 40, up to the end.
     let (table, sizes, entry, count) = match class {
         1 => (0x20, 0x2e, 40_u16, 3_u16),

@@ -1,28 +1,29 @@
-//! A 7z archive after a Windows program, as in a self-extracting archive
-//! (#120).
+//! A 7z archive after a program, as in a self-extracting archive (#120).
 //!
 //! The archive counts only where its structure checks out: its start
 //! header matches its CRC, and its next header lies within the file, starts
 //! as a header does and matches its own CRC. The 7z signature alone never
 //! counts, so a program that holds it as a constant, as every 7z reader
-//! does, stays a program. The search starts where the program's image
-//! ends, as its PE headers say: an archive inside the image, such as one in
-//! a resource, is part of the program. It reaches 64 KiB further, past the
-//! configuration another self-extractor may put first, so detecting an
-//! installer with a large overlay reads little of it. A program whose
-//! headers are damaged, and a Linux or macOS program, is not searched.
+//! does, stays a program. The search starts where the program ends, as the
+//! headers of a Windows, Linux (#1084) or macOS program say: an archive
+//! inside it, such as one in a resource, is part of the program. It reaches
+//! 64 KiB further, past the configuration another self-extractor may put
+//! first, so detecting an installer with a large overlay reads little of it.
+//! A program whose headers are damaged is not searched.
 
 use std::fs::File;
 use std::time::Instant;
 
-use super::super::source::read_file_at;
+use super::super::provider::BudgetReader;
+use super::super::source::{SourceWindow, read_file_at};
 use super::super::{
     ArchiveError, ArchiveLimits, CancellationToken, OpenPhase, OpenProgress, OpenProgressSink,
+    program,
 };
 
 const SIGNATURE: [u8; 6] = arcforge_sfx::payload::SIGNATURE;
 const SIGNATURE_HEADER: u64 = arcforge_sfx::payload::SIGNATURE_HEADER;
-/// How far after the program's image the archive may start: right after
+/// How far after the program's end the archive may start: right after
 /// it, as ArcForge and 7-Zip write it, or after a short configuration.
 pub(super) const SCAN_LIMIT: u64 = 64 * 1024;
 /// How many places that hold the signature are tried, in order.
@@ -102,8 +103,8 @@ impl<'a> Search<'a> {
         Ok(true)
     }
 
-    /// Where the Windows program at the start of the file ends, as its
-    /// headers say; `None` when they cannot tell.
+    /// Where the program at the start of the file ends, as its headers say;
+    /// `None` when they cannot tell.
     fn program_end(&mut self) -> Result<Option<u64>, ArchiveError> {
         let mut head = vec![
             0;
@@ -114,6 +115,18 @@ impl<'a> Search<'a> {
         ];
         if !self.read_at(0, &mut head)? {
             return Ok(None);
+        }
+        if !head.starts_with(b"MZ") {
+            let mut reader = BudgetReader::windowed(
+                self.file.try_clone()?,
+                SourceWindow::whole(self.length),
+                None,
+                self.limits,
+                self.cancel,
+            );
+            let end = program::end_of_object(&mut reader)?;
+            self.read += reader.bytes_read();
+            return Ok(end);
         }
         Ok(arcforge_sfx::pe::parse(&head, self.length)
             .ok()

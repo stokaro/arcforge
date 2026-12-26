@@ -5,9 +5,9 @@ mod resources;
 use std::fs::File;
 use std::time::Instant;
 
+use super::super::program::{pe_header, pe_offset};
 use super::super::registry::{ProgramArchive, ProgramSearch};
 use super::super::source::read_file_at;
-use super::super::views::{pe_header, pe_offset};
 use super::super::{
     ArchiveError, ArchiveLimits, CancellationToken, OpenPhase, OpenProgress, OpenProgressSink,
 };
