@@ -11,6 +11,18 @@ struct Entry {
 }
 
 impl Entry {
+    /// A partition of a hybrid image, where the first one is often the whole
+    /// image, and the last one can go on behind its end.
+    fn of_hybrid(slot: &[u8], sectors: u64) -> Option<Self> {
+        let (first, count) = (le32(slot, 8), le32(slot, 12));
+        let count = count.min(sectors.checked_sub(first)?);
+        (slot[4] != 0xee && count != 0).then_some(Self {
+            kind: slot[4],
+            first,
+            count,
+        })
+    }
+
     fn parse(slot: &[u8]) -> Result<Option<Self>, ArchiveError> {
         if slot == [0; 16] {
             return Ok(None);
@@ -41,6 +53,7 @@ impl Entry {
             sector: ix.logical_sector().unwrap_or(512),
             label: "",
             original: b"",
+            missing: None,
         }
         .publish(ix, vec![])
     }
@@ -51,7 +64,12 @@ pub(super) fn read(ix: &mut Index<'_>, image: Span, head: &[u8]) -> Result<(), A
     if !image.len.is_multiple_of(sector) {
         return Err(bad("incomplete MBR sector"));
     }
-    super::gpt::check_legacy(ix, image)?;
+    if super::gpt::is_present(ix, image)? {
+        ix.warnings.push(
+            "The image has a GUID partition table, too, which can be older. Open As shows it."
+                .into(),
+        );
+    }
     ix.fact("Sector size", sector.to_string());
     ix.fact("Disk signature", format!("{:08X}", le32(head, 440)));
     let mut primaries = Ranges::default();
@@ -74,6 +92,36 @@ pub(super) fn read(ix: &mut Index<'_>, image: Span, head: &[u8]) -> Result<(), A
         chain(ix, container)?;
     }
     Ok(())
+}
+
+/// The table of an image that a file system starts, such as an ISO image that
+/// also starts from a USB stick.
+pub(super) fn read_hybrid(
+    ix: &mut Index<'_>,
+    image: Span,
+    head: &[u8],
+) -> Result<(), ArchiveError> {
+    let sector = ix.logical_sector().unwrap_or(512);
+    ix.fact("Sector size", sector.to_string());
+    ix.fact("Disk signature", format!("{:08X}", le32(head, 440)));
+    for (i, slot) in head[446..510].as_chunks::<16>().0.iter().enumerate() {
+        if let Some(slot) = Entry::of_hybrid(slot, image.len / sector) {
+            let span = image.table(slot.first * sector, slot.count, sector)?;
+            slot.publish(ix, i as u64 + 1, span)?;
+        }
+    }
+    Ok(())
+}
+
+/// Whether there is a table with more than the entry that protects a GPT.
+pub(super) fn is_present(head: &[u8], sectors: u64) -> bool {
+    head.len() >= 512
+        && head[510..512] == [0x55, 0xaa]
+        && head[446..510]
+            .as_chunks::<16>()
+            .0
+            .iter()
+            .any(|slot| Entry::of_hybrid(slot, sectors).is_some())
 }
 
 fn chain(ix: &mut Index<'_>, container: Span) -> Result<(), ArchiveError> {

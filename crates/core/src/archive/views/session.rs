@@ -127,7 +127,10 @@ impl ArchiveSession for Session {
         Ok(None)
     }
     fn entry_window(&self, id: EntryId) -> Result<Option<SourceWindow>, ArchiveError> {
-        if super::disk::is_table(&self.format) || super::mac::stores_forks(&self.format) {
+        if super::disk::is_table(&self.format)
+            || self.format == super::disk::BOOT
+            || super::mac::stores_forks(&self.format)
+        {
             self.check()?;
             if let [Piece::Source(span)] = self.item(id)?.parts.as_slice() {
                 return Ok(Some(SourceWindow::new(span.at, span.len)?));
@@ -138,7 +141,7 @@ impl ArchiveSession for Session {
     fn is_disk_part(&self, id: EntryId) -> bool {
         use super::disk;
         disk::is_table(&self.format)
-            || self.format == disk::RAW
+            || matches!(self.format.as_str(), disk::RAW | disk::BOOT)
             || self.record(id).is_ok_and(|item| {
                 matches!(item.parts.as_slice(), [Piece::Disk(_) | Piece::Udif(_)])
             })
@@ -214,6 +217,9 @@ impl ArchiveSession for Session {
             }
             format if super::disk::is_table(format) => {
                 "Partition bounds and overlaps were checked. GPT also checks both headers, both arrays and their checksums. File contents have no partition-level checksum."
+            }
+            super::disk::BOOT => {
+                "The checksum of the boot catalog was checked. The boot images have no checksum."
             }
             "hfs" => {
                 "Opening checks the B-tree nodes and counts, folder valences, the volume's file and folder counts and that every extent is in allocated blocks. HFS keeps no checksum for file contents."

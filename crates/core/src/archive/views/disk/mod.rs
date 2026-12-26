@@ -30,7 +30,7 @@ mod mac;
 mod mbr;
 mod ntfs;
 mod optical;
-pub(super) use optical::{ISO, UDF};
+pub(super) use optical::{BOOT, ISO, UDF};
 mod disc;
 pub(super) use disc::{CUE, ISZ, MDS, NRG, is_set as is_disc_set};
 
@@ -45,7 +45,7 @@ use super::super::{
     FilenamePolicy, FormatCapabilities, FormatDetail, MetadataOperation, MetadataPolicy,
     OpenProgressSink, ProviderDescriptor,
 };
-use super::index::{Index, Span, bad, component, le32};
+use super::index::{Index, Piece, Span, bad, component, le32};
 use std::sync::Arc;
 
 pub(in crate::archive) const PROVIDER: &str = "disk-images-rs";
@@ -102,6 +102,10 @@ enum View {
     Raw,
     /// An image of each snapshot of an APFS container.
     Snapshots,
+    /// A partition table of an image that opens as something else.
+    Table(&'static str),
+    /// The images that a computer starts from an optical disc.
+    Boot,
 }
 
 pub(in crate::archive) struct DiskProvider {
@@ -337,6 +341,17 @@ impl DiskProvider {
         let format = if self.view == View::Snapshots {
             apfs::read_snapshots(&mut ix, whole)?;
             apfs::SNAPSHOTS
+        } else if let View::Table(format) = self.view {
+            let head = ix.read(whole.part(0, 512)?)?;
+            match format {
+                GPT => gpt::read(&mut ix, whole, &head, true)?,
+                APM => apple::read(&mut ix, whole, &head, true)?,
+                _ => mbr::read_hybrid(&mut ix, whole, &head)?,
+            }
+            format
+        } else if self.view == View::Boot {
+            optical::read_boot(&mut ix, whole)?;
+            optical::BOOT
         } else if self.view == View::Raw {
             ix.raw(
                 "Disk image.bin".into(),
@@ -398,8 +413,8 @@ impl DiskProvider {
                 VMDK => vmdk::read(&mut ix, whole, &head)?,
                 QCOW | QCOW2 => qcow::read(&mut ix, whole, &head)?,
                 MBR => mbr::read(&mut ix, whole, &head)?,
-                GPT => gpt::read(&mut ix, whole, &head)?,
-                APM => apple::read(&mut ix, whole, &head)?,
+                GPT => gpt::read(&mut ix, whole, &head, false)?,
+                APM => apple::read(&mut ix, whole, &head, false)?,
                 FAT => fat::read(&mut ix, whole, &head)?,
                 EXFAT => exfat::read(&mut ix, whole, &head)?,
                 NTFS => ntfs::read(&mut ix, whole, &head)?,
@@ -438,6 +453,7 @@ impl ArchiveProvider for DiskProvider {
                 variant(SQUASHFS, "SquashFS volume"),
                 variant(ISO, "ISO 9660 image"),
                 variant(UDF, "UDF image"),
+                variant(BOOT, "El Torito boot images"),
                 variant(CUE, "CUE sheet"),
                 variant(NRG, "Nero image"),
                 variant(MDS, "Alcohol 120% image"),
@@ -523,6 +539,9 @@ impl ArchiveProvider for DiskProvider {
             reader: || Box::new(Self { view: View::Raw }),
             check: None,
         }];
+        if matches!(format, ISO | UDF | GPT | MBR | APM) {
+            views.extend(other_views(format));
+        }
         if format == apfs::APFS {
             views.push(SourceView {
                 format: apfs::SNAPSHOTS,
@@ -533,14 +552,7 @@ impl ArchiveProvider for DiskProvider {
                     })
                 },
                 check: Some(|source, meter, limits, cancel| {
-                    let whole = Span::whole(source.len());
-                    let progress = OpenProgressSink::default();
-                    // Nothing is opened from this index, so it needs no
-                    // path to keep.
-                    let path = std::path::PathBuf::new();
-                    let mut ix =
-                        Index::from_source(source, path, meter.clone(), limits, cancel, &progress);
-                    apfs::has_snapshots(&mut ix, whole)
+                    look(source, meter, limits, cancel, apfs::has_snapshots)
                 }),
             });
         }
@@ -628,6 +640,84 @@ impl ArchiveProvider for DiskProvider {
     }
 }
 
+/// Look for a view with an index from which nothing is opened, so that it
+/// needs no path to keep.
+fn look(
+    source: Arc<dyn ReadSource>,
+    meter: &ReadMeter,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+    find: impl FnOnce(&mut Index<'_>, Span) -> Result<bool, ArchiveError>,
+) -> Result<bool, ArchiveError> {
+    let whole = Span::whole(source.len());
+    let progress = OpenProgressSink::default();
+    let path = std::path::PathBuf::new();
+    let mut ix = Index::from_source(source, path, meter.clone(), limits, cancel, &progress);
+    find(&mut ix, whole)
+}
+
+/// The other tables of an image that has several, and the boot images of an
+/// optical disc.
+fn other_views(format: &str) -> Vec<SourceView> {
+    let views = [
+        SourceView {
+            format: GPT,
+            evidence: "A GUID partition table beside the main content of the image.",
+            reader: || {
+                Box::new(DiskProvider {
+                    view: View::Table(GPT),
+                })
+            },
+            check: Some(|source, meter, limits, cancel| {
+                look(source, meter, limits, cancel, gpt::is_present)
+            }),
+        },
+        SourceView {
+            format: MBR,
+            evidence: "The partitions in the first sector of the image.",
+            reader: || {
+                Box::new(DiskProvider {
+                    view: View::Table(MBR),
+                })
+            },
+            check: Some(|source, meter, limits, cancel| {
+                look(source, meter, limits, cancel, |ix, whole| {
+                    let head = ix.read(whole.part(0, 512)?)?;
+                    Ok(mbr::is_present(&head, whole.len / 512))
+                })
+            }),
+        },
+        SourceView {
+            format: APM,
+            evidence: "An Apple partition map beside the main content of the image.",
+            reader: || {
+                Box::new(DiskProvider {
+                    view: View::Table(APM),
+                })
+            },
+            check: Some(|source, meter, limits, cancel| {
+                look(source, meter, limits, cancel, |ix, whole| {
+                    let head = ix.read(whole.part(0, 512)?)?;
+                    apple::is_present(ix, whole, &head)
+                })
+            }),
+        },
+        SourceView {
+            format: BOOT,
+            evidence: "The images that a computer starts from the disc.",
+            reader: || Box::new(DiskProvider { view: View::Boot }),
+            check: Some(|source, meter, limits, cancel| {
+                look(source, meter, limits, cancel, optical::has_boot)
+            }),
+        },
+    ];
+    let disc = matches!(format, ISO | UDF);
+    views
+        .into_iter()
+        .filter(|view| view.format != format && (disc || view.format != BOOT))
+        .collect()
+}
+
 const CRC32C: [u32; 256] = {
     let mut table = [0; 256];
     let mut i = 0;
@@ -683,6 +773,8 @@ struct Partition<'a> {
     kind: String,
     sector: u64,
     span: Span,
+    /// Why its data cannot be read.
+    missing: Option<&'static str>,
 }
 
 impl Partition<'_> {
@@ -705,7 +797,15 @@ impl Partition<'_> {
             details.push(FormatDetail::new("Label", self.label.into()));
         }
         details.extend(extra);
-        ix.raw(path, self.original, self.span, details)?;
+        let data = match self.missing {
+            None => Piece::Source(self.span),
+            Some(reason) => Piece::NotRead {
+                reason: reason.into(),
+                size: Some(self.span.len),
+                damaged: true,
+            },
+        };
+        ix.add(path, self.original, self.span.at, vec![data], details)?;
         Ok(())
     }
 }

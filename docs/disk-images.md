@@ -46,13 +46,16 @@ code or GUID. Unknown types still have their full data range.
 | Table | Accepted layout | How ArcForge handles a conflict |
 | --- | --- | --- |
 | MBR | Little-endian 512-byte sectors. Four primary slots and up to one extended chain of types 05, 0F or 85. An empty table needs a nonzero disk ID and a zero reserved field. | An extended boot record and its logical data must fit the declared range. The next link is relative to the extended partition. A repeated sector, overlapping data, an extra slot or a conflicting GPT header stops the open. |
-| GPT | A single protective record and two GPT 1.0 headers of 92 bytes. Little-endian 512-byte or 4 KiB sectors. Arrays have at least 128 slots of 128 bytes each. Labels use UTF-16LE. | Check both header CRCs, both array CRCs, every byte of both arrays, the disk GUID, reciprocal positions and usable bounds. Reject hybrid MBRs, duplicate partition GUIDs, overlapping data and incomplete or conflicting copies. No automatic repair. |
+| GPT | Version 1.0 with little-endian 512-byte or 4 KiB sectors and an array of any length, also of 16 or 1,024 slots. Labels use UTF-16LE. The size in the protective MBR does not matter. | The first header decides when its CRC and the CRC of its array are right. Otherwise ArcForge reads the backup at the end of the image and says so. A backup that is lost, elsewhere or for another table is a warning, as are overlapping partitions and a GUID that occurs twice. A partition that goes on behind the end of a cut image is listed as **Not read**. No automatic repair. |
 | Apple Partition Map | Big-endian block zero and PM records. Logical blocks of 512, 2,048 or 4,096 bytes. ASCII labels and types. | Require the first record to cover the map, the same count throughout and disjoint block ranges including free space. Driver descriptors are unsupported. The map and Apple_Free records do not appear in the data list. |
 
-To detect leftover GPT headers on an MBR disk, ArcForge checks both positions
-for each supported sector size. It recognizes the signature with a matching
-revision or recorded block position. A file starting with the same eight
-letters inside a partition is insufficient by itself.
+Some images have several tables. The MBR of a hybrid disk lists partitions of
+its own beside the entry that protects the GPT: the GPT opens, and **Open As**
+has the MBR. A disk that was a GPT disk before can still have that table: the
+MBR opens, with a warning, and **Open As** has the GPT. A table with the right
+checksums is needed for that. A file starting with the same eight letters
+inside a partition is insufficient by itself. ISO images that also start from
+a USB stick are [hybrid images](#hybrid-images-and-boot-images-1103), too.
 
 An entry can open as another archive with **Open as Archive** or `--inner`.
 Each child uses a checked slice of its parent. A ZIP within a partition
@@ -78,6 +81,12 @@ cargo test --locked --all-features -p arcforge-core --lib -- source::tests::part
 cargo test --locked --all-features -p arcforge-cli --test archive -- partition_info_
 cargo test --locked --all-features -p arcforge-ui-egui --lib -- the_disk_outline_
 ```
+
+[tables.py](../research/disk-fixtures/tables.py) makes the disks with short,
+long and hybrid tables with sfdisk, sgdisk and parted, and the
+[record](../tests/fixtures/disk/tables/tables.json) of their partitions is
+what `sfdisk -J` prints. The tests make a disk larger, cut it, and take away
+each of its headers.
 
 The tests also exercise a sparse partition above 4 GiB on Unix, a
 synthetic source ending at the largest 64-bit offset, conflicting headers,
@@ -512,12 +521,13 @@ Open an `.iso` file, or another file that holds an ISO 9660 or UDF
 volume, to see the files on the disc. ArcForge reads the volume
 descriptors at byte 32,768 itself. It does not mount the image and needs
 no administrator rights. A hybrid image that also starts with an MBR, GPT
-or Apple partition map opens its file system first; choose the partition
-table in **Open As** to see the partitions instead.
+or Apple partition map opens its file system first; choose the
+[partition table](#hybrid-images-and-boot-images-1103) in **Open As** to see
+the partitions instead.
 
 | Volume | Read | Not read |
 | --- | --- | --- |
-| ISO 9660 | Level 1 to 3 names, Joliet (UCS-2 levels 1 to 3), the ISO 9660:1999 descriptor, Rock Ridge (SUSP 1.12, RRIP 1.09 and 1.12): long names, modes, owners, times, symbolic links, devices, FIFOs, sockets and relocated deep directories. zisofs files (Rock Ridge `ZF`), files that span several directory records, and 512, 1024 and 2048 byte logical blocks. | Interleaved files and Rock Ridge sparse files are refused. Associated files are skipped with a warning. El Torito boot images are not listed. |
+| ISO 9660 | Level 1 to 3 names, Joliet (UCS-2 levels 1 to 3), the ISO 9660:1999 descriptor, Rock Ridge (SUSP 1.12, RRIP 1.09 and 1.12): long names, modes, owners, times, symbolic links, devices, FIFOs, sockets and relocated deep directories. zisofs files (Rock Ridge `ZF`), files that span several directory records, and 512, 1024 and 2048 byte logical blocks. | Interleaved files and Rock Ridge sparse files are refused. Associated files are skipped with a warning. |
 | UDF | Revisions 1.02, 1.50, 2.01, 2.50 and 2.60 with 512 to 4096 byte blocks. Type 1 partitions and the 2.50 metadata partition with its mirror. Short, long and embedded allocation descriptors, continuation extents, unrecorded extents as zeros, symbolic links, hidden files and Unicode names. | Virtual (VAT) and sparable partitions, ICB strategy 4096, extended allocation descriptors and named streams. |
 
 ArcForge picks one directory tree, in this order: Rock Ridge when the
@@ -542,6 +552,32 @@ ECMA-119 (ISO 9660), ECMA-167 and the OSTA
 [UDF 2.60 specification](http://www.osta.org/specs/pdf/udf260.pdf)
 describe the layouts. ISO creation stays unavailable until a writer has
 its own decision record.
+
+### Hybrid images and boot images (#1103)
+
+An ISO image for a USB stick has partition tables for the firmware of a PC or
+a Mac beside its file system. **Open As** offers the ones that the image has:
+
+| View | Shows |
+| --- | --- |
+| `gpt`, `mbr`, `apm` | The partitions of that table. They share their data with the ISO file system, so they can overlap, and the first one of an MBR is often the whole image. Open the EFI partition to see its files. |
+| `el-torito` | The images that a computer starts from the disc, with the platform, the emulation and how much is loaded. |
+
+The El Torito catalog says where a boot image starts, and for most images not
+how long it is. ArcForge takes the length of the file or partition at the same
+place, and otherwise shows the part that a computer loads.
+
+```sh
+afc list live.iso --open-as gpt
+afc extract live.iso --open-as el-torito --output boot
+```
+
+The images for the tests come from xorriso and grub-mkrescue through
+[tables.py](../research/disk-fixtures/tables.py). They keep the layout of
+these tools and no code of a boot loader. One more is from `hdiutil
+makehybrid -iso -joliet -hfs`, the hybrid form that macOS writes, through
+`optical.py hybrid`. macOS puts a zero byte behind a Rock Ridge entry of an odd
+length; ArcForge skips it.
 
 ### Reproduce the optical checks
 

@@ -1,6 +1,7 @@
 //! ISO 9660 and UDF optical images, read in place. Recognition starts at
 //! byte 32768 on every medium. A bridge disc records both trees; UDF wins
 //! because it keeps full names, large files and permissions.
+mod boot;
 mod iso;
 mod rock;
 mod udf;
@@ -10,6 +11,9 @@ use crate::archive::{ArchiveError, EntryKind, EntryLink, FormatDetail};
 
 pub(in crate::archive::views) const ISO: &str = "iso9660";
 pub(in crate::archive::views) const UDF: &str = "udf";
+/// The boot images of a disc, a view of its own.
+pub(in crate::archive::views) const BOOT: &str = "el-torito";
+pub(super) use boot::{has_boot, read_boot};
 
 /// Volume structure descriptors are 2048 bytes apart on any medium.
 const SECTOR: u64 = 2048;

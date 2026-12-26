@@ -54,6 +54,8 @@ mod source_files;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod stuffit;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
+mod tables;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 mod udif;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod virtual_disks;

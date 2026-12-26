@@ -705,6 +705,24 @@ impl<'a> Index<'a> {
         Ok(id)
     }
 
+    /// Take out everything listed so far. The result is the name and size of
+    /// the entry whose data starts at each of the `places`, in one piece.
+    pub fn take_files_at(&mut self, places: &[u64]) -> Vec<Option<(String, u64)>> {
+        let mut found = vec![None; places.len()];
+        for (row, item) in self.entries.drain(..).zip(self.items.drain(..)) {
+            if let [Piece::Source(span)] = item.parts.as_slice()
+                && let Some(n) = places.iter().position(|at| *at == span.at)
+            {
+                found[n].get_or_insert((row.name.display, span.len));
+            }
+        }
+        self.total = 0;
+        self.info.clear();
+        self.warnings.clear();
+        self.damage = None;
+        found
+    }
+
     /// The length of the bytes that are read.
     pub fn source_len(&self) -> u64 {
         self.source.len()

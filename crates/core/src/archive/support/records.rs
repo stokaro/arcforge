@@ -688,6 +688,52 @@ const OBJECT_DEPENDENCIES: &[Dependency] = &[
     },
 ];
 
+/// The crates behind disk images, as `Cargo.lock` pins them: the checksums of
+/// partition tables, and the compressed blocks of file systems, virtual disks
+/// and DMG images. The LZO decoder is in ArcForge.
+const DISK_DEPENDENCIES: &[Dependency] = &[
+    Dependency {
+        name: "crc32fast",
+        version: "1.5.6",
+        features: &[],
+    },
+    Dependency {
+        name: "flate2",
+        version: "1.1.11",
+        features: &["zlib-rs", "runtime_detection"],
+    },
+    Dependency {
+        name: "bzip2",
+        version: "0.6.1",
+        features: &["default"],
+    },
+    Dependency {
+        name: "arcforge-lzma-rust2",
+        version: "0.27.0+arcforge",
+        features: &["std", "xz"],
+    },
+    Dependency {
+        name: "lz4_flex",
+        version: "0.14.2",
+        features: &["std", "safe-decode", "checked-decode"],
+    },
+    Dependency {
+        name: "zstd-codec",
+        version: "0.10.2",
+        features: &["std"],
+    },
+    Dependency {
+        name: "ferrosys-lzfse",
+        version: "0.9.0",
+        features: &[],
+    },
+    Dependency {
+        name: "encoding_rs",
+        version: "0.8.44",
+        features: &[],
+    },
+];
+
 /// The crates behind cabinets, as `Cargo.lock` pins them: MSZIP through
 /// flate2's zlib-rs backend, LZX through lzxd.
 const CAB_DEPENDENCIES: &[Dependency] = &[
@@ -5240,7 +5286,7 @@ pub const RECORDS: &[FormatRecord] = &[
             "ISO 9660 image",
             22,
             &["iso"],
-            "ISO 9660 with Joliet, the ISO 9660:1999 descriptor, Rock Ridge names, modes, owners, times, links, devices and relocated directories, zisofs and multi-extent files. No interleaved or Rock Ridge sparse files; associated files and El Torito boot images are not listed. ISO writing needs its own decision. See [Disk images](disk-images.md#optical-images-106).",
+            "ISO 9660 with Joliet, the ISO 9660:1999 descriptor, Rock Ridge names, modes, owners, times, links, devices and relocated directories, zisofs and multi-extent files. No interleaved or Rock Ridge sparse files; associated files are not listed. Boot images and the partition tables of a hybrid image are views under Open As. ISO writing needs its own decision. See [Disk images](disk-images.md#optical-images-106).",
         )
     },
     FormatRecord {
@@ -5306,13 +5352,19 @@ pub const RECORDS: &[FormatRecord] = &[
         "gpt",
         "GUID partition table",
         &[],
-        "Protective MBR, matching GPT copies, checksums and 512-byte or 4 KiB sectors. No hybrid layouts.",
+        "Version 1.0 with 512-byte or 4 KiB sectors and any number of entries. The first header decides; a backup that is lost, moved or different is a warning, and it replaces a first header that is lost. The other table of a hybrid disk or ISO image is a view under Open As. See [Disk images](disk-images.md#partition-tables-115).",
     ),
     partition(
         "apm",
         "Apple partition map",
         &[],
-        "Big-endian driver descriptor, an initial self-description and ASCII names. Free space stays out of the list.",
+        "Big-endian driver descriptor, an initial self-description and ASCII names. Free space stays out of the list. The map of a hybrid ISO image is a view under Open As.",
+    ),
+    partition(
+        "el-torito",
+        "El Torito boot images",
+        &[],
+        "Choose this view in Open As on an ISO image that a computer can start from. The length of a boot image comes from the file or partition at its place; without one, only the part that a computer loads is shown. See [Disk images](disk-images.md#optical-images-106).",
     ),
     partition(
         "raw-disk",
