@@ -1,5 +1,9 @@
-//! File-only Inno Setup 6.0.5 packages. See research/installer-fixtures.
+//! Files of Inno Setup installers: reduced ones of 6.0.5, and ones made for
+//! each release from the author's structures. See research/installer-fixtures.
 use super::*;
+
+mod build;
+mod releases;
 
 macro_rules! example {
     ($file:literal) => {
@@ -167,8 +171,8 @@ fn corrupt_loader_packet_header_and_truncated_data_are_not_program_views() {
 
 #[test]
 fn a_signed_installer_ends_where_its_certificate_table_starts() {
-    super::nsis::check_signed(example!("signed-zip.bin"), example!("zip.bin"));
-    super::nsis::check_signed(example!("signed-lzma2.bin"), example!("lzma2.bin"));
+    super::nsis::check_signed(example!("signed-zip.bin"), example!("zip.bin"), false);
+    super::nsis::check_signed(example!("signed-lzma2.bin"), example!("lzma2.bin"), false);
 }
 
 fn modify_table(edit: impl FnOnce(&mut [u8])) -> Vec<u8> {
@@ -193,7 +197,25 @@ fn reconstructed_names_must_stay_inside_the_destination() {
         let path = wide(r"{app}\..\bad\First.txt");
         table[at..at + path.len()].copy_from_slice(&path);
     });
-    require_bad(&source);
+    let file = TempArchive::new(&source);
+    let doc = read(&file, &Default::default()).unwrap();
+    let names: Vec<_> = doc.entries.iter().map(|e| &e.name.display).collect();
+    assert_eq!(
+        names,
+        ["__/bad/First.txt", "Guides/Second.txt", "Notes.txt"]
+    );
+    let out = file.directory.join("extracted");
+    let report = extract_archive(
+        &doc,
+        &ExtractionSelection::All,
+        &out,
+        &Default::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    assert!(out.join("__/bad/First.txt").is_file());
 }
 
 #[test]
@@ -388,27 +410,6 @@ fn number(data: &[u8], at: usize) -> usize {
 }
 
 #[test]
-fn unsupported_media_are_reported_before_requesting_a_volume() {
-    for (field, flag, reason) in [(4, 1, "multiple volumes"), (72, 64, "encrypted")] {
-        let mut bytes = example!("external.bin").to_vec();
-        let first = position(&bytes, b"Inno Setup Setup Data") + 64;
-        let second = first + 9 + number(&bytes, first + 4);
-        assert_eq!(bytes[second + 8], 0);
-        let start = second + 13;
-        bytes[start + field] |= flag;
-        let crc = crc32fast::hash(&bytes[start..start + 3 * 74]);
-        bytes[second + 9..start].copy_from_slice(&crc.to_le_bytes());
-        let file = TempArchive::new(&bytes);
-        let result = read(&file, &Default::default());
-        assert!(
-            matches!(result,Err(ArchiveError::Unsupported(ref why)) if why.contains(reason)),
-            "{:?}",
-            result.err()
-        );
-    }
-}
-
-#[test]
 fn a_small_dictionary_does_not_exempt_the_decoded_table_from_the_memory_limit() {
     use std::io::Write;
     let mut bytes = example!("plain-table.bin").to_vec();
@@ -495,26 +496,18 @@ fn duplicate_names_still_point_to_two_independent_files() {
 }
 
 #[test]
-fn unsupported_compression_protection_and_actions_remain_distinct() {
-    for (field, flag, reason) in [
-        (148, 127, "compression"),
-        (162, 4, "password"),
-        (165, 16, "encrypted"),
-        (40, 1, "sections"),
-    ] {
-        let data = modify_table(|table| {
-            let mut base = 0;
-            for _ in 0..34 {
-                base += 4 + number(table, base);
-            }
-            table[base + field] |= flag;
-        });
-        let file = TempArchive::new(&data);
-        let result = read(&file, &Default::default());
-        assert!(
-            matches!(result,Err(ArchiveError::Unsupported(ref why)) if why.contains(reason)),
-            "{:?}",
-            result.err()
-        );
-    }
+fn an_unknown_compression_method_is_unsupported_and_no_damage() {
+    let data = modify_table(|table| {
+        let mut base = 0;
+        for _ in 0..34 {
+            base += 4 + number(table, base);
+        }
+        table[base + 148] = 127;
+    });
+    let result = read(&TempArchive::new(&data), &Default::default());
+    assert!(
+        matches!(result, Err(ArchiveError::Unsupported(ref why)) if why.contains("compression")),
+        "{:?}",
+        result.err()
+    );
 }

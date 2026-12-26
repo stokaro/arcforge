@@ -263,7 +263,7 @@ pub(in crate::archive) fn entries<F: MemberFormat>(
             .ok_or(ArchiveError::EntryNotFound(id))?;
         if let Some(earlier) = seen.get(&entry.name.display) {
             entry.warnings.push(format!(
-                "The name also occurs at entry {earlier}. Neither replaces the other: extracting both to one folder is refused, so extract them one at a time."
+                "The name also occurs at entry {earlier}. Neither replaces the other: extracting both to one folder gives one of them a new name."
             ));
         } else {
             seen.insert(entry.name.display.clone(), id);

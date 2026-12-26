@@ -139,6 +139,26 @@ pub(in crate::archive) fn lzma_memory(window: u64, lc_lp: u32) -> u64 {
     window.saturating_add(literals).saturating_add(LZMA_STATE)
 }
 
+/// [`lzma_memory`] for `size` bytes of data, which bound the window.
+pub(in crate::archive) fn lzma_memory_for(window: u64, lc_lp: u32, size: u64) -> u64 {
+    lzma_memory(window.min(grown_window(size.max(MIN_WINDOW))), lc_lp)
+}
+
+/// The dictionary that an LZMA2 property byte names.
+pub(in crate::archive) fn lzma2_window(property: u8) -> Option<u32> {
+    match property {
+        0..40 => Some((2 | u32::from(property & 1)) << (property / 2 + 11)),
+        40 => Some(u32::MAX),
+        _ => None,
+    }
+}
+
+/// What a raw LZMA2 stream with this dictionary takes for `size` bytes of
+/// data.
+pub(in crate::archive) fn lzma2_memory_for(window: u32, size: u64) -> u64 {
+    xz_block_memory(window).min(grown_window(size.max(MIN_WINDOW)).saturating_add(LZMA_STATE))
+}
+
 /// lzip fixes lc + lp and the backend aligns its window to 16 bytes.
 fn lzip_memory(window: u64) -> u64 {
     lzma_memory(window.max(MIN_WINDOW).next_multiple_of(16), LZIP_LC_LP)
@@ -707,6 +727,7 @@ pub fn decode(
 /// behind the stream: see [`Decoded::trailing`]. `dictionary_window` is a
 /// bound from a walk over the members or blocks, and `zstd_dictionary` the
 /// one that the user chose. A bad bound can only shrink the decoder's window.
+/// A raw LZMA2 stream has no header, so for one it is the dictionary itself.
 /// The decoder still validates the format's checks, member trailers, and
 /// index records.
 pub(in crate::archive) fn decode_with(

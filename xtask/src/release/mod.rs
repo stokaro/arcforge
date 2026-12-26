@@ -1597,7 +1597,8 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                                 "hash"
                             ])
                         || provider["write"] != false
-                        || provider["encrypted_content"] != false
+                        // Inno Setup installers with a password (#1090).
+                        || provider["encrypted_content"] != (*name == "package-rs")
                 })
                 || value["data"]["providers"][7]["name"] != "cab-rs"
                 || value["data"]["providers"][7]["operations"]

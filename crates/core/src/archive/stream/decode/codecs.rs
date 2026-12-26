@@ -11,7 +11,7 @@ use super::{
     After, CHUNK, DecodeBudget, Input, LZ4_LEGACY_MAGIC, LZ4_MAGIC, LZIP_SIGNATURE, LZMA_STATE,
     Output, Place, StreamFailure, StreamFormat, XZ_MAGIC, ZSTD_MAGIC, ZstdDictionary, ZstdFrame,
     copy_member, grown_window, lzip_dictionary, lzip_memory, lzma_header, lzma_lc_lp, next_member,
-    pass_end, xz_check,
+    pass_end, xz_block_memory, xz_check,
 };
 pub(super) use lz4::Lz4Block;
 #[cfg(test)]
@@ -35,7 +35,7 @@ pub(super) fn decode(
         StreamFormat::Lz4 => lz4::decode(input, output, from),
         StreamFormat::Compress => compress(input, output),
         StreamFormat::DeflateRaw => raw_deflate(input, output),
-        StreamFormat::Lzma2Raw => raw_lzma2(input, output),
+        StreamFormat::Lzma2Raw => raw_lzma2(input, output, dictionary_window),
         StreamFormat::Gzip | StreamFormat::Zlib => {
             unreachable!("wrapped Deflate streams are decoded by the caller")
         }
@@ -89,10 +89,21 @@ fn raw_deflate(
     end_raw(input)
 }
 
-fn raw_lzma2(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool), StreamFailure> {
-    output.budget.take(raw_lzma2_memory())?;
+fn raw_lzma2(
+    input: &mut Input<'_>,
+    output: &mut Output<'_>,
+    dictionary: Option<u64>,
+) -> Result<(u64, bool), StreamFailure> {
+    let (dictionary, memory) = match dictionary {
+        None => (RAW_LZMA2_DICT, raw_lzma2_memory()),
+        Some(window) => {
+            let window = u32::try_from(window).unwrap_or(u32::MAX);
+            (window, output.budget.xz_memory(xz_block_memory(window)))
+        }
+    };
+    output.budget.take(memory)?;
     let copied = {
-        let mut decoder = lzma_rust2::Lzma2Reader::new(&mut *input, RAW_LZMA2_DICT, None);
+        let mut decoder = lzma_rust2::Lzma2Reader::new(&mut *input, dictionary, None);
         copy_member(&mut decoder, output, &mut |_| {})
     };
     copied.map_err(|error| error.into_failure(input, lzma_error))?;

@@ -24,6 +24,12 @@ Unicode at <https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/PC/CP850.TXT>
 Copyright © 1991-2026 Unicode, Inc. Unicode License v3:
 [licenses/Unicode-3.0.txt](licenses/Unicode-3.0.txt).
 
+The tables of CP737, CP775, CP852, CP857 and CP862 in
+`src/archive/names/dos_pages.rs` hold the mappings of Microsoft's files of the
+same names, distributed by Unicode in the same folder under the same license.
+They are written from the codecs of CPython, which are generated from these
+files.
+
 ## WIM decompressors
 
 The XPRESS, LZX and LZMS decompressors in `src/archive/wim/codec/` are
@@ -90,6 +96,14 @@ The LZGE decoder in `src/archive/installers/lzge.rs` is ported from
 of the GEA archive in `src/archive/installers/createinstall.rs` follows the
 same sources. Copyright (c) 2006-2014 The Gentee Group. MIT license:
 [licenses/gentee-MIT.txt](licenses/gentee-MIT.txt).
+
+The layout of NSIS installers, their string codes and their instructions in
+`src/archive/package/nsis.rs` and `src/archive/package/nsis` follow the source of
+[NSIS](https://nsis.sourceforge.io/) 3.11, and so does the table of languages in
+`src/archive/code_page.rs`.
+`src/archive/package/input/nsis_bzip2.rs` follows its form of bzip2. Copyright
+(C) 1999-2025 Contributors, and for bzip2 (C) 1996-2000 Julian R Seward.
+zlib/libpng and bzip2 licenses: [licenses/nsis-Zlib.txt](licenses/nsis-Zlib.txt).
 
 The decoder in `src/archive/installshield/dcl.rs` is an altered version of
 `blast.c` 1.3 from zlib's `contrib/blast`. Copyright (C) 2003, 2012, 2013 Mark

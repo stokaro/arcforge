@@ -7,6 +7,7 @@
 //! share one handle and no cursor.
 
 mod blocks;
+pub(super) mod nsis_bzip2;
 pub(super) use blocks::Frame;
 pub(in crate::archive) use blocks::lzfse_block;
 
@@ -17,10 +18,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use super::super::backends::require_stream;
 use super::super::source::{PartFile, ReadMeter, read_file_at};
-use super::super::stream::{DecodeBudget, Decoded, StreamFailure, StreamFormat, decode_with};
+use super::super::stream::{
+    DecodeBudget, Decoded, StreamFailure, StreamFormat, decode_with, lzma_lc_lp, lzma_memory_for,
+    lzma2_memory_for, lzma2_window,
+};
 use super::super::tar::input::{PipeInput, ReadBudget, TarInput};
 use super::super::{ArchiveError, CancellationToken};
 use super::digest::{Hasher, Recorded};
+use super::external::{self, Spans};
 
 /// A run of bytes of the file. [`Window::new`] checks that it lies inside.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -46,6 +51,10 @@ pub(super) enum Layer {
     Stream(StreamFormat),
     /// A five-byte LZMA header and a stream with an end marker.
     SetupLzma,
+    /// The byte that names the dictionary, and an LZMA2 stream.
+    SetupLzma2,
+    /// The blocks of bzip2 without its headers and checksums.
+    NsisBzip2,
     /// Apple compression, around an archive or a component package's payload.
     Apple(Frame),
 }
@@ -56,6 +65,8 @@ impl Layer {
             Self::Stream(format) => format.label(),
             Self::Apple(frame) => frame.label(),
             Self::SetupLzma => "LZMA with no size field",
+            Self::SetupLzma2 => "LZMA2 with its dictionary byte",
+            Self::NsisBzip2 => "bzip2 with the framing of NSIS",
         }
     }
 
@@ -64,6 +75,34 @@ impl Layer {
             Self::Stream(format) => format.codec(),
             Self::Apple(frame) => frame.codec(),
             Self::SetupLzma => "lzma",
+            Self::SetupLzma2 => "lzma2",
+            Self::NsisBzip2 => "bzip2",
+        }
+    }
+
+    /// How many bytes at the start of an installer's stream say what memory
+    /// its decoder takes. `None` for the other layers.
+    pub(super) const fn setup_header(self) -> Option<u64> {
+        match self {
+            Self::SetupLzma => Some(5),
+            Self::SetupLzma2 => Some(1),
+            _ => None,
+        }
+    }
+
+    /// The memory for a stream of `size` bytes with this
+    /// [`header`](Self::setup_header).
+    pub(super) fn setup_memory(self, header: &[u8], size: u64) -> Option<u64> {
+        match (self, header) {
+            (Self::SetupLzma, &[properties, a, b, c, d]) => Some(lzma_memory_for(
+                u64::from(u32::from_le_bytes([a, b, c, d])),
+                lzma_lc_lp(properties),
+                size,
+            )),
+            (Self::SetupLzma2, &[property]) => {
+                lzma2_window(property).map(|window| lzma2_memory_for(window, size))
+            }
+            _ => None,
         }
     }
 }
@@ -125,6 +164,8 @@ pub(super) struct Part {
     pub solid: bool,
     /// The last file ends exactly at the end of one encoded stream.
     pub exact_end: bool,
+    /// The stored bytes are encrypted: a reader of them needs a key.
+    pub encrypted: bool,
     /// Where the members end in the decoded bytes.
     pub end: u64,
 }
@@ -139,6 +180,7 @@ impl Part {
             digest: None,
             covered: false,
             exact_end: false,
+            encrypted: false,
             solid: false,
             end: window.length,
         }
@@ -160,6 +202,16 @@ impl Part {
             .as_ref()
             .map(|info| info.memory())
             .filter(|&n| n > 0)
+    }
+
+    /// The decoded size, when the format records it.
+    pub(super) fn known_end(&self) -> Option<u64> {
+        self.exact_end.then_some(self.end)
+    }
+
+    /// Whether a read can start anywhere in the content.
+    pub(super) fn seeks(&self) -> bool {
+        self.is_stored() && !self.encrypted
     }
 
     pub(super) fn is_stored(&self) -> bool {
@@ -186,7 +238,12 @@ impl Part {
 enum InputFile {
     Index(Arc<File>),
     Sidecar(Arc<PartFile>),
+    /// A part that goes on in the next files. Its window only counts.
+    Spans(Spans),
 }
+
+/// What turns the stored bytes, in their order, into those of the part.
+pub(super) type Decrypt = Box<dyn FnMut(&mut [u8]) + Send>;
 
 /// A window of the file read from its start, counting what it reads.
 pub(super) struct WindowReader {
@@ -196,9 +253,18 @@ pub(super) struct WindowReader {
     read: Arc<AtomicU64>,
     meter: Option<ReadMeter>,
     tap: Option<Tap>,
+    decrypt: Option<Decrypt>,
 }
 
 impl WindowReader {
+    pub(super) fn spans(spans: &Spans, window: Window) -> Self {
+        Self::from_input(InputFile::Spans(Arc::clone(spans)), window, None)
+    }
+    /// Decrypt what is read. Such a reader only goes forward.
+    pub(super) fn decrypting(mut self, decrypt: Option<Decrypt>) -> Self {
+        self.decrypt = decrypt;
+        self
+    }
     /// Resolver reads already contribute to the source meter.
     pub(super) fn sidecar(file: &Arc<PartFile>, window: Window) -> Self {
         Self::from_input(InputFile::Sidecar(Arc::clone(file)), window, None)
@@ -215,6 +281,7 @@ impl WindowReader {
             read: Arc::new(AtomicU64::new(0)),
             meter: meter.cloned(),
             tap: None,
+            decrypt: None,
         }
     }
 
@@ -230,6 +297,7 @@ impl WindowReader {
                 read_file_at(file, self.window.end(), offset, &mut buffer[..wanted])
             }
             InputFile::Sidecar(part) => part.read_at(offset, &mut buffer[..wanted]),
+            InputFile::Spans(spans) => external::read_at(spans, self.at, &mut buffer[..wanted]),
         }?;
         if count == 0 {
             // The file is shorter than when it was opened.
@@ -237,6 +305,9 @@ impl WindowReader {
         }
         if let Some(tap) = &self.tap {
             tap.take(self.at, &buffer[..count]);
+        }
+        if let Some(decrypt) = &mut self.decrypt {
+            decrypt(&mut buffer[..count]);
         }
         self.at += count as u64;
         self.read.fetch_add(count as u64, Ordering::Relaxed);
@@ -548,13 +619,22 @@ impl PartInput {
         budget: &ReadBudget,
         sequential: bool,
     ) -> Result<Self, ArchiveError> {
-        open_window(
+        Self::reading(
             WindowReader::sidecar(file, part.window),
             part,
             budget,
-            None,
             sequential,
         )
+    }
+
+    /// The content of `part`, whose stored bytes `reader` gives.
+    pub(super) fn reading(
+        reader: WindowReader,
+        part: &Part,
+        budget: &ReadBudget,
+        sequential: bool,
+    ) -> Result<Self, ArchiveError> {
+        open_window(reader, part, budget, None, sequential)
     }
 
     pub(super) fn input(&mut self) -> &mut dyn TarInput {
@@ -633,11 +713,13 @@ fn open_window(
         require_stream(match layer {
             Layer::Stream(format) => *format,
             // Apple framing can mix codecs. Gate each chunk once identified.
-            Layer::Apple(_) => continue,
+            // The decoder of NSIS data needs no gate: it is ArcForge's own.
+            Layer::Apple(_) | Layer::NsisBzip2 => continue,
             Layer::SetupLzma => StreamFormat::LzmaAlone,
+            Layer::SetupLzma2 => StreamFormat::Lzma2Raw,
         })?;
     }
-    if part.is_stored() && !sequential {
+    if part.seeks() && !sequential {
         return Ok(PartInput::Stored(StoredInput {
             reader,
             budget: budget.clone(),
@@ -668,13 +750,7 @@ fn open_window(
             None
         }
     };
-    let mut pipe = spawn_layer(
-        reader,
-        layers.next(),
-        budget,
-        measured(layers.len()),
-        part.blocks.clone(),
-    )?;
+    let mut pipe = spawn_layer(reader, layers.next(), budget, measured(layers.len()), part)?;
     while let Some(layer) = layers.next() {
         // Only the outermost decoder reads the file: the budget is its.
         let inner = ReadBudget {
@@ -686,7 +762,7 @@ fn open_window(
             Some(layer),
             &inner,
             measured(layers.len()),
-            part.blocks.clone(),
+            part,
         )?;
     }
     Ok(PartInput::Decoded(DecodedInput {
@@ -703,7 +779,7 @@ fn spawn_layer(
     layer: Option<Layer>,
     budget: &ReadBudget,
     tap: Option<Tap>,
-    blocks: Option<Arc<blocks::Observed>>,
+    part: &Part,
 ) -> Result<PipeInput, ArchiveError> {
     if let (Some(Layer::Stream(format)), None) = (layer, &tap) {
         return PipeInput::spawn_reader(reader, format, budget, None);
@@ -711,9 +787,17 @@ fn spawn_layer(
     let apple = match layer {
         Some(Layer::Apple(frame)) => Some(blocks::Reader::new(
             frame,
-            blocks.expect("each Apple layer records its chunks"),
+            part.blocks
+                .clone()
+                .expect("each Apple layer records its chunks"),
         )),
         _ => None,
+    };
+    // The index of an installer bounds the window of its large dictionaries.
+    let setup = layer.is_some_and(|layer| layer.setup_header().is_some());
+    let budget = &ReadBudget {
+        recorded_size: part.known_end().filter(|_| setup).or(budget.recorded_size),
+        ..budget.clone()
     };
     PipeInput::spawn_decoder(reader, budget, None, move |input, out, limits| {
         let mut measured;
@@ -732,6 +816,8 @@ fn spawn_layer(
                 .expect("Apple layer above")
                 .chunks(input, sink, limits),
             Some(Layer::SetupLzma) => setup_lzma(input, sink, limits),
+            Some(Layer::SetupLzma2) => setup_lzma2(input, sink, limits),
+            Some(Layer::NsisBzip2) => nsis_bzip2::decode(input, sink, limits),
             None => copy(input, sink, limits),
         }
     })
@@ -774,6 +860,44 @@ pub(super) fn setup_lzma(
         .input_bytes
         .checked_sub(8)
         .ok_or(StreamFailure::Truncated)?;
+    Ok(result)
+}
+
+/// Read the dictionary of an LZMA2 stream from the byte in front of it.
+fn setup_lzma2(
+    input: &mut dyn Read,
+    sink: &mut dyn Write,
+    budget: &DecodeBudget<'_>,
+) -> Result<Decoded, StreamFailure> {
+    let mut property = [0];
+    let Some(max_input) = budget.max_input.checked_sub(1) else {
+        return Err(StreamFailure::Limit {
+            limit: budget.input_limit.into(),
+        });
+    };
+    if let Err(e) = input.read_exact(&mut property) {
+        return Err(if e.kind() == io::ErrorKind::UnexpectedEof {
+            StreamFailure::Truncated
+        } else {
+            read_failure(e)
+        });
+    }
+    let window = lzma2_window(property[0]).ok_or_else(|| StreamFailure::Damaged {
+        detail: "the LZMA2 dictionary byte is invalid".into(),
+    })?;
+    let mut result = decode_with(
+        StreamFormat::Lzma2Raw,
+        input,
+        sink,
+        &DecodeBudget {
+            max_input,
+            ..*budget
+        },
+        Some(u64::from(window)),
+        None,
+        &mut |_| {},
+    )?;
+    result.input_bytes += 1;
     Ok(result)
 }
 

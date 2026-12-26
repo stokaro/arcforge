@@ -12709,7 +12709,7 @@ impl ArchiveWorkspace {
                     changed |= ui.checkbox(&mut overridden, appearance::window_text(ui, "Override this entry's filename interpretation")).changed();
                     if overridden {
                         let button = row_menu::native_choice_button(
-                            ui, "Filename encoding", filename_encoding_label(choice), 160.0,
+                            ui, "Filename encoding", filename_encoding_label(choice), ENCODING_BUTTON_WIDTH,
                         );
                         if button.clicked() {
                             encoding_button = Some(button);
@@ -16544,6 +16544,9 @@ fn default_extraction_destination(source: &Path) -> PathBuf {
 }
 
 const AUTOMATIC_ENCODING: &str = "Automatic (use filename evidence)";
+/// The Inspector's encoding button shows the longest label whole when the pane
+/// has the room.
+const ENCODING_BUTTON_WIDTH: f32 = 280.0;
 
 fn filename_encoding_label(choice: FilenameChoice) -> &'static str {
     if choice.representation.is_some() {

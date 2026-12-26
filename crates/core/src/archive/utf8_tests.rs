@@ -436,6 +436,124 @@ fn mixed_cp866_windows1251_cp850_and_declared_unicode_round_trip_with_explicit_c
     assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
 }
 
+/// A name in each code page is read, written in UTF-8 and read again without
+/// a choice.
+#[test]
+fn a_name_in_each_code_page_survives_the_conversion_to_utf8() {
+    for (encoding, raw, name) in [
+        (
+            FilenameEncoding::Cp737,
+            &b"\x82\x9c\xa0\xe1 \xa9\xa6\xac.txt"[..],
+            "Γειά σου.txt",
+        ),
+        (
+            FilenameEncoding::Cp775,
+            &b"\xb5\xd8uolas.txt"[..],
+            "Ąžuolas.txt",
+        ),
+        (
+            FilenameEncoding::Cp852,
+            &b"P\xfd\xa1li\xe7 k\x85\xe5.txt"[..],
+            "Příliš kůň.txt",
+        ),
+        (
+            FilenameEncoding::Cp857,
+            &b"\x9fark\x8ds\x8d.txt"[..],
+            "şarkısı.txt",
+        ),
+        (
+            FilenameEncoding::Cp862,
+            &b"\x99\x8c\x85\x8d.txt"[..],
+            "שלום.txt",
+        ),
+        (
+            FilenameEncoding::Windows874,
+            &b"\xc0\xd2\xc9\xd2\xe4\xb7\xc2.txt"[..],
+            "ภาษาไทย.txt",
+        ),
+        (
+            FilenameEncoding::Windows1250,
+            &b"Za\xbf\xf3\xb3\xe6 ja\x9f\xf1.txt"[..],
+            "Zażółć jaźń.txt",
+        ),
+        (
+            FilenameEncoding::Windows1253,
+            &b"\xc3\xe5\xe9\xdc \xf3\xef\xf5.txt"[..],
+            "Γειά σου.txt",
+        ),
+        (
+            FilenameEncoding::Windows1254,
+            &b"\xfeark\xfds\xfd.txt"[..],
+            "şarkısı.txt",
+        ),
+        (
+            FilenameEncoding::Windows1255,
+            &b"\xf9\xec\xe5\xed.txt"[..],
+            "שלום.txt",
+        ),
+        (
+            FilenameEncoding::Windows1256,
+            &b"\xe3\xd1\xcd\xc8\xc7.txt"[..],
+            "مرحبا.txt",
+        ),
+        (
+            FilenameEncoding::Windows1257,
+            &b"\xc0\xfeuolas.txt"[..],
+            "Ąžuolas.txt",
+        ),
+        (
+            FilenameEncoding::Windows1258,
+            &b"Vi\xea\xf2t Nam.txt"[..],
+            "Viê\u{323}t Nam.txt",
+        ),
+    ] {
+        let fixture = zip_fixture(&[EntryFixture::stored(raw, b"payload")], b"");
+        let file = TempArchive::new(&fixture.bytes);
+        let source = open_with_encoding(&file, encoding);
+        assert_eq!(source.entries[0].name.display, name, "{encoding:?}");
+        let (removed, none) = (BTreeSet::new(), Utf8Conversions::new());
+        let cancel = CancellationToken::new();
+        let plan = plan_utf8_conversion(
+            &source,
+            edits(&removed, &none),
+            &BTreeSet::from([0]),
+            CommentChoice::default(),
+            &cancel,
+        )
+        .unwrap();
+        save_archive_copy(
+            &source,
+            edits(&removed, &plan.conversions),
+            &file.directory.join("utf8.zip"),
+            &StreamLimits::default(),
+            &cancel,
+        )
+        .unwrap();
+        let saved = open_archive(
+            &file.directory.join("utf8.zip"),
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &cancel,
+        )
+        .unwrap();
+        let found = &saved.entries[0].name;
+        assert_eq!(found.display, name, "{encoding:?}");
+        assert_eq!(found.provenance, NameProvenance::DeclaredUtf8);
+        let output = file.directory.join("extracted");
+        let report = extract_archive(
+            &saved,
+            &ExtractionSelection::All,
+            &output,
+            &ExtractionLimits::default(),
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(report.status, ExtractionStatus::Completed);
+        assert_eq!(fs::read(output.join(name)).unwrap(), b"payload");
+    }
+}
+
 #[test]
 fn unicode_comments_are_resolved_independently_and_changed_unicode_fields_are_removed() {
     let mut entry = EntryFixture::stored(b"old.txt", b"data");

@@ -22,15 +22,17 @@ use super::super::stream::{DecodeBudget, StreamFormat, XzWindows, declared_memor
 use super::super::tar::input::{ReadBudget, TarInput};
 use super::super::tar::part::TarPart;
 use super::super::{
-    AppleDoubleContent, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream,
+    AppleDoubleContent, ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveStream,
     CancellationToken, DownloadMark, EntryId, EntryStream, FilenamePolicy, FormatDetail, OpenPhase,
-    OpenProgress, OpenProgressSink, ProviderMetadataProperties, SkipReason, StreamLimits,
-    StreamProgress, StreamTotals, StreamedEntry,
+    OpenProgress, OpenProgressSink, PasswordStatus, ProviderMetadataProperties, SkipReason,
+    StreamLimits, StreamProgress, StreamTotals, StreamedEntry,
 };
 use super::PackageFormat;
 use super::digest::{Check, Checking};
+use super::external::{part_reader, setup_memory};
+use super::inno::Calls;
 use super::input::{Layer, Part, PartInput, Window, WindowReader, open_part};
-use super::model::{Body, Contents, Encoding, Item, Kind, Place, Section, build};
+use super::model::{Body, Contents, Encoding, Item, Kind, Lead, Place, Section, build};
 
 /// The file as it was opened, to notice a change before reading it again.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -82,6 +84,31 @@ pub(super) struct PackageSession {
     pub part_memory: Mutex<HashMap<usize, Option<u64>>>,
 }
 
+impl Range<'_> {
+    fn whole(&self) -> u64 {
+        self.size + self.lead.map_or(0, |lead| lead.window.length)
+    }
+}
+
+/// The most data that a pass keeps for the next entry, when that is another
+/// file with the same data. A larger one is decoded again.
+const KEPT: u64 = 64 * 1024 * 1024;
+
+/// The data of the last entry, for the next one.
+struct Kept {
+    part: usize,
+    offset: u64,
+    bytes: Vec<u8>,
+    /// The data passed its own check or that of its part.
+    checked: bool,
+}
+
+impl Kept {
+    fn is(&self, range: &Range<'_>) -> bool {
+        (self.part, self.offset, self.bytes.len() as u64) == (range.part, range.offset, range.size)
+    }
+}
+
 /// Where an entry's data is.
 enum Data<'a> {
     /// None to read: a folder, a link, an empty member without data, or a
@@ -103,7 +130,12 @@ struct Range<'a> {
     offset: u64,
     /// The first byte after the member in the part.
     end: u64,
+    /// The bytes in the part.
     size: u64,
+    /// What comes before them.
+    lead: Option<&'a Lead>,
+    /// Another entry has the same data: see [`Item::repeated`].
+    repeated: bool,
     /// The TAR that stores the member, which may have holes.
     tar: Option<(&'a TarPart, usize)>,
     check: Option<&'a Check>,
@@ -111,9 +143,37 @@ struct Range<'a> {
     listed: Option<&'a Check>,
     /// The open compared the data, and the file has not changed since.
     compared: bool,
+    /// The call filter of Inno Setup is to be undone.
+    calls: bool,
+}
+
+/// Name the entry in an error about the password of its data.
+fn password_error(entry: EntryId) -> impl Fn(ArchiveError) -> ArchiveError {
+    move |error| match error {
+        ArchiveError::PasswordRequired { entry_id: None } => ArchiveError::PasswordRequired {
+            entry_id: Some(entry),
+        },
+        ArchiveError::WrongPassword {
+            entry_id: None,
+            evidence,
+        } => ArchiveError::WrongPassword {
+            entry_id: Some(entry),
+            evidence,
+        },
+        error => error,
+    }
 }
 
 impl PackageSession {
+    /// Whether the entry needs a password that was not given.
+    fn locked(&self, id: EntryId) -> bool {
+        self.contents
+            .protection
+            .as_ref()
+            .is_some_and(|protection| protection.locked())
+            && matches!(self.data(id), Ok(Data::Range(range)) if self.contents.parts[range.part].encrypted)
+    }
+
     fn place(&self, id: EntryId) -> Result<Place, ArchiveError> {
         usize::try_from(id)
             .ok()
@@ -147,10 +207,13 @@ impl PackageSession {
                         offset: at.offset,
                         end: at.end,
                         size: at.size,
+                        lead: None,
+                        repeated: false,
                         tar: Some((tar.as_ref(), data)),
                         check: None,
                         listed: listed.get(&data),
                         compared: false,
+                        calls: false,
                     }),
                 })
             }
@@ -173,16 +236,23 @@ impl PackageSession {
                     Body::None => Ok(Data::None {
                         attested: item.attested,
                     }),
-                    Body::Range { part, offset } => Ok(Data::Range(Range {
-                        part: *part,
-                        offset: *offset,
-                        end: offset + item.size,
-                        size: item.size,
-                        tar: None,
-                        check: item.check.as_ref(),
-                        listed: None,
-                        compared: item.compared,
-                    })),
+                    Body::Range { part, offset } => {
+                        let lead = item.lead.as_deref();
+                        let size = item.size - lead.map_or(0, |lead| lead.window.length);
+                        Ok(Data::Range(Range {
+                            part: *part,
+                            offset: *offset,
+                            end: offset + size,
+                            size,
+                            lead,
+                            repeated: item.repeated,
+                            tar: None,
+                            check: item.check.as_ref(),
+                            listed: None,
+                            compared: item.compared,
+                            calls: item.calls,
+                        }))
+                    }
                     Body::Alone { window, encoding } => Ok(Data::Alone {
                         window: *window,
                         encoding,
@@ -210,6 +280,7 @@ impl PackageSession {
             budget,
             retired: 0,
             current: None,
+            kept: None,
             claimed: BTreeSet::new(),
             damage: HashMap::new(),
             late: None,
@@ -225,6 +296,7 @@ struct Pass<'a> {
     /// Bytes read by inputs that are closed.
     retired: u64,
     current: Option<(usize, PartInput)>,
+    kept: Option<Kept>,
     /// Parts with an entry reported verified on the strength of the part's
     /// check, which the pass must then see to the end.
     claimed: BTreeSet<usize>,
@@ -260,10 +332,11 @@ impl Failed {
 
 impl From<ArchiveError> for Failed {
     fn from(error: ArchiveError) -> Self {
-        Self {
+        let entry = matches!(
             error,
-            entry: false,
-        }
+            ArchiveError::PasswordRequired { .. } | ArchiveError::WrongPassword { .. }
+        );
+        Self { error, entry }
     }
 }
 
@@ -327,6 +400,28 @@ impl Pass<'_> {
                 entry: true,
             });
         }
+        let lead = match range.lead {
+            Some(lead) => self.copy_lead(lead, sink).map_err(Failed::entry)?,
+            None => 0,
+        };
+        if let Some(kept) = self.kept.take().filter(|kept| kept.is(range)) {
+            for chunk in kept.bytes.chunks(64 * 1024) {
+                self.budget.cancel.check()?;
+                sink(chunk)?;
+            }
+            let verified = kept.checked || range.compared;
+            if range.repeated {
+                self.kept = Some(kept);
+            }
+            return Ok(Copied {
+                bytes: range.whole(),
+                verified,
+            });
+        }
+        let mut keep = (range.repeated
+            && range.size <= KEPT
+            && self.budget.memory.limit_for(range.size).is_none())
+        .then(Vec::new);
         let part = &self.session.contents.parts[range.part];
         // Only the part's own check covers the data: read for it.
         let claims = verify && range.check.is_none() && part.covered;
@@ -345,10 +440,20 @@ impl Pass<'_> {
                 for (checking, _) in &mut checking {
                     checking.update(chunk);
                 }
+                if let Some(keep) = &mut keep {
+                    keep.extend_from_slice(chunk);
+                }
                 sink(chunk)
             };
             match range.tar {
                 Some((tar, member)) => tar.copy(input, member, &mut sink),
+                None if range.calls => {
+                    let mut calls = Calls::new();
+                    let bytes =
+                        copy_bytes(input, range.size, &mut |chunk| calls.push(chunk, &mut sink))?;
+                    calls.finish(&mut sink)?;
+                    Ok(bytes)
+                }
                 None => copy_bytes(input, range.size, &mut sink),
             }
         });
@@ -374,7 +479,7 @@ impl Pass<'_> {
         // A caller can publish a replacement as soon as copy_entry returns.
         // Recheck this part before success, even on the first pass.
         if let Some(files) = &self.session.contents.external {
-            files.file(range.part)?.check_unchanged()?;
+            files.check_part(range.part)?;
         }
         let checked = !checking.is_empty();
         for (checking, label) in checking {
@@ -383,10 +488,32 @@ impl Pass<'_> {
         if claims {
             self.claimed.insert(range.part);
         }
-        Ok(Copied {
+        self.kept = keep.map(|bytes| Kept {
+            part: range.part,
+            offset: range.offset,
+            checked: checked || claims,
             bytes,
+        });
+        Ok(Copied {
+            bytes: lead + bytes,
             verified: checked || claims || range.compared,
         })
+    }
+
+    fn copy_lead(&mut self, lead: &Lead, sink: Sink<'_>) -> Result<u64, ArchiveError> {
+        let part = Part::stored(lead.window);
+        let mut input = open_part(&self.file, &part, &self.left(), None, false)?;
+        let mut at = 0;
+        let mut patched = Vec::new();
+        let result = copy_bytes(input.input(), lead.window.length, &mut |chunk| {
+            patched.clear();
+            patched.extend_from_slice(chunk);
+            lead.patch(at, &mut patched);
+            at += chunk.len() as u64;
+            sink(&patched)
+        });
+        self.retired += input.bytes_read();
+        result
     }
 
     /// Make `part` the current input, at or before `offset`.
@@ -408,13 +535,10 @@ impl Pass<'_> {
                 self.settle()?;
             }
         }
-        let description = &self.session.contents.parts[part];
-        let input = match &self.session.contents.external {
-            Some(files) => {
-                PartInput::sidecar(files.file(part)?, description, &self.left(), sequential)?
-            }
-            None => open_part(&self.file, description, &self.left(), None, sequential)?,
-        };
+        let contents = &self.session.contents;
+        let left = self.left();
+        let reader = part_reader(contents, part, &self.file, None, &left)?;
+        let input = PartInput::reading(reader, &contents.parts[part], &left, sequential)?;
         self.current = Some((part, input));
         Ok(())
     }
@@ -632,7 +756,7 @@ impl ArchiveSession for PackageSession {
             _ => return true,
         };
         let part = &self.contents.parts[range.part];
-        if part.is_stored() {
+        if part.seeks() {
             return range.end.saturating_sub(range.offset) <= budget;
         }
         let decoded = part.end.max(range.end).max(1);
@@ -683,13 +807,24 @@ impl ArchiveSession for PackageSession {
 
     fn metadata_properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
         ProviderMetadataProperties {
-            header_encrypted: entry.is_none().then_some(false),
-            volume_count: entry.is_none().then_some(1),
+            header_encrypted: entry.is_none().then(|| {
+                let protection = self.contents.protection.as_ref();
+                protection.is_some_and(|protection| protection.headers())
+            }),
+            volume_count: entry.is_none().then(|| {
+                let files = self.contents.external.as_ref();
+                files.map_or(1, |files| files.volumes.max(1))
+            }),
             decoded_comment: None,
             comment_encoding: None,
             format_details: match entry {
                 None => {
                     let mut details = self.contents.facts.clone();
+                    if let Some(protection) = &self.contents.protection
+                        && let Some(summary) = protection.status().summary(protection.headers())
+                    {
+                        details.push(FormatDetail::new("Password", summary.to_owned()));
+                    }
                     details.push(FormatDetail::new("Checks", self.contents.checks.join(" ")));
                     details
                 }
@@ -710,7 +845,44 @@ impl ArchiveSession for PackageSession {
         self.data(id).err().as_ref().and_then(unread)
     }
 
+    fn unlock(
+        &self,
+        password: &ArchivePassword,
+        entry: Option<EntryId>,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        let Some(protection) = &self.contents.protection else {
+            return Err(ArchiveError::Unsupported(
+                "ArcForge has no use for a password in this file".into(),
+            ));
+        };
+        protection
+            .unlock(password, cancel)
+            .map_err(|error| match entry {
+                Some(entry) => password_error(entry)(error),
+                None => error,
+            })
+    }
+
+    fn password_status(&self) -> PasswordStatus {
+        let protection = self.contents.protection.as_ref();
+        protection.map_or(PasswordStatus::NotNeeded, |protection| protection.status())
+    }
+
+    fn forget_password(&self) {
+        if let Some(protection) = &self.contents.protection {
+            protection.forget();
+        }
+    }
+
+    fn password_for_reopen(&self) -> Option<ArchivePassword> {
+        self.contents.protection.as_ref()?.given()
+    }
+
     fn check_entry(&self, _access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
+        if self.locked(id) {
+            return Err(ArchiveError::PasswordRequired { entry_id: Some(id) });
+        }
         if self.contents.external.is_some() {
             return self.data(id).map(drop);
         }
@@ -763,8 +935,8 @@ impl ArchiveSession for PackageSession {
                 ));
             }
             Data::Range(range) => (
-                range.size,
-                (!self.contents.parts[range.part].is_stored()).then_some(range.offset),
+                range.whole(),
+                (!self.contents.parts[range.part].seeks()).then_some(range.offset),
             ),
             Data::Alone { size, .. } => (*size, None),
         };
@@ -807,7 +979,7 @@ impl ArchiveSession for PackageSession {
                     Ok(())
                 },
             )
-            .map_err(|failed| failed.error)?;
+            .map_err(|failed| password_error(entry)(failed.error))?;
         cancel.check()?;
         self.reopen()?;
         Ok((bytes, copied.verified))
@@ -906,12 +1078,26 @@ impl PackageSession {
         let (window, format, part) = match data {
             Data::Range(range) => {
                 let part = &self.contents.parts[range.part];
+                if part
+                    .layers
+                    .first()
+                    .is_some_and(|l| l.setup_header().is_some())
+                {
+                    if let Some(memory) = self.first_memory[range.part] {
+                        return Ok(Some(memory));
+                    }
+                    // The password was not known when the archive was opened.
+                    let left = pass.left();
+                    let found = setup_memory(&self.contents, range.part, &pass.file, None, &left)?;
+                    pass.retired += found.1;
+                    return Ok(found.0);
+                }
                 if let Some(memory) = part.block_memory() {
                     return Ok(Some(memory));
                 }
                 match part.layers.first() {
                     Some(Layer::Stream(format)) => (part.window, *format, Some(range.part)),
-                    Some(Layer::SetupLzma) => return Ok(self.first_memory[range.part]),
+                    Some(Layer::NsisBzip2) => return Ok(self.first_memory[range.part]),
                     _ => return Ok(None),
                 }
             }
@@ -1011,7 +1197,8 @@ impl PackageEntries<'_> {
     ) -> Result<StreamedEntry, ArchiveError> {
         self.entry_error = false;
         let result = self.read_entry(entry, verify, sink, progress);
-        result.map_err(|failed| {
+        result.map_err(|mut failed| {
+            failed.error = password_error(entry)(failed.error);
             if failed.entry {
                 self.entry_error = true;
             } else {
@@ -1035,7 +1222,7 @@ impl PackageEntries<'_> {
         let data = self.session.data(entry).map_err(Failed::entry)?;
         let entry_size = match &data {
             Data::None { .. } => 0,
-            Data::Range(range) => range.size,
+            Data::Range(range) => range.whole(),
             Data::Alone { size, .. } => *size,
         };
         self.size_fits(entry_size)?;
@@ -1097,10 +1284,13 @@ impl EntryStream for PackageEntries<'_> {
                     Err(error @ ArchiveError::EntryNotFound(_)) => return Err(error),
                     Err(_) => continue,
                 };
+                if self.session.locked(id) {
+                    return Err(ArchiveError::PasswordRequired { entry_id: Some(id) });
+                }
                 let known = match &data {
                     Data::None { .. } => continue,
                     Data::Range(range) => {
-                        total = total.saturating_add(range.size);
+                        total = total.saturating_add(range.whole());
                         !parts.insert(range.part)
                     }
                     Data::Alone { size, .. } => {

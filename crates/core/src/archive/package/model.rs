@@ -9,15 +9,18 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use super::super::code_page;
+use super::super::names;
 use super::super::stream::StreamFormat;
 use super::super::tar::part::{self, TarPart, TarPartEntries};
 use super::super::{
     AppleDoubleContent, ArchiveEntry, ArchiveError, CancellationToken, EntryFacts, EntryId,
-    EntryKind, EntryLink, FilenamePolicy, FormatDetail, ModifiedTime, NameProvenance, OpenPhase,
-    OpenProgress, OpenProgressSink, SkipReason,
+    EntryKind, EntryLink, FilenamePolicy, FormatDetail, ModifiedTime, NameProvenance,
+    NameResolution, NameState, OpenPhase, OpenProgress, OpenProgressSink, SkipReason,
 };
 use super::digest::Check;
 use super::input::{Layer, Part, Window};
+use crate::settings::hex_encode;
 
 /// The folder that holds what a package has besides the files it installs:
 /// control files, scripts, headers and receipts. `docs/packages.md` records
@@ -168,6 +171,50 @@ impl Owner {
     }
 }
 
+/// A code page of Windows, by its number.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct CodePage {
+    pub number: u32,
+    pub reason: CodePageReason,
+}
+
+/// What speaks for a code page.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum CodePageReason {
+    /// Only that it is the most common one.
+    MostCommon,
+    /// It fits what the archive says about the computer that made it.
+    Computer,
+    /// One of the languages of the archive. Others have another one.
+    OneLanguage,
+    /// Every language of the archive.
+    Languages,
+}
+
+/// A run of the file itself, with changes: what an installer copies from its
+/// own program when it writes the uninstaller.
+#[derive(Debug)]
+pub(super) struct Lead {
+    pub window: Window,
+    /// Offsets in the window and the bytes that go there, in this order.
+    pub patches: Vec<(u64, Vec<u8>)>,
+}
+
+impl Lead {
+    /// Make the changes to `bytes`, which are those at `at` in the window.
+    pub(super) fn patch(&self, at: u64, bytes: &mut [u8]) {
+        let end = at + bytes.len() as u64;
+        for (offset, new) in &self.patches {
+            let from = at.max(*offset);
+            let to = end.min(offset + new.len() as u64);
+            if from < to {
+                bytes[(from - at) as usize..(to - at) as usize]
+                    .copy_from_slice(&new[(from - offset) as usize..(to - offset) as usize]);
+            }
+        }
+    }
+}
+
 /// One member.
 #[derive(Clone, Debug)]
 pub(super) struct Item {
@@ -175,6 +222,9 @@ pub(super) struct Item {
     pub name: Vec<u8>,
     /// The format declares the name as UTF-8.
     pub utf8: bool,
+    /// Makes the path that the list shows from the decoded name, for a format
+    /// whose names are not paths of an archive.
+    pub path: Option<fn(&str) -> String>,
     /// The folder the document shows it in, with a slash at the end.
     pub folder: Option<Arc<str>>,
     pub kind: Kind,
@@ -182,11 +232,20 @@ pub(super) struct Item {
     pub target: Vec<u8>,
     /// The member of the same list whose data this hard link shares.
     pub shares: Option<usize>,
+    /// What the data starts with, when that is not in the part of the body.
+    pub lead: Option<Arc<Lead>>,
+    /// Another member has the same data in a solid part, so a pass keeps it
+    /// for the next one.
+    pub repeated: bool,
+    /// The whole data, the lead included.
     pub size: u64,
     /// Bytes the data takes in the file, where the member has its own.
     pub packed: Option<u64>,
     pub mode: Option<u32>,
     pub modified: Option<i64>,
+    /// The time on the clock of the packager, as if it were UTC, for a format
+    /// that does not record the zone.
+    pub clock: Option<i64>,
     pub owner: Owner,
     pub group: Owner,
     pub device: Option<(u32, u32)>,
@@ -202,6 +261,8 @@ pub(super) struct Item {
     /// The data was compared when the archive was opened, as part of
     /// something larger that a digest covers.
     pub compared: bool,
+    /// The call filter of Inno Setup is to be undone.
+    pub calls: bool,
     /// Facts of this format besides those above.
     pub facts: Vec<(&'static str, String)>,
     pub warnings: Vec<String>,
@@ -212,14 +273,18 @@ impl Item {
         Self {
             name,
             utf8: false,
+            path: None,
             folder: None,
             kind,
             target: Vec::new(),
             shares: None,
+            lead: None,
+            repeated: false,
             size: 0,
             packed: None,
             mode: None,
             modified: None,
+            clock: None,
             owner: Owner::default(),
             group: Owner::default(),
             device: None,
@@ -229,6 +294,7 @@ impl Item {
             check: None,
             attested: false,
             compared: false,
+            calls: false,
             facts: Vec::new(),
             warnings: Vec::new(),
         }
@@ -292,8 +358,13 @@ pub(super) struct Contents {
     /// Fingerprint of decoded tables when entry headers alone cannot
     /// identify the mapping from a displayed name to its stored data.
     pub index_digest: Option<[u8; 32]>,
+    /// The code page of names that are not UTF-8, when something in the
+    /// archive points to one.
+    pub code_page: Option<CodePage>,
     /// Thin AR members or installer chunks read from companion files.
     pub external: Option<Box<super::external::Files>>,
+    /// The password of an installer with encrypted files.
+    pub protection: Option<Box<super::inno::Protection>>,
     pub parts: Vec<Part>,
     pub sections: Vec<Section>,
     /// What Info shows for the document.
@@ -368,10 +439,6 @@ pub(super) struct Built {
     pub warnings: Vec<String>,
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 /// The entries of `contents`, with names read by `policy`. `replaces` says
 /// whether a later member of a name replaces an earlier one on extraction.
 pub(super) fn build(
@@ -405,7 +472,10 @@ pub(super) fn build(
                     .last()
                     .and_then(|layer| match layer {
                         Layer::Stream(format) => Some(*format),
-                        Layer::Apple(_) | Layer::SetupLzma => None,
+                        Layer::Apple(_)
+                        | Layer::SetupLzma
+                        | Layer::SetupLzma2
+                        | Layer::NsisBzip2 => None,
                     });
                 let first = built.entries.len() as EntryId;
                 let TarPartEntries {
@@ -443,8 +513,11 @@ pub(super) fn build(
             }
             Section::Items(items) => {
                 let first = built.entries.len() as EntryId;
+                let mut names = 0;
                 for (index, item) in items.iter().enumerate() {
-                    if index % 1024 == 0 {
+                    names += item.name.len();
+                    if index % 1024 == 0 || names > 1024 * 1024 {
+                        names = 0;
                         cancel.check()?;
                         progress.report(OpenProgress::entries(
                             OpenPhase::Listing,
@@ -463,7 +536,7 @@ pub(super) fn build(
                             "The name also occurs at entry {earlier}; extracting both writes the later one."
                         )),
                         Some(earlier) => entry.warnings.push(format!(
-                            "The name also occurs at entry {earlier}. Neither replaces the other: extracting both to one folder is refused, so extract them one at a time."
+                            "The name also occurs at entry {earlier}. Neither replaces the other: extracting both to one folder gives one of them a new name."
                         )),
                         None => {
                             seen.insert(entry.name.display.clone(), id);
@@ -487,6 +560,37 @@ pub(super) fn build(
     Ok(built)
 }
 
+fn in_code_page(raw: &[u8], page: CodePage) -> Option<NameResolution> {
+    if raw.is_ascii() {
+        return None;
+    }
+    let number = page.number;
+    let encoding = code_page::filename_encoding(number)?;
+    Some(NameResolution {
+        display: names::decode(raw, encoding)?,
+        encoding: Some(encoding),
+        provenance: NameProvenance::DetectedEncoding,
+        state: match page.reason {
+            CodePageReason::Languages => NameState::Resolved,
+            CodePageReason::MostCommon | CodePageReason::Computer | CodePageReason::OneLanguage => {
+                NameState::Provisional
+            }
+        },
+        diagnostics: vec![format!(
+            "The archive does not say how its names are encoded. This one is read in Windows code page {number}, {}. If it is wrong, select a filename encoding.",
+            match page.reason {
+                CodePageReason::MostCommon => "the most common one",
+                CodePageReason::Computer => "which fits the computer that made the archive",
+                CodePageReason::OneLanguage =>
+                    "which belongs to one of the languages of the archive",
+                CodePageReason::Languages => "which belongs to the language of the archive",
+            }
+        )],
+        candidates: Vec::new(),
+        selected_candidate: None,
+    })
+}
+
 fn entry(
     contents: &Contents,
     item: &Item,
@@ -495,7 +599,16 @@ fn entry(
     policy: &FilenamePolicy,
 ) -> ArchiveEntry {
     let choice = policy.choice_for(id);
-    let mut name = part::resolve(&item.name, item.utf8, choice);
+    let mut name = contents
+        .code_page
+        .filter(|_| !item.utf8 && choice.encoding.is_none())
+        .and_then(|page| in_code_page(&item.name, page))
+        .unwrap_or_else(|| part::resolve(&item.name, item.utf8, choice));
+    if let Some(path) = item.path
+        && name.provenance != NameProvenance::EscapedBytes
+    {
+        name.display = path(&name.display);
+    }
     if item.kind == Kind::Directory
         && name.provenance != NameProvenance::EscapedBytes
         && !name.display.ends_with('/')
@@ -539,13 +652,14 @@ fn entry(
         _ => (item.packed, item.codec),
     };
     let permissions = item.mode.map(|mode| mode & 0o7777);
+    let raw = hex_encode(&item.name);
     ArchiveEntry {
         id,
-        raw_name_hex: hex(&item.name),
+        raw_name_hex: raw.clone(),
         raw_extra_hex: String::new(),
         raw_comment_hex: String::new(),
         flags: 0,
-        raw_local_name_hex: hex(&item.name),
+        raw_local_name_hex: raw,
         raw_local_extra_hex: String::new(),
         local_flags: 0,
         compressed_size: packed.unwrap_or(0),
@@ -563,12 +677,12 @@ fn entry(
             .then_some(permissions)
             .flatten(),
         is_directory: kind == EntryKind::Directory,
-        encrypted: false,
+        encrypted: matches!(item.body, Body::Range { part, .. } if contents.parts[part].encrypted),
         local_header_offset: item.offset,
-        modified: item.modified.and_then(part::utc_text),
+        modified: item.modified.or(item.clock).and_then(part::utc_text),
         modified_time: ModifiedTime {
             utc_seconds: item.modified,
-            dos_seconds: None,
+            dos_seconds: item.clock,
         },
         warnings: item.warnings.clone(),
         container: EntryFacts {

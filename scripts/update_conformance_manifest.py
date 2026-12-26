@@ -1208,16 +1208,22 @@ def read_aar(data):
     return python_tool(), rows
 
 
-def read_inno(data, scratch):
-    """Read the Unicode fixture without running the setup program."""
+def read_inno(data, scratch, password):
+    """Read the files under {app} without running the setup program."""
     reader = program(["innoextract"])
     version = subprocess.check_output([reader, "--version"], text=True).splitlines()[0]
     setup = scratch / "Notes.exe"
     setup.write_bytes(data)
     out = scratch / "payloads"
-    subprocess.run([reader, "--silent", "-d", out, setup], check=True)
+    options = []
+    if password:
+        key = scratch / "password"
+        key.write_text(password, encoding="utf-8")
+        options = ["--password-file", key]
+    subprocess.run([reader, *options, "--silent", "-d", out, setup], check=True)
     files = tree_bytes(out)
-    paths = ["Guides/First.txt", "Guides/Second.txt", "Notes.txt"]
+    listed = subprocess.check_output([reader, "--list", setup], text=True)
+    paths = re.findall(r'^ - "app/(.+?)"', listed, re.MULTILINE)
     if files.keys() != {"app/" + path for path in paths}:
         raise SystemExit("Unexpected Inno Setup payload")
     rows = [entry(path, "file", files["app/" + path]) for path in paths]
@@ -1458,7 +1464,7 @@ def expectations(fixture, manifest, scratch):
     elif format_id == "aar":
         reader, entries = read_aar(data)
     elif format_id == "inno":
-        reader, entries = read_inno(data, scratch)
+        reader, entries = read_inno(data, scratch, fixture.get("password"))
     elif format_id == "nsis":
         reader, entries = read_nsis(data, scratch)
     elif format_id == "ole-cfb":

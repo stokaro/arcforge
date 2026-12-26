@@ -10,15 +10,30 @@ use serde::Serialize;
 use super::EntryId;
 use super::zip_metadata::policy::is_alignment_tail;
 
+mod dos_pages;
+
 /// Explicit filename codecs. Serialization uses each registry entry's canonical name.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FilenameEncoding {
     Utf8,
     Cp437,
+    Cp737,
+    Cp775,
     Cp850,
+    Cp852,
+    Cp857,
+    Cp862,
     Cp866,
+    Windows874,
+    Windows1250,
     Windows1251,
     Windows1252,
+    Windows1253,
+    Windows1254,
+    Windows1255,
+    Windows1256,
+    Windows1257,
+    Windows1258,
     Koi8R,
     Koi8U,
     ShiftJis,
@@ -44,10 +59,23 @@ impl FilenameEncoding {
     pub const ALL: &[Self] = &[
         Self::Utf8,
         Self::Cp437,
+        Self::Cp737,
+        Self::Cp775,
         Self::Cp850,
+        Self::Cp852,
+        Self::Cp857,
+        Self::Cp862,
         Self::Cp866,
+        Self::Windows874,
+        Self::Windows1250,
         Self::Windows1251,
         Self::Windows1252,
+        Self::Windows1253,
+        Self::Windows1254,
+        Self::Windows1255,
+        Self::Windows1256,
+        Self::Windows1257,
+        Self::Windows1258,
         Self::Koi8R,
         Self::Koi8U,
         Self::ShiftJis,
@@ -70,11 +98,41 @@ impl FilenameEncoding {
                 &["ibm437"],
                 "zip-rs 9.8.2 CP437 table; bytes 0x00..0x7f retain their code points",
             ),
+            Self::Cp737 => (
+                "cp737",
+                "CP737 (DOS Greek)",
+                &["ibm737"],
+                "Unicode's Microsoft CP737.TXT table, from CPython's cp737 codec; all 256 bytes defined",
+            ),
+            Self::Cp775 => (
+                "cp775",
+                "CP775 (DOS Baltic)",
+                &["ibm775"],
+                "Unicode's Microsoft CP775.TXT table, from CPython's cp775 codec; all 256 bytes defined",
+            ),
             Self::Cp850 => (
                 "cp850",
                 "CP850 (DOS Latin-1)",
                 &["ibm850", "850", "csPC850Multilingual"],
                 "Unicode cp850_DOSLatin1 table 2.00 (1996-04-24); all 256 bytes defined",
+            ),
+            Self::Cp852 => (
+                "cp852",
+                "CP852 (DOS Central European)",
+                &["ibm852"],
+                "Unicode's Microsoft CP852.TXT table, from CPython's cp852 codec; all 256 bytes defined",
+            ),
+            Self::Cp857 => (
+                "cp857",
+                "CP857 (DOS Turkish)",
+                &["ibm857"],
+                "Unicode's Microsoft CP857.TXT table, from CPython's cp857 codec; 0xD5, 0xE7 and 0xF2 are undefined",
+            ),
+            Self::Cp862 => (
+                "cp862",
+                "CP862 (DOS Hebrew)",
+                &["ibm862"],
+                "Unicode's Microsoft CP862.TXT table, from CPython's cp862 codec; all 256 bytes defined",
             ),
             Self::Cp866 => (
                 "cp866",
@@ -82,17 +140,65 @@ impl FilenameEncoding {
                 &["ibm866"],
                 "encoding_rs 0.8.44 IBM866 (WHATWG)",
             ),
+            Self::Windows874 => (
+                "windows-874",
+                "Windows-874 (Thai)",
+                &["cp874"],
+                "encoding_rs 0.8.44 windows-874 (WHATWG), including C1 mappings for historical holes; 0xDB..0xDE and 0xFC..0xFF are undefined",
+            ),
+            Self::Windows1250 => (
+                "windows-1250",
+                "Windows-1250 (Central European)",
+                &["cp1250"],
+                "encoding_rs 0.8.44 windows-1250 (WHATWG), including C1 mappings for historical holes",
+            ),
             Self::Windows1251 => (
                 "windows-1251",
-                "Windows-1251 (WHATWG)",
+                "Windows-1251 (Cyrillic)",
                 &["cp1251"],
                 "encoding_rs 0.8.44 windows-1251 (WHATWG), including 0x98 -> U+0098",
             ),
             Self::Windows1252 => (
                 "windows-1252",
-                "Windows-1252 (WHATWG)",
+                "Windows-1252 (Western European)",
                 &["cp1252"],
                 "encoding_rs 0.8.44 windows-1252 (WHATWG), including C1 mappings for historical holes",
+            ),
+            Self::Windows1253 => (
+                "windows-1253",
+                "Windows-1253 (Greek)",
+                &["cp1253"],
+                "encoding_rs 0.8.44 windows-1253 (WHATWG), including C1 mappings for historical holes; 0xAA, 0xD2 and 0xFF are undefined",
+            ),
+            Self::Windows1254 => (
+                "windows-1254",
+                "Windows-1254 (Turkish)",
+                &["cp1254"],
+                "encoding_rs 0.8.44 windows-1254 (WHATWG), including C1 mappings for historical holes",
+            ),
+            Self::Windows1255 => (
+                "windows-1255",
+                "Windows-1255 (Hebrew)",
+                &["cp1255"],
+                "encoding_rs 0.8.44 windows-1255 (WHATWG), including C1 mappings for historical holes and 0xCA -> U+05BA; 0xD9..0xDF, 0xFB, 0xFC and 0xFF are undefined",
+            ),
+            Self::Windows1256 => (
+                "windows-1256",
+                "Windows-1256 (Arabic)",
+                &["cp1256"],
+                "encoding_rs 0.8.44 windows-1256 (WHATWG), all 256 bytes defined",
+            ),
+            Self::Windows1257 => (
+                "windows-1257",
+                "Windows-1257 (Baltic)",
+                &["cp1257"],
+                "encoding_rs 0.8.44 windows-1257 (WHATWG), including C1 mappings for historical holes; 0xA1 and 0xA5 are undefined",
+            ),
+            Self::Windows1258 => (
+                "windows-1258",
+                "Windows-1258 (Vietnamese)",
+                &["cp1258"],
+                "encoding_rs 0.8.44 windows-1258 (WHATWG), including C1 mappings for historical holes",
             ),
             Self::Koi8R => (
                 "koi8-r",
@@ -862,10 +968,23 @@ pub(super) fn decode(raw: &[u8], encoding: FilenameEncoding) -> Option<String> {
     let decoder = match encoding {
         FilenameEncoding::Utf8 => return std::str::from_utf8(raw).ok().map(str::to_owned),
         FilenameEncoding::Cp437 => return Some(decode_cp437(raw)),
+        FilenameEncoding::Cp737 => return decode_dos(raw, &dos_pages::CP737_HIGH),
+        FilenameEncoding::Cp775 => return decode_dos(raw, &dos_pages::CP775_HIGH),
         FilenameEncoding::Cp850 => return Some(decode_single_byte(raw, &CP850_HIGH)),
+        FilenameEncoding::Cp852 => return decode_dos(raw, &dos_pages::CP852_HIGH),
+        FilenameEncoding::Cp857 => return decode_dos(raw, &dos_pages::CP857_HIGH),
+        FilenameEncoding::Cp862 => return decode_dos(raw, &dos_pages::CP862_HIGH),
         FilenameEncoding::Cp866 => encoding_rs::IBM866,
+        FilenameEncoding::Windows874 => encoding_rs::WINDOWS_874,
+        FilenameEncoding::Windows1250 => encoding_rs::WINDOWS_1250,
         FilenameEncoding::Windows1251 => encoding_rs::WINDOWS_1251,
         FilenameEncoding::Windows1252 => encoding_rs::WINDOWS_1252,
+        FilenameEncoding::Windows1253 => encoding_rs::WINDOWS_1253,
+        FilenameEncoding::Windows1254 => encoding_rs::WINDOWS_1254,
+        FilenameEncoding::Windows1255 => encoding_rs::WINDOWS_1255,
+        FilenameEncoding::Windows1256 => encoding_rs::WINDOWS_1256,
+        FilenameEncoding::Windows1257 => encoding_rs::WINDOWS_1257,
+        FilenameEncoding::Windows1258 => encoding_rs::WINDOWS_1258,
         FilenameEncoding::Koi8R => encoding_rs::KOI8_R,
         FilenameEncoding::Koi8U => encoding_rs::KOI8_U,
         FilenameEncoding::ShiftJis => encoding_rs::SHIFT_JIS,
@@ -929,6 +1048,11 @@ fn escaped(value: &str, backslash: &str) -> String {
 // Full upstream license and source mapping: licenses/zip-rs-MIT.txt, docs/zip-browser.md.
 fn decode_cp437(raw: &[u8]) -> String {
     decode_single_byte(raw, &CP437_HIGH)
+}
+
+fn decode_dos(raw: &[u8], high: &[char; 128]) -> Option<String> {
+    let text = decode_single_byte(raw, high);
+    (!text.contains(dos_pages::UNDEFINED)).then_some(text)
 }
 
 fn decode_single_byte(raw: &[u8], high: &[char; 128]) -> String {

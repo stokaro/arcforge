@@ -95,14 +95,19 @@ impl Resources {
             at = found;
         }
         let mut entry = [0; 16];
-        if !self.read(read, at, &mut entry)? || u32_at(&entry, 4) != 44 {
+        if !self.read(read, at, &mut entry)? {
+            return Ok(None);
+        }
+        // The record before Inno Setup 6.5, and the one since.
+        let length = u64::from(u32_at(&entry, 4));
+        if !matches!(length, 44 | 64) {
             return Ok(None);
         }
         let Some(delta) = u64::from(u32_at(&entry, 0)).checked_sub(self.rva) else {
             return Ok(None);
         };
         let mut signature = [0; 6];
-        if delta + 44 <= self.size
+        if delta + length <= self.size
             && self.read(read, delta, &mut signature)?
             && &signature == b"rDlPtS"
         {

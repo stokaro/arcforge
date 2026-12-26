@@ -8,6 +8,7 @@ use std::sync::Arc;
 use super::format::{self, Record, Section, read_at, u32_at};
 use super::lzx::{Compression, Frames};
 use super::{FORMAT, LZX, STORED, invalid};
+use crate::archive::code_page;
 use crate::archive::members::{CHUNK, Costs, Decoded, MemberFormat, MemberSession, entries, hex};
 use crate::archive::names::{FilenameEncoding, decode};
 use crate::archive::provider::BudgetReader;
@@ -67,20 +68,10 @@ pub(super) struct Archive {
     damage: Option<String>,
 }
 
-/// The Windows code page of a language ID, as far as ArcForge decodes it.
-fn code_page(language: u32) -> Option<FilenameEncoding> {
-    // The low ten bits are the language, the others its region.
-    Some(match language & 0x3ff {
-        0x02 | 0x19 | 0x22 | 0x23 | 0x2f => FilenameEncoding::Windows1251,
-        0x03 | 0x06..=0x07 | 0x09..=0x0c | 0x0f..=0x10 | 0x13..=0x14 | 0x16 | 0x1d => {
-            FilenameEncoding::Windows1252
-        }
-        0x04 if matches!(language >> 10, 1 | 3 | 5) => FilenameEncoding::Big5,
-        0x04 => FilenameEncoding::Gbk,
-        0x11 => FilenameEncoding::ShiftJis,
-        0x12 => FilenameEncoding::EucKr,
-        _ => return None,
-    })
+/// The encoding of the Windows code page of a language ID.
+fn encoding(language: u32) -> Option<FilenameEncoding> {
+    // The high word says how the language sorts.
+    code_page::filename_encoding(code_page::of_language(language as u16)?)
 }
 
 /// Read what `/#SYSTEM` says. It is no part of the files, so nothing that is
@@ -118,7 +109,7 @@ fn about(
         let value = value.split(|&byte| byte == 0).next().unwrap_or_default();
         let text = std::str::from_utf8(value).map(str::to_owned).ok();
         // Another language's title is in the code page of that language.
-        text.or_else(|| decode(value, code_page(about.language?)?))
+        text.or_else(|| decode(value, encoding(about.language?)?))
             .filter(|text| !text.is_empty())
     };
     (about.topic, about.title, about.program) = (text(2), text(3), text(9));

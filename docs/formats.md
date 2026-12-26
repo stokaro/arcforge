@@ -1233,17 +1233,17 @@ Epic #6 row: MSI/MSM tables and logical payload tree. Provider: `compound-rs`. S
 
 ### NSIS installer (`nsis`)
 
-Epic #6 row: NSIS. Provider: `package-rs`. NSIS 3 Unicode file-only layouts with an installer CRC32. Custom actions, dynamic names, bzip2 and uninstallers are outside this subset. See [Installer files](installer-files.md#nsis).
+Epic #6 row: NSIS. Provider: `package-rs`. The script is read and never run, so folders that only the installer knows keep the name of their variable. Unicode builds of NSIS 2 and changed builds with another header layout are named and not read. See [Installer files](installer-files.md#nsis).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
 | detect | partial |  | The Nullsoft first header at the end of a PE image. Open As keeps the enclosing program available. |
-| list | partial |  | Static file records in NSIS 3 Unicode installers. The header appears separately under Installer data. |
-| metadata | partial |  | Reconstructed paths under $INSTDIR with the instruction offset in Header.bin and the referenced data block. |
+| list | partial |  | Every data block of NSIS 3 installers, Unicode and ANSI, and of ANSI ones of NSIS 2, with the paths from the file records. The header and data without a record are under Installer data. |
+| metadata | partial |  | Paths with their variables, dates, languages, the instruction offset in Header.bin and the data block. Names in ANSI installers can be read in another encoding. |
 | read_stream | partial |  | Read individual file contents or the decoded header. Solid blocks decode from the beginning. |
-| raw_extract | partial |  | Copy the file data by entry ID without running the setup program. Duplicate destinations stay distinct. |
+| raw_extract | partial |  | Copy the file data by entry ID without running the setup program. The uninstaller is put together from the program and its data. Duplicate destinations stay distinct. |
 | transformed_export | unsupported |  | No original script recovery. |
-| test | partial |  | Check the installer CRC32 on open, complete data frames and file offsets. There is no separate per-file checksum. |
+| test | partial |  | Check the installer CRC32 on open, if there is one, complete data frames and file offsets. There is no separate per-file checksum. |
 | create | unsupported |  | Read only: a package is made by its system's own tools, which fill in what its package manager checks. |
 | rewrite | unsupported |  | Read only: a changed package would no longer match its signature and its package manager's checks. |
 | repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
@@ -1261,41 +1261,42 @@ Epic #6 row: NSIS. Provider: `package-rs`. NSIS 3 Unicode file-only layouts with
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Uncompressed blocks. |
 | deflate | partial | unsupported |  | NSIS zlib, per block and solid. |
+| bzip2 | partial | unsupported |  | NSIS bzip2, which has no checksums, per block and solid. |
 | lzma | partial | unsupported |  | NSIS LZMA without filters, per block and solid. |
 
 ### Inno Setup installer (`inno`)
 
-Epic #6 row: Inno Setup. Provider: `package-rs`. File-only installers made with Inno Setup 6.0.5. Other layouts, scripts, password prompts, encryption and spanning multiple volumes are outside this subset. See [Installer files](installer-files.md#inno-setup).
+Epic #6 row: Inno Setup. Provider: `package-rs`. Installers of Inno Setup 5.5.0 to 7.1.1. Files that the compiler of 6.0.5 wrote confirm the reader. The other versions are tested with installers that the tests write. Older versions and modified editions are refused by name. Scripts are not read, and nothing runs. See [Installer files](installer-files.md#inno-setup).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
 | detect | partial |  | The PE resource points to the setup index. Open As keeps the enclosing program available. |
-| list | partial |  | Static files in the Unicode 6.0.0 layout. File paths are relative to the application folder. |
-| metadata | partial |  | Application name, version, file location, size, UTC modification time and SHA-1. |
-| read_stream | partial |  | Decode the selected file. Files in a solid chunk require decoding from its beginning. |
+| list | partial |  | Every file whose data is in the installer, with the constant that setup replaces as its first folder. Files with conditions are listed. Shortcuts, registry entries and other actions are counted in Info. |
+| metadata | partial |  | Application name and version. For a file its destination, conditions, version, modification time and SHA-1 or SHA-256. |
+| read_stream | partial |  | Decode the selected file and undo the filter for programs. Files in a solid chunk require decoding from its beginning. |
 | raw_extract | partial |  | Copy file data by entry ID without running the setup program. Duplicate names stay distinct. |
 | transformed_export | unsupported |  | No setup script export. |
-| test | partial |  | Check table CRC32 values on open and compare file bytes against their recorded SHA-1 digests. |
+| test | partial |  | Check table CRC32 values on open and compare file bytes against their recorded SHA-1 or SHA-256 digests. |
 | create | unsupported |  | Read only: a package is made by its system's own tools, which fill in what its package manager checks. |
 | rewrite | unsupported |  | Read only: a changed package would no longer match its signature and its package manager's checks. |
 | repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
 
 | Feature | Status | Issue | Note |
 | --- | --- | --- | --- |
-| content_encryption | unsupported |  | Encrypted files are not offered. |
-| header_encryption | unsupported |  | No encrypted headers. |
-| solid_streams | partial |  | Frames can share one compressed stream. A later file requires decoding its prefix. |
-| volumes | partial |  | Embedded data or one external -1.bin through the volume resolver. |
+| content_encryption | partial |  | ARC4 up to 6.3 and XChaCha20 from 6.4 on. The setup data has a value to check the password with. |
+| header_encryption | partial |  | The full encryption of 6.5 and later. The list needs the password. |
+| solid_streams | partial |  | Files can share one compressed chunk. A later file requires decoding its prefix. |
+| volumes | partial |  | Data files beside the setup program, NAME-1.bin and on or NAME-1a.bin and on, through the volume resolver. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Relative file names, content and UTC modification times. No setup actions. |
+| metadata_preservation | partial |  | File names, content and modification times. A time without a zone is shown as it is stored. No setup actions. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Uncompressed chunks. |
 | deflate | partial | unsupported |  | Zlib streams in independent and solid chunks. |
 | bzip2 | partial | unsupported |  | Bzip2 chunks. |
-| lzma | partial | unsupported |  | LZMA without filters, independent or solid. |
-| lzma2 | partial | unsupported |  | LZMA2 with an 8 MiB dictionary, independent or solid. |
+| lzma | partial | unsupported |  | LZMA, independent or solid, with any dictionary. |
+| lzma2 | partial | unsupported |  | LZMA2, independent or solid, with any dictionary. |
 
 ### InstallShield Cabinet (`installshield-cab`)
 

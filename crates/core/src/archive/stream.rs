@@ -49,7 +49,7 @@ pub(super) use decode::{
     is_padding, read_facts_with_xz_windows,
 };
 #[cfg(not(arcforge_variant = "unpacker-free"))]
-pub(super) use decode::{lzma_lc_lp, lzma_memory};
+pub(super) use decode::{lzma_lc_lp, lzma_memory, lzma_memory_for, lzma2_memory_for, lzma2_window};
 pub(super) use encode::deflate::{
     Backend as DeflateBackend, zip_way as zip_deflate_way, zlib_flevel,
 };

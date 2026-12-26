@@ -226,6 +226,29 @@ fn unresolved_placement_returns_revision_bound_resolution_options_without_output
     assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 1);
 }
 
+/// The name is read in Windows-1251, so accepting it as CP437 would change it.
+#[test]
+fn a_provisional_name_in_another_code_page_is_not_offered_as_cp437() {
+    let fixture = Fixture::new();
+    let source = fixture.0.join("setup.exe");
+    let installer = include_bytes!("../../../tests/fixtures/nsis/ansi-russian-english.bin");
+    fs::write(&source, installer).unwrap();
+    let destination = fixture.0.join("output");
+    let output = destination.to_str().unwrap();
+    let result = failure(cli("extract", &source, &["--json", "--output", output]));
+    let entry = &result["data"]["filename_resolution"]["entries"][0];
+    assert_eq!(entry["display"], "Привет.txt");
+    assert_eq!(entry["accept_current_cp437"], Value::Null);
+    assert!(!destination.exists());
+    let options = ["--json", "--filename-encoding", "cp1251"];
+    success(cli(
+        "extract",
+        &source,
+        &[&options[..], &["--output", output]].concat(),
+    ));
+    assert!(destination.join("Привет.txt").is_file());
+}
+
 #[test]
 fn conversion_previews_full_effects_then_saves_a_readable_utf8_copy_with_same_payloads() {
     let fixture = Fixture::new();

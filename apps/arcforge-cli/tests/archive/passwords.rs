@@ -145,6 +145,37 @@ fn one_password_from_standard_input_opens_an_encrypted_inner_archive() {
     assert_eq!(failure["data"]["inner"]["name"], "enc.rar");
 }
 
+/// A format with a value to check the password with refuses a wrong one when
+/// the archive opens, also as an inner archive that gets the outer one. The
+/// list itself needs none.
+#[test]
+fn a_wrong_password_for_the_files_is_refused_at_open() {
+    let fixture = Fixture::new();
+    let inno = fixture.0.join("setup.exe");
+    let bytes = include_bytes!("../../../../tests/fixtures/inno/encrypted.bin");
+    fs::write(&inno, bytes).unwrap();
+    for path in [vendored("rar50/password_aes.rar", &fixture), inno] {
+        let name = path.file_name().unwrap().to_str().unwrap();
+        let zip = format!("{name}.zip");
+        let content = fs::read(&path).unwrap();
+        let outer = super::nested::create_zip(&fixture.0, &zip, &[(name, &content)]);
+        for (path, options) in [
+            (&path, &["--json"][..]),
+            (&outer, &["--json", "--inner", "0"]),
+        ] {
+            let open = cli("list", path, options);
+            assert!(open.status.success(), "{name}: {}", text(&open));
+            let options = [options, &["--password-stdin"]].concat();
+            let wrong = archive_command("list", path, &options, "wrong\n");
+            assert_eq!(wrong.status.code(), Some(14), "{name}: {}", text(&wrong));
+            let failure: Value = serde_json::from_slice(&wrong.stderr).unwrap();
+            let error = &failure["data"]["error"];
+            assert_eq!(error["kind"], "wrong_password", "{name}: {failure}");
+            assert_eq!(error["detail"]["evidence"], "check_value");
+        }
+    }
+}
+
 #[test]
 fn encrypted_files_extract_with_the_password_and_not_without() {
     let fixture = Fixture::new();
