@@ -711,8 +711,8 @@ fn members_that_hold_more_than_metadata_are_ordinary_files() {
         }
     }
 
-    // `._.` that holds more than metadata is a file named `._.`, which the
-    // path policy refuses, as before: nothing is written.
+    // `._.` that holds more than metadata is a file named `._.`, which gets
+    // another name.
     let (payload, _) = &cases[0];
     let root = Raw::default()
         .file(Magic::Ustar, "./._.", payload)
@@ -722,18 +722,16 @@ fn members_that_hold_more_than_metadata_are_ordinary_files() {
     let archive = folder.write("root.tar", &root);
     let snapshot = open(&archive).unwrap();
     assert_eq!(snapshot.apple_double(id(&snapshot, "._.")), None);
-    let error = extract(
+    let report = extract(
         &snapshot,
         ExtractionSelection::All,
         &folder.path("root"),
         &ExtractionOptions::default(),
     )
-    .unwrap_err();
-    assert!(
-        matches!(&error, ArchiveError::UnsafeEntryPath { reason, .. } if reason.contains("trailing dot")),
-        "{error:?}"
-    );
-    assert!(!folder.path("root").exists());
+    .unwrap();
+    assert_eq!(report.changed_names[0].path, "._.");
+    assert_eq!(&fs::read(folder.path("root").join(".__")).unwrap(), payload);
+    assert!(!folder.path("root").join("._.").exists());
 }
 
 /// The name of the only item in `folder`.
@@ -799,8 +797,8 @@ fn other_names_with_a_trailing_dot_or_a_colon_follow_the_system() {
     };
     assert_eq!(only_name(&folder.path("colon")), written);
 
-    // `._.` below a folder that is not in the archive is no metadata, and
-    // its trailing dot is refused as before.
+    // `._.` below a folder that is not in the archive is no metadata. It
+    // gets another name, because macOS keeps that of a folder there.
     let unpaired = Raw::default()
         .file(
             Magic::Ustar,
@@ -811,15 +809,14 @@ fn other_names_with_a_trailing_dot_or_a_colon_follow_the_system() {
     let archive = folder.write("unpaired.tar", &unpaired);
     let snapshot = open(&archive).unwrap();
     assert_eq!(snapshot.apple_double(0), None);
-    assert!(matches!(
-        extract(
-            &snapshot,
-            ExtractionSelection::All,
-            &folder.path("out"),
-            &ExtractionOptions::default(),
-        ),
-        Err(ArchiveError::UnsafeEntryPath { .. })
-    ));
+    let result = extract(
+        &snapshot,
+        ExtractionSelection::All,
+        &folder.path("out"),
+        &ExtractionOptions::default(),
+    );
+    result.unwrap();
+    assert_eq!(only_name(&folder.path("out").join("Missing")), ".__");
 }
 
 /// Keep as ._ Files writes each member as an ordinary file with its exact

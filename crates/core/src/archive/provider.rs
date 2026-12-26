@@ -21,6 +21,7 @@ pub(super) use create::{
 };
 mod file_metadata;
 mod headers;
+pub(in crate::archive) use headers::no_end_record;
 mod io;
 mod package;
 mod payload;
@@ -85,21 +86,22 @@ use zip::read::{ArchiveOffset, Config};
 use zip::unstable::read::ZipIterable;
 
 use super::extraction::damaged::unread;
+use super::names::{NameOrigin, in_code_page, resolve_names_from};
 use super::source::{ReadMeter, ReadSource};
 use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveContents, ArchiveEdits, ArchiveEntry,
     ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSession, ArchiveStream, CancellationToken,
     CommentChoice, DecoderMemory, EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind,
     EntryLink, FilenameChoice, FilenamePolicy, FormatCapabilities, HeaderNameEvidence,
-    ModifiedTime, NameState, OpenPhase, OpenProgress, OpenProgressSink, OpenedArchive,
-    PasswordStatus, ProviderDescriptor, ProviderSource, Publication, StreamLimits,
-    Utf8EntryMetadata, WrittenArchive, resolve_names,
+    ModifiedTime, NameProvenance, NameState, OpenPhase, OpenProgress, OpenProgressSink,
+    OpenedArchive, PasswordStatus, ProviderDescriptor, ProviderSource, Publication, StreamLimits,
+    Utf8EntryMetadata, WrittenArchive,
 };
 use crate::settings::hex_encode as hex;
 use crypt::Encryption;
 use headers::{
-    CentralRecord, Footer, LocalRecord, checked_end, invalid, preflight, read_central, read_local,
-    u16_at, u32_at, u64_at, zip64_extra, zip64_value,
+    Behind, CentralRecord, Footer, LocalRecord, before_other_data, checked_end, invalid, preflight,
+    read_central, read_local, u16_at, u32_at, u64_at, zip64_extra, zip64_value,
 };
 pub(super) use io::BudgetReader;
 #[cfg(test)]
@@ -424,6 +426,10 @@ struct SourceState {
     password: Mutex<Option<SessionPassword>>,
     /// The file has an Android signing block before its directory.
     apk_signed: bool,
+    /// Some name declares no encoding and is not UTF-8.
+    code_page_names: bool,
+    /// What is behind the archive in its file.
+    behind: Behind,
 }
 
 impl SourceState {
@@ -565,6 +571,20 @@ impl SourceState {
                 signatures.push(kind.label());
             }
         }
+        if self.window.first_entry != 0 {
+            push("Data before the archive", bytes(self.window.first_entry));
+        }
+        if self.behind.bytes != 0 {
+            let zeros = if self.behind.only_zeros {
+                ", all of them zero"
+            } else {
+                ""
+            };
+            push(
+                "Data behind the archive",
+                format!("{}{zeros}", bytes(self.behind.bytes)),
+            );
+        }
         if !signatures.is_empty() {
             push(
                 "Signed",
@@ -597,9 +617,11 @@ impl SourceState {
         // A ZIP in part of a file would be saved without the rest of it.
         // A split ZIP is read only: its directory is rewritten in memory.
         // An Android package's signing block covers every byte of it.
+        // Neither would what is in front of the first entry be saved.
         if self.footer.has_zip64_extension
             || self.apk_signed
             || self.set.is_some()
+            || self.window.first_entry != 0
             || self.window.start() != 0
             || self.window.len() != self.stamp.get().len
         {
@@ -619,6 +641,22 @@ struct ProviderRecord {
 }
 
 impl ProviderRecord {
+    fn central_name(&self) -> HeaderNameEvidence<'_> {
+        HeaderNameEvidence {
+            raw: &self.raw.name,
+            flags: self.raw.flags(),
+            extra: &self.raw.extra,
+        }
+    }
+
+    fn local_name(&self) -> HeaderNameEvidence<'_> {
+        HeaderNameEvidence {
+            raw: &self.local.name,
+            flags: self.local.flags(),
+            extra: &self.local.extra,
+        }
+    }
+
     /// The method the entry's data was compressed with, under any
     /// encryption.
     fn method(&self) -> u16 {
@@ -871,10 +909,19 @@ fn read_zip_from(
         path,
         identity,
         stamp,
-        window,
+        mut window,
         set,
     } = origin;
-    let footer = preflight(&mut reader, window, limits)?;
+    let mut behind = Behind::default();
+    let mut footer = preflight(&mut reader, window, limits);
+    if footer == Err(no_end_record())
+        && let Some((part, rest)) = before_other_data(&mut reader, window, limits)?
+    {
+        (window, behind) = (part, rest);
+        reader.show_only(window.len());
+        footer = preflight(&mut reader, window, limits);
+    }
+    let footer = footer?;
     validate_policy(policy, Some(footer.count))?;
     #[cfg(test)]
     if let Some(hook) = mutation_hook {
@@ -1041,8 +1088,16 @@ fn read_zip_from(
     let stamp = stamp.get();
     let metadata_revision = evidence_revision(&fingerprint, &records, window, stamp.len);
     let name_timeout = files.reader_mut().remaining_time();
+    let code_page_names = records
+        .iter()
+        .any(|record| in_code_page(record.central_name()) && in_code_page(record.local_name()));
+    let listed = Listed {
+        path: &path,
+        records: &records,
+        code_page_names,
+    };
     let (entries, compressed_size, uncompressed_size) =
-        build_entries(&records, policy, cancel, name_timeout, progress)?;
+        build_entries(&listed, policy, cancel, name_timeout, progress)?;
     let opened_read = files.reader_mut().bytes_read();
     Ok(OpenedZip {
         contents: ArchiveContents {
@@ -1066,6 +1121,8 @@ fn read_zip_from(
             opened_read,
             password: Mutex::new(None),
             apk_signed,
+            code_page_names,
+            behind,
         },
     })
 }
@@ -1155,7 +1212,34 @@ impl ArchiveSession for SourceState {
     }
 
     fn disabled_reason(&self, capability: ArchiveCapability) -> Option<String> {
-        (self.apk_signed && EDITING.contains(&capability)).then(|| APK_SIGNED.to_owned())
+        if !EDITING.contains(&capability) {
+            return None;
+        }
+        if self.apk_signed {
+            return Some(APK_SIGNED.to_owned());
+        }
+        let what = match (self.window.first_entry, self.behind.bytes) {
+            (0, 0) => return None,
+            (first, 0) => format!("{} before its first entry", bytes(first)),
+            (0, behind) => format!("{} behind its end", bytes(behind)),
+            (first, behind) => format!(
+                "{} before its first entry and {} behind its end",
+                bytes(first),
+                bytes(behind)
+            ),
+        };
+        Some(format!(
+            "this ZIP file has {what}, which a save would lose. Extract its files and create a new archive to change it"
+        ))
+    }
+
+    fn unlisted_part(&self) -> Option<String> {
+        let Behind {
+            bytes: count,
+            only_zeros,
+        } = self.behind;
+        (count != 0 && !only_zeros)
+            .then(|| format!("its file also has {} behind the archive", bytes(count)))
     }
 
     fn source_length(&self) -> Option<u64> {
@@ -1281,7 +1365,11 @@ impl ArchiveSession for SourceState {
         // Reading the names another way is a listing the user waits for and
         // can cancel, so it has no time limit.
         let (entries, _, _) = build_entries(
-            &self.records,
+            &Listed {
+                path: &self.path,
+                records: &self.records,
+                code_page_names: self.code_page_names,
+            },
             policy,
             cancel,
             ArchiveLimits::user_started().operation_timeout,
@@ -1556,6 +1644,12 @@ impl ArchiveSession for SourceState {
     }
 }
 
+/// A number of bytes in a sentence.
+fn bytes(count: u64) -> String {
+    let digits = super::source::group_digits(count);
+    format!("{digits} byte{}", if count == 1 { "" } else { "s" })
+}
+
 fn supports_codec(method: u16) -> bool {
     CODECS.iter().any(|&(id, _)| id == method)
 }
@@ -1690,8 +1784,19 @@ fn validate_policy(policy: &FilenamePolicy, count: Option<u64>) -> Result<(), Ar
     Ok(())
 }
 
+/// What the entries of a list are made from.
+struct Listed<'a> {
+    path: &'a Path,
+    records: &'a [ProviderRecord],
+    code_page_names: bool,
+}
+
 fn build_entries(
-    records: &[ProviderRecord],
+    &Listed {
+        path,
+        records,
+        code_page_names,
+    }: &Listed<'_>,
     policy: &FilenamePolicy,
     cancel: &CancellationToken,
     timeout: std::time::Duration,
@@ -1724,7 +1829,7 @@ fn build_entries(
             ArchiveError::InvalidArchive("uncompressed-size total overflow".into())
         })?;
         let mut warnings = Vec::new();
-        let name = resolve_record_name(record, policy.choice_for(id));
+        let mut name = resolve_record_name(record, policy.choice_for(id), code_page_names);
         // The bytes alone do not tell a folder from a file whose last
         // character ends in 0x5c. The decoded name does.
         let kind = match entry_kind(record) {
@@ -1733,6 +1838,10 @@ fn build_entries(
             }
             kind => kind,
         };
+        if name.display.is_empty() && kind == EntryKind::File {
+            name.display = super::stream::unnamed_file(path);
+            name.provenance = NameProvenance::SourceName;
+        }
         if kind == EntryKind::Symlink {
             warnings.push("Symbolic-link metadata; preview reads its stored payload without following a target.".into());
         }
@@ -2022,7 +2131,12 @@ fn entry_kind(record: &ProviderRecord) -> EntryKind {
         && name.ends_with(b"\\")
         && (name.is_ascii() || record.raw.flags() & (1 << 11) != 0);
     let directory_hint = name.ends_with(b"/") || separator || attributes & 0x10 != 0;
-    let file_type = raw_unix_mode(record).unwrap_or(0) & 0o170_000;
+    let mode = raw_unix_mode(record).unwrap_or(0);
+    let file_type = if super::data_of_input(mode, record.raw.size) {
+        0o100_000
+    } else {
+        mode & 0o170_000
+    };
     match file_type {
         0o100_000 if directory_hint => EntryKind::Special,
         0o100_000 => EntryKind::File,
@@ -2053,12 +2167,9 @@ fn open_source_reader(
 ) -> Result<BudgetReader, ArchiveError> {
     if let Some(set) = &source.set {
         set.check_unchanged()?;
-        return Ok(BudgetReader::over_source(
-            Arc::clone(set),
-            None,
-            limits,
-            cancel,
-        ));
+        let mut reader = BudgetReader::over_source(Arc::clone(set), None, limits, cancel);
+        reader.show_only(source.window.len());
+        return Ok(reader);
     }
     let file =
         super::source::open_regular(&source.path).map_err(|_| ArchiveError::SourceChanged)?;
@@ -2243,23 +2354,32 @@ fn backslash_separates(record: &ProviderRecord) -> bool {
     !matches!(record.raw.header[5], 3 | 19)
 }
 
-fn resolve_record_name(record: &ProviderRecord, choice: FilenameChoice) -> super::NameResolution {
-    let mut name = resolve_names(
-        HeaderNameEvidence {
-            raw: &record.raw.name,
-            flags: record.raw.flags(),
-            extra: &record.raw.extra,
-        },
-        Some(HeaderNameEvidence {
-            raw: &record.local.name,
-            flags: record.local.flags(),
-            extra: &record.local.extra,
-        }),
+/// Whether the entry says that a program on DOS, Windows or OS/2 made it.
+fn from_code_page_system(record: &ProviderRecord) -> bool {
+    // FAT, HPFS, NTFS (10 at PKWARE, 11 at Info-ZIP) and VFAT.
+    matches!(record.raw.header[5], 0 | 6 | 10 | 11 | 14)
+}
+
+/// The name of `record`. `code_page_names` says that some name of the archive
+/// declares no encoding and is not UTF-8.
+fn resolve_record_name(
+    record: &ProviderRecord,
+    choice: FilenameChoice,
+    code_page_names: bool,
+) -> super::NameResolution {
+    let mut name = resolve_names_from(
+        record.central_name(),
+        Some(record.local_name()),
         choice,
+        NameOrigin {
+            code_page_system: from_code_page_system(record),
+            other_encoding: code_page_names,
+        },
     );
     if backslash_separates(record) {
         name.separate_backslashes();
     }
+    name.leave_out_current_folder();
     name
 }
 
@@ -2334,7 +2454,9 @@ fn validate_local_place(
         "selected compressed data",
     )?;
     if let Some(choice) = choice {
-        let name = resolve_record_name(record, choice);
+        // Where the headers agree, only the state of a chosen representation
+        // counts, which does not depend on the other names.
+        let name = resolve_record_name(record, choice, false);
         if name.state == NameState::Conflict {
             return invalid("selected filename declarations conflict");
         }
@@ -2369,22 +2491,19 @@ fn validate_descriptor(
         || u32_at(&local_sizes, 4) == u32::MAX;
     let central_sizes = u32_at(&raw.header, 20) == u32::MAX || u32_at(&raw.header, 24) == u32::MAX;
     // A central size sentinel may be the only width declaration. Do not
-    // treat a ZIP64 offset as evidence about the descriptor sizes.
+    // treat a ZIP64 offset as evidence about the descriptor sizes. Nothing
+    // declares the width in a ZIP64 file of bsdtar whose entries are small.
     let widths: &[bool] = if wide_required {
         &[true]
     } else if central_sizes {
         &[true, false]
     } else {
-        &[false]
+        &[false, true]
     };
     let minimum = if wide_required { 20 } else { 12 };
     checked_end(offset, minimum, directory_offset, "data descriptor")?;
     let mut bytes = [0; 24];
-    let available = (directory_offset - offset).min(if wide_required || central_sizes {
-        24
-    } else {
-        16
-    }) as usize;
+    let available = (directory_offset - offset).min(24) as usize;
     reader.read_at(offset, &mut bytes[..available])?;
     for &wide in widths {
         let length = if wide { 20 } else { 12 };

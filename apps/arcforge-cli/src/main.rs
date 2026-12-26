@@ -1784,10 +1784,13 @@ fn extraction_preview_output(
         &mut show_metadata_step(&line),
     );
     drop(line);
-    let preview = match previewed {
+    let mut preview = match previewed {
         Ok(preview) => preview,
         Err(error) => return filename_commands::operation_error(snapshot, error, json),
     };
+    if let Some(choice) = plan.and_then(|plan| plan.unasked_metadata) {
+        preview.cannot_ask_apple_double(choice);
+    }
     if json {
         let mut document = serde_json::json!({"kind":"extract_preview","data":preview});
         preset::Plan::add_to(plan, &mut document);
@@ -1828,6 +1831,7 @@ fn preview_text(preview: &ExtractionPreview) -> String {
     for name in &preview.changed_names {
         text.push_str(&changed_name_line(name));
     }
+    text.push_str(&relative_line(preview.relative_paths));
     for item in &preview.apple_double {
         use arcforge_core::archive::AppleDoubleAction;
         let action = match &item.action {
@@ -1891,6 +1895,17 @@ fn preview_text(preview: &ExtractionPreview) -> String {
         );
     }
     text
+}
+
+/// How many paths lost the start, or the parts, that no path below the
+/// destination has.
+fn relative_line(paths: u64) -> String {
+    match paths {
+        0 => String::new(),
+        count => format!(
+            "Paths made relative to the destination: {count} (without the first /, a drive, or empty, . and .. parts)\n"
+        ),
+    }
 }
 
 /// The path in the archive, the new path, and why the first cannot be used.
@@ -1979,6 +1994,7 @@ fn skip_reason(reason: arcforge_core::archive::SkipReason) -> &'static str {
         R::LinkTargetOutside => "link target is outside the destination",
         R::LinkTargetUnsupported => "link target cannot be written safely",
         R::LinkNotCreated => "the system did not create the link",
+        R::UnsafePath => "its path leads out of the destination or is too long",
         R::SpecialFile => "devices and FIFOs are not created",
         R::UnknownType => "the entry type has no file to create",
         R::LinkUnresolved => "the hard link names no file in the archive",
@@ -2002,21 +2018,44 @@ fn block_reason(reason: arcforge_core::archive::BlockReason) -> &'static str {
     }
 }
 
+/// The last line of an extraction that lacks `left_out` entries.
+fn left_out_ending(report: &ExtractionReport, left_out: u64) -> String {
+    let entries = if left_out == 1 {
+        "1 entry".to_owned()
+    } else {
+        format!("{left_out} entries")
+    };
+    let why = if report.unread() == left_out {
+        " that ArcForge cannot read."
+    } else {
+        ". Each “Skipped” line above says why."
+    };
+    let nothing = if report.wrote_something() {
+        ""
+    } else {
+        "Nothing was extracted. "
+    };
+    format!("{nothing}Extraction finished without {entries}{why}")
+}
+
 fn extraction_report_output(
     snapshot_id: &str,
     metadata_revision: &str,
-    report: ExtractionReport,
+    mut report: ExtractionReport,
     json: bool,
     plan: Option<&preset::Plan>,
 ) -> Output {
+    if let Some(choice) = plan.and_then(|plan| plan.unasked_metadata) {
+        report.could_not_ask_apple_double(choice);
+    }
     if report.status == ExtractionStatus::Completed {
-        let unread = report.unread();
-        let code = if report.is_whole() {
+        let left_out = report.left_out();
+        let code = if report.is_complete() {
             0
         } else {
             integrity::UNVERIFIED
         };
-        let mut ending = match unread {
+        let mut ending = match left_out {
             0 if report.contents_in_doubt => {
                 "Extraction finished, but the archive is damaged, so the contents of the extracted files can be wrong."
                     .to_owned()
@@ -2029,14 +2068,13 @@ fn extraction_report_output(
                 "Extraction completed. Data verified for all extracted files.".to_owned()
             }
             0 => "Extraction completed.".to_owned(),
-            1 => "Extraction finished without 1 entry that ArcForge cannot read.".to_owned(),
-            _ => format!("Extraction finished without {unread} entries that ArcForge cannot read."),
+            _ => left_out_ending(&report, left_out),
         };
-        if unread > 0 && report.contents_in_doubt {
+        if left_out > 0 && report.contents_in_doubt {
             ending.push_str(
                 " The archive is damaged, so the contents of the extracted files can be wrong.",
             );
-        } else if unread > 0 && report.archive_damage.is_some() {
+        } else if left_out > 0 && report.archive_damage.is_some() {
             ending.push_str(" The archive is damaged, so more entries may be missing.");
         }
         let completed = match report.finished() {
@@ -2058,7 +2096,7 @@ fn extraction_report_output(
             Output {
                 code,
                 text: format!(
-                    "Snapshot: {}\nMetadata revision: {}\nDestination: {}\nCompleted entries: {}\nFiles written: {}\n{}Directories created: {}\nBytes written: {}\n{}{}\n{}",
+                    "Snapshot: {}\nMetadata revision: {}\nDestination: {}\nCompleted entries: {}\nFiles written: {}\n{}Directories created: {}\nBytes written: {}\n{}{}{}\n",
                     snapshot_id,
                     metadata_revision,
                     escape_display(&report.destination),
@@ -2068,8 +2106,8 @@ fn extraction_report_output(
                     report.directories_created,
                     report.bytes_written,
                     placement_lines(&report),
-                    ending,
                     warning_lines(&report.warnings),
+                    ending,
                 ),
             }
         };
@@ -2160,6 +2198,7 @@ fn placement_lines(report: &ExtractionReport) -> String {
     for name in &report.changed_names {
         text.push_str(&changed_name_line(name));
     }
+    text.push_str(&relative_line(report.relative_paths));
     for skipped in &report.skipped {
         let _ = writeln!(
             text,
@@ -3522,6 +3561,7 @@ mod tests {
                 replaced: Vec::new(),
                 kept_both: Vec::new(),
                 changed_names: Vec::new(),
+                relative_paths: 0,
                 outputs: Vec::new(),
                 skipped: Vec::new(),
                 damage: None,
@@ -3577,6 +3617,7 @@ mod tests {
             replaced: Vec::new(),
             kept_both: Vec::new(),
             changed_names: Vec::new(),
+            relative_paths: 0,
             outputs: Vec::new(),
             skipped: Vec::new(),
             damage: None,
@@ -3626,6 +3667,7 @@ mod tests {
             replaced: Vec::new(),
             kept_both: Vec::new(),
             changed_names: Vec::new(),
+            relative_paths: 0,
             outputs: Vec::new(),
             skipped: Vec::new(),
             damage: None,

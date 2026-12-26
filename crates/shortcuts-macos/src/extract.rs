@@ -164,7 +164,12 @@ pub(crate) fn run(request: &ExtractRequest, job: &Job) -> Result<Outcome, Failur
         },
     );
     let report = match extracted {
-        Ok(report) => report,
+        Ok(mut report) => {
+            if resolved.ask_apple_double {
+                report.could_not_ask_apple_double(options.apple_double);
+            }
+            report
+        }
         Err(error) => return Err(stage.discard(Failure::from(error))),
     };
     match report.status {
@@ -188,6 +193,18 @@ pub(crate) fn run(request: &ExtractRequest, job: &Job) -> Result<Outcome, Failur
             );
             if !report.crc32_verified {
                 message.push_str(" Some data had no checksum to compare.");
+            }
+            // Those that could not be read are not whole and end up below.
+            let not_created = report.left_out();
+            if not_created > 0 {
+                message.push_str(&format!(
+                    " {} not created.",
+                    count(
+                        usize::try_from(not_created).unwrap_or(usize::MAX),
+                        "item was",
+                        "items were"
+                    )
+                ));
             }
             for warning in &report.warnings {
                 message.push(' ');
@@ -284,7 +301,10 @@ fn remove_incomplete(root: &Path, report: &ExtractionReport) -> Option<String> {
 }
 
 fn is_unread(reason: SkipReason) -> bool {
-    matches!(reason, SkipReason::Damaged | SkipReason::NotRead)
+    matches!(
+        reason,
+        SkipReason::Damaged | SkipReason::NotRead | SkipReason::UnsafePath
+    )
 }
 
 /// The entries that could not be read or that a failed extraction did not

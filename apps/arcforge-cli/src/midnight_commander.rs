@@ -511,10 +511,14 @@ fn extract_batch(job: Job, cancel: &CancellationToken, mut batch: BatchReport) -
         }) {
             Ok(report) => {
                 let unread = report.unread();
-                if report.status == ExtractionStatus::Completed && !report.is_whole() {
+                let not_created = report.left_out() - unread;
+                if report.status == ExtractionStatus::Completed && !report.is_complete() {
                     let _ = write!(text, "{label}: extracted {} file(s)", report.files_written);
                     if unread > 0 {
                         let _ = write!(text, ", and {unread} could not be read");
+                    }
+                    if not_created > 0 {
+                        let _ = write!(text, ", and {not_created} could not be created");
                     }
                     if let Some(damage) = &report.archive_damage {
                         let _ = write!(text, ". {}", escape_message(damage));

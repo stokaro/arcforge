@@ -42,6 +42,7 @@ mod index;
 pub(in crate::archive) use index::{SPACE_CHECK, nameless_file, spill_file};
 pub(in crate::archive) mod input;
 mod parse;
+pub(in crate::archive) use parse::Piece;
 pub(in crate::archive) mod part;
 mod pax;
 mod recompress;
@@ -51,6 +52,7 @@ mod sparse;
 pub(in crate::archive) mod streaming;
 #[cfg(test)]
 mod tests;
+pub(in crate::archive) mod volumes;
 mod write;
 
 pub use write::{
@@ -281,7 +283,8 @@ fn variant(variant: TarVariant) -> FormatCapabilities {
         extraction_compression: codecs,
         write_compression: write_codecs(),
         encrypted_content: false,
-        multi_disk: false,
+        // The volumes of `tar --multi-volume` are read as one archive.
+        multi_disk: true,
         write_encryption: Vec::new(),
         encrypted_headers: false,
         solid_streams: true,
@@ -316,8 +319,12 @@ impl ArchiveProvider for TarProvider {
         header::looks_like_header(prefix)
     }
 
-    fn recognizes_payload(&self, decoded: &[u8]) -> bool {
-        header::looks_like_header(decoded)
+    fn recognizes_name(&self, name: &str, prefix: &[u8]) -> bool {
+        header::looks_empty(name, prefix)
+    }
+
+    fn recognizes_payload(&self, name: &str, decoded: &[u8]) -> bool {
+        header::looks_like_header(decoded) || header::looks_empty(name, decoded)
     }
 
     fn meters_reads(&self) -> bool {
@@ -327,8 +334,11 @@ impl ArchiveProvider for TarProvider {
     /// The variant the first header shows, for detection reports. The
     /// open decides from every member: one GNU or PAX member later on
     /// makes the archive GNU or PAX.
-    fn recognized_format(&self, _name: &str, prefix: &[u8]) -> Option<String> {
-        header::first_variant(prefix).map(|variant| variant.id().to_owned())
+    fn recognized_format(&self, name: &str, prefix: &[u8]) -> Option<String> {
+        let empty = || header::looks_empty(name, prefix).then_some(TarVariant::Ustar);
+        header::first_variant(prefix)
+            .or_else(empty)
+            .map(|variant| variant.id().to_owned())
     }
 
     fn open(
@@ -374,17 +384,18 @@ fn container(
     (&mut *file).take(HEAD_BYTES).read_to_end(&mut head)?;
     meter.add(head.len() as u64);
     file.rewind()?;
-    let raw = header::looks_like_header(&head);
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let raw = header::looks_like_header(&head)
+        || (name.to_ascii_lowercase().ends_with(".tar") && header::looks_empty(&name, &head));
     if raw && !BuildVariant::CURRENT.has(EditionFeature::EveryFormat) {
         return Err(super::registry::unrecognized());
     }
     let outer_format = if raw {
         None
     } else {
-        let name = path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
         Some(
             StreamFormat::detect(&name, &head)
                 .ok_or_else(|| ArchiveError::InvalidArchive("not a TAR archive".into()))?,
@@ -684,6 +695,7 @@ fn finish_open(
     revision.update(&head);
     // The keys of the global headers, shown once for the archive.
     let mut global_keys = parse::Shown::<String>::default();
+    let mut label = None;
     // The revision and the global keys are taken in the listing's own pass:
     // a pass of their own read a spilled index back with nothing to report.
     let built = entries::build(
@@ -695,6 +707,14 @@ fn finish_open(
         &mut |member| {
             revision.update(member.header_offset.to_le_bytes());
             revision.update(member.header_crc.to_le_bytes());
+            let named = match member.role {
+                parse::Role::Label => &member.name,
+                parse::Role::Global => &member.link,
+                _ => &Vec::new(),
+            };
+            if !named.is_empty() {
+                label.get_or_insert_with(|| String::from_utf8_lossy(named).into_owned());
+            }
             if member.role == parse::Role::Global {
                 for key in &member.other_keys.items {
                     global_keys.add(key);
@@ -703,7 +723,10 @@ fn finish_open(
             }
         },
     )?;
-    let mut warnings = built.warnings;
+    if listing.members.is_empty() && listing.trailing_data {
+        return Err(super::registry::unrecognized());
+    }
+    let mut warnings = Vec::new();
     let legacy_names = built.legacy_names;
     match (&listing.damage, listing.end) {
         (Some(damage), _) => warnings.push(format!(
@@ -764,6 +787,7 @@ fn finish_open(
         edit_blocker: None,
         legacy_names,
         global_keys,
+        label,
         // The bytes that recognized the layout, then those the stream's
         // facts and the listing read.
         opened_read: head.len() as u64 + read,

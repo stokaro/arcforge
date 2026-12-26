@@ -371,7 +371,10 @@ pub fn container_listing(snapshot: &ArchiveSnapshot) -> ContainerListing {
                 checksums: entry.container.checksums.clone(),
                 codec: entry.container.codec.clone(),
                 modified: entry.modified_time,
-                warnings: if path.is_none() && entry.name.state == NameState::Resolved {
+                warnings: if path.is_none()
+                    && entry.name.state == NameState::Resolved
+                    && !entry.is_top_folder()
+                {
                     vec![
                         "The name is not a plain relative path, so the entry has no folder.".into(),
                     ]

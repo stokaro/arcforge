@@ -26,8 +26,9 @@ use super::super::{
 };
 use super::entries::{MemberEntry, member_entry, resolve, trim_current};
 use super::input::{FileInput, PipeInput, ReadBudget, TarInput};
-use super::parse::{self, Member, MemberKind, Role, WalkBudget, Walker};
+use super::parse::{self, Member, MemberKind, Piece, Role, WalkBudget, Walker};
 use super::session::Stamp;
+use super::sparse::MapStore;
 use super::{HEAD_BYTES, TarVariant, header, hex};
 use crate::{BuildVariant, EditionFeature};
 
@@ -345,6 +346,13 @@ impl TarStream {
         }
     }
 
+    /// Whether the file entry that [`Self::next`] returned has holes.
+    pub(in crate::archive) fn has_holes(&self) -> bool {
+        self.current
+            .as_ref()
+            .is_some_and(|member| member.sparse.is_some())
+    }
+
     /// Copy the content of the file entry [`Self::next`] returned into
     /// `sink`, chunk by chunk. Damage found here is recorded, as
     /// [`Self::damage`] and [`Self::damaged_early`] say, and returned as
@@ -353,10 +361,25 @@ impl TarStream {
         &mut self,
         sink: &mut dyn FnMut(&[u8]) -> Result<(), ArchiveError>,
     ) -> Result<u64, ArchiveError> {
+        self.copy_with(|input, member, maps| parse::copy_content(input, member, maps, sink))
+    }
+
+    /// [`Self::copy`] with each hole as one piece.
+    pub(in crate::archive) fn copy_pieces(
+        &mut self,
+        sink: &mut dyn FnMut(Piece<'_>) -> Result<(), ArchiveError>,
+    ) -> Result<u64, ArchiveError> {
+        self.copy_with(|input, member, maps| parse::copy_pieces(input, member, maps, sink))
+    }
+
+    fn copy_with(
+        &mut self,
+        copy: impl FnOnce(&mut dyn TarInput, &Member, &MapStore) -> Result<u64, ArchiveError>,
+    ) -> Result<u64, ArchiveError> {
         let member = self.current.take().ok_or_else(|| {
             ArchiveError::Unsupported("only a file entry has content to read".into())
         })?;
-        let result = parse::copy_content(self.input.get(), &member, &self.walker.maps, sink)
+        let result = copy(self.input.get(), &member, &self.walker.maps)
             .and_then(|written| self.pass(&member).map(|()| written));
         match result {
             Ok(written) => {

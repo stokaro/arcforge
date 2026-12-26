@@ -24,7 +24,7 @@ use super::super::temporary::TemporaryCopy;
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot,
     DecoderMemory, EntryId, EntryKind, FilenamePolicy, OpenPhase, OpenProgress, OpenProgressSink,
-    StreamProgress, UnsupportedLayout,
+    StreamProgress, UnsupportedLayout, tar,
 };
 use super::detect::{Confidence, Route};
 use super::{
@@ -32,6 +32,8 @@ use super::{
     SidecarPolicy, SidecarResolver, SourceCursor, SourceIdentity, SourceLayer, SourceSlice,
     SpoolWriter, TraversalBudget, TraversalLimits, detect,
 };
+
+use crate::{BuildVariant, EditionFeature};
 
 /// What to open and under which budget.
 #[derive(Clone, Debug)]
@@ -295,6 +297,8 @@ fn open_file(
         };
     let opened = if numbered {
         Err(ArchiveError::UnsupportedLayout(UnsupportedLayout::SplitZip))
+    } else if let Some(set) = tar_volumes(&path, &source, request)? {
+        open_tar_volumes(registry, set, &name, &path, request)
     } else {
         open_detected(registry, source, &name, &path, None, request)
     };
@@ -304,6 +308,45 @@ fn open_file(
         }
         opened => opened,
     }
+}
+
+/// The volumes of the TAR that the selected file is one of (#1113), unless the
+/// request says how to read the file itself.
+fn tar_volumes(
+    path: &Path,
+    source: &Arc<dyn ReadSource>,
+    request: &OpenRequest<'_>,
+) -> Result<Option<tar::volumes::VolumeSet>, ArchiveError> {
+    if request.open_as.is_some()
+        || !BuildVariant::CURRENT.has(EditionFeature::EveryFormat)
+        || !tar::volumes::is_volume(path, &**source, request.sidecars, request.budget)?
+    {
+        return Ok(None);
+    }
+    tar::volumes::open_set(path, &**source, request.sidecars, request.budget)
+}
+
+/// Open the volumes `set` as the one archive that they are.
+fn open_tar_volumes(
+    registry: &ProviderRegistry,
+    set: tar::volumes::VolumeSet,
+    name: &str,
+    path: &Path,
+    request: &OpenRequest<'_>,
+) -> Result<ArchiveSnapshot, ArchiveError> {
+    let source: Arc<dyn ReadSource> = Arc::new(set.source);
+    let mut snapshot = open_detected(registry, source, name, path, None, request)?;
+    if let Some(layer) = snapshot
+        .location
+        .as_mut()
+        .and_then(|location| location.layers.last_mut())
+    {
+        layer.interpretation.evidence = format!(
+            "The first of {} volumes that `tar --multi-volume` wrote. They are read as one archive.",
+            set.volumes
+        );
+    }
+    Ok(snapshot)
 }
 
 /// Open the split ZIP the selected file belongs to, its files read where
@@ -835,8 +878,13 @@ fn open_interpretation(
         }
         Route::Window | Route::ZipWindow { .. } => {
             let selected_window = |mut window: super::SourceWindow| {
-                if let Route::ZipWindow { directory_end } = chosen.route {
+                if let Route::ZipWindow {
+                    directory_end,
+                    first_entry,
+                } = chosen.route
+                {
                     window.end_record = Some(directory_end);
+                    window.first_entry = first_entry;
                 }
                 window
             };

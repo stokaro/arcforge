@@ -263,7 +263,7 @@ impl ArchiveProvider for PackageProvider {
         Ok(package.then_some("the installer package files in its table of contents"))
     }
 
-    fn recognizes_payload(&self, decoded: &[u8]) -> bool {
+    fn recognizes_payload(&self, _name: &str, decoded: &[u8]) -> bool {
         !self.packages && cpio::looks_like_header(decoded)
     }
 

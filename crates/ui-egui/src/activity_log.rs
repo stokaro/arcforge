@@ -172,7 +172,7 @@ impl Running {
                 warnings.clone_from(&report.warnings);
                 (
                     match report.status {
-                        ExtractionStatus::Completed if !report.is_whole() => {
+                        ExtractionStatus::Completed if !report.is_complete() => {
                             ActivityOutcome::Warnings
                         }
                         ExtractionStatus::Completed => ActivityOutcome::Completed,
@@ -424,6 +424,7 @@ fn skip_reason(reason: SkipReason) -> &'static str {
         SkipReason::LinkTargetOutside => "the link points outside the destination",
         SkipReason::LinkTargetUnsupported => "the link cannot be written safely",
         SkipReason::LinkNotCreated => "the system did not create the link",
+        SkipReason::UnsafePath => "its path leads out of the destination or is too long",
         SkipReason::SpecialFile => "devices and FIFOs are not created",
         SkipReason::UnknownType => "the entry type has no file to create",
         SkipReason::NotRead => "the entry could not be read. See its details for the reason",

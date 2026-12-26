@@ -200,12 +200,33 @@ and the CRC32 in them is correct where they have one. It does not open a solid
 Deflate installer of 116 MB. ArcForge does, and its files are equal to the
 originals.
 
-**Not confirmed by a real sample.** No compiler of NSIS 2 made
-`script-codes-2.bin`: the generator changes only the codes in the strings. The
-source of NSIS 3.11 does not have the codes of NSIS 2. It writes the tables of
-the languages in reverse, and whether NSIS 2 did so is not known. That matters
-only for the code page of an installer with several languages. An installer that
-a released product ships was not compared either.
+**NSIS 2.** Its last releases, 2.46 and 2.51, compiled the same scripts in a
+Windows container, 57 each: every compressor, solid, forced or not, with and
+without a CRC32, one to three languages in nine orders, folders, functions and
+an uninstaller. Every file in them is equal to the input, with its date and its
+name in Windows-1250 to 1253 or Shift JIS. The authors' examples gave 270 more
+for each release, 45 scripts with six compressors. The files are the same as
+from 7-Zip 25.01, except for one installer that 7-Zip does not open. ArcForge
+lists 204 uninstallers in all of them, and the CRC32 is correct in each that has
+one. Examples that start another program while they compile were left out.
+
+- NSIS 2 writes the tables of the languages in reverse, as NSIS 3 does.
+- Its Deflate is not that of the standard. A block of data that does not
+  compress has its length once, without the complement. The source of 2.0 to
+  2.51 reads it like that, and 3.0 has the complement. ArcForge takes the form
+  from the version that the strings show.
+
+These samples have the data of the compiler with our program in front:
+
+| Sample | Compiler and data | ArcForge | 7-Zip with `-tnsis` |
+| --- | --- | --- | --- |
+| `real-2.46-zlib.bin`, `real-2.51-zlib.bin` | Forced Deflate with a block that does not compress, Russian and English, a name in Windows-1251 | Three files and the header | The same files |
+| `real-2.46-bzip2.bin`, `real-2.51-bzip2.bin` | The same with bzip2 | The same | The same files |
+| `real-2.46-lzma.bin`, `real-2.51-lzma.bin` | The same with solid LZMA | The same | The same files |
+
+In `script-codes-2.bin` the generator changes only the codes in the strings of
+an installer from NSIS 3. The setup program of NSIS 3.11 itself opens too, with
+the same files as from 7-Zip.
 
 The standalone [nsis 0.6.3](https://docs.rs/nsis/0.6.3/nsis/) trial compared
 all seven layouts with each of the two resource-only wrappers. All 21 paths
@@ -226,6 +247,9 @@ python3 research/installer-fixtures/nsis.py tests/fixtures/object-views out
 cargo test --locked --all-features -p arcforge-core --lib -- nsis
 ```
 
+The installers of NSIS 2 come from the [script for the real
+compilers](#installers-of-the-real-compilers).
+
 The [conformance suite](conformance.md) also compares SHA-256 digests of
 the files and header from the solid LZMA sample in the packaged CLI.
 
@@ -238,7 +262,8 @@ no further than its length, and nothing runs.
 - **Files**: a file with a condition is listed like any other. Its Info has the
   components, tasks, languages, check function and Windows versions that setup
   asks for, the destination as the author wrote it, the version of the file and
-  its SHA-1 or SHA-256. Two files for one path, for example one for each
+  its SHA-1 or SHA-256. The Windows versions that hold for the whole setup are
+  in the Info of the document and not in that of each file. Two files for one path, for example one for each
   language, stay two entries. A file with the flag `dontcopy` is there for the
   setup itself, and Info says so.
 - **Left out**: entries without data in the installer are counted in the Info of
@@ -314,21 +339,26 @@ resources of the program instead.
 
 The setup data starts with the version that last changed its layout, so
 installers of 6.0.5 have the layout 6.0.0. ArcForge reads all layouts that
-releases 5.5.0 to 7.1.1 write. For the first ones there is evidence from
-outside; the others follow only the author's structures. No installer that a
-compiler of these versions wrote was at hand, except for 6.0.5.
+releases 5.5.0 to 7.1.1 write. Eleven compilers made installers for the
+comparison below. The layouts without one follow only the author's structures.
 
-| Layout | Releases | Evidence |
-| --- | --- | --- |
-| 5.5.0, 5.5.6, 5.5.7, each with and without Unicode | 5.5.0 to 5.6.1 | innoextract 1.9 reads the installers that the tests make, with equal files |
-| 6.0.0 | 6.0.x | Installers of the 6.0.5 compiler, and innoextract 1.9 |
-| 6.1.0 | 6.1.x, 6.2.x | innoextract 1.9 reads the installers that the tests make, with equal files |
-| 6.3.0 | 6.3.x | Author's structures only |
-| 6.4.0.1, 6.4.2, 6.4.3 | 6.4.x | Author's structures only |
-| 6.5.0, 6.5.2 | 6.5.x | Author's structures only |
-| 6.6.0, 6.6.1 | 6.6.x | Author's structures only |
-| 6.7.0 | 6.7.x | Author's structures only |
-| 7.0.0.1, 7.0.0.3, 7.1.1 | 7.x | Author's structures only |
+| Layout | Releases | Compiler of the samples | Other evidence |
+| --- | --- | --- | --- |
+| 5.5.0, 5.5.6, each with and without Unicode | 5.5.0 to 5.5.6 | None | innoextract 1.9 reads the installers that the tests make |
+| 5.5.7 with Unicode | 5.5.7 to 5.6.1 | 5.5.9 and 5.6.1 | The same |
+| 5.5.7 without Unicode | 5.5.7 to 5.6.1 | 5.6.1 | The same |
+| 6.0.0 | 6.0.x | 6.0.5 | innoextract 1.9 |
+| 6.1.0 | 6.1.x, 6.2.x | 6.1.2 and 6.2.2 | innoextract 1.9 |
+| 6.3.0 | 6.3.x | 6.3.3 | |
+| 6.4.0.1, 6.4.2 | 6.4.0 to 6.4.2 | None | Author's structures only |
+| 6.4.3 | 6.4.3 | 6.4.3 | |
+| 6.5.0 | 6.5.0, 6.5.1 | None | Author's structures only |
+| 6.5.2 | 6.5.2 to 6.5.4 | 6.5.4 | |
+| 6.6.0 | 6.6.0 | None | Author's structures only |
+| 6.6.1 | 6.6.1 | 6.6.1 | |
+| 6.7.0 | 6.7.x | 6.7.4 | |
+| 7.0.0.1, 7.0.0.3 | 7.0.x, 7.1.0 | None | Author's structures only |
+| 7.1.1 | 7.1.1 | 7.1.1 | |
 
 Every other ID is refused as unsupported, and the message shows it. This
 includes the versions before 5.5.0 and editions such as "My Inno Setup
@@ -337,6 +367,9 @@ description of innoextract, files have MD5 from 4.2.0 to 5.3.8, CRC-32 in 4.0.1
 to 4.1, and Adler-32 before that. ArcForge does not read these.
 
 ### Inno Setup evidence
+
+The first samples are from 6.0.5. Those of the other compilers are
+[below](#installers-of-the-real-compilers).
 
 The [input](../research/installer-fixtures/input.iss.in) and
 [builder](../research/installer-fixtures/make-inno.ps1) use three original
@@ -367,7 +400,7 @@ ArcForge's header allocation and decoder budgets through this API. A helper
 fallback would also need to preserve entry IDs, limit reads and mediate each
 sidecar. The bundled reader has no automatic fallback.
 
-The other versions are tested with installers that the
+The layouts are also tested with installers that the
 [tests write](../crates/core/src/archive/provider_tests/inno/build.rs). They
 take the records from a [table](../tests/fixtures/inno/records.txt) that a
 [script](../research/installer-fixtures/inno-records.py) makes from the author's
@@ -411,3 +444,83 @@ The packaged CLI runs the solid zlib fixture and the encrypted one against the
 sample to an empty directory as `Notes.exe`, then use
 `innoextract --silent -d files Notes.exe` and compare the files under
 `files/app` with the original inputs.
+
+## Installers of the real compilers
+
+[`samples.py`](../research/installer-fixtures/samples.py) writes invented input
+files and scripts, and
+[`make-samples.ps1`](../research/installer-fixtures/make-samples.ps1) runs
+`ISCC.exe` and `makensis.exe` on them in a Windows container without a network.
+No setup program ran: ArcForge took the compilers of Inno Setup out of their
+installers. The compilers from 6.4.3 on check the signatures of their own files,
+and all of them accepted the files that ArcForge had written.
+
+The scripts for Inno Setup have each ordinary section, compiled code,
+conditions, two files for one path, constants and braces in names, Unicode
+names, empty files, programs with the filter, versions and dates. There are 25
+to 33 for each compiler: five compression methods, solid and not, other levels
+and block sizes, passwords with and without encryption, single files that are
+not encrypted, data files, and a setup without a loader. From 6.5 on they also
+have the full encryption, downloads, archives to extract and signed files, from
+6.7 on the new styles and the 64-bit loader, and in 7.1.1 a 64-bit setup.
+
+| Compiler | Installers | Examples of the author | Files equal to the input |
+| --- | --- | --- | --- |
+| 5.5.9 | 25 | 15 | 456 |
+| 5.6.1 | 25 | 16 | 459 |
+| 5.6.1 without Unicode | 29 | 14 | 441 |
+| 6.1.2 | 25 | 20 | 472 |
+| 6.2.2 | 25 | 20 | 472 |
+| 6.3.3 | 25 | 20 | 472 |
+| 6.4.3 | 25 | 20 | 472 |
+| 6.5.4 | 29 | 21 | 511 |
+| 6.6.1 | 29 | 21 | 527 |
+| 6.7.4 | 31 | 21 | 556 |
+| 7.1.1 | 33 | 21 | 585 |
+
+Each file was compared by SHA-256, and its path, conditions, version and date
+with the script. The hashes and versions are also those of the manifest that
+the compiler writes with `OutputManifestFile`. ArcForge refused each wrong
+password, named each missing data file and found one changed byte in the largest
+chunk of every installer. One installer of each compiler has no loader. ArcForge
+does not recognize it, so only its count is in the table. The files of the
+examples are equal to those beside the scripts and, up to 6.2.2, to those from
+innoextract.
+
+The setup programs of these eleven compilers are released installers too.
+ArcForge reads all 1,126 files in them, and up to 6.2.2 they are the same as
+from innoextract.
+
+The compiler without Unicode ran with the code pages 1251, 1252 and 932 of the
+computer. The names are right in each, with the bytes of Shift JIS from the
+setup data.
+
+Up to 6.3 the compiler encrypts with `ISCrypt.dll`, which was a download of its
+own. The comparison used [our own library](../research/installer-fixtures/iscrypt.c)
+with the same three functions of ARC4, beside `ISCC.exe`. The check value, the
+salts and the keys are from the compiler.
+
+The fixtures `real-*.bin` in [`inno`](../tests/fixtures/inno/) and
+[`nsis`](../tests/fixtures/nsis/) are small installers from this run with our
+program in front. In those of Inno Setup the messages, images and libraries are
+taken out, and the tables are packed again. The records of the script and the
+chunks are as the compiler wrote them. The password is `Field 42`.
+
+To repeat this, put the compilers in `WORK/cc/inno-VERSION` and
+`WORK/cc/nsis-VERSION`, then:
+
+```sh
+python3 -B research/installer-fixtures/samples.py make WORK
+# Copy WORK and make-samples.ps1 to C:\work in the container, and run there:
+#   powershell -ExecutionPolicy Bypass -File C:\work\make-samples.ps1 -Examples
+# Set ACP in HKLM\SYSTEM\CurrentControlSet\Control\Nls\CodePage to 1251 and
+# then to 932, restart the container each time, and run it with
+# -Only inno-5.6.1-ansi. Copy C:\work\out back to WORK/out.
+python3 -B research/installer-fixtures/samples.py check WORK --afc target/release/afc
+python3 -B research/installer-fixtures/samples.py reduce WORK tests/fixtures
+```
+
+A second run gave the same fixtures, except for the encrypted ones: the compiler
+makes new salts each time. `check` needs 7-Zip and innoextract. The dates depend
+on the time zone of the container, one hour ahead of UTC here; `--bias` takes
+another one.

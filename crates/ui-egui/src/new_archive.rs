@@ -3649,8 +3649,8 @@ mod tests {
             "Compressing the file as gzip · 100% · 0 B of 0 B"
         );
     }
-    use arcforge_core::archive::AppleDoubleChoice;
     use arcforge_core::archive::rar::SOLID_RAR4_WARNING;
+    use arcforge_core::settings::AppleDoublePolicy;
 
     use crate::{
         MenuCommand, MenuEntry, WorkspaceCommand,
@@ -5519,14 +5519,14 @@ mod tests {
         }
 
         // macOS Metadata in Archives, in its menu item, title and buttons.
-        for &current in AppleDoubleChoice::AVAILABLE {
+        for &current in AppleDoublePolicy::AVAILABLE {
             let (alert, choices) =
                 crate::preferences::mac_metadata_alert(current, Appearance::Light);
             assert_eq!(alert.question, platform_case("macOS Metadata in Archives"));
             assert_eq!(choices[0], current);
             for action in &alert.actions {
                 assert!(
-                    ["Apply to Files", "Keep as ._ Files", "Leave Out"]
+                    ["Ask", "Apply to Files", "Keep as ._ Files", "Leave Out"]
                         .into_iter()
                         .any(|label| action.label == platform_case(label)),
                     "{} is not in the platform's case",

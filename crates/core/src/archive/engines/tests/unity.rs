@@ -769,7 +769,7 @@ fn a_list_of_a_bundle_stays_within_the_limits_of_the_open() {
 #[test]
 fn dangerous_and_repeated_names_in_a_bundle() {
     let blocks = [block(LZ4, b"evil")];
-    for path in ["../evil.txt", "/evil.txt", "C:\\evil.txt", "a/../../b"] {
+    for path in ["../evil.txt", "/evil.txt", "C:/evil.txt", "a/../../b"] {
         let (_folder, snapshot) = opened(&bundle(&blocks, &[(path.as_bytes(), 0, 4)]));
         let error = extract_refusal(&snapshot);
         assert!(

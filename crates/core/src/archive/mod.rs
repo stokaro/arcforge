@@ -259,6 +259,18 @@ pub enum EntryKind {
     Special,
 }
 
+/// Whether an entry whose Unix mode says that it is a pipe, a device or a
+/// socket is a file, because it has data. zip and 7-Zip record the type of
+/// their input when they read it from a pipe or a terminal, and the real
+/// ones have no data.
+pub(in crate::archive) const fn data_of_input(mode: u32, size: u64) -> bool {
+    size > 0
+        && matches!(
+            mode & 0o170_000,
+            0o010_000 | 0o020_000 | 0o060_000 | 0o140_000
+        )
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct ArchiveEntry {
     pub id: EntryId,
@@ -652,6 +664,20 @@ impl ArchiveSnapshot {
         self.entries
             .get(usize::try_from(id).ok()?)
             .filter(|entry| entry.id == id)
+    }
+}
+
+impl ArchiveEntry {
+    /// Whether this is the folder that the archive was made in, `./`, which
+    /// some programs store. It is the place the archive is extracted to and no
+    /// item of its own.
+    pub fn is_top_folder(&self) -> bool {
+        self.is_directory
+            && self
+                .name
+                .display
+                .split('/')
+                .all(|name| matches!(name, "" | "."))
     }
 }
 

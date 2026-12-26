@@ -6,16 +6,17 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use super::super::super::{
-    ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryVerdict,
-    ExtractionLimits, ExtractionSelection, IntegrityMode, StreamLimits, TestOutcome, TestReport,
-    extract_archive, preview_entry, test_archive,
+    ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryVerdict, IntegrityMode,
+    StreamLimits, TestOutcome, TestReport, preview_entry, test_archive,
 };
+#[cfg(windows)]
+use super::super::super::{ExtractionLimits, ExtractionSelection, extract_archive};
 use super::super::bytes::{CabinetFile, MemoryBytes};
 use super::super::format::Cabinet;
 use super::build::{FileSpec, build, build_folders, file, spec};
 use super::fixtures::{Folder, fixture, fixtures, open};
 use crate::archive::members::test_support::{
-    leaves_out, leaves_out_what_a_test_finds, leaves_unread, reads_damage_once,
+    extract_refusal, leaves_out, leaves_out_what_a_test_finds, leaves_unread, reads_damage_once,
 };
 
 /// Why a test failed the entry, if it did.
@@ -425,21 +426,11 @@ fn names_that_leave_the_destination_are_listed_and_never_written() {
     ] {
         let snapshot = open_bytes(&folder, &build(&spec(vec![file(name, b"x")]))).unwrap();
         assert_eq!(snapshot.entries[0].name.display, name.replace('\\', "/"));
-        let output = folder.0.join("out");
-        let result = extract_archive(
-            &snapshot,
-            &ExtractionSelection::All,
-            &output,
-            &ExtractionLimits::default(),
-            &CancellationToken::new(),
-            &mut |_| {},
-        );
+        let error = extract_refusal(&snapshot);
         assert!(
-            matches!(result, Err(ArchiveError::UnsafeEntryPath { .. })),
-            "{name}: {result:?}"
+            matches!(error, ArchiveError::UnsafeEntryPath { .. }),
+            "{name}: {error:?}"
         );
-        assert!(!folder.0.join("escape").exists());
-        assert!(!output.exists());
     }
     #[cfg(windows)]
     for (name, written) in [

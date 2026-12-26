@@ -8,6 +8,7 @@ use arcforge_core::archive::{
 use super::super::extract_into::{ConflictStep, Conflicts, TopLevel, allowed};
 use super::*;
 
+pub(super) mod mac_metadata;
 mod memory;
 
 fn archive(entries: &[(&[u8], &[u8])]) -> Fixture {
@@ -1288,9 +1289,10 @@ fn the_list_has_no_row_for_a_new_name() {
     assert_eq!(fs::read(out.join("b.txt")).unwrap(), b"mine");
 }
 
-/// No new name makes a path fit that leaves the folder.
+/// No new name makes a path fit that leaves the folder. Its file is left out,
+/// and the alert says so.
 #[test]
-fn a_path_out_of_the_folder_is_refused_without_a_list() {
+fn a_path_out_of_the_folder_is_left_out_without_a_list() {
     let fixture = archive(&[(b"a.txt", b"a"), (b"../b.txt", b"b")]);
     let out = folder(&fixture);
     let context = egui::Context::default();
@@ -1302,7 +1304,16 @@ fn a_path_out_of_the_folder_is_refused_without_a_list() {
         workspace.extraction.state,
         ExtractionState::Conflicts(_)
     ));
-    assert_eq!(names(&out), Vec::<String>::new());
+    assert_eq!(names(&out), ["a.txt"]);
+    assert!(!out.with_file_name("b.txt").exists());
+    let report = report(&workspace);
+    assert_eq!(
+        crate::extraction_report::heading(report),
+        "Some files were not extracted"
+    );
+    let lines = crate::extraction_report::counts_lines(report);
+    let missing = "1 item was not created. Activity says why.".to_owned();
+    assert!(lines.contains(&missing), "{lines:?}");
 }
 
 fn late_background_conflict(
@@ -2063,6 +2074,7 @@ fn reviewed(
         items,
         blocked,
         changed_names: Vec::new(),
+        relative_paths: 0,
         total_bytes: 3,
         metadata: metadata.then(Vec::new),
         metadata_policy: None,
@@ -2223,7 +2235,7 @@ fn apple_double_members_kept_as_files_are_written() {
     let parent = folder(&fixture);
     let context = egui::Context::default();
     let mut workspace = open(&fixture);
-    workspace.apple_double_choice = AppleDoubleChoice::Keep;
+    workspace.apple_double_policy = AppleDoublePolicy::Always(AppleDoubleChoice::Keep);
     workspace.review_extraction_parent(ExtractionScope::All, parent.clone(), false);
     assert_eq!(workspace.extraction.top_level, TopLevel::Several);
     assert_eq!(workspace.extraction.placement, Placement::NewDirectory);
@@ -2413,6 +2425,11 @@ fn the_report_of_a_damaged_archive_says_that_files_may_be_missing() {
 /// and an existing folder `out` beside it that holds an older copy of that
 /// file. Returns the large file's data.
 fn solid_rar_with_member(fixture: &mut Fixture) -> (Vec<u8>, PathBuf) {
+    solid_rar_with(fixture, b"just a file")
+}
+
+/// The same with `member` in the `._` file.
+fn solid_rar_with(fixture: &mut Fixture, member: &[u8]) -> (Vec<u8>, PathBuf) {
     use arcforge_core::archive::rar::RarWriteOptions;
     use arcforge_core::archive::{
         CreateFormat, CreateOptions, InputLimits, StreamLimits, create_archive_encrypted,
@@ -2425,7 +2442,7 @@ fn solid_rar_with_member(fixture: &mut Fixture) -> (Vec<u8>, PathBuf) {
     fs::create_dir_all(items.join("Notes")).unwrap();
     fs::create_dir_all(items.join("__MACOSX/Notes")).unwrap();
     fs::write(items.join("Notes/a.txt"), &big).unwrap();
-    fs::write(items.join("__MACOSX/Notes/._a.txt"), b"just a file").unwrap();
+    fs::write(items.join("__MACOSX/Notes/._a.txt"), member).unwrap();
     let cancel = CancellationToken::new();
     let inputs = plan_new_archive_inputs(
         &[items.join("Notes"), items.join("__MACOSX")],
@@ -2459,7 +2476,7 @@ fn solid_rar_with_member(fixture: &mut Fixture) -> (Vec<u8>, PathBuf) {
 /// Leave out macOS metadata and extract everything into `out` itself, so
 /// the member is read first and the large file is in the way.
 fn review_into(workspace: &mut ArchiveWorkspace, out: &Path, context: &egui::Context) {
-    workspace.apple_double_choice = AppleDoubleChoice::Skip;
+    workspace.apple_double_policy = AppleDoublePolicy::Always(AppleDoubleChoice::Skip);
     workspace.review_extraction_parent(ExtractionScope::All, out.to_path_buf(), false);
     workspace.extraction.placement = Placement::ExistingDirectory;
     workspace.extraction.placement_chosen = true;
@@ -2639,7 +2656,7 @@ fn the_metadata_review_after_the_conflict_list_is_answered_by_the_same_job() {
     let (big, out) = solid_rar_with_member(&mut fixture);
     let context = egui::Context::default();
     let mut workspace = open(&fixture);
-    workspace.apple_double_choice = AppleDoubleChoice::Skip;
+    workspace.apple_double_policy = AppleDoublePolicy::Always(AppleDoubleChoice::Skip);
     workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
     workspace.extraction.placement = Placement::ExistingDirectory;
     workspace.extraction.placement_chosen = true;

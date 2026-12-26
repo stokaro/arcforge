@@ -1401,6 +1401,22 @@ fn resolve_name(
             Vec::new(),
         );
     }
+    // The archive's own guess is for the names that are not UTF-8 for sure.
+    let origin = super::names::NameOrigin {
+        code_page_system: matches!(member.meta.host_os, None | Some(0..=2)),
+        other_encoding: true,
+    };
+    if choice.encoding.is_none()
+        && let Some((text, state)) = super::names::utf8_by_bytes(raw, origin)
+    {
+        return finish(
+            text.to_owned(),
+            Some(FilenameEncoding::Utf8),
+            NameProvenance::UndeclaredUtf8,
+            state,
+            Vec::new(),
+        );
+    }
     let (encoding, provenance, state) = match choice.encoding {
         Some(encoding) => (encoding, NameProvenance::UserFallback, NameState::Resolved),
         None => match detected {

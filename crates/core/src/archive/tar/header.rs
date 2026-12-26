@@ -7,6 +7,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::super::stream::StreamFormat;
+
 /// The size of a header, an extension block and the unit data is padded to.
 pub(super) const BLOCK: u64 = 512;
 pub(super) const BLOCK_BYTES: usize = 512;
@@ -270,7 +272,9 @@ pub(super) fn looks_like_header(prefix: &[u8]) -> bool {
         // name, a known type and numeric fields that read.
         HeaderFormat::V7 => {
             !text(block, field::NAME).is_empty()
-                && matches!(block[field::TYPEFLAG], 0 | b'0'..=b'7')
+                // GNU tar writes a label, and the start of a later volume,
+                // without a magic.
+                && matches!(block[field::TYPEFLAG], 0 | b'0'..=b'7' | b'V' | b'M')
                 && [
                     field::MODE,
                     field::UID,
@@ -284,6 +288,22 @@ pub(super) fn looks_like_header(prefix: &[u8]) -> bool {
     }
 }
 
+/// Whether a file `name` that starts with `prefix` is an archive without
+/// members, which is nothing but zeros. Only its name says that it is one.
+pub(super) fn looks_empty(name: &str, prefix: &[u8]) -> bool {
+    let named = || {
+        let (stem, suffix) = name.rsplit_once('.').unwrap_or_default();
+        let suffix = suffix.to_ascii_lowercase();
+        let compressed = StreamFormat::ALL.iter().any(|format| {
+            format.tar_suffixes().contains(&suffix.as_str())
+                || (format.suffixes().contains(&suffix.as_str())
+                    && stem.to_ascii_lowercase().ends_with(".tar"))
+        });
+        !stem.is_empty() && (suffix == "tar" || compressed)
+    };
+    prefix.len() >= BLOCK_BYTES && prefix.iter().all(|&byte| byte == 0) && named()
+}
+
 /// The variant the first header of `prefix` shows, when it is a header:
 /// GNU for GNU's magic or a GNU long name or sparse record, PAX for an
 /// extended header, and USTAR otherwise.
@@ -293,7 +313,7 @@ pub(super) fn first_variant(prefix: &[u8]) -> Option<super::TarVariant> {
     }
     let block: &Block = prefix[..BLOCK_BYTES].try_into().ok()?;
     Some(match (HeaderFormat::of(block), block[field::TYPEFLAG]) {
-        (HeaderFormat::Gnu, _) | (_, b'L' | b'K' | b'S') => super::TarVariant::Gnu,
+        (HeaderFormat::Gnu, _) | (_, b'L' | b'K' | b'S' | b'V' | b'M') => super::TarVariant::Gnu,
         (_, b'x' | b'g') => super::TarVariant::Pax,
         _ => super::TarVariant::Ustar,
     })

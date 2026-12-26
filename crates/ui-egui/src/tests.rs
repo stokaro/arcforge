@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use arcforge_core::archive::{
-    ArchiveLimits, EntryPreviewPayload, local_zone, open_archive, reinterpret,
+    AppleDoubleChoice, ArchiveLimits, EntryPreviewPayload, local_zone, open_archive, reinterpret,
 };
 
 use super::jobs::{FolderTotals, SaveDestination};
@@ -6389,6 +6389,7 @@ pub(crate) fn extraction_report(status: ExtractionStatus) -> ExtractionReport {
         replaced: Vec::new(),
         kept_both: Vec::new(),
         changed_names: Vec::new(),
+        relative_paths: 0,
         outputs: Vec::new(),
         skipped: Vec::new(),
         damage: None,
@@ -6524,6 +6525,7 @@ fn worker_keeps_a_cancelled_pending_extraction_until_its_result() {
                 folders: BTreeSet::new(),
                 destination: "new-output".into(),
                 options: ExtractionOptions::default(),
+                ask_mac_metadata: false,
                 filter: None,
                 after: None,
             },
@@ -13175,21 +13177,21 @@ fn a_native_write_limits_choice_persists_and_cancel_keeps_the_saved_profile() {
 }
 
 /// Archive > macOS Metadata in Archives… (#494) asks with a native alert that has
-/// a button for each choice this system offers besides Cancel: three on
-/// macOS, two on Windows and Linux, which cannot apply the metadata. The
+/// a button for each choice this system offers besides Cancel: four on
+/// macOS, three on Windows and Linux, which cannot apply the metadata. The
 /// current choice is stated and is the default button, and a choice is
 /// saved like the ZIP write limits.
 #[test]
 fn the_mac_metadata_choice_is_asked_natively_and_persists() {
     use super::new_archive::platform_case;
-    use super::preferences::{mac_metadata_command, mac_metadata_name};
+    use super::preferences::{mac_metadata_command, mac_metadata_policy_name as name};
     use arcforge_core::settings::Settings;
 
     let fixture = Fixture::new(b"unused.txt");
     let path = fixture.directory.join("settings.json");
     let context = egui::Context::default();
-    let available = AppleDoubleChoice::AVAILABLE;
-    let default = AppleDoubleChoice::default();
+    let available = AppleDoublePolicy::AVAILABLE;
+    let default = AppleDoublePolicy::default();
     let names = |alert: &NativeAlert| -> Vec<String> {
         alert
             .actions
@@ -13202,17 +13204,17 @@ fn the_mac_metadata_choice_is_asked_natively_and_persists() {
     let (mut workspace, asked) =
         workspace_with_native_alerts(&fixture, &context, NativeAlertAnswer::Action(1));
     workspace.load_settings(path.clone(), &context);
-    assert_eq!(workspace.apple_double_choice, default);
+    assert_eq!(workspace.apple_double_policy, default);
     assert!(workspace.toolbar_state().can_choose_mac_metadata);
     workspace.dispatch_command(WorkspaceCommand::MacMetadata, &context);
     assert!(workspace.hold_window_close());
     assert!(!workspace.toolbar_state().can_choose_mac_metadata);
     workspace.service_mac_metadata(&NoNativeParent, &context);
     let chosen = *available.iter().find(|choice| **choice != default).unwrap();
-    assert_eq!(workspace.apple_double_choice, chosen);
+    assert_eq!(workspace.apple_double_policy, chosen);
     assert_eq!(
         workspace.status,
-        format!("macOS metadata in archives · {}", mac_metadata_name(chosen))
+        format!("macOS metadata in archives · {}", name(chosen))
     );
     let alerts = asked.lock().unwrap();
     let alert = &alerts[0];
@@ -13220,23 +13222,23 @@ fn the_mac_metadata_choice_is_asked_natively_and_persists() {
     assert_eq!(alert.actions.len(), available.len());
     assert_eq!(
         alert.actions.len(),
-        if cfg!(target_os = "macos") { 3 } else { 2 }
+        if cfg!(target_os = "macos") { 4 } else { 3 }
     );
     assert_eq!(alert.dismiss, Dismiss::Cancel);
     assert!(!alert.loses_data);
-    assert_eq!(alert.default_label(), mac_metadata_name(default));
-    let mut expected: Vec<String> = vec![mac_metadata_name(default)];
+    assert_eq!(alert.default_label(), name(default));
+    let mut expected: Vec<String> = vec![name(default)];
     expected.extend(
         available
             .iter()
             .filter(|choice| **choice != default)
-            .map(|choice| mac_metadata_name(*choice)),
+            .map(|choice| name(*choice)),
     );
     assert_eq!(names(alert), expected);
     assert!(
         alert
             .detail
-            .contains(&format!("Active · {} · ", mac_metadata_name(default))),
+            .contains(&format!("Active · {} · ", name(default))),
         "{}",
         alert.detail
     );
@@ -13254,18 +13256,14 @@ fn the_mac_metadata_choice_is_asked_natively_and_persists() {
     let (mut workspace, asked) =
         workspace_with_native_alerts(&fixture, &context, NativeAlertAnswer::Cancel);
     workspace.load_settings(path.clone(), &context);
-    assert_eq!(workspace.apple_double_choice, chosen);
+    assert_eq!(workspace.apple_double_policy, chosen);
     workspace.dispatch_command(WorkspaceCommand::MacMetadata, &context);
     workspace.service_mac_metadata(&NoNativeParent, &context);
     assert!(workspace.mac_metadata_dialog.is_none());
-    assert_eq!(workspace.apple_double_choice, chosen);
+    assert_eq!(workspace.apple_double_policy, chosen);
     let alert = asked.lock().unwrap()[0].clone();
-    assert_eq!(alert.default_label(), mac_metadata_name(chosen));
-    assert!(
-        alert
-            .detail
-            .contains(&format!("Active · {}", mac_metadata_name(chosen)))
-    );
+    assert_eq!(alert.default_label(), name(chosen));
+    assert!(alert.detail.contains(&format!("Active · {}", name(chosen))));
     drop(workspace);
     assert_eq!(Settings::load(&path).unwrap().apple_double(), chosen);
 

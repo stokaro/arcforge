@@ -622,8 +622,8 @@ fn links_hard_links_and_copies_extract_under_the_link_rules() {
     assert_eq!(tested["data"]["report"]["outcome"], "verified");
 
     let output = fixture.0.join("out");
-    let report = success(extract(&path, &output, &[]));
-    let report = &report["data"]["report"];
+    // The link that leads out of the destination is missing.
+    let report = left_out(extract(&path, &output, &[]));
     assert_eq!(report["status"], "completed");
     assert_eq!(report["files_written"], 3);
     assert_eq!(report["skipped"][0]["path"], "a/abs.txt");
@@ -658,7 +658,7 @@ fn links_hard_links_and_copies_extract_under_the_link_rules() {
         .arg(&path)
         .output()
         .unwrap();
-    assert!(text.status.success());
+    assert_eq!(text.status.code(), Some(11));
     let text = String::from_utf8(text.stdout).unwrap();
     assert!(text.contains("Files written: 3\n"), "{text}");
     assert!(

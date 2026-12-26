@@ -1486,7 +1486,7 @@ macro_rules! tar {
                     O::RawExtract,
                     S::Partial,
                     TAR_PROVIDER,
-                    "Files, folders, symbolic links and hard links in any order, through the shared placement, link and collision policy; a hard link to a symbolic link is that link, and a path appended again is extracted from its latest member. Sparse files are written with their holes as zeros, within the output and free-space limits. A compressed TAR is decoded once after the listing, up to the last selected member; afc extract of the whole archive into a new folder writes each member as the archive is read, with no listing first. Devices, FIFOs, members with no file to create and hard links to nothing are skipped and reported. AppleDouble members (._name) from macOS tar follow the macOS metadata choice of docs/apple-double.md, as in every format: macOS applies them by default as the extended attributes, Finder info and resource fork of the item they describe and writes no ._ file, other systems leave them out by default, and any system can keep them as ordinary ._ files; the review and report name each one.",
+                    "Files, folders, symbolic links and hard links in any order, through the shared placement, link and collision policy; a hard link to a symbolic link is that link, and a path appended again is extracted from its latest member. Sparse files keep their holes on APFS and the common Linux file systems, where these need no free space, and are written with zeros elsewhere. A compressed TAR is decoded once after the listing, up to the last selected member; afc extract of the whole archive into a new folder writes each member as the archive is read, with no listing first. Devices, FIFOs, members with no file to create and hard links to nothing are skipped and reported. AppleDouble members (._name) from macOS tar follow the macOS metadata choice of docs/apple-double.md, as in every format: macOS applies them by default as the extended attributes, Finder info and resource fork of the item they describe and writes no ._ file, other systems leave them out by default, and any system can keep them as ordinary ._ files; the review and report name each one.",
                 ),
                 not_offered(
                     O::TransformedExport,
@@ -1520,9 +1520,9 @@ macro_rules! tar {
                 ),
                 feature(
                     F::Volumes,
-                    S::Unsupported,
+                    S::Partial,
                     &[],
-                    "GNU multivolume continuations are listed and not read.",
+                    "The volumes of tar --multi-volume open from any of them, raw, in the GNU and PAX layouts. The others are found by the number in the file name, and a missing one is named. They are joined in a private copy, and not written.",
                 ),
                 feature(
                     F::Comments,
@@ -1567,7 +1567,7 @@ const fn tar_codec(id: &'static str, encode: S, note: &'static str) -> CodecReco
 
 const PACKAGE_LIST: &str = "Every member in one pass, with no entry, metadata, read or time limit: opening shows how much of the file it has read and stops when canceled. Lengths, offsets, alignment and counts are checked before they are used, and a file damaged after its first member lists what comes before the damage, with a warning.";
 const PACKAGE_READ: &str = "Preview and Hash read the member. In a compressed part, the part is decoded from its start to the member, within the preview's read and time limits; a member whose earlier data is over the automatic preview's budget waits for Load Preview. Hash gives the SHA-256 of a member the archive records no check for, marked unconfirmed.";
-const PACKAGE_EXTRACT: &str = "Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; a path outside the destination is refused and two entries with one path stay two entries. Each compressed part is decoded once. Device files, FIFOs and entries without their data are skipped and reported. Package scripts are written as text files and nothing runs them.";
+const PACKAGE_EXTRACT: &str = "Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; a path outside the destination is left out and two entries with one path stay two entries. Each compressed part is decoded once. Device files, FIFOs and entries without their data are skipped and reported. Package scripts are written as text files and nothing runs them.";
 const PACKAGE_CREATE: &str = "Read only: a package is made by its system's own tools, which fill in what its package manager checks.";
 const PACKAGE_REWRITE: &str = "Read only: a changed package would no longer match its signature and its package manager's checks.";
 const ARCHIVE_CREATE: &str =
@@ -3305,7 +3305,7 @@ pub const RECORDS: &[FormatRecord] = &[
         features: ZIP_FEATURES,
         codecs: ZIP_CODECS,
         pending: &[],
-        boundary: "A JAR, WAR, EAR, EPUB, APK, Office Open XML or CBZ file is read and saved as the ZIP it is. ArcForge does not check that the package is valid or its signature genuine; it refuses a change that would break a signature and keeps the `mimetype` entry of an EPUB or OpenDocument file first and stored.",
+        boundary: "A JAR, WAR, EAR, EPUB, APK, Office Open XML or CBZ file is read and saved as the ZIP it is. ArcForge does not check that the package is valid or its signature genuine; it refuses a change that would break a signature and keeps the `mimetype` entry of an EPUB or OpenDocument file first and stored. A script, a Chrome extension header or a JMOD header in front of a ZIP, and zeros or other bytes behind it, are counted in Info, and such a file is read only.",
     },
     FormatRecord {
         id: "zip64",
@@ -3482,7 +3482,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::RawExtract,
                 S::Partial,
                 SEVENZ_PROVIDER,
-                "Extract files and directories through shared placement. Solid reads decode through the selected entries without writing the prefix. A file the password does not decrypt fails its CRC and is reported as Wrong password.",
+                "Extract files, folders and symbolic links through the shared placement, link and collision policy. Devices, pipes and reparse points of Windows are left out and reported. Solid reads decode through the selected entries without writing the prefix. A file the password does not decrypt fails its CRC and is reported as Wrong password.",
             ),
             not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
             offered(
@@ -4399,7 +4399,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::List,
                 S::Partial,
                 CHM_PROVIDER,
-                "Pages, pictures and other files in folders, with UTF-8 names. The streams of the help viewer are counted and not listed.",
+                "Pages, pictures and other files in folders, with UTF-8 names. The streams of the help viewer are counted and not listed. Files on a page of the list that no other page leads to are listed and reported as damage.",
             ),
             offered(
                 O::Metadata,

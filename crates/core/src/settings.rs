@@ -367,6 +367,66 @@ impl ZipWriteProfile {
     }
 }
 
+/// What the settings or a preset say about the macOS metadata in archives.
+/// An extraction itself has an [`AppleDoubleChoice`] and never asks: a host
+/// that can ask does so for [`Self::Ask`], and any other one takes the
+/// default of the system and says so in its report.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum AppleDoublePolicy {
+    Ask,
+    Always(AppleDoubleChoice),
+}
+
+impl AppleDoublePolicy {
+    /// What this system offers: Apply only on macOS.
+    #[cfg(target_os = "macos")]
+    pub const AVAILABLE: &'static [Self] = &[
+        Self::Ask,
+        Self::Always(AppleDoubleChoice::Apply),
+        Self::Always(AppleDoubleChoice::Keep),
+        Self::Always(AppleDoubleChoice::Skip),
+    ];
+    #[cfg(not(target_os = "macos"))]
+    pub const AVAILABLE: &'static [Self] = &[
+        Self::Ask,
+        Self::Always(AppleDoubleChoice::Keep),
+        Self::Always(AppleDoubleChoice::Skip),
+    ];
+
+    pub fn is_available(self) -> bool {
+        Self::AVAILABLE.contains(&self)
+    }
+
+    /// The name in the settings file, a preset and JSON.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Ask => "ask",
+            Self::Always(choice) => choice.key(),
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        if key == Self::Ask.key() {
+            return Some(Self::Ask);
+        }
+        AppleDoubleChoice::from_key(key).map(Self::Always)
+    }
+
+    /// The choice of an extraction that cannot ask.
+    pub fn without_asking(self) -> AppleDoubleChoice {
+        match self {
+            Self::Ask => AppleDoubleChoice::default(),
+            Self::Always(choice) => choice,
+        }
+    }
+}
+
+impl Default for AppleDoublePolicy {
+    fn default() -> Self {
+        Self::Always(AppleDoubleChoice::default())
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Settings {
     values: Map<String, Value>,
@@ -568,19 +628,23 @@ impl Settings {
     /// writes it, and Reset Settings removes it. No saved value, a value
     /// this version does not know, or one this system does not offer, such
     /// as Apply in settings that a Mac shares, is the system's default.
-    pub fn apple_double(&self) -> AppleDoubleChoice {
+    pub fn apple_double(&self) -> AppleDoublePolicy {
+        self.saved_apple_double().unwrap_or_default()
+    }
+
+    /// The same, or `None` when the system's default applies.
+    pub(crate) fn saved_apple_double(&self) -> Option<AppleDoublePolicy> {
         self.values
             .get(APPLE_DOUBLE)
             .and_then(Value::as_str)
-            .and_then(AppleDoubleChoice::from_key)
-            .filter(|choice| choice.is_available())
-            .unwrap_or_default()
+            .and_then(AppleDoublePolicy::from_key)
+            .filter(|policy| policy.is_available())
     }
 
-    pub fn set_apple_double(&mut self, choice: AppleDoubleChoice) {
+    pub fn set_apple_double(&mut self, policy: AppleDoublePolicy) {
         self.values.remove(LEGACY_TAR_APPLE_DOUBLE);
         self.values
-            .insert(APPLE_DOUBLE.into(), Value::from(choice.key()));
+            .insert(APPLE_DOUBLE.into(), Value::from(policy.key()));
     }
 
     /// Carry the choice saved under the TAR-only key to the key for every
@@ -1601,11 +1665,11 @@ mod tests {
         let folder = Folder::new();
         let path = folder.0.join("settings.json");
         let fresh = Settings::load(&path).unwrap();
-        assert_eq!(fresh.apple_double(), AppleDoubleChoice::default());
-        for &choice in AppleDoubleChoice::AVAILABLE {
-            let saved = update(&path, |settings| settings.set_apple_double(choice)).unwrap();
-            assert_eq!(saved.apple_double(), choice);
-            assert_eq!(Settings::load(&path).unwrap().apple_double(), choice);
+        assert_eq!(fresh.apple_double(), AppleDoublePolicy::default());
+        for &policy in AppleDoublePolicy::AVAILABLE {
+            let saved = update(&path, |settings| settings.set_apple_double(policy)).unwrap();
+            assert_eq!(saved.apple_double(), policy);
+            assert_eq!(Settings::load(&path).unwrap().apple_double(), policy);
         }
         let values: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(values["apple_double"], "skip");
@@ -1615,17 +1679,43 @@ mod tests {
             fs::write(&path, format!(r#"{{"apple_double":"{saved}"}}"#)).unwrap();
             let settings =
                 update(&path, |settings| settings.set_appearance(Appearance::Dark)).unwrap();
-            let expected = AppleDoubleChoice::from_key(saved)
-                .filter(|choice| choice.is_available())
+            let expected = AppleDoublePolicy::from_key(saved)
+                .filter(|policy| policy.is_available())
                 .unwrap_or_default();
             assert_eq!(settings.apple_double(), expected);
             let values: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
             assert_eq!(values["apple_double"], saved);
         }
         let reset = update(&path, Settings::reset_owned).unwrap();
-        assert_eq!(reset.apple_double(), AppleDoubleChoice::default());
+        assert_eq!(reset.apple_double(), AppleDoublePolicy::default());
         let values: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert!(values.get("apple_double").is_none());
+    }
+
+    /// Ask is for a host that can ask (#1108). An extraction only knows the
+    /// choices, so the word for Ask is none of them, and where nobody can be
+    /// asked it is the default of the system.
+    #[test]
+    fn asking_about_macos_metadata_is_a_setting_and_no_way_to_extract() {
+        let folder = Folder::new();
+        let path = folder.0.join("settings.json");
+        fs::write(&path, br#"{"apple_double":"ask"}"#).unwrap();
+        let settings = Settings::load(&path).unwrap();
+        assert_eq!(settings.apple_double(), AppleDoublePolicy::Ask);
+        assert_eq!(AppleDoubleChoice::from_key("ask"), None);
+        assert_eq!(
+            settings.apple_double().without_asking(),
+            AppleDoubleChoice::default()
+        );
+        for &choice in AppleDoubleChoice::AVAILABLE {
+            let policy = AppleDoublePolicy::Always(choice);
+            assert!(policy.is_available());
+            assert_eq!(policy.without_asking(), choice);
+        }
+        assert_eq!(
+            AppleDoublePolicy::AVAILABLE.len(),
+            AppleDoubleChoice::AVAILABLE.len() + 1
+        );
     }
 
     /// The choice saved while it covered only TAR (#549) is the choice for
@@ -1640,8 +1730,8 @@ mod tests {
                 format!(r#"{{"tar_apple_double":"{saved}","other":1}}"#),
             )
             .unwrap();
-            let expected = AppleDoubleChoice::from_key(saved)
-                .filter(|choice| choice.is_available())
+            let expected = AppleDoublePolicy::from_key(saved)
+                .filter(|policy| policy.is_available())
                 .unwrap_or_default();
             assert_eq!(Settings::load(&path).unwrap().apple_double(), expected);
             let settings =
@@ -1660,7 +1750,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             Settings::load(&path).unwrap().apple_double(),
-            AppleDoubleChoice::Skip
+            AppleDoublePolicy::Always(AppleDoubleChoice::Skip)
         );
         // Reset removes both.
         fs::write(&path, br#"{"tar_apple_double":"keep"}"#).unwrap();

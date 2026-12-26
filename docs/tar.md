@@ -201,6 +201,40 @@ of its data, the digest is marked unconfirmed and the CLI lists it with a
 note. Filling the holes of a sparse member reports progress and stops when
 canceled.
 
+## Labels, volumes and empty archives
+
+`tar --label` puts a name in front of the archive, without the mark that the
+other headers of GNU tar have
+([#1113](https://github.com/stokaro/arcforge/issues/1113)). Info shows it as
+**Volume label**. It is no member.
+
+`tar --multi-volume` cuts an archive into files, and each one after the first
+starts with a header that says how the cut member goes on. The volumes open as one
+archive from any of them. Nothing in them says how the others are called, so they are
+looked for by the last number in the file name, in the folder of the opened file and
+through the same resolver as the volumes of other formats: `backup-1.tar`,
+`backup-2.tar` or `backup.tar.001`. The first one can lack the number, as the script
+in the manual of GNU tar names it: `backup.tar`, `backup.tar-2`. A file belongs to
+the set only when its first header goes on where the file before it ends. A missing
+volume is named with exit code 17, and `--sidecar NAME=PATH` gives it. The first
+volume alone, with no other beside it, is a cut archive and is listed as one. The
+volumes are joined in a private copy, so the archive is saved only as a new file. A
+label can say `Volume 2`; then a volume that starts with a whole member is
+recognized too.
+
+`tar -cf x.tar -T /dev/null` writes nothing but zeros. A file of zeros whose name
+ends with `.tar`, or `.tar.gz` and the like, opens as an archive without members.
+
+## Holes
+
+A sparse file has parts that are zeros and take no room on the disk. An extraction
+makes these holes again where the volume can have them: on APFS, and on ext4, Btrfs,
+XFS, F2FS, bcachefs, tmpfs, overlayfs and ZFS on Linux. There the holes also do not
+count for the free space that the extraction needs. The rule that 256 MiB stay free
+is the same. On other volumes, such as FAT, exFAT, HFS+ and network volumes, and on
+Windows, the zeros are written. A hard link that has to be written as a copy, the
+export of one file and the copies for other programs have no holes.
+
 ## Extract All into a new folder
 
 `afc extract ARCHIVE --output NEW` writes a whole TAR, raw or compressed
@@ -336,7 +370,8 @@ opens as one compressed file, with a warning.
 | Extended attributes and ACLs in PAX records | shown | not applied | never applied | not stored | copied |
 | AppleDouble members (`._name`) | listed as members, with what each describes and holds | as chosen: applied as the metadata of the item they describe (macOS only, the default there), kept as `._` files, or left out (the default on Windows and Linux) ([macOS metadata](apple-double.md)) | same | not written | copied |
 | Other PAX records | listed by key | not applied | not applied | not written | copied as they are |
-| Sparse maps | shown | holes written as zeros | same | not written | copied |
+| Sparse maps | shown | holes kept where the volume has them, else zeros | same | not written | copied |
+| Volume label (`V`, `GNU.volume.label`) | shown in Info | not applied | not applied | not written | copied |
 | Symbolic and hard links | shown | through the shared link policy | same | a symbolic link is stored as a link, never followed, with its target in the header, a PAX `linkpath` record or a GNU long-link record ([links in created archives](zip-browser.md#links-in-created-archives)); a hard-linked file is stored as a file under each name | copied; a hard link follows its renamed file |
 | Devices and FIFOs | shown as not created | skipped and reported | skipped and reported | skipped in the review | copied |
 
@@ -407,9 +442,8 @@ A hard link to a symbolic link, which GNU tar stores for `ln sym hard` on
 Linux, is extracted as a symbolic link with the same target, which is what
 such a link is. A hard link to a folder, a device, itself or nothing in the
 archive is listed with a warning and skipped with `link_unresolved`. A
-member of a type that has nothing to create, such as a Solaris ACL (`A`), a
-GNU multi-volume continuation (`M`) or old names member (`N`), or a vendor
-type, is skipped with `unknown_type`, as devices and FIFOs are skipped with
+member of a type that has nothing to create, such as a Solaris ACL (`A`), an
+old names member (`N`) or a vendor type, is skipped with `unknown_type`, as devices and FIFOs are skipped with
 `special_file`. When several hard links name a file the extraction leaves
 out, the first is read from the archive and the others are made from it.
 That first link is read where its file is in the archive, among the other

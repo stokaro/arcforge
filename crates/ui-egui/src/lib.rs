@@ -167,7 +167,7 @@ mod direct_mode;
 use appearance::ContrastScroll as _;
 pub use appearance::SystemContrast;
 pub use arcforge_core::settings::{Appearance, FavoritePlace, PaneSizes, Settings, WindowSize};
-use arcforge_core::settings::{DesktopToolbar, RecentArchiveChange};
+use arcforge_core::settings::{AppleDoublePolicy, DesktopToolbar, RecentArchiveChange};
 pub use columns::Column;
 pub use extract_into::ExtractionPolicy;
 pub use extraction_conflicts::{
@@ -233,15 +233,16 @@ use arcforge_core::archive::nesting::{FolderHistory, Levels, NestedEntry};
 use arcforge_core::archive::post_action::SourceAction;
 use arcforge_core::archive::preset::proposed_extraction_folder;
 use arcforge_core::archive::{
-    AppleDoubleChoice, ArchiveCapability, ArchiveEntry, ArchiveError, CancellationToken,
-    EntryAccess, EntryId, EntryKind, ExtractionOptions, ExtractionPhase, ExtractionProgress,
-    ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice, FilenameEncoding,
-    FilenamePolicy, ListingFormat, ListingScope, NameCandidateId, NameProvenance, NameState,
-    Placement, UpdateMode, escape_display,
+    ArchiveCapability, ArchiveEntry, ArchiveError, CancellationToken, EntryAccess, EntryId,
+    EntryKind, ExtractionOptions, ExtractionPhase, ExtractionProgress, ExtractionReport,
+    ExtractionSelection, ExtractionStatus, FilenameChoice, FilenameEncoding, FilenamePolicy,
+    ListingFormat, ListingScope, NameCandidateId, NameProvenance, NameState, Placement, UpdateMode,
+    escape_display,
 };
 use arcforge_core::{EditionFeature, VERSION};
 use display::format_bytes;
 use edits::EditAction;
+use extraction_metadata::MacMetadataAnswer;
 use file_access::Need;
 use filesystem::FilesystemBrowser;
 use jobs::{
@@ -722,6 +723,8 @@ struct ExtractionRequest {
     folders: BTreeSet<String>,
     destination: PathBuf,
     options: ExtractionOptions,
+    /// Who made the choice for the macOS metadata in `options`.
+    mac_metadata: MacMetadataAnswer,
     /// Of these only what the preset's filter takes (#48).
     filter: Option<arcforge_core::archive::FilterRules>,
     /// What follows once everything is extracted (#64).
@@ -1097,8 +1100,9 @@ pub struct ArchiveWorkspace {
     show_desktop_toolbar: bool,
     zip_write_profile: arcforge_core::settings::ZipWriteProfile,
     write_limits_dialog: Option<preferences::WriteLimitsDialog>,
-    /// What extracting a TAR does with its AppleDouble members.
-    apple_double_choice: AppleDoubleChoice,
+    /// What extracting an archive does with its AppleDouble members, or
+    /// whether it asks.
+    apple_double_policy: AppleDoublePolicy,
     mac_metadata_dialog: Option<preferences::MacMetadataDialog>,
     reset_settings_dialog: Option<preferences::ResetSettingsDialog>,
     native_toolbar_attached: bool,
@@ -1648,7 +1652,7 @@ impl ArchiveWorkspace {
             show_desktop_toolbar: true,
             zip_write_profile: arcforge_core::settings::ZipWriteProfile::default(),
             write_limits_dialog: None,
-            apple_double_choice: AppleDoubleChoice::default(),
+            apple_double_policy: AppleDoublePolicy::default(),
             mac_metadata_dialog: None,
             reset_settings_dialog: None,
             native_toolbar_attached: false,
@@ -7547,7 +7551,7 @@ impl ArchiveWorkspace {
             self.selected_folders.hash(&mut hasher);
         }
         self.extraction_defaults.flatten.hash(&mut hasher);
-        self.apple_double_choice.hash(&mut hasher);
+        self.apple_double_policy.hash(&mut hasher);
         hasher.finish()
     }
 
@@ -7609,7 +7613,7 @@ impl ArchiveWorkspace {
 
     /// The top-level outputs of extracting `scope`, for the placement.
     fn extraction_top_level(&self, scope: ExtractionScope) -> extract_into::TopLevel {
-        let apple_double = self.extraction_apple_double();
+        let apple_double = self.extraction_apple_double().without_asking();
         let Some(document) = &self.document else {
             return extract_into::TopLevel::Nothing;
         };
@@ -7704,7 +7708,7 @@ impl ArchiveWorkspace {
         }
         self.error = None;
         let preset = self.extraction.preset.as_ref();
-        let apple_double_choice = self.extraction_apple_double();
+        let apple_double = self.extraction_apple_double();
         let choices = preset.map(|preset| &preset.used.values);
         let preserve = choices.and_then(|values| values.preserve_metadata);
         let options = ExtractionOptions {
@@ -7714,7 +7718,7 @@ impl ArchiveWorkspace {
             preserve_metadata: preserve.unwrap_or(false),
             ..self
                 .extraction_defaults
-                .options(self.extraction.placement, apple_double_choice)
+                .options(self.extraction.placement, apple_double.without_asking())
         };
         let filter = choices.and_then(|values| values.filter.clone());
         let after = match preset.map(|preset| self.follow_up(&preset.plan(), &[])) {
@@ -7725,18 +7729,24 @@ impl ArchiveWorkspace {
             after => after.and_then(Result::ok).flatten(),
         };
         let policy = options.metadata_policy(&document.snapshot);
-        // A TAR from macOS tar: say what happens to its `._` members and
+        let mac_metadata = if apple_double == AppleDoublePolicy::Ask {
+            MacMetadataAnswer::Wanted
+        } else {
+            MacMetadataAnswer::Given
+        };
+        // An archive from a Mac: say what happens to its `._` members and
         // where that is chosen.
-        let apple_double = document
+        let mac_metadata_line = document
             .snapshot
             .has_apple_double()
-            .then(|| preferences::mac_metadata_line(apple_double_choice));
+            .then(|| preferences::mac_metadata_line(apple_double));
         self.extraction.request = Some(ExtractionRequest {
             document,
             selection,
             folders: self.selected_folders.clone(),
             destination: self.extraction.target(),
             options,
+            mac_metadata,
             filter,
             after,
         });
@@ -7746,8 +7756,10 @@ impl ArchiveWorkspace {
             // The preset answered what the review asks first.
             self.run_extraction(preserve, context);
         } else {
-            self.extraction.metadata_review =
-                Some(extraction_metadata::Review::choose(policy, apple_double));
+            self.extraction.metadata_review = Some(extraction_metadata::Review::choose(
+                policy,
+                mac_metadata_line,
+            ));
             context.request_repaint();
         }
     }

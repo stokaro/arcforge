@@ -18,7 +18,7 @@ use arcforge_core::archive::{
     MAX_ARCHIVE_COMMENT_BYTES, Placement, Publication, StreamLimits, TraversalBudget,
     TraversalLimits, UpdateMode,
 };
-use arcforge_core::settings::ZipWriteProfile;
+use arcforge_core::settings::{AppleDoublePolicy, ZipWriteProfile};
 
 use crate::cli::args::{
     EntryLimits, Inner, MemoryLimit, Names, OpenAs, Password, Save, WorkLimits, ZipLimits,
@@ -773,7 +773,7 @@ pub(crate) fn extract(extract: Extract) -> Result<ArchiveOptions, Usage> {
                     flat: extract.flat.then_some(true),
                     skip_empty_folders: extract.skip_empty_folders.then_some(true),
                     preserve_metadata: extract.preserve_metadata.then_some(true),
-                    apple_double: extract.apple_double,
+                    apple_double: extract.apple_double.map(AppleDoublePolicy::Always),
                     leave_out_download_mark: extract.leave_out_download_mark.then_some(true),
                     filter: filter.chosen_rules()?,
                     after: std::mem::take(&mut after).into_plan()?,

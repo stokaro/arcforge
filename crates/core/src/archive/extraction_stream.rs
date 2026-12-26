@@ -34,7 +34,7 @@
 //! to the earlier one.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::io::{self, Write as _};
+use std::io;
 use std::path::Path;
 use std::time::Instant;
 
@@ -43,10 +43,12 @@ use cap_std::fs::{Dir, File};
 
 use super::super::apple_double::{self as format, NotAppliedMetadata};
 use super::super::apple_double_index::{apple_double_describes, classify};
+use super::super::registry::SparseSink as _;
 use super::super::registry::{builtin_registry, snapshot_id};
-use super::super::source::{OpenRequest, Route, SplitName};
+use super::super::source::{HostFile, OpenRequest, Route, SplitName};
+use super::super::tar::Piece;
 use super::super::tar::streaming::{Next, StreamedMember, TarStream};
-use super::super::tar::{TAR_PROVIDER, damage_warning, extraction_metadata_policy};
+use super::super::tar::{self, TAR_PROVIDER, damage_warning, extraction_metadata_policy};
 use super::apple_double::{MAX_WAITING_BYTES, folder_identity, set_on};
 use super::disk_names::has_second_names;
 use super::links::{Identity, Target, create_symlink, refusal_text};
@@ -60,10 +62,11 @@ use super::{
     ExtractionPhase, ExtractionProgress, ExtractionReport, ExtractionStatus,
     IncompleteExtractionEntry, Marker, NameChoice, NameRules, NameState, PathNode, Placement,
     Quoted, Root, SEQUESTERED_FOLDER, SkipReason, SkippedOutput, SpaceGuard, StageHomes, Volume,
-    check_inside, check_job, check_not_a_stage, check_options, checking, create_file_with_read,
-    create_output_directory, directory_identity, flush_failed, folder_metadata, network_flush,
-    open_path, open_search_directory, output_kind, output_path, private_directory_builder,
-    require_absent_extraction_target, split_path, validated_apple_double_path,
+    below_destination, check_job, check_options, check_reach, checking, create_file_with_read,
+    create_output_directory, directory_identity, flush_failed, folder_metadata, holes,
+    network_flush, open_path, open_search_directory, output_kind, output_path, path_notes,
+    private_directory_builder, relative_name, require_absent_extraction_target, split_path,
+    validated_apple_double_path, written_below,
 };
 use crate::archive::AppleDoubleResult;
 
@@ -163,6 +166,13 @@ pub fn extract_archive_streaming(
             "the file is not a whole TAR archive",
         ));
     }
+    let file = HostFile::open_selected(path)?;
+    if tar::volumes::is_volume(path, &file, request.sidecars, request.budget)? {
+        return Ok(StreamedExtraction::NotStreamed(
+            "the file is one of several volumes",
+        ));
+    }
+    drop(file);
     stream_tar(
         path,
         request,
@@ -240,6 +250,7 @@ fn stream_tar(
         replaced: Vec::new(),
         kept_both: Vec::new(),
         changed_names: Vec::new(),
+        relative_paths: 0,
         outputs: Vec::new(),
         skipped: Vec::new(),
         damage: None,
@@ -263,6 +274,7 @@ fn stream_tar(
     };
     let homes = StageHomes::new(&display_root);
     let mut outcomes = BTreeMap::new();
+    let mut relative = HashSet::new();
     let mut ledger = Ledger::default();
     let mut ended = None;
     let mut identity = None;
@@ -293,6 +305,7 @@ fn stream_tar(
             report: &mut report,
             progress: &mut *progress,
             outcomes: &mut outcomes,
+            relative: &mut relative,
             ledger: &mut ledger,
             replaced: None,
             nodes: BTreeMap::new(),
@@ -367,6 +380,8 @@ fn stream_tar(
         report.warnings.extend(report.archive_damage.clone());
     }
     ledger.settle(&mut report);
+    report.relative_paths = written_below(&relative, &report);
+    report.warnings.extend(path_notes(&report.skipped, limits));
     if let Err(error) = operation {
         report.status = if error == ArchiveError::Cancelled {
             ExtractionStatus::Cancelled
@@ -696,6 +711,9 @@ struct Writer<'w, 'm> {
     report: &'w mut ExtractionReport,
     progress: &'w mut dyn FnMut(ExtractionProgress),
     outcomes: &'w mut BTreeMap<EntryId, AppleDoubleOutcome>,
+    /// The entries whose path in the archive is not the one below the
+    /// destination.
+    relative: &'w mut HashSet<EntryId>,
     ledger: &'w mut Ledger,
     /// What the entry being taken replaces, until it is checked.
     replaced: Option<Replaced>,
@@ -1018,10 +1036,19 @@ impl Writer<'_, '_> {
         if entry.name.state != NameState::Resolved {
             return Err(ArchiveError::FilenameEncodingRequired(vec![id]));
         }
+        if let Some(name) = relative_name(&entry) {
+            entry.name.display = name;
+            self.relative.insert(id);
+        }
+        if entry.is_top_folder() {
+            return Ok(Flow::Continue);
+        }
         let path = entry.name.display.trim_end_matches('/').to_owned();
         // What a hard link names is found before the entry replaces an
         // earlier one: tar links to what was there.
         let link = hard_link.map(|name| {
+            let name =
+                below_destination(&name, false).map_or(name.clone(), |below| below.into_owned());
             let found = self.link_target(&name);
             (name, found)
         });
@@ -1068,7 +1095,7 @@ impl Writer<'_, '_> {
 
     /// Check and write an entry as a planned one is.
     fn output(&mut self, entry: ArchiveEntry, data: Data<'_>) -> Result<Flow, ArchiveError> {
-        if let Some(reason) = output_kind(&entry)? {
+        if let Some(reason) = output_kind(&entry) {
             self.commit(entry.id)?;
             self.leave(&entry, reason);
             self.item_arrived(entry.name.display.trim_end_matches('/'), Item::NotExtracted);
@@ -1097,7 +1124,15 @@ impl Writer<'_, '_> {
         entry: &ArchiveEntry,
         companion: bool,
     ) -> Result<Option<String>, ArchiveError> {
-        let path = output_path(entry, self.limits, self.rules, true)?;
+        let path = match output_path(entry, self.limits, self.rules, true) {
+            Err(ArchiveError::UnsafeEntryPath { .. }) => {
+                self.commit(entry.id)?;
+                self.leave(entry, SkipReason::UnsafePath);
+                self.item_arrived(entry.name.display.trim_end_matches('/'), Item::NotExtracted);
+                return Ok(None);
+            }
+            path => path?,
+        };
         let total_bytes = self
             .total_bytes
             .checked_add(entry.size)
@@ -1649,9 +1684,7 @@ impl Writer<'_, '_> {
                 let archived = entry.name.display.trim_end_matches('/').to_owned();
                 // A plan does not know when a link that names nothing was
                 // found to do so, and gives each of them a name.
-                let named = check_inside(entry.id, &archived, self.limits).is_ok()
-                    && check_not_a_stage(entry.id, &archived).is_ok();
-                if named {
+                if check_reach(entry.id, &archived, self.limits).is_ok() {
                     let path = self.place(&entry, &archived, false)?.path;
                     self.commit(entry.id)?;
                     self.set_out(&path, Out::Unresolved);
@@ -1933,10 +1966,7 @@ impl Writer<'_, '_> {
         // file, including when a subdirectory is a separate mount.
         let mut writer = file;
         let mut guard = SpaceGuard::new(&mut writer, file);
-        let mut sink = |chunk: &[u8]| -> Result<(), ArchiveError> {
-            check_job(started, limits, cancel)?;
-            guard.write_all(chunk)?;
-            let count = chunk.len() as u64;
+        let mut taken = |count: u64| {
             report.bytes_written = report.bytes_written.saturating_add(count);
             if let Some(incomplete) = &mut report.incomplete {
                 incomplete.bytes_written = incomplete.bytes_written.saturating_add(count);
@@ -1949,16 +1979,46 @@ impl Writer<'_, '_> {
                 total_bytes: 0,
                 current_entry: Some(id),
             });
+        };
+        let write = |guard: &mut dyn io::Write,
+                     bytes: &[u8],
+                     taken: &mut dyn FnMut(u64)|
+         -> Result<(), ArchiveError> {
+            check_job(started, limits, cancel)?;
+            guard.write_all(bytes)?;
+            taken(bytes.len() as u64);
             Ok(())
         };
         match data {
-            Data::Stream(stream) => match stream.copy(&mut sink) {
-                Ok(_) => Ok(()),
-                Err(_) if stream.damage().is_some() => Err(Copy::Damaged),
-                Err(error) if stream.damaged_early() => Err(Copy::Early(error)),
-                Err(error) => Err(Copy::Failed(error)),
-            },
-            Data::Bytes(bytes) => sink(&bytes).map_err(Copy::Failed),
+            Data::Stream(stream) => {
+                let copied = if stream.has_holes() && holes::kept_in(file) {
+                    let shared = file
+                        .try_clone()
+                        .map_err(|error| Copy::Failed(error.into()))?;
+                    let mut sparse = holes::HoleWriter::new(&mut guard, shared);
+                    let copied = stream.copy_pieces(&mut |piece| match piece {
+                        Piece::Data(bytes) => write(&mut sparse, bytes, &mut taken),
+                        Piece::Hole(length) => {
+                            check_job(started, limits, cancel)?;
+                            sparse.hole(length)?;
+                            taken(length);
+                            Ok(())
+                        }
+                    });
+                    copied.and_then(|_| Ok(sparse.finish()?))
+                } else {
+                    stream
+                        .copy(&mut |chunk| write(&mut guard, chunk, &mut taken))
+                        .map(drop)
+                };
+                match copied {
+                    Ok(()) => Ok(()),
+                    Err(_) if stream.damage().is_some() => Err(Copy::Damaged),
+                    Err(error) if stream.damaged_early() => Err(Copy::Early(error)),
+                    Err(error) => Err(Copy::Failed(error)),
+                }
+            }
+            Data::Bytes(bytes) => write(&mut guard, &bytes, &mut taken).map_err(Copy::Failed),
             Data::Written(mut source) => {
                 let mut buffer = vec![0_u8; 64 * 1024];
                 loop {
@@ -1968,7 +2028,7 @@ impl Writer<'_, '_> {
                         Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                         Err(error) => return Err(Copy::Failed(error.into())),
                     };
-                    sink(&buffer[..read]).map_err(Copy::Failed)?;
+                    write(&mut guard, &buffer[..read], &mut taken).map_err(Copy::Failed)?;
                 }
             }
         }
@@ -2255,8 +2315,12 @@ impl Writer<'_, '_> {
                 .push((entry.id, entry.name.display.clone(), describes));
             return self.output(entry, Data::Bytes(bytes));
         }
-        validated_apple_double_path(&entry, self.limits, true)?;
+        let reached = validated_apple_double_path(&entry, self.limits, true);
         self.commit(entry.id)?;
+        if reached.is_err() {
+            self.leave(&entry, SkipReason::UnsafePath);
+            return Ok(Flow::Continue);
+        }
         if keep {
             // `._.` is never written: left out when it describes a folder
             // of the archive, which is known at the end. A later member

@@ -21,7 +21,8 @@ use super::folder::{StageHome, remove_stage, remove_staged};
 use super::provider::{names, place_new};
 use super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveSnapshot,
-    CancellationToken, EntryAccess, EntryId, EntryKind, NameState, WorkProgress, WorkProgressSink,
+    CancellationToken, EntryAccess, EntryId, EntryKind, NameProvenance, NameState, WorkProgress,
+    WorkProgressSink,
 };
 
 pub const LISTING_SCHEMA_VERSION: u32 = 1;
@@ -245,11 +246,13 @@ pub fn archive_properties(
     let mut selection = PropertyTotals::default();
     let mut remaining = selected.clone();
     let mut excluded_missing = excluded.clone();
+    let mut utf8_by_bytes = 0_u64;
     for entry in &snapshot.entries {
         cancel.check()?;
         if excluded_missing.remove(&entry.id) {
             continue;
         }
+        utf8_by_bytes += u64::from(entry.name.provenance == NameProvenance::UndeclaredUtf8);
         archive.add(entry)?;
         if remaining.remove(&entry.id) {
             selection.add(entry)?;
@@ -259,9 +262,16 @@ pub fn archive_properties(
         return Err(ArchiveError::EntryNotFound(*id));
     }
     let capabilities = snapshot.capabilities();
-    let details = snapshot
+    let mut details = snapshot
         .session
         .metadata_properties_by(None, &snapshot.policy);
+    if utf8_by_bytes > 0 {
+        let names = if utf8_by_bytes == 1 { "name" } else { "names" };
+        details.format_details.push(FormatDetail::new(
+            "Filename encoding",
+            format!("UTF-8, found by the bytes of {utf8_by_bytes} {names} without a mark"),
+        ));
+    }
     Ok(ArchiveProperties {
         snapshot_id: snapshot.id.clone(),
         metadata_revision: snapshot.metadata_revision.clone(),
