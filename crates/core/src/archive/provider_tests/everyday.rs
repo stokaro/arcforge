@@ -366,7 +366,16 @@ fn a_zip_with_padding_or_data_behind_it_opens_and_info_counts_that() {
         count.ends_with(" bytes, all of them zero"),
         "{count} of {length}"
     );
-    assert!(extract_all(&padded).is_complete());
+    let report = extract_all(&padded);
+    assert!(report.is_complete());
+    let other_data = |warnings: &[String]| {
+        (warnings.iter())
+            .filter(|warning| warning.contains("other data behind the ZIP archive"))
+            .count()
+    };
+    // Padding is nobody's data.
+    assert_eq!(other_data(&snapshot.warnings), 0);
+    assert_eq!(other_data(&report.warnings), 0);
     assert_eq!(written(&padded), pairs(&[("a.txt", "hello\n")]));
 
     let whole = zip_fixture(&[EntryFixture::stored(b"a.txt", b"hello")], b"a comment").bytes;
@@ -389,6 +398,11 @@ fn a_zip_with_padding_or_data_behind_it_opens_and_info_counts_that() {
             crate::settings::hex_encode(b"a comment")
         );
         assert_eq!(preview(&snapshot, 0).bytes, b"hello");
+        assert_eq!(other_data(&snapshot.warnings), 1);
+        let report = extract_all(&file);
+        assert!(report.is_complete());
+        assert_eq!(other_data(&report.warnings), 1, "{:?}", report.warnings);
+        fs::remove_dir_all(file.directory.join("out")).unwrap();
         // A save writes the archive alone, so it is refused with the reason.
         for capability in [ArchiveCapability::Delete, ArchiveCapability::ReplaceArchive] {
             let error = snapshot.require(capability).unwrap_err().to_string();
@@ -445,6 +459,31 @@ fn a_zip_behind_a_script_or_a_header_opens_when_its_program_reads_it() {
         detail(&adjusted, "Data before the archive").as_deref(),
         Some("17 bytes")
     );
+    // A disk or a download can add zeros, and somebody other data.
+    for (archive, expected) in [
+        ("zipapp.pyz", pairs(&[("__main__.py", "print(1)\n")])),
+        ("script-adjusted.zip", files.clone()),
+        ("script.zip", files.clone()),
+        ("extension.crx", files.clone()),
+        ("module.jmod", files.clone()),
+    ] {
+        for (rest, shown) in [
+            (vec![0; 100_000], "100,000 bytes, all of them zero"),
+            (vec![b'x'; 5000], "5,000 bytes"),
+        ] {
+            let file = on_disk(archive);
+            fs::write(&file.path, [corpus(archive), rest].concat()).unwrap();
+            let snapshot = file.open();
+            assert_eq!(
+                detail(&snapshot, "Data behind the archive").as_deref(),
+                Some(shown),
+                "{archive}"
+            );
+            assert!(snapshot.require(ArchiveCapability::Delete).is_err());
+            assert!(extract_all(&file).is_complete(), "{archive}");
+            assert_eq!(written(&file), expected, "{archive}");
+        }
+    }
     // Nothing says that a picture is read as a ZIP.
     let file = on_disk("picture-and.zip");
     let error = open_archive(

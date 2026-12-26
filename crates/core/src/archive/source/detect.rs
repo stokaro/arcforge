@@ -55,6 +55,9 @@ const ZIP_TAIL: u64 = 22 + u16::MAX as u64;
 /// The most zeros that signing puts before the certificates, which start at a
 /// multiple of 8.
 const SIGNATURE_PADDING: u64 = 7;
+/// How many zeros behind a ZIP in a script are passed, and how much other data.
+const ZIP_PADDING: u64 = 64 << 20;
+const ZIP_OTHER_DATA: u64 = 1 << 20;
 /// End-record candidates checked before the tail is taken for no ZIP.
 const ZIP_CANDIDATES: usize = 16;
 /// The most a search after a program may hold in memory at once.
@@ -428,7 +431,7 @@ pub(in crate::archive) fn detect_with_progress(
             registry,
             &mut cursor,
             (length, signature),
-            program,
+            (program, program.is_none() && opens_as_zip(&prefix)),
             budget,
         )?);
         // A shell script can carry an installer's files as a program does.
@@ -868,12 +871,13 @@ fn signature(
 /// Collect distinct ZIP windows whose end records reach the end of the
 /// source, or the signature of the program. A valid ZIP can have a second ZIP
 /// in its comment. Do not select between them by the order in which the end
-/// records appear.
+/// records appear. When `in_script`, the program that reads the file looks for
+/// the archive in it, and other data can be behind the end record.
 fn zip_inside(
     registry: &ProviderRegistry,
     cursor: &mut SourceCursor,
     (length, signature): (u64, Option<u64>),
-    program: Option<&str>,
+    (program, in_script): (Option<&str>, bool),
     budget: &TraversalBudget,
 ) -> Result<Vec<Interpretation>, ArchiveError> {
     let Some(provider) = registry
@@ -885,9 +889,11 @@ fn zip_inside(
     let mut windows: Vec<Interpretation> = Vec::new();
     for limit in [Some(length), signature].into_iter().flatten() {
         let signed = signature == Some(limit);
-        for (end_offset, ZipStart { offset, first }, end) in
-            zips_before(cursor, limit, signed, budget)?
-        {
+        let mut found = zips_before(cursor, limit, signed, budget)?;
+        if found.is_empty() && in_script {
+            found.extend(zip_before_other_data(cursor, length, budget)?);
+        }
+        for (end_offset, ZipStart { offset, first }, end) in found {
             // Where the ZIP itself starts, whatever its offsets count from.
             let start = offset + first;
             // A ZIP that goes on into the signature is not one. Its comment
@@ -974,6 +980,56 @@ fn zips_before(
         }
     }
     Ok(found)
+}
+
+/// The last ZIP that ends before the zeros at the end of the source, or in the
+/// last megabyte before them. All that is behind it counts as its end, so that
+/// it is not lost sight of.
+fn zip_before_other_data(
+    cursor: &mut SourceCursor,
+    length: u64,
+    budget: &TraversalBudget,
+) -> Result<Option<(u64, ZipStart, u64)>, ArchiveError> {
+    let mut data_end = length;
+    let mut chunk = vec![0; 64 * 1024];
+    while data_end > 0 {
+        budget.check()?;
+        if length - data_end > ZIP_PADDING {
+            return Ok(None);
+        }
+        let size = data_end.min(chunk.len() as u64);
+        let part = &mut chunk[..usize::try_from(size).expect("at most 64 KiB")];
+        read_at(cursor, data_end - size, part)?;
+        if let Some(last) = part.iter().rposition(|&byte| byte != 0) {
+            data_end = data_end - size + last as u64 + 1;
+            break;
+        }
+        data_end -= size;
+    }
+    // The end record itself can end with zeros.
+    let tail_end = length.min(data_end + 22);
+    let tail_start = data_end.saturating_sub(ZIP_OTHER_DATA + ZIP_TAIL);
+    let _memory = budget.reserve_memory(tail_end - tail_start)?;
+    let mut tail = vec![0; usize::try_from(tail_end - tail_start).expect("about 1 MiB")];
+    read_at(cursor, tail_start, &mut tail)?;
+    let mut candidates = 0;
+    for position in (0..=tail.len().saturating_sub(22)).rev() {
+        if !tail[position..].starts_with(b"PK\x05\x06") {
+            continue;
+        }
+        let end_offset = tail_start + position as u64;
+        let comment = u64::from(u16_at(&tail, position + 20));
+        if end_offset + 22 + comment <= length
+            && let Some(start) = zip_start(cursor, &tail, position, end_offset, budget)?
+        {
+            return Ok(Some((end_offset, start, length)));
+        }
+        candidates += 1;
+        if candidates == ZIP_CANDIDATES {
+            break;
+        }
+    }
+    Ok(None)
 }
 
 struct ZipStart {
