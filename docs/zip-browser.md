@@ -1143,6 +1143,8 @@ afc comment archive.zip --text "Release 2.1" --output commented.zip --json
 afc comment archive.zip --text-file notes.txt --in-place
 afc comment archive.zip --clear --output plain.zip
 afc create Photos.rar Photos --volume-size 700m --recovery-record 3% --recovery-volumes 10%
+afc create Photos.zip Photos --volume-size 100m --dry-run
+afc create Photos.7z Photos --volume-size 2g
 afc create --preset Release --preset-destination Photos --dry-run
 afc extract archive.zip --preset Inbox
 afc preset list
@@ -1582,6 +1584,55 @@ password is offered for RAR only; see
 [encrypted RAR archives](#encrypted-rar-archives).
 
 <a id="rar-volume-sets"></a>
+<a id="archives-in-volumes"></a>
+#### Archives in volumes
+
+**Volumes…** in the Options… of the New Archive review, the **Volume size** of a
+creation preset, or `create --volume-size SIZE` writes a new archive in files
+of at most that size ([#1125](https://github.com/stokaro/arcforge/issues/1125)).
+
+| Format | Files |
+| --- | --- |
+| ZIP | `name.z01`, `name.z02` and on, and `name.zip` for the last one. With `--volume-kind numbered`: `name.zip.001` and on |
+| 7z, TAR, compressed TAR, CAB, WIM, single-file streams | `name.7z.001`, `name.7z.002` and on |
+| RAR | `name.part01.rar` and on, or `name.rar`, `name.r00` and on for RAR 4: [RAR volume sets](#rar-volume-sets-and-byte-splits) |
+| Self-extracting 7z | Not possible: a program cannot run in parts |
+
+After `.999` the numbers go on with `.1000`, and after `.z99` with `.z100`. A
+size is any number of bytes from 64 KiB on. Volumes of a split ZIP have at most
+4,294,967,295 bytes, the limit of the ZIP format, so the size for a DVD or a
+Blu-ray disc needs numbered files. The settings of the format stay as they
+are: levels, passwords, hidden names in 7z, solid blocks and ZIP64.
+
+A split ZIP follows APPNOTE 8.5. No header, descriptor or end record goes over
+the end of a volume, only data does, so a volume can be some bytes shorter than
+the size. `zip -s 0` of Info-ZIP 3.0, which joins such a set, loses the rest of
+an entry when a volume holds a multiple of 16 KiB of its data, also in sets
+that `zip -s` wrote. ArcForge ends such a volume one byte earlier. An archive
+that needs one volume is `name.zip`: an ordinary ZIP if ArcForge knows that
+before it writes, and otherwise one with the four bytes `PK00` in front, which
+APPNOTE has for this case. ArcForge opens both, and a set of one volume from
+`zip -s`. Numbered files are the bytes of the archive as one file, cut, and
+`cat name.7z.* > name.7z` joins them.
+
+All volumes go into a private stage beside the destination, are read there as
+the archive they are and compared with the files on the disk. Then they get
+their names together. If that fails, or after Cancel, none of them stays. ZIP,
+7z and single-file streams are written into their volumes directly, so a FAT32
+disk takes an archive of any size. TAR, CAB and WIM are written as one file
+first. Their volumes are then taken off its end, which needs the space of one
+more volume and a file system that holds the whole archive in one file. The
+stage leaves the [reserve](#creating-an-archive) of 256 MiB free. Stored files
+are measured before anything is written.
+
+A file in the folder that has a name of the set, such as `name.7z.004` of an
+earlier one, stops the create before it starts and is named. It is not
+replaced, and it would be read as the next volume. `create --dry-run` says
+about how many volumes there will be, with their names. The JSON of a create
+lists all of them in `report.volumes`. `snapshot_id` and `metadata_revision` are
+`null` for numbered files, which `create` checks and does not open again: a
+numbered set is read through a private copy of all its files.
+
 #### RAR volume sets and byte splits
 
 A RAR volume set opens from any of its volumes: `name.part1.rar`,
@@ -1617,8 +1668,7 @@ them, is not an archive (exit code 6). At most 32 volumes are held open at once;
 others are opened again when they are read, and each must still be the file
 that was checked.
 
-**Volumes…** in the Options… of the New Archive review of a RAR archive, or
-`create --volume-size SIZE`, writes a volume set: RAR 5 names it
+A RAR archive in volumes is a volume set: RAR 5 names it
 `name.part01.rar` on, RAR 4 `name.rar`, `name.r00` on. Every volume is
 written into a private stage beside the destination, the set is opened from
 its first volume with the checks above and every file decoded and compared

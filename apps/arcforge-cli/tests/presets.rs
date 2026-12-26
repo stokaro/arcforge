@@ -1195,7 +1195,7 @@ fn a_command_does_not_ask_about_macos_metadata() {
 fn a_preset_of_a_newer_version_is_shown_kept_and_exported() {
     let fixture = Fixture::new();
     fs::create_dir(fixture.path("home")).unwrap();
-    let newer = json!({"version": 4, "kind": "sync", "every": "day"});
+    let newer = json!({"version": 5, "kind": "sync", "every": "day"});
     fs::write(
         fixture.settings(),
         json!({"presets": [
@@ -1304,7 +1304,7 @@ fn compression_controls_match_a_saved_preset_and_refuse_incompatible_writes() {
         &["--level", "0", "--dictionary-size", "4KiB"],
         &["--solid-block-size", "1MiB"],
         &["--solid", "--solid-block-size", "257MiB"],
-        &["--volume-size", "1MiB"],
+        &["--volume-size", "1KiB"],
     ] {
         let run = fixture.run(&[&["create", &destination, &source][..], flags].concat());
         assert!(!run.status.success(), "{flags:?}");
@@ -1317,6 +1317,37 @@ fn compression_controls_match_a_saved_preset_and_refuse_incompatible_writes() {
             .iter()
             .any(|entry| entry.ends_with("notes.txt"))
     );
+}
+
+/// A preset for a format other than RAR can write volumes, and an option of
+/// the command changes how.
+#[test]
+fn a_preset_writes_a_zip_in_volumes() {
+    let fixture = Fixture::new();
+    let source = fixture.text("work/notes.txt");
+    fs::write(&source, b"0123456789abcdef".repeat(8_000)).unwrap();
+    let preset = fixture.0.join("volumes.json");
+    fs::write(
+        &preset,
+        json!({"version": 1, "presets": [{"name": "Volumes", "preset": {
+            "version": 4, "kind": "create", "format": "zip", "compression": "stored",
+            "volume_size": 65_536, "volume_kind": "numbered",
+        }}]})
+        .to_string(),
+    )
+    .unwrap();
+    fixture.ok(&["preset", "import", &preset.to_string_lossy()]);
+    let destination = fixture.text("notes.zip");
+    let command = ["create", &destination, &source, "--preset", "Volumes"];
+    let plan = fixture.json(&[&command[..], &["--dry-run", "--json"]].concat());
+    assert_eq!(plan["data"]["options"]["volumes"]["kind"], "numbered");
+    assert_eq!(plan["data"]["volumes"]["count"], 2);
+    assert_eq!(plan["data"]["blocked"], Value::Null);
+    fixture.ok(&command);
+    assert!(Path::new(&format!("{destination}.002")).exists());
+    fixture.ok(&[&command[..], &["--volume-kind", "native"]].concat());
+    assert!(Path::new(&destination).exists());
+    assert!(fixture.0.join("notes.z01").exists());
 }
 
 #[test]

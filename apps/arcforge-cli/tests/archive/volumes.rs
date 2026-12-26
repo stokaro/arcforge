@@ -1,4 +1,4 @@
-//! RAR volume sets through the CLI (#84): a set that RAR wrote opens from
+//! Volume sets through the CLI (#84, #1125): a set that RAR wrote opens from
 //! any volume, a missing volume exits 17 and can be named with --sidecar,
 //! and a refused one exits 18.
 
@@ -305,14 +305,42 @@ fn volume_size_is_checked_before_writing() {
         let output = create_set(&fixture, args);
         assert_eq!(output.status.code(), Some(2), "{args:?}");
     }
-    for (name, format) in [("Backup.zip", "zip"), ("Backup.gz", "gzip")] {
-        let output = create_named(&fixture, name, &["--volume-size", "1m"]);
-        assert_eq!(output.status.code(), Some(2), "{name}");
+    for (name, args, reason) in [
+        (
+            "Backup.zip",
+            &["--volume-size", "50k"][..],
+            "at least 64 KiB",
+        ),
+        (
+            "Backup.zip",
+            &["--volume-size", "5g"],
+            "at most 4294967295 bytes",
+        ),
+        (
+            "Backup.zip",
+            &["--volume-kind", "numbered"],
+            "needs '--volume-size'",
+        ),
+        (
+            "Backup.7z",
+            &["--volume-size", "1m", "--volume-kind", "native"],
+            "'--volume-kind' does not apply to 7z",
+        ),
+        (
+            "Backup.zip",
+            &["--volume-size", "1m", "--volume-kind", "zip"],
+            "native",
+        ),
+        (
+            "Backup.exe",
+            &["--format", "7z", "--self-extracting", "--volume-size", "1m"],
+            "one program",
+        ),
+    ] {
+        let output = create_named(&fixture, name, args);
+        assert_eq!(output.status.code(), Some(2), "{name} {args:?}");
         let text = String::from_utf8_lossy(&output.stderr);
-        assert!(
-            text.contains(&format!("'--volume-size' does not apply to {format}")),
-            "{text}"
-        );
+        assert!(text.contains(reason), "{args:?}: {text}");
     }
     let refused = create_set(
         &fixture,
@@ -573,4 +601,132 @@ fn a_missing_part_s_name_is_given_back_as_its_bytes() {
         &sidecar,
         "--json".as_ref(),
     ]));
+}
+
+/// Every format is written in volumes, and the first and the last of them
+/// open as the archive (#1125).
+#[test]
+fn create_writes_every_format_in_volumes() {
+    let fixture = Fixture::new();
+    let input = fixture.0.join("payload.bin");
+    let payload = noise(300_000);
+    fs::write(&input, &payload).unwrap();
+    let numbered = &["--volume-kind", "numbered"][..];
+    for (name, args, first, last) in [
+        ("Backup.zip", &[][..], "Backup.z01", "Backup.zip"),
+        ("Backup.zip", numbered, "Backup.zip.001", "Backup.zip.005"),
+        ("Backup.7z", &[], "Backup.7z.001", "Backup.7z.005"),
+        ("Backup.7z.001", &[], "Backup.7z.001", "Backup.7z.005"),
+        ("Backup.tar", &[], "Backup.tar.001", "Backup.tar.005"),
+        (
+            "Backup.tar.gz",
+            &[],
+            "Backup.tar.gz.001",
+            "Backup.tar.gz.005",
+        ),
+        (
+            "payload.bin.gz",
+            &[],
+            "payload.bin.gz.001",
+            "payload.bin.gz.005",
+        ),
+    ] {
+        let folder = fixture.0.join("out");
+        fs::create_dir(&folder).unwrap();
+        let target = format!("out/{name}");
+        let mut all = vec!["--volume-size", "64KiB", "--json"];
+        all.extend(args);
+        let plan = success(create_named(
+            &fixture,
+            &target,
+            &[&all[..], &["--dry-run"]].concat(),
+        ));
+        let volumes = &plan["data"]["volumes"];
+        assert_eq!(volumes["count"], 5, "{plan}");
+        assert!(
+            volumes["first"].as_str().unwrap().ends_with(first),
+            "{plan}"
+        );
+        assert!(volumes["last"].as_str().unwrap().ends_with(last), "{plan}");
+        assert_eq!(plan["data"]["blocked"], Value::Null);
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
+
+        let created = success(create_named(&fixture, &target, &all));
+        let volumes = native_paths(&created["data"]["report"]["volumes"]);
+        assert_eq!(volumes.len(), 5, "{created}");
+        assert!(volumes[0].ends_with(first), "{created}");
+        assert!(volumes[4].ends_with(last), "{created}");
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 5);
+        let native = name == "Backup.zip" && args.is_empty();
+        assert_eq!(created["data"]["snapshot_id"].is_string(), native);
+        for volume in [&volumes[0], &volumes[4]] {
+            let out = fixture.0.join("back");
+            success(run(&[
+                "extract".as_ref(),
+                volume.as_os_str(),
+                "--output".as_ref(),
+                out.as_os_str(),
+                "--json".as_ref(),
+            ]));
+            assert_eq!(
+                fs::read(out.join("payload.bin")).unwrap(),
+                payload,
+                "{name}"
+            );
+            fs::remove_dir_all(out).unwrap();
+        }
+        // The set is there, so another one is refused, and names it.
+        let again = failure(&create_named(&fixture, &target, &all), 4);
+        assert_eq!(again["data"]["error"]["kind"], "earlier_volumes", "{again}");
+        fs::remove_file(&volumes[1]).unwrap();
+        let missing = failure(&cli("list", &volumes[0], &["--json"]), 17);
+        assert_eq!(
+            missing["data"]["open_failure"]["reference"],
+            volumes[1].file_name().unwrap().to_str().unwrap(),
+            "{name}"
+        );
+        fs::remove_dir_all(&folder).unwrap();
+    }
+}
+
+#[test]
+fn a_create_in_volumes_says_how_many_and_lists_them() {
+    let fixture = Fixture::new();
+    fs::write(fixture.0.join("payload.bin"), noise(300_000)).unwrap();
+    let args = ["--volume-size", "100k", "--compression", "stored"];
+    let plan = create_named(&fixture, "Backup.zip", &[&args[..], &["-n"]].concat());
+    let text = String::from_utf8_lossy(&plan.stdout);
+    assert!(
+        text.contains("Volumes of at most 100 kB: about 4, Backup.z01 to Backup.zip."),
+        "{text}"
+    );
+    let created = create_named(&fixture, "Backup.zip", &args);
+    let text = String::from_utf8_lossy(&created.stdout);
+    for name in [
+        "Volumes:",
+        "Backup.z01",
+        "Backup.z02",
+        "Backup.z03",
+        "Backup.zip",
+    ] {
+        assert!(text.contains(name), "{name}: {text}");
+    }
+    // One archive for each input, each in volumes of its own.
+    let folder = fixture.0.join("each");
+    fs::create_dir(&folder).unwrap();
+    let each = Command::new(env!("CARGO_BIN_EXE_afc"))
+        .args([
+            "create",
+            "--format",
+            "zip",
+            "--volume-size",
+            "100k",
+            "--each",
+        ])
+        .args([&folder, &fixture.0.join("payload.bin")])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&each.stdout);
+    assert!(text.contains("in 4 volumes"), "{text}");
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 4);
 }

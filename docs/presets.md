@@ -150,7 +150,7 @@ A newer ArcForge on the same computer may have saved presets this one cannot rea
 
 ## The JSON of a preset
 
-`version` and `kind` (`create` or `extract`) are required. ArcForge reads versions 1 to 3. A creation preset with a name pattern needs version 2, and an extraction preset that asks about macOS metadata needs version 3. Without them a preset has version 1. The transfer file around the presets stays at version 1. An older reader refuses to import a preset of a version that it does not know, and preserves an existing one in Settings without using it.
+`version` and `kind` (`create` or `extract`) are required. ArcForge reads versions 1 to 4. A creation preset with a name pattern needs version 2, an extraction preset that asks about macOS metadata version 3, and a creation preset with volumes for another format than RAR version 4. Without them a preset has version 1. The transfer file around the presets stays at version 1. An older reader refuses to import a preset of a version that it does not know, and preserves an existing one in Settings without using it.
 
 For both kinds:
 
@@ -176,7 +176,8 @@ For `create`:
 | `dictionary_size` | 7z LZMA2 dictionary ceiling in bytes, a power of two from 4,096 to 16,777,216 |
 | `threads` | Maximum LZMA2 workers for a 7z block, 1 through 4 |
 | `solid_block_size` | Group whole files up to this many bytes, 1 through 268,435,456. Requires 7z with `solid` set to `true`. |
-| `volume_size` | RAR: the most bytes of a volume |
+| `volume_size` | The most bytes of a volume, for [an archive in several files](zip-browser.md#archives-in-volumes). From 65,536 on, or any size for RAR. Another format than RAR makes the preset version 4 |
+| `volume_kind` | ZIP: `native` for a split ZIP (`.z01`, `.zip`), the default, or `numbered` (`.zip.001`). Version 4 |
 | `recovery_record` | RAR: percent of the archive |
 | `recovery_volumes` | RAR 5 volume sets: `{"count": N}` or `{"percent": N}` |
 | `outputs` | `one` archive, or one for `each` selected item |

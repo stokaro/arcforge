@@ -207,6 +207,11 @@ possible with `create` and `update`, which use `--dry-run`.
 `--encrypt-names`, `--skip-problems`, `--zip-write-limits`, `--preset`,
 `--preset-file` and `--allow-programs` keep their names.
 
+`--volume-size` is for every format. `--volume-kind` chooses between the two
+kinds of a ZIP, `native` (`name.z01`, `name.zip`) and `numbered`
+(`name.zip.001`). The words say what the files are, and the first is the one
+that the format defines. A name such as `out.7z.001` stands for `out.7z`.
+
 For 7z, `--dictionary-size` and `--threads` tune LZMA2.
 `--solid-block-size` controls how `--solid` groups files. See the
 [writer settings and dry run](../verification/creation-settings.md).
