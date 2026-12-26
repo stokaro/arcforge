@@ -22,8 +22,6 @@ pub(super) enum WayOut {
     Rar5,
     /// Write the archive in parts.
     Split,
-    /// Put all items into one archive.
-    Together,
 }
 
 impl WayOut {
@@ -32,7 +30,6 @@ impl WayOut {
             Self::Kind(kind) => format!("Use {}", kind.name()),
             Self::Rar5 => "Use RAR 5".into(),
             Self::Split => "Make Parts".into(),
-            Self::Together => "Make One Archive".into(),
         }
     }
 }
@@ -57,12 +54,7 @@ pub(super) fn ways(draft: &Draft) -> &'static [VolumeKind] {
 
 /// Whether the archive can be written in parts.
 pub(super) fn split(draft: &Draft) -> Result<(), Missing> {
-    if draft.each && draft.kind.writes_each() {
-        Err(Missing {
-            why: "Parts are for one archive. Each item gets an archive of its own now.",
-            instead: WayOut::Together,
-        })
-    } else if ways(draft).is_empty() {
+    if ways(draft).is_empty() {
         Err(Missing {
             why: "A self-extracting archive is one program, which cannot run in parts. A 7z can be in parts.",
             instead: WayOut::Kind(ArchiveKind::SevenZip),
@@ -233,7 +225,6 @@ mod tests {
                                 WayOut::Kind(kind) => draft.kind = kind,
                                 WayOut::Rar5 => draft.rar = RarVersion::Rar5,
                                 WayOut::Split => draft.parts = Some(FIRST_SIZE),
-                                WayOut::Together => draft.each = false,
                             }
                         }
                         assert!(ask(&draft).is_ok(), "{kind:?} {rar:?}");

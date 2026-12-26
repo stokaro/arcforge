@@ -1092,6 +1092,18 @@ impl NewArchive {
             Some(super::CreationPlan::Combined(inputs)) if !self.needs_plan() => {
                 options.volume_estimate(inputs)
             }
+            Some(super::CreationPlan::Separate(batch)) if !self.needs_plan() => {
+                let fits = |inputs| {
+                    let estimate = options.volume_estimate(inputs);
+                    estimate.is_none_or(|estimate| estimate.volumes == 1)
+                };
+                return if batch.archives().iter().all(|it| fits(&it.inputs)) {
+                    "Each archive fits into one part."
+                } else {
+                    "An archive that is larger gets several parts. All of them are needed to open it."
+                }
+                .into();
+            }
             _ => None,
         };
         let Some(estimate) = estimate else {
@@ -1905,7 +1917,6 @@ impl NewArchive {
                 WayOut::Split => {
                     self.draft.parts.get_or_insert(parts::FIRST_SIZE);
                 }
-                WayOut::Together => self.draft.each = false,
             }
             return;
         }

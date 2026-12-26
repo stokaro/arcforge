@@ -123,7 +123,8 @@ default.
 With parts, **Size of a part** offers a size for mail, the usual disks, FAT32
 and an own size. The line under it says how many parts there will be at most,
 and their names. A ZIP has **Kind of parts** too: the parts of the format
-(`.z01`), or one file cut into numbered pieces (`.zip.001`).
+(`.z01`), or one file cut into numbered pieces (`.zip.001`). With one archive
+for each item, every archive that is larger than the size is in parts.
 **If the Archive Gets Damaged** has the recovery data and the spare parts of a
 RAR.
 

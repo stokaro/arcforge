@@ -1096,8 +1096,6 @@ fn each_item_becomes_an_archive_of_its_own() {
         window.row(Step::Save, key::NAME).control,
         Control::Note { .. }
     ));
-    let parts = window.row(Step::Parts, key::NO_PARTS);
-    assert_eq!(way_out(&parts), platform_case("Make One Archive"));
     let output = window.path("output");
     std::fs::create_dir(&output).unwrap();
     window
@@ -1122,6 +1120,42 @@ fn each_item_becomes_an_archive_of_its_own() {
         .collect();
     written.sort();
     assert_eq!(written, ["data.csv.xz", "notes.txt.xz"]);
+}
+
+/// Of several archives in parts, one that fits is one file, and the result
+/// names the file that opens each.
+#[test]
+fn each_item_can_be_in_parts() {
+    let mut window = Window::new();
+    let noise: Vec<u8> = (0..100_000_u32)
+        .map(|at| (at.wrapping_mul(2_654_435_761) >> 24) as u8)
+        .collect();
+    window.write("photo.raw", &noise);
+    window.write("notes.txt", b"meeting");
+    window
+        .workspace
+        .dispatch_command(WorkspaceCommand::NewArchive, &window.context);
+    window.send(FormEvent::Files(
+        ["photo.raw", "notes.txt"]
+            .map(|name| window.path(name))
+            .to_vec(),
+    ));
+    window.settle();
+    window.toggle(Step::Save, key::EACH, true);
+    window.choose(Step::Compression, key::LEVEL, "No compression");
+    window.choose(Step::Parts, key::PARTS, "Several parts");
+    window.settle();
+    let size = window.row(Step::Parts, key::PART_SIZE).detail;
+    assert_eq!(size, "Each archive fits into one part.");
+    window.choose(Step::Parts, key::PART_SIZE, "Another size");
+    window.text(Step::Parts, key::OWN_SIZE, "64 KiB");
+    let size = window.row(Step::Parts, key::PART_SIZE).detail;
+    assert!(size.starts_with("An archive that is larger gets several parts."));
+    window.choose(Step::Parts, key::CUT, "Numbered files (.zip.001)");
+    window.create();
+    let asked = window.asked().last().cloned().unwrap();
+    assert!(asked.detail.contains("photo.raw.zip.001"), "{asked:?}");
+    assert!(window.path("photo.raw.zip.002").exists());
 }
 
 #[test]

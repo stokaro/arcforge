@@ -466,11 +466,16 @@ impl NewArchive {
     fn parts_problem(&self) -> Option<String> {
         self.draft
             .size_problem()
-            .or_else(|| match &self.inputs {
-                Some(CreationPlan::Combined(inputs)) if !self.needs_plan() => {
-                    self.draft.options().volume_count_problem(inputs)
+            .or_else(|| {
+                let options = self.draft.options();
+                match self.inputs.as_ref().filter(|_| !self.needs_plan())? {
+                    CreationPlan::Combined(inputs) => options.volume_count_problem(inputs),
+                    CreationPlan::Separate(batch) => batch
+                        .archives()
+                        .iter()
+                        .filter(|archive| archive.filename.is_some())
+                        .find_map(|archive| options.volume_count_problem(&archive.inputs)),
                 }
-                _ => None,
             })
             .map(|problem| contents::sentence(&problem))
     }
