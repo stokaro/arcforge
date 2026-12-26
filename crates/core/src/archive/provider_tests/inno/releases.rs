@@ -324,13 +324,14 @@ fn ansi_names_are_read_in_the_code_page_of_the_languages() {
     const RUSSIAN: (u64, u64) = (1049, 1251);
     const JAPANESE: (u64, u64) = (1041, 932);
     const KOREAN: (u64, u64) = (1042, 949);
+    type Languages<'a> = &'a [(u64, u64)];
     use NameState::{Provisional, Resolved};
     // The bytes that start a character of two bytes are those of the
     // computer that made the installer.
     let single = Vec::new();
     let japanese = japanese();
     let double = lead_bytes(0x81..=0xfe);
-    let cases: [(&[(u64, u64)], &[u8], u32, NameState); 16] = [
+    let cases: [(Languages<'_>, &[u8], u32, NameState); 16] = [
         (&[RUSSIAN], &single, 1251, Resolved),
         (&[ENGLISH, RUSSIAN], &single, 1251, Provisional),
         (&[ENGLISH, (1045, 1250)], &single, 1250, Provisional),
