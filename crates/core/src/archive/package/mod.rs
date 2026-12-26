@@ -10,7 +10,7 @@
 
 use std::io::{Read, Seek};
 use std::sync::{Arc, Mutex};
-use std::time::{Instant, SystemTime};
+use std::time::SystemTime;
 
 use flate2::read::ZlibDecoder;
 use same_file::Handle;
@@ -587,14 +587,7 @@ fn first_memory(
         .iter()
         .enumerate()
         .map(|(index, part)| {
-            opening.cancel.check()?;
-            let budget = opening.budget();
-            if budget
-                .deadline
-                .is_some_and(|deadline| Instant::now() >= deadline)
-            {
-                return Err(ArchiveError::LimitExceeded(budget.time_limit));
-            }
+            opening.check()?;
             if let Some(memory) = part.block_memory() {
                 return Ok(Some(memory));
             }
@@ -635,6 +628,7 @@ fn first_memory(
                 Some(files) => WindowReader::sidecar(files.file(index)?, part.window),
                 None => WindowReader::new(&opening.file, part.window, Some(&opening.meter)),
             };
+            let budget = opening.budget();
             let facts = read_facts(
                 *format,
                 &mut reader,

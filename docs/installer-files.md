@@ -164,7 +164,7 @@ the original program and the PE32+ wrapper in
 | Independent NSIS bzip2 | `bzip2.bin` | All three files and header | All three files |
 | Solid NSIS bzip2 | `solid-bzip2.bin` | All three files and header | All three files |
 
-The other samples have one ordinary script: two functions, two sections, an
+The next five samples have one ordinary script: two functions, two sections, an
 uninstaller, a folder with **File /r**, files in `$PLUGINSDIR`, `$0`,
 `$SMPROGRAMS`, a variable, a text of the language, a disk and above `$INSTDIR`,
 one file in several places, and one block that no instruction names. They are

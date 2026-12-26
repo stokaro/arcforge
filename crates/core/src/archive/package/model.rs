@@ -20,6 +20,7 @@ use super::super::{
 };
 use super::digest::Check;
 use super::input::{Layer, Part, Window};
+use crate::settings::hex_encode;
 
 /// The folder that holds what a package has besides the files it installs:
 /// control files, scripts, headers and receipts. `docs/packages.md` records
@@ -426,10 +427,6 @@ pub(super) struct Built {
     pub warnings: Vec<String>,
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 /// The entries of `contents`, with names read by `policy`. `replaces` says
 /// whether a later member of a name replaces an earlier one on extraction.
 pub(super) fn build(
@@ -501,8 +498,11 @@ pub(super) fn build(
             }
             Section::Items(items) => {
                 let first = built.entries.len() as EntryId;
+                let mut names = 0;
                 for (index, item) in items.iter().enumerate() {
-                    if index % 1024 == 0 {
+                    names += item.name.len();
+                    if index % 1024 == 0 || names > 1024 * 1024 {
+                        names = 0;
                         cancel.check()?;
                         progress.report(OpenProgress::entries(
                             OpenPhase::Listing,
@@ -649,13 +649,14 @@ fn entry(
         _ => (item.packed, item.codec),
     };
     let permissions = item.mode.map(|mode| mode & 0o7777);
+    let raw = hex_encode(&item.name);
     ArchiveEntry {
         id,
-        raw_name_hex: hex(&item.name),
+        raw_name_hex: raw.clone(),
         raw_extra_hex: String::new(),
         raw_comment_hex: String::new(),
         flags: 0,
-        raw_local_name_hex: hex(&item.name),
+        raw_local_name_hex: raw,
         raw_local_extra_hex: String::new(),
         local_flags: 0,
         compressed_size: packed.unwrap_or(0),
