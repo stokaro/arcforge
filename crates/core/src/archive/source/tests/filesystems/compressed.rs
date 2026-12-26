@@ -148,6 +148,15 @@ fn squashfs_charges_decoded_metadata_separately_and_rejects_a_second_attempt() {
     );
 }
 
+/// `mkfs.cramfs` made it from an empty folder.
+#[test]
+fn a_cramfs_volume_without_a_file_opens() {
+    let image = include_bytes!("../../../../../../../tests/fixtures/disk/empty.cramfs");
+    let f = Folder::new();
+    let doc = open(&f.write("disk", image), &budget(), None).unwrap();
+    assert!(doc.entries.is_empty());
+}
+
 /// The traversal counts the buffers of a decoder. The list of the files grows
 /// with the volume and is not one of them.
 #[test]
