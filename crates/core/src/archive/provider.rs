@@ -85,6 +85,7 @@ use zip::read::{ArchiveOffset, Config};
 use zip::unstable::read::ZipIterable;
 
 use super::extraction::damaged::unread;
+use super::names::{NameOrigin, in_code_page, resolve_names_from};
 use super::source::{ReadMeter, ReadSource};
 use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveContents, ArchiveEdits, ArchiveEntry,
@@ -93,7 +94,7 @@ use super::{
     EntryLink, FilenameChoice, FilenamePolicy, FormatCapabilities, HeaderNameEvidence,
     ModifiedTime, NameProvenance, NameState, OpenPhase, OpenProgress, OpenProgressSink,
     OpenedArchive, PasswordStatus, ProviderDescriptor, ProviderSource, Publication, StreamLimits,
-    Utf8EntryMetadata, WrittenArchive, resolve_names,
+    Utf8EntryMetadata, WrittenArchive,
 };
 use crate::settings::hex_encode as hex;
 use crypt::Encryption;
@@ -424,6 +425,8 @@ struct SourceState {
     password: Mutex<Option<SessionPassword>>,
     /// The file has an Android signing block before its directory.
     apk_signed: bool,
+    /// Some name declares no encoding and is not UTF-8.
+    code_page_names: bool,
 }
 
 impl SourceState {
@@ -619,6 +622,22 @@ struct ProviderRecord {
 }
 
 impl ProviderRecord {
+    fn central_name(&self) -> HeaderNameEvidence<'_> {
+        HeaderNameEvidence {
+            raw: &self.raw.name,
+            flags: self.raw.flags(),
+            extra: &self.raw.extra,
+        }
+    }
+
+    fn local_name(&self) -> HeaderNameEvidence<'_> {
+        HeaderNameEvidence {
+            raw: &self.local.name,
+            flags: self.local.flags(),
+            extra: &self.local.extra,
+        }
+    }
+
     /// The method the entry's data was compressed with, under any
     /// encryption.
     fn method(&self) -> u16 {
@@ -1041,8 +1060,16 @@ fn read_zip_from(
     let stamp = stamp.get();
     let metadata_revision = evidence_revision(&fingerprint, &records, window, stamp.len);
     let name_timeout = files.reader_mut().remaining_time();
+    let code_page_names = records
+        .iter()
+        .any(|record| in_code_page(record.central_name()) && in_code_page(record.local_name()));
+    let listed = Listed {
+        path: &path,
+        records: &records,
+        code_page_names,
+    };
     let (entries, compressed_size, uncompressed_size) =
-        build_entries(&path, &records, policy, cancel, name_timeout, progress)?;
+        build_entries(&listed, policy, cancel, name_timeout, progress)?;
     let opened_read = files.reader_mut().bytes_read();
     Ok(OpenedZip {
         contents: ArchiveContents {
@@ -1066,6 +1093,7 @@ fn read_zip_from(
             opened_read,
             password: Mutex::new(None),
             apk_signed,
+            code_page_names,
         },
     })
 }
@@ -1281,8 +1309,11 @@ impl ArchiveSession for SourceState {
         // Reading the names another way is a listing the user waits for and
         // can cancel, so it has no time limit.
         let (entries, _, _) = build_entries(
-            &self.path,
-            &self.records,
+            &Listed {
+                path: &self.path,
+                records: &self.records,
+                code_page_names: self.code_page_names,
+            },
             policy,
             cancel,
             ArchiveLimits::user_started().operation_timeout,
@@ -1691,9 +1722,19 @@ fn validate_policy(policy: &FilenamePolicy, count: Option<u64>) -> Result<(), Ar
     Ok(())
 }
 
+/// What the entries of a list are made from.
+struct Listed<'a> {
+    path: &'a Path,
+    records: &'a [ProviderRecord],
+    code_page_names: bool,
+}
+
 fn build_entries(
-    path: &Path,
-    records: &[ProviderRecord],
+    &Listed {
+        path,
+        records,
+        code_page_names,
+    }: &Listed<'_>,
     policy: &FilenamePolicy,
     cancel: &CancellationToken,
     timeout: std::time::Duration,
@@ -1726,7 +1767,7 @@ fn build_entries(
             ArchiveError::InvalidArchive("uncompressed-size total overflow".into())
         })?;
         let mut warnings = Vec::new();
-        let mut name = resolve_record_name(record, policy.choice_for(id));
+        let mut name = resolve_record_name(record, policy.choice_for(id), code_page_names);
         // The bytes alone do not tell a folder from a file whose last
         // character ends in 0x5c. The decoded name does.
         let kind = match entry_kind(record) {
@@ -2254,19 +2295,27 @@ fn backslash_separates(record: &ProviderRecord) -> bool {
     !matches!(record.raw.header[5], 3 | 19)
 }
 
-fn resolve_record_name(record: &ProviderRecord, choice: FilenameChoice) -> super::NameResolution {
-    let mut name = resolve_names(
-        HeaderNameEvidence {
-            raw: &record.raw.name,
-            flags: record.raw.flags(),
-            extra: &record.raw.extra,
-        },
-        Some(HeaderNameEvidence {
-            raw: &record.local.name,
-            flags: record.local.flags(),
-            extra: &record.local.extra,
-        }),
+/// Whether the entry says that a program on DOS, Windows or OS/2 made it.
+fn from_code_page_system(record: &ProviderRecord) -> bool {
+    // FAT, HPFS, NTFS (10 at PKWARE, 11 at Info-ZIP) and VFAT.
+    matches!(record.raw.header[5], 0 | 6 | 10 | 11 | 14)
+}
+
+/// The name of `record`. `code_page_names` says that some name of the archive
+/// declares no encoding and is not UTF-8.
+fn resolve_record_name(
+    record: &ProviderRecord,
+    choice: FilenameChoice,
+    code_page_names: bool,
+) -> super::NameResolution {
+    let mut name = resolve_names_from(
+        record.central_name(),
+        Some(record.local_name()),
         choice,
+        NameOrigin {
+            code_page_system: from_code_page_system(record),
+            other_encoding: code_page_names,
+        },
     );
     if backslash_separates(record) {
         name.separate_backslashes();
@@ -2345,7 +2394,9 @@ fn validate_local_place(
         "selected compressed data",
     )?;
     if let Some(choice) = choice {
-        let name = resolve_record_name(record, choice);
+        // Where the headers agree, only the state of a chosen representation
+        // counts, which does not depend on the other names.
+        let name = resolve_record_name(record, choice, false);
         if name.state == NameState::Conflict {
             return invalid("selected filename declarations conflict");
         }

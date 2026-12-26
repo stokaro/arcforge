@@ -65,6 +65,41 @@ class Work:
         print(name, zlib.compress(data, 9).hex())
 
 
+def apple_double(name, value):
+    """The file that macOS writes for one extended attribute of another file."""
+    name = name.encode() + b"\0"
+    data_at = 120 + (11 + len(name) + 3) // 4 * 4
+    end = data_at + len(value)
+    head = struct.pack(">II16sH", 0x00051607, 0x00020000, b"Mac OS X".ljust(16), 2)
+    head += struct.pack(">III", 9, 50, end - 50) + struct.pack(">III", 2, end, 0)
+    head += bytes(34) + b"ATTR" + struct.pack(">IIII", 0, end, data_at, len(value)) + bytes(12)
+    head += struct.pack(">HH", 0, 1) + struct.pack(">IIHB", data_at, len(value), 0, len(name)) + name
+    return head.ljust(data_at, b"\0") + value
+
+
+def finder(files):
+    """A ZIP as Compress in the Finder and `ditto -c -k --sequesterRsrc` of
+    macOS 15 lay it out. The files are made up here, because macOS adds an
+    attribute to each file that names the program that wrote it."""
+    out, central = bytearray(), bytearray()
+    for name, data in files:
+        raw, folder = name.encode(), name.endswith("/")
+        packer = zlib.compressobj(9, zlib.DEFLATED, -15)
+        packed = b"" if folder else packer.compress(data) + packer.flush()
+        fixed = struct.pack("<HHHHH", 10 if folder else 20, 0 if folder else 8, 0 if folder else 8, 0xB1AA, 0x576E)
+        sizes = struct.pack("<III", zlib.crc32(data), len(packed), len(data))
+        times = struct.pack("<II", TIME, TIME)
+        central += b"PK\x01\x02" + struct.pack("<H", 0x0315) + fixed + sizes
+        central += struct.pack("<HHHHHII", len(raw), 12, 0, 0, 0, (0o40755 if folder else 0o100644) << 16 | 0x4000, len(out))
+        central += raw + b"UX" + struct.pack("<H", 8) + times
+        out += b"PK\x03\x04" + fixed + bytes(12) + struct.pack("<HH", len(raw), 16)
+        out += raw + b"UX" + struct.pack("<H", 12) + times + struct.pack("<HH", 501, 20) + packed
+        if not folder:
+            out += b"PK\x07\x08" + sizes
+    end = struct.pack("<HHHHIIH", 0, 0, len(files), len(files), len(central), len(out), 0)
+    return bytes(out + central) + b"PK\x05\x06" + end
+
+
 def pipes(work):
     """#1109: what is read from a pipe or a terminal has the type of a pipe."""
     work.run("zip-pipe.zip", "printf 'sql\\n' | zip -q $A -")
@@ -75,6 +110,27 @@ def pipes(work):
     work.settle()
     work.run("bsdtar-real-pipe.7z", "bsdtar --format=7zip -cf $A a.txt real-pipe")
     os.unlink(os.path.join(work.tree, "real-pipe"))
+
+
+def names(work):
+    """#1110: names in UTF-8 without the flag that says so."""
+    work.write("n/\u00e9t\u00e9.txt", b"summer\n")
+    work.write("n/\u65e5\u672c\u8a9e.txt", b"Japanese\n")
+    work.settle()
+    work.run("zip-utf8.zip", "cd n; zip -q $A *")
+    work.run("perl-utf8.zip", "cd n; perl -MArchive::Zip -e "
+             "'my $z = Archive::Zip->new; $z->addFile($_) for @ARGV; $z->writeToFileNamed($ENV{A})' *")
+    shutil.rmtree(os.path.join(work.tree, "n"))
+    note = apple_double("com.example.note", b"invented")
+    work.emit("finder.zip", finder([
+        ("\u0424\u043e\u0442\u043e/", b""),
+        ("\u0424\u043e\u0442\u043e/re\u0301sume\u0301.txt", b"decomposed\n"),
+        ("__MACOSX/", b""),
+        ("__MACOSX/\u0424\u043e\u0442\u043e/", b""),
+        ("__MACOSX/\u0424\u043e\u0442\u043e/._re\u0301sume\u0301.txt", note),
+        ("\u0424\u043e\u0442\u043e/\u0401\u043b\u043a\u0430.txt", b"composed\n"),
+        ("__MACOSX/\u0424\u043e\u0442\u043e/._\u0401\u043b\u043a\u0430.txt", note),
+    ]))
 
 
 def main():
@@ -92,6 +148,7 @@ def main():
     work.write("a.txt", b"hello\n")
     work.settle()
     pipes(work)
+    names(work)
     shutil.rmtree(work.folder)
 
 

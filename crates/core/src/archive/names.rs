@@ -284,7 +284,8 @@ impl<'de> serde::Deserialize<'de> for FilenameEncoding {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FilenameChoice {
-    /// None means automatic metadata resolution with provisional CP437 fallback.
+    /// None means that the metadata decides, then the bytes when they are
+    /// UTF-8, and else CP437 provisionally.
     pub encoding: Option<FilenameEncoding>,
     /// Explicit recovery ignores filename declarations and decodes original bytes.
     pub recovery: bool,
@@ -347,8 +348,8 @@ pub enum NameProvenance {
     /// Derived from the compressed file's own name, for a single-file
     /// stream whose format stores no name, or whose stored name is not used.
     SourceName,
-    /// Valid UTF-8 in a format that declares no encoding, such as a TAR
-    /// header without a PAX `hdrcharset`. Current tar programs write UTF-8.
+    /// Valid UTF-8 that nothing declares, such as in a TAR header without a
+    /// PAX `hdrcharset`, or in a ZIP of `zip` on Linux. The bytes say so.
     UndeclaredUtf8,
     /// Legacy bytes decoded with the encoding detected from all names in the
     /// archive. Provisional until the user confirms or chooses another.
@@ -502,6 +503,54 @@ pub fn resolve_names(
     local: Option<HeaderNameEvidence<'_>>,
     choice: FilenameChoice,
 ) -> NameResolution {
+    resolve_names_from(central, local, choice, NameOrigin::default())
+}
+
+/// The fewest characters outside ASCII with which a name from DOS or Windows
+/// is UTF-8 for sure. In the words of seven languages, at most 0.03% in one of
+/// their code pages are valid UTF-8 with so many by accident, and up to 2.2%
+/// with fewer (docs/filename-codecs.md).
+const SURE_UTF8_CHARACTERS: usize = 4;
+
+/// What is known about a name that declares no encoding, besides its bytes.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(super) struct NameOrigin {
+    /// The entry says that it comes from DOS or Windows, whose programs write
+    /// names in a code page.
+    pub code_page_system: bool,
+    /// Another name of the archive declares no encoding and is not UTF-8.
+    pub other_encoding: bool,
+}
+
+/// Whether `raw` is a name that is not UTF-8 and that `flags` and `extra` say
+/// nothing about.
+pub(super) fn in_code_page(header: HeaderNameEvidence<'_>) -> bool {
+    !header.raw.is_ascii()
+        && header.flags & (1 << 11) == 0
+        && std::str::from_utf8(header.raw).is_err()
+        && !has_field(header.extra, 0x7075)
+}
+
+/// Whether `extra` has the field `wanted`.
+fn has_field(mut extra: &[u8], wanted: u16) -> bool {
+    while let [a, b, c, d, rest @ ..] = extra {
+        if u16::from_le_bytes([*a, *b]) == wanted {
+            return true;
+        }
+        extra = rest
+            .get(usize::from(u16::from_le_bytes([*c, *d]))..)
+            .unwrap_or_default();
+    }
+    false
+}
+
+/// [`resolve_names`] for a name whose `origin` is known.
+pub(super) fn resolve_names_from(
+    central: HeaderNameEvidence<'_>,
+    local: Option<HeaderNameEvidence<'_>>,
+    choice: FilenameChoice,
+    origin: NameOrigin,
+) -> NameResolution {
     let mut evidence = CollectedNames::new(choice.representation);
     if std::iter::once(central)
         .chain(local)
@@ -557,7 +606,7 @@ pub fn resolve_names(
         return evidence.finish(invalid(central.raw, None));
     }
     if raw_mismatch {
-        let mut result = automatic_display(central.raw, &evidence, choice.encoding);
+        let mut result = automatic_display(central.raw, &evidence, choice.encoding, origin);
         result.state = NameState::Conflict;
         return evidence.finish(result);
     }
@@ -576,7 +625,7 @@ pub fn resolve_names(
         return evidence.finish(invalid(central.raw, None));
     }
     if evidence.conflicting_declarations || evidence.overflow {
-        let mut result = automatic_display(central.raw, &evidence, choice.encoding);
+        let mut result = automatic_display(central.raw, &evidence, choice.encoding, origin);
         result.state = NameState::Conflict;
         return evidence.finish(result);
     }
@@ -593,9 +642,13 @@ pub fn resolve_names(
         );
         return evidence.finish(result);
     }
-    let result = undeclared_display(central.raw);
+    let result = undeclared_display(central.raw, origin);
     if result.state == NameState::Provisional {
-        evidence.diagnostics.decision("Unmarked non-ASCII filename: CP437 is provisional, not detected. Select a filename encoding if needed.");
+        evidence.diagnostics.decision(if result.provenance == NameProvenance::UndeclaredUtf8 {
+            "The bytes of this name are valid UTF-8, but it is short and comes from DOS or Windows, where a name in another encoding can look like that. UTF-8 is provisional. Select a filename encoding if needed."
+        } else {
+            "Unmarked non-ASCII filename: CP437 is provisional, not detected. Select a filename encoding if needed."
+        });
     }
     evidence.finish(result)
 }
@@ -870,6 +923,7 @@ fn automatic_display(
     raw: &[u8],
     names: &CollectedNames,
     encoding: Option<FilenameEncoding>,
+    origin: NameOrigin,
 ) -> NameResolution {
     if names.has_declaration {
         return from_candidate(&names.candidates[0], NameState::Resolved);
@@ -885,25 +939,44 @@ fn automatic_display(
             None => invalid(raw, Some(encoding)),
         };
     }
-    undeclared_display(raw)
+    undeclared_display(raw, origin)
 }
 
-fn undeclared_display(raw: &[u8]) -> NameResolution {
+/// A name outside ASCII that is UTF-8 by its bytes, and whether that is sure.
+pub(super) fn utf8_by_bytes(raw: &[u8], origin: NameOrigin) -> Option<(&str, NameState)> {
+    let text = std::str::from_utf8(raw).ok()?;
+    if !origin.code_page_system
+        || text.chars().filter(|c| !c.is_ascii()).count() >= SURE_UTF8_CHARACTERS
+    {
+        Some((text, NameState::Resolved))
+    } else {
+        (!origin.other_encoding).then_some((text, NameState::Provisional))
+    }
+}
+
+fn undeclared_display(raw: &[u8], origin: NameOrigin) -> NameResolution {
     if raw.is_ascii() {
-        plain_resolution(
+        return plain_resolution(
             raw.iter().map(|byte| char::from(*byte)).collect(),
             None,
             NameProvenance::Ascii,
             NameState::Resolved,
-        )
-    } else {
-        plain_resolution(
-            decode_cp437(raw),
-            Some(FilenameEncoding::Cp437),
-            NameProvenance::ProvisionalCp437,
-            NameState::Provisional,
-        )
+        );
     }
+    if let Some((text, state)) = utf8_by_bytes(raw, origin) {
+        return plain_resolution(
+            text.to_owned(),
+            Some(FilenameEncoding::Utf8),
+            NameProvenance::UndeclaredUtf8,
+            state,
+        );
+    }
+    plain_resolution(
+        decode_cp437(raw),
+        Some(FilenameEncoding::Cp437),
+        NameProvenance::ProvisionalCp437,
+        NameState::Provisional,
+    )
 }
 
 fn plain_resolution(

@@ -171,3 +171,140 @@ fn an_entry_that_is_no_file_does_not_stop_the_others_in_any_format() {
         fs::remove_dir_all(&output).unwrap();
     }
 }
+
+#[test]
+fn names_in_utf8_without_the_flag_are_read_and_extracted() {
+    for archive in ["zip-utf8.zip", "perl-utf8.zip"] {
+        let file = on_disk(archive);
+        let snapshot = file.open();
+        for entry in &snapshot.entries {
+            assert_eq!(entry.flags & 0x800, 0, "{archive}");
+            assert_eq!(entry.name.state, NameState::Resolved, "{archive}");
+            assert_eq!(entry.name.provenance, NameProvenance::UndeclaredUtf8);
+        }
+        assert!(extract_all(&file).is_complete());
+        assert_eq!(
+            written(&file),
+            pairs(&[("été.txt", "summer\n"), ("日本語.txt", "Japanese\n")])
+        );
+        let info = archive_properties(
+            &snapshot,
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+            &CancellationToken::new(),
+        );
+        let details = info.unwrap().format_details;
+        let encoding = details
+            .iter()
+            .find(|detail| detail.label == "Filename encoding");
+        assert_eq!(
+            encoding.unwrap().value,
+            "UTF-8, found by the bytes of 2 names without a mark"
+        );
+    }
+}
+
+/// The Finder keeps the form that a name has on the disk, which can be the
+/// decomposed one, and puts the metadata of a file under the same name.
+#[test]
+fn names_of_the_finder_and_their_metadata_are_read_in_both_forms() {
+    use crate::archive::{AppleDoubleChoice, ExtractionOptions, extract_archive_with};
+    let file = on_disk("finder.zip");
+    let snapshot = file.open();
+    for entry in &snapshot.entries {
+        assert_eq!(entry.flags & 0x800, 0);
+        assert_eq!(
+            entry.name.state,
+            NameState::Resolved,
+            "{}",
+            entry.name.display
+        );
+    }
+    let files = [
+        ("Фото", "/"),
+        ("Фото/re\u{301}sume\u{301}.txt", "decomposed\n"),
+        ("Фото/Ёлка.txt", "composed\n"),
+    ];
+    for apple_double in [AppleDoubleChoice::Skip, AppleDoubleChoice::Keep] {
+        let report = extract_archive_with(
+            &snapshot,
+            &ExtractionSelection::All,
+            &file.directory.join("out"),
+            &ExtractionOptions {
+                apple_double,
+                ..ExtractionOptions::default()
+            },
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert!(report.is_complete(), "{report:?}");
+        assert_eq!(report.apple_double.len(), 2);
+        let mut found = written(&file);
+        if apple_double == AppleDoubleChoice::Keep {
+            for name in ["re\u{301}sume\u{301}.txt", "Ёлка.txt"] {
+                let kept = format!("__MACOSX/Фото/._{name}");
+                assert!(found.iter().any(|(path, _)| *path == kept), "{kept}");
+            }
+            found.retain(|(path, _)| !path.starts_with("__MACOSX"));
+        }
+        assert_eq!(found, pairs(&files));
+        fs::remove_dir_all(file.directory.join("out")).unwrap();
+    }
+}
+
+/// A ZIP whose entries come from the system `host`, with `names`.
+fn from_system(host: u8, names: &[&[u8]]) -> TempArchive {
+    let entries: Vec<_> = names
+        .iter()
+        .map(|name| EntryFixture::stored(name, b"data"))
+        .collect();
+    let mut fixture = zip_fixture(&entries, b"");
+    for &central in &fixture.central_headers {
+        fixture.bytes[central + 5] = host;
+    }
+    TempArchive::new(&fixture.bytes)
+}
+
+#[test]
+fn names_in_another_encoding_follow_the_code_page_rule_beside_utf8_names() {
+    let names: [&[u8]; 4] = [
+        "Übersicht der Änderungen für Köln.txt".as_bytes(),
+        b"caf\x82.txt",
+        "été.txt".as_bytes(),
+        b"plain.txt",
+    ];
+    let read = |file: &TempArchive| -> Vec<(String, NameState)> {
+        let entries = file.open().entries;
+        entries
+            .into_iter()
+            .map(|entry| (entry.name.display, entry.name.state))
+            .collect()
+    };
+    let long = (
+        "Übersicht der Änderungen für Köln.txt".to_owned(),
+        NameState::Resolved,
+    );
+    let legacy = ("café.txt".to_owned(), NameState::Provisional);
+    let plain = ("plain.txt".to_owned(), NameState::Resolved);
+    let short = |state| ("été.txt".to_owned(), state);
+    // From Unix every name that is UTF-8 is read so.
+    assert_eq!(
+        read(&from_system(3, &names)),
+        [
+            long.clone(),
+            legacy.clone(),
+            short(NameState::Resolved),
+            plain.clone()
+        ]
+    );
+    // From Windows a short one is as likely in a code page as its neighbor.
+    let windows = read(&from_system(0, &names));
+    assert_eq!(windows[2].1, NameState::Provisional);
+    assert_ne!(windows[2].0, "été.txt");
+    assert_eq!((&windows[0], &windows[1]), (&long, &legacy));
+    // Where all the others are UTF-8, it is shown so and stays provisional.
+    let windows = read(&from_system(10, &[names[0], names[2]]));
+    assert_eq!(windows, [long, short(NameState::Provisional)]);
+}
