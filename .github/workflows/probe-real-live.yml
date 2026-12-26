@@ -21,12 +21,18 @@ jobs:
           diskpart /s "$env:RUNNER_TEMP\dp.txt" | Select-Object -Last 3
           New-Item -ItemType Directory T:\Docs, T:\Later | Out-Null
           1..500 | ForEach-Object { Set-Content "T:\Docs\file $_.txt" "text $_" }
-          function Copy-Raw($name) {
-            $size = (Get-Partition -DriveLetter T).Size
-            $in = [IO.FileStream]::new([Microsoft.Win32.SafeHandles.SafeFileHandle]::new((Add-Type -PassThru -Name "K$name" -Namespace N -MemberDefinition '[DllImport("kernel32.dll",SetLastError=true,CharSet=CharSet.Unicode)] public static extern IntPtr CreateFile(string n,uint a,uint s,IntPtr p,uint c,uint f,IntPtr t);')::CreateFile('\\.\T:', 2147483648, 3, [IntPtr]::Zero, 3, 0, [IntPtr]::Zero), $true), [IO.FileAccess]::Read, 1MB)
-            $file = [IO.File]::Create("$out\$name.img"); $buffer = [byte[]]::new(1MB); $done = 0
-            while ($done -lt $size) { $n = $in.Read($buffer, 0, [Math]::Min(1MB, $size - $done)); if ($n -le 0) { break }; $file.Write($buffer, 0, $n); $done += $n }
-            $file.Close(); $in.Close(); "$name $done of $size" }
+          Set-Content "$env:RUNNER_TEMP\raw.py" @'
+          import sys
+          with open(r'\\.\T:', 'rb', buffering=0) as volume, open(sys.argv[1], 'wb') as copy:
+              total = 0
+              while True:
+                  try: block = volume.read(1 << 20)
+                  except OSError as error: print(error); break
+                  if not block: break
+                  copy.write(block); total += len(block)
+          print(sys.argv[1], total)
+          '@
+          function Copy-Raw($name) { python "$env:RUNNER_TEMP\raw.py" "$out\$name.img" }
           Copy-Raw 'in-use'
           1..300 | ForEach-Object { Set-Content "T:\Later\new $_.txt" "later $_" }; Remove-Item "T:\Docs\file 1*.txt"; Rename-Item 'T:\Docs\file 2.txt' 'renamed.txt'
           Copy-Raw 'in-use-changed'
