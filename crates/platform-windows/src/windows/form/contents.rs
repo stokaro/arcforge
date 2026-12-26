@@ -11,11 +11,10 @@ use windows_sys::Win32::UI::Controls::{EM_SETCUEBANNER, SetScrollInfo};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, GetKeyState, VK_LBUTTON};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BM_SETSTYLE, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, DM_SETDEFID, GetClientRect, GetScrollInfo,
-    IsChild, SB_BOTTOM, SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP, SB_THUMBPOSITION,
-    SB_THUMBTRACK, SB_TOP, SB_VERT, SCROLLINFO, SIF_PAGE, SIF_POS, SIF_RANGE, SIF_TRACKPOS,
-    SM_CXVSCROLL, SPI_GETWHEELSCROLLLINES, SW_ERASE, SW_INVALIDATE, SW_SCROLLCHILDREN,
-    ScrollWindowEx, SystemParametersInfoW, WHEEL_DELTA, WM_SETFONT,
+    GetClientRect, GetScrollInfo, IsChild, SB_BOTTOM, SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN,
+    SB_PAGEUP, SB_THUMBPOSITION, SB_THUMBTRACK, SB_TOP, SB_VERT, SCROLLINFO, SIF_PAGE, SIF_POS,
+    SIF_RANGE, SIF_TRACKPOS, SM_CXVSCROLL, SPI_GETWHEELSCROLLLINES, SW_ERASE, SW_INVALIDATE,
+    SW_SCROLLCHILDREN, ScrollWindowEx, SystemParametersInfoW, WHEEL_DELTA, WM_SETFONT,
 };
 
 use super::controls::{Builder, Control, Place};
@@ -126,6 +125,7 @@ impl Session<'_> {
             Shown::Page(Rc::clone(&form), page)
         };
         let mut moves = self.refresh_frame(&form, (!searches).then_some(page));
+        moves |= self.refresh_steps(&form, page);
 
         let nothing = Page::default();
         let contents = shown.page().unwrap_or(&nothing);
@@ -188,14 +188,20 @@ impl Session<'_> {
         dialog.set_text(&form.title);
         let (search, pages) = (self.search.get(), self.pages.get());
         let (has_pages, is_table) = (form.pages.len() > 1, form.is_table());
-        let has_search = has_pages || is_table;
+        let has_steps = form.assistant.is_some();
+        let has_search = (has_pages && !has_steps) || is_table;
         let mut moves = search.is_shown() != has_search || pages.0.is_shown() != has_pages;
         search.show(has_search);
         if search.previous().set_text(&form.search_hint) {
             search.send_text(EM_SETCUEBANNER, 1, &form.search_hint);
             moves = true;
         }
-        let titles: Vec<String> = form.pages.iter().map(|page| page.title.clone()).collect();
+        // A screen reader says what was chosen in a step with its name.
+        let title = |page: &Page| match has_steps {
+            true => format!("{}, {}", page.title, page.state),
+            false => page.title.clone(),
+        };
+        let titles: Vec<String> = form.pages.iter().map(title).collect();
         if *self.titles.borrow() != titles {
             pages.fill(&titles);
             self.titles.replace(titles);
@@ -206,6 +212,9 @@ impl Session<'_> {
         // on any of them, also the last one, goes there.
         pages.select(page);
 
+        if has_steps {
+            return moves;
+        }
         let (accept, close) = (self.accept.get(), self.close.get());
         moves |= accept.is_shown() != form.accept.is_some();
         accept.show(form.accept.is_some());
@@ -217,20 +226,8 @@ impl Session<'_> {
             }
             None => (CLOSE, "Close"),
         };
-        if close.set_text(leave) {
-            dialog.send(DM_SETDEFID, default, 0);
-            // The dialog manager moves the look of the default button only
-            // along with the focus.
-            for (button, id) in [(accept, ACCEPT), (close, CLOSE)] {
-                let style = if id == default {
-                    BS_DEFPUSHBUTTON
-                } else {
-                    BS_PUSHBUTTON
-                };
-                button.send(BM_SETSTYLE, style as usize, 1);
-            }
-            moves = true;
-        }
+        self.set_default(default);
+        moves |= close.set_text(leave);
         moves
     }
 
@@ -274,6 +271,23 @@ impl Session<'_> {
             })
         });
 
+        let password = |rows: &Rows| {
+            rows.controls.iter().find_map(|row| match &row.kind {
+                Kind::Password(password) => Some(password.keep()),
+                _ => None,
+            })
+        };
+        if let Some(kept) = password(&before) {
+            self.kept_password.replace(kept);
+            let has_fields = |row: &arcforge_form::Row| {
+                matches!(row.control, arcforge_form::Control::NewPassword(_))
+            };
+            if before.place == place && !page.rows.iter().any(has_fields) {
+                // The user wants no password anymore.
+                self.kept_password.take();
+            }
+        }
+
         self.rows.replace(Rc::default());
         let pane = Control(self.pane.get());
         if before.table_window {
@@ -309,6 +323,7 @@ impl Session<'_> {
                 Kind::Heading => {
                     built.label.send(WM_SETFONT, self.bold.get() as usize, 0);
                 }
+                Kind::Password(password) => password.restore(&self.kept_password.take()),
                 Kind::Table(table) if table_window && table.filter.exists() => {
                     let label = table.filter.previous();
                     label.order_after(self.search.get());
@@ -418,6 +433,7 @@ impl Session<'_> {
             });
         };
 
+        let is_assistant = form.assistant.is_some();
         // The default button and the way out, at the lower right.
         let (accept, close) = (self.accept.get(), self.close.get());
         let size = button(&ruler, &close.text(), width);
@@ -428,6 +444,30 @@ impl Session<'_> {
             let size = button(&ruler, &choice.title, right - edge_x);
             right -= ruler.x(4) + size[0];
             put(accept, [right, bottom], size, false);
+        }
+        if is_assistant {
+            // Back and Next belong together, and so do the two that end it.
+            let gaps = [
+                (accept, 4),
+                (self.steps.next.get(), 7),
+                (self.steps.back.get(), 4),
+            ];
+            for (control, gap) in gaps {
+                let size = button(&ruler, &control.text(), right - edge_x);
+                right -= ruler.x(gap) + size[0];
+                put(control, [right, bottom], size, false);
+            }
+            let status = self.steps.status.get();
+            let room = (right - ruler.x(7) - edge_x).max(1);
+            let tall = ruler.height(&status.text(), room, false);
+            let tall = tall.clamp(ruler.line(), 2 * ruler.line());
+            let top = bottom + (size[1] - tall) / 2;
+            put(
+                status,
+                [edge_x, top.max(bottom - edge_y / 2)],
+                [room, tall],
+                false,
+            );
         }
         bottom -= edge_y;
 
@@ -440,11 +480,24 @@ impl Session<'_> {
                 .saturating_add(ruler.x(8))
                 .clamp(ruler.x(80), ruler.x(130))
                 .min(width / 3);
-            put(self.search.get(), origin, [side, field], false);
-            let top = edge_y + field + ruler.y(4);
             let pages = self.pages.get().0;
-            put(pages, [edge_x, top], [side, bottom - top], false);
-            origin[0] += side + ruler.x(10);
+            if is_assistant {
+                let state = form.pages.iter().map(|page| ruler.width(&page.state));
+                let side = side.max(state.max().unwrap_or(0) + ruler.x(12));
+                let side = side.clamp(ruler.x(110), ruler.x(150)).min(width / 3);
+                put(pages, [edge_x, edge_y], [side, bottom - edge_y], false);
+                origin[0] += side + ruler.x(10);
+                let question = self.steps.question.get();
+                let room = (width - edge_x - origin[0]).max(1);
+                let tall = ruler.large_height(&question.text(), room, self.large.get());
+                put(question, origin, [room, tall], false);
+                origin[1] += tall + ruler.y(7);
+            } else {
+                put(self.search.get(), origin, [side, field], false);
+                let top = edge_y + field + ruler.y(4);
+                put(pages, [edge_x, top], [side, bottom - top], false);
+                origin[0] += side + ruler.x(10);
+            }
         } else if rows.table_window {
             let mut search = width - 2 * edge_x;
             let mut tall = field;
@@ -477,11 +530,12 @@ impl Session<'_> {
             height: room[1],
             accept: self.accept_key(),
             table_window: rows.table_window,
+            spare: 0,
         };
-        let mut arranged = space.arrange(page, &rows.controls);
+        let mut arranged = space.arrange_filled(page, &rows.controls);
         if arranged.height > room[1] {
             space.width = (room[0] - bar - ruler.x(4)).max(1);
-            arranged = space.arrange(page, &rows.controls);
+            arranged = space.arrange_filled(page, &rows.controls);
         }
         self.content.set(arranged.height);
         self.line.set(ruler.y(10));
@@ -493,7 +547,7 @@ impl Session<'_> {
             place.apply();
         }
         if form.pages.len() > 1 {
-            self.pages.get().fit(&ruler);
+            self.pages.get().fit(&ruler, is_assistant);
         }
         for (_, table) in rows.tables() {
             table.fit();

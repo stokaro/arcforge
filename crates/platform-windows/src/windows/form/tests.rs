@@ -2,6 +2,8 @@
 //! the mouse and the keyboard. The owner window runs on a thread of its own,
 //! like the archive window.
 
+mod assistant;
+
 use std::ptr::{null, null_mut};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -2238,8 +2240,9 @@ fn form_layout_holds_at_every_scale_and_size() {
             ("short", settings()),
             ("long", long_settings()),
             ("sorted", sortable()),
+            ("assistant", assistant::on(0)),
         ] {
-            for page in 0..2 {
+            for page in 0..form.pages.len() {
                 form.page = page;
                 let shown = Shown::with(form.clone(), false, points);
                 let what = format!("{dpi} DPI, {name} texts, page {page}");
@@ -2490,6 +2493,11 @@ fn form_pictures() {
             ("finder", finder.clone()),
             ("rules", rules_window()),
             ("empty", table_window(Vec::new())),
+            ("assistant-files", assistant::on(0)),
+            ("assistant-purpose", assistant::on(1)),
+            ("assistant-compression", assistant::on(2)),
+            ("assistant-protection", assistant::on(3)),
+            ("assistant-save", assistant::on(4)),
         ] {
             let shown = Shown::on_desktop(&desktop, form, false, points);
             if name == "finder" {

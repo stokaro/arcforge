@@ -1298,15 +1298,12 @@ impl ArchiveWorkspace {
             Some(Answer::Rename) => creation.view.step = Step::Save,
             None => {}
         }
-        match answer {
-            NativeAlertAnswer::Unavailable(reason) => {
-                eprintln!("arcforge: {}", escape_display(&reason));
-                creation.fail(
-                    Step::Save,
-                    "There is a file with this name. Choose another one.".into(),
-                );
-            }
-            _ => {}
+        if let NativeAlertAnswer::Unavailable(reason) = answer {
+            eprintln!("arcforge: {}", escape_display(&reason));
+            creation.fail(
+                Step::Save,
+                "There is a file with this name. Choose another one.".into(),
+            );
         }
     }
 
