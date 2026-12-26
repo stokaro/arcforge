@@ -1782,7 +1782,7 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
             "name":"package-rs",
             "operations":["list","info","preview","reinterpret_names","extract","test","hash"],
             "write":false,
-            "encrypted_content":false,
+            "encrypted_content":true,
         }, {
             "name":"cab-rs",
             "operations":["list","info","preview","reinterpret_names","create","extract","test","hash"],

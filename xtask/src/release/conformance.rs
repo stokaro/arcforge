@@ -1207,6 +1207,9 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/apple-archive/plain.aar" => {
             include_bytes!("../../../tests/fixtures/apple-archive/plain.aar")
         }
+        "tests/fixtures/inno/encrypted.bin" => {
+            include_bytes!("../../../tests/fixtures/inno/encrypted.bin")
+        }
         "tests/fixtures/inno/solid-zip.bin" => {
             include_bytes!("../../../tests/fixtures/inno/solid-zip.bin")
         }
@@ -1517,7 +1520,10 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
         let mut reference = manifest_reference(fixture, source, input)?;
         reference.sidecars = sidecars(fixture, source)?;
         reference.password = fixture["password"].as_str().map(Into::into);
+        // An installer refuses a wrong password too, but lists its files
+        // without one.
         reference.names_encrypted = reference.password.is_some()
+            && reference.format != "inno"
             && negative.iter().any(|case| {
                 case["from"] == fixture["id"]
                     && case["category"] == "wrong_password"

@@ -73,7 +73,7 @@ pub(super) fn attach(
     });
     let mut files = Files {
         parts,
-        members: Vec::new(),
+        ..Files::default()
     };
     let mut by_name = BTreeMap::<String, usize>::new();
     let mut items = Vec::new();

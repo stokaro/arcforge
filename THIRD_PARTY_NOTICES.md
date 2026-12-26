@@ -345,6 +345,20 @@ beside it follows the same sources. Copyright (c) 2006-2014 The Gentee Group.
 `tests/fixtures/installers/createinstall.exe` was packed by the encoder of that
 revision. The [reuse inventory](docs/reference/gentee.md) lists the changes.
 
+## Inno Setup layout of installers
+
+The records of Inno Setup installers, their password check and keys, the rule
+for constants in a path and the filter for programs, in
+`crates/core/src/archive/package/inno`, follow the Pascal sources of
+[Inno Setup](https://github.com/jrsoftware/issrc) at the tags `is-5_5_0` to
+`is-7_1_1`, the last of which is revision
+[`2527da77ff7983514f535d19391a748c5d898336`](https://github.com/jrsoftware/issrc/tree/2527da77ff7983514f535d19391a748c5d898336).
+The table of records in `tests/fixtures/inno/records.txt` is made from them.
+Copyright (C) 1997-2026 Jordan Russell, portions copyright (C) 2000-2026 Martijn
+Laan, https://jrsoftware.org/. [Inno Setup License](licenses/inno-setup.txt).
+ArcForge's code is not the original software: it is written in Rust and only
+reads. The [reuse inventory](docs/reference/inno-setup.md) lists what was taken.
+
 ## NSIS installer layout
 
 The layout of NSIS installers, their string codes and their instructions in

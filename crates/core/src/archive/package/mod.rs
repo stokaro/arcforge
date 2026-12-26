@@ -8,6 +8,8 @@
 //! and why a package opens as the files it would install. See also
 //! `docs/installer-files.md` for static program overlays.
 
+#[cfg(test)]
+pub(super) use inno::tools as inno_tools;
 use std::io::{Read, Seek};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
@@ -172,9 +174,9 @@ fn variant(format: PackageFormat) -> FormatCapabilities {
         extraction_compression: codecs,
         write_compression: Vec::new(),
         write_encryption: Vec::new(),
-        encrypted_content: false,
+        encrypted_content: format == PackageFormat::Inno,
         multi_disk: format == PackageFormat::Inno,
-        encrypted_headers: false,
+        encrypted_headers: format == PackageFormat::Inno,
         solid_streams: format.solid(),
         metadata_policies: vec![EXTRACT_POLICY, EXTRACT_WITH_METADATA_POLICY],
         write: false,
@@ -279,7 +281,6 @@ impl ArchiveProvider for PackageProvider {
         policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
-        // Supported layouts do not use a password.
         password: Option<&super::ArchivePassword>,
     ) -> Result<OpenedArchive, ArchiveError> {
         self.open_with_progress(
@@ -306,7 +307,7 @@ impl ArchiveProvider for PackageProvider {
                 packages: self.packages,
             },
             source,
-            None,
+            (None, None),
             policy,
             limits,
             cancel,
@@ -361,7 +362,7 @@ impl ArchiveProvider for PackageProvider {
         policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
-        _password: Option<&super::ArchivePassword>,
+        password: Option<&super::ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<Option<OpenedArchive>, ArchiveError> {
         let layout = match placement {
@@ -393,7 +394,8 @@ impl ArchiveProvider for PackageProvider {
             }
             ArchivePlacement::AfterProgram { .. } => return Ok(None),
         };
-        open(layout, source, sidecars, policy, limits, cancel, progress).map(Some)
+        let access = (sidecars, password);
+        open(layout, source, access, policy, limits, cancel, progress).map(Some)
     }
 }
 
@@ -424,7 +426,7 @@ enum Layout {
 fn open(
     layout: Layout,
     source: ProviderSource,
-    sidecars: Option<&SidecarAccess>,
+    access: (Option<&SidecarAccess>, Option<&super::ArchivePassword>),
     policy: &FilenamePolicy,
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
@@ -478,7 +480,7 @@ fn open(
         meter.clone(),
     );
     let contents = match format {
-        PackageFormat::Ar => ar::open(&opening, &path, sidecars),
+        PackageFormat::Ar => ar::open(&opening, &path, access.0),
         PackageFormat::Aar => apple::open(&opening),
         PackageFormat::Cpio => cpio::open(&opening),
         PackageFormat::Xar => xar::open(&opening),
@@ -489,7 +491,7 @@ fn open(
         PackageFormat::Inno => inno::open(
             &opening,
             &path,
-            sidecars,
+            access,
             start,
             loader.ok_or(ArchiveError::SourceChanged)?,
         ),
@@ -594,22 +596,14 @@ fn first_memory(
             if let Some(Layer::NsisBzip2) = part.layers.first() {
                 return Ok(Some(input::nsis_bzip2::MEMORY));
             }
-            if let Some(Layer::SetupLzma) = part.layers.first() {
-                // A single LZMA dictionary, with no decoded size field.
-                // Match setup_lzma's synthetic unknown size in the preflight.
-                let header = input::Window::new(part.window.start, 5, part.window.end())
-                    .ok_or_else(|| {
-                        ArchiveError::InvalidArchive("Short installer LZMA header".into())
-                    })?;
-                let header = if let Some(files) = &contents.external {
-                    inno::read_volume(opening, files.file(index)?, header)?
-                } else {
-                    opening.read(header)?
-                };
-                return Ok(Some(super::stream::lzma_memory(
-                    u64::from(installer::u32_at(&header, 1)),
-                    super::stream::lzma_lc_lp(header[0]),
-                )));
+            if part
+                .layers
+                .first()
+                .is_some_and(|l| l.setup_header().is_some())
+            {
+                let (file, meter) = (&opening.file, Some(&opening.meter));
+                return external::setup_memory(contents, index, file, meter, &opening.budget())
+                    .map(|(memory, _)| memory);
             }
             let Some(Layer::Stream(format)) = part.layers.first() else {
                 return Ok(None);
