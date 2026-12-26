@@ -342,19 +342,12 @@ fn a_name_that_only_windows_refuses_is_written_as_it_is_elsewhere() {
         ("Icon\r", "Icon_"),
         ("a?b", "a_b"),
         ("dev-disk\\x2duuid.mount", "dev-disk_x2duuid.mount"),
-        // A path to another computer there.
-        ("\\\\server\\share", ""),
+        // A path to another computer there. Its name is one file, without a
+        // backslash, below the destination.
+        ("\\\\server\\share", "__server_share"),
     ] {
         let fixture = Fixture::new(&[Entry::file(name, b"data")]);
         let result = fixture.extract(ExtractionSelection::All);
-        if cfg!(windows) && on_windows.is_empty() {
-            assert!(
-                matches!(result, Err(ArchiveError::UnsafeEntryPath { .. })),
-                "{name:?}: {result:?}"
-            );
-            assert!(!fixture.output().exists(), "{name:?}");
-            continue;
-        }
         let written = if cfg!(windows) { on_windows } else { name };
         let report = result.unwrap();
         let changed: usize = cfg!(windows).into();
