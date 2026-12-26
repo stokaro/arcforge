@@ -2009,10 +2009,10 @@ Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. FAT12, FAT16 a
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
 | detect | partial |  | Read boot data or a superblock inside the selected window. |
-| list | partial |  | List ordinary files and directories on a supported volume. |
+| list | partial |  | List files and folders, and on NTFS and ext also links and special files. An item that cannot be read is marked. |
 | metadata | partial |  | Report the entry location, logical length, file attributes and modification time where available. |
 | read_stream | partial |  | Follow allocated ranges and produce zeros for logical holes within the output limit. |
-| raw_extract | partial |  | Use the common extraction plan. Keep device nodes and privileged modes off the host. |
+| raw_extract | partial |  | Use the common extraction plan and link policy. Keep device nodes and privileged modes off the host. |
 | transformed_export | unsupported |  | Read the original file contents. |
 | test | partial |  | Validate referenced metadata and allocation. File contents have no independent checksum. |
 | create | unsupported |  | Read only. |
@@ -2034,15 +2034,15 @@ Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. FAT12, FAT16 a
 
 ### NTFS volume (`ntfs`)
 
-Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. NTFS 3.1 with index roots and blocks, resident data and ordinary or sparse runs. No alternate streams, compression or reparse points.
+Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. NTFS 1.2 to 3.1 with sectors to 4 KiB and clusters to 2 MiB: hard links, symbolic links and junctions, compressed and sparse files, files compressed by Windows, and attribute lists. Short names and alternate streams are in Info. Encrypted files and those whose data is elsewhere are marked. The log is not replayed. See [Disk images](disk-images.md#ntfs-1098).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
 | detect | partial |  | Read boot data or a superblock inside the selected window. |
-| list | partial |  | List ordinary files and directories on a supported volume. |
+| list | partial |  | List files and folders, and on NTFS and ext also links and special files. An item that cannot be read is marked. |
 | metadata | partial |  | Report the entry location, logical length, file attributes and modification time where available. |
 | read_stream | partial |  | Follow allocated ranges and produce zeros for logical holes within the output limit. |
-| raw_extract | partial |  | Use the common extraction plan. Keep device nodes and privileged modes off the host. |
+| raw_extract | partial |  | Use the common extraction plan and link policy. Keep device nodes and privileged modes off the host. |
 | transformed_export | unsupported |  | Read the original file contents. |
 | test | partial |  | Validate referenced metadata and allocation. File contents have no independent checksum. |
 | create | unsupported |  | Read only. |
@@ -2060,19 +2060,22 @@ Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. NTFS 3.1 with 
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
-| stored | partial | unsupported |  | File data from a volume, including logical zeros where supported. |
+| stored | partial | unsupported |  | Clusters of the volume, and zeros for holes. |
+| lznt1 | partial | unsupported |  | Files that NTFS compresses, in units of clusters. |
+| xpress | partial | unsupported |  | Files that Windows compressed in chunks of 4, 8 or 16 KiB. |
+| lzx | partial | unsupported |  | Files that Windows compressed in chunks of 32 KiB. |
 
 ### ext2 volume (`ext2`)
 
-Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. Clean volumes with directory file types and ordinary or sparse indirect maps.
+Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. Revisions 0 and 1 with blocks to 64 KiB, links, special files and extended attributes. See [Disk images](disk-images.md#ext2-ext3-and-ext4-1097).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
 | detect | partial |  | Read boot data or a superblock inside the selected window. |
-| list | partial |  | List ordinary files and directories on a supported volume. |
+| list | partial |  | List files and folders, and on NTFS and ext also links and special files. An item that cannot be read is marked. |
 | metadata | partial |  | Report the entry location, logical length, file attributes and modification time where available. |
 | read_stream | partial |  | Follow allocated ranges and produce zeros for logical holes within the output limit. |
-| raw_extract | partial |  | Use the common extraction plan. Keep device nodes and privileged modes off the host. |
+| raw_extract | partial |  | Use the common extraction plan and link policy. Keep device nodes and privileged modes off the host. |
 | transformed_export | unsupported |  | Read the original file contents. |
 | test | partial |  | Validate referenced metadata and allocation. File contents have no independent checksum. |
 | create | unsupported |  | Read only. |
@@ -2094,15 +2097,15 @@ Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. Clean volumes 
 
 ### ext3 volume (`ext3`)
 
-Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. Clean volumes with an internal journal. ArcForge never replays the journal.
+Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. Read as ext2. The journal is not replayed: a volume that was not unmounted cleanly opens with a warning.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
 | detect | partial |  | Read boot data or a superblock inside the selected window. |
-| list | partial |  | List ordinary files and directories on a supported volume. |
+| list | partial |  | List files and folders, and on NTFS and ext also links and special files. An item that cannot be read is marked. |
 | metadata | partial |  | Report the entry location, logical length, file attributes and modification time where available. |
 | read_stream | partial |  | Follow allocated ranges and produce zeros for logical holes within the output limit. |
-| raw_extract | partial |  | Use the common extraction plan. Keep device nodes and privileged modes off the host. |
+| raw_extract | partial |  | Use the common extraction plan and link policy. Keep device nodes and privileged modes off the host. |
 | transformed_export | unsupported |  | Read the original file contents. |
 | test | partial |  | Validate referenced metadata and allocation. File contents have no independent checksum. |
 | create | unsupported |  | Read only. |
@@ -2124,15 +2127,15 @@ Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. Clean volumes 
 
 ### ext4 volume (`ext4`)
 
-Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. Checked extents, unwritten ranges and metadata checksums. No encrypted files, indexed directories or links.
+Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. Read as ext3, with extents, inline data, clusters, large and indexed folders, and checksums of the metadata. Encrypted files are marked. An unknown feature that changes how files are read is named. See [Disk images](disk-images.md#ext2-ext3-and-ext4-1097).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
 | detect | partial |  | Read boot data or a superblock inside the selected window. |
-| list | partial |  | List ordinary files and directories on a supported volume. |
+| list | partial |  | List files and folders, and on NTFS and ext also links and special files. An item that cannot be read is marked. |
 | metadata | partial |  | Report the entry location, logical length, file attributes and modification time where available. |
 | read_stream | partial |  | Follow allocated ranges and produce zeros for logical holes within the output limit. |
-| raw_extract | partial |  | Use the common extraction plan. Keep device nodes and privileged modes off the host. |
+| raw_extract | partial |  | Use the common extraction plan and link policy. Keep device nodes and privileged modes off the host. |
 | transformed_export | unsupported |  | Read the original file contents. |
 | test | partial |  | Validate referenced metadata and allocation. File contents have no independent checksum. |
 | create | unsupported |  | Read only. |
@@ -2376,10 +2379,10 @@ Epic #6 row: exFAT. Provider: `disk-images-rs`. exFAT 1.0, single FAT, allocatio
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
 | detect | partial |  | Read boot data or a superblock inside the selected window. |
-| list | partial |  | List ordinary files and directories on a supported volume. |
+| list | partial |  | List files and folders, and on NTFS and ext also links and special files. An item that cannot be read is marked. |
 | metadata | partial |  | Report the entry location, logical length, file attributes and modification time where available. |
 | read_stream | partial |  | Follow allocated ranges and produce zeros for logical holes within the output limit. |
-| raw_extract | partial |  | Use the common extraction plan. Keep device nodes and privileged modes off the host. |
+| raw_extract | partial |  | Use the common extraction plan and link policy. Keep device nodes and privileged modes off the host. |
 | transformed_export | unsupported |  | Read the original file contents. |
 | test | partial |  | Validate referenced metadata and allocation. File contents have no independent checksum. |
 | create | unsupported |  | Read only. |

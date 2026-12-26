@@ -1815,7 +1815,7 @@ const VOLUME_OPERATIONS: &[OperationRecord] = &[
         O::List,
         S::Partial,
         DISK_PROVIDER,
-        "List ordinary files and directories on a supported volume.",
+        "List files and folders, and on NTFS and ext also links and special files. An item that cannot be read is marked.",
     ),
     offered(
         O::Metadata,
@@ -1833,7 +1833,7 @@ const VOLUME_OPERATIONS: &[OperationRecord] = &[
         O::RawExtract,
         S::Partial,
         DISK_PROVIDER,
-        "Use the common extraction plan. Keep device nodes and privileged modes off the host.",
+        "Use the common extraction plan and link policy. Keep device nodes and privileged modes off the host.",
     ),
     not_offered(
         O::TransformedExport,
@@ -2111,6 +2111,15 @@ const APPLE_CODECS: &[CodecRecord] = &[
     package_codec("lzfse", "Apple file compression with LZVN or LZFSE."),
 ];
 
+const NTFS_CODECS: &[CodecRecord] = &[
+    package_codec("stored", "Clusters of the volume, and zeros for holes."),
+    package_codec("lznt1", "Files that NTFS compresses, in units of clusters."),
+    package_codec(
+        "xpress",
+        "Files that Windows compressed in chunks of 4, 8 or 16 KiB.",
+    ),
+    package_codec("lzx", "Files that Windows compressed in chunks of 32 KiB."),
+];
 const VOLUME_RANGES: &[CodecRecord] = &[package_codec(
     "stored",
     "File data from a volume, including logical zeros where supported.",
@@ -5434,33 +5443,36 @@ pub const RECORDS: &[FormatRecord] = &[
         &["fat"],
         "FAT12, FAT16 and FAT32 with checked cluster chains and long names. See [Disk images](disk-images.md).",
     ),
-    volume(
-        "ntfs",
-        "NTFS volume",
-        27,
-        &["ntfs"],
-        "NTFS 3.1 with index roots and blocks, resident data and ordinary or sparse runs. No alternate streams, compression or reparse points.",
-    ),
+    FormatRecord {
+        codecs: NTFS_CODECS,
+        ..volume(
+            "ntfs",
+            "NTFS volume",
+            27,
+            &["ntfs"],
+            "NTFS 1.2 to 3.1 with sectors to 4 KiB and clusters to 2 MiB: hard links, symbolic links and junctions, compressed and sparse files, files compressed by Windows, and attribute lists. Short names and alternate streams are in Info. Encrypted files and those whose data is elsewhere are marked. The log is not replayed. See [Disk images](disk-images.md#ntfs-1098).",
+        )
+    },
     volume(
         "ext2",
         "ext2 volume",
         27,
         &["ext2"],
-        "Clean volumes with directory file types and ordinary or sparse indirect maps.",
+        "Revisions 0 and 1 with blocks to 64 KiB, links, special files and extended attributes. See [Disk images](disk-images.md#ext2-ext3-and-ext4-1097).",
     ),
     volume(
         "ext3",
         "ext3 volume",
         27,
         &["ext3"],
-        "Clean volumes with an internal journal. ArcForge never replays the journal.",
+        "Read as ext2. The journal is not replayed: a volume that was not unmounted cleanly opens with a warning.",
     ),
     volume(
         "ext4",
         "ext4 volume",
         27,
         &["ext4"],
-        "Checked extents, unwritten ranges and metadata checksums. No encrypted files, indexed directories or links.",
+        "Read as ext3, with extents, inline data, clusters, large and indexed folders, and checksums of the metadata. Encrypted files are marked. An unknown feature that changes how files are read is named. See [Disk images](disk-images.md#ext2-ext3-and-ext4-1097).",
     ),
     FormatRecord {
         operations: HFS_OPERATIONS,

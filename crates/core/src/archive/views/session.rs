@@ -227,6 +227,12 @@ impl ArchiveSession for Session {
             "apfs-snapshots" => {
                 "Opening checks the snapshot records and each snapshot's superblock. Opening a snapshot checks its files."
             }
+            "ext2" | "ext3" | "ext4" => {
+                "Opening checks every inode, folder and file map, their checksums where the volume has them, and that no two files have the same blocks. The file system keeps no checksum of file contents."
+            }
+            "ntfs" => {
+                "Opening checks every file record and index block with its update sequence, and that no two files have the same clusters. The file system keeps no checksum of file contents."
+            }
             format if super::disk::is_volume(format) => {
                 "Volume layout, directory records and file allocation are checked. The filesystem does not verify the contents of ordinary files."
             }
