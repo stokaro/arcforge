@@ -1,0 +1,209 @@
+# Decision: New Archive as an assistant with pages
+
+Status: decided, 2026-12-26
+([#1124](https://github.com/stokaro/arcforge/issues/1124)). Replaces the
+review and options alerts of #502.
+
+## What was wrong
+
+New Archive was a chain of alerts. The first one with real content was a
+review in technical text ("Disk mode 1644 · ZIP mode 0644") over three stacked
+buttons. Every other choice was behind **Options…**, one alert after the
+other, two or three buttons at a time. A person who did not know that parts
+exist only for RAR could not find out. An alert is for one short question,
+and a new archive has six.
+
+## The window
+
+One window with six pages. Each page has one question in plain words and only
+the controls that answer it. A list at the side shows the steps, and under
+each name what was chosen there.
+
+| Step | Question | State in the list |
+| --- | --- | --- |
+| Files | What goes into the archive? | Nothing yet · 12 files, 48 MB · Reading… |
+| Purpose | What is the archive for? | ZIP · 7z · RAR 5 · TAR, Zstandard |
+| Compression | Fast or small? | Normal · Fastest · No compression |
+| Protection | Does it need a password? | No password · Password · Password, names hidden |
+| Parts | One file, or several parts? | One file · Parts of 100 MB |
+| Save | Where does it go? | Desktop · Choose a folder |
+
+**Create** works on every page as soon as there is something to pack and a
+place for it. The place is the folder of the first item, as Finder and
+Explorer do it. So someone who only wants a ZIP adds the files and presses
+Create, and someone who wants to see everything presses Continue five times.
+
+### Buttons and keys
+
+| Key | Does |
+| --- | --- |
+| Return | Continue, on the last page Create |
+| Command-Return, Ctrl+Enter | Create, on every page |
+| Escape | Cancel |
+| Tab, arrow keys | Reach the list of steps and move in it |
+| Delete, in the list of files | Remove the item |
+
+The buttons are Cancel, Back, Continue and Create. Windows and Linux say
+**Next** where macOS says **Continue**, as their own assistants do.
+
+### Files
+
+A table with name, size and kind of the chosen items. **Add Files…**, **Add
+Folders…** and **Remove** are under it, and files can be dropped on the
+window. Over the list are three views: **Chosen**, **All Contents**, and
+**Left Out** with the number of items that will not be packed, each with the
+reason. The path, the time and the permissions of a file are in the text
+field under the list, for the selected row only.
+
+A disclosure, **Leave Files Out**, holds the saved filters and the switch for
+what Git ignores.
+
+### Purpose
+
+| Choice | The line under it |
+| --- | --- |
+| Send it to anyone | ZIP. Every computer and phone opens it. |
+| As small as possible | 7z. Packs tighter than ZIP. Opening it needs ArcForge, 7-Zip or a similar program. |
+| A backup that can be repaired | RAR with recovery data. A damaged copy can be repaired. |
+| For Linux and servers | TAR with Zstandard. Keeps permissions and links. |
+| I choose the format myself | Shows every format that ArcForge writes. |
+
+The line names the format and says why. A purpose also sets what belongs to
+it: the smallest level and solid blocks for the second, 5% recovery data for
+the third. The fourth has one more control, **Compressed with**, for
+Zstandard or gzip. The fifth opens the list of formats, each with one line.
+A format for a single file is in the list also when there are more files, and
+says that it is not for them.
+
+**What the Format Keeps** is a disclosure with the metadata policy. A
+**Preset** pop-up is on this page when there are presets.
+
+In the free edition the second choice is TAR with XZ, and the third is off
+and says that the edition does not write RAR.
+
+### Compression
+
+One slider from **Faster** to **Smaller**, with a stop for each level of the
+format. The name of the stop is beside it: No compression, Fastest, Normal,
+Smallest, and "Level 7" for one between them. **Advanced** holds the settings
+that only some people know: ZIP64 and the write limits of a ZIP, the version
+and solid mode of a RAR, solid blocks, dictionary, threads and the processor
+of a self-extracting 7z, the header format of a TAR.
+
+### Protection
+
+| Choice | The line under it |
+| --- | --- |
+| No password | Anyone who has the archive can open it. |
+| A password for the files | The names of the files stay readable. |
+| A password for the files and their names | Without the password nobody sees what is inside. |
+
+The fields for the password and its repetition, **Suggest**, **Show Password**
+and the line that says whether both are the same are on the page. The check
+box that remembers the password in the system's store is under them, off by
+default.
+
+### Parts
+
+| Choice | The line under it |
+| --- | --- |
+| One file | The easiest to copy and to open. |
+| Several parts | For mail, or for a disk that does not take the whole archive. |
+
+With parts, **Size of a Part** offers a size for mail, the usual disks, FAT32
+and an own size. The line under it says how many parts there will be at most.
+**If the Archive Gets Damaged** has the recovery data and the spare parts of a
+RAR.
+
+### Save
+
+**Name**, **Folder**, **One archive for each item**, then under **Afterward**
+what happens to the files, whether the folder opens and whether a
+notification comes. **Summary** says all of it in sentences. **Save as
+Preset…** keeps the choices.
+
+## What is not possible
+
+A choice that the format does not have stays on its page, turned off, with a
+sentence that says so and a button that is a way out: "TAR has no password.
+ZIP, 7z and RAR have one." with **Use ZIP**. The button changes the format and
+nothing else.
+
+A change of the format keeps what the new one has too. The compression keeps
+its meaning, not its number: Normal stays Normal, and the smallest stays the
+smallest. What does not fit is named on the Purpose page: "RAR 5 parts and
+recovery data are gone: ZIP has none." A password is not dropped in silence.
+It stays, Create is off, and the Protection page asks for a format that has
+one or for **No password**.
+
+## What is remembered
+
+The format, its compression settings and the last chosen folder. Not a
+password, and not what belongs to one archive: its name, parts, filter and
+what follows. A person who made one set of parts for mail does not expect the
+next archive in parts. A default preset wins over what is remembered.
+
+## Where the password is
+
+The model of a form never holds a password. The fields belong to the system
+(`NSSecureTextField`, an edit control with `ES_PASSWORD`), as in the prompt
+before. The window reports only that the fields are empty, that they differ,
+or, once both are the same, their text in a type that is wiped when it is
+dropped and that prints nothing. The workspace turns it into the password of
+the new archive at once.
+
+On Linux ArcForge draws the window itself, and it draws no password field:
+egui keeps the text, its undo history and the layout of each line in ordinary
+memory. So the page has **Set Password…**, which opens the same secure prompt
+of GTK, KDialog or zenity as before, and says whether a password is set.
+
+## What each system does
+
+| | macOS | Windows | Linux |
+| --- | --- | --- | --- |
+| Window | A sheet on the archive window, as Xcode's assistant for a new project | A dialog over the archive window | A window of its own that ArcForge draws; the archive window waits |
+| Steps | Source list with the state as a second line | List view with the state as a second line | Drawn list, a list of tabs for a screen reader |
+| Buttons | Cancel at the left, Back, Continue, Create at the right | Back, Next, Create, Cancel at the right | Cancel at the left, Back, Next, Create at the right |
+| Capitals | Title case | Sentence case | Title case |
+| Password | On the page | On the page | Secure prompt of the desktop |
+
+The new archive belongs to the window where it was started and replaces what
+is open there, so that window has to wait, as it did for the alerts. A sheet
+says this on macOS without a word. A separate window beside an archive window
+that does not answer would not.
+
+## Options
+
+| Option | For | Against |
+| --- | --- | --- |
+| One form with every setting | One click to anything | The page that nobody reads; the preset editor has 25 rows |
+| Settings in the save panel, beside the format | Few windows | The portal of Linux has no such place, and a password does not belong there |
+| Pages with a list of steps (chosen) | One question at a time, and every choice in sight | More code in the native forms |
+| Pages without a list, as old setup programs | Simple | Nobody sees where they are or what they chose |
+
+The window uses the form model of Settings and of the preset editor. It got
+steps with a state, a row of buttons, radio buttons with a line of text, a
+slider, a disclosure, a note with a button and a pair of password fields. WinUI
+comes later for all these windows together
+([#843](https://github.com/stokaro/arcforge/issues/843)).
+
+## Ideas from other programs
+
+Only concepts were taken.
+
+- BetterZip 6 names its save presets after the result ("Clean and Zip",
+  "Compress and Split for DVD"). The purposes do the same for people who have
+  no presets.
+- Xcode's assistant for a new project is a sheet with pages, and its scheme
+  editor shows each step with its choice under the name.
+- Windows asks assistants for one main question on each page, in larger text,
+  and for buttons that say what they do. Create says it, Finish does not.
+- GNOME and KDE assistants say Back and Next.
+
+## The result
+
+Writing starts when Create is pressed. The window closes, and the archive
+window shows the progress with Stop, as before. When the writing fails before
+anything is saved, for example because the name is taken, the window comes
+back on the page where the problem can be solved, with everything that was
+entered. The report about several archives stays an alert: it asks nothing.
