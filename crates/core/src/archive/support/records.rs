@@ -1833,6 +1833,11 @@ const IMAGE_OPERATIONS: &[OperationRecord] = &[
     not_offered(O::Repair, S::Unsupported, &[], REPAIR),
 ];
 
+const PACKED_RANGES: &[CodecRecord] = &[
+    DISK_RANGES[0],
+    package_codec("deflate", "Clusters or grains compressed with zlib."),
+];
+
 const fn image(
     id: &'static str,
     label: &'static str,
@@ -2215,7 +2220,7 @@ const SIDECAR_FEATURES: &[FeatureRecord] = &[
         F::Volumes,
         S::Partial,
         &[],
-        "Read the parts identified by the disc descriptor or segment table beside the selected file.",
+        "Read the files that a descriptor, a segment table or the image itself names, beside the selected file.",
     ),
     OBJECT_FEATURES[4],
     OBJECT_FEATURES[5],
@@ -5386,24 +5391,40 @@ pub const RECORDS: &[FormatRecord] = &[
         &["vhdx"],
         "Clean standalone VHDX version 1, fixed or dynamic, with 512-byte or 4 KiB logical sectors. No log replay.",
     ),
-    image(
-        "vmdk",
-        "VMware disk image",
-        &["vmdk"],
-        "Single file, monolithicSparse version 1, redundant grain tables and uncompressed data. No external extent or parent.",
-    ),
-    image(
-        "qcow",
-        "QCOW disk image",
-        &["qcow"],
-        "QEMU version 1 disks with uncompressed clusters and no backing file.",
-    ),
-    image(
-        "qcow2",
-        "QCOW2 disk image",
-        &["qcow2"],
-        "Standalone version 2 or 3 with standard uncompressed clusters, 16-bit reference counts and no snapshots.",
-    ),
+    FormatRecord {
+        features: SIDECAR_FEATURES,
+        codecs: PACKED_RANGES,
+        ..image(
+            "vmdk",
+            "VMware disk image",
+            &["vmdk"],
+            "Sparse, stream-optimized, flat and split disks and the sparse extents of ESX servers, with their descriptor in the file or beside it, and disks with a parent. The parts are beside the image, or in the same folder of an archive. No SESPARSE extents and no links to physical disks. See [Disk images](disk-images.md#virtual-disks-107).",
+        )
+    },
+    FormatRecord {
+        features: SIDECAR_FEATURES,
+        codecs: PACKED_RANGES,
+        ..image(
+            "qcow",
+            "QCOW disk image",
+            &["qcow"],
+            "QEMU version 1 disks, also with compressed clusters or a backing file. No encrypted disks.",
+        )
+    },
+    FormatRecord {
+        features: SIDECAR_FEATURES,
+        codecs: &[
+            DISK_RANGES[0],
+            package_codec("deflate", "Clusters compressed with zlib."),
+            package_codec("zstd", "Clusters compressed with Zstandard."),
+        ],
+        ..image(
+            "qcow2",
+            "QCOW2 disk image",
+            &["qcow2"],
+            "The active disk of version 2 and 3, with compressed clusters, extended L2 entries, reference counts of any width, backing files and an external data file. Info names the snapshots. No encrypted disks. See [Disk images](disk-images.md#virtual-disks-107).",
+        )
+    },
     pending(
         "xva",
         "Xen virtual appliance",

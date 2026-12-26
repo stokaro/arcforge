@@ -105,12 +105,14 @@ impl ArchiveSession for Session {
         if let [Piece::Disk(map)] = self.item(id)?.parts.as_slice() {
             self.check()?;
             // The tracks of a CUE sheet or an MDS descriptor are in the
-            // files it names, which only the session's own source joins.
-            let backing = if super::disk::is_disc_set(&self.format) {
-                &self.source
-            } else {
-                parent
-            };
+            // files it names, which only the session's own source joins. A
+            // virtual disk can need other files, too.
+            let backing =
+                if super::disk::is_disc_set(&self.format) || super::disk::is_linked(&self.format) {
+                    &self.source
+                } else {
+                    parent
+                };
             let tracks = self.items.iter().enumerate().filter_map(|(id, item)| {
                 match item.parts.as_slice() {
                     [Piece::Disk(other)] => Some((id as EntryId, other)),

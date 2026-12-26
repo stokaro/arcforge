@@ -293,6 +293,24 @@ impl<'a> Index<'a> {
         Span::whole(self.source.len())
     }
 
+    /// Read from another file of the set, under the same limits.
+    pub(super) fn read_other(
+        &mut self,
+        source: &Arc<dyn ReadSource>,
+        span: Span,
+    ) -> Result<Vec<u8>, ArchiveError> {
+        let own = std::mem::replace(&mut self.source, Arc::clone(source));
+        let bytes = self.read(span);
+        self.source = own;
+        bytes
+    }
+
+    /// Go on with the whole set, whose first file is the one read so far.
+    pub(super) fn replace_source(&mut self, source: Arc<dyn ReadSource>) {
+        self.hash.update(source.len().to_le_bytes());
+        self.source = source;
+    }
+
     pub(super) fn disc_input(&self) -> Arc<dyn ReadSource> {
         Arc::clone(&self.source)
     }
@@ -624,6 +642,7 @@ impl<'a> Index<'a> {
                     image.len()
                 }
                 Piece::Disk(map) => {
+                    workspace = workspace.max(map.workspace());
                     input = input
                         .checked_add(map.stored_bytes(self.source.as_ref(), 0, map.len))
                         .ok_or_else(|| bad("entry size overflow"))?;

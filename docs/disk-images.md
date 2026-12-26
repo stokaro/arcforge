@@ -192,27 +192,61 @@ a disk, boots a guest or runs a converter.
 | --- | --- | --- |
 | Raw | The original byte range of a recognized disk, partition table or file system. No filename assumption. | Arbitrary files without a disk signature. |
 | VirtualBox VDI | Standalone 1.1 fixed and dynamic base disks. Unallocated and explicitly empty blocks read as zeros. | Differencing, undo and extra per-block headers. |
-| VMware VMDK | Version 1 monolithicSparse with one embedded extent and redundant grain tables. | Separate descriptors, split or flat extents, parents and compressed streams. |
+| VMware VMDK | Sparse, stream-optimized and flat disks, in one file or split (`monolithicSparse`, `streamOptimized`, `monolithicFlat`, `twoGbMaxExtentSparse`, `twoGbMaxExtentFlat`), and the `vmfs` and `vmfsSparse` disks of ESX servers. The descriptor is in the file or in one of its own. A disk with a parent. | SESPARSE extents, and descriptors that stand for a physical disk. |
 | VHD | Version 1.0 fixed disks and dynamic base disks with a sector bitmap. | Differencing disks and parent locators. |
 | VHDX | Clean version 1 base disks, fixed or dynamic. The logical sector size (512 or 4,096 bytes) travels with the guest. | Active logs, partially present blocks and parent disks. |
-| QCOW | Version 1 with plain data clusters. | Encrypted, compressed or backed images. |
-| QCOW2 | Versions 2 and 3 with standard uncompressed clusters and 16-bit reference counts. | Snapshots, backing files, external data, extended L2 entries, compression and encryption. |
+| QCOW | Version 1 with plain and compressed clusters, also with a backing file. | Encrypted images. |
+| QCOW2 | The active disk of versions 2 and 3: plain, zlib and Zstandard clusters, extended L2 entries, reference counts of 1 to 64 bits, backing files and an external data file. Info names the snapshots and says when the image was not closed cleanly. | Encrypted images. The disks of the snapshots. |
 | Xen XVA | The ordinary TAR reader can list the individual members. | No guest disk view. A chunk sequence needs independent ordering, gap and digest checks before it can become a logical disk. |
 
 All implemented cases use the portable `disk-images-rs` reader. The
 [remaining formats and variants](https://github.com/stokaro/arcforge/issues/6)
-include the rightmost column. Backing chains have a depth limit of zero.
-The reader rejects a parent or external extent before looking up its name.
-It never uses zeros in place of a missing parent. Supporting companions
-would require explicit selection, tracked identity and bounded cycle checks
-through the [shared source resolver](architecture.md#sources-detection-and-nesting).
+include the rightmost column.
 
 The run map stores adjacent data as ranges and empty space as lengths.
 Opening a partition reads its table through that map. It does not create
-a temporary guest image. Extracting a full logical disk still writes and
-counts every byte, including zeros. Header or allocation checks alone
-cannot establish that the guest data is intact. **Test** returns
+a temporary guest image. A compressed cluster is decoded when something in it
+is read, and the last ones stay in memory. Extracting a full logical disk
+still writes and counts every byte, including zeros. Header or allocation
+checks alone cannot establish that the guest data is intact. **Test** returns
 `unverified` for these disks. **Hash** computes a digest of the guest bytes.
+
+The tables of an image say what is on the disk. Reference counts are for
+programs that write: when they do not match the tables, or when QEMU marked
+the image as corrupt, the disk opens with a warning. An image is damaged when
+its tables contradict each other or lead outside the file.
+
+### Disks in several files
+
+ArcForge finds the other files of a disk by the names in the image:
+
+| Image | Other files |
+| --- | --- |
+| VMDK descriptor | The extents of a split or flat disk, `disk-s001.vmdk` or `disk-flat.vmdk`. |
+| VMDK with a parent | The parent disk. Its identifier must be the one that the image has. |
+| QCOW and QCOW2 | The backing file, a raw image or an image of any format in the table above, and the data file. |
+
+A file must be in the folder of the image that you open, or below it. An
+image often has the path that a file had on another computer, such as
+`/var/lib/libvirt/images/base.qcow2`. ArcForge then looks for `base.qcow2`
+beside the image, and nowhere else. Links are not followed. When a file is
+missing, the alert names it, and **Choose File…** or `--sidecar base.qcow2=PATH`
+gives it from elsewhere. ArcForge never shows zeros in place of a file that is
+missing. A disk can be based on up to 64 others, and one that leads back to
+itself is refused. All of this follows the rules of the
+[shared source resolver](architecture.md#sources-detection-and-nesting).
+
+An image inside an archive finds its files in the same folder of that archive.
+The disk of an OVA appliance opens from the OVA file:
+
+```sh
+afc list Station.ova
+afc list Station.ova --inner 1 --inner 0 --inner 0
+```
+
+All files of a disk are read as one source, so a change to any of them ends
+the document. Moving the image to the trash after an extraction takes the
+extents of a split disk along, and leaves the disk that an image is based on.
 
 ### Reproduce the virtual disk checks
 
@@ -231,12 +265,27 @@ cargo test --locked --all-features -p arcforge-core --lib -- source::tests::virt
 cargo test --locked --all-features -p arcforge-cli --test archive -- the_virtual_disk_exports_one_file
 ```
 
+[linked.py](../research/disk-fixtures/linked.py) makes the disks with
+compressed clusters, snapshots, other widths of reference counts, a chain of
+three levels, a data file, split and flat extents, a parent, an ESX snapshot
+and an OVA file, with QEMU 10.0. QEMU reads each of them back, and the
+[record](../tests/fixtures/disk/linked/linked.json) has the digest of what it
+reads. The script writes two forms itself, because QEMU reads them and does
+not write them: a stream with its grain directory at the end, as VMware tools
+make it, and the sparse extent of an ESX server.
+
+```sh
+python3 research/disk-fixtures/linked.py linked tests/fixtures/disk/journal.img.gz
+cargo test --locked --all-features -p arcforge-core --lib -- source::tests::linked_disks::
+```
+
 The CLI test opens the QCOW2 version 3 example, takes the entry ID of
 **Logical disk.img** and then **Partition 1.img**, and extracts only
 **Documents/Field notes.txt** from FAT12. It checks the recovered bytes,
 the three layer identities and the unchanged source file.
 
-References include the [QCOW2 format](https://www.qemu.org/docs/master/interop/qcow2.html)
+References include the [QCOW2 format](https://www.qemu.org/docs/master/interop/qcow2.html),
+the Virtual Disk Format 5.0 note of VMware for VMDK
 and the [VHD specification](https://www.microsoft.com/en-us/download/details.aspx?id=23850).
 
 ## DMG images (#116)

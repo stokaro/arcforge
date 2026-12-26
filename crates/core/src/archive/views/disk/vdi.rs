@@ -1,9 +1,9 @@
 //! VirtualBox VDI 1.1. Only a base image can own unallocated blocks
 //! without consulting another disk.
 use super::super::index::le64;
-use super::{ArchiveError, Index, Mapping, Span, bad, le32};
+use super::{ArchiveError, Guest, Index, Mapping, Span, bad, le32};
 
-pub(super) fn read(ix: &mut Index<'_>, image: Span, h: &[u8]) -> Result<(), ArchiveError> {
+pub(super) fn read(ix: &mut Index<'_>, image: Span, h: &[u8]) -> Result<Guest, ArchiveError> {
     if le32(h, 68) != 0x0001_0001 || !matches!(le32(h, 72), 384 | 400) {
         return Err(ArchiveError::Unsupported(
             "ArcForge reads VDI version 1.1.".into(),
@@ -39,7 +39,7 @@ pub(super) fn read(ix: &mut Index<'_>, image: Span, h: &[u8]) -> Result<(), Arch
     let table = image.table(start, count, 4)?;
     if start < 512
         || !start.is_multiple_of(512)
-        || offset < table.end()
+        || offset < start + table.len
         || !offset.is_multiple_of(512)
     {
         return Err(bad("invalid VDI block table"));
@@ -80,13 +80,13 @@ pub(super) fn read(ix: &mut Index<'_>, image: Span, h: &[u8]) -> Result<(), Arch
         }
         Ok(())
     })?;
-    map.publish(
-        ix,
+    Ok(Guest {
+        map,
         size,
-        if kind == 2 {
+        variant: if kind == 2 {
             "VDI 1.1 fixed"
         } else {
             "VDI 1.1 dynamic"
         },
-    )
+    })
 }

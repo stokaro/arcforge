@@ -17,12 +17,17 @@ pub(super) const CRAMFS: &str = "cramfs";
 mod udif;
 pub(super) use udif::Image as Udif;
 pub(super) const DMG: &str = "dmg";
+mod claims;
+mod clusters;
 mod image;
+mod linked;
+pub(super) use linked::is_linked;
 mod qcow;
 mod vdi;
 mod vhd;
 mod vhdx;
 mod vmdk;
+use image::Guest;
 pub(super) use image::Mapping;
 mod exfat;
 mod ext;
@@ -43,7 +48,8 @@ use super::super::registry::{
     SignatureProbe, SourceView,
 };
 use super::super::source::{
-    HostFile, ImageOrigin, ReadMeter, ReadSource, SidecarAccess, SourceWindow,
+    Beside, HostFile, ImageOrigin, ReadMeter, ReadSource, SetSource, Siblings, SidecarAccess,
+    SourceWindow,
 };
 use super::super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken,
@@ -191,6 +197,9 @@ fn signature(prefix: &[u8]) -> Option<&'static str> {
     if disc::cue::recognizes(prefix) {
         return Some(CUE);
     }
+    if vmdk::is_descriptor(prefix) {
+        return Some(VMDK);
+    }
     if prefix.len() < 512 {
         return None;
     }
@@ -250,6 +259,8 @@ fn variant(id: &str, label: &str) -> FormatCapabilities {
             .to_vec()
     } else if matches!(id, ISO | VMDK | QCOW) {
         vec!["stored".into(), "deflate".into()]
+    } else if id == QCOW2 {
+        vec!["stored".into(), "deflate".into(), "zstd".into()]
     } else if id == ISZ {
         vec!["stored".into(), "deflate".into(), "bzip2".into()]
     } else if id == CRAMFS {
@@ -285,8 +296,8 @@ fn variant(id: &str, label: &str) -> FormatCapabilities {
         write_encryption: Vec::new(),
         encrypted_content: false,
         encrypted_headers: false,
-        // Descriptors and split ISZ images can read neighboring files.
-        multi_disk: disc::is_set(id) || id == ISZ,
+        // Descriptors, split images and overlays can read neighboring files.
+        multi_disk: disc::is_set(id) || id == ISZ || is_linked(id),
         solid_streams: false,
         metadata_policies: vec![POLICY],
         write: false,
@@ -338,7 +349,20 @@ impl DiskProvider {
         {
             return disc::open_set(source, format, head, sidecars, limits, cancel, progress);
         }
-        self.open_index(ix, whole, origin, head)
+        // Only the image that was opened by itself has a folder.
+        let access = sidecars
+            .filter(|_| window.is_none() && signature(&head).is_some_and(is_linked))
+            .map(linked::access);
+        let beside = match &access {
+            Some(access) => {
+                let (file, beside) =
+                    Beside::selected(&origin.path, origin.file.try_clone()?, access)?;
+                ix.replace_source(file);
+                beside
+            }
+            None => Beside::Alone,
+        };
+        self.open_index(ix, whole, origin, head, beside)
     }
     fn open_index(
         &self,
@@ -346,6 +370,7 @@ impl DiskProvider {
         whole: Span,
         origin: Arc<ImageOrigin>,
         head: Vec<u8>,
+        beside: Beside<'_>,
     ) -> Result<OpenedArchive, ArchiveError> {
         let format = if self.view == View::Snapshots {
             apfs::read_snapshots(&mut ix, whole)?;
@@ -416,11 +441,10 @@ impl DiskProvider {
                     cramfs::read(&mut ix, whole, &head)?
                 }
                 DMG => udif::read(&mut ix, whole, &head)?,
-                VDI => vdi::read(&mut ix, whole, &head)?,
-                VHD => vhd::read(&mut ix, whole, &head)?,
-                VHDX => vhdx::read(&mut ix, whole)?,
-                VMDK => vmdk::read(&mut ix, whole, &head)?,
-                QCOW | QCOW2 => qcow::read(&mut ix, whole, &head)?,
+                VDI => vdi::read(&mut ix, whole, &head)?.publish(&mut ix)?,
+                VHD => vhd::read(&mut ix, whole, &head)?.publish(&mut ix)?,
+                VHDX => vhdx::read(&mut ix, whole)?.publish(&mut ix)?,
+                VMDK | QCOW | QCOW2 => linked::read(&mut ix, beside, format)?,
                 MBR => mbr::read(&mut ix, whole, &head)?,
                 GPT => gpt::read(&mut ix, whole, &head, false)?,
                 APM => apple::read(&mut ix, whole, &head, false)?,
@@ -608,13 +632,49 @@ impl ArchiveProvider for DiskProvider {
             progress,
         );
         let head = self.head(&mut ix, whole)?;
-        self.open_index(ix, whole, origin, head)
+        self.open_index(ix, whole, origin, head, Beside::Alone)
     }
     fn reads_windows(&self) -> bool {
         true
     }
     fn needs_sidecars(&self, format: &str) -> bool {
-        disc::is_set(format) || format == ISZ
+        disc::is_set(format) || format == ISZ || is_linked(format)
+    }
+    fn reads_siblings(&self) -> bool {
+        true
+    }
+    /// A disk image in an archive, as in an OVA file, finds the other files
+    /// of its disk there.
+    fn open_with_siblings(
+        &self,
+        source: Arc<dyn ReadSource>,
+        siblings: &Siblings<'_>,
+        meter: &ReadMeter,
+        _: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        let origin = SetSource::new(&source)?
+            .image_origin()
+            .cloned()
+            .ok_or_else(|| {
+                ArchiveError::Unsupported(
+                    "ArcForge reads this disk image from a file, not from a stream.".into(),
+                )
+            })?;
+        let whole = Span::whole(source.len());
+        let mut ix = Index::from_source(
+            source,
+            origin.path.clone(),
+            meter.clone(),
+            limits,
+            cancel,
+            progress,
+        );
+        let head = self.head(&mut ix, whole)?;
+        self.open_index(ix, whole, origin, head, Beside::Archive(siblings))
     }
     fn open(
         &self,
