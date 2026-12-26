@@ -872,7 +872,9 @@ fn an_ordinary_script_shows_every_file_with_its_variables_and_the_uninstaller() 
         expected.push(("Uninstall.exe".into(), uninstaller.clone()));
         for (name, body) in expected {
             assert_eq!(bytes(&doc, &name), body, "{name}");
-            assert_eq!(fs::read(out.join(&name)).unwrap(), body, "{name}");
+            // Windows takes no folder with dots at its end.
+            let written: std::path::PathBuf = name.split('/').map(local_file_name).collect();
+            assert_eq!(fs::read(out.join(written)).unwrap(), body, "{name}");
         }
 
         // The CRC of the uninstaller covers the changed program too.
