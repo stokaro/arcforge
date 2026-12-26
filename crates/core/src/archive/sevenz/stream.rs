@@ -3,14 +3,12 @@
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::rc::Rc;
 use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
 
 use crc32fast::Hasher;
-use lzma_rust2::filter::{bcj::BcjReader, delta::DeltaReader};
-use lzma_rust2::{Lzma2Reader, LzmaReader};
 use sevenz_rust2::ArchiveEntry as SevenZipEntry;
 
 use super::super::source::{ReadMeter, SourceWindow};
@@ -27,16 +25,13 @@ use super::super::{
     WorkProgressSink, ZipReplacementMetadata, ZipReplacementPermissions,
 };
 use super::{
-    Binding, BlockDecoderSpec, BlockLayout, BudgetReader, Filter, Method, Session, SourceStamp,
-    aes::{Decrypted, Password},
+    Binding, BlockDecoderSpec, BlockLayout, BudgetReader, Session, SourceStamp,
+    aes::Password,
+    decoder::{Allowance, PackedSource, Stage},
     invalid, kind, unsupported,
 };
 
 const CHUNK_BYTES: usize = 64 * 1024;
-/// Decoded bytes a BCJ filter may read past the end of an entry before it
-/// returns the entry's last bytes, at most one IA-64 bundle. The preview
-/// budget charges them.
-const FILTER_LOOKAHEAD: u64 = 16;
 
 impl Session {
     /// The bytes of the entries before `index` in its solid block
@@ -414,11 +409,12 @@ impl ArchiveSession for Session {
     }
 
     fn metadata_properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
-        let filter = entry
+        let filters = entry
             .and_then(|id| self.entry(id).ok())
             .and_then(|(index, _)| self.archive.stream_map.file_block_index[index])
             .and_then(|block| self.blocks[block].decoder.as_ref().ok())
-            .and_then(|decoder| decoder.filter);
+            .map(BlockDecoderSpec::filters)
+            .unwrap_or_default();
         let mut details = Vec::new();
         if self.start != 0 {
             details.push(FormatDetail::new("Self-extracting", "Yes".into()));
@@ -434,8 +430,13 @@ impl ArchiveSession for Session {
             ),
             FormatDetail::new("Compression blocks", self.blocks.len().to_string()),
         ]);
-        if let Some(filter) = filter {
-            details.push(FormatDetail::new("Filter", filter.name().into()));
+        if !filters.is_empty() {
+            let label = if filters.len() == 1 {
+                "Filter"
+            } else {
+                "Filters"
+            };
+            details.push(FormatDetail::new(label, filters.join(", ")));
         }
         if self.encrypted_blocks || self.metadata.encrypted {
             details.push(FormatDetail::new("Encryption", "AES-256".into()));
@@ -508,25 +509,19 @@ impl ArchiveSession for Session {
         else {
             return true;
         };
-        // A solid entry decodes every entry before it in its block, and a
-        // BCJ filter reads a little ahead. The preview's size limit holds
+        // A solid entry decodes every entry before it in its block, and
+        // filters read ahead. The preview's size limit holds
         // all of it.
         let prefix = self.prefix_bytes(layout, index);
-        let lookahead = match layout.decoder.as_ref().ok().and_then(|spec| spec.filter) {
-            Some(filter) if filter.is_bcj() => FILTER_LOOKAHEAD,
-            _ => 0,
-        };
+        let lookahead = (layout.decoder.as_ref()).map_or(0, BlockDecoderSpec::lookahead);
         let decoded = prefix.saturating_add(record.size).saturating_add(lookahead);
         if decoded > limits.max_preview_bytes {
             return false;
         }
-        // The block's dictionary, cut to the block, within what the
+        // The block's dictionaries, cut to its size, within what the
         // preview's decoder may take.
         if let Ok(spec) = &layout.decoder
-            && limits
-                .decoder_memory
-                .limit_for(spec.method.memory(layout.size))
-                .is_some()
+            && limits.decoder_memory.limit_for(spec.memory()).is_some()
         {
             return false;
         }
@@ -860,262 +855,18 @@ impl Read for SharedInput {
     }
 }
 
-type Packed<R> = BufReader<io::Take<R>>;
-
-/// The compressed stream of a block: its packed bytes, or what the AES
-/// layer decrypts from them, without the padding to the AES block.
-pub(super) enum Compressed<R: Read> {
-    Plain(Packed<R>),
-    Encrypted(Box<BufReader<io::Take<Decrypted<Packed<R>>>>>),
-}
-
-impl<R: Read> Compressed<R> {
-    /// Whether the method read the whole compressed stream, and the AES
-    /// layer then found only its padding before the end of the packed
-    /// bytes.
-    fn finish(self) -> Result<(), ArchiveError> {
-        let short = || invalid("compressed data does not fill the packed block");
-        match self {
-            Self::Plain(input) => {
-                if !input.buffer().is_empty() || input.get_ref().limit() != 0 {
-                    return Err(short());
-                }
-            }
-            Self::Encrypted(input) => {
-                if !input.buffer().is_empty() || input.get_ref().limit() != 0 {
-                    return Err(short());
-                }
-                let mut decrypted = input.into_inner().into_inner();
-                let mut padding = [0; 16];
-                let mut count = 0;
-                loop {
-                    if count == padding.len() {
-                        return Err(short());
-                    }
-                    match decrypted.read(&mut padding[count..]) {
-                        Ok(0) => break,
-                        Ok(read) => count += read,
-                        Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                        Err(error) => return Err(super::decoder_error(error)),
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
-impl<R: Read> Read for Compressed<R> {
-    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
-        match self {
-            Self::Plain(reader) => reader.read(output),
-            Self::Encrypted(reader) => reader.read(output),
-        }
-    }
-}
-
-impl<R: Read> BufRead for Compressed<R> {
-    fn fill_buf(&mut self) -> io::Result<&[u8]> {
-        match self {
-            Self::Plain(reader) => reader.fill_buf(),
-            Self::Encrypted(reader) => reader.fill_buf(),
-        }
-    }
-
-    fn consume(&mut self, amount: usize) {
-        match self {
-            Self::Plain(reader) => reader.consume(amount),
-            Self::Encrypted(reader) => reader.consume(amount),
-        }
-    }
-}
-
-/// A block's method over its compressed stream. The BZip2 and Deflate
-/// decoders read through the stream's buffer and take only the bytes they
-/// use, so the check at the end sees what they left.
-pub(super) enum Decoder<R: Read> {
-    Stored(Compressed<R>),
-    Lzma(Box<LzmaReader<Compressed<R>>>),
-    Lzma2(Box<Lzma2Reader<Compressed<R>>>),
-    Bzip2(Box<bzip2::bufread::BzDecoder<Compressed<R>>>),
-    Deflate(Box<flate2::bufread::DeflateDecoder<Compressed<R>>>),
-}
-
-impl<R: Read> Decoder<R> {
-    /// The method of `spec` over the packed bytes of `layout`, which start
-    /// where `input` is.
-    pub(super) fn new(
-        spec: &BlockDecoderSpec,
-        layout: &BlockLayout,
-        input: R,
-        password: Option<&Password>,
-    ) -> Result<Self, ArchiveError> {
-        let packed = BufReader::with_capacity(CHUNK_BYTES, input.take(layout.packed_size));
-        let input = match &spec.encryption {
-            None => Compressed::Plain(packed),
-            Some(encryption) => {
-                let password = password.ok_or_else(|| invalid("missing password"))?;
-                let decrypted = Decrypted::new(packed, &encryption.properties, password)?;
-                Compressed::Encrypted(Box::new(BufReader::with_capacity(
-                    CHUNK_BYTES,
-                    decrypted.take(encryption.size),
-                )))
-            }
-        };
-        Ok(match spec.method {
-            Method::Stored => Decoder::Stored(input),
-            Method::Lzma {
-                dictionary,
-                properties,
-            } => {
-                let window = super::window(dictionary, layout.size);
-                let mut reader =
-                    LzmaReader::new_with_props(input, layout.size, properties, window, None)
-                        .map_err(super::decoder_error)?;
-                reader.set_relaxed_end_condition(false);
-                Decoder::Lzma(Box::new(reader))
-            }
-            Method::Lzma2 { dictionary } => Decoder::Lzma2(Box::new(Lzma2Reader::new(
-                input,
-                super::window(dictionary, layout.size),
-                None,
-            ))),
-            Method::Bzip2 => Decoder::Bzip2(Box::new(bzip2::bufread::BzDecoder::new(input))),
-            Method::Deflate => {
-                Decoder::Deflate(Box::new(flate2::bufread::DeflateDecoder::new(input)))
-            }
-        })
-    }
-
-    fn finish_packed(self) -> Result<(), ArchiveError> {
-        let input = match self {
-            Self::Stored(input) => input,
-            Self::Lzma(reader) => {
-                let (input, unread) = reader.into_parts();
-                if !unread.is_empty() {
-                    return Err(invalid("unconsumed packed LZMA bytes"));
-                }
-                input
-            }
-            Self::Lzma2(reader) => reader.into_inner(),
-            Self::Bzip2(reader) => reader.into_inner(),
-            Self::Deflate(reader) => reader.into_inner(),
-        };
-        input.finish()
-    }
-}
-
-impl<R: Read> Read for Decoder<R> {
-    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
-        match self {
-            Self::Stored(reader) => reader.read(output),
-            Self::Lzma(reader) => reader.read(output),
-            Self::Lzma2(reader) => reader.read(output),
-            Self::Bzip2(reader) => reader.read(output),
-            Self::Deflate(reader) => reader.read(output),
-        }
-    }
-}
-
-// Charge decoded work upstream of BCJ's fixed-size lookahead buffer. The
-// counter survives a cursor restart and counts even discarded lookahead.
-struct BudgetedDecoder {
-    decoder: Decoder<SharedInput>,
-    remaining: Rc<Cell<u64>>,
-}
-
-impl Read for BudgetedDecoder {
-    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
-        if output.is_empty() {
-            return Ok(0);
-        }
-        let remaining = self.remaining.get();
-        if remaining == 0 {
-            // A one-byte EOF probe permits an exactly full valid block and
-            // prevents decoding another chunk to fill the filter buffer.
-            match self.decoder.read(&mut [0]) {
-                Ok(0) => return Ok(0),
-                Err(error)
-                    if !matches!(
-                        error.kind(),
-                        io::ErrorKind::InvalidInput
-                            | io::ErrorKind::InvalidData
-                            | io::ErrorKind::UnexpectedEof
-                    ) =>
-                {
-                    return Err(error);
-                }
-                // An invalid decoder read can still have produced a byte.
-                // Treat it like surplus so Test cannot retry on another block.
-                _ => {}
-            }
-            return Err(io::Error::other(ArchiveError::LimitExceeded(
-                "7z decoded bytes, including solid prefix and filter lookahead".into(),
-            )));
-        }
-        let length = output
-            .len()
-            .min(usize::try_from(remaining).unwrap_or(usize::MAX));
-        let result = self.decoder.read(&mut output[..length]);
-        // The decoder can produce bytes before detecting a damaged chunk.
-        // Charge the full request on error because Read cannot report them.
-        let charged = result.as_ref().copied().unwrap_or(length);
-        self.remaining.set(remaining - charged as u64);
-        result
-    }
-}
-
-enum BlockOutput {
-    Plain(BudgetedDecoder),
-    Bcj(Box<BcjReader<BudgetedDecoder>>),
-    Delta(Box<DeltaReader<BudgetedDecoder>>),
-}
-
-impl BlockOutput {
-    fn new(decoder: BudgetedDecoder, filter: Option<Filter>) -> Self {
-        match filter {
-            None => Self::Plain(decoder),
-            Some(Filter::X86) => Self::Bcj(Box::new(BcjReader::new_x86(decoder, 0))),
-            Some(Filter::Arm) => Self::Bcj(Box::new(BcjReader::new_arm(decoder, 0))),
-            Some(Filter::ArmThumb) => Self::Bcj(Box::new(BcjReader::new_arm_thumb(decoder, 0))),
-            Some(Filter::Arm64) => Self::Bcj(Box::new(BcjReader::new_arm64(decoder, 0))),
-            Some(Filter::PowerPc) => Self::Bcj(Box::new(BcjReader::new_ppc(decoder, 0))),
-            Some(Filter::Sparc) => Self::Bcj(Box::new(BcjReader::new_sparc(decoder, 0))),
-            Some(Filter::Ia64) => Self::Bcj(Box::new(BcjReader::new_ia64(decoder, 0))),
-            Some(Filter::RiscV) => Self::Bcj(Box::new(BcjReader::new_riscv(decoder, 0))),
-            Some(Filter::Delta { distance }) => {
-                Self::Delta(Box::new(DeltaReader::new(decoder, usize::from(distance))))
-            }
-        }
-    }
-
-    fn finish(mut self) -> Result<(), ArchiveError> {
-        if self.read(&mut [0]).map_err(super::decoder_error)? != 0 {
-            return Err(invalid("surplus bytes at the end of a block"));
-        }
-        let meter = match self {
-            Self::Plain(meter) => meter,
-            Self::Bcj(reader) => reader.into_inner(),
-            Self::Delta(reader) => reader.into_inner(),
-        };
-        meter.decoder.finish_packed()
-    }
-}
-
-impl Read for BlockOutput {
-    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
-        match self {
-            Self::Plain(reader) => reader.read(output),
-            Self::Bcj(reader) => reader.read(output),
-            Self::Delta(reader) => reader.read(output),
-        }
+impl PackedSource for SharedInput {
+    fn read_at(&self, offset: u64, output: &mut [u8]) -> io::Result<usize> {
+        let mut input = self.clone();
+        input.reader.borrow_mut().seek(SeekFrom::Start(offset))?;
+        input.read(output)
     }
 }
 
 struct Cursor {
     block: usize,
     next_entry: usize,
-    decoder: BlockOutput,
+    decoder: Stage<SharedInput>,
     block_crc: Hasher,
     /// The data of an entry before `next_entry` does not match its CRC. The
     /// decoder goes on, and what it gives after that can be wrong too, so
@@ -1128,30 +879,19 @@ impl Cursor {
         block_index: usize,
         layout: &BlockLayout,
         input: &SharedInput,
-        decoded_remaining: &Rc<Cell<u64>>,
+        decoded_remaining: &Allowance,
         memory: DecoderMemory,
         password: Option<&Password>,
     ) -> Result<Self, ArchiveError> {
-        let spec = layout.decoder.clone()?;
-        // Checked before anything is allocated for the block's window.
-        memory.check(spec.method.memory(layout.size))?;
+        let spec = layout.decoder.as_ref().map_err(Clone::clone)?;
+        // Checked before anything is allocated for the block's windows.
+        memory.check(spec.memory())?;
         #[cfg(test)]
         crate::archive::extraction::decode_passes::started();
-        input
-            .reader
-            .borrow_mut()
-            .seek(SeekFrom::Start(layout.start))?;
-        let decoder = Decoder::new(&spec, layout, input.clone(), password)?;
         Ok(Self {
             block: block_index,
             next_entry: layout.first_entry,
-            decoder: BlockOutput::new(
-                BudgetedDecoder {
-                    decoder,
-                    remaining: Rc::clone(decoded_remaining),
-                },
-                spec.filter,
-            ),
+            decoder: Stage::new(spec, input, password, Some(decoded_remaining))?,
             block_crc: Hasher::new(),
             damaged: false,
         })
@@ -1177,7 +917,7 @@ struct Entries<'a> {
     limits: StreamLimits,
     totals: StreamTotals,
     decoded: u64,
-    decoded_remaining: Rc<Cell<u64>>,
+    decoded_remaining: Allowance,
     failure: Option<ArchiveError>,
     // The block whose decoder stopped at damage. The entries after it cannot
     // be read, and nothing decodes the start of the block again for each.
@@ -1488,7 +1228,7 @@ impl EntryStream for Entries<'_> {
                     .and_then(|block| self.session.blocks.get(block))
                     && let Ok(spec) = &layout.decoder
                 {
-                    memory = memory.max(Some(spec.method.memory(layout.size)));
+                    memory = memory.max(Some(spec.memory()));
                 }
             }
             // Checked before the caller creates anything.

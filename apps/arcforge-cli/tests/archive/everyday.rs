@@ -9,7 +9,13 @@ const CORPUS: &str = include_str!("../../../../tests/fixtures/everyday-corpus.tx
 
 /// Write the archive `name` of the corpus into the folder of `fixture`.
 fn everyday(fixture: &Fixture, name: &str) -> PathBuf {
-    let hex = CORPUS
+    from_corpus(fixture, CORPUS, name)
+}
+
+/// Write the file `name` of a corpus, lines of a name and packed data, into the
+/// folder of `fixture`.
+pub(super) fn from_corpus(fixture: &Fixture, corpus: &str, name: &str) -> PathBuf {
+    let hex = corpus
         .lines()
         .find_map(|line| line.strip_prefix(name)?.strip_prefix(' '))
         .unwrap_or_else(|| panic!("{name} is not in the corpus"));

@@ -4,15 +4,17 @@
 //! rules, and records that the parser skips are found: a save would lose
 //! them.
 
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::io::{self, Read, Seek, SeekFrom};
+use std::rc::Rc;
 
 use crc32fast::Hasher;
 use sevenz_rust2::Archive;
 use sha2::{Digest, Sha256};
 
 use super::aes::Password;
-use super::stream::Decoder;
+use super::decoder::{PackedSource, Stage};
 use super::{
     BudgetReader, HEADER_BYTES, Header, SevenZipProvider, header_memory, header_memory_error,
     header_need, invalid, layout, parser_memory, u32_field, u64_field, unsupported,
@@ -468,6 +470,27 @@ impl Read for HeaderReader<'_> {
     }
 }
 
+/// The packed streams of a header, and where the last read of them ended.
+struct HeaderSource<'a, 'b>(Rc<RefCell<(&'a mut HeaderReader<'b>, Option<u64>)>>);
+
+impl Clone for HeaderSource<'_, '_> {
+    fn clone(&self) -> Self {
+        Self(Rc::clone(&self.0))
+    }
+}
+
+impl PackedSource for HeaderSource<'_, '_> {
+    fn read_at(&self, offset: u64, output: &mut [u8]) -> io::Result<usize> {
+        let (input, end) = &mut *self.0.borrow_mut();
+        if *end != Some(offset) {
+            input.seek_to(offset)?;
+        }
+        let count = input.read(output)?;
+        *end = Some(offset + count as u64);
+        Ok(count)
+    }
+}
+
 impl HeaderReader<'_> {
     fn seek_to(&mut self, offset: u64) -> io::Result<()> {
         self.input.seek(SeekFrom::Start(offset))?;
@@ -568,17 +591,14 @@ fn decode(
         return Err(invalid("a packed header in more than one block"));
     };
     let spec = block.decoder.clone()?;
-    if spec.filter.is_some() {
-        return Err(unsupported("a filter on the packed header"));
-    }
-    if spec.encryption.is_some() && password.is_none() {
+    if block.encrypted && password.is_none() {
         return Err(ArchiveError::PasswordRequired { entry_id: None });
     }
-    let memory = spec.method.memory(block.size);
+    let memory = spec.memory();
     header_memory(limits).check(header_need(block.size, memory, limits))?;
     input.total = input.total.saturating_add(block.packed_size);
-    input.seek_to(block.start)?;
-    let mut decoder = Decoder::new(&spec, block, input, password)?;
+    let input = HeaderSource(Rc::new(RefCell::new((input, None))));
+    let mut decoder = Stage::new(&spec, &input, password, None)?;
     let header = Pieces::read(&mut decoder, block.size).map_err(super::decoder_error)?;
     let crc = block.crc.or(file.has_crc.then_some(file.crc as u32));
     if crc.is_some_and(|crc| crc != header.crc) {

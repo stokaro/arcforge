@@ -15,7 +15,12 @@ const CORPUS: &str = include_str!("../../../../../tests/fixtures/everyday-corpus
 
 /// The archive `name` of the corpus.
 pub(in crate::archive) fn corpus(name: &str) -> Vec<u8> {
-    let hex = CORPUS
+    packed(CORPUS, name)
+}
+
+/// The file `name` of a corpus: lines of a name and packed data.
+pub(super) fn packed(corpus: &str, name: &str) -> Vec<u8> {
+    let hex = corpus
         .lines()
         .find_map(|line| line.strip_prefix(name)?.strip_prefix(' '))
         .unwrap_or_else(|| panic!("{name} is not in the corpus"));

@@ -207,7 +207,7 @@ pub(in crate::archive) fn check_creation(
     let verify_bytes = if largest == 0 || options.level == 0 {
         0
     } else {
-        super::Method::Lzma2 {
+        super::coders::Method::Lzma2 {
             dictionary: options.dictionary_bytes(largest),
         }
         .memory(largest)

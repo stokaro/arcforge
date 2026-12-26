@@ -2,7 +2,10 @@
 //! uses one bounded decoder cursor so consecutive solid members cost one pass.
 
 mod aes;
+mod coders;
 mod create;
+mod decoder;
+mod forks;
 mod header;
 mod options;
 mod program;
@@ -31,9 +34,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
 use aes::Password;
+use coders::{BlockDecoderSpec, Packed};
 use header::Skipped;
 use same_file::Handle;
-use sevenz_rust2::{Archive, ArchiveEntry as SevenZipEntry, Block, Coder, EncoderMethod};
+use sevenz_rust2::{Archive, ArchiveEntry as SevenZipEntry, EncoderMethod};
 use sha2::Sha256;
 
 use super::diagnosis::program_kind;
@@ -52,10 +56,19 @@ use super::{
 
 pub(super) const PROVIDER: &str = "sevenz-rust2";
 pub(super) const VERSION: &str = "0.30.0";
-/// The methods ArcForge decodes. Each is read through ArcForge's own chain
-/// of decoders, with at most one AES-256 layer below it and one
-/// length-preserving filter above it.
-const CODECS: &[&str] = &["stored", "lzma", "lzma2", "bzip2", "deflate"];
+/// The methods ArcForge decodes. Each is read through ArcForge's own tree of
+/// decoders, with any filters over it and an AES-256 layer below it.
+const CODECS: &[&str] = &[
+    "stored",
+    "lzma",
+    "lzma2",
+    "bzip2",
+    "deflate",
+    "deflate64",
+    "ppmd",
+    "zstd",
+    "brotli",
+];
 /// The methods ArcForge writes: decoding a method never implies writing it.
 const WRITE_CODECS: &[&str] = &["stored", "lzma2"];
 const HEADER_BYTES: u64 = 32;
@@ -624,280 +637,8 @@ fn u32_field(bytes: &[u8]) -> u32 {
     u32::from_le_bytes(bytes.try_into().expect("fixed 7z field"))
 }
 
-/// The window an LZMA or LZMA2 decoder of `size` bytes is given: the
-/// dictionary, cut to the size where that is smaller. Every match lies in
-/// the data decoded so far, so the cut changes nothing for valid data, and
-/// the window, which grows with the output, stays within it.
-fn window(dictionary: u32, size: u64) -> u32 {
-    u32::try_from(size.max(4096)).map_or(dictionary, |size| dictionary.min(size))
-}
-
 fn u64_field(bytes: &[u8]) -> u64 {
     u64::from_le_bytes(bytes.try_into().expect("fixed 7z field"))
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Method {
-    Stored,
-    Lzma { dictionary: u32, properties: u8 },
-    Lzma2 { dictionary: u32 },
-    Bzip2,
-    Deflate,
-}
-
-impl Method {
-    fn of(coder: &Coder) -> Result<Self, ArchiveError> {
-        let method = match (coder.encoder_method_id(), coder.properties()) {
-            (EncoderMethod::ID_COPY, []) => Self::Stored,
-            (EncoderMethod::ID_LZMA, [properties, size @ ..]) if size.len() == 4 => {
-                let size = u32_field(size);
-                Self::Lzma {
-                    dictionary: size,
-                    properties: *properties,
-                }
-            }
-            (EncoderMethod::ID_LZMA2, [property @ 0..=39]) => {
-                let property = u32::from(*property);
-                let size = (2 | (property & 1)) << (property / 2 + 11);
-                Self::Lzma2 { dictionary: size }
-            }
-            // 4 GiB less one byte, the largest LZMA2 dictionary.
-            (EncoderMethod::ID_LZMA2, [40]) => Self::Lzma2 {
-                dictionary: u32::MAX,
-            },
-            (EncoderMethod::ID_BZIP2, []) => Self::Bzip2,
-            (EncoderMethod::ID_DEFLATE, []) => Self::Deflate,
-            (
-                EncoderMethod::ID_LZMA
-                | EncoderMethod::ID_LZMA2
-                | EncoderMethod::ID_COPY
-                | EncoderMethod::ID_BZIP2
-                | EncoderMethod::ID_DEFLATE,
-                _,
-            ) => {
-                return Err(invalid("invalid compression properties"));
-            }
-            (id, _) => {
-                return Err(unsupported(&format!(
-                    "the {} compression method",
-                    method_name(id)
-                )));
-            }
-        };
-        Ok(method)
-    }
-
-    /// The memory decoding `size` bytes takes: the dictionary, or the
-    /// size where that is smaller, as a window holds no more than the
-    /// data decoded so far and the decoder is given no larger a one, and
-    /// the decoder's state: its literal probabilities, 0x300 of two bytes
-    /// for each literal state, and 40 KiB besides, as lzma-rust2 counts
-    /// it for LZMA2.
-    fn memory(self, size: u64) -> u64 {
-        const STATE: u64 = 40 * 1024;
-        let literals = |lc_lp: u8| (0x300_u64 * 2) << lc_lp.min(12);
-        match self {
-            Self::Stored => 0,
-            Self::Lzma {
-                dictionary,
-                properties,
-            } => {
-                let lc_lp = properties % 9 + (properties / 9) % 5;
-                u64::from(window(dictionary, size)) + literals(lc_lp) + STATE
-            }
-            // LZMA2 keeps lc + lp at most 4.
-            Self::Lzma2 { dictionary } => u64::from(window(dictionary, size)) + literals(4) + STATE,
-            // A block of up to 900,000 bytes, kept as four bytes for each,
-            // and the decoder's tables, as libbzip2 counts it (3,700 KiB).
-            Self::Bzip2 => 3_700 * 1024,
-            // The 32 KiB window and the decoder's state.
-            Self::Deflate => 64 * 1024,
-        }
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            Self::Stored => "stored",
-            Self::Lzma { .. } => "lzma",
-            Self::Lzma2 { .. } => "lzma2",
-            Self::Bzip2 => "bzip2",
-            Self::Deflate => "deflate",
-        }
-    }
-}
-
-/// The name 7-Zip gives a coder's method, for a refusal; the ID in hex for
-/// one it does not know.
-fn method_name(id: &[u8]) -> String {
-    const NAMES: &[(&[u8], &str)] = &[
-        (EncoderMethod::ID_PPMD, "PPMd"),
-        (EncoderMethod::ID_DEFLATE64, "Deflate64"),
-        (EncoderMethod::ID_BCJ2, "BCJ2"),
-        (EncoderMethod::ID_ZSTD, "Zstandard"),
-        (EncoderMethod::ID_BROTLI, "Brotli"),
-        (EncoderMethod::ID_LZ4, "LZ4"),
-        (EncoderMethod::ID_LZS, "LZ5"),
-        (EncoderMethod::ID_LIZARD, "Lizard"),
-        (EncoderMethod::ID_AES256_SHA256, "7zAES"),
-        (EncoderMethod::ID_COPY, "Copy"),
-        (EncoderMethod::ID_LZMA, "LZMA"),
-        (EncoderMethod::ID_LZMA2, "LZMA2"),
-        (EncoderMethod::ID_BZIP2, "BZip2"),
-        (EncoderMethod::ID_DEFLATE, "Deflate"),
-    ];
-    NAMES.iter().find(|(known, _)| *known == id).map_or_else(
-        || {
-            let hex: String = id.iter().map(|byte| format!("{byte:02X}")).collect();
-            format!("unknown ({hex})")
-        },
-        |(_, name)| (*name).to_owned(),
-    )
-}
-
-/// A length-preserving filter after the compression method. The BCJ
-/// filters use the default starting offset, the only one 7-Zip writes.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Filter {
-    X86,
-    Arm,
-    ArmThumb,
-    Arm64,
-    PowerPc,
-    Sparc,
-    Ia64,
-    RiscV,
-    Delta { distance: u16 },
-}
-
-impl Filter {
-    fn of(coder: &Coder) -> Result<Self, ArchiveError> {
-        let bcj = match coder.encoder_method_id() {
-            EncoderMethod::ID_BCJ_X86 => Some(Self::X86),
-            EncoderMethod::ID_BCJ_ARM => Some(Self::Arm),
-            EncoderMethod::ID_BCJ_ARM_THUMB => Some(Self::ArmThumb),
-            EncoderMethod::ID_BCJ_ARM64 => Some(Self::Arm64),
-            EncoderMethod::ID_BCJ_PPC => Some(Self::PowerPc),
-            EncoderMethod::ID_BCJ_SPARC => Some(Self::Sparc),
-            EncoderMethod::ID_BCJ_IA64 => Some(Self::Ia64),
-            EncoderMethod::ID_BCJ_RISCV => Some(Self::RiscV),
-            _ => None,
-        };
-        match (bcj, coder.encoder_method_id(), coder.properties()) {
-            (Some(filter), _, []) => Ok(filter),
-            // A starting offset other than 0, which 7-Zip does not write.
-            (Some(filter), _, _) => {
-                Err(unsupported(&format!("{} filter properties", filter.name())))
-            }
-            (None, EncoderMethod::ID_DELTA, [distance]) => Ok(Self::Delta {
-                distance: u16::from(*distance) + 1,
-            }),
-            (None, EncoderMethod::ID_DELTA, _) => Err(invalid("invalid Delta filter properties")),
-            (None, id, _) => Err(unsupported(&format!(
-                "the {} filter or method after the compression method",
-                method_name(id)
-            ))),
-        }
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            Self::X86 => "BCJ x86",
-            Self::Arm => "BCJ ARM",
-            Self::ArmThumb => "BCJ ARM Thumb",
-            Self::Arm64 => "BCJ ARM64",
-            Self::PowerPc => "BCJ PowerPC",
-            Self::Sparc => "BCJ SPARC",
-            Self::Ia64 => "BCJ IA-64",
-            Self::RiscV => "BCJ RISC-V",
-            Self::Delta { .. } => "Delta",
-        }
-    }
-
-    fn is_bcj(self) -> bool {
-        !matches!(self, Self::Delta { .. })
-    }
-}
-
-/// The AES-256 layer of an encrypted block: the coder's properties, which
-/// hold the salt, the IV and the key derivation's work, and the size of the
-/// data it decrypts, the compressed stream without its padding.
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct Encryption {
-    properties: Vec<u8>,
-    size: u64,
-}
-
-#[derive(Clone, Debug)]
-struct BlockDecoderSpec {
-    encryption: Option<Encryption>,
-    method: Method,
-    filter: Option<Filter>,
-}
-
-impl BlockDecoderSpec {
-    // Called only for a block with one packed stream. The parser requires one
-    // output per coder and unique bind pairs. Follow that graph rather than
-    // assuming the on-disk coder list is in decoding order: from the packed
-    // stream, an optional AES-256 layer, the method, and an optional filter.
-    fn of(block: &Block, packed_size: u64) -> Result<Self, ArchiveError> {
-        let count = block.coders.len();
-        if block.coders.iter().any(|coder| coder.num_in_streams() != 1) {
-            return Err(invalid(
-                "compression and filter coders must have one input stream",
-            ));
-        }
-        let chain: Vec<(usize, &Coder)> = block.ordered_coder_iter().collect();
-        if chain.len() != count {
-            return Err(invalid("disconnected compression filter chain"));
-        }
-        let mut chain = chain.into_iter().peekable();
-        let encryption = match chain
-            .next_if(|(_, coder)| coder.encoder_method_id() == EncoderMethod::ID_AES256_SHA256)
-        {
-            Some((index, coder)) => {
-                let size = block.get_unpack_size_at_index(index);
-                // AES works in blocks of 16 bytes, so the packed stream is
-                // the decrypted data padded to the next multiple of 16.
-                if !packed_size.is_multiple_of(16) || size > packed_size || packed_size - size >= 16
-                {
-                    return Err(invalid("encrypted block sizes do not match"));
-                }
-                Some(Encryption {
-                    properties: coder.properties().to_vec(),
-                    size,
-                })
-            }
-            None => None,
-        };
-        let method = match chain.next() {
-            Some((_, coder)) => Method::of(coder)?,
-            // Some writers encrypt a header without packing it, and leave
-            // the Copy coder out.
-            None if encryption.is_some() => Method::Stored,
-            None => return Err(invalid("missing packed coder")),
-        };
-        let filter = chain
-            .next()
-            .map(|(_, coder)| Filter::of(coder))
-            .transpose()?;
-        if chain.next().is_some() {
-            return Err(unsupported("more than one filter in a compression block"));
-        }
-        Ok(Self {
-            encryption,
-            method,
-            filter,
-        })
-    }
-
-    /// The index of the coder whose output is not decoded data: the AES
-    /// layer's, which is the compressed stream.
-    fn encrypted_index(block: &Block) -> Option<usize> {
-        block
-            .coders
-            .iter()
-            .position(|coder| coder.encoder_method_id() == EncoderMethod::ID_AES256_SHA256)
-    }
 }
 
 #[derive(Debug)]
@@ -905,6 +646,7 @@ struct BlockLayout {
     first_entry: usize,
     end_entry: usize,
     start: u64,
+    /// The size of all its packed streams, which follow each other.
     packed_size: u64,
     size: u64,
     decoder: Result<BlockDecoderSpec, ArchiveError>,
@@ -978,19 +720,15 @@ fn layout(archive: &Archive, data_end: u64) -> Result<Vec<BlockLayout>, ArchiveE
                 .iter()
                 .try_fold(0_u64, |total, file| total.checked_add(file.size))
                 .ok_or_else(|| invalid("block entry sizes overflow"))?;
-            let decoder = if packed.len() == 1 {
-                BlockDecoderSpec::of(block, packed_size)
-            } else {
-                Err(multi_stream(block))
-            };
-            // Every coder but AES puts out the block's data: the method
-            // and a length-preserving filter. AES alone does too.
-            let encrypted_index = BlockDecoderSpec::encrypted_index(block);
-            if decoder.is_ok()
-                && (0..block.coders.len())
-                    .filter(|&index| Some(index) != encrypted_index || block.coders.len() == 1)
-                    .any(|index| size != block.get_unpack_size_at_index(index))
-            {
+            let streams: Vec<_> = (offsets[first..end].iter())
+                .zip(packed)
+                .map(|(&offset, &size)| Packed {
+                    start: base + offset,
+                    size,
+                })
+                .collect();
+            let decoder = BlockDecoderSpec::of(block, &streams);
+            if decoder.as_ref().is_ok_and(|spec| spec.root.size != size) {
                 return Err(invalid("entry sizes do not fill their compression block"));
             }
             Ok(BlockLayout {
@@ -1001,24 +739,12 @@ fn layout(archive: &Archive, data_end: u64) -> Result<Vec<BlockLayout>, ArchiveE
                 size,
                 decoder,
                 crc: block.has_crc.then_some(block.crc as u32),
-                encrypted: encrypted_index.is_some(),
+                // Known for a block that is not read as well.
+                encrypted: (block.coders.iter())
+                    .any(|coder| coder.encoder_method_id() == EncoderMethod::ID_AES256_SHA256),
             })
         })
         .collect()
-}
-
-/// Why a block of more than one packed stream is not read: BCJ2, which
-/// splits x86 code into four streams, by name.
-fn multi_stream(block: &Block) -> ArchiveError {
-    if block
-        .coders
-        .iter()
-        .any(|coder| coder.encoder_method_id() == EncoderMethod::ID_BCJ2)
-    {
-        unsupported("the BCJ2 filter, which splits a block into four streams")
-    } else {
-        unsupported("multi-stream blocks")
-    }
 }
 
 /// The Unix mode that p7zip, 7-Zip and bsdtar keep above the attributes of
@@ -1136,7 +862,7 @@ fn entry_at(
                 .collect(),
             codec: block
                 .and_then(|block| block.decoder.as_ref().ok())
-                .map(|decoder| decoder.method.name().to_owned()),
+                .map(|decoder| decoder.method().name().to_owned()),
         },
         // Its data is the target, as 7-Zip and bsdtar store a link of Unix.
         link: (kind == EntryKind::Symlink).then_some(EntryLink::Symbolic {

@@ -1111,7 +1111,7 @@ const ZSTD_MAGIC: u32 = 0xfd2f_b528;
 
 /// What a Zstandard frame header declares (RFC 8878 3.1.1.1).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct ZstdFrame {
+pub(in crate::archive) struct ZstdFrame {
     /// The header's length, from the magic number to the content size.
     pub length: usize,
     /// The window the decoder keeps: the window descriptor's, or the
@@ -1126,11 +1126,11 @@ pub(super) struct ZstdFrame {
 impl ZstdFrame {
     /// The longest frame header: magic, descriptor, window, a 4-byte
     /// dictionary ID and an 8-byte content size.
-    const MAX_LENGTH: usize = 18;
+    pub(in crate::archive) const MAX_LENGTH: usize = 18;
 
     /// The header that starts `bytes`, or `None` when they end before it
     /// does or it is not a frame header.
-    pub(super) fn parse(bytes: &[u8]) -> Option<Self> {
+    pub(in crate::archive) fn parse(bytes: &[u8]) -> Option<Self> {
         if bytes.get(..4)? != ZSTD_MAGIC.to_le_bytes() {
             return None;
         }
@@ -1211,7 +1211,7 @@ fn zstd_capacity(capacity: u64, required: u64) -> u64 {
 /// two and 256 KiB for most. Where the window and what one decode adds do
 /// not fit in that, the buffer grows once more, and both are held while
 /// it copies. The decoder's tables come on top.
-pub(super) fn zstd_memory(window: u64) -> u64 {
+pub(in crate::archive) fn zstd_memory(window: u64) -> u64 {
     let reserved = zstd_capacity(0, window.saturating_add(1));
     let most = window.saturating_add(ZSTD_OVERRUN);
     let buffer = if most < reserved {

@@ -3,6 +3,8 @@
 
 use super::*;
 
+const SEVENZ_CORPUS: &str = include_str!("../../../../tests/fixtures/sevenz-corpus.txt");
+
 #[test]
 fn reference_archives_list_preview_test_and_extract_completely_in_process() {
     for (name, hex) in [
@@ -230,13 +232,23 @@ fn reference_solid_filters_decode_both_members_without_an_external_program() {
 }
 
 #[test]
-fn files_in_multistream_bcj2_are_listed_and_left_out_of_an_extraction() {
+fn a_7z_of_programs_at_the_highest_level_extracts() {
     let fixture = Fixture::new();
-    let path = fixture.0.join("bcj2.7z");
-    let original = fixture_bytes(include_str!(
-        "../../../../tests/fixtures/7zip-26.06-bcj2.hex"
-    ));
-    fs::write(&path, &original).unwrap();
+    let path = super::everyday::from_corpus(&fixture, SEVENZ_CORPUS, "bcj2.7z");
+    let destination = fixture.0.join("out");
+    let report = success(extract(&path, &destination, &[]));
+    assert_eq!(report["data"]["report"]["files_written"], 2, "{report}");
+    for name in ["program.bin", "text.txt"] {
+        let source = super::everyday::from_corpus(&fixture, SEVENZ_CORPUS, name);
+        assert!(fs::read(destination.join(name)).unwrap() == fs::read(source).unwrap());
+    }
+}
+
+#[test]
+fn files_with_a_7z_method_that_is_not_read_are_listed_and_left_out_of_an_extraction() {
+    let fixture = Fixture::new();
+    let path = super::everyday::from_corpus(&fixture, SEVENZ_CORPUS, "lz4.7z");
+    let original = fs::read(&path).unwrap();
     let listing = success(cli("list", &path, &["--json"]));
     assert_eq!(listing["data"]["entries"].as_array().unwrap().len(), 2);
 
@@ -256,7 +268,7 @@ fn files_in_multistream_bcj2_are_listed_and_left_out_of_an_extraction() {
         let skipped = skipped.as_array().unwrap();
         assert_eq!(skipped.len(), 2, "{skipped:?}");
         assert!(skipped.iter().all(|item| item["reason"] == "not_read"));
-        assert!(warnings.to_string().contains("BCJ2"), "{warnings}");
+        assert!(warnings.to_string().contains("LZ4"), "{warnings}");
     }
     assert_eq!(report["files_written"], 0, "{report}");
     assert_eq!(fs::read(path).unwrap(), original);

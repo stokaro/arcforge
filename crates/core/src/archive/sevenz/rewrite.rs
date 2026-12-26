@@ -61,14 +61,15 @@ use super::super::{
     RewriteMetadataPreview, RewritePassword, StagedInput, StreamLimits, WorkPhase,
     WorkProgressSink,
 };
+use super::coders::{Branch, Filter, Method};
 use super::create::BlockEncryption;
 use super::options::SevenZipWriteOptions;
 use super::stream::{BlockFiles, SharedInput};
 use super::{
-    ArchiveError, ArchiveLimits, ArchiveProvider, Binding, FilenamePolicy, Filter, MetadataAction,
+    ArchiveError, ArchiveLimits, ArchiveProvider, Binding, FilenamePolicy, MetadataAction,
     MetadataField, MetadataOperation, MetadataPolicy, MetadataRule, MetadataRuleGroup,
-    MetadataScope, Method, ProviderSource, Session, SevenZipProvider, aes::Password, header_error,
-    kind, open_source,
+    MetadataScope, ProviderSource, Session, SevenZipProvider, aes::Password, header_error, kind,
+    open_source,
 };
 
 const REWRITE_RULES: &[MetadataRule] = &[
@@ -1083,18 +1084,25 @@ fn disk_record(
 }
 
 /// The coder of a block's filter, as ArcForge writes it again.
-fn filter_coder(filter: Filter) -> EncoderConfiguration {
-    match filter {
-        Filter::X86 => EncoderConfiguration::new(EncoderMethod::BCJ_X86_FILTER),
-        Filter::Arm => EncoderConfiguration::new(EncoderMethod::BCJ_ARM_FILTER),
-        Filter::ArmThumb => EncoderConfiguration::new(EncoderMethod::BCJ_ARM_THUMB_FILTER),
-        Filter::Arm64 => EncoderConfiguration::new(EncoderMethod::BCJ_ARM64_FILTER),
-        Filter::PowerPc => EncoderConfiguration::new(EncoderMethod::BCJ_PPC_FILTER),
-        Filter::Sparc => EncoderConfiguration::new(EncoderMethod::BCJ_SPARC_FILTER),
-        Filter::Ia64 => EncoderConfiguration::new(EncoderMethod::BCJ_IA64_FILTER),
-        Filter::RiscV => EncoderConfiguration::new(EncoderMethod::BCJ_RISCV_FILTER),
-        Filter::Delta { distance } => DeltaOptions::from_distance(u32::from(distance)).into(),
-    }
+/// `None` for one that the writer does not have.
+fn filter_coder(filter: Filter) -> Option<EncoderConfiguration> {
+    let branch = match filter {
+        Filter::Branch { branch, start: 0 } => branch,
+        Filter::Delta { distance } => {
+            return Some(DeltaOptions::from_distance(u32::from(distance)).into());
+        }
+        Filter::Branch { .. } | Filter::Swap { .. } => return None,
+    };
+    Some(EncoderConfiguration::new(match branch {
+        Branch::X86 => EncoderMethod::BCJ_X86_FILTER,
+        Branch::Arm => EncoderMethod::BCJ_ARM_FILTER,
+        Branch::ArmThumb => EncoderMethod::BCJ_ARM_THUMB_FILTER,
+        Branch::Arm64 => EncoderMethod::BCJ_ARM64_FILTER,
+        Branch::PowerPc => EncoderMethod::BCJ_PPC_FILTER,
+        Branch::Sparc => EncoderMethod::BCJ_SPARC_FILTER,
+        Branch::Ia64 => EncoderMethod::BCJ_IA64_FILTER,
+        Branch::RiscV => EncoderMethod::BCJ_RISCV_FILTER,
+    }))
 }
 
 /// Read the source and write the new archive into `file`.
@@ -1239,7 +1247,7 @@ fn write(
                     }
                 }
                 if !entries.is_empty() {
-                    let method = match spec.method {
+                    let method = match spec.method() {
                         Method::Stored => EncoderConfiguration::new(EncoderMethod::COPY),
                         _ => SevenZipWriteOptions::default().encoder(size, cancel),
                     };
@@ -1250,7 +1258,7 @@ fn write(
                             encryption.as_ref().filter(|_| layout.encrypted)
                         },
                         method,
-                        spec.filter.map(filter_coder),
+                        spec.filter_to_write().and_then(filter_coder),
                     )?);
                     writer
                         .push_archive_entries(entries, readers)
