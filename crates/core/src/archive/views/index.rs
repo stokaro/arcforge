@@ -714,6 +714,20 @@ impl<'a> Index<'a> {
         self.entries.is_empty()
     }
 
+    /// Say that an entry of this index is not read after all, such as a folder
+    /// that holds more than the list can show. An extraction reports it.
+    pub(super) fn not_read(&mut self, id: EntryId, reason: String) {
+        self.items[id as usize].parts = vec![Piece::NotRead {
+            reason: reason.clone(),
+            size: None,
+            damaged: false,
+        }];
+        self.items[id as usize]
+            .details
+            .push(FormatDetail::new("Not read", reason.clone()));
+        self.row_mut(id).warnings.push(reason);
+    }
+
     /// Only IDs returned by this index can refer to an entry being built.
     pub fn row_mut(&mut self, id: EntryId) -> &mut ArchiveEntry {
         &mut self.entries[id as usize]

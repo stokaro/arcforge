@@ -1,57 +1,67 @@
 //! ext4 stores the uncomplemented CRC-32C state. The superblock
 //! starts at all ones. The other records inherit the filesystem seed.
+use super::features as flag;
 use super::{ArchiveError, bad, le16, le32};
 
 use super::super::crc32c as crc;
 
-pub(super) fn seed(s: &[u8]) -> Result<Option<u32>, ArchiveError> {
-    let stored = le32(s, 96) & 0x2000 != 0;
-    if le32(s, 100) & 0x400 == 0 {
-        if stored {
-            return Err(bad("ext checksum seed without metadata checksums"));
-        }
+pub(super) fn seed(
+    s: &[u8],
+    incompatible: u64,
+    read_only: u64,
+) -> Result<Option<u32>, ArchiveError> {
+    if read_only & flag::METADATA_CSUM == 0 {
         return Ok(None);
     }
-    if s[373] != 1 || u64::from(crc(u32::MAX, &s[..1020])) != le32(s, 1020) {
+    if s[373] != 1 {
+        return Err(ArchiveError::Unsupported(format!(
+            "This ext4 volume has checksums of type {}. ArcForge reads type 1, CRC-32C.",
+            s[373]
+        )));
+    }
+    if u64::from(crc(u32::MAX, &s[..1020])) != le32(s, 1020) {
         return Err(bad("invalid ext4 superblock checksum"));
     }
-    Ok(Some(if stored {
+    Ok(Some(if incompatible & flag::CSUM_SEED != 0 {
         le32(s, 624) as u32
     } else {
         crc(u32::MAX, &s[104..120])
     }))
 }
 
-pub(super) fn descriptor(seed: u32, group: u64, b: &[u8]) -> Result<(), ArchiveError> {
-    let mut state = crc(seed, &(group as u32).to_le_bytes());
-    state = crc(state, &b[..30]);
-    state = crc(state, &[0; 2]);
-    state = crc(state, &b[32..]);
-    if u64::from(state & 0xffff) != le16(b, 30) {
-        return Err(bad("invalid ext4 group descriptor checksum"));
+/// CRC-16 with the reversed polynomial 0x8005, as `uninit_bg` uses it.
+fn crc16(mut state: u16, bytes: &[u8]) -> u16 {
+    for byte in bytes {
+        state ^= u16::from(*byte);
+        for _ in 0..8 {
+            state = (state >> 1) ^ if state & 1 != 0 { 0xa001 } else { 0 };
+        }
     }
-    Ok(())
+    state
 }
 
-pub(super) fn bitmap(seed: u32, g: &[u8], bytes: &[u8], inode: bool) -> Result<(), ArchiveError> {
-    let delta = if inode { 2 } else { 0 };
-    let mut sum = u64::from(crc(seed, bytes));
-    let mut expected = le16(g, 24 + delta);
-    if g.len() >= 64 {
-        expected |= le16(g, 56 + delta) << 16
+/// Whether the descriptor `b` of `group` has the checksum it should have.
+pub(super) fn descriptor(
+    seed: Option<u32>,
+    read_only: u64,
+    s: &[u8],
+    group: u64,
+    b: &[u8],
+) -> bool {
+    let number = (group as u32).to_le_bytes();
+    let expected = if let Some(seed) = seed {
+        let state = crc(crc(seed, &number), &b[..30]);
+        (crc(crc(state, &[0; 2]), &b[32..]) & 0xffff) as u16
+    } else if read_only & flag::GDT_CSUM != 0 {
+        let state = crc16(crc16(crc16(u16::MAX, &s[104..120]), &number), &b[..30]);
+        crc16(state, &b[32..])
     } else {
-        sum &= 0xffff
-    }
-    if sum != expected {
-        return Err(bad(if inode {
-            "invalid ext4 inode bitmap checksum"
-        } else {
-            "invalid ext4 block bitmap checksum"
-        }));
-    }
-    Ok(())
+        return true;
+    };
+    u64::from(expected) == le16(b, 30)
 }
 
+/// Check an inode and return the seed of what belongs to it.
 pub(super) fn inode(seed: u32, id: u64, data: &[u8]) -> Result<u32, ArchiveError> {
     let seed = crc(crc(seed, &(id as u32).to_le_bytes()), &data[100..104]);
     let high = data.len() >= 132 && le16(data, 128) >= 4;
@@ -64,23 +74,27 @@ pub(super) fn inode(seed: u32, id: u64, data: &[u8]) -> Result<u32, ArchiveError
         sum = crc(sum, &data[126..]) & 0xffff;
     }
     if u64::from(sum) != expected {
-        return Err(bad("invalid ext4 inode checksum"));
+        return Err(bad("the checksum of its inode is wrong"));
     }
     Ok(seed)
 }
-pub(super) fn directory(seed: u32, block: &[u8]) -> Result<(), ArchiveError> {
-    let split = block.len() - 12;
-    let tail = &block[split..];
-    if tail[..8] != [0, 0, 0, 0, 12, 0, 0, 0xde]
-        || u64::from(crc(seed, &block[..split])) != le32(tail, 8)
-    {
-        return Err(bad("invalid ext4 directory checksum"));
+
+/// Whether a block of names has the checksum it should have.
+pub(super) fn directory(seed: u32, block: &[u8]) -> bool {
+    let (names, tail) = block.split_at(block.len() - 12);
+    tail[..8] == [0, 0, 0, 0, 12, 0, 0, 0xde] && u64::from(crc(seed, names)) == le32(tail, 8)
+}
+
+pub(super) fn extent(seed: u32, data: &[u8], tail: usize) -> Result<(), ArchiveError> {
+    if tail + 4 > data.len() || u64::from(crc(seed, &data[..tail])) != le32(data, tail) {
+        return Err(bad("the checksum of its extent tree is wrong"));
     }
     Ok(())
 }
-pub(super) fn extent(seed: u32, data: &[u8], tail: usize) -> Result<(), ArchiveError> {
-    if tail + 4 > data.len() || u64::from(crc(seed, &data[..tail])) != le32(data, tail) {
-        return Err(bad("invalid ext4 extent checksum"));
-    }
-    Ok(())
+
+/// Whether the attribute block at `number` has the checksum it should have.
+pub(super) fn attributes(seed: u32, number: u64, block: &[u8]) -> bool {
+    let state = crc(crc(seed, &number.to_le_bytes()), &block[..16]);
+    let state = crc(crc(state, &[0; 4]), &block[20..]);
+    u64::from(state) == le32(block, 16)
 }

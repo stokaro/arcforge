@@ -20,6 +20,7 @@ mod vhd;
 mod vhdx;
 mod vmdk;
 pub(super) use image::Mapping;
+mod claims;
 mod exfat;
 mod ext;
 mod fat;
