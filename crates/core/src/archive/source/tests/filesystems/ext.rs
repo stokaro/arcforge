@@ -509,7 +509,7 @@ fn a_block_of_zeros_in_an_ext_folder_is_damage_for_every_block_size() {
             .iter()
             .find(|row| row.name.display.starts_with(&format!("{folder}/")))
             .unwrap();
-        let name = first.name.display[folder.len() + 1..].as_bytes().to_vec();
+        let name = first.name.display.as_bytes()[folder.len() + 1..].to_vec();
         let at = b.windows(name.len()).position(|part| part == name).unwrap();
         let block = 1024 << word(&b, 1024 + 24);
         let start = at / block * block;

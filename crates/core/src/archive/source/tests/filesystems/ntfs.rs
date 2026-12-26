@@ -729,7 +729,8 @@ fn lznt1_data_that_ends_before_the_file_is_damage() {
     let data = attribute(&b, record_at(&doc, name), 0x80);
     let start = 4096 * cluster(&b, first_cluster(&b, data));
     // The second chunk of the first unit becomes the end of the data.
-    let chunk = (usize::from(b[start]) + 256 * usize::from(b[start + 1]) & 0xfff) + 3;
+    let header = usize::from(b[start]) + 256 * usize::from(b[start + 1]);
+    let chunk = (header & 0xfff) + 3;
     assert_eq!(b[start + chunk + 1] >> 4, 0xb);
     b[start + chunk..start + chunk + 2].fill(0);
     let (_folder, doc) = open_bytes(&b).unwrap();
