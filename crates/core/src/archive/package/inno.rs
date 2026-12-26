@@ -219,12 +219,10 @@ pub(super) fn open(
         return Err(bad("incorrect loader checksum"));
     }
     let total = u64::from(u32_at(&record, 16));
-    if total != opening.length {
-        if total < opening.length && super::installer::certificate_trailer(opening, total)? {
-            return Err(unsupported("a trailing PE certificate table"));
-        }
+    if total > opening.length {
         return Err(bad("incorrect installer length"));
     }
+    let signed = super::installer::signature(opening, total, bad)?;
     let end = u64::from(u32_at(&record, 20));
     let setup = u64::from(u32_at(&record, 32));
     let data = u64::from(u32_at(&record, 36));
@@ -300,6 +298,7 @@ pub(super) fn open(
         }));
     }
     contents.sections.push(Section::Items(files));
+    super::installer::describe_signature(&mut contents, signed);
     contents.unlisted =
         Some("The setup program and its installation settings are outside this file list.".into());
     Ok(contents)

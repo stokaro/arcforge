@@ -1,6 +1,6 @@
 # FreeBSD core and command line
 
-FreeBSD 15.1 amd64 is a secondary source build. Use a local UFS2 volume
+FreeBSD 15.1 and 14.5 on amd64 are secondary source builds. Use a local UFS2 volume
 **without Soft Updates** or a local tmpfs for the archive, inputs, output
 and temporary files. Use ordinary Unix permissions without extended ACLs.
 The desktop, system password storage, installers and release downloads
@@ -46,11 +46,21 @@ stream with no check value cannot verify its data.
   checks the timestamp. The supported test configuration uses an isolated
   data disk without Soft Updates. Changing `TMPDIR` alone does not move
   existing archives or output folders to it.
-- Publication uses FreeBSD 15.1's exclusive rename relative to open
+- Publication uses the exclusive rename of FreeBSD 15.1 relative to open
   parent directories. The two operands must be individual names.
+  FreeBSD 14 does not have this function in its C library. ArcForge looks
+  it up when it is needed, so programs with the library link and read
+  archives there ([#1079](https://github.com/stokaro/arcforge/issues/1079)).
+  To give a file or folder its name on 14, ArcForge first takes the name
+  with an empty one, which fails when something has it, and then renames
+  over that one. Between the two steps another program could put its own
+  file under the name, and the rename would replace it. An empty folder
+  can only be replaced while it is empty.
   A post-action that would copy and remove original files across volumes
   stops with the source in place because a byte copy can lose user
   attributes. The saved archive is still available.
+- On UFS and tmpfs, names that differ only in case are two files. On
+  another file system ArcForge gives the second one a number.
 - Use the existing filename policy and collision review. The suite
   exercises record bytes, non-ASCII names, links, path traversal and
   replacement. Desktop filename associations are outside this test.
@@ -62,7 +72,8 @@ stream with no check value cannot verify its data.
 
 Run [Check the FreeBSD core and CLI in a headless guest](../.github/workflows/freebsd-headless.yml)
 from Actions for the revision being checked. The Linux runner hosts the VM.
-The FreeBSD guest compiles and runs the binaries. The workflow gives the
+One job uses 15.1 and one 14.5. The FreeBSD guest compiles and runs the
+binaries. The workflow also runs every Monday. The workflow gives the
 test user two distinct groups for inheritance checks and creates two
 disposable data mounts. The build directory can remain on the VM's
 default filesystem.

@@ -106,7 +106,8 @@ mod preview_host;
 mod preview_model;
 #[cfg(test)]
 mod preview_spool_research;
-#[cfg(not(arcforge_variant = "unpacker-free"))]
+// The free edition only looks for the signature of a Windows program.
+#[cfg_attr(arcforge_variant = "unpacker-free", allow(dead_code))]
 mod program;
 mod provider;
 #[cfg_attr(arcforge_variant = "unpacker-free", path = "rar/absent.rs")]

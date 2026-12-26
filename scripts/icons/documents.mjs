@@ -39,7 +39,7 @@ function lettering(text) {
 
 const tar = {
     tgz: '#087665', tbz: '#295bb3', tb2: '#295bb3', tbz2: '#295bb3', txz: '#74409b',
-    tzst: '#007285', taz: '#364864', cpgz: '#087665',
+    tzst: '#007285', tlz4: '#4f7a1f', taz: '#364864', cpgz: '#087665',
 };
 
 // Glyphs are drawn in a 64 by 64 box. At 16–28 px they fill the page.

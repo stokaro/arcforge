@@ -2,6 +2,7 @@ use std::io::Write as _;
 use std::num::NonZeroU64;
 
 use super::super::super::super::{CancellationToken, DecoderMemory};
+use super::super::codecs::{Lz4Block, lz4_tests};
 use super::super::{DecodeBudget, Decoded, StreamFailure, StreamFormat, decode_part};
 use super::*;
 
@@ -42,6 +43,23 @@ fn points_keep_their_distance_and_their_number() {
             assert!(start <= output);
         }
     }
+}
+
+#[test]
+fn points_of_lz4_frames_count_their_data() {
+    let points = Points::default();
+    let history = vec![0; 64 << 10];
+    for output in (1..2000).map(|count| count * SPACING) {
+        if points.due(output) {
+            points.add(Point {
+                output,
+                input: output,
+                place: Place::Lz4(Box::new(Lz4Block::after(history.clone()))),
+            });
+        }
+        assert!(points.count() <= MOST_WITH_DATA / 2);
+    }
+    assert!(points.count() > MOST_WITH_DATA / 6);
 }
 
 /// Lines that compress to about half, and no two alike.
@@ -118,6 +136,15 @@ fn zstd(data: &[u8]) -> Vec<u8> {
     ruzstd::encoding::compress_to_vec(data, level)
 }
 
+fn lz4(data: &[u8], linked: bool) -> Vec<u8> {
+    let writer = lz4_tests::Writer {
+        linked,
+        content_size: linked,
+        ..Default::default()
+    };
+    writer.frame(data)
+}
+
 const NEAR: u64 = 200 << 10;
 
 /// Streams with several places to start at.
@@ -126,6 +153,8 @@ fn streams(data: &[u8]) -> Vec<(StreamFormat, Vec<u8>, &'static str)> {
     let kb = 1 << 10;
     let (gz, xz_format) = (StreamFormat::Gzip, StreamFormat::Xz);
     let check = lzma_rust2::CheckType::Crc64;
+    // What opens as Zstandard can turn out to be LZ4.
+    let skippable = [&[0x50, 0x2a, 0x4d, 0x18, 100, 0, 0, 0][..], &[7; 100]].concat();
     vec![
         (gz, gzip(data, 0), "stored"),
         (gz, gzip(data, 3), "fast"),
@@ -148,6 +177,23 @@ fn streams(data: &[u8]) -> Vec<(StreamFormat, Vec<u8>, &'static str)> {
         ),
         (StreamFormat::Lzip, parts(&lzip, 150 * kb), "members"),
         (StreamFormat::Zstd, parts(&zstd, 150 * kb), "frames"),
+        (StreamFormat::Lz4, lz4(data, true), "linked blocks"),
+        (StreamFormat::Lz4, lz4(data, false), "independent blocks"),
+        (
+            StreamFormat::Lz4,
+            parts(&|part| lz4(part, true), 500 * kb),
+            "many frames",
+        ),
+        (
+            StreamFormat::Zstd,
+            [&skippable[..], &lz4(data, true)].concat(),
+            "LZ4 blocks behind a skippable frame",
+        ),
+        (
+            StreamFormat::Zstd,
+            [&skippable[..], &parts(&|part| lz4(part, false), 500 * kb)].concat(),
+            "LZ4 frames behind a skippable frame",
+        ),
     ]
 }
 

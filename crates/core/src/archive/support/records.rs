@@ -288,13 +288,9 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         version: env!("CARGO_PKG_VERSION"),
         route: ProviderRoute::NativeRust,
         distribution: Distribution::Bundled,
-        dependencies: &[Dependency {
-            name: "arcforge-lzma-rust2",
-            version: "0.27.0+arcforge",
-            features: &["std", "xz"],
-        }],
+        dependencies: OBJECT_DEPENDENCIES,
         targets: SIX_TARGETS,
-        entry_point: "registered: object headers, game resource directories, Intel HEX lines and UEFI file or volume headers, or explicit PDF attachments",
+        entry_point: "registered: object headers, game resource directories, Intel HEX lines and UEFI file or volume headers, or explicit PDF contents",
     },
     ProviderRecord {
         id: MAIL_PROVIDER,
@@ -656,6 +652,42 @@ const RAR_DEPENDENCIES: &[Dependency] = &[
     },
 ];
 
+/// LZMA for UEFI volumes, and the crates that unpack, decrypt and check the
+/// files of a PDF, as `Cargo.lock` pins them. The PDF parser, its RC4 and its
+/// other filters are in ArcForge (docs/pdf.md).
+const OBJECT_DEPENDENCIES: &[Dependency] = &[
+    Dependency {
+        name: "arcforge-lzma-rust2",
+        version: "0.27.0+arcforge",
+        features: &["std", "xz"],
+    },
+    Dependency {
+        name: "flate2",
+        version: "1.1.11",
+        features: &["zlib-rs", "runtime_detection"],
+    },
+    Dependency {
+        name: "aes",
+        version: "0.9.4",
+        features: &[],
+    },
+    Dependency {
+        name: "cbc",
+        version: "0.2.1",
+        features: &[],
+    },
+    Dependency {
+        name: "md-5",
+        version: "0.11.0",
+        features: &[],
+    },
+    Dependency {
+        name: "sha2",
+        version: "0.10.9",
+        features: &[],
+    },
+];
+
 /// The crates behind cabinets, as `Cargo.lock` pins them: MSZIP through
 /// flate2's zlib-rs backend, LZX through lzxd.
 const CAB_DEPENDENCIES: &[Dependency] = &[
@@ -861,9 +893,14 @@ const STREAM_DEPENDENCIES: &[Dependency] = &[
         features: &["std"],
     },
     Dependency {
+        name: "lz4_flex",
+        version: "0.14.2",
+        features: &["std", "safe-encode", "safe-decode", "checked-decode"],
+    },
+    Dependency {
         name: "twox-hash",
         version: "2.1.5",
-        features: &[],
+        features: &["xxhash32"],
     },
     Dependency {
         name: "brotli",
@@ -1508,6 +1545,7 @@ macro_rules! tar {
                 tar_codec("lzma", S::Partial, "lzip around the TAR; .tar.lzma is read only."),
                 tar_codec("zstd", S::Partial, "Zstandard around the TAR, at its stream levels. A save writes level 1, and its review names a window that changes."),
                 tar_codec("brotli", S::Partial, "Brotli around the TAR, at its stream levels."),
+                tar_codec("lz4", S::Unsupported, "LZ4 around the TAR is read only."),
                 tar_codec("lzw", S::Unsupported, "Unix compress around the TAR is read only."),
             ],
             pending: &[],
@@ -3151,6 +3189,35 @@ const OBJECT_FEATURES: &[FeatureRecord] = &[
     ),
 ];
 
+const PDF_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Partial,
+        &[],
+        "The standard encryption with a password: RC4 with 40 to 128 bits, AES-128 and AES-256. Both passwords open a document. When only the attachments are encrypted, the list opens and a file asks for the password.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Partial,
+        &[],
+        "The names are encrypted too, so the list needs the password. A document that only limits what a reader may do needs none.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each file is packed alone.",
+    ),
+    feature(F::Volumes, S::Unsupported, &[], "A single file."),
+    feature(F::Comments, S::Unsupported, &[], NO_COMMENTS),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Shows the dates of attachments. Extracted files get names and data only.",
+    ),
+];
+
 /// What extraction keeps from an Apple volume: on macOS the AppleDouble
 /// member becomes the item's own metadata.
 const APPLE_VOLUME_FEATURES: &[FeatureRecord] = &[
@@ -3388,7 +3455,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Detect,
                 S::Partial,
                 SEVENZ_PROVIDER,
-                "Recognizes the signature of a standalone archive, also in an entry of another archive, which opens through a private copy; `--open-as 7z` names it. A 7z after a Windows program, as in a self-extracting archive, is found within 64 KiB of the end of the program's image when its start header and next header match their CRCs; the program stays the file's default view and the archive is a choice of Open As (`--open-as 7z@OFFSET`). The 7z signature alone never counts.",
+                "Recognizes the signature of a standalone archive, also in an entry of another archive, which opens through a private copy; `--open-as 7z` names it. A 7z after a Windows, Linux or macOS program, as in a self-extracting archive, is found within 64 KiB of the end of the program when its start header and next header match their CRCs; the program stays the file's default view and the archive is a choice of Open As (`--open-as 7z@OFFSET`). The 7z signature alone never counts.",
             ),
             offered(
                 O::List,
@@ -3505,7 +3572,9 @@ pub const RECORDS: &[FormatRecord] = &[
         TarVariant::Ustar,
         // CBT comics are TAR files.
         &["ustar", "v7 tar", "cbt"],
-        &["tar", "tgz", "tbz", "tbz2", "tb2", "txz", "tzst", "taz"],
+        &[
+            "tar", "tgz", "tbz", "tbz2", "tb2", "txz", "tzst", "tlz4", "taz"
+        ],
         "A USTAR or Seventh Edition header with a valid checksum, raw or as the first 512 decoded bytes of a compressed stream.",
         TAR_CREATE_USTAR,
         TAR_REWRITE_USTAR,
@@ -3602,6 +3671,15 @@ pub const RECORDS: &[FormatRecord] = &[
         "Dictionary size, and the decompressed size from the trailer of every member.",
         "Decodes every member and checks its CRC-32, data size and member size.",
         writes("One file at presets 0 to 6, default 6, as one member."),
+        NO_COMMENTS,
+    ),
+    stream!(
+        StreamFormat::Lz4,
+        &["lz4"],
+        "Signature 04 22 4D 18, or 02 21 4C 18 of the legacy frame that lz4 -l and Linux kernels have. Skippable frames can stand before it.",
+        "Block size and checks of the first frame. The size is unknown until the stream is read, because a file can hold several frames.",
+        "Decodes every frame and checks its header, block and content checksums and its content size. Without a content checksum in each frame the test is reported unverified. A legacy frame has no check and no end mark, so a file cut after a whole block of 8 MiB reads as a shorter one.",
+        READ_ONLY_LZ4,
         NO_COMMENTS,
     ),
     stream!(
@@ -3781,6 +3859,7 @@ pub const RECORDS: &[FormatRecord] = &[
             package_codec("lzma", "lzip or .lzma around the CPIO."),
             package_codec("zstd", "Zstandard around the CPIO."),
             package_codec("brotli", "Brotli around the CPIO, with a .br name."),
+            package_codec("lz4", "LZ4 around the CPIO, as in the images that start Linux."),
             package_codec("lzw", "Unix compress around the CPIO."),
         ],
         boundary: "One archive. Archives one after another in a file, as in a Linux initramfs, list the first, with a warning.",
@@ -5732,7 +5811,7 @@ pub const RECORDS: &[FormatRecord] = &[
     },
     FormatRecord {
         id: "pdf",
-        label: "PDF attachments",
+        label: "PDF contents",
         matrix_row: MATRIX_ROWS[36],
         further_matrix_rows: &[],
         aliases: &[],
@@ -5743,47 +5822,54 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Detect,
                 S::Unsupported,
                 &[],
-                "Choose pdf explicitly. Normal PDF preview does not open an archive.",
+                "Choose pdf explicitly. A PDF opens as a document otherwise.",
             ),
             offered(
                 O::List,
                 S::Partial,
                 OBJECT_PROVIDER,
-                "Stored files from the catalog's EmbeddedFiles name tree.",
+                "Attachments from the list of attachments, page notes and associated files, scripts, XMP metadata, images, sounds and 3D models. All updates of the document count.",
             ),
             offered(
                 O::Metadata,
                 S::Partial,
                 OBJECT_PROVIDER,
-                "Names, object references, physical offsets and lengths.",
+                "Names, dates, descriptions, sizes and MD5 values of attachments, facts about images, and the addresses and outside files that the document names.",
             ),
             offered(
                 O::ReadStream,
                 S::Partial,
                 OBJECT_PROVIDER,
-                "Preview or hash an unfiltered local stream.",
+                "Decode one file as it is read, with Cancel inside it.",
             ),
             offered(
                 O::RawExtract,
                 S::Partial,
                 OBJECT_PROVIDER,
-                "Extract original bytes under portable filenames. No page or image conversion.",
+                "Attachments, metadata and models as they were added. JPEG and JPEG 2000 images are files at once. Other images and sounds are bare samples or data without a file header.",
             ),
             not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
             offered(
                 O::Test,
                 S::Partial,
                 OBJECT_PROVIDER,
-                "Check selected object references and lengths and read each payload. No attachment checksum or document integrity claim.",
+                "Decode every file and compare the size and MD5 that the document gives for an attachment and the Adler-32 of Flate data.",
             ),
             not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
             not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
             not_offered(O::Repair, S::Unsupported, &[], REPAIR),
         ],
-        features: OBJECT_FEATURES,
-        codecs: &[package_codec("stored", "Stored PDF attachments.")],
+        features: PDF_FEATURES,
+        codecs: &[
+            package_codec("stored", "Data without a filter, and image data as it is."),
+            package_codec("deflate", "Flate with PNG and TIFF predictors."),
+            package_codec("lzw", "LZW with both code changes and the predictors."),
+            package_codec("run-length", "RunLength."),
+            package_codec("ascii85", "ASCII85."),
+            package_codec("ascii-hex", "ASCIIHex."),
+        ],
         pending: &[],
-        boundary: "Choose --open-as pdf for stored attachments in a classic single-section PDF. No encryption, updates, filtered streams, page annotations, scripts or external files. See [PDF attachments](research/documents-debug-media.md).",
+        boundary: "Choose --open-as pdf, or Look Inside in the window. Scripts are data and never run, and no address or outside file is opened. Encryption for certificates, inline images and forms in XFA are not read. See [PDF contents](pdf.md).",
     },
     pending(
         "pdb",
@@ -7249,6 +7335,12 @@ const READ_ONLY_RAW: OperationRecord = not_offered(
     &[],
     "Read only. Use gzip or XZ to write a stream with a header and a check value.",
 );
+const READ_ONLY_LZ4: OperationRecord = not_offered(
+    O::Create,
+    S::Unsupported,
+    &[],
+    "Read only: writing LZ4 is not implemented. Zstandard, which ArcForge writes, makes smaller files.",
+);
 const READ_ONLY_COMPRESS: OperationRecord = not_offered(
     O::Create,
     S::Unsupported,
@@ -7323,6 +7415,7 @@ pub const PREVIEW_HOSTS: &[PreviewHostRecord] = &[
             "zstd",
             "brotli",
             "lzip",
+            "lz4",
             "compress",
             "rar",
             "cpio",
@@ -7361,6 +7454,7 @@ pub const PREVIEW_HOSTS: &[PreviewHostRecord] = &[
             "zstd",
             "brotli",
             "lzip",
+            "lz4",
             "compress",
             "rar",
             "ar",

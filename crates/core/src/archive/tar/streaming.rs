@@ -150,7 +150,7 @@ impl TarStream {
         if raw && !BuildVariant::CURRENT.has(EditionFeature::EveryFormat) {
             return Err(super::super::registry::unrecognized());
         }
-        let outer = if raw {
+        let mut outer = if raw {
             None
         } else {
             let name = path
@@ -158,8 +158,7 @@ impl TarStream {
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
             Some(
-                StreamFormat::from_signature(&head)
-                    .or_else(|| StreamFormat::from_name(&name, &head))
+                StreamFormat::detect(&name, &head)
                     .ok_or_else(|| ArchiveError::InvalidArchive("not a TAR archive".into()))?,
             )
         };
@@ -200,6 +199,8 @@ impl TarStream {
                     &mut |_| {},
                     Some(XzWindows::Bounded),
                 )?;
+                let format = facts.format;
+                outer = Some(format);
                 file.rewind()?;
                 // The memory of every part of the stream, before any of it
                 // is decoded, as an extraction from an open archive checks.

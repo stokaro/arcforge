@@ -208,6 +208,10 @@ fn tar_create_options_are_checked_before_writing() {
             "tar.lz, gzip, zlib, bzip2, xz, zstd, brotli or lzip, not 'tar.Z'",
         ),
         (
+            vec!["--format", "tar.lz4"],
+            "tar.lz, gzip, zlib, bzip2, xz, zstd, brotli or lzip, not 'tar.lz4'",
+        ),
+        (
             vec!["--format", "tar.gz", "--level", "12"],
             "the level of tar.gz is 1 to 9",
         ),

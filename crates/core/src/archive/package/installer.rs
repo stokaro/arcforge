@@ -5,13 +5,14 @@ mod resources;
 use std::fs::File;
 use std::time::Instant;
 
+use super::super::program::{pe_header, pe_offset};
 use super::super::registry::{ProgramArchive, ProgramSearch};
 use super::super::source::read_file_at;
-use super::super::views::{pe_header, pe_offset};
 use super::super::{
     ArchiveError, ArchiveLimits, CancellationToken, OpenPhase, OpenProgress, OpenProgressSink,
 };
 use super::input::Window;
+use super::model::Contents;
 use super::opening::Opening;
 use super::{PackageFormat, nsis};
 
@@ -123,18 +124,18 @@ pub(super) fn locate(
     Ok(result)
 }
 
-/// Recognize the envelope only. We do not authenticate the certificate or
-/// count arbitrary bytes after an installer as part of the archive.
-pub(super) fn certificate_trailer(opening: &Opening<'_>, end: u64) -> Result<bool, ArchiveError> {
+/// The certificate table of a signed program: where it starts in the file,
+/// and its size. The security directory of the PE header gives both.
+fn certificate_table(opening: &Opening<'_>) -> Result<Option<(u64, u64)>, ArchiveError> {
     let Some(offset) = pe_offset(&opening.head) else {
-        return Ok(false);
+        return Ok(None);
     };
-    let Some(header) = Window::new(offset, 26, end) else {
-        return Ok(false);
+    let Some(header) = Window::new(offset, 26, opening.length) else {
+        return Ok(None);
     };
     let header = opening.read(header)?;
     if !pe_header(&header) {
-        return Ok(false);
+        return Ok(None);
     }
     let directory = if u16::from_le_bytes([header[24], header[25]]) == 0x20b {
         112u16
@@ -142,18 +143,65 @@ pub(super) fn certificate_trailer(opening: &Opening<'_>, end: u64) -> Result<boo
         96
     };
     if u16::from_le_bytes([header[20], header[21]]) < directory + 40 {
-        return Ok(false);
+        return Ok(None);
     }
     // NumberOfRvaAndSizes followed by the first five data directories.
-    let Some(fields) = Window::new(offset + 24 + u64::from(directory) - 4, 44, end) else {
-        return Ok(false);
+    let Some(fields) = Window::new(offset + 24 + u64::from(directory) - 4, 44, opening.length)
+    else {
+        return Ok(None);
     };
     let fields = opening.read(fields)?;
-    let start = u64::from(u32_at(&fields, 36));
-    let size = u64::from(u32_at(&fields, 40));
-    Ok(u32_at(&fields, 0) >= 5
-        && end.checked_next_multiple_of(8) == Some(start)
-        && size >= 8
-        && size.is_multiple_of(8)
-        && start + size == opening.length)
+    let table = (
+        u64::from(u32_at(&fields, 36)),
+        u64::from(u32_at(&fields, 40)),
+    );
+    Ok((u32_at(&fields, 0) >= 5 && table.1 != 0).then_some(table))
+}
+
+/// The size of the digital signature behind installer data that ends at
+/// `end`, or None for a program without one. Nothing else may follow the
+/// data: only zeros up to a multiple of eight, and the certificate table to
+/// the end of the file. The certificate itself is not checked.
+pub(super) fn signature(
+    opening: &Opening<'_>,
+    end: u64,
+    bad: fn(&str) -> ArchiveError,
+) -> Result<Option<u64>, ArchiveError> {
+    let Some((start, size)) = certificate_table(opening)? else {
+        return if end == opening.length {
+            Ok(None)
+        } else {
+            Err(bad("unexpected trailing data"))
+        };
+    };
+    if start < end {
+        return Err(bad("the certificate table overlaps the installer data"));
+    }
+    if start + size > opening.length {
+        return Err(bad("the certificate table ends outside the file"));
+    }
+    if end.checked_next_multiple_of(8) != Some(start) || start + size != opening.length {
+        return Err(bad("unexpected trailing data"));
+    }
+    let padding = Window::new(end, start - end, start).ok_or_else(|| bad("incorrect length"))?;
+    if opening.read(padding)?.iter().any(|byte| *byte != 0) {
+        return Err(bad("unexpected trailing data"));
+    }
+    Ok(Some(size))
+}
+
+/// What Info and a test say about the signature of an installer.
+pub(super) fn describe_signature(contents: &mut Contents, size: Option<u64>) {
+    let Some(size) = size else {
+        contents.fact("Authenticode signature", "None");
+        return;
+    };
+    contents.fact(
+        "Authenticode signature",
+        format!("Present, not checked ({size} bytes after the installer data)"),
+    );
+    contents.checks.push(
+        "The Authenticode signature is present and not checked: neither opening nor testing says who signed the installer."
+            .into(),
+    );
 }

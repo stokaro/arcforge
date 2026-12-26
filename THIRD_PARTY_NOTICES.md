@@ -75,11 +75,12 @@ OpenZip is the secondary interface/implementation reference for details unresolv
 ## PDF renderer source
 
 The desktop PDF preview uses [hayro](https://github.com/LaurenzV/hayro) 0.10.0
-(**MIT OR Apache-2.0**, Copyright (c) The Hayro Authors) from crates.io. One
-of its crates, [`vendor/hayro-syntax`](vendor/hayro-syntax/), is a copy of
-version 0.10.0 that ArcForge changed: it has limits, can be stopped, decodes
-large JPEG images at a reduced size, and can be built without its ciphers. Its
-license texts are kept beside it. The
+(**MIT OR Apache-2.0**, Copyright (c) The Hayro Authors) from crates.io. Two
+of its crates are copies that ArcForge changed.
+[`vendor/hayro-syntax`](vendor/hayro-syntax/) 0.10.0 has limits, can be
+stopped, decodes large JPEG images at a reduced size, and can be built without
+its ciphers. [`vendor/hayro-font`](vendor/hayro-font/) 0.6.0 can use the fonts
+of the computer. The license texts are kept beside both. The
 [bundled dependency notices](licenses/dependency-source-notices.md) have the
 licenses of all crates and of the embedded fonts, color profile and character
 maps. The [PDF renderer inventory](docs/reference/pdf-renderer.md) records the

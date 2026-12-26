@@ -2,15 +2,20 @@
 //! formats out has `absent.rs` in place of this file.
 
 mod blocks;
+mod lz4;
 
 use std::io::{self, BufRead as _, Read as _};
 
 use super::super::lzw;
 use super::{
-    After, CHUNK, DecodeBudget, Input, LZIP_SIGNATURE, LZMA_STATE, Output, Place, StreamFailure,
-    StreamFormat, XZ_MAGIC, ZSTD_MAGIC, ZstdDictionary, ZstdFrame, copy_member, grown_window,
-    lzip_dictionary, lzip_memory, lzma_header, lzma_lc_lp, next_member, pass_end, xz_check,
+    After, CHUNK, DecodeBudget, Input, LZ4_LEGACY_MAGIC, LZ4_MAGIC, LZIP_SIGNATURE, LZMA_STATE,
+    Output, Place, StreamFailure, StreamFormat, XZ_MAGIC, ZSTD_MAGIC, ZstdDictionary, ZstdFrame,
+    copy_member, grown_window, lzip_dictionary, lzip_memory, lzma_header, lzma_lc_lp, next_member,
+    pass_end, xz_check,
 };
+pub(super) use lz4::Lz4Block;
+#[cfg(test)]
+pub(in crate::archive) use lz4::tests as lz4_tests;
 
 /// Decode one of these formats, as [`super::decode`] does.
 pub(super) fn decode(
@@ -24,9 +29,10 @@ pub(super) fn decode(
         StreamFormat::Bzip2 => bzip2(input, output, from),
         StreamFormat::Xz => xz(input, output, dictionary_window, from),
         StreamFormat::LzmaAlone => lzma_alone(input, output),
-        StreamFormat::Zstd => zstd(input, output, zstd_dictionary),
+        StreamFormat::Zstd => zstd(input, output, zstd_dictionary, from),
         StreamFormat::Brotli => brotli(input, output),
         StreamFormat::Lzip => lzip(input, output, dictionary_window),
+        StreamFormat::Lz4 => lz4::decode(input, output, from),
         StreamFormat::Compress => compress(input, output),
         StreamFormat::DeflateRaw => raw_deflate(input, output),
         StreamFormat::Lzma2Raw => raw_lzma2(input, output),
@@ -559,11 +565,36 @@ fn zstd_start(
         .map_err(|error| input.take_stop().unwrap_or_else(|| zstd_error(&error)))
 }
 
+/// Pass over a skippable frame of Zstandard and LZ4. The input is at its magic
+/// number.
+fn skip_frame(input: &mut Input<'_>) -> Result<(), StreamFailure> {
+    let mut header = [0; 8];
+    input.read_exact_or_truncated(&mut header)?;
+    let [_, _, _, _, a, b, c, d] = header;
+    let mut remaining = u64::from(u32::from_le_bytes([a, b, c, d]));
+    while remaining > 0 {
+        let available = input.available()?;
+        if available.is_empty() {
+            return Err(StreamFailure::Truncated);
+        }
+        let take = available.len().min(remaining as usize);
+        input.consume(take);
+        remaining -= take as u64;
+    }
+    input.skipped += 1;
+    Ok(())
+}
+
 fn zstd(
     input: &mut Input<'_>,
     output: &mut Output<'_>,
     dictionary: Option<&ZstdDictionary>,
+    from: Option<&Place>,
 ) -> Result<(u64, bool), StreamFailure> {
+    // Behind a skippable frame there can be LZ4, see below.
+    if let Some(Place::Lz4(_)) = from {
+        return lz4::decode(input, output, from);
+    }
     let mut frames = 0;
     let mut checked = true;
     let mut first = true;
@@ -579,23 +610,13 @@ fn zstd(
         match magic {
             Some(ZSTD_MAGIC) => {}
             Some(0x184d_2a50..=0x184d_2a5f) => {
-                let mut header = [0; 8];
-                input.read_exact_or_truncated(&mut header)?;
-                let mut remaining = u64::from(u32::from_le_bytes([
-                    header[4], header[5], header[6], header[7],
-                ]));
-                while remaining > 0 {
-                    let available = input.available()?;
-                    if available.is_empty() {
-                        return Err(StreamFailure::Truncated);
-                    }
-                    let take = available.len().min(remaining as usize);
-                    input.consume(take);
-                    remaining -= take as u64;
-                }
-                input.skipped += 1;
+                skip_frame(input)?;
                 first = false;
                 continue;
+            }
+            // A large skippable frame hides from the detection what follows it.
+            Some(LZ4_MAGIC | LZ4_LEGACY_MAGIC) if (!first || from.is_some()) && frames == 0 => {
+                return lz4::decode(input, output, None);
             }
             _ if first => {
                 return Err(if head.len() < 4 && !head.is_empty() {

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use super::super::super::stream::{
     CompressWriter, DecodeBudget, GzipFields, KeptHeader, StreamFacts, StreamFormat,
-    StreamWriteOptions, decode, read_facts, write_gzip_header,
+    StreamWriteOptions, decode, lz4_tests, read_facts, write_gzip_header,
 };
 use super::super::super::{
     ArchiveCapability, ArchiveEdits, ArchiveSnapshot, CancellationToken, NO_STAGED_FILES,
@@ -846,6 +846,19 @@ fn compress_lzma_and_data_after_the_stream_turn_editing_off() {
         &super::read::unix_compress(&tar),
         "does not write Unix compress (.Z) streams",
     );
+    editing_is_off(
+        "notes.tar.lz4",
+        &lz4_tests::Writer::default().frame(&tar),
+        "does not write LZ4 streams",
+    );
+    // A long skippable frame hides from the detection which format follows it.
+    let mut skippable = 0x184d_2a50_u32.to_le_bytes().to_vec();
+    skippable.extend(700_u32.to_le_bytes());
+    skippable.resize(708, 0);
+    skippable.extend(lz4_tests::Writer::default().frame(&tar));
+    for name in ["notes.tar.zst", "notes.bin"] {
+        editing_is_off(name, &skippable, "does not write LZ4 streams");
+    }
     let mut lzma = Vec::new();
     let mut writer = lzma_rust2::LzmaWriter::new(
         &mut lzma,

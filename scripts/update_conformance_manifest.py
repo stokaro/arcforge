@@ -129,8 +129,8 @@ from xml.etree import ElementTree
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "tests" / "fixtures" / "conformance-manifest.json"
 PACKAGES = {"ar", "cpio", "xar", "deb", "rpm", "pkg"}
-STREAMS = {"gzip", "zlib", "bzip2", "xz", "lzma-alone", "zstd", "brotli", "lzip", "compress",
-           "deflate-raw", "lzma2-raw"}
+STREAMS = {"gzip", "zlib", "bzip2", "xz", "lzma-alone", "zstd", "brotli", "lzip", "lz4",
+           "compress", "deflate-raw", "lzma2-raw"}
 
 
 def sha256(data):
@@ -1357,13 +1357,25 @@ def expectations(fixture, manifest, scratch):
     elif format_id == "pdf":
         # The two original stored_files() payloads after pdfdetach -saveall.
         # Its third embedded file is not reachable through the catalog.
-        if fixture["id"] != "pdf/stored-files":
+        if fixture["id"] == "pdf/stored-files":
+            reader = {"name": "Poppler pdfdetach", "version": "25.03.0"}
+            entries = [
+                entry("part.bin", "file", b"\x00\xff\x10\x0a\x01"),
+                entry("readme.txt", "file", b"Keep\nendstream\nendobj\nthese lines.\n"),
+            ]
+        elif fixture["id"] == "pdf/no-images-aes-256":
+            # What scripts/generate_pdf_fixtures.py put into the document.
+            reader = {"name": "CPython", "version": "3"}
+            entries = []
+            table = ROOT / "tests" / "fixtures" / "pdf" / "files.txt"
+            for line in table.read_text(encoding="utf-8").splitlines():
+                digest, size, path = line.split(" ", 2)
+                if not path.startswith("Images/"):
+                    entries.append(
+                        {"path": path, "kind": "file", "size": int(size), "sha256": digest}
+                    )
+        else:
             raise SystemExit(f"{fixture['id']}: missing independent PDF attachment data")
-        reader = {"name": "Poppler pdfdetach", "version": "25.03.0"}
-        entries = [
-            entry("part.bin", "file", b"\x00\xff\x10\x0a\x01"),
-            entry("readme.txt", "file", b"Keep\nendstream\nendobj\nthese lines.\n"),
-        ]
     elif format_id == "bsp":
         reader, entries = read_map(fixture)
     elif format_id in GAME_READERS:

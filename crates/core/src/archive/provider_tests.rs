@@ -67,6 +67,8 @@ mod nsis;
 mod object_views;
 mod open_stages;
 mod padding;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod pdf;
 mod portable_cleanup;
 mod positioned;
 mod private_folders;

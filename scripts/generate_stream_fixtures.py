@@ -2,7 +2,7 @@
 """Generate the independent single-file stream corpus (#80).
 
 Run inside the pinned Debian image named in docs/streams.md, with gzip,
-bzip2, xz-utils, lzip, zstd, brotli and ncompress installed. Every fixture
+bzip2, xz-utils, lzip, zstd, lz4, brotli and ncompress installed. Every fixture
 comes from the reference command-line tool, or from CPython's zlib for zlib
 streams, never from ArcForge's own writers. The manifest goes to standard
 output:
@@ -48,12 +48,22 @@ def varied_payload(size: int) -> bytes:
     return bytes(out[:size])
 
 
+def noise_payload(size: int) -> bytes:
+    """Bytes that do not compress."""
+    out = b""
+    while len(out) < size:
+        out += hashlib.sha256(out).digest()
+    return out[:size]
+
+
 PAYLOADS = {
     "text": text_payload(),
     "text2": text_payload() * 2,
     "empty": b"",
     "zeros": bytes(8 * 1024 * 1024),
     "varied": varied_payload(24 * 1024),
+    "noise": noise_payload(1500),
+    "long": text_payload() * 30,
 }
 
 FIXED_TIME = 1_700_000_000
@@ -78,6 +88,44 @@ def raw_streams(add):
             compressor.compress(data) + compressor.flush())
         add(f"lzma2-raw/{payload}.lzma2", payload,
             run(["xz", "--format=raw", "--lzma2=dict=8MiB", "-c"], data))
+
+
+def lz4_streams(add, work):
+    # LZ4 (#1082). lz4 records the content size only of a file.
+    def lz4(*options, data=PAYLOADS["text"]):
+        return run(["lz4", "-q", *options, "-c"], data)
+
+    add("lz4/checksums.lz4", "text",
+        run(["lz4", "-q", "-BX", "--content-size", "-c", "text.txt"], cwd=work))
+    frame = lz4()
+    add("lz4/text.lz4", "text", frame)
+    add("lz4/no-checks.lz4", "text", lz4("--no-frame-crc"))
+    add("lz4/block-checks.lz4", "text", lz4("--no-frame-crc", "-BX"))
+    add("lz4/best.lz4", "text", lz4("-12"))
+    # lz4 takes a smaller block size, and no links, for data that fits in one
+    # smaller block.
+    add("lz4/linked.lz4", "long", lz4("-BD", "-B4", data=PAYLOADS["long"]))
+    add("lz4/independent.lz4", "long", lz4("-BI", "-B4", "-BX", data=PAYLOADS["long"]))
+    add("lz4/block-256k.lz4", "long", lz4("-BD", "-B5", "-BX", data=PAYLOADS["long"]))
+    add("lz4/block-1m.lz4", "long", lz4("-B6", data=PAYLOADS["long"]))
+    add("lz4/stored.lz4", "noise", lz4(data=PAYLOADS["noise"]))
+    add("lz4/empty.lz4", "empty", lz4(data=b""))
+    add("lz4/zeros.lz4", "zeros", lz4("-B7", "-BD", data=PAYLOADS["zeros"]))
+    add("lz4/two-frames.lz4", "text2", frame + frame)
+    skippable = struct.pack("<II", 0x184D2A5A, 5) + b"skip!"
+    add("lz4/skippable.lz4", "text", skippable + frame + skippable)
+    legacy = lz4("-l")
+    add("lz4/legacy.lz4", "text", legacy)
+    add("lz4/legacy-empty.lz4", "empty", lz4("-l", data=b""))
+    add("lz4/legacy-and-frame.lz4", "text2", legacy + frame)
+    # The build of a Linux kernel adds the size of the data to a legacy frame.
+    add("lz4/kernel.lz4", "text", legacy + struct.pack("<I", len(PAYLOADS["text"])))
+    # lz4 does not say in the frame that it took a dictionary. The checksum
+    # of the block shows that its bytes are right.
+    dictionary = os.path.join(work, "lz4-dictionary")
+    with open(dictionary, "wb") as handle:
+        handle.write(PAYLOADS["text"][:3000])
+    add("lz4/dictionary.lz4", "text", lz4("-BX", "-D", dictionary), "needs_dictionary:none")
 
 
 def main():
@@ -165,6 +213,8 @@ def main():
         run(["zstd", "-q", "-D", dictionary, "-c"], PAYLOADS["text"]),
         f"needs_dictionary:{dictionary_id}")
 
+    lz4_streams(add, work)
+
     # Brotli has no signature; tests open these by their suffix.
     add("brotli/text.br", "text", run(["brotli", "-c"], PAYLOADS["text"]))
     add("brotli/empty.br", "empty", run(["brotli", "-c"], b""))
@@ -184,7 +234,8 @@ def main():
     out.write("# Independent single-file stream corpus for #80.\n")
     out.write("# Regenerate with scripts/generate_stream_fixtures.py; see docs/streams.md.\n")
     for command in (["gzip", "--version"], ["bzip2", "--help"], ["xz", "--version"],
-                    ["lzip", "--version"], ["zstd", "--version"], ["brotli", "--version"],
+                    ["lzip", "--version"], ["zstd", "--version"], ["lz4", "--version"],
+                    ["brotli", "--version"],
                     ["compress", "-V"], ["python3", "--version"]):
         out.write(f"# tool {command[0]}: {version(command)}\n")
     out.write(f"# tool zlib (CPython): {zlib.ZLIB_RUNTIME_VERSION}\n")

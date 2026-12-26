@@ -291,6 +291,7 @@ impl OpenFailed {
                     FailureAction::OpenAs { .. } | FailureAction::OpenAnyway
                 )
             });
+            actions.extend(self.look_inside());
             if failure.type_example().is_some() {
                 actions.push(FailureAction::OpenInDefaultApp);
             }
@@ -299,6 +300,7 @@ impl OpenFailed {
         if failure.can_scan() {
             actions.push(FailureAction::ScanEntries);
         }
+        actions.extend(self.look_inside());
         if can_list && failure.type_example().is_some() {
             actions.push(FailureAction::OpenInDefaultApp);
         }
@@ -308,6 +310,23 @@ impl OpenFailed {
             actions.push(FailureAction::Reveal);
         }
         actions
+    }
+
+    /// List the files inside a document that is no archive. The alert says
+    /// that ArcForge can do it, so this is its first button.
+    fn look_inside(&self) -> Option<FailureAction> {
+        self.diagnosis.failure.contents_format()?;
+        let windows = cfg!(target_os = "windows");
+        Some(FailureAction::OpenAs {
+            index: 0,
+            label: if windows {
+                "Look inside"
+            } else {
+                "Look Inside"
+            }
+            .into(),
+            access_key: 'I',
+        })
     }
 
     /// The memory the open needs, when it is more than is available now,
@@ -405,6 +424,13 @@ impl OpenFailed {
         }
     }
 
+    /// What Open As button `index` opens the file as.
+    pub(super) fn open_as_id(&self, index: usize) -> Option<String> {
+        self.interpretation(index)
+            .map(|interpretation| interpretation.id.clone())
+            .or_else(|| self.diagnosis.failure.contents_format().map(str::to_owned))
+    }
+
     /// The explanation and the technical reason, as the error bar shows
     /// them when no alert does.
     pub(super) fn error_text(&self) -> String {
@@ -463,11 +489,13 @@ impl OpenFailed {
                 Some(self.diagnosis.technical.clone()),
             )
         };
-        // A file with an archive inside it asks how to read it: nothing
-        // failed, so the alert asks a question rather than reporting an
-        // error, and Windows shows it without the error icon. So does a
-        // file that needs more memory than is available.
+        // A file with an archive inside it asks how to read it, and so does
+        // a document that ArcForge can look into: nothing failed, so the
+        // alert asks a question rather than reporting an error, and Windows
+        // shows it without the error icon. So does a file that needs more
+        // memory than is available.
         let kind = if dictionary.is_some()
+            || self.diagnosis.failure.contents_format().is_some()
             || matches!(
                 self.diagnosis.failure,
                 OpenFailure::InterpretationRequired { .. }
@@ -980,14 +1008,13 @@ impl ArchiveWorkspace {
         match action {
             None => {}
             Some(FailureAction::OpenAs { index, .. }) if failed.reopen => {
-                let Some(interpretation) = failed.interpretation(index) else {
+                let Some(id) = failed.open_as_id(index) else {
                     return;
                 };
-                let id = interpretation.id.clone();
                 self.reopen_as(&failed.path, failed.generation, id, context);
             }
             Some(FailureAction::OpenAs { index, .. }) => {
-                let Some(interpretation) = failed.interpretation(index) else {
+                let Some(id) = failed.open_as_id(index) else {
                     return;
                 };
                 // Like Scan for Entries, this replaces only the failed
@@ -1001,12 +1028,7 @@ impl ArchiveWorkspace {
                         format!("“{name}” was not opened: wait for the current task to finish.");
                     return;
                 }
-                self.open_document_with(
-                    failed.path.clone(),
-                    None,
-                    Some(interpretation.id.clone()),
-                    context,
-                );
+                self.open_document_with(failed.path.clone(), None, Some(id), context);
             }
             Some(FailureAction::ScanEntries) => {
                 // Scanning replaces the document. Only the failed open's own

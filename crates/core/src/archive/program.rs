@@ -3,7 +3,11 @@
 
 use super::ArchiveError;
 use super::provider::BudgetReader;
-use super::views::{pe_header, pe_offset};
+
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod objects;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+pub(super) use objects::end_of_object;
 
 /// The bytes after a program.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -15,6 +19,31 @@ pub(super) struct Span {
     /// The parts of a 16-bit program are counted in units of 16 bytes or
     /// more, so `start` can be past the first byte after it.
     pub unit: u64,
+}
+
+/// Where a program says that its Windows part starts.
+pub(super) fn pe_offset(bytes: &[u8]) -> Option<u64> {
+    if !bytes.starts_with(b"MZ") || bytes.len() < 64 {
+        return None;
+    }
+    let offset = field(bytes, 60);
+    (offset >= 64).then_some(offset)
+}
+
+// A stub may contain the PE magic without an image header. Recognize
+// the combination of signature, section count and optional header
+// layout before offering an outer view, even after a long DOS stub.
+pub(super) const PE_PROBE: usize = 26;
+
+pub(super) fn pe_header(header: &[u8]) -> bool {
+    header.len() >= PE_PROBE
+        && header.starts_with(b"PE\0\0")
+        && word(header, 6) != 0
+        && match word(header, 24) {
+            0x10b => word(header, 20) >= 96,
+            0x20b => word(header, 20) >= 112,
+            _ => false,
+        }
 }
 
 fn word(bytes: &[u8], at: usize) -> u16 {
@@ -66,6 +95,19 @@ fn find(reader: &mut BudgetReader, segments: bool) -> Result<Option<Span>, Archi
         _ => None,
     };
     Ok(span.filter(|span| span.start < span.end))
+}
+
+/// Where the signature of a Windows program starts, when it is the last thing
+/// in the file, as signing puts it.
+pub(super) fn signature(reader: &mut BudgetReader) -> Result<Option<u64>, ArchiveError> {
+    let Some(offset) = read(reader, 0, 64)?.as_deref().and_then(pe_offset) else {
+        return Ok(None);
+    };
+    let Some(header) = read(reader, offset, 64)?.filter(|header| pe_header(header)) else {
+        return Ok(None);
+    };
+    let span = end_of_sections(reader, offset, &header)?;
+    Ok(span.filter(|span| span.signed).map(|span| span.end))
 }
 
 /// Where the section `name` of a Windows program is in the file, and its
@@ -204,7 +246,7 @@ fn end_of_segments(
     }))
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(arcforge_variant = "unpacker-free")))]
 mod tests {
     use super::*;
     use crate::archive::installers::tests::{program, sixteen_bit_program};
@@ -216,6 +258,13 @@ mod tests {
         bytes: &[u8],
         find: fn(&mut BudgetReader) -> Result<Option<Span>, ArchiveError>,
     ) -> Option<Span> {
+        with_reader(bytes, find)
+    }
+
+    pub(super) fn with_reader<T>(
+        bytes: &[u8],
+        find: fn(&mut BudgetReader) -> Result<Option<T>, ArchiveError>,
+    ) -> Option<T> {
         let folder = Folder::new();
         let file = std::fs::File::open(folder.write("test", bytes)).unwrap();
         let mut reader = BudgetReader::windowed(
@@ -253,6 +302,28 @@ mod tests {
         span.end = 0x418;
         span.signed = false;
         assert_eq!(read_with(&bytes, after), Some(span));
+    }
+
+    #[test]
+    fn a_signature_is_the_last_thing_in_a_program() {
+        let find = |bytes: &[u8]| with_reader(bytes, signature);
+        let mut bytes = program(b"");
+        let entry = 0x58 + 96 + 4 * 8;
+        assert_eq!(find(&bytes), None);
+        bytes.extend([7; 8]);
+        bytes[entry..entry + 4].copy_from_slice(&0x400_u32.to_le_bytes());
+        bytes[entry + 4] = 8;
+        assert_eq!(find(&bytes), Some(0x400));
+        // In the last section, or not up to the end.
+        for (at, value) in [(entry, 0xf8), (entry + 4, 7), (entry + 4, 9)] {
+            let mut changed = bytes.clone();
+            changed[at] = value;
+            if at == entry {
+                changed[at + 1] = 3;
+                changed[entry + 4] = 16;
+            }
+            assert_eq!(find(&changed), None);
+        }
     }
 
     #[test]

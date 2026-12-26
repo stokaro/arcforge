@@ -1,6 +1,10 @@
 name: Check the FreeBSD core and CLI in a headless guest
 on:
   workflow_dispatch:
+  # A change elsewhere, or a new dependency, can also use a function that
+  # FreeBSD 14 does not have.
+  schedule:
+    - cron: "17 3 * * 1"
   pull_request:
     paths:
       - .github/workflows/freebsd-headless.yml
@@ -14,8 +18,14 @@ permissions:
 
 jobs:
   headless:
+    name: headless ${{ matrix.release }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # 14 has no exclusive rename in its C library (#1079).
+        release: ['15.1', '14.5']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,10 +47,10 @@ jobs:
             xtask
       - name: Record input revision
         run: git rev-parse HEAD
-      - name: Run as an ordinary user on FreeBSD 15.1 amd64
+      - name: Run as an ordinary user on FreeBSD ${{ matrix.release }} amd64
         uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1
         with:
-          release: '15.1'
+          release: ${{ matrix.release }}
           arch: amd64
           sync: rsync
           copyback: false
@@ -57,7 +67,8 @@ jobs:
             case "$unit" in md[0-9]*) ;; *) exit 1 ;; esac
             # UFS2 defaults to soft updates, which can publish a delayed
             # change time on 15.1. Use only the new, disposable data disk.
-            newfs -u "/dev/$unit"
+            newfs "/dev/$unit"
+            tunefs -n disable "/dev/$unit"
             mount "/dev/$unit" /home/arcbuild/test-ufs
             mount -t tmpfs -o size=2g tmpfs /home/arcbuild/test-tmp
             chown arcbuild:arcbuild /home/arcbuild/test-ufs /home/arcbuild/test-tmp

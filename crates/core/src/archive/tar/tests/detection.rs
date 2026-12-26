@@ -114,7 +114,10 @@ fn a_compressed_tar_is_a_tar_by_default_and_its_stream_the_alternative() {
         let default = &detection.interpretations[detection.default.unwrap()];
         assert_eq!(default.provider, "tar-rs", "{name}");
         assert_eq!(default.confidence, Confidence::Payload, "{name}");
-        assert!(default.evidence.contains("gzip stream"), "{default:?}");
+        assert_eq!(
+            default.evidence,
+            "Recognized by the first block its gzip stream decodes to."
+        );
 
         let snapshot = open(&path, &budget(), None).unwrap();
         assert_eq!(snapshot.capabilities().format.id, "tar-ustar", "{name}");

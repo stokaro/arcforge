@@ -92,6 +92,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     // Scenes 82 and 86 start from the empty window and leave it empty for
     // the next.
     ("82-open-as-alert", None),
+    ("169-pdf-alert", None),
     ("86-missing-volume-alert", None),
     ("96-split-zip-missing", None),
     ("97-split-zip-damaged", None),
@@ -293,6 +294,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "151-direct-mode-alert"
             | "154-archive-from-collection"
             | "82-open-as-alert"
+            | "169-pdf-alert"
             | "86-missing-volume-alert"
             | "96-split-zip-missing"
             | "97-split-zip-damaged"
@@ -405,6 +407,10 @@ const OPEN_AS_FIXTURE: &str = "Cover.png";
 const OPEN_AS_OFFSET: usize = 1024;
 /// [`OPEN_AS_OFFSET`] as the alert writes it.
 const OPEN_AS_OFFSET_TEXT: &str = "1,024";
+/// A copy of [`PDF_BYTES`], for the alert of scene 169.
+const PDF_FIXTURE: &str = "Report.pdf";
+/// A PDF with attachments, notes, scripts and images.
+const PDF_BYTES: &[u8] = include_bytes!("../../tests/fixtures/pdf/files.pdf");
 /// The demo archive with one byte of a file's data changed, for the test
 /// alert of scene 46.
 const DAMAGED_FIXTURE: &str = "Damaged.zip";
@@ -905,6 +911,13 @@ fn capture(
         "derived_from": "workspace-demo.zip",
         "png_signature_then_zeros": OPEN_AS_OFFSET,
         "sha256": file_sha256(&open_as_fixture)?,
+    });
+    let pdf_fixture = directory.join(PDF_FIXTURE);
+    fs::write(&pdf_fixture, PDF_BYTES)?;
+    evidence["pdf_fixture"] = json!({
+        "file": PDF_FIXTURE,
+        "derived_from": "tests/fixtures/pdf/files.pdf",
+        "sha256": file_sha256(&pdf_fixture)?,
     });
     let damaged_fixture = directory.join(DAMAGED_FIXTURE);
     let mut damaged = demo.clone();
@@ -4086,6 +4099,9 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     if scene == "82-open-as-alert" {
         return validate_open_as_state(value);
     }
+    if scene == "169-pdf-alert" {
+        return validate_pdf_alert_state(value);
+    }
     if scene == "86-missing-volume-alert" {
         return validate_missing_volume_state(value);
     }
@@ -5449,6 +5465,43 @@ fn validate_open_as_state(value: &Value) -> Result<()> {
         Ok(())
     } else {
         Err("the Open As alert does not offer the appended ZIP".into())
+    }
+}
+
+/// Scene 169 opens a PDF from the empty window: the alert says that it is no
+/// archive but that ArcForge can look inside, and offers that first (#1072).
+/// The application for documents follows, if the platform lists one.
+fn validate_pdf_alert_state(value: &Value) -> Result<()> {
+    let failure = &value["open_failure"];
+    let windows = value["os"] == "windows";
+    let actions: Vec<&str> = failure["actions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let (contents, open) = if windows {
+        ("Look inside", "Open in default app")
+    } else {
+        ("Look Inside", "Open in Default App")
+    };
+    if value["archive_open"] == false
+        && value["archive_name"] == PDF_FIXTURE
+        && failure["question"]
+            == format!("“{PDF_FIXTURE}” is not an archive, but ArcForge can look inside.").as_str()
+        && failure["detail"]
+            .as_str()
+            .is_some_and(|detail| detail.starts_with("This is a PDF document."))
+        && failure["details"] == true
+        && actions.len() == 2
+        && actions[0] == contents
+        && (actions[1] == open || actions[1].starts_with("Show in"))
+        && value["workspace_status"] == failure["question"]
+        && value["workspace_error"].is_null()
+    {
+        Ok(())
+    } else {
+        Err(format!("the alert for a PDF does not offer the files in it: {value}").into())
     }
 }
 
@@ -7195,6 +7248,7 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "42-dark-discard-prompt"
             | "45-open-failure-alert"
             | "82-open-as-alert"
+            | "169-pdf-alert"
             | "86-missing-volume-alert"
             | "96-split-zip-missing"
             | "97-split-zip-damaged"
@@ -11302,6 +11356,51 @@ mod tests {
             *invalid.pointer_mut(pointer).unwrap() = value;
             assert!(
                 validate_alert_state(&invalid, "45-open-failure-alert").is_err(),
+                "{pointer}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_alert_for_a_pdf_must_offer_the_files_in_it() {
+        let mut asked = scene();
+        asked["scene"] = json!("169-pdf-alert");
+        asked["archive_open"] = json!(false);
+        asked["archive_name"] = json!(PDF_FIXTURE);
+        let (contents, open) = if asked["os"] == "windows" {
+            ("Look inside", "Open in default app")
+        } else {
+            ("Look Inside", "Open in Default App")
+        };
+        asked["open_failure"] = json!({
+            "question": "“Report.pdf” is not an archive, but ArcForge can look inside.",
+            "detail": "This is a PDF document. It can have files in it, such as attachments, images and scripts, and ArcForge can list and extract them. To read its pages, open it in the application for this kind of file.",
+            "actions": [contents, open],
+            "details": true,
+        });
+        asked["workspace_status"] =
+            json!("“Report.pdf” is not an archive, but ArcForge can look inside.");
+        asked["workspace_error"] = json!(null);
+        assert!(alert_scene("169-pdf-alert"));
+        assert_eq!(expected_theme("169-pdf-alert"), "light");
+        assert!(validate_alert_state(&asked, "169-pdf-alert").is_ok());
+        let mut no_app = asked.clone();
+        no_app["open_failure"]["actions"] = json!([contents, "Show in Files"]);
+        assert!(validate_alert_state(&no_app, "169-pdf-alert").is_ok());
+        for (pointer, value) in [
+            ("/archive_open", json!(true)),
+            (
+                "/open_failure/detail",
+                json!("Open it in another application."),
+            ),
+            ("/open_failure/actions", json!([open, contents])),
+            ("/open_failure/actions", json!([contents, "Cancel"])),
+            ("/workspace_error", json!("This is a PDF document.")),
+        ] {
+            let mut invalid = asked.clone();
+            *invalid.pointer_mut(pointer).unwrap() = value;
+            assert!(
+                validate_alert_state(&invalid, "169-pdf-alert").is_err(),
                 "{pointer}"
             );
         }

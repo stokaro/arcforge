@@ -97,9 +97,7 @@ impl ArchiveProvider for StreamProvider {
     }
 
     fn recognized_format(&self, name: &str, prefix: &[u8]) -> Option<String> {
-        StreamFormat::from_signature(prefix)
-            .or_else(|| StreamFormat::from_name(name, prefix))
-            .map(|format| format.id().to_owned())
+        StreamFormat::detect(name, prefix).map(|format| format.id().to_owned())
     }
 
     /// Decode the start of the stream, so detection can offer a TAR inside
@@ -118,9 +116,7 @@ impl ArchiveProvider for StreamProvider {
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
     ) -> Result<Option<Vec<u8>>, ArchiveError> {
-        let Some(format) =
-            StreamFormat::from_signature(prefix).or_else(|| StreamFormat::from_name(name, prefix))
-        else {
+        let Some(format) = StreamFormat::detect(name, prefix) else {
             return Ok(None);
         };
         let mut sink = Prefix {
@@ -250,8 +246,7 @@ impl StreamProvider {
             .unwrap_or_default();
         let format = self
             .explicit
-            .or_else(|| StreamFormat::from_signature(&head))
-            .or_else(|| StreamFormat::from_name(&name, &head))
+            .or_else(|| StreamFormat::detect(&name, &head))
             .ok_or_else(|| {
                 ArchiveError::Unsupported("not a recognized compressed stream".into())
             })?;
@@ -277,6 +272,7 @@ impl StreamProvider {
                 ));
             },
         )?;
+        let format = facts.format;
         let opened_read = counted.count;
         // ArcForge Unpacker Free decodes no Zstandard, so it asks for no
         // dictionary.
@@ -708,6 +704,7 @@ impl StreamSession {
                     push("Largest code", format!("{} bits", window.trailing_zeros()));
                 }
                 StreamFormat::Bzip2 => push("Block size", format!("{window} bytes")),
+                StreamFormat::Lz4 => push("Block size", size_text(window)),
                 StreamFormat::LzmaAlone | StreamFormat::Lzip | StreamFormat::Lzma2Raw => {
                     push("Dictionary", size_text(window));
                 }

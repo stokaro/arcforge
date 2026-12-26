@@ -6522,6 +6522,11 @@ an entry with --inner id=interpretation.
   afc list setup.exe --open-as zip@4096
   afc list backup.zip --inner 3=gzip
 
+A PDF is a document and not an archive. Name the format to list the attachments,
+scripts and images in it.
+
+  afc list report.pdf --open-as pdf
+
 Run 'afc --help' for all commands and topics.
 
 $ afc create --format zip -h

@@ -7,6 +7,7 @@ tbz2 application/x-bzip-compressed-tar
 tbz2 application/x-bzip2-compressed-tar
 txz application/x-xz-compressed-tar
 tzst application/x-zstd-compressed-tar
+tlz4 application/x-lz4-compressed-tar
 tar application/x-brotli-compressed-tar
 tar application/x-lzip-compressed-tar
 tar application/x-lzma-compressed-tar
@@ -16,6 +17,7 @@ bz2 application/x-bzip
 bz2 application/x-bzip2
 xz application/x-xz
 zst application/zstd
+lz4 application/x-lz4
 br application/x-brotli
 lz application/x-lzip
 lzma application/x-lzma

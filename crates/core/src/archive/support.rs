@@ -66,6 +66,7 @@ const PLAIN_FORMATS: &[&str] = &[
     "zstd",
     "brotli",
     "lzip",
+    "lz4",
     "compress",
     "lha",
     "arj",

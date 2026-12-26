@@ -14,10 +14,10 @@ use crate::Result;
 use crate::variant::Variant;
 
 /// The packages ArcForge Unpacker Free must not link: the RAR and 7-Zip
-/// providers, the Apple, bzip2, xz, LZMA and Zstandard codecs, the cabinet
+/// providers, the Apple, bzip2, xz, LZMA, LZ4 and Zstandard codecs, the cabinet
 /// codecs, the reader and writer of ASAR archives, the ciphers and key
 /// derivation of encrypted archives, and the SHA-3 backend used only by RPM.
-pub(crate) const EXCLUDED: [&str; 25] = [
+pub(crate) const EXCLUDED: [&str; 26] = [
     "arcforge-rars",
     "sevenz-rust2",
     "ferrosys-lzfse",
@@ -27,6 +27,7 @@ pub(crate) const EXCLUDED: [&str; 25] = [
     "bzip2",
     "libbz2-rs-sys",
     "ruzstd",
+    "twox-hash",
     "zstd-codec",
     "aes",
     "cipher",

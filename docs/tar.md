@@ -48,8 +48,9 @@ for gzip) or `stored` for a raw TAR.
 A file opens as a TAR when its first 512 bytes are a TAR header with a valid
 checksum. A compressed file opens as a TAR in one step when the first 512
 bytes its stream decodes to are such a header: `.tar.gz`/`.tgz`,
-`.tar.bz2`/`.tbz2`, `.tar.xz`/`.txz`, `.tar.zst`/`.tzst`, `.tar.lz`,
-`.tar.lzma`, `.tar.br`, `.tar.zz` and `.tar.Z`. A `.gz` or other stream that
+`.tar.bz2`/`.tbz2`, `.tar.xz`/`.txz`, `.tar.zst`/`.tzst`,
+`.tar.lz4`/`.tlz4`, `.tar.lz`, `.tar.lzma`, `.tar.br`, `.tar.zz` and
+`.tar.Z`. A `.gz` or other stream that
 holds anything else keeps opening as a stream with one file.
 
 Detection offers both readings of a compressed TAR
@@ -167,6 +168,7 @@ file at the end of a large archive then needs only the data near it.
 | XZ | each block |
 | lzip | each member |
 | Zstandard | each frame |
+| LZ4 | each block, with the 64 KiB before it if the blocks are linked; each frame |
 
 - Some files have no such place inside: XZ from `xz -T1`, which writes one
   block (`xz` 5.4 and older do that by default), Zstandard from `zstd`, which
@@ -175,7 +177,7 @@ file at the end of a large archive then needs only the data near it.
   archives are decoded from the start, as before.
 - Places are at least 4 MiB of decoded data apart. When there are too many,
   every second one goes and the distance doubles, so gzip keeps at most 256
-  windows (8 MiB) for an archive of any size. They stay in memory with the
+  windows and LZ4 at most 128 (8 MiB) for an archive of any size. They stay in memory with the
   document and are not written to the disk.
 - A read passes over at most 16 MiB before it looks for a place. Members in
   archive order are still read in one pass.

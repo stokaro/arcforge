@@ -73,6 +73,9 @@ const INCOMPLETE_FIXTURE: &str = "Download.zip";
 /// A PNG signature and padding followed by the demo archive, which the
 /// harness writes for the Open As alert (#53).
 const OPEN_AS_FIXTURE: &str = "Cover.png";
+/// A PDF with attachments and images, for the alert that offers to list
+/// them (#1072).
+const PDF_FIXTURE: &str = "Report.pdf";
 /// The first volume of a two-of-three RAR volume set whose second volume
 /// is missing, which the harness writes for the missing-volume alert (#84).
 const MISSING_VOLUME_FIXTURE: &str = "Holiday.part1.rar";
@@ -162,6 +165,9 @@ pub enum Scene {
     /// alert that offers Open as ZIP, since the archive does not start the
     /// file (#53).
     OpenAsAlert,
+    /// Opening a PDF asks the native alert that offers to look inside and
+    /// the application for documents (#1072).
+    PdfAlert,
     /// Opening the first volume of a RAR volume set whose second volume is
     /// not beside it asks the native alert that names the missing volume
     /// and offers Choose File… (#84).
@@ -470,6 +476,7 @@ impl Scene {
         Self::DarkRowMenu,
         Self::Empty,
         Self::OpenAsAlert,
+        Self::PdfAlert,
         Self::MissingVolumeAlert,
         Self::SplitZipMissing,
         Self::SplitZipDamaged,
@@ -658,6 +665,7 @@ impl Scene {
             Self::DarkRowMenu => "43-dark-row-menu",
             Self::Empty => "03-empty-window",
             Self::OpenAsAlert => "82-open-as-alert",
+            Self::PdfAlert => "169-pdf-alert",
             Self::MissingVolumeAlert => "86-missing-volume-alert",
             Self::CompoundStream => "132-compound-stream",
             Self::InstallerFile => "133-installer-file",
@@ -813,6 +821,7 @@ impl Scene {
             Self::DiscardPrompt
                 | Self::DarkDiscardPrompt
                 | Self::OpenAsAlert
+                | Self::PdfAlert
                 | Self::MissingVolumeAlert
                 | Self::SplitZipMissing
                 | Self::SplitZipDamaged
@@ -2334,6 +2343,12 @@ impl ArchiveWorkspace {
                 return self.prepare_open_failure_capture(
                     context,
                     &saved_copy.with_file_name(OPEN_AS_FIXTURE),
+                );
+            }
+            Scene::PdfAlert => {
+                return self.prepare_open_failure_capture(
+                    context,
+                    &saved_copy.with_file_name(PDF_FIXTURE),
                 );
             }
             Scene::MissingVolumeAlert => {

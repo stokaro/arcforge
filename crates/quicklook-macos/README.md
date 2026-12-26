@@ -18,7 +18,7 @@ the model rules are in the [shared preview model](../../docs/native-preview-mode
 | Principal class | `ArcForgeQuickLookPreviewController`, an `NSViewController` defined in Rust that adopts `QLPreviewingController` |
 | Entry point | `main` registers the class, then calls Foundation's `NSExtensionMain` |
 | Bundle ID | `com.stokaro.arcforge.quicklook` (the app is `com.stokaro.arcforge`) |
-| Content types | 24 types of ZIP, 7z, RAR, TAR and its compressed forms, gzip, bzip2, XZ, LZMA, Zstandard, Brotli, lzip, compress and zlib streams, CPIO, XAR, and macOS, RPM and Debian packages; see below |
+| Content types | 35 types of ZIP, 7z, RAR, TAR and its compressed forms, gzip, bzip2, XZ, LZMA, Zstandard, LZ4, Brotli, lzip, compress and zlib streams, CPIO, XAR, CAB, WIM, LHA, ARJ, StuffIt, BinHex, CHM, and macOS, RPM, Debian and Android packages; see below |
 | Searchable items | Not supported (`QLSupportsSearchableItems` false) |
 | Minimum system | macOS 11, the app's published minimum and every executable's deployment target ([#58](../../docs/decisions/macos-dmg.md#minimum-macos)) |
 | Entitlements | [App Sandbox and read-only access to files the user selects](ArcForgeQuickLook.entitlements), plus one temporary exception, `com.apple.security.temporary-exception.sbpl` with `(allow lsopen)`, for Open in ArcForge ([decision](../../docs/decisions/native-preview-hosts.md#open-in-arcforge)). The App Store variant has [no exception](../../release/app-store/ArcForgeQuickLook.entitlements). The Developer ID extension also reads the Not Archives policy from its [App Group](../../release/developer-id/ArcForgeQuickLook.entitlements). The extension has no network access and writes preferences only in its own container. |
@@ -61,11 +61,12 @@ on macOS 27.2:
 | `com.apple.xar-archive` | `.xar` |
 | `com.apple.installer-package-archive` | `.pkg`, `.mpkg` |
 
-macOS gives `.rar`, `.zst`, `.tzst`, `.br`, `.lz`, `.lzma` and `.zz` a
+macOS gives `.rar`, `.zst`, `.tzst`, `.lz4`, `.tlz4`, `.br`, `.lz`, `.lzma` and `.zz` a
 dynamic type (`dyn.…`), which an extension cannot name. ArcForge.app
 imports them in `UTImportedTypeDeclarations`, without claiming them as
 documents: `com.rarlab.rar-archive`, `com.facebook.zst-archive`,
-`com.facebook.tar-zst-archive` and `com.google.br-archive`, as other archive
+`com.facebook.tar-zst-archive`, `public.lz4-archive`,
+`public.lz4-tar-archive` and `com.google.br-archive`, as other archive
 apps import them, and `org.nongnu.lzip-archive`, `org.tukaani.lzma-archive`
 and `net.zlib.zlib-archive`. `.rpm` and `.deb` are imported the same way, as
 `com.redhat.rpm-archive` and `org.debian.deb-archive`. Android packages have

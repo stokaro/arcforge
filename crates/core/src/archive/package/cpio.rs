@@ -570,8 +570,7 @@ pub(super) fn open(opening: &Opening<'_>) -> Result<Contents, ArchiveError> {
         None
     } else {
         Some(
-            StreamFormat::from_signature(&opening.head)
-                .or_else(|| StreamFormat::from_name(&opening.name, &opening.head))
+            StreamFormat::detect(&opening.name, &opening.head)
                 .ok_or_else(|| ArchiveError::InvalidArchive("not a CPIO archive".into()))?,
         )
     };

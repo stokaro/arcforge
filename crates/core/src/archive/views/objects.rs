@@ -3,12 +3,20 @@
 use super::super::{ArchiveError, FormatDetail};
 use super::index::{Index, Ranges, Span, bad, component};
 
+/// The order of the bytes in the headers, and whether addresses have 64 bits.
 #[derive(Clone, Copy)]
-struct Order {
+pub(in crate::archive) struct Order {
     little: bool,
-    wide: bool,
+    pub wide: bool,
 }
 impl Order {
+    /// The order of an ELF file that starts with `b`.
+    pub fn elf(b: &[u8]) -> Option<Self> {
+        elf_header(b).then(|| Self {
+            little: b[5] == 1,
+            wide: b[4] == 2,
+        })
+    }
     fn number(self, bytes: &[u8], start: usize, width: usize) -> u64 {
         let field = &bytes[start..start + width];
         let push = |v: u64, &byte: &u8| (v << 8) | u64::from(byte);
@@ -18,20 +26,21 @@ impl Order {
             field.iter().fold(0, push)
         }
     }
-    fn half(self, b: &[u8], at: usize) -> u64 {
+    pub fn half(self, b: &[u8], at: usize) -> u64 {
         self.number(b, at, 2)
     }
-    fn word(self, b: &[u8], at: usize) -> u64 {
+    pub fn word(self, b: &[u8], at: usize) -> u64 {
         self.number(b, at, 4)
     }
-    fn address(self, b: &[u8], at: usize) -> u64 {
+    pub fn address(self, b: &[u8], at: usize) -> u64 {
         self.number(b, at, if self.wide { 8 } else { 4 })
     }
-    fn choose(self, small: usize, large: usize) -> usize {
+    pub fn choose(self, small: usize, large: usize) -> usize {
         if self.wide { large } else { small }
     }
 }
-fn mach_order(b: &[u8], fat: bool) -> Option<Order> {
+/// The order of a Mach-O file, or of a universal one, that starts with `b`.
+pub(in crate::archive) fn mach_order(b: &[u8], fat: bool) -> Option<Order> {
     let magic = u32::from_be_bytes(b.get(..4)?.try_into().ok()?);
     let base: u32 = if fat { 0xcafe_babe } else { 0xfeed_face };
     for (wide, constant) in [(false, base), (true, base + 1)] {
@@ -60,12 +69,8 @@ fn elf_header(b: &[u8]) -> bool {
 }
 
 pub(super) fn sectionless(b: &[u8]) -> bool {
-    if !elf_header(b) {
+    let Some(o) = Order::elf(b) else {
         return false;
-    }
-    let o = Order {
-        little: b[5] == 1,
-        wide: b[4] == 2,
     };
     b.len() >= o.choose(52, 64)
         && o.address(b, o.choose(32, 40)) == 0
@@ -96,16 +101,8 @@ pub(super) fn recognizes(b: &[u8]) -> bool {
 }
 
 pub(super) fn read(index: &mut Index<'_>, file: Span, b: &[u8]) -> Result<(), ArchiveError> {
-    if b.starts_with(b"\x7fELF") && recognizes(b) {
-        return elf(
-            index,
-            file,
-            b,
-            Order {
-                little: b[5] == 1,
-                wide: b[4] == 2,
-            },
-        );
+    if let Some(o) = Order::elf(b) {
+        return elf(index, file, b, o);
     }
     if let Some(o) = mach_order(b, true) {
         index.fact("Object", "Universal Mach-O");

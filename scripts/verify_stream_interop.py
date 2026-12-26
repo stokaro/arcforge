@@ -39,6 +39,7 @@ FORMATS = {
     "lzip": ("lz", (0, 6), ["lzip", "-d", "-c"], ["lzip", "-c"]),
     "zstd": ("zst", (1, 2, 3), ["zstd", "-d", "-q", "-c"], ["zstd", "-q", "-c"]),
     "brotli": ("br", (0, 9, 11), ["brotli", "-d", "-c"], ["brotli", "-c"]),
+    "lz4": ("lz4", None, None, ["lz4", "-z", "-q", "-c", "-"]),
     "lzma-alone": ("lzma", None, None, ["xz", "--format=lzma", "-c"]),
     "deflate-raw": ("deflate", None, None, None),
     "lzma2-raw": ("lzma2", None, None, ["xz", "--format=raw", "--lzma2=dict=8MiB", "-c"]),
@@ -53,7 +54,19 @@ VERSION = {
     "lzip": ["lzip", "--version"],
     "zstd": ["zstd", "--version"],
     "brotli": ["brotli", "--version"],
+    "lz4": ["lz4", "--version"],
     "compress": ["compress", "-V"],
+}
+
+# More ways to write LZ4 (#1082). The last two have no checksum of the data.
+LZ4_OPTIONS = {
+    "linked": ["-BD"],
+    "block-checks": ["-BX"],
+    "linked-64k-blocks": ["-B4", "-BD", "-BX"],
+    "independent-256k-blocks": ["-B5"],
+    "best": ["-9"],
+    "no-checks": ["--no-frame-crc"],
+    "legacy": ["-l"],
 }
 
 
@@ -161,14 +174,18 @@ def main():
             else:
                 once = tool(encoder, data)
                 cases = {"single": (once, data)}
-                if format_id in ("gzip", "bzip2", "xz", "lzip", "zstd"):
+                if format_id in ("gzip", "bzip2", "xz", "lzip", "zstd", "lz4"):
                     cases["concatenated"] = (once + once, data + data)
+                if format_id == "lz4":
+                    for case, options in LZ4_OPTIONS.items():
+                        cases[case] = (tool([*encoder[:-1], *options, "-"], data), data)
             for case, (compressed, expected) in cases.items():
                 path = read / f"{name}.{case}.{suffix}"
                 path.write_bytes(compressed)
                 # Formats without a check value test as unverified (exit 11).
                 choice = ["--open-as", format_id] if format_id in ("deflate-raw", "lzma2-raw") else []
-                unchecked = bool(choice) or format_id in ("lzma-alone", "brotli", "compress")
+                unchecked = (bool(choice) or format_id in ("lzma-alone", "brotli", "compress")
+                             or case in ("no-checks", "legacy"))
                 tested = arcforge("test", "--json", *choice, "--", path, expected=11 if unchecked else 0)
                 require(tested["report"]["damaged"] == 0, f"{format_id} {case} {name}: no damage")
                 output = read / f"{name}.{case}.{suffix}.out"

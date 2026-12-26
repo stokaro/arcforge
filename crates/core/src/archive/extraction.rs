@@ -6150,20 +6150,11 @@ impl<'a> Placer<'a> {
         #[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
         let rename = |candidate: &str| {
             verify_named_file(stage, staged, &held)?;
-            #[cfg(target_os = "freebsd")]
-            {
-                arcforge_platform_fs::rename_exclusive(stage, staged, directory, candidate)
-            }
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
-            {
-                use crate::archive::post_action::lacks_exclusive_rename;
-                let flags = rustix::fs::RenameFlags::NOREPLACE;
-                match rustix::fs::renameat_with(stage, staged, directory, candidate, flags) {
-                    Err(error) if lacks_exclusive_rename(error) => {
-                        rename_over_empty(stage, staged, directory, candidate)
-                    }
-                    renamed => renamed.map_err(io::Error::from),
+            match rename_exclusive(stage, staged, directory, candidate) {
+                Err(error) if error.kind() == io::ErrorKind::Unsupported => {
+                    rename_over_empty(stage, staged, directory, candidate)
                 }
+                renamed => renamed,
             }
         };
         #[cfg(windows)]
@@ -6291,16 +6282,59 @@ impl<'a> Placer<'a> {
     }
 }
 
+/// Rename `staged` in `stage` to `name` in `directory` unless something has
+/// that name. The error is [`io::ErrorKind::Unsupported`] where the system or
+/// the file system has no such rename.
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
+fn rename_exclusive(stage: &Dir, staged: &str, directory: &Dir, name: &str) -> io::Result<()> {
+    #[cfg(test)]
+    if crate::archive::provider::test_file_system::refuses_exclusive_rename() {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    #[cfg(target_os = "freebsd")]
+    {
+        arcforge_platform_fs::rename_exclusive(stage, staged, directory, name)
+    }
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+        use crate::archive::post_action::lacks_exclusive_rename;
+        let flags = rustix::fs::RenameFlags::NOREPLACE;
+        rustix::fs::renameat_with(stage, staged, directory, name, flags).map_err(|error| {
+            if lacks_exclusive_rename(error) {
+                io::ErrorKind::Unsupported.into()
+            } else {
+                error.into()
+            }
+        })
+    }
+}
+
 /// For a file system without an exclusive rename: take `name` in `directory`
 /// with an empty file, which fails when something has it, and rename over that
 /// one.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
 fn rename_over_empty(stage: &Dir, staged: &str, directory: &Dir, name: &str) -> io::Result<()> {
     let empty = create_file_with_read(directory, name, false)?;
     stage.rename(staged, directory, name).inspect_err(|_| {
         if empty.metadata().is_ok_and(|empty| empty.len() == 0) {
             let _ = remove_temporary(directory, name, &empty);
         }
+    })
+}
+
+/// [`rename_over_empty`] for a folder. A folder replaces only an empty one, so
+/// nothing that another program puts into the new folder is lost.
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
+fn rename_over_empty_folder(
+    stage: &Dir,
+    staged: &str,
+    directory: &Dir,
+    name: &str,
+) -> io::Result<()> {
+    directory.create_dir_with(name, &private_directory_builder())?;
+    stage.rename(staged, directory, name).inspect_err(|_| {
+        // This removes only an empty folder.
+        let _ = directory.remove_dir(name);
     })
 }
 
@@ -6448,27 +6482,26 @@ fn publish_directory(
     (_parent_path, name): (&str, &str),
 ) -> io::Result<CreatedDirectory> {
     use cap_std::fs::MetadataExt;
-    #[cfg(not(target_os = "freebsd"))]
-    use rustix::fs::{RenameFlags, renameat_with};
 
     // Acquire the directory handle before anyone can reach it at its final
     // name. Nothing already at that name can be overwritten by this rename.
     const OUTPUT: &str = stage::OUTPUT;
     scratch.create_dir_with(OUTPUT, &private_directory_builder())?;
     let pinned = scratch.open_dir_nofollow(OUTPUT)?;
+    let rename = || match rename_exclusive(scratch, OUTPUT, parent, name) {
+        Err(error) if error.kind() == io::ErrorKind::Unsupported => {
+            rename_over_empty_folder(scratch, OUTPUT, parent, name)
+        }
+        renamed => renamed,
+    };
     #[cfg(target_os = "macos")]
     let publish = (|| {
         let acl = arcforge_platform_fs::inherited_acl(parent, true)?;
-        renameat_with(scratch, OUTPUT, parent, name, RenameFlags::NOREPLACE)?;
+        rename()?;
         Ok::<_, io::Error>(acl)
     })();
-    #[cfg(target_os = "linux")]
-    let publish = renameat_with(scratch, OUTPUT, parent, name, RenameFlags::NOREPLACE)
-        .map(|()| None::<()>)
-        .map_err(io::Error::from);
-    #[cfg(target_os = "freebsd")]
-    let publish =
-        arcforge_platform_fs::rename_exclusive(scratch, OUTPUT, parent, name).map(|()| None::<()>);
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    let publish = rename().map(|()| None::<()>);
     let _inheritance = match publish {
         Ok(inheritance) => inheritance,
         Err(error) => {

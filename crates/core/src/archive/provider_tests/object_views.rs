@@ -404,6 +404,141 @@ fn executable_stays_default_and_the_checked_embedded_zip_has_its_own_identity() 
     assert_eq!(read(&file, &limits).unwrap().capabilities().format.id, "pe");
 }
 
+/// `program` and `zip`, signed: `between`, and 16 bytes of certificates that
+/// the header at `directory` names.
+fn signed(program: &[u8], zip: &[u8], between: &[u8], directory: usize) -> Vec<u8> {
+    let mut b = [program, zip, between].concat();
+    let at = b.len() as u32;
+    number(&mut b, directory, at);
+    number(&mut b, directory + 4, 16);
+    b.extend(b"\x10\x00\x00\x00\x00\x02\x02\x00testdata");
+    b
+}
+
+/// The security directories of the 64-bit and the 32-bit sample.
+const SECURITY: [usize; 2] = [120 + 24 + 112 + 4 * 8, 120 + 24 + 96 + 4 * 8];
+
+/// The ZIPs that detection finds in `b`.
+fn zips(b: &[u8]) -> Vec<String> {
+    let choices = registry::builtin_registry()
+        .detect(
+            &TempArchive::new(b).path,
+            &budget(),
+            &ArchiveLimits::default(),
+        )
+        .unwrap();
+    let ids = choices.interpretations.into_iter().map(|i| i.id);
+    ids.filter(|id| id.starts_with("zip@")).collect()
+}
+
+#[test]
+fn a_signed_program_has_the_same_zip_as_the_unsigned_one() {
+    let samples = [reference!("program.bin"), reference!("library32.bin")];
+    for (program, directory) in samples.into_iter().zip(SECURITY) {
+        // The end of the ZIP is at every distance from a multiple of 8.
+        for comment in 0..9 {
+            let files = [
+                EntryFixture::stored(b"greeting.txt", b"Hello\n"),
+                EntryFixture::stored(b"docs/note.txt", b"A note\n"),
+            ];
+            let zip = zip_fixture(&files, &b"a comment"[..comment]).bytes;
+            let end = program.len() + zip.len();
+            let padding = vec![0; end.next_multiple_of(8) - end];
+            let id = format!("zip@{}", program.len());
+            let open = |b: &[u8]| {
+                let file = TempArchive::new(b);
+                let (policy, limits, budget) = (
+                    FilenamePolicy::default(),
+                    ArchiveLimits::default(),
+                    budget(),
+                );
+                let mut request = OpenRequest::new(&policy, &limits, &budget);
+                request.open_as = Some(&id);
+                let doc = registry::builtin_registry()
+                    .open_request(&file.path, &request)
+                    .unwrap();
+                assert!(!doc.capabilities().supports(ArchiveCapability::Rename));
+                let names = doc.entries.iter().map(|entry| &entry.name.display);
+                names
+                    .map(|name| (name.clone(), bytes(&doc, name)))
+                    .collect::<Vec<_>>()
+            };
+            let b = signed(program, &zip, &padding, directory);
+            assert_eq!(zips(&b), [id.as_str()], "{comment}");
+            let files = open(&b);
+            assert_eq!(files, open(&[program, &zip].concat()));
+            assert_eq!(files[0].1, b"Hello\n");
+            assert_eq!(
+                read(&TempArchive::new(&b), &ArchiveLimits::default())
+                    .unwrap()
+                    .capabilities()
+                    .format
+                    .id,
+                "pe"
+            );
+        }
+    }
+}
+
+/// Tools that sign a program with a JAR do this, so that the end record still
+/// ends the file.
+#[test]
+fn the_comment_of_a_zip_can_cover_the_signature() {
+    let program = reference!("program.bin");
+    let mut zip = zip_fixture(&[EntryFixture::stored(b"note", b"hello")], b"").bytes;
+    let padding =
+        vec![0; (program.len() + zip.len()).next_multiple_of(8) - program.len() - zip.len()];
+    let comment = zip.len() - 2;
+    zip[comment] = 16 + padding.len() as u8;
+    let b = signed(program, &zip, &padding, SECURITY[0]);
+    let id = format!("zip@{}", program.len());
+    assert_eq!(zips(&b), [id.as_str()]);
+    let file = TempArchive::new(&b);
+    let (policy, limits, budget) = (
+        FilenamePolicy::default(),
+        ArchiveLimits::default(),
+        budget(),
+    );
+    let mut request = OpenRequest::new(&policy, &limits, &budget);
+    request.open_as = Some(&id);
+    let doc = registry::builtin_registry()
+        .open_request(&file.path, &request)
+        .unwrap();
+    assert_eq!(bytes(&doc, "note"), b"hello");
+}
+
+#[test]
+fn only_a_signature_at_the_end_and_its_padding_can_follow_a_zip() {
+    let program = reference!("program.bin");
+    let zip = zip_fixture(&[EntryFixture::stored(b"note", b"hello")], b"").bytes;
+    let directory = SECURITY[0];
+    let id = format!("zip@{}", program.len());
+    assert_eq!(zips(&signed(program, &zip, &[0; 7], directory)), [id]);
+    for between in [&[0; 8][..], &[0, 0, 1], b"x"] {
+        let b = signed(program, &zip, between, directory);
+        assert_eq!(zips(&b), [""; 0], "{between:?}");
+    }
+    let whole = signed(program, &zip, &[], directory);
+    let at = (program.len() + zip.len()) as u32;
+    for (case, start, size) in [
+        ("no table", 0, 0),
+        ("ends before the end of the file", at, 8),
+        ("ends outside the file", at, 24),
+        ("overlaps the ZIP", at - 8, 24),
+        ("starts behind other bytes", at + 8, 8),
+    ] {
+        let mut b = whole.clone();
+        number(&mut b, directory, start);
+        number(&mut b, directory + 4, size);
+        assert_eq!(zips(&b), [""; 0], "{case}");
+    }
+    // The ZIP ends the file, but its last part is the table.
+    let mut b = [program, &zip].concat();
+    number(&mut b, directory, at - 16);
+    number(&mut b, directory + 4, 16);
+    assert_eq!(zips(&b), [""; 0]);
+}
+
 #[test]
 fn two_checked_zip_end_records_leave_both_choices_and_the_executable_default() {
     let mut b = reference!("program.bin").to_vec();
@@ -914,189 +1049,4 @@ fn game_exports_read_past_four_gib_without_buffering_the_gap() {
     let doc = read(&file, &Default::default()).unwrap();
     assert_eq!(doc.entries[0].local_header_offset, u64::from(u32::MAX) - 1);
     assert_eq!(bytes(&doc, "data/high.bin"), b"hello");
-}
-
-const STORED_PDF: &[u8] =
-    include_bytes!("../../../../../research/documents-debug-media/fixtures/stored-files.pdf");
-
-fn attachments(
-    file: &TempArchive,
-    limits: &ArchiveLimits,
-) -> Result<ArchiveSnapshot, ArchiveError> {
-    let policy = FilenamePolicy::default();
-    let budget = budget();
-    let mut request = OpenRequest::new(&policy, limits, &budget);
-    request.open_as = Some("pdf");
-    registry::builtin_registry().open_request(&file.path, &request)
-}
-
-#[test]
-fn pdf_exports_only_named_streams_by_declared_length_on_explicit_open() {
-    let file = TempArchive::new(STORED_PDF);
-    let limits = ArchiveLimits::default();
-    assert!(read(&file, &limits).is_err());
-    let doc = attachments(&file, &limits).unwrap();
-    assert_eq!(doc.capabilities().format.id, "pdf");
-    verify_raw_exports(
-        &file,
-        &doc,
-        STORED_PDF,
-        &[
-            ("part.bin", b"\x00\xff\x10\x0a\x01"),
-            ("readme.txt", b"Keep\nendstream\nendobj\nthese lines.\n"),
-        ],
-    );
-    let again = attachments(&file, &limits).unwrap();
-    for (name, reference) in [("part.bin", "9 0 R"), ("readme.txt", "10 0 R")] {
-        let row = exported_row(&doc, name);
-        assert!(
-            entry_properties(&doc, row)
-                .format_details
-                .iter()
-                .any(|d| d.label == "Embedded file" && d.value == reference)
-        );
-        assert_eq!(row.id, exported_row(&again, name).id);
-    }
-    for limits in [
-        ArchiveLimits {
-            max_entries: 1,
-            ..Default::default()
-        },
-        ArchiveLimits {
-            max_metadata_bytes: 64,
-            ..Default::default()
-        },
-        ArchiveLimits {
-            max_read_bytes: 24,
-            ..Default::default()
-        },
-    ] {
-        assert!(matches!(
-            attachments(&file, &limits),
-            Err(ArchiveError::LimitExceeded(_))
-        ));
-    }
-}
-
-fn patch_attachment(needle: &[u8], replacement: &[u8]) -> TempArchive {
-    let mut data = STORED_PDF.to_vec();
-    let offset = data
-        .windows(needle.len())
-        .position(|w| w == needle)
-        .unwrap();
-    assert!(needle.len() >= replacement.len());
-    data[offset..offset + needle.len()].fill(b' ');
-    data[offset..offset + replacement.len()].copy_from_slice(replacement);
-    TempArchive::new(&data)
-}
-
-#[test]
-fn pdf_exports_fail_closed_on_invalid_or_unsupported_objects() {
-    for (needle, replacement) in [
-        (b"5 0 R 6 0 R".as_slice(), b"4 0 R".as_slice()),
-        (b"5 0 R 6 0 R", b"5 0 R 5 0 R"),
-        (b"9 0 obj", b"9 1 obj"),
-        (b"/Size 5", b"/Size 4"),
-        (b"13 0 obj\n35", b"13 0 obj\n05"),
-        (b"13 0 obj\n35", b"13 0 obj\n()"),
-        (b"/Length 13 0 R", b"/Length 10 0 R"),
-        (b"/Size 13 0 R", b"/Size 14 0 R"),
-        (b"/F 9 0 R", b"/F 2 0 R"),
-        (b"/F 9 0 R", b"/F 9 1 R"),
-        (b"/Params << /Size 5 >>", b"/Filter /FlateDecode"),
-        (b"/Params << /Size 5 >>", b"/F (external.bin)"),
-        (b"/Params << /Size 5 >>", b"/Length 5"),
-        (b"/Root 1 0 R", b"/Encrypt 1"),
-        (b"startxref", b"startXref"),
-    ] {
-        let file = patch_attachment(needle, replacement);
-        assert!(
-            attachments(&file, &Default::default()).is_err(),
-            "accepted {replacement:?}"
-        );
-    }
-    let file = patch_attachment(b"part.bin", b"../x.bin");
-    let doc = attachments(&file, &Default::default()).unwrap();
-    assert_eq!(bytes(&doc, "..%2Fx.bin"), b"\x00\xff\x10\x0a\x01");
-}
-
-/// A document with one attachment list. Object 1 is the catalog and the
-/// others follow in order.
-fn pdf_document(names: &str, objects: &[Vec<u8>]) -> TempArchive {
-    let catalog = format!("<< /Type /Catalog /Names << /EmbeddedFiles << /Names {names} >> >> >>");
-    let mut out = b"%PDF-1.7\n".to_vec();
-    let mut table = format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 2);
-    for (i, body) in std::iter::once(catalog.as_bytes())
-        .chain(objects.iter().map(Vec::as_slice))
-        .enumerate()
-    {
-        table.push_str(&format!("{:010} 00000 n \n", out.len()));
-        out.extend(format!("{} 0 obj\n", i + 1).bytes());
-        out.extend(body);
-        out.extend(b"\nendobj\n");
-    }
-    let start = out.len();
-    out.extend(table.bytes());
-    out.extend(
-        format!(
-            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n",
-            objects.len() + 2
-        )
-        .bytes(),
-    );
-    TempArchive::new(&out)
-}
-
-fn embedded_file(length: &str, payload: &[u8]) -> Vec<u8> {
-    let mut out = format!("<< /Type /EmbeddedFile /Length {length} >>\nstream\n").into_bytes();
-    out.extend(payload);
-    out.extend(b"\nendstream");
-    out
-}
-
-#[test]
-fn pdf_attachment_bytes_do_not_count_as_metadata() {
-    let limits = ArchiveLimits {
-        max_metadata_bytes: 4096,
-        ..Default::default()
-    };
-    // Around the read-ahead for the stream dictionary, and well past it.
-    for size in [0, 9_000, 16_300, 16_384, 65_536] {
-        let payload = (0..size).map(|i| (i % 251) as u8).collect::<Vec<_>>();
-        let file = pdf_document(
-            "[(a) << /F (a.bin) /EF << /F 2 0 R >> >>]",
-            &[embedded_file(&size.to_string(), &payload)],
-        );
-        let doc = attachments(&file, &limits).unwrap();
-        assert_eq!(bytes(&doc, "a.bin"), payload);
-    }
-}
-
-#[test]
-fn pdf_attachment_lists_and_names_can_be_separate_objects() {
-    // The list is longer than the read-ahead for a stream dictionary.
-    let count = 700;
-    let list = (0..count)
-        .map(|i| {
-            format!(
-                "(key{i:04}) << /F {} 0 R /EF << /F {} 0 R >> >> ",
-                i * 2 + 3,
-                i * 2 + 4
-            )
-        })
-        .collect::<String>();
-    let mut objects = vec![format!("[{list}]").into_bytes()];
-    for i in 0..count {
-        objects.push(format!("(file{i:04}.txt)").into_bytes());
-        let payload = format!("attachment {i}");
-        objects.push(embedded_file(
-            &payload.len().to_string(),
-            payload.as_bytes(),
-        ));
-    }
-    let file = pdf_document("2 0 R", &objects);
-    let doc = attachments(&file, &Default::default()).unwrap();
-    assert_eq!(doc.entries.len(), count);
-    assert_eq!(bytes(&doc, "file0000.txt"), b"attachment 0");
-    assert_eq!(bytes(&doc, "file0699.txt"), b"attachment 699");
 }

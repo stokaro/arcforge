@@ -297,17 +297,22 @@ impl Names {
     /// `folder`, which is empty or ends with a slash. Gives the name and its
     /// number.
     pub fn take(&mut self, folder: &str, name: &str) -> (String, u32) {
+        self.take_from(2, folder, name)
+    }
+
+    /// Take `name`, or the first free one from `name (start).ext` on.
+    pub fn take_from(&mut self, start: u32, folder: &str, name: &str) -> (String, u32) {
         let path = |name: &str| format!("{folder}{name}").to_lowercase();
         let first = path(name);
         if !self.taken.contains(&first) {
             self.taken.insert(first);
             return (name.to_owned(), 1);
         }
-        let next = self.next.entry(first).or_insert(2);
+        let next = self.next.entry(first).or_insert(start);
         loop {
             let copy = *next;
             *next += 1;
-            let candidate = numbered(name, copy);
+            let candidate = with_number(name, copy);
             if self.taken.insert(path(&candidate)) {
                 return (candidate, copy);
             }
@@ -320,6 +325,10 @@ pub(in crate::archive) fn numbered(name: &str, copy: u32) -> String {
     if copy == 1 {
         return name.to_owned();
     }
+    with_number(name, copy)
+}
+
+fn with_number(name: &str, copy: u32) -> String {
     match name.rsplit_once('.') {
         Some((stem, ext)) if !stem.is_empty() => format!("{stem} ({copy}).{ext}"),
         _ => format!("{name} ({copy})"),

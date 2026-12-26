@@ -76,6 +76,8 @@ fn stored_and_compressed_payloads_match_their_sources() {
         example!("lzma.bin"),
         example!("lzma2.bin"),
         example!("bzip.bin"),
+        example!("signed-zip.bin"),
+        example!("signed-lzma2.bin"),
     ] {
         verify(&TempArchive::new(source), false);
     }
@@ -161,6 +163,12 @@ fn corrupt_loader_packet_header_and_truncated_data_are_not_program_views() {
     newer[setup + 23] = b'7';
     let result = read(&TempArchive::new(&newer), &Default::default());
     assert!(matches!(result, Err(ArchiveError::Unsupported(_))));
+}
+
+#[test]
+fn a_signed_installer_ends_where_its_certificate_table_starts() {
+    super::nsis::check_signed(example!("signed-zip.bin"), example!("zip.bin"));
+    super::nsis::check_signed(example!("signed-lzma2.bin"), example!("lzma2.bin"));
 }
 
 fn modify_table(edit: impl FnOnce(&mut [u8])) -> Vec<u8> {

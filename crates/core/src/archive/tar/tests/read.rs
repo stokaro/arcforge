@@ -904,7 +904,9 @@ fn hash_gives_the_sha256_of_a_tar_that_records_no_checksum() {
 
 #[test]
 fn every_compressed_tar_suffix_opens_in_one_step() {
-    use super::super::super::stream::{CompressWriter, StreamFormat, StreamWriteOptions};
+    use super::super::super::stream::{
+        CompressWriter, StreamFormat, StreamWriteOptions, lz4_tests,
+    };
 
     let tar = sample();
     let write = |format: StreamFormat| {
@@ -935,6 +937,18 @@ fn every_compressed_tar_suffix_opens_in_one_step() {
         bytes
     };
     let compress = unix_compress(&tar);
+    let lz4 = lz4_tests::Writer {
+        linked: true,
+        part: 1000,
+        ..Default::default()
+    };
+    // One that is longer than what detection reads.
+    let skippable = |rest: Vec<u8>| {
+        let mut bytes = 0x184d_2a50_u32.to_le_bytes().to_vec();
+        bytes.extend(700_u32.to_le_bytes());
+        bytes.resize(708, 0);
+        [bytes, rest].concat()
+    };
     let folder = Folder::new();
     for (name, bytes, compression) in [
         ("a.tar.gz", write(StreamFormat::Gzip), "gzip stream"),
@@ -946,6 +960,15 @@ fn every_compressed_tar_suffix_opens_in_one_step() {
         ("a.tar.zst", write(StreamFormat::Zstd), "Zstandard stream"),
         ("a.tzst", write(StreamFormat::Zstd), "Zstandard stream"),
         ("a.tar.lz", write(StreamFormat::Lzip), "LZIP stream"),
+        ("a.tar.lz4", lz4.frame(&tar), "LZ4 stream"),
+        ("a.tlz4", lz4.frame(&tar), "LZ4 stream"),
+        ("b.tar.lz4", lz4_tests::legacy(&tar), "LZ4 stream"),
+        ("c.tar.zst", skippable(lz4.frame(&tar)), "LZ4 stream"),
+        (
+            "c.tar.lz4",
+            skippable(write(StreamFormat::Zstd)),
+            "Zstandard stream",
+        ),
         ("a.tar.Z", compress.clone(), "Unix compress (.Z) stream"),
         ("a.tar.lzma", lzma.clone(), "LZMA (.lzma) stream"),
         ("a.tar.br", write(StreamFormat::Brotli), "Brotli stream"),

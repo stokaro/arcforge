@@ -203,8 +203,9 @@ their original resources. The icon points back to the group and the
 separate icon image. Each original entry keeps its source bytes and has
 no transformation label. Run
 `cargo test --locked -p arcforge-core --lib object_views::` to check the
-pairs, the [stored game files and lumps](research/game-archives.md#stored-resources-in-arcforge)
-and the [stored PDF attachments](research/documents-debug-media.md#stored-pdf-attachments-in-arcforge).
+pairs and the [stored game files and lumps](research/game-archives.md#stored-resources-in-arcforge).
+The [PDF cases](pdf.md#evidence) read stored attachments and a document
+encrypted with AES-256.
 The [firmware examples](firmware-files.md) connect each converted HEX range
 to the source lines and each LZMA child to the original section and offset
 in the decoded stream. Both original and decoded exports must also match
@@ -396,8 +397,9 @@ process, on first use: `flate2` (Deflate), `bzip2`, `lzma-rust2` (LZMA and
 LZMA2), `ruzstd` (Zstandard) and `brotli`. Each check decodes rows of
 `tests/fixtures/stream-corpus.txt` that reference tools wrote and compares
 the result with the payload's SHA-256, then encodes a payload at the lowest
-level ArcForge writes and decodes it again. `deflate64` and `ppmd-rust`,
-which only read ZIP entries, decode an entry that 7-Zip wrote
+level ArcForge writes and decodes it again. `lz4_flex` only reads, and decodes
+a row of the corpus and a block of an Apple Archive. `deflate64` and
+`ppmd-rust`, which only read ZIP entries, decode an entry that 7-Zip wrote
 (`tests/fixtures/zip-method-corpus.hex`). Unix compress is ArcForge's own
 code and is covered by the stream tests.
 

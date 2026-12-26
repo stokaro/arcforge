@@ -296,6 +296,44 @@ fn a_plan_that_cannot_be_carried_out_stops_the_command_before_it_starts() {
     assert_eq!(after, before);
 }
 
+/// An extraction gives the files in a PDF and never its pages (#1072).
+#[test]
+fn a_pdf_is_never_taken_for_extracted_or_converted() {
+    let fixture = folder();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/pdf/files.pdf");
+    fs::copy(source, fixture.0.join("in/report.pdf")).unwrap();
+    let before = census(&fixture.0);
+    let open = ["in/report.pdf", "--open-as", "pdf"];
+    for (command, args) in [
+        (
+            "extract",
+            &["-o", "out/files", "--after-move-sources", "done"][..],
+        ),
+        ("extract", &["-o", "out/files", "--after-trash-sources"]),
+        ("convert", &["--format", "zip", "--output", "out/files.zip"]),
+    ] {
+        let args = [&[command], &open[..], args].concat();
+        let output = run(&fixture, &args);
+        assert_ne!(output.status.code(), Some(0), "{args:?}");
+        assert_eq!(census(&fixture.0), before, "{args:?}");
+        let error = text(&output.stderr);
+        // FreeBSD has no Trash, and Linux may lack the program for it. The
+        // command stops there before it opens the document.
+        let no_trash = args.contains(&"--after-trash-sources")
+            && error.contains("nothing can be moved to the Trash");
+        assert!(
+            no_trash || error.contains("the pages of the document"),
+            "{error}"
+        );
+    }
+    let output = run(
+        &fixture,
+        &["extract", open[0], open[1], open[2], "-o", "out/files"],
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert!(fixture.0.join("out/files/notes.txt").exists());
+}
+
 #[test]
 fn a_dry_run_shows_the_plan_and_runs_nothing() {
     let fixture = folder();

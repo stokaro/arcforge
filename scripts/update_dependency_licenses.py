@@ -238,6 +238,7 @@ def main() -> None:
     files += list(ROOT.glob("crates/*/Cargo.toml")) + list(ROOT.glob("apps/*/Cargo.toml")) + [ROOT / "xtask/Cargo.toml"]
     files += list(ROOT.glob("crates/*/assets/fonts/*.ttf"))
     files += [ROOT / "vendor/hayro-syntax/Cargo.toml", *sorted((ROOT / "vendor/hayro-syntax").glob("LICENSE*"))]
+    files += [ROOT / "vendor/hayro-font/Cargo.toml", *sorted((ROOT / "vendor/hayro-font").rglob("LICENSE*"))]
     files += [ROOT / "vendor/accesskit_macos/Cargo.toml", *sorted((ROOT / "vendor/accesskit_macos").glob("LICENSE*"))]
     files += [ROOT / "vendor/eframe/Cargo.toml", ROOT / "vendor/eframe/LICENSE-MIT"]
     files += [ROOT / "vendor/lzma-rust2/Cargo.toml", ROOT / "vendor/lzma-rust2/LICENSE"]

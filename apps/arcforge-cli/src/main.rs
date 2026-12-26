@@ -3052,6 +3052,9 @@ fn open_failure(path: &Path, error: ArchiveError, json: bool) -> Output {
     if diagnosis.failure.can_scan() {
         text.push_str("Use --scan-entries to list and extract the entries that are there.\n");
     }
+    if let Some(format) = diagnosis.failure.contents_format() {
+        text.push_str(&format!("List the files in it with --open-as {format}.\n"));
+    }
     if let Some(hint) = error_hint(&error) {
         text.push_str(&hint);
     }

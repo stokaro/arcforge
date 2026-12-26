@@ -10,10 +10,10 @@
 use std::fs::File;
 use std::sync::Arc;
 
+use super::program::pe_offset;
 use super::provider::BudgetReader;
 use super::registry::{ProgramArchive, ProgramSearch};
 use super::source::{ReadMeter, ReadSource, SourceSlice, SourceWindow, group_digits};
-use super::views::pe_offset;
 use super::{
     ArchiveError, ArchiveLimits, CancellationToken, FormatDetail, ace, arc, arj, lha, program, tar,
 };
@@ -161,27 +161,6 @@ fn dos_end(header: &[u8]) -> Option<u64> {
     (pages * 512).checked_sub(unused).filter(|&end| end >= 28)
 }
 
-/// The end of a Linux program without debug data is that of the table of its
-/// sections.
-fn elf_end(header: &[u8]) -> Option<u64> {
-    let bytes = |at: usize, count: usize| {
-        let bytes = header.get(at..at + count)?;
-        Some(
-            bytes
-                .iter()
-                .rev()
-                .fold(0_u64, |value, &byte| value << 8 | u64::from(byte)),
-        )
-    };
-    // The class, and the order of the bytes.
-    let (table, size) = match header.get(4..6)? {
-        [1, 1] => (bytes(0x20, 4)?, 0x2e),
-        [2, 1] => (bytes(0x28, 8)?, 0x3a),
-        _ => return None,
-    };
-    table.checked_add(bytes(size, 2)? * bytes(size + 2, 2)?)
-}
-
 /// The end of a 32-bit program for DOS extenders (`LE`) or OS/2 (`LX`), whose
 /// header is at `offset`. Its pages are the last thing in the file.
 fn linear_end(reader: &mut BudgetReader, offset: u64) -> Result<Option<u64>, ArchiveError> {
@@ -260,7 +239,7 @@ fn places(reader: &mut BudgetReader) -> Result<Vec<Place>, ArchiveError> {
             _ => after(end),
         }));
     } else if header.starts_with(b"\x7fELF") {
-        places.extend(elf_end(header).map(after));
+        places.extend(program::end_of_object(reader)?.map(after));
     } else if old_program("a.com", header).is_some() {
         places.push((0, SEARCHED, None));
     }

@@ -18,11 +18,14 @@ const TAIL: u64 = 22 + u16::MAX as u64;
 /// What ArcForge opens, for a file it does not: a family for every format
 /// record that offers to list.
 const OPENED: &str = if EVERY_FORMAT {
-    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, StuffIt archives, ARJ, ARC and ACE archives, CHM help files, InstallShield cabinets, InstallShield 3 archives, OLE compound files, MSI and MSM databases, NSIS, Inno Setup, InstallShield, install4j, Wise and CreateInstall installers, PE resources, object files, Intel HEX records, UEFI firmware files, Quake PAK and WAD files, Valve VPK, FreeSpace VP, Homeworld BIG, Relic SGA and Zanzarah PAK archives, Egosoft X catalogs and packed files, maps of Quake and Source games, MPQ archives, Unity bundles, Godot PCK files, Ren'Py archives, RPG Maker archives, ASAR archives of Electron apps, files attached to PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, Outlook PST and OST files, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
+    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, StuffIt archives, ARJ, ARC and ACE archives, CHM help files, InstallShield cabinets, InstallShield 3 archives, OLE compound files, MSI and MSM databases, NSIS, Inno Setup, InstallShield, install4j, Wise and CreateInstall installers, PE resources, object files, Intel HEX records, UEFI firmware files, Quake PAK and WAD files, Valve VPK, FreeSpace VP, Homeworld BIG, Relic SGA and Zanzarah PAK archives, Egosoft X catalogs and packed files, maps of Quake and Source games, MPQ archives, Unity bundles, Godot PCK files, Ren'Py archives, RPG Maker archives, ASAR archives of Electron apps, files inside PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, Outlook PST and OST files, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
 } else {
     "ArcForge Unpacker Free opens ZIP archives and TAR archives compressed with gzip (.tar.gz and .tgz)."
 };
 const EVERY_FORMAT: bool = BuildVariant::CURRENT.has(EditionFeature::EveryFormat);
+
+/// The format of a PDF that was opened as the list of its files.
+const PDF_DOCUMENT: &str = "PDF document";
 
 /// What kept a file from opening.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -144,6 +147,9 @@ impl OpenFailure {
     pub fn summary(&self, name: &str) -> String {
         match self {
             Self::Empty => format!("“{name}” is empty."),
+            Self::NotArchive { .. } if self.contents_format().is_some() => {
+                format!("“{name}” is not an archive, but ArcForge can look inside.")
+            }
             Self::NotArchive {
                 content: Some(content),
             } => {
@@ -228,6 +234,11 @@ impl OpenFailure {
     pub fn explanation(&self) -> String {
         match self {
             Self::Empty => "The file has no content. It may not have finished downloading or copying.".into(),
+            Self::NotArchive {
+                content: Some(content),
+            } if self.contents_format().is_some() => format!(
+                "This is {content}. It can have files in it, such as attachments, images and scripts, and ArcForge can list and extract them. To read its pages, open it in the application for this kind of file."
+            ),
             Self::NotArchive { content: Some(_) } if self.type_example().is_some() => {
                 "Open it in the application for this kind of file instead.".into()
             }
@@ -270,6 +281,9 @@ impl OpenFailure {
                 evidence: PasswordEvidence::Checksum,
             } => "The password is wrong, or the archive is damaged: this format cannot tell the two apart. Enter the password again. The archive was not changed.".into(),
             Self::PasswordRequired { .. } => "Even its list of entries is encrypted, so it opens only with its password.".into(),
+            Self::BrokenArchive { format, problem } if *format == PDF_DOCUMENT => {
+                format!("The files in this PDF cannot be listed: {problem}. The file was not changed.")
+            }
             Self::BrokenArchive { format, problem } => format!(
                 "This {format} archive cannot be read: {problem}. The file was not changed."
             ),
@@ -351,6 +365,18 @@ impl OpenFailure {
         matches!(self, Self::Incomplete | Self::Damaged { .. })
     }
 
+    /// The format that lists the files inside a document that is no archive,
+    /// when it is opened as that format: `pdf` for a PDF. A document never
+    /// opens like this on its own.
+    pub fn contents_format(&self) -> Option<&'static str> {
+        match self {
+            Self::NotArchive {
+                content: Some("a PDF document"),
+            } if EVERY_FORMAT => Some("pdf"),
+            _ => None,
+        }
+    }
+
     /// A file name whose extension the platforms map to the usual
     /// application for what the file contains, such as "document.pdf", so
     /// the file can be opened by its content rather than by its own name: a
@@ -389,6 +415,7 @@ impl OpenFailure {
             | Self::PasswordRequired {
                 format: Some(format),
             } => match *format {
+                PDF_DOCUMENT => Some("document.pdf"),
                 "7-Zip" => Some("archive.7z"),
                 "RAR" => Some("archive.rar"),
                 "gzip" => Some("archive.gz"),
@@ -400,6 +427,7 @@ impl OpenFailure {
                 "ARJ" => Some("archive.arj"),
                 "ACE" => Some("archive.ace"),
                 "lzip" => Some("archive.lz"),
+                "LZ4" => Some("archive.lz4"),
                 "tar" => Some("archive.tar"),
                 "LHA" => Some("archive.lzh"),
                 // XAR is also the macOS installer package, RPM a Linux
@@ -603,6 +631,7 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "CHM" => "chm",
         "LHA" => "lha",
         "lzip" => "lzip",
+        "LZ4" => "lz4",
         "RPM" => "rpm",
         // TAR has a record per layout; one provider reads all three.
         "tar" => "tar-ustar",
@@ -740,6 +769,22 @@ fn classify(found: Found, error: &ArchiveError) -> OpenFailure {
             },
         },
         Content::Archive(format) => OpenFailure::UnsupportedFormat { format },
+        // Only a document that was opened as the list of its files gets this
+        // far with an error of its reader.
+        Content::Other("a PDF document") if *error != super::registry::unrecognized() => {
+            match error {
+                ArchiveError::InvalidArchive(problem) => OpenFailure::BrokenArchive {
+                    format: PDF_DOCUMENT,
+                    problem: problem.clone(),
+                },
+                ArchiveError::Unsupported(reason) => OpenFailure::Other {
+                    reason: capitalized(reason),
+                },
+                other => OpenFailure::Other {
+                    reason: other.to_string(),
+                },
+            }
+        }
         Content::Other(content) => OpenFailure::NotArchive {
             content: Some(content),
         },
@@ -894,6 +939,8 @@ fn recognize(head: &[u8]) -> Content {
         (b"StuffIt?", "StuffIt X"),
         (b"ITSF", "CHM"),
         (b"LZIP", "lzip"),
+        (b"\x04\x22\x4d\x18", "LZ4"),
+        (b"\x02\x21\x4c\x18", "LZ4"),
         (b"\xed\xab\xee\xdb", "RPM"),
         (b"\x34\x12\xaa\x55", "Valve VPK"),
         (b"VBSP", "Source map"),
@@ -921,8 +968,7 @@ fn recognize(head: &[u8]) -> Content {
         return Content::Archive("ASAR");
     }
     let other = [
-        (&b"%PDF-"[..], "a PDF document"),
-        (b"\x89PNG\r\n\x1a\n", "a PNG image"),
+        (&b"\x89PNG\r\n\x1a\n"[..], "a PNG image"),
         (b"\xff\xd8\xff", "a JPEG image"),
         (b"GIF87a", "a GIF image"),
         (b"GIF89a", "a GIF image"),
@@ -957,6 +1003,9 @@ fn recognize(head: &[u8]) -> Content {
     if at(4, b"ftyp") {
         return Content::Other("a video or audio file");
     }
+    if is_pdf(head) {
+        return Content::Other("a PDF document");
+    }
     let text = head.strip_prefix(b"\xef\xbb\xbf").unwrap_or(head);
     if !text.is_empty() && text_like(text) {
         let lower = text
@@ -974,6 +1023,23 @@ fn recognize(head: &[u8]) -> Content {
         return Content::Other("a text file");
     }
     Content::Unknown
+}
+
+/// Whether the file is a PDF. Some have the header of a mail or of a download
+/// before the document, and PDF viewers open them.
+fn is_pdf(head: &[u8]) -> bool {
+    const MARK: &[u8] = b"%PDF-";
+    if head.starts_with(MARK) {
+        return true;
+    }
+    let start = &head[..head.len().min(1024)];
+    let Some(at) = start.windows(MARK.len()).position(|bytes| bytes == MARK) else {
+        return false;
+    };
+    // A text about PDF has the mark too, and no version or objects after it.
+    let rest = &head[at + MARK.len()..];
+    let is_version = matches!(rest, [b'1'..=b'2', b'.', b'0'..=b'9', ..]);
+    is_version && rest.windows(4).any(|bytes| bytes == b" obj")
 }
 
 /// UTF-8 without control characters other than whitespace. The head may end
@@ -1182,6 +1248,30 @@ mod tests {
     }
 
     #[test]
+    fn a_pdf_after_other_bytes_is_a_pdf() {
+        let document = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n";
+        for (before, is_pdf) in [
+            ("Content-Type: application/pdf\r\n\r\n".to_owned(), true),
+            ("\0".repeat(1019), true),
+            ("\0".repeat(1020), false),
+        ] {
+            let failure = failure((before.clone() + document).as_bytes(), unrecognized());
+            let content = Some("a PDF document");
+            let found = failure == OpenFailure::NotArchive { content };
+            assert_eq!(found, is_pdf, "{before:?}: {failure:?}");
+        }
+        // A text about the format is a text.
+        let content = Some("a text file");
+        assert_eq!(
+            failure(
+                b"A PDF starts with %PDF-1.7, for example.\n",
+                unrecognized()
+            ),
+            OpenFailure::NotArchive { content }
+        );
+    }
+
+    #[test]
     fn a_zip_without_its_end_is_incomplete_and_with_it_damaged() {
         let local = b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x01\0\0\0a";
         let missing_end = ArchiveError::Unsupported(
@@ -1198,6 +1288,35 @@ mod tests {
                 problem: "central directory offset is out of range".into()
             }
         );
+    }
+
+    #[test]
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
+    fn a_pdf_offers_the_list_of_its_files_until_that_fails() {
+        let document = failure(b"%PDF-1.7\n...", unrecognized());
+        assert_eq!(document.contents_format(), Some("pdf"));
+        assert_eq!(
+            document.summary("report.pdf"),
+            "“report.pdf” is not an archive, but ArcForge can look inside."
+        );
+        assert!(
+            document
+                .explanation()
+                .starts_with("This is a PDF document.")
+        );
+        assert!(document.explanation().contains("attachments"));
+        let problem = "the encryption record of the PDF is damaged".to_owned();
+        let broken = failure(
+            b"%PDF-1.7\n...",
+            ArchiveError::InvalidArchive(problem.clone()),
+        );
+        assert_eq!(broken.contents_format(), None);
+        assert!(!broken.summary("report.pdf").contains("look inside"));
+        assert_eq!(broken.type_example(), Some("document.pdf"));
+        assert!(broken.explanation().contains(&problem));
+        assert!(!broken.explanation().contains("archive"));
+        let image = failure(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR", unrecognized());
+        assert_eq!(image.contents_format(), None);
     }
 
     #[test]
@@ -1298,7 +1417,7 @@ mod tests {
                 "renpy" => "Ren'Py archives",
                 "rpg-maker" => "RPG Maker archives",
                 "asar" => "ASAR archives",
-                "pdf" => "files attached to PDF documents",
+                "pdf" => "files inside PDF documents",
                 "mbr" | "gpt" | "apm" | "raw-disk" | "fat" | "exfat" | "ntfs" | "ext2" | "ext3"
                 | "ext4" | "hfs" | "hfsplus" | "hfsx" | "apfs" | "apfs-snapshots" | "vdi"
                 | "vhd" | "vhdx" | "vmdk" | "qcow" | "qcow2" | "dmg" | "cramfs" | "squashfs"

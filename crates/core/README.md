@@ -8,7 +8,7 @@ no user interface dependency and works without a display server.
 It detects, lists, tests, extracts, creates and edits archives: ZIP and
 ZIP64, 7z, RAR 1.3 to 7, TAR (plain or compressed), WIM, CAB, AR, CPIO, XAR,
 installer packages, and single files compressed with gzip, bzip2, XZ, LZMA,
-Zstandard, Brotli, lzip and others.
+Zstandard, LZ4, Brotli, lzip and others.
 [Format support](https://github.com/stokaro/arcforge/blob/main/docs/formats.md)
 says what each format can do and how it is tested.
 

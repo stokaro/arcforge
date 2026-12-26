@@ -387,6 +387,7 @@ dependencies = [
  "sha1",
  "sha2 0.10.9",
  "sha3",
+ "twox-hash",
  "unicode-normalization",
  "zeroize",
  "zlib-rs",
@@ -608,7 +609,9 @@ dependencies = [
  "dirs",
  "egui",
  "flate2",
+ "fontique",
  "hayro",
+ "hayro-font",
  "image",
  "jiff",
  "open",
@@ -2800,8 +2803,6 @@ dependencies = [
 [[package]]
 name = "hayro-font"
 version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7280853684e279fa21a972f6d7da39df7a4833a055c27fa5af95412b721a6c08"
 dependencies = [
  "bitflags 2.13.2",
  "hayro-cmap",

@@ -424,11 +424,14 @@ fn an_interrupted_zip_save_as_never_loses_the_new_file() {
             drop(snapshot);
             let case = format!("{lacks:?} {step:?}");
             // Only a file system without both has placeholders.
-            assert_eq!(
-                crashed,
-                step != Step::Placeholder || lacks == Lacks::HardLinksAndExclusiveRename,
-                "{case}"
-            );
+            let placeholder = match lacks {
+                Lacks::Nothing => false,
+                Lacks::HardLinks => {
+                    !test_file_system::system_renames_exclusively(&place.archives())
+                }
+                Lacks::HardLinksAndExclusiveRename => true,
+            };
+            assert_eq!(crashed, step != Step::Placeholder || placeholder, "{case}");
             check_after(
                 &place,
                 &target,

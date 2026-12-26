@@ -95,6 +95,7 @@ fn format_of(name: &str) -> StreamFormat {
         "zstd" => StreamFormat::Zstd,
         "brotli" => StreamFormat::Brotli,
         "lzip" => StreamFormat::Lzip,
+        "lz4" => StreamFormat::Lz4,
         "compress" => StreamFormat::Compress,
         "deflate-raw" => StreamFormat::DeflateRaw,
         "lzma2-raw" => StreamFormat::Lzma2Raw,
@@ -192,7 +193,7 @@ fn every_independent_fixture_decodes_to_its_payload_or_its_typed_failure() {
             assert_eq!(
                 result.unwrap_err(),
                 StreamFailure::NeedsDictionary {
-                    id: Some(id.parse().unwrap())
+                    id: (id != "none").then(|| id.parse().unwrap())
                 },
                 "{}",
                 fixture.name
@@ -226,15 +227,17 @@ fn concatenated_members_and_frames_all_decode_and_are_counted() {
         "bzip2/two-streams.bz2",
         "lzip/two-members.lz",
         "zstd/two-frames.zst",
+        "lz4/two-frames.lz4",
     ] {
         let (decoded, _) = decode_all(format_of(name), &corpus.get(name).bytes).unwrap();
         assert_eq!(decoded.members, 2, "{name}");
         assert!(decoded.checked, "{name}");
     }
     // A skippable frame is not a member.
-    let (decoded, _) =
-        decode_all(StreamFormat::Zstd, &corpus.get("zstd/skippable.zst").bytes).unwrap();
-    assert_eq!(decoded.members, 1);
+    for (name, skipped) in [("zstd/skippable.zst", 1), ("lz4/skippable.lz4", 2)] {
+        let (decoded, _) = decode_all(format_of(name), &corpus.get(name).bytes).unwrap();
+        assert_eq!((decoded.members, decoded.skipped), (1, skipped), "{name}");
+    }
 }
 
 #[test]
@@ -249,6 +252,13 @@ fn checked_says_whether_a_format_check_covered_the_data() {
         ("lzip/text.lz", true),
         ("zstd/checksum.zst", true),
         ("zstd/no-checksum.zst", false),
+        ("lz4/checksums.lz4", true),
+        ("lz4/text.lz4", true),
+        ("lz4/no-checks.lz4", false),
+        // The bit that says how to read a block has no check.
+        ("lz4/block-checks.lz4", false),
+        ("lz4/legacy.lz4", false),
+        ("lz4/legacy-and-frame.lz4", false),
         ("lzma/text.lzma", false),
         ("brotli/text.br", false),
         ("compress/text.Z", false),
@@ -298,6 +308,8 @@ fn payload_names_drop_the_suffix_and_never_take_a_path() {
     assert_eq!(name(StreamFormat::Xz, "/tmp/backup.txz"), "backup.tar");
     assert_eq!(name(StreamFormat::Zstd, "/tmp/log.zst"), "log");
     assert_eq!(name(StreamFormat::Compress, "/tmp/old.Z"), "old");
+    assert_eq!(name(StreamFormat::Lz4, "/tmp/log.LZ4"), "log");
+    assert_eq!(name(StreamFormat::Lz4, "/tmp/backup.tlz4"), "backup.tar");
     assert_eq!(name(StreamFormat::Gzip, "/tmp/download"), "download.out");
     assert_eq!(
         name(StreamFormat::Gzip, "/tmp/report.pdf"),
@@ -348,6 +360,14 @@ fn damaged_checks_name_the_check_that_failed() {
         check("zstd/checksum.zst", 1),
         mismatch("Zstandard content checksum")
     );
+    assert_eq!(
+        check("lz4/checksums.lz4", 1),
+        mismatch("LZ4 content checksum")
+    );
+    assert_eq!(
+        check("lz4/checksums.lz4", 9),
+        mismatch("LZ4 block checksum")
+    );
     // libbzip2 reports a bad stream CRC like bad data.
     assert!(matches!(
         check("bzip2/text.bz2", 3),
@@ -366,6 +386,9 @@ fn a_cut_short_stream_is_truncated() {
         "lzma/text.lzma",
         "lzip/text.lz",
         "zstd/checksum.zst",
+        "lz4/checksums.lz4",
+        "lz4/linked.lz4",
+        "lz4/legacy.lz4",
         "brotli/text.br",
     ] {
         let bytes = &corpus.get(name).bytes;
@@ -393,6 +416,8 @@ fn bytes_after_the_last_member_are_trailing_data() {
         "lzma/text.lzma",
         "lzip/text.lz",
         "zstd/checksum.zst",
+        "lz4/checksums.lz4",
+        "lz4/legacy.lz4",
         "brotli/text.br",
     ] {
         let mut bytes = corpus.get(name).bytes.clone();
@@ -596,6 +621,7 @@ fn input_time_and_cancellation_budgets_stop_decoding() {
         "gzip/zeros.gz",
         "xz/zeros.xz",
         "zstd/zeros.zst",
+        "lz4/zeros.lz4",
         "brotli/zeros.br",
         "compress/zeros.Z",
     ] {
@@ -1316,6 +1342,41 @@ fn info_shows_the_facts_each_format_records() {
             "Block size: 900000 bytes"
         ]
     );
+    // The frame after the skippable one is what Info describes.
+    for (name, file, check, block) in [
+        (
+            "lz4/checksums.lz4",
+            "f.lz4",
+            "XXH32 content checksum of each frame and XXH32 of each block",
+            "64 KiB",
+        ),
+        (
+            "lz4/skippable.lz4",
+            "g.lz4",
+            "XXH32 content checksum of each frame",
+            "64 KiB",
+        ),
+        (
+            "lz4/block-checks.lz4",
+            "h.lz4",
+            "XXH32 of each block, none of the whole content",
+            "64 KiB",
+        ),
+        (
+            "lz4/block-1m.lz4",
+            "i.lz4",
+            "XXH32 content checksum of each frame",
+            "1 MiB",
+        ),
+        ("lz4/no-checks.lz4", "j.lz4", "None", "64 KiB"),
+        ("lz4/legacy.lz4", "k.lz4", "None", "8 MiB"),
+    ] {
+        assert_eq!(
+            details(name, file),
+            [format!("Check: {check}"), format!("Block size: {block}")],
+            "{name}"
+        );
+    }
 }
 
 #[test]
@@ -1755,6 +1816,16 @@ fn writing_a_stream_refuses_what_it_cannot_write_faithfully() {
             level: 1,
         }),
     ));
+    assert_eq!(CreateFormat::stream(StreamFormat::Lz4), None);
+    unsupported(create(
+        &folder,
+        &input,
+        "a.lz4",
+        CreateFormat::Stream(StreamWriteOptions {
+            format: StreamFormat::Lz4,
+            level: 1,
+        }),
+    ));
     // A stream holds one file.
     let cancel = CancellationToken::new();
     let limits = StreamLimits::default();
@@ -2044,6 +2115,67 @@ fn detection_and_headers_match_what_the_records_say() {
         StreamFormat::from_name("page.br", &corpus.get("brotli/text.br").bytes),
         Some(StreamFormat::Brotli)
     );
+}
+
+#[test]
+fn a_skippable_frame_hides_neither_lz4_nor_zstandard() {
+    let corpus = corpus();
+    let folder = Folder::new();
+    let skippable = |size: u32| {
+        let mut frame = 0x184d_2a50_u32.to_le_bytes().to_vec();
+        frame.extend(size.to_le_bytes());
+        frame.resize(8 + size as usize, 0x28);
+        frame
+    };
+    let zstd = &corpus.get("zstd/checksum.zst").bytes;
+    for (size, small) in [
+        (0, true),
+        (100, true),
+        (400, true),
+        (600, false),
+        (100_000, false),
+    ] {
+        for (start, frame, format) in [
+            (skippable(size), &corpus.get("lz4/text.lz4").bytes, "lz4"),
+            (
+                [skippable(size), skippable(3)].concat(),
+                &corpus.get("lz4/legacy.lz4").bytes,
+                "lz4",
+            ),
+            (skippable(size), zstd, "zstd"),
+        ] {
+            let file = [&start, frame].map(Vec::as_slice).concat();
+            // Detection reads only the start, and opening finds the frame.
+            let start = &file[..file.len().min(512)];
+            let expected = if small { format } else { "zstd" };
+            assert_eq!(StreamFormat::detect("a.bin", start).unwrap().id(), expected);
+            for name in ["a.lz4", "a.zst", "a.bin"] {
+                let snapshot = open(&folder.write(name, &file)).unwrap();
+                assert_eq!(snapshot.capabilities().format.id, format, "{size} {name}");
+                let limits = ArchiveLimits::default();
+                let bytes = preview_entry(&snapshot, 0, &limits, &CancellationToken::new())
+                    .unwrap()
+                    .bytes;
+                assert_eq!(hex(&Sha256::digest(&bytes)), corpus.payloads["text"].1);
+            }
+        }
+    }
+    // The start of a skippable frame alone names no other format.
+    let start = skippable(9);
+    for keep in 0..start.len() {
+        let expected = (keep >= 4).then_some(StreamFormat::Zstd);
+        assert_eq!(StreamFormat::from_signature(&start[..keep]), expected);
+    }
+    // The magic number of a legacy frame needs the size of a block after it.
+    let legacy = |size: u32| {
+        let start = [0x184c_2102_u32.to_le_bytes(), size.to_le_bytes()].concat();
+        StreamFormat::from_signature(&start)
+    };
+    assert_eq!(legacy(700), Some(StreamFormat::Lz4));
+    assert_eq!(legacy(0x184d_2204), Some(StreamFormat::Lz4));
+    for size in [0, 9 << 20, u32::MAX] {
+        assert_eq!(legacy(size), None);
+    }
 }
 
 #[test]

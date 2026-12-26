@@ -86,8 +86,8 @@ def xdotool(*args):
     ).strip()
 
 
-def wait_for(description, ready):
-    deadline = time.monotonic() + 20
+def wait_for(description, ready, seconds=20):
+    deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         if result := ready():
             return result
@@ -111,6 +111,28 @@ def visible_window(process, title):
     return wait_for(f"the {title} window", find)
 
 
+def begin_drag(window, began):
+    """Press and move until GTK starts the drag.
+
+    A new window can be visible before GTK handles its input, and the press is
+    lost then. A drag that began is never repeated.
+    """
+    attempts = 4
+    for attempt in range(1, attempts + 1):
+        xdotool("mousemove", "--sync", "--window", window, 95, 55)
+        # Hold the press before crossing GTK's drag threshold.
+        xdotool("mousedown", 1, "sleep", 0.25)
+        xdotool("mousemove", "--sync", "--window", window, 135, 55)
+        try:
+            wait_for("the GTK drag to begin", began, seconds=5)
+            return
+        except RuntimeError:
+            if attempt == attempts:
+                raise
+            xdotool("mouseup", 1)
+            print(f"The GTK drag did not begin in attempt {attempt}", file=sys.stderr)
+
+
 def native_drop(path, target, output):
     log = output / f"{path.suffix[1:]}-drag-source.log"
 
@@ -121,12 +143,8 @@ def native_drop(path, target, output):
         window = visible_window(source, SOURCE_TITLE)
         xdotool("windowmove", window, 28, 180)
         xdotool("windowactivate", "--sync", window)
-        xdotool("mousemove", "--sync", "--window", window, 95, 55)
         try:
-            # Hold the press before crossing GTK's drag threshold.
-            xdotool("mousedown", 1, "sleep", 0.25)
-            xdotool("mousemove", "--sync", "--window", window, 135, 55)
-            wait_for("the GTK drag to begin", lambda: source_reported("began"))
+            begin_drag(window, lambda: source_reported("began"))
             xdotool("mousemove", "--sync", "--window", target, 390, 350)
             wait_for("the X11 target to accept the file", lambda: source_reported("accepted-copy"))
         finally:

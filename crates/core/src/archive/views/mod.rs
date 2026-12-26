@@ -8,11 +8,12 @@ mod image;
 mod index;
 pub(in crate::archive) mod mac;
 pub(in crate::archive) mod mail;
-mod objects;
+pub(in crate::archive) mod objects;
 mod pdf;
 mod resources;
 mod session;
 
+use super::program::{PE_PROBE, pe_header, pe_offset};
 use super::registry::{ArchiveProvider, OpenedArchive, ProviderSource, SignatureProbe};
 use super::source::{HostFile, ReadSource};
 use super::zip_metadata::policy::EXTRACT_DEFAULT;
@@ -21,7 +22,7 @@ use super::{
     FilenamePolicy, FormatCapabilities, MetadataOperation, MetadataPolicy, OpenProgressSink,
     ProviderDescriptor,
 };
-use index::{Index, Span, le16, le32};
+use index::{Index, Span};
 use std::sync::Arc;
 
 pub(super) const PROVIDER: &str = "object-views-rs";
@@ -76,9 +77,21 @@ impl ObjectProvider {
             label: "Quake PAK and WAD".into(),
             ..objects.clone()
         };
+        let codecs = [
+            "stored",
+            "deflate",
+            "lzw",
+            "run-length",
+            "ascii85",
+            "ascii-hex",
+        ];
         let pdf = FormatCapabilities {
             id: PDF.into(),
-            label: "PDF attachments".into(),
+            label: "PDF contents".into(),
+            preview_compression: codecs.map(String::from).to_vec(),
+            extraction_compression: codecs.map(String::from).to_vec(),
+            encrypted_content: true,
+            encrypted_headers: true,
             ..objects.clone()
         };
         pe.operations.push(ArchiveCapability::TransformedExport);
@@ -100,30 +113,6 @@ impl ObjectProvider {
             variants: vec![pe, objects, hex, uefi, quake, pdf],
         }
     }
-}
-
-pub(super) fn pe_offset(bytes: &[u8]) -> Option<u64> {
-    if !bytes.starts_with(b"MZ") || bytes.len() < 64 {
-        return None;
-    }
-    let offset = le32(bytes, 60);
-    (offset >= 64).then_some(offset)
-}
-
-// A stub may contain the PE magic without an image header. Recognize
-// the combination of signature, section count and optional header
-// layout before offering an outer view, even after a long DOS stub.
-const PE_PROBE: usize = 26;
-
-pub(super) fn pe_header(header: &[u8]) -> bool {
-    header.len() >= PE_PROBE
-        && header.starts_with(b"PE\0\0")
-        && le16(header, 6) != 0
-        && match le16(header, 24) {
-            0x10b => le16(header, 20) >= 96,
-            0x20b => le16(header, 20) >= 112,
-            _ => false,
-        }
 }
 
 pub(super) fn signature(bytes: &[u8]) -> Option<&'static str> {
@@ -159,7 +148,7 @@ impl ArchiveProvider for ObjectProvider {
     }
     fn recognizes(&self, prefix: &[u8]) -> bool {
         if matches!(self, Self::PdfAttachments) {
-            return prefix.starts_with(b"%PDF-");
+            return pdf::recognizes(prefix);
         }
         if game::label(prefix).is_some() || ihex::recognizes(prefix) || firmware::recognizes(prefix)
         {
@@ -226,18 +215,30 @@ impl ArchiveProvider for ObjectProvider {
     fn open_with_progress(
         &self,
         source: ProviderSource,
-        _policy: &FilenamePolicy,
+        policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
-        _password: Option<&ArchivePassword>,
+        password: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
-        open_source(self, source, limits, cancel, progress)
+        if matches!(self, Self::PdfAttachments) {
+            cancel.check()?;
+            let host = HostFile::from_open(source.path, source.file, None, true)?;
+            return pdf::open(
+                Arc::new(host),
+                Some(source.meter),
+                policy,
+                limits,
+                cancel,
+                password,
+                progress,
+            );
+        }
+        open_source(source, limits, cancel, progress)
     }
 }
 
 fn open_source(
-    provider: &ObjectProvider,
     source: ProviderSource,
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
@@ -249,13 +250,7 @@ fn open_source(
     let whole = Span::whole(host.len());
     let mut index = Index::new(host, source.meter, limits, cancel, progress);
     let bytes = index.read(whole.part(0, whole.len.min(64))?)?;
-    let format = if matches!(provider, ObjectProvider::PdfAttachments) {
-        if !bytes.starts_with(b"%PDF-") {
-            return Err(ArchiveError::Unsupported("PDF header required.".into()));
-        }
-        pdf::read(&mut index, whole)?;
-        PDF
-    } else if let Some(label) = game::container(&bytes) {
+    let format = if let Some(label) = game::container(&bytes) {
         game::read(&mut index, whole, &bytes, label)?;
         QUAKE
     } else if ihex::recognizes(&bytes) {

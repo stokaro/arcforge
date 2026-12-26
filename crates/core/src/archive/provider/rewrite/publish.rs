@@ -6,7 +6,8 @@
 //! dropped. FAT and exFAT have no hard links. Linux and Windows still
 //! rename a file there without replacing one (`RENAME_NOREPLACE`, and a
 //! rename through the file's handle without `ReplaceIfExists`), which is
-//! as atomic. macOS has neither on FAT and exFAT. There an empty
+//! as atomic. macOS has neither on FAT and exFAT, and FreeBSD has no such
+//! rename before 15.1. There an empty
 //! placeholder is created exclusively under the name, and the staged file
 //! is renamed over it once the name is checked, through handles, to still
 //! be that placeholder. The name is always empty or complete, the rename
@@ -523,7 +524,7 @@ fn links_unsupported(error: &io::Error) -> bool {
 
 /// The file system cannot rename without replacing: `ENOTSUP` on macOS's
 /// FAT and exFAT, `EINVAL` on a Linux file system without
-/// `RENAME_NOREPLACE`.
+/// `RENAME_NOREPLACE`, and `Unsupported` on FreeBSD 14.
 fn exclusive_rename_unsupported(error: &io::Error) -> bool {
     let code = error.raw_os_error();
     error.kind() == io::ErrorKind::Unsupported
@@ -564,11 +565,35 @@ pub(in crate::archive) mod test_file_system {
         }
     }
 
+    /// Whether the system itself has an exclusive rename. FreeBSD has it
+    /// since 15.1, and a test there finds it missing on 14.
+    pub(in crate::archive) fn system_renames_exclusively(folder: &std::path::Path) -> bool {
+        #[cfg(target_os = "freebsd")]
+        {
+            let open = std::fs::File::open(folder).unwrap();
+            arcforge_platform_fs::rename_exclusive(&open, "no such file", &open, "free")
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        }
+        #[cfg(not(target_os = "freebsd"))]
+        {
+            let _ = folder;
+            true
+        }
+    }
+
     /// Whether an extraction on this thread makes no hard link either.
     pub(in crate::archive) fn refuses_hard_links() -> bool {
         LACKS
             .with(Cell::get)
             .is_some_and(|lacks| lacks != Lacks::Nothing)
+    }
+
+    /// Whether an extraction on this thread has no exclusive rename either.
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
+    pub(in crate::archive) fn refuses_exclusive_rename() -> bool {
+        LACKS
+            .with(Cell::get)
+            .is_some_and(|lacks| lacks == Lacks::HardLinksAndExclusiveRename)
     }
 
     pub(super) fn lacks() -> Lacks {

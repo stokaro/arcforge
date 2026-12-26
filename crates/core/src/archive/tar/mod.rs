@@ -386,8 +386,7 @@ fn container(
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
         Some(
-            StreamFormat::from_signature(&head)
-                .or_else(|| StreamFormat::from_name(&name, &head))
+            StreamFormat::detect(&name, &head)
                 .ok_or_else(|| ArchiveError::InvalidArchive("not a TAR archive".into()))?,
         )
     };
@@ -507,6 +506,7 @@ pub(super) fn open(
         Some(format) => {
             let (facts, facts_read) =
                 outer_facts(&mut file, format, &meter, limits, cancel, &mut report)?;
+            let format = facts.format;
             // Listing a compressed TAR decodes all of it, and remembers
             // where a later read of one member can start.
             let points = Arc::<Points>::default();

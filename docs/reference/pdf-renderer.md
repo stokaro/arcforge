@@ -12,13 +12,13 @@ and it has no JavaScript.
 ## Crates
 
 hayro and its other crates come from crates.io as published, under MIT or
-Apache-2.0. Only the parser is a changed copy.
+Apache-2.0. The parser and the crate for fonts are changed copies.
 
 | Crate | Version | Source |
 | --- | --- | --- |
 | hayro | 0.10.0 | crates.io |
 | hayro-interpret | 0.10.0 | crates.io |
-| hayro-font | 0.6.0 | crates.io |
+| hayro-font | 0.6.0 | [`vendor/hayro-font`](../../vendor/hayro-font), with [the changes below](#changes-in-hayro-font) |
 | hayro-cmap | 0.1.2 | crates.io |
 | hayro-postscript | 0.2.0 | crates.io |
 | hayro-ccitt, hayro-jpeg2000 | 0.6.0 | crates.io |
@@ -72,6 +72,33 @@ To update it, follow [keeping forks current](../development.md#keeping-forks-cur
 Run upstream's own tests on the changed copy as well: copy the folder out of the
 workspace and run `cargo test` there, with and without `--features unsafe`.
 
+## Changes in hayro-font
+
+hayro has a callback that finds fonts which a PDF does not contain. hayro 0.10.0 calls
+it without the name of the font in most cases, and takes the glyph numbers of the
+missing font for those of the font that it gets. The copy in `vendor/hayro-font` is the
+published crate with these changes in `src`:
+
+- `lib.rs`: a query always has the name in the PDF, the standard font that hayro
+  would take, and the widths of the glyph numbers. The answer says what is known about
+  these numbers. A font without a soft hyphen or a no-break space shows its hyphen or
+  space for them.
+- `cid.rs`: other glyph numbers are not drawn. If a `ToUnicode` map names a character
+  that the font does not have, its glyph number is not tried. The character U+FFFD,
+  control characters and those for private use count as unknown. The characters `·` and
+  `˜` are found in the Foxit fonts, which have other names for them than hayro expects.
+  The name in the query is that of the descendant font, because the name of a Type 0 font
+  can end with that of its CMap.
+- `standard_font.rs`: an OpenType font that stands in is asked for characters and not
+  for glyph names, and a symbol font for codes. If the PDF has no widths, those of the font
+  are used. The glyphs of a font such as Helvetica Neue are not stretched to the widths of
+  Helvetica. `SymbolMT` and the styles of Symbol are the standard font Symbol.
+  `character_width` gives the widths of the standard fonts to ArcForge.
+- `outline.rs`: the box that a font has for missing characters is not drawn.
+- `program/mod.rs` keeps the answer with the font.
+
+Update it like hayro-syntax. Its tests need no feature.
+
 ## Limits
 
 | Limit | Value | Where |
@@ -88,6 +115,7 @@ workspace and run `cargo test` there, with and without `--features unsafe`.
 | Outlines of a page | 16 million blocks of 4 × 4 pixels, about 500 MB | [`meter.rs`](../../crates/ui-egui/src/preview_pdf/meter.rs) |
 | Pictures, soft masks and pattern cells of a page | 512 MB | `meter.rs` |
 | Estimated time that nothing can interrupt | 5 s | `meter.rs` |
+| An installed font file | 64 MiB | [`fonts.rs`](../../crates/ui-egui/src/preview_pdf/fonts.rs) |
 
 hayro records a whole page before it fills the pixels, and cannot be stopped
 while it fills them. A few bytes can ask for thousands of soft masks or a million
@@ -156,30 +184,119 @@ one. PDF requires both, and Poppler refuses such an image as well. A CCITT image
 
 ## Fonts that are not in the PDF
 
-hayro contains the Foxit fonts for the 14 standard fonts of PDF, and uses them for
-all fonts that a PDF names and does not contain. It finds a character by its name
-or its Unicode value. Some PDFs have neither and give only glyph numbers of the
-missing font. hayro would take these numbers for those of the Foxit font, which has
-another order, and show other characters.
+A PDF can name a font without containing it. The preview then looks for a font
+with that name on the computer ([#1015](https://github.com/stokaro/arcforge/issues/1015)).
+If there is none, it uses one of the Foxit fonts in hayro, as it does for the 14
+standard fonts of PDF. The Foxit fonts have about 230 Latin characters, and no Greek
+or Cyrillic. ArcForge adds no font to its download for this.
 
-[`fonts.rs`](../../crates/ui-egui/src/preview_pdf/fonts.rs) gives hayro copies of
-the Foxit fonts with two sets of glyphs. The glyphs for names have numbers that no
-PDF uses. The low numbers have the glyphs that the missing font has there:
+### Which installed font
 
-- Arial, Times New Roman, Courier New, Verdana, Georgia and Tahoma have the same
-  characters from glyph 3 to 257.
-- Arial Black, Arial Narrow, Comic Sans, Impact and Trebuchet have them up to 171.
-- For other fonts and numbers the characters are not known. They are left out, and
-  their space stays empty.
+[`fonts.rs`](../../crates/ui-egui/src/preview_pdf/fonts.rs) asks
+[fontique](https://crates.io/crates/fontique), which gets the list from Core Text,
+DirectWrite or fontconfig. eframe has the same crate for its own fallback fonts. The
+list is made when the first PDF needs it, and kept until ArcForge quits.
 
-The table comes from the character maps in the fonts themselves, as macOS has them.
-hayro asks for some of the fonts without the name of the missing one. The meter
-sees that name in the glyphs of its first pass. If a page uses several missing
-fonts that get the same Foxit font, only the numbers that are the same in all of
-them are shown.
+A font is used if its PostScript name or its full name is the name in the PDF. Spaces,
+hyphens and commas do not count, so `Calibri,Bold` is Calibri Bold. The name of a family
+alone, or with the words for bold and italic, means that style of the family. No other
+font takes its place: for `OpenSans-Bold` the regular Open Sans is not used. These are not
+used either:
 
-The Foxit fonts have about 230 Latin characters. Others, such as Greek and
-Cyrillic, are left out as well.
+- Variable fonts in another style than their default one.
+- Fonts without outlines, and files over 64 MiB.
+
+The families whose names start the name in the PDF are searched first. The PostScript name
+of a font can have nothing of its family: `HiraKakuProN-W3` is in Hiragino Kaku Gothic
+ProN. So if this finds nothing, the PostScript names of all fonts are searched. This reads
+a part of each font file once. It took 0.02 s for 291 files on Linux, and 1.2 s for all
+fonts of macOS in a shared folder. Closing the preview stops it.
+
+A document maps each font file into memory only once, however many names it has for it.
+
+### Symbol fonts
+
+The text of Wingdings, Webdings and similar fonts has codes that mean letters in every
+other font, and PDFs often give them the encoding of letters. If such a font is installed,
+its glyphs are found by the codes. If not, the text is left out. The Foxit font for Symbol
+is used for `SymbolMT` too, and the one for Zapf Dingbats for all fonts with `Dingbats` in
+their names, also where such a font is installed.
+
+### Characters and glyph numbers
+
+If the PDF says which characters its text has, by names, an encoding or a `ToUnicode`
+map, the glyphs of these characters are used. A character that the font does not have is
+left out.
+
+Some PDFs give only the glyph numbers of the missing font. The same number can be
+another glyph in another version of that font. Noto Sans 2.007 and 2.015 have the same
+character at 419 of 2,840 numbers. A number is therefore shown in two cases only:
+
+- Its character is known. Arial, Times New Roman, Courier New, Verdana, Georgia and Tahoma
+  have the same characters from glyph 3 to 257. Arial Black, Arial Narrow, Comic Sans, Impact
+  and Trebuchet have them up to 171. The table comes from the character maps in the
+  fonts themselves, as macOS has them. It works with the Foxit fonts as well. Some programs
+  give new numbers to the glyphs of a subset. So the table is not used if more than one in five
+  ASCII characters have another width in the PDF than in the installed font. Fewer can differ
+  in a right PDF, because some programs write the widths after kerning. Where Arial, Times New
+  Roman or Courier New is not installed, the widths of the standard fonts are compared, which
+  are the same. The other eight fonts cannot be checked if they are not installed.
+- The widths in the PDF show that the installed font has the same glyph there. All widths
+  that the PDF gives for the font have to be those of the installed font, and two conditions
+  have to be met. The widths of a number and of its neighbors, up to 32 numbers away, must fit
+  no other place in the font. Otherwise `124` could be `235`, because all digits have the same
+  width. And no other glyph with the width of this one may lie between it and the next numbers
+  in the PDF that have another width or are an ASCII letter or digit. Otherwise `ü` could be
+  `û`: Asap 1.007 and 1.010 have these two in another order. For an ASCII character only
+  other ASCII characters count here. So `u` is shown with `ú` beside it, but `<` is not shown
+  with `>` beside it.
+
+All other numbers are left out, and their space stays empty. So text with only a few
+different digits stays empty, and so does text in a font with one width for all characters.
+
+[`glyph_numbers.py`](../../research/pdf-fonts/glyph_numbers.py) tests this rule with
+versions of 50 families from the history of Google Fonts. It takes random words in 20
+languages and numbers, and three pages of English, and reads the glyph numbers of one version
+in another. On 2026-12-25 two of 93,906 texts in 312 pairs of versions had a wrong character.
+In three larger runs with other random words it was 35 of 2.3 million. Each time it was `u` for
+`ú`, in text made with Asap 1.010 and shown with Asap 1.007. Without the second condition, 164 of
+the 93,906 texts had a wrong character.
+
+So a few wrong accents are possible: if the installed font is another version than that of the
+PDF, a letter can be shown without its accent. The exception for ASCII characters is the reason,
+and without it there was no wrong character. But then only 53% of a page of English was shown,
+and 6% to 62% with Fira Sans, Montserrat and Lato. These have `a`, `á`, `â` and `ã` in a row, all
+with one width.
+
+With the version that the PDF was made with, this part of the text is shown on average:
+
+| Text | Both conditions | Without the second one |
+| --- | --- | --- |
+| 1 word | 30% | 43% |
+| 3 words | 42% | 59% |
+| 20 words | 53% | 74% |
+| A page of English with 3,000 characters | 89% | 93% |
+
+For the words this is the part of the different characters, and for the page that of all
+characters. The words are in all 20 languages, and most of what is left out there is not ASCII.
+But ASCII characters can hide each other too: with Noto Sans, `Hello world` has no `l` and no
+`d`, because `i` has the width of `l` and `b` that of `d`. The page depends on the font: 99% is
+shown with Roboto, 95% with Lato, 94% with Open Sans and Noto Sans, and 89% with Montserrat. 21
+of the 127 files show less than 80%. The worst are Fira Sans with 18% and 21% in two versions,
+Libre Baskerville with 23% and Crimson Text with 57%, nearly all because of the first condition,
+and Nunito and Nunito Sans with 64% to 68%. None of this concerns PDFs that say which characters
+their text has.
+
+### Where fonts can be read
+
+| Program | Fonts |
+| --- | --- |
+| ArcForge on macOS, Windows and Linux | All installed fonts of the user and the system |
+| Mac App Store editions | The same. The sandbox of macOS 27.3 lets every app read `/System`, `/Library` and `~/Library/Fonts` (`/System/Library/Sandbox/Profiles/application.sb`; read there, and not tried in a signed app). Fonts that a font manager activates from other folders cannot be read, and then the Foxit fonts are used |
+| Quick Look extension, Windows preview handler | They show lists of files and draw no PDF |
+
+On macOS the preview window can use the system viewer instead, which finds fonts on its
+own.
 
 ## Known differences
 
