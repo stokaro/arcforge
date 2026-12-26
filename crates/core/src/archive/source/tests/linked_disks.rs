@@ -799,6 +799,171 @@ fn the_descriptor_gives_the_size_of_a_disk_that_ends_inside_a_grain() {
     }
 }
 
+#[test]
+fn what_makes_the_contents_doubtful_is_repeated_at_each_level() {
+    use crate::archive::{ExtractionLimits, ExtractionSelection, extract_archive};
+    let folder = Folder::new();
+    let corrupt = folder.write("corrupt.qcow2", &file("counts.qcow2"));
+    let mut stream = file("stream.vmdk");
+    stream[72] = 1;
+    let unclean = folder.write("unclean.vmdk", &stream);
+    for (path, text) in [(&corrupt, "corrupt"), (&unclean, "not closed cleanly")] {
+        let doc = open(path, &budget(), None).unwrap();
+        let table = nested(&doc, 0, &budget(), None).unwrap();
+        let volume = nested(&table, 0, &budget(), None).unwrap();
+        for (level, doc) in [&doc, &table, &volume].into_iter().enumerate() {
+            let report = extract_archive(
+                doc,
+                &ExtractionSelection::All,
+                &folder.0.join(format!("{text}-{level}")),
+                &ExtractionLimits::default(),
+                &CancellationToken::new(),
+                &mut |_| {},
+            )
+            .unwrap();
+            for warnings in [&report.warnings, &doc.warnings] {
+                let named: Vec<_> = warnings.iter().filter(|w| w.contains(text)).collect();
+                assert_eq!(named.len(), 1, "{level}: {warnings:?}");
+                let layer = path.file_name().unwrap().to_string_lossy();
+                let prefix = format!("In “{layer}”: ");
+                assert_eq!(named[0].starts_with(&prefix), level != 0, "{named:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_parent_without_its_identifier_is_not_left_out() {
+    for (from, to) in [
+        ("parentCID=ac71f801", "parentCID=ffffffff"),
+        ("parentCID=", "xarentCID="),
+    ] {
+        let mut data = file("child.vmdk");
+        let at = data
+            .windows(from.len())
+            .position(|text| text == from.as_bytes())
+            .unwrap();
+        data[at..at + to.len()].copy_from_slice(to.as_bytes());
+        let found = error(&data);
+        assert!(
+            found.starts_with("damaged: ") && found.contains("“stream.vmdk”"),
+            "{found}"
+        );
+    }
+}
+
+#[test]
+fn a_different_copy_of_the_grain_tables_is_a_warning() {
+    let folder = some(&["split.vmdk", "split-f002.vmdk"]);
+    let plain = file("split-s001.vmdk");
+    let word = |at: usize| u32::from_le_bytes(plain[at..at + 4].try_into().unwrap()) as usize;
+    // The second list of tables is in sector 21.
+    assert_eq!(word(48), 21);
+    let table = word(21 * 512) * 512;
+    for (at, value) in [(table, 7_u8), (21 * 512, 0xff), (21 * 512 + 3, 0x7f)] {
+        let mut data = plain.clone();
+        data[at] ^= value;
+        folder.write("split-s001.vmdk", &data);
+        let doc = open(&folder.0.join("split.vmdk"), &budget(), None).unwrap();
+        assert!(doc.warnings[0].contains("different"), "{:?}", doc.warnings);
+        assert_eq!(digest(&read_entry(&doc, 0).unwrap()), sum("split.vmdk"));
+    }
+}
+
+#[test]
+fn a_grain_of_another_place_is_damage() {
+    let mut data = file("stream.vmdk");
+    let word =
+        |data: &[u8], at: usize| u32::from_le_bytes(data[at..at + 4].try_into().unwrap()) as usize;
+    let table = word(&data, word(&data, 56) * 512) * 512;
+    let used: Vec<usize> = (0..128)
+        .map(|slot| table + 4 * slot)
+        .filter(|at| word(&data, *at) != 0)
+        .collect();
+    let (one, other) = (used[0], used[1]);
+    for n in 0..4 {
+        data.swap(one + n, other + n);
+    }
+    let folder = Folder::new();
+    let doc = open(&folder.write("disk.vmdk", &data), &budget(), None).unwrap();
+    match read_entry(&doc, 0) {
+        Err(ArchiveError::InvalidArchive(text)) => {
+            assert!(text.contains("another place"), "{text}");
+        }
+        other => panic!("{:?}", other.map(|data| data.len())),
+    }
+}
+
+#[test]
+fn sizes_and_names_that_qemu_takes_are_taken() {
+    let folder = Folder::new();
+    let whole = image(
+        FILES
+            .iter()
+            .find(|(name, _)| *name == "station.raw")
+            .unwrap()
+            .1,
+    );
+    let opened = |changes: &[(usize, &[u8])]| {
+        let mut data = file("zlib.qcow2");
+        for (at, value) in changes {
+            data[*at..*at + value.len()].copy_from_slice(value);
+        }
+        open(&folder.write("disk.qcow2", &data), &budget(), None).unwrap()
+    };
+    // The size ends inside a sector.
+    let size = (8_u64 << 20) - 300;
+    let doc = opened(&[(24, &size.to_be_bytes())]);
+    assert!(read_entry(&doc, 0).unwrap() == whole[..(8 << 20) - 512]);
+    assert!(doc.warnings.iter().any(|text| text.contains("a sector")));
+    let doc = opened(&[(24, &[0; 8])]);
+    assert_eq!(read_entry(&doc, 0).unwrap(), b"");
+    // A place for the name of a base, and no name.
+    let doc = opened(&[(8, &512_u64.to_be_bytes())]);
+    assert!(read_entry(&doc, 0).unwrap() == whole);
+}
+
+#[test]
+fn a_split_disk_with_a_parent_has_its_extents() {
+    let folder = all();
+    let text = String::from_utf8(file("split.vmdk")).unwrap();
+    let text = text.replace(
+        "parentCID=ffffffff",
+        "parentCID=ac71f802\nparentFileNameHint=\"flat.vmdk\"",
+    );
+    // More than one space between the words of an extent.
+    let text = text.replace("RW 8192 FLAT", "RW  8192   FLAT ");
+    let path = folder.write("split.vmdk", text.as_bytes());
+    let doc = open(&path, &budget(), None).unwrap();
+    assert_eq!(fact(&doc, "Based on").as_deref(), Some("flat.vmdk"));
+    assert_eq!(doc.session.volume_files().len(), 3);
+}
+
+#[test]
+fn a_chain_can_have_64_other_images() {
+    let mut image = file("middle.qcow2");
+    without_format(&mut image);
+    let folder = Folder::new();
+    for n in 0..64 {
+        based_on(&mut image, &format!("{:02}", n + 1));
+        folder.write(&format!("{n:02}"), &image);
+    }
+    folder.write("64", &file("station.raw"));
+    let doc = open(&folder.0.join("00"), &budget(), None).unwrap();
+    assert_eq!(digest(&read_entry(&doc, 0).unwrap()), sum("middle.qcow2"));
+}
+
+/// The map of a disk of 1 TB has 16 million compressed clusters.
+#[test]
+fn a_compressed_cluster_takes_few_bytes_in_the_map() {
+    let folder = some(&["zlib.qcow2"]);
+    let doc = open(&folder.0.join("zlib.qcow2"), &budget(), None).unwrap();
+    let clusters = (8 << 20) / 4096;
+    let cache = 8 << 20;
+    let map = doc.session.map_bytes() - cache;
+    assert!(map <= clusters * 20, "{map}");
+}
+
 #[cfg(unix)]
 #[test]
 fn links_are_not_followed_to_a_file_that_an_image_names() {

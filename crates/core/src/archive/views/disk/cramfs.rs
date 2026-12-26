@@ -67,7 +67,11 @@ impl Image {
     }
 
     fn directory(&mut self, node: &Record) -> Result<Span, ArchiveError> {
-        if !node.size.is_multiple_of(4) || (node.size == 0) != (node.start == 0) {
+        // An empty root has the place where its first entry would be.
+        if node.size == 0 {
+            return self.disk.part(0, 0);
+        }
+        if !node.size.is_multiple_of(4) || node.start == 0 {
             return Err(bad("invalid CramFS directory"));
         }
         let span = self.disk.part(node.start, node.size)?;

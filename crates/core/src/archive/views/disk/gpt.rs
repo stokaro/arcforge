@@ -9,6 +9,7 @@ const SECTORS: [u64; 2] = [512, 4096];
 const SIGNATURE: &[u8] = b"EFI PART";
 /// The size of the fields that version 1.0 defines.
 const HEADER: u64 = 92;
+const OVERLAP: &str = "Partitions of the table overlap.";
 /// A table that a tool writes has 128 or 256 entries.
 const MAX_ENTRIES: u64 = 1 << 16;
 
@@ -71,12 +72,14 @@ impl Reason {
     }
 }
 
-/// The header in the sector `at`, or why there is none.
+/// The header in the sector `at`, or why there is none. `other` gets where the
+/// other header is, also from a header whose table is damaged.
 fn header(
     ix: &mut Index<'_>,
     image: Span,
     sector: u64,
     at: u64,
+    other: &mut Option<u64>,
 ) -> Result<Result<Header, Reason>, ArchiveError> {
     let place = at
         .checked_mul(sector)
@@ -100,6 +103,7 @@ fn header(
     if le64(&b, 24) != at {
         return Ok(Err(Reason::Damaged("it is for another place")));
     }
+    *other = Some(le64(&b, 32));
     let header = Header {
         sector,
         other: le64(&b, 32),
@@ -144,15 +148,25 @@ impl Header {
     }
 }
 
+/// The table that is read.
+struct Choice {
+    header: Header,
+    /// What is wrong with the other copy.
+    note: Option<String>,
+    /// The first copy is lost.
+    is_backup: bool,
+}
+
 /// The header that decides, and what is wrong with the other one.
-fn choose(
-    ix: &mut Index<'_>,
-    image: Span,
-) -> Result<Result<(Header, Option<String>), Reason>, ArchiveError> {
+fn choose(ix: &mut Index<'_>, image: Span) -> Result<Result<Choice, Reason>, ArchiveError> {
     let mut why = Reason::Missing;
     let mut found = None;
+    let mut backups = Vec::new();
     for sector in sectors(ix) {
-        match header(ix, image, sector, 1)? {
+        let mut other = None;
+        let first = header(ix, image, sector, 1, &mut other)?;
+        backups.extend(other.map(|at| (sector, at)));
+        match first {
             Ok(_) if found.is_some() => return Err(bad("ambiguous GPT sector size")),
             Ok(header) => found = Some(header),
             // The reason of a header that is there says more.
@@ -163,7 +177,7 @@ fn choose(
     let end = |sector: u64| (image.len / sector).checked_sub(1);
     if let Some(primary) = found {
         let last = end(primary.sector);
-        let backup = header(ix, image, primary.sector, primary.other)?;
+        let backup = header(ix, image, primary.sector, primary.other, &mut None)?;
         let note = match backup {
             Ok(backup) if backup != primary => {
                 Some("The backup of the partition table is for another table.".into())
@@ -180,18 +194,34 @@ fn choose(
                 reason.text()
             )),
         };
-        return Ok(Ok((primary, note)));
+        return Ok(Ok(Choice {
+            header: primary,
+            note,
+            is_backup: false,
+        }));
     }
-    for sector in sectors(ix) {
-        let Some(last) = end(sector).filter(|last| *last > 1) else {
-            continue;
-        };
-        if let Ok(backup) = header(ix, image, sector, last)? {
+    // The first header can still say where the other one is, which is not at
+    // the end of an image that was made larger.
+    let last = sectors(ix)
+        .into_iter()
+        .filter_map(|sector| Some((sector, end(sector)?)));
+    let places: Vec<_> = last.chain(backups).filter(|(_, at)| *at > 1).collect();
+    for (sector, at) in places {
+        if let Ok(backup) = header(ix, image, sector, at, &mut None)? {
+            let place = if end(sector) == Some(at) {
+                "at the end of the image"
+            } else {
+                "that it names"
+            };
             let note = format!(
-                "The first partition table cannot be used: {}. ArcForge read the backup at the end of the image.",
+                "The first partition table cannot be used: {}. ArcForge read the backup {place}.",
                 why.text()
             );
-            return Ok(Ok((backup, Some(note))));
+            return Ok(Ok(Choice {
+                header: backup,
+                note: Some(note),
+                is_backup: true,
+            }));
         }
     }
     Ok(Err(why))
@@ -231,7 +261,11 @@ pub(super) fn read(
     head: &[u8],
     hybrid: bool,
 ) -> Result<(), ArchiveError> {
-    let (header, note) = choose(ix, image)?.map_err(|why| match why {
+    let Choice {
+        header,
+        note,
+        is_backup,
+    } = choose(ix, image)?.map_err(|why| match why {
         Reason::Unknown(text) => ArchiveError::Unsupported(format!(
             "ArcForge cannot read the GUID partition table: {text}."
         )),
@@ -240,7 +274,10 @@ pub(super) fn read(
             why.text()
         )),
     })?;
-    ix.warnings.extend(note);
+    match note {
+        Some(note) if is_backup => ix.note(note),
+        note => ix.warnings.extend(note),
+    }
     let sector = header.sector;
     ix.fact("Sector size", sector.to_string());
     ix.fact("Disk GUID", guid(&header.disk));
@@ -252,7 +289,7 @@ pub(super) fn read(
     let mut used = Ranges::default();
     let mut ids = BTreeSet::<[u8; 16]>::new();
     let mut notes = BTreeSet::new();
-    let mut cut = 0_u64;
+    let (mut cut, mut wrong) = (0_u64, 0_u64);
     ix.retain(16384)?;
     for at in (0..table.len).step_by(16384) {
         let rows = ix.read(table.part(at, 16384.min(table.len - at))?)?;
@@ -272,20 +309,34 @@ pub(super) fn read(
                         len,
                     })
                 })
-                .filter(|span| span.at.checked_add(span.len).is_some())
-                .ok_or_else(|| bad("a GPT partition ends before it starts"))?;
+                .filter(|span| span.at.checked_add(span.len).is_some());
             ix.retain(128)?;
             if !ids.insert(key) {
                 notes.insert("Two partitions have the same GUID.");
             }
-            if start < header.first || end > header.last {
-                notes.insert("A partition is outside of the area that the table sets aside.");
-            }
-            if used.add(span).is_err() {
-                notes.insert("Partitions of the table overlap.");
-            }
-            let missing = span.end() > image.len;
-            cut += u64::from(missing);
+            let missing = match span {
+                None => {
+                    wrong += 1;
+                    Some("The table says that this partition ends before it starts.")
+                }
+                Some(span) => {
+                    if start < header.first || end > header.last {
+                        notes.insert(
+                            "A partition is outside of the area that the table sets aside.",
+                        );
+                    }
+                    if used.add(span).is_err() {
+                        notes.insert(OVERLAP);
+                    }
+                    let is_cut = span.end() > image.len;
+                    cut += u64::from(is_cut);
+                    is_cut.then_some(super::CUT)
+                }
+            };
+            let span = span.unwrap_or(Span {
+                at: start.saturating_mul(sector),
+                len: 0,
+            });
             let (label, original) = label(&slot[56..128]);
             Partition {
                 number,
@@ -294,7 +345,7 @@ pub(super) fn read(
                 label: &label,
                 original,
                 kind: guid(slot),
-                missing: missing.then_some("The image ends before the end of this partition."),
+                missing,
             }
             .publish(
                 ix,
@@ -307,11 +358,20 @@ pub(super) fn read(
     }
     if !hybrid {
         ix.warnings.extend(notes.into_iter().map(String::from));
+    } else if notes.contains(OVERLAP) {
+        ix.warnings.push(format!(
+            "{OVERLAP} That is usual for an image that is a disc, too."
+        ));
     }
-    if cut != 0 {
+    super::cut_partitions(ix, cut);
+    if wrong != 0 {
         ix.damaged(format!(
-            "The image ends before the data of {cut} {}.",
-            if cut == 1 { "partition" } else { "partitions" }
+            "The place of {wrong} {} in the partition table is damaged.",
+            if wrong == 1 {
+                "partition"
+            } else {
+                "partitions"
+            }
         ));
     }
     Ok(())

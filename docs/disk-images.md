@@ -46,7 +46,7 @@ code or GUID. Unknown types still have their full data range.
 | Table | Accepted layout | How ArcForge handles a conflict |
 | --- | --- | --- |
 | MBR | Little-endian 512-byte sectors. Four primary slots and up to one extended chain of types 05, 0F or 85. An empty table needs a nonzero disk ID and a zero reserved field. | An extended boot record and its logical data must fit the declared range. The next link is relative to the extended partition. A repeated sector, overlapping data, an extra slot or a conflicting GPT header stops the open. |
-| GPT | Version 1.0 with little-endian 512-byte or 4 KiB sectors and an array of any length, also of 16 or 1,024 slots. Labels use UTF-16LE. The size in the protective MBR does not matter. | The first header decides when its CRC and the CRC of its array are right. Otherwise ArcForge reads the backup at the end of the image and says so. A backup that is lost, elsewhere or for another table is a warning, as are overlapping partitions and a GUID that occurs twice. A partition that goes on behind the end of a cut image is listed as **Not read**. No automatic repair. |
+| GPT | Version 1.0 with little-endian 512-byte or 4 KiB sectors and an array of any length, also of 16 or 1,024 slots. Labels use UTF-16LE. The size in the protective MBR does not matter. | The first header decides when its CRC and the CRC of its array are right. Otherwise ArcForge reads the backup at the end of the image, or where the first header says that it is, and says so. A backup that is lost, elsewhere or for another table is a warning, as are overlapping partitions and a GUID that occurs twice. A partition that goes on behind the end of a cut image is listed as **Not read**, and so is one that ends before it starts. No automatic repair. |
 | Apple Partition Map | Big-endian block zero and PM records. Logical blocks of 512, 2,048 or 4,096 bytes. ASCII labels and types. | Require the first record to cover the map, the same count throughout and disjoint block ranges including free space. Driver descriptors are unsupported. The map and Apple_Free records do not appear in the data list. |
 
 Some images have several tables. The MBR of a hybrid disk lists partitions of
@@ -355,10 +355,17 @@ still writes and counts every byte, including zeros. Header or allocation
 checks alone cannot establish that the guest data is intact. **Test** returns
 `unverified` for these disks. **Hash** computes a digest of the guest bytes.
 
+Warnings that put the contents in doubt go along with the data: that QEMU marked
+an image as corrupt, that a VMDK disk was not closed, that the backup of a GPT was
+read. The partitions and files inside the disk show them with the name of the
+image, and the report of an extraction repeats them.
+
 The tables of an image say what is on the disk. Reference counts are for
 programs that write: when they do not match the tables, or when QEMU marked
 the image as corrupt, the disk opens with a warning. An image is damaged when
-its tables contradict each other or lead outside the file.
+its tables contradict each other or lead outside the file. When the two copies of
+the grain tables of a VMDK disk are different, ArcForge reads the first one and
+says so. A compressed grain that says it belongs to another place is damaged.
 
 ### Disks in several files
 
@@ -403,7 +410,10 @@ and the disk does not open, because the option can change the data. The same is
 true of a base in a format that ArcForge does not read, such as QED or
 Parallels.
 
-An image inside an archive finds its files in the same folder of that archive.
+An image inside an archive finds its files in that archive, also in another
+folder of it. When there is no file at the path that the image names, the one
+beside the image is used, with the same warning. Of several members with one name
+the last one counts, as for `tar`.
 The disk of an OVA appliance opens from the OVA file:
 
 ```sh
@@ -803,7 +813,13 @@ a Mac beside its file system. **Open As** offers the ones that the image has:
 
 The El Torito catalog says where a boot image starts, and for most images not
 how long it is. ArcForge takes the length of the file or partition at the same
-place, and otherwise shows the part that a computer loads.
+place, or of the FAT volume that starts there. Otherwise it shows the part that a
+computer loads, and says so in the list and in the report of an extraction.
+
+A partition or a boot image that goes on behind the end of a cut image is listed
+as **Not read**. The partition of a hybrid image that is the whole disc often ends
+with a cylinder. When only that padding is missing, the partition is read, with a
+warning.
 
 ```sh
 afc list live.iso --open-as gpt

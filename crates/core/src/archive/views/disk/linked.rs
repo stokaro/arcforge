@@ -155,14 +155,19 @@ pub(super) fn read(
         ..set.add(first, None, None)?
     };
     let mut layers = Vec::new();
+    // The files that the disk itself has.
+    let mut own = 0;
     let mut next = Some((first, format, None));
     while let Some((file, format, id)) = next {
-        if layers.len() == LEVELS {
+        if layers.len() > LEVELS {
             return Err(ArchiveError::Unsupported(format!(
                 "ArcForge follows a disk image through {LEVELS} other images at most."
             )));
         }
         let (layer, parent) = set.layer(ix, &file, format, id)?;
+        if layers.is_empty() {
+            own = set.files.len();
+        }
         layers.push(layer);
         next = match parent {
             None => None,
@@ -173,11 +178,7 @@ pub(super) fn read(
         };
     }
     // A disk that others are based on is not a part of this image.
-    let mut joined = if layers.len() > 1 {
-        SetSource::with_companions(&selected)?
-    } else {
-        SetSource::new(&selected)?
-    };
+    let mut joined = SetSource::with_companions(&selected, own)?;
     for file in &set.files {
         joined.push(Arc::clone(&file.source))?;
     }
@@ -205,7 +206,7 @@ impl Layer {
             Self::Qcow { file, header, data } => qcow::read(ix, *file, header, *data, below),
             Self::Vmdk { descriptor, files } => {
                 let mut disk = vmdk::Disk {
-                    map: Mapping::new(),
+                    map: Mapping::above(below),
                     below,
                 };
                 for (extent, file) in descriptor.extents.iter().zip(files) {
@@ -509,7 +510,7 @@ impl Set<'_> {
         } else {
             let sparse = vmdk::Sparse::read(&head)?;
             if sparse.unclean {
-                ix.warnings.push(
+                ix.note(
                     "The VMDK disk was not closed cleanly. The last changes to it can be missing."
                         .into(),
                 );

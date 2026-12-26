@@ -9,7 +9,8 @@ use super::{
     le16, le32, le64,
     table::Table,
 };
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeSet, HashMap, VecDeque};
 
 pub(super) struct Tree<'a> {
     /// How many inodes the image has.
@@ -22,6 +23,15 @@ pub(super) struct Tree<'a> {
     pub attributes: Attributes,
     /// Names that are not UTF-8.
     pub unreadable: u64,
+    /// The files with blocks. A small image can have a long file with many
+    /// names, so its blocks are not looked at again for each of them.
+    pub names: HashMap<usize, Names>,
+}
+
+pub(super) enum Names {
+    One,
+    /// The pieces of the file, once they are known.
+    Several(Option<Vec<Piece>>),
 }
 
 struct Fields<'a>(&'a [u8]);
@@ -70,6 +80,9 @@ struct Row<'a> {
     reference: u64,
     node: usize,
 }
+
+/// What an entry of [`Tree::names`] takes.
+const NAME: u64 = 2 * size_of::<(usize, Names)>() as u64;
 
 const DIRECTORY: u64 = 1;
 const NONE: u64 = u32::MAX as u64;
@@ -207,7 +220,16 @@ impl<'a> Tree<'a> {
             let node = self.node(row.node)?;
             let pieces = match &node.data {
                 Content::Link(target) => vec![Piece::Ready(target.to_vec())],
-                Content::File(file) => self.files.pieces(ix, file)?,
+                Content::File(file) => match self.names.get_mut(&row.node) {
+                    Some(Names::Several(Some(known))) => Files::again(ix, known)?,
+                    Some(Names::Several(known)) => {
+                        let pieces = self.files.pieces(ix, file)?;
+                        ix.retain(size_of_val(pieces.as_slice()) as u64)?;
+                        *known = Some(Files::again(ix, &pieces)?);
+                        pieces
+                    }
+                    _ => self.files.pieces(ix, file)?,
+                },
                 Content::Directory(_) | Content::Special => Vec::new(),
             };
             let details = if node.attributes == NONE {
@@ -296,7 +318,21 @@ impl<'a> Tree<'a> {
                             ix.retain(128 + child.len() as u64)?;
                             queue.push_back((at, child.clone()));
                         }
-                        Content::File(file) => self.files.register(ix, file)?,
+                        Content::File(file) if file.lengths.is_empty() => {
+                            self.files.register(ix, file)?;
+                        }
+                        Content::File(file) => {
+                            ix.retain(NAME)?;
+                            match self.names.entry(at) {
+                                Entry::Vacant(new) => {
+                                    new.insert(Names::One);
+                                    self.files.register(ix, file)?;
+                                }
+                                Entry::Occupied(mut known) => {
+                                    known.insert(Names::Several(None));
+                                }
+                            }
+                        }
                         Content::Link(_) | Content::Special => {}
                     }
                     ix.retain((size_of::<Row<'_>>() + child.len()) as u64)?;

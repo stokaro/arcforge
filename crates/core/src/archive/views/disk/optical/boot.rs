@@ -1,8 +1,8 @@
 //! El Torito: the images that a computer starts from an optical disc. A
 //! catalog has where each of them starts. For most, it does not have how long
 //! they are, so the file or the partition at the same place says it.
-use super::super::super::index::{Index, Span, bad, le16, le32};
-use super::super::{gpt, mbr};
+use super::super::super::index::{Index, Piece, Span, bad, le16, le32};
+use super::super::{fat, gpt, mbr};
 use super::{FIRST, SECTOR, iso};
 use crate::archive::{ArchiveError, FormatDetail};
 
@@ -150,14 +150,20 @@ pub(in super::super) fn read_boot(ix: &mut Index<'_>, whole: Span) -> Result<(),
         }
     }
     ix.fact("Boot images", images.len().to_string());
+    let mut cut = 0;
     for (n, (image, known)) in images.iter().zip(known).enumerate() {
         let (emulation, fixed) = image.emulation();
         let left = whole.len.saturating_sub(image.at);
-        let loaded = image.sectors.max(1) * 512;
-        let len = fixed
-            .or(known.as_ref().map(|(_, len)| *len))
-            .unwrap_or(loaded)
-            .min(left);
+        let mut size = fixed.or(known.as_ref().map(|(_, len)| *len));
+        if size.is_none()
+            && let Ok(first) = whole.part(image.at, 512)
+        {
+            size = fat::volume_size(&ix.read(first)?);
+        }
+        let len = match size {
+            Some(size) => size,
+            None => (image.sectors.max(1) * 512).min(left),
+        };
         let mut details = vec![
             FormatDetail::new("Platform", image.platform().into()),
             FormatDetail::new("Starts", if image.starts { "Yes" } else { "No" }.into()),
@@ -168,8 +174,8 @@ pub(in super::super) fn read_boot(ix: &mut Index<'_>, whole: Span) -> Result<(),
         ];
         match known {
             Some((name, _)) if !name.is_empty() => details.push(FormatDetail::new("File", name)),
-            None if fixed.is_none() => {
-                ix.warnings.push(format!(
+            None if size.is_none() => {
+                ix.note(format!(
                     "Nothing on the disc says how long boot image {} is. ArcForge shows the part that a computer loads.",
                     n + 1
                 ));
@@ -177,10 +183,24 @@ pub(in super::super) fn read_boot(ix: &mut Index<'_>, whole: Span) -> Result<(),
             _ => {}
         }
         let path = format!("Boot image {} - {}.img", n + 1, image.platform());
-        let span = whole
-            .part(image.at, len)
-            .map_err(|_| bad("a boot image is outside the disc"))?;
-        ix.raw(path, b"", span, details)?;
+        let data = match whole.part(image.at, len) {
+            Ok(span) if left != 0 => Piece::Source(span),
+            _ => {
+                cut += 1;
+                Piece::NotRead {
+                    reason: "The image ends before the end of this boot image.".into(),
+                    size: Some(len),
+                    damaged: true,
+                }
+            }
+        };
+        ix.add(path, b"", image.at, vec![data], details)?;
+    }
+    if cut != 0 {
+        ix.damaged(format!(
+            "The image ends before the data of {cut} boot {}.",
+            if cut == 1 { "image" } else { "images" }
+        ));
     }
     Ok(())
 }

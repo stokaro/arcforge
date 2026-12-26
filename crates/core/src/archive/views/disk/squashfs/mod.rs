@@ -109,6 +109,7 @@ pub(super) fn read(ix: &mut Index<'_>, area: Span, b: &[u8]) -> Result<(), Archi
         files,
         attributes,
         unreadable: 0,
+        names: Default::default(),
     }
     .list(ix)?;
     ix.fact("File system", "SquashFS 4.0");
@@ -119,4 +120,24 @@ pub(super) fn read(ix: &mut Index<'_>, area: Span, b: &[u8]) -> Result<(), Archi
         options::read(ix, used, codec)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::files::CHECKED;
+    use crate::archive::{ArchiveLimits, CancellationToken, FilenamePolicy, open_archive};
+
+    /// 3,000 names of a file of 65,536 blocks. Its blocks are read for the first
+    /// name, and at most once more for the others.
+    #[test]
+    fn a_file_with_many_names_is_checked_once() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/disk/squashfs/many-names.sqfs");
+        CHECKED.with(|count| count.set(0));
+        let (policy, limits) = (FilenamePolicy::default(), ArchiveLimits::default());
+        let doc = open_archive(&path, &policy, &limits, &CancellationToken::new()).unwrap();
+        assert_eq!(doc.entries.len(), 3000);
+        assert!(doc.entries.iter().all(|entry| entry.size == 256 << 20));
+        assert_eq!(CHECKED.with(std::cell::Cell::get), 2 * 65_536);
+    }
 }

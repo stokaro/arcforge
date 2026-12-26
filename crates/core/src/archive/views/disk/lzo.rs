@@ -44,8 +44,21 @@ impl Block<'_> {
         Ok(most + 255 * zeros + self.byte()?)
     }
 
+    /// Most runs and copies are short. One of a fixed size is faster than one
+    /// of the exact size, where there is room behind it.
+    const SHORT: usize = 16;
+
     fn literals(&mut self, count: usize) -> Result<(), Failure> {
         let end = self.at + count;
+        if count <= Self::SHORT
+            && let Some(from) = self.input.get(self.at..self.at + Self::SHORT)
+            && let Some(room) = self.out.get_mut(self.written..self.written + Self::SHORT)
+        {
+            room.copy_from_slice(from);
+            self.at = end;
+            self.written += count;
+            return Ok(());
+        }
         let from = self.input.get(self.at..end).ok_or(Failure::Damaged)?;
         let room = self.out.get_mut(self.written..self.written + count);
         room.ok_or(Failure::TooLong)?.copy_from_slice(from);
@@ -59,6 +72,14 @@ impl Block<'_> {
         let end = self.written + length;
         if end > self.out.len() {
             return Err(Failure::TooLong);
+        }
+        if length <= Self::SHORT && distance >= 8 && self.written + Self::SHORT <= self.out.len() {
+            for step in [0, 8] {
+                self.out
+                    .copy_within(from + step..from + step + 8, self.written + step);
+            }
+            self.written = end;
+            return Ok(());
         }
         // Where the copy reaches into its own output, each step doubles what
         // the next one can take.

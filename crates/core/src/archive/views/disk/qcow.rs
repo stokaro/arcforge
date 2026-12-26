@@ -23,6 +23,8 @@ const SHOWN: u64 = 8;
 pub(super) struct Header {
     version: u64,
     size: u64,
+    /// The image has a size that ends inside a sector.
+    partial: bool,
     shift: u64,
     /// Entries in a level-two table.
     entries: u64,
@@ -69,10 +71,7 @@ impl Header {
         if h.len() < minimum {
             return Err(bad("short QCOW header"));
         }
-        let size = be64(h, 24);
-        if size == 0 || !size.is_multiple_of(512) {
-            return Err(bad("invalid QCOW logical size"));
-        }
+        let size = be64(h, 24) / 512 * 512;
         let backing = Self::backing_name(h, minimum as u64)?;
         let encryption = be32(h, if version == 1 { 36 } else { 32 });
         if encryption != 0 {
@@ -88,6 +87,7 @@ impl Header {
         let mut header = Self {
             version,
             size,
+            partial: be64(h, 24) != size,
             shift: be32(h, 20),
             entries: 0,
             l1: (be64(h, 40), 0),
@@ -201,7 +201,7 @@ impl Header {
     /// Where the name of the backing file is in the first cluster.
     fn backing_name(h: &[u8], minimum: u64) -> Result<Option<&[u8]>, ArchiveError> {
         let (at, len) = (be64(h, 8), be32(h, 16));
-        if (at, len) == (0, 0) {
+        if at == 0 || len == 0 {
             return Ok(None);
         }
         (at >= minimum && (1..=NAME).contains(&len))
@@ -274,7 +274,7 @@ pub(super) fn read(
         unit: 1 << header.shift,
         data: data.unwrap_or(image),
         below,
-        map: Mapping::new(),
+        map: Mapping::above(below),
         tables: Areas::default(),
         outside: data.map(|_| Areas::default()),
     };
@@ -515,6 +515,12 @@ fn facts(
     used: &[(u64, u64)],
 ) -> Result<(), ArchiveError> {
     ix.fact("Cluster size", unit.to_string());
+    if header.partial {
+        ix.warnings.push(
+            "The size of the disk in the image ends inside a sector. ArcForge leaves out that part, as QEMU does."
+                .into(),
+        );
+    }
     if header.version == 1 {
         return Ok(());
     }
@@ -529,7 +535,7 @@ fn facts(
         );
     }
     if header.features & CORRUPT != 0 {
-        ix.warnings.push(
+        ix.note(
             "QEMU marked this image as corrupt. ArcForge shows the disk as its tables describe it."
                 .into(),
         );

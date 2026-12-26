@@ -862,6 +862,23 @@ fn blocks(image: Span, start: u64, count: u64, width: u64) -> Result<Span, Archi
     image.table(at, count, width)
 }
 
+/// Why a partition of a cut image is not read.
+const CUT: &str = "The image ends before the end of this partition.";
+
+/// Say how many partitions of a table are cut.
+fn cut_partitions(ix: &mut Index<'_>, count: u64) {
+    if count != 0 {
+        ix.damaged(format!(
+            "The image ends before the data of {count} {}.",
+            if count == 1 {
+                "partition"
+            } else {
+                "partitions"
+            }
+        ));
+    }
+}
+
 struct Partition<'a> {
     number: u64,
     label: &'a str,
@@ -897,7 +914,7 @@ impl Partition<'_> {
             None => Piece::Source(self.span),
             Some(reason) => Piece::NotRead {
                 reason: reason.into(),
-                size: Some(self.span.len),
+                size: (self.span.len != 0).then_some(self.span.len),
                 damaged: true,
             },
         };

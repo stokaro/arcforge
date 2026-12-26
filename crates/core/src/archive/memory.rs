@@ -25,6 +25,7 @@ use super::ArchiveError;
 pub const BACKGROUND_DECODER_MEMORY: u64 = 256 * 1024 * 1024;
 
 /// How much a need can grow before the memory available is measured again.
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 const STEP: u64 = 16 * 1024 * 1024;
 
 /// What a decoder may take.
@@ -104,6 +105,7 @@ impl DecoderMemory {
     /// of a long list does. Measuring reads files of the system, so the memory
     /// available is measured again only after the need has grown by
     /// [`STEP`]. `measured` has the need up to which that is not necessary.
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
     pub(crate) fn check_growing(self, needed: u64, measured: &mut u64) -> Result<(), ArchiveError> {
         if needed <= *measured {
             return Ok(());

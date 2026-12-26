@@ -77,6 +77,9 @@ pub(in crate::archive::views) struct Stride {
 pub(in crate::archive::views) struct Mapping {
     runs: Vec<Run>,
     clusters: Vec<Cluster>,
+    /// Where the extents with compressed grains start on the disk. A grain
+    /// counts its place from there or from the start of the disk.
+    grains: Vec<u64>,
     cache: Mutex<Cache>,
     sector: Option<u64>,
     stride: Option<Stride>,
@@ -107,6 +110,7 @@ impl Mapping {
         Self {
             runs: vec![],
             clusters: vec![],
+            grains: vec![],
             cache: Mutex::default(),
             sector: None,
             stride: None,
@@ -217,6 +221,21 @@ impl Mapping {
             u32::try_from(self.clusters.len()).map_err(|_| bad("too many compressed clusters"))?;
         self.clusters.push(cluster);
         self.push(ix, Place::Packed(number, skip), len)
+    }
+
+    /// A map for a disk that takes parts of the one `below`.
+    pub(super) fn above(below: Option<&Self>) -> Self {
+        Self {
+            grains: below.map_or_else(Vec::new, |below| below.grains.clone()),
+            ..Self::new()
+        }
+    }
+
+    /// The compressed grains of another extent follow.
+    pub(super) fn starts_grains(&mut self, ix: &mut Index<'_>) -> Result<(), ArchiveError> {
+        self.hold(ix, 2 * size_of::<u64>() as u64)?;
+        self.grains.push(self.len);
+        Ok(())
     }
 
     fn hold(&mut self, ix: &mut Index<'_>, n: u64) -> Result<(), ArchiveError> {
@@ -392,7 +411,7 @@ impl Mapping {
         variant: &str,
     ) -> Result<(), ArchiveError> {
         let sector = self.sector.unwrap_or(512);
-        if self.len != size || size == 0 || !size.is_multiple_of(sector) {
+        if self.len != size || !size.is_multiple_of(sector) {
             return Err(bad("invalid logical disk size"));
         }
         ix.fact("Disk format", variant);
@@ -491,7 +510,15 @@ impl Mapping {
                     .ok_or_else(|| bad("invalid compressed cluster"))?;
                 let (from, n) = (from as usize, n as usize);
                 let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
-                let data = cache.data(cluster, source, charged)?;
+                let place = at - from as u64;
+                let fits = |sector: u64| {
+                    let grain = sector.checked_mul(512);
+                    grain == Some(place)
+                        || self.grains.iter().any(|start| {
+                            start.checked_add(grain.unwrap_or(u64::MAX)) == Some(place)
+                        })
+                };
+                let data = cache.data(cluster, fits, source, charged)?;
                 let part = data
                     .get(from..from + n)
                     .ok_or_else(|| bad("a compressed cluster is shorter than its place"))?;

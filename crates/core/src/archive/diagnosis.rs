@@ -290,7 +290,7 @@ impl OpenFailure {
             Self::Damaged { problem } => format!(
                 "Its list of entries cannot be used: {problem}. Entries may still be recovered by scanning the file."
             ),
-            Self::Unreadable { reason } => format!("{reason}."),
+            Self::Unreadable { reason } => sentence(reason),
             Self::Changed => "Another application may still be writing it, as a download or a copy does. Open it again when it has finished changing.".into(),
             Self::InterpretationRequired {
                 interpretations, ..
@@ -328,11 +328,13 @@ impl OpenFailure {
             } => {
                 if *selectable {
                     format!(
-                        "“{reference}” was not opened: {reason}. Choose the file itself to use it. The archive was not changed."
+                        "“{reference}” was not opened: {} Choose the file itself to use it. The archive was not changed.",
+                        sentence(reason)
                     )
                 } else {
                     format!(
-                        "“{reference}” was not opened: {reason}. ArcForge opens only files beside the archive, by plain name. The archive was not changed."
+                        "“{reference}” was not opened: {} ArcForge opens only files beside the archive, by plain name. The archive was not changed.",
+                        sentence(reason)
                     )
                 }
             }
@@ -356,7 +358,7 @@ impl OpenFailure {
                     ),
                 }
             }
-            Self::Other { reason } => format!("{reason}."),
+            Self::Other { reason } => sentence(reason),
         }
     }
 
@@ -1076,16 +1078,19 @@ mod tests {
     use super::*;
 
     fn found(bytes: &[u8]) -> Found {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        // Two tests can look at the same bytes at one time.
+        static SEQUENCE: AtomicU64 = AtomicU64::new(0);
         let folder = std::env::temp_dir().join(format!(
             "arcforge-diagnosis-{}-{}",
             std::process::id(),
-            bytes.len()
+            SEQUENCE.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&folder).unwrap();
         let path = folder.join(format!("{:x}.bin", crc32fast::hash(bytes)));
         std::fs::write(&path, bytes).unwrap();
         let found = sniff(&path).unwrap();
-        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir_all(&folder);
         found
     }
 
