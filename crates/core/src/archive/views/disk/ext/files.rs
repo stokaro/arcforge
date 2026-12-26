@@ -130,6 +130,10 @@ struct Walk<'a> {
     /// read. Its other names are not read either then.
     files: HashMap<u64, (EntryId, Option<Problem>)>,
     attributes: Blocks,
+    /// Every entry with its inode.
+    items: Vec<(EntryId, u64)>,
+    /// How many names are no UTF-8.
+    odd: u64,
 }
 
 pub(super) fn list(ix: &mut Index<'_>, v: &mut Volume) -> Result<(), ArchiveError> {
@@ -152,11 +156,14 @@ pub(super) fn list(ix: &mut Index<'_>, v: &mut Volume) -> Result<(), ArchiveErro
         folders: HashSet::from([ROOT]),
         files: HashMap::new(),
         attributes: Blocks::default(),
+        items: Vec::new(),
+        odd: 0,
     };
     while let Some(folder) = walk.queue.pop_front() {
         walk.folder(ix, &folder)?;
     }
-    Ok(())
+    filesystem::note_names(ix, walk.odd, "UTF-8");
+    walk.v.claims.mark(ix, &walk.items, ROOT, "blocks")
 }
 
 /// What stops a part of a folder from being read.
@@ -204,7 +211,8 @@ impl Walk<'_> {
                     "{} items in this folder are not listed, because their paths are longer than 4095 bytes.",
                     damage.long
                 ),
-            );
+                false,
+            )?;
         }
         Ok(())
     }
@@ -350,8 +358,10 @@ impl Walk<'_> {
                 id
             }
         };
+        ix.retain(2 * size_of::<(EntryId, u64)>() as u64)?;
+        self.items.push((id, number));
         if !valid {
-            filesystem::mark_name(ix.row_mut(id));
+            self.odd += 1;
         } else if encrypted {
             ix.row_mut(id)
                 .warnings
@@ -425,7 +435,11 @@ impl Walk<'_> {
         let mut target = None;
         let problem = match (&known, inode.unsupported(self.v)) {
             (Some((_, Some(problem))), _) => Err(problem.clone()),
-            (_, Some(problem)) => Err(problem),
+            (_, Some(problem)) => {
+                // Its blocks are not read, but no other item can have them.
+                let _ = apart(self.contents(ix, &inode, &attributes))?;
+                Err(problem)
+            }
             _ => apart(self.contents(ix, &inode, &attributes))?.map(|(pieces, text)| {
                 target = text;
                 pieces

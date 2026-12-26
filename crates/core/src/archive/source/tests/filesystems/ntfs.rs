@@ -261,6 +261,60 @@ fn ntfs_sectors_of_4_kib_and_clusters_over_64_kib_are_read() {
     assert_eq!(fact(&doc, "Cluster size").as_deref(), Some("131072"));
 }
 
+/// A part of a volume that Windows Server 2025 wrote, with files that
+/// `compact /exe` and `Dism /Compact` compressed. The rest of it is zeros;
+/// research/disk-fixtures/ntfs_windows.py describes the ranges.
+const WINDOWS: &[u8] =
+    include_bytes!("../../../../../../../tests/fixtures/disk/ntfs-windows.ranges.gz");
+
+#[test]
+fn files_that_windows_itself_compressed_are_read() {
+    use std::io::{Seek as _, Write as _};
+    let folder = Folder::new();
+    let path = folder.0.join("windows.img");
+    let mut volume = fs::File::create(&path).unwrap();
+    volume.set_len(407_424 * 512).unwrap();
+    let ranges = image(WINDOWS);
+    let mut rest = &ranges[..];
+    while !rest.is_empty() {
+        let at = u64::from_le_bytes(rest[..8].try_into().unwrap());
+        let len = u32::from_le_bytes(rest[8..12].try_into().unwrap()) as usize;
+        volume.seek(std::io::SeekFrom::Start(at)).unwrap();
+        volume.write_all(&rest[12..12 + len]).unwrap();
+        rest = &rest[12 + len..];
+    }
+    drop(volume);
+    let doc = open(&path, &budget(), None).unwrap();
+    assert_eq!(doc.session.damage(), None);
+    assert_eq!(fact(&doc, "File system").as_deref(), Some("NTFS 3.1"));
+    const PROGRAM: &str = "53b6ff16b7e8fe903c82b613e82470e6e2c0799b57d9a2ee03c1966bab7e0a6e";
+    const TEXT: &str = "164e51ae30f174af00a1e5e22126d61d992f7013f2509a7d113ac8c9fe9983bf";
+    for (method, codec, files) in [
+        ("xpress4k", "xpress", 2),
+        ("xpress8k", "xpress", 2),
+        ("xpress16k", "xpress", 2),
+        ("lzx", "lzx", 2),
+        ("dism-compact", "xpress", 1),
+    ] {
+        let expected = [("text.txt", 450_000, TEXT), ("small.exe", 100_000, PROGRAM)];
+        for (name, size, digest) in &expected[..files] {
+            let name = format!("{method}/{name}");
+            let row = doc.entry(entry(&doc, &name)).unwrap();
+            assert_eq!(row.container.codec.as_deref(), Some(codec), "{name}");
+            assert_eq!(row.warnings, [""; 0], "{name}");
+            let data = read_entry(&doc, row.id).unwrap();
+            assert_eq!(data.len(), *size, "{name}");
+            assert_eq!(hex(&sha2::Sha256::digest(&data)), *digest, "{name}");
+        }
+        // The data of this file is not in the fixture.
+        let large = entry(&doc, &format!("{method}/Docs/large.dll"));
+        assert!(matches!(
+            read_entry(&doc, large),
+            Err(ArchiveError::InvalidArchive(_))
+        ));
+    }
+}
+
 /// Open a changed volume, and return why the item `name` is not read. The
 /// other file still has its contents.
 fn problem(data: &[u8], name: &str) -> String {
@@ -460,6 +514,162 @@ fn every_name_of_a_damaged_ntfs_file_is_marked() {
     }
     let words = entry(&doc, "Packed/Words.txt");
     assert_eq!(read_entry(&doc, words).unwrap().len(), 300001);
+}
+
+/// Where the attribute `kind` without a name is in the file record at `at`.
+fn attribute(b: &[u8], at: usize, kind: u8) -> usize {
+    let mut place = at + usize::from(b[at + 20]);
+    while b[place] != kind || b[place + 9] != 0 {
+        assert_ne!(b[place], 0xff, "no attribute {kind:#x}");
+        place += usize::from(b[place + 4]) + 256 * usize::from(b[place + 5]);
+    }
+    place
+}
+
+fn record_at(doc: &ArchiveSnapshot, name: &str) -> usize {
+    doc.entry(entry(doc, name)).unwrap().local_header_offset as usize
+}
+
+/// Where the first cluster of the first run of an attribute is written.
+fn first_cluster(b: &[u8], attribute: usize) -> std::ops::Range<usize> {
+    let run = attribute + usize::from(b[attribute + 32]);
+    let start = run + 1 + usize::from(b[run] & 15);
+    start..start + usize::from(b[run] >> 4)
+}
+
+#[test]
+fn two_ntfs_files_with_the_same_clusters_are_both_marked() {
+    let mut b = image(FEATURES);
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    let run = |name| first_cluster(&b, attribute(&b, record_at(&doc, name), 0x80));
+    let (from, to) = (run("Packed/Noise.bin"), run("Palette.bin"));
+    assert_eq!(from.len(), to.len());
+    b.copy_within(from, to.start);
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    // Palette.bin is the first of them in the list, and has three names.
+    for name in [
+        "Palette.bin",
+        "Documents/Second name.bin",
+        "Packed/Noise.bin",
+    ] {
+        let reason = detail(&doc, name, "Not read").unwrap();
+        assert!(reason.contains("another item"), "{name}: {reason}");
+        assert!(read_entry(&doc, entry(&doc, name)).is_err());
+    }
+    assert_eq!(doc.session.damage(), None);
+    let words = entry(&doc, "Packed/Words.txt");
+    assert_eq!(read_entry(&doc, words).unwrap().len(), 300001);
+}
+
+#[test]
+fn a_file_with_the_clusters_of_an_alternate_stream_is_marked() {
+    let mut b = image(FEATURES);
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    let note = record_at(&doc, "Documents/Field notes.txt");
+    let mut stream = note + usize::from(b[note + 20]);
+    while b[stream] != 0x80 || b[stream + 8] == 0 {
+        stream += usize::from(b[stream + 4]);
+    }
+    let from = first_cluster(&b, stream);
+    let to = first_cluster(&b, attribute(&b, record_at(&doc, "Palette.bin"), 0x80));
+    assert_eq!(from.len(), to.len());
+    b.copy_within(from, to.start);
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    assert!(detail(&doc, "Palette.bin", "Not read").is_some());
+    // The data of the note itself is somewhere else.
+    let note = entry(&doc, "Documents/Field notes.txt");
+    assert_eq!(read_entry(&doc, note).unwrap(), b"Blue notes.\n");
+}
+
+#[test]
+fn a_file_with_the_clusters_of_an_ntfs_folder_is_marked() {
+    let mut b = image(FEATURES);
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    let many = record_at(&doc, "Many");
+    let mut index = many + usize::from(b[many + 20]);
+    while b[index] != 0xa0 {
+        index += usize::from(b[index + 4]);
+    }
+    let from = first_cluster(&b, index);
+    let to = first_cluster(&b, attribute(&b, record_at(&doc, "Palette.bin"), 0x80));
+    assert_eq!(from.len(), to.len());
+    b.copy_within(from, to.start);
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    assert!(detail(&doc, "Palette.bin", "Not read").is_some());
+    assert!(doc.session.damage().unwrap().contains("“Many”"));
+    let name = "Many/A file with a rather long name, number 0699.txt";
+    assert_eq!(read_entry(&doc, entry(&doc, name)).unwrap(), b"699\n");
+}
+
+#[test]
+fn only_the_long_ntfs_name_has_the_short_one() {
+    let mut b = image(FEATURES);
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    let id = |name| {
+        let id = detail(&doc, name, "MFT record").unwrap();
+        id.parse::<u64>().unwrap().to_le_bytes()
+    };
+    let (note, palette) = (id("Documents/Field notes.txt"), id("Palette.bin"));
+    // Make a further name of the other file one of the note, in the same
+    // folder. In an index, a name is 82 bytes after the start of its entry.
+    let raw: Vec<u8> = "Third name.bin"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let mut changed = 0;
+    for at in 82..b.len() - raw.len() {
+        let start = at - 82;
+        if b[at..].starts_with(&raw) && b[start..start + 6] == palette[..6] {
+            assert_eq!(b[at - 1], 0, "a further name has the form of Unix");
+            b[start..start + 6].copy_from_slice(&note[..6]);
+            changed += 1;
+        }
+    }
+    assert_eq!(changed, 1);
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    let link = entry(&doc, "Documents/Third name.bin");
+    assert!(matches!(
+        doc.entry(link).unwrap().link,
+        Some(EntryLink::HardLink { .. })
+    ));
+    let short = |name| detail(&doc, name, "Short name");
+    assert_eq!(short("Documents/Third name.bin"), None);
+    assert_eq!(
+        short("Documents/Field notes.txt").as_deref(),
+        Some("FIELDN~1.TXT")
+    );
+}
+
+#[test]
+fn fifos_and_sockets_of_ntfs_3g_are_special_and_empty_windows_files_are_not() {
+    let original = image(FEATURES);
+    let (_folder, doc) = open_bytes(&original).unwrap();
+    let name = "Documents/README";
+    let at = record_at(&doc, name);
+    let value = |kind| {
+        let place = attribute(&original, at, kind);
+        place + usize::from(original[place + 20])
+    };
+    let (flags, form) = (value(0x10) + 32, value(0x30) + 65);
+    let size = attribute(&original, at, 0x80) + 16;
+    assert_eq!((original[form], original[size]), (0, 6));
+    for (attributes, bytes, long, mode) in [
+        (0x24, 0, 0, Some(0o010_000)),
+        (0x24, 1, 0, Some(0o140_000)),
+        (0x24, 6, 0, None),
+        // Hidden system files of Windows, such as BOOTNXT with one byte.
+        (0x26, 1, 0, None),
+        (0x20, 0, 0, None),
+        (0x24, 0, 3, None),
+    ] {
+        let mut b = original.clone();
+        (b[flags], b[size], b[form]) = (attributes, bytes, long);
+        let (_folder, doc) = open_bytes(&b).unwrap();
+        let row = doc.entry(entry(&doc, name)).unwrap();
+        assert_eq!(row.unix_mode, mode, "{attributes:#x} {bytes}");
+        let special = row.kind == EntryKind::Special;
+        assert_eq!(special, mode.is_some(), "{attributes:#x} {bytes}");
+    }
 }
 
 #[test]

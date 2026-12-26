@@ -9,7 +9,7 @@ mod runs;
 
 use super::super::super::ArchiveError;
 use super::super::index::{Index, Piece, Span, bad, le16, le32, le64};
-use super::claims::Claims;
+use super::claims::{Claims, SYSTEM};
 pub(in crate::archive::views) use packed::Packed;
 use record::{File, LIST, Stream};
 use runs::{Extent, Runs};
@@ -29,7 +29,7 @@ fn number(reference: u64) -> u64 {
     reference & 0x0000_ffff_ffff_ffff
 }
 
-/// UTF-16 of an attribute name, which is compared and shown.
+/// UTF-16 as text. “�” stands for what is none.
 fn text(raw: &[u8]) -> String {
     let units = raw.as_chunks::<2>().0.iter().copied();
     char::decode_utf16(units.map(u16::from_le_bytes))
@@ -218,7 +218,7 @@ pub(super) fn read(ix: &mut Index<'_>, image: Span, b: &[u8]) -> Result<(), Arch
     ix.with_scratch(64 * shape.record + (1 << 20), |ix| {
         let mut master = Master::open(ix, &shape, places)?;
         let mut claims = Claims::default();
-        master.runs.claim(ix, &shape, &mut claims)?;
+        master.runs.claim(ix, &shape, &mut claims, SYSTEM)?;
         let version = facts(ix, &shape, &mut master)?;
         ix.info
             .insert(0, crate::archive::FormatDetail::new("File system", version));

@@ -11,8 +11,8 @@ use super::super::derived::entry;
 use super::super::registry::{ArchiveContents, OpenedArchive};
 use super::super::source::{HostFile, ImageOrigin, ReadMeter, ReadSource};
 use super::super::{
-    ArchiveEntry, ArchiveError, ArchiveLimits, CancellationToken, EntryId, FormatDetail, OpenPhase,
-    OpenProgress, OpenProgressSink,
+    ArchiveEntry, ArchiveError, ArchiveLimits, CancellationToken, EntryId, EntryKind, FormatDetail,
+    OpenPhase, OpenProgress, OpenProgressSink,
 };
 use super::session::Session;
 use sha2::{Digest, Sha256};
@@ -724,18 +724,36 @@ impl<'a> Index<'a> {
         self.entries.is_empty()
     }
 
-    /// Say that an entry of this index is not read after all, such as a folder
-    /// that holds more than the list can show. An extraction reports it.
-    pub(super) fn not_read(&mut self, id: EntryId, reason: String) {
-        self.items[id as usize].parts = vec![Piece::NotRead {
+    /// Say that an entry of this index is not read after all: a folder that
+    /// holds more than the list can show, or a file that something found
+    /// later contradicts. The first reason of an entry stays.
+    pub(super) fn not_read(
+        &mut self,
+        id: EntryId,
+        reason: String,
+        damaged: bool,
+    ) -> Result<(), ArchiveError> {
+        self.retain(3 * reason.len() as u64)?;
+        let item = &mut self.items[id as usize];
+        if matches!(item.parts.as_slice(), [Piece::NotRead { .. }]) {
+            return Ok(());
+        }
+        let row = &mut self.entries[id as usize];
+        let size = (row.kind == EntryKind::File).then_some(item.size);
+        item.parts = vec![Piece::NotRead {
             reason: reason.clone(),
-            size: None,
-            damaged: false,
+            size,
+            damaged,
         }];
-        self.items[id as usize]
-            .details
+        (item.input, item.discarded, item.workspace) = (0, 0, 0);
+        item.details
             .push(FormatDetail::new("Not read", reason.clone()));
-        self.row_mut(id).warnings.push(reason);
+        row.warnings.push(reason);
+        row.container.size = size;
+        row.container.codec = None;
+        row.container.packed_size = None;
+        row.compressed_size = 0;
+        Ok(())
     }
 
     /// Only IDs returned by this index can refer to an entry being built.

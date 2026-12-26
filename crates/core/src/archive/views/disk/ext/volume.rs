@@ -1,6 +1,6 @@
 //! The superblock, the group table and the inodes. A damaged group takes
 //! only its own inodes along.
-use super::super::claims::Claims;
+use super::super::claims::{Claims, SYSTEM};
 use super::features as flag;
 use super::{ArchiveError, Index, Span, bad, check, le16, le32};
 
@@ -25,7 +25,7 @@ pub(super) struct Volume {
     pub compatible: u64,
     pub incompatible: u64,
     pub read_only: u64,
-    claims: Claims,
+    pub claims: Claims,
     /// Parts of inode tables, by their offset in the image.
     windows: Vec<(u64, Vec<u8>)>,
     oldest: usize,
@@ -141,7 +141,7 @@ impl Volume {
         } else {
             u64::MAX
         };
-        self.claims.take(ix, superblock, 1)?;
+        self.claims.take(ix, superblock, 1, SYSTEM)?;
         let tables = (self.ipg * self.inode_size).div_ceil(self.block);
         for n in 0..count.div_ceil(per) {
             let at = if n < meta {
@@ -157,7 +157,7 @@ impl Volume {
             let Ok(place) = self.region(at, 1) else {
                 break; // Past the end of a cut image: no inode is there.
             };
-            self.claims.take(ix, at, 1)?;
+            self.claims.take(ix, at, 1, SYSTEM)?;
             let data = ix.read(place)?;
             let here = (count - n * per).min(per);
             ix.retain(here * size_of::<Result<Span, &str>>() as u64)?;
@@ -190,7 +190,7 @@ impl Volume {
                 }
         };
         for bitmap in [field(0), field(4)] {
-            self.claims.take(ix, bitmap, 1)?;
+            self.claims.take(ix, bitmap, 1, SYSTEM)?;
         }
         let start = field(8);
         let Ok(table) = self.region(start, tables) else {
@@ -198,7 +198,7 @@ impl Volume {
                 "the inode table of its block group is not in the image",
             ));
         };
-        if start == 0 || !self.claims.take(ix, start, tables)? {
+        if start == 0 || !self.claims.take(ix, start, tables, SYSTEM)? {
             return Ok(Err(
                 "the inode table of its block group is where other data is",
             ));
@@ -215,21 +215,21 @@ impl Volume {
             .map_err(|_| bad("a part of it is past the end of the image"))
     }
 
-    /// The image bytes of blocks that belong to one item. `shared` blocks
-    /// may belong to others too.
+    /// The image bytes of blocks. The claims note what `owner` shares with
+    /// another item; without an owner nothing is claimed.
     pub fn blocks(
         &mut self,
         ix: &mut Index<'_>,
         start: u64,
         count: u64,
-        shared: bool,
+        owner: Option<u64>,
     ) -> Result<Span, ArchiveError> {
         if start == 0 {
             return Err(bad("it points to the first block of the volume"));
         }
         let area = self.region(start, count)?;
-        if !shared && !self.claims.take(ix, start, count)? {
-            return Err(bad("its blocks belong to another item as well"));
+        if let Some(owner) = owner {
+            self.claims.take(ix, start, count, owner)?;
         }
         Ok(area)
     }

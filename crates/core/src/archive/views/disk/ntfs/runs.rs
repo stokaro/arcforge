@@ -212,19 +212,17 @@ impl Runs {
             .try_for_each(|area| shape.present(area).map(drop))
     }
 
-    /// Record in `claims` that the clusters belong to one item, unless
-    /// another one has them.
+    /// Record in `claims` that the clusters belong to `owner`.
     pub fn claim(
         &self,
         ix: &mut Index<'_>,
         shape: &Shape,
         claims: &mut Claims,
+        owner: u64,
     ) -> Result<(), ArchiveError> {
         for area in self.runs.iter().filter_map(|run| run.source) {
             let first = (area.at - shape.start) / shape.unit;
-            if !claims.take(ix, first, area.len / shape.unit)? {
-                return Err(bad("its clusters belong to another item as well"));
-            }
+            claims.take(ix, first, area.len / shape.unit, owner)?;
         }
         Ok(())
     }

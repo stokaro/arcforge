@@ -2,11 +2,12 @@
 //! the DOS form is a second name of a file in the same folder.
 use super::record::{File, Stream, restore};
 use super::runs::Runs;
-use super::{ArchiveError, Index, Shape, bad, le16, le32, le64, number};
+use super::{ArchiveError, Claims, Index, Shape, bad, le16, le32, le64, number};
 use std::collections::HashSet;
 
-/// The four forms of a name: any, the long one, the short one, and one that
-/// is both.
+/// The forms of a name. One of form 0 follows the rules of Unix, as further
+/// names of a file do, and one of form 3 is long and short at once.
+pub(super) const LONG: u8 = 1;
 pub(super) const SHORT: u8 = 2;
 
 /// Deeper than the index of any folder.
@@ -16,7 +17,7 @@ pub(super) struct Child {
     pub reference: u64,
     /// The stored name in UTF-16.
     pub name: Vec<u8>,
-    form: u8,
+    pub form: u8,
     pub folder: bool,
 }
 
@@ -46,6 +47,7 @@ struct Walk<'a> {
 pub(super) fn read(
     ix: &mut Index<'_>,
     shape: &Shape,
+    claims: &mut Claims,
     folder: &File,
 ) -> Result<(Vec<Child>, Option<ArchiveError>), ArchiveError> {
     let Some(Stream::Inline(root)) = folder.stream(ix, shape, 0x90, "$I30")? else {
@@ -67,7 +69,10 @@ pub(super) fn read(
         return Err(bad("its index has blocks of a wrong size"));
     }
     match folder.stream(ix, shape, 0xa0, "$I30") {
-        Ok(Some(Stream::Mapped(runs))) => walk.blocks = Some(runs),
+        Ok(Some(Stream::Mapped(runs))) => {
+            runs.claim(ix, shape, claims, number(folder.reference))?;
+            walk.blocks = Some(runs);
+        }
         Ok(_) => {}
         Err(error) => walk.keep(error)?,
     }

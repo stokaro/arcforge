@@ -180,23 +180,26 @@ fn every_item_of_a_linux_volume_equals_what_debugfs_reads() {
         }
         let mut seen = std::collections::HashSet::new();
         let mut order: Vec<_> = want.iter().collect();
-        order.sort_by_key(|(name, _)| entry(&doc, name));
+        // The record spells bytes that are no text as Python does.
+        let shown = |name: &str| name.replace("\\xe4\\xf6", "\u{FFFD}\u{FFFD}");
+        order.sort_by_key(|(name, _)| entry(&doc, &shown(name)));
         for (name, item) in order {
+            let name = &shown(name);
             let context = format!("{volume}: {name}");
             let row = doc.entry(entry(&doc, name)).unwrap();
             let number = |key: &str| item[key].as_i64().unwrap();
-            let shown = |label| detail(&doc, name, label);
+            let info = |label| detail(&doc, name, label);
             assert_eq!(row.unix_mode, Some(number("mode") as u32), "{context}");
             assert_eq!(
                 row.modified_time.utc_seconds,
                 Some(number("modified")),
                 "{context}"
             );
-            assert_eq!(shown("Inode"), Some(number("inode").to_string()));
-            assert_eq!(shown("User ID"), Some(number("uid").to_string()));
-            assert_eq!(shown("Group ID"), Some(number("gid").to_string()));
+            assert_eq!(info("Inode"), Some(number("inode").to_string()));
+            assert_eq!(info("User ID"), Some(number("uid").to_string()));
+            assert_eq!(info("Group ID"), Some(number("gid").to_string()));
             assert_eq!(
-                shown("Device").as_deref(),
+                info("Device").as_deref(),
                 item.get("device").and_then(|d| d.as_str()),
                 "{context}"
             );
@@ -205,7 +208,7 @@ fn every_item_of_a_linux_volume_equals_what_debugfs_reads() {
                 let list: Vec<&str> = list.iter().map(|a| a.as_str().unwrap()).collect();
                 list.join("; ")
             });
-            assert_eq!(shown("Extended attributes"), attributes, "{context}");
+            assert_eq!(info("Extended attributes"), attributes, "{context}");
             let kind = match number("mode") >> 12 {
                 4 => EntryKind::Directory,
                 8 => EntryKind::File,
@@ -255,9 +258,9 @@ fn ext_names_the_features_and_says_when_a_name_is_no_text() {
     for name in ["has_journal", "orphan_file", "dir_index", "metadata_csum"] {
         assert!(features.contains(name), "{features}");
     }
-    let name = "names/latin-\\xe4\\xf6.txt";
+    let name = "names/latin-\u{FFFD}\u{FFFD}.txt";
     let row = doc.entry(entry(&doc, name)).unwrap();
-    assert_eq!(row.name.state, crate::archive::NameState::Invalid);
+    assert_eq!(row.name.state, crate::archive::NameState::Resolved);
     assert_eq!(read_entry(&doc, row.id).unwrap(), b"2\n");
     // The folder of 700 names has an index, and inline data stays in inodes.
     let flags = |doc: &ArchiveSnapshot, name: &str| {
@@ -577,11 +580,22 @@ fn files_of_android_images_may_share_their_blocks() {
     }
     b.copy_within(from + 40..from + 88, to + 40);
     let (_folder, doc) = open_bytes(&b).unwrap();
-    let marked = ["Palette.bin", "Sparse"]
-        .into_iter()
-        .filter(|name| detail(&doc, name, "Not read").is_some())
-        .count();
-    assert_eq!(marked, 1);
+    for name in ["Palette.bin", "Sparse"] {
+        let reason = detail(&doc, name, "Not read").unwrap();
+        assert!(reason.contains("another item"), "{name}: {reason}");
+        assert_eq!(
+            doc.entry(entry(&doc, name)).unwrap().container.size,
+            Some(12288)
+        );
+    }
+    assert_eq!(doc.session.damage(), None);
+    // The same if one of them is not read for another reason.
+    let mut locked = b.clone();
+    locked[from + 33] |= 8;
+    let (_folder, doc) = open_bytes(&locked).unwrap();
+    let reason = |name| detail(&doc, name, "Not read").unwrap();
+    assert!(reason("Palette.bin").contains("fscrypt"));
+    assert!(reason("Sparse").contains("another item"));
     b[1024 + 101] |= 0x40;
     let (_folder, doc) = open_bytes(&b).unwrap();
     let read = |name| read_entry(&doc, entry(&doc, name)).unwrap();
@@ -643,6 +657,29 @@ fn every_name_of_a_damaged_ext_file_is_marked() {
     for name in [first, second] {
         let reason = detail(&doc, name, "Not read").unwrap();
         assert!(reason.contains("another item"), "{name}: {reason}");
+    }
+}
+
+#[test]
+fn an_ext_folder_is_read_although_an_old_file_points_to_its_block() {
+    let mut b = image(EXT2);
+    // The top folder comes first in the list, and the folder in it last.
+    let (_folder, doc) = open_bytes(&b).unwrap();
+    let number: usize = detail(&doc, "Cards", "Inode").unwrap().parse().unwrap();
+    let cards = inode_at(&b, "Cards");
+    let top = cards - (number - 2) * 256;
+    let at = inode_at(&b, "Palette.bin");
+    for (folder, name) in [(cards, "folder “Cards”"), (top, "top folder")] {
+        let block = word(&b, folder + 40) as u32;
+        b[at + 40..at + 44].copy_from_slice(&block.to_le_bytes());
+        let (_folder, doc) = open_bytes(&b).unwrap();
+        assert!(detail(&doc, "Palette.bin", "Not read").is_some());
+        assert_eq!(
+            read_entry(&doc, entry(&doc, "Cards/Field notes.txt")).unwrap(),
+            b"Blue notes.\n"
+        );
+        let damage = doc.session.damage().unwrap();
+        assert!(damage.contains(name), "{damage}");
     }
 }
 

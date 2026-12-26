@@ -27,7 +27,8 @@ pub(super) enum Meaning {
     System(System),
     /// A file whose data is fetched when a program asks for it.
     Cloud,
-    Special(&'static str),
+    /// A special file: its type bits as in a Unix mode, and its name.
+    Special(u32, &'static str),
     Unread(Problem),
 }
 
@@ -60,10 +61,15 @@ pub(super) fn meaning(data: &[u8]) -> Meaning {
         )),
         0x8000_0021 => Meaning::Cloud,
         _ if tag & 0xffff_0fff == 0x9000_001a => Meaning::Cloud,
-        0x8000_0023 => Meaning::Special("Socket of the Windows Subsystem for Linux"),
-        0x8000_0024 => Meaning::Special("FIFO of the Windows Subsystem for Linux"),
-        0x8000_0025 => Meaning::Special("Character device of the Windows Subsystem for Linux"),
-        0x8000_0026 => Meaning::Special("Block device of the Windows Subsystem for Linux"),
+        0x8000_0023 => Meaning::Special(0o140_000, "Socket of the Windows Subsystem for Linux"),
+        0x8000_0024 => Meaning::Special(0o010_000, "FIFO of the Windows Subsystem for Linux"),
+        0x8000_0025 => Meaning::Special(
+            0o020_000,
+            "Character device of the Windows Subsystem for Linux",
+        ),
+        0x8000_0026 => {
+            Meaning::Special(0o060_000, "Block device of the Windows Subsystem for Linux")
+        }
         0x8000_001b => Meaning::Plain("Alias of a Store app, which has no data".into()),
         _ => Meaning::Unread(Problem::unsupported(format!(
             "A reparse point of type {tag:#010x}, which only the system that made it can follow."

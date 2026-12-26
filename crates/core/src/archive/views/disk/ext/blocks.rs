@@ -9,8 +9,8 @@ const EXTENTS: u64 = 0x80000;
 /// The longest file: 2^32 blocks of 64 KiB.
 pub(super) const MOST: u64 = 1 << 48;
 
-/// The data of `inode`. The blocks of a `known` inode already have an owner:
-/// it is another name of the same file.
+/// The data of `inode`. The blocks of a `known` inode are claimed already: it
+/// is another name of the same file.
 pub(super) fn read(
     ix: &mut Index<'_>,
     v: &mut Volume,
@@ -22,15 +22,16 @@ pub(super) fn read(
     if total > 1 << 32 {
         return Err(bad("its size is more than a file can have"));
     }
-    let shared = known || v.shares_blocks();
+    let owner = (!known).then_some(inode.number);
+    let data = owner.filter(|_| !v.shares_blocks());
     let mut m = Mapping {
         v,
         seed: inode.seed,
         parts: Vec::new(),
         cursor: 0,
         total,
-        known,
-        shared,
+        owner,
+        data,
     };
     let map = inode.map();
     if inode.flags & EXTENTS != 0 {
@@ -62,14 +63,21 @@ struct Mapping<'a> {
     parts: Vec<Piece>,
     cursor: u64,
     total: u64,
-    known: bool,
-    shared: bool,
+    /// Who has the blocks of the map, and those of the data.
+    owner: Option<u64>,
+    data: Option<u64>,
 }
 
 impl Mapping<'_> {
-    /// A block of the map itself, which no other item can share.
+    /// A block of the map itself. One that something else has is not
+    /// followed, so no map can go through the same block again and again.
     fn node(&mut self, ix: &mut Index<'_>, id: u64) -> Result<Vec<u8>, ArchiveError> {
-        let area = self.v.blocks(ix, id, 1, self.known)?;
+        let area = self.v.blocks(ix, id, 1, None)?;
+        if let Some(owner) = self.owner
+            && !self.v.claims.take(ix, id, 1, owner)?
+        {
+            return Err(bad("its blocks belong to another item as well"));
+        }
         ix.read(area)
     }
 
@@ -112,7 +120,7 @@ impl Mapping<'_> {
             return self.hole(ix, left.min((self.v.block / 4).pow(depth)));
         }
         if depth == 0 {
-            let area = self.v.blocks(ix, id, 1, self.shared)?;
+            let area = self.v.blocks(ix, id, 1, self.data)?;
             return self.append(ix, area);
         }
         let buffer = self.node(ix, id)?;
@@ -170,7 +178,7 @@ impl Mapping<'_> {
                 return Err(bad("an extent has a wrong length"));
             }
             let id = le32(key, 8) | (le16(key, 6) << 32);
-            let area = self.v.blocks(ix, id, n, self.shared)?;
+            let area = self.v.blocks(ix, id, n, self.data)?;
             self.hole(ix, start.min(self.total).saturating_sub(self.cursor))?;
             let n = n.min(self.total - self.cursor);
             if unwritten {

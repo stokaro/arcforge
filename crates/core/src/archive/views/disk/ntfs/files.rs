@@ -18,6 +18,7 @@ const FIRST_USER: u64 = 16;
 /// The longest file of Windows, 8 PiB.
 const MAX_SIZE: u64 = 1 << 53;
 
+const HIDDEN: u64 = 0x2;
 const SYSTEM: u64 = 0x4;
 const OFFLINE: u64 = 0x1000;
 const ENCRYPTED: u64 = 0x4000;
@@ -39,6 +40,10 @@ struct Walk<'a> {
     /// The first name of each file, and why it is not read. Its other names
     /// are not read either then.
     files: HashMap<u64, (EntryId, Option<Problem>)>,
+    /// Every entry with its record.
+    items: Vec<(EntryId, u64)>,
+    /// How many names are no UTF-16.
+    odd: u64,
 }
 
 pub(super) fn list(
@@ -58,11 +63,14 @@ pub(super) fn list(
         }]),
         folders: HashSet::from([ROOT]),
         files: HashMap::new(),
+        items: Vec::new(),
+        odd: 0,
     };
     while let Some(folder) = walk.queue.pop_front() {
         walk.folder(ix, &folder)?;
     }
-    Ok(())
+    filesystem::note_names(ix, walk.odd, "UTF-16");
+    walk.claims.mark(ix, &walk.items, ROOT, "clusters")
 }
 
 /// What is known about the contents of an item.
@@ -70,6 +78,8 @@ struct Contents {
     kind: EntryKind,
     pieces: Vec<Piece>,
     link: Option<EntryLink>,
+    /// The type bits of a special file, which NTFS itself does not have.
+    mode: Option<u32>,
     details: Vec<FormatDetail>,
     warnings: Vec<String>,
     problem: Option<Problem>,
@@ -81,6 +91,7 @@ impl Contents {
             kind,
             pieces,
             link: None,
+            mode: None,
             details: Vec::new(),
             warnings: Vec::new(),
             problem: None,
@@ -92,6 +103,16 @@ impl Contents {
             problem: Some(problem.clone()),
             ..Self::new(kind, vec![problem.piece(size)])
         }
+    }
+
+    /// A special file with the type bits `mode`, called `what`.
+    fn special(mode: u32, what: &str) -> Self {
+        let mut special = Self::new(EntryKind::Special, Vec::new());
+        special.mode = Some(mode);
+        special
+            .warnings
+            .push(format!("{what}. Extraction leaves it out."));
+        special
     }
 
     fn link(target: String, directory: Option<bool>, junction: bool) -> Self {
@@ -109,8 +130,8 @@ impl Contents {
 impl Walk<'_> {
     fn folder(&mut self, ix: &mut Index<'_>, folder: &Folder) -> Result<(), ArchiveError> {
         let file = File::read(ix, self.shape, self.master, folder.record);
-        let (children, damage) = match file.and_then(|file| directory::read(ix, self.shape, &file))
-        {
+        let found = file.and_then(|file| directory::read(ix, self.shape, &mut self.claims, &file));
+        let (children, damage) = match found {
             Ok(found) => found,
             // Without the top folder there is nothing to show.
             Err(error) if folder.entry.is_none() => return Err(error),
@@ -144,7 +165,7 @@ impl Walk<'_> {
         {
             ix.not_read(id, format!(
                 "{long} items in this folder are not listed, because their paths are longer than 4095 bytes."
-            ));
+            ), false)?;
         }
         Ok(())
     }
@@ -161,7 +182,13 @@ impl Walk<'_> {
             return Ok(true);
         }
         ix.check_count(1)?;
-        let (name, valid) = filesystem::component(&bytes(&child.name));
+        let name = text(&child.name);
+        // A unit that is no text is shown as “�”, which a name can have too.
+        let whole = name
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .eq(child.name.iter().copied());
+        let (name, valid) = filesystem::component(name.as_bytes());
         let path = match filesystem::unix_path(&folder.path, &name) {
             Ok(path) => path,
             Err(ArchiveError::Unsupported(_)) => return Ok(false),
@@ -192,9 +219,9 @@ impl Walk<'_> {
                 entry
             }
         };
-        if !valid {
-            filesystem::mark_name(ix.row_mut(entry));
-        }
+        self.odd += u64::from(!valid || !whole);
+        ix.retain(2 * size_of::<(EntryId, u64)>() as u64)?;
+        self.items.push((entry, id));
         Ok(true)
     }
 
@@ -210,9 +237,12 @@ impl Walk<'_> {
         let info = file.values(0x10).next().filter(|info| info.len() >= 36);
         let flags = info.map_or(0, |info| le32(info, 32));
         let first = self.files.get(&id).cloned();
+        if first.is_none() && !file.directory {
+            self.claim(ix, id, file)?;
+        }
         let contents = match &first {
             Some((_, Some(problem))) => Err(problem.clone()),
-            _ => apart(self.contents(ix, file, id, flags))?,
+            _ => apart(self.contents(ix, file, flags))?,
         };
         let mut found = match contents {
             Ok(found) => found,
@@ -231,6 +261,9 @@ impl Walk<'_> {
             FormatDetail::new("Sequence number", (child.reference >> 48).to_string()),
             FormatDetail::new("Attributes", attribute_names(flags as u32)),
         ];
+        // A short name goes with the long name of the same folder. Another
+        // name of the file there has none.
+        let paired = child.form == directory::LONG;
         let mut names = 0;
         let mut known = false;
         let mut short = None;
@@ -241,12 +274,12 @@ impl Walk<'_> {
             let here = number(le64(key, 0)) == folder.record;
             known |= here && name == child.name;
             if form == directory::SHORT {
-                short = short.or(here.then(|| text(name)));
+                short = short.or((here && paired).then(|| text(name)));
             } else {
                 names += 1;
             }
         }
-        if let Some(short) = short.filter(|short| *short != text(&child.name)) {
+        if let Some(short) = short {
             details.push(FormatDetail::new("Short name", short));
         }
         let time = |at| {
@@ -301,6 +334,7 @@ impl Walk<'_> {
         row.modified_time = time(8);
         row.modified = row.modified_time.in_zone(&jiff::tz::TimeZone::UTC);
         row.link = found.link;
+        row.unix_mode = found.mode;
         row.warnings.extend(found.warnings);
         if info.is_none() {
             row.warnings
@@ -334,7 +368,6 @@ impl Walk<'_> {
         &mut self,
         ix: &mut Index<'_>,
         file: &File,
-        id: u64,
         flags: u64,
     ) -> Result<Contents, ArchiveError> {
         let meaning = match file.stream(ix, self.shape, 0xc0, "")? {
@@ -361,13 +394,7 @@ impl Walk<'_> {
             Some(Meaning::Unread(problem)) => {
                 return Ok(Contents::unread(EntryKind::File, problem, size));
             }
-            Some(Meaning::Special(what)) => {
-                let mut special = Contents::new(EntryKind::Special, Vec::new());
-                special
-                    .warnings
-                    .push(format!("{what}. Extraction leaves it out."));
-                return Ok(special);
-            }
+            Some(Meaning::Special(mode, what)) => return Ok(Contents::special(mode, what)),
             Some(Meaning::Plain(what)) => {
                 details.push(FormatDetail::new("Reparse point", what));
             }
@@ -389,7 +416,6 @@ impl Walk<'_> {
             let stream = file
                 .stream(ix, self.shape, DATA, WOF)?
                 .ok_or_else(|| bad("the stream with its compressed data is missing"))?;
-            self.claim(ix, id, &stream)?;
             stream.present(self.shape)?;
             if let Stream::Inline(bytes) = &stream {
                 ix.retain(bytes.len() as u64)?;
@@ -422,6 +448,18 @@ impl Walk<'_> {
             ));
         }
         let data = data?.ok_or_else(|| bad("the file has no data attribute"))?;
+        // Windows gives every file of its own a name of another form.
+        let unix = file
+            .values(0x30)
+            .filter_map(|key| directory::name(key).ok())
+            .all(|(_, form)| form == 0);
+        if flags & (SYSTEM | HIDDEN) == SYSTEM && unix && size < 2 {
+            return Ok(if size == 0 {
+                Contents::special(0o010_000, "FIFO of a Unix system")
+            } else {
+                Contents::special(0o140_000, "Socket of a Unix system")
+            });
+        }
         if flags & SYSTEM != 0 && form.compression == 0 && (10..=MAX_INTERIX).contains(&size) {
             let special = match &data {
                 Stream::Inline(bytes) => interix(bytes),
@@ -432,7 +470,6 @@ impl Walk<'_> {
                 return Ok(special);
             }
         }
-        self.claim(ix, id, &data)?;
         let pieces = pieces(ix, self.shape, data, form)?;
         Ok(Contents {
             details,
@@ -440,17 +477,28 @@ impl Walk<'_> {
         })
     }
 
-    /// The clusters of a file belong to it alone. Another name of the same
-    /// file has the same ones.
-    fn claim(&mut self, ix: &mut Index<'_>, id: u64, stream: &Stream) -> Result<(), ArchiveError> {
-        match stream {
-            Stream::Mapped(runs) if !self.files.contains_key(&id) => {
-                runs.claim(ix, self.shape, &mut self.claims)
+    /// The clusters of a file belong to it alone, also when it is not read.
+    fn claim(&mut self, ix: &mut Index<'_>, id: u64, file: &File) -> Result<(), ArchiveError> {
+        let others = file.streams().into_iter().map(|(name, _)| name);
+        for name in std::iter::once(String::new()).chain(others) {
+            let owner = if name.is_empty() || name == WOF {
+                id
+            } else {
+                id | STREAM
+            };
+            // What is wrong with the map is said when the file is read.
+            if let Ok(Some(Stream::Mapped(runs))) = apart(file.stream(ix, self.shape, DATA, &name))?
+            {
+                runs.claim(ix, self.shape, &mut self.claims, owner)?;
             }
-            _ => Ok(()),
         }
+        Ok(())
     }
 }
+
+/// Marks the owner of an alternate stream. The file itself can be read when
+/// something else has the clusters of one.
+const STREAM: u64 = 1 << 62;
 
 /// The stream that holds the data of a file that Windows compressed.
 const WOF: &str = "WofCompressedData";
@@ -500,48 +548,26 @@ fn pieces(
 /// The signature of a link and the longest target of a Unix system.
 const MAX_INTERIX: u64 = 8 + 2 * 4096;
 
-/// The links and devices that Interix (Services for UNIX) and ntfs-3g write:
-/// a system file that starts with a signature.
+/// The links and devices that Interix (Services for UNIX) and ntfs-3g write: a
+/// system file that starts with a signature. Their FIFOs are empty, and their
+/// sockets have one byte.
 fn interix(data: &[u8]) -> Option<Contents> {
     if let Some(target) = data.strip_prefix(b"IntxLNK\x01") {
-        let target = String::from_utf8(bytes(target)).ok()?;
+        let target = text(target);
         return (!target.is_empty()).then(|| Contents::link(target, None, false));
     }
-    let what = match data.get(..8)? {
-        b"IntxCHR\0" => "Character device",
-        b"IntxBLK\0" => "Block device",
+    let (mode, what) = match data.get(..8)? {
+        b"IntxCHR\0" => (0o020_000, "Character device of a Unix system"),
+        b"IntxBLK\0" => (0o060_000, "Block device of a Unix system"),
         _ => return None,
     };
     if data.len() != 24 {
         return None;
     }
-    let mut special = Contents::new(EntryKind::Special, Vec::new());
+    let mut special = Contents::special(mode, what);
     special.details.push(FormatDetail::new(
         "Device",
         format!("{}, {}", le64(data, 8), le64(data, 16)),
     ));
-    special.warnings.push(format!(
-        "{what} of a Unix system. Extraction leaves it out."
-    ));
     Some(special)
-}
-
-/// UTF-16 as UTF-8. Units that are no text become bytes that are no UTF-8.
-fn bytes(raw: &[u8]) -> Vec<u8> {
-    let units = raw.as_chunks::<2>().0.iter().copied();
-    let mut out = Vec::with_capacity(raw.len());
-    for c in char::decode_utf16(units.map(u16::from_le_bytes)) {
-        match c {
-            Ok(c) => out.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes()),
-            Err(error) => {
-                let unit = u32::from(error.unpaired_surrogate());
-                out.extend([
-                    (0xe0 | unit >> 12) as u8,
-                    (0x80 | unit >> 6 & 0x3f) as u8,
-                    (0x80 | unit & 0x3f) as u8,
-                ]);
-            }
-        }
-    }
-    out
 }

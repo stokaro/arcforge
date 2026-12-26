@@ -1,8 +1,6 @@
 //! An image supplies names and extents only. The regular extraction plan
 //! owns destination checks, file creation and collision handling.
-use super::super::super::{
-    ArchiveEntry, ArchiveError, EntryKind, FormatDetail, ModifiedTime, NameProvenance, NameState,
-};
+use super::super::super::{ArchiveError, EntryKind, FormatDetail, ModifiedTime};
 use super::super::index::{Index, Piece, bad};
 
 pub(super) fn path(parent: &str, name: &str) -> Result<String, ArchiveError> {
@@ -108,42 +106,31 @@ pub(super) fn apart<T>(
     }
 }
 
-/// Stored name bytes as one component of a path. Bytes that are no UTF-8
-/// text, and those that no name can have, are spelled as `\xNN`; the name is
-/// not valid then.
+/// Stored name bytes as one component of a path, and whether the name is as
+/// it is stored. “�” stands for each byte that is no UTF-8 text or that
+/// no name can have. Such a name never stops the list or an extraction, which
+/// gives two files with the same name a number.
 pub(super) fn component(raw: &[u8]) -> (String, bool) {
-    fn escape(text: &mut String, bytes: &[u8]) {
-        for byte in bytes {
-            text.push_str(&format!("\\x{byte:02x}"));
-        }
+    const NONE: char = char::REPLACEMENT_CHARACTER;
+    if matches!(raw, b"" | b"." | b"..") {
+        return (NONE.to_string().repeat(raw.len().max(1)), false);
     }
-    let mut text = String::with_capacity(raw.len());
-    if matches!(raw, b"." | b"..") {
-        escape(&mut text, raw);
-        return (text, false);
+    let text = String::from_utf8_lossy(raw);
+    if text.as_bytes() == raw && !text.contains(['/', '\0']) {
+        return (text.into_owned(), true);
     }
-    let mut valid = !raw.is_empty();
-    for chunk in raw.utf8_chunks() {
-        for character in chunk.valid().chars() {
-            if matches!(character, '/' | '\0') {
-                valid = false;
-                escape(&mut text, &[character as u8]);
-            } else {
-                text.push(character);
-            }
-        }
-        valid &= chunk.invalid().is_empty();
-        escape(&mut text, chunk.invalid());
-    }
-    if text.is_empty() {
-        text.push_str("unnamed");
-    }
-    (text, valid)
+    (text.replace(['/', '\0'], &NONE.to_string()), false)
 }
 
-/// Say on `row` that its stored name is not the one that is shown.
-pub(super) fn mark_name(row: &mut ArchiveEntry) {
-    row.name.state = NameState::Invalid;
-    row.name.provenance = NameProvenance::EscapedBytes;
-    row.name.diagnostics = vec!["The stored name is not valid text.".into()];
+/// Say how many names are not shown as they are stored, in `encoding`.
+pub(super) fn note_names(ix: &mut Index<'_>, count: u64, encoding: &str) {
+    if count > 0 {
+        let names = match count {
+            1 => "One name is".to_owned(),
+            n => format!("{n} names are"),
+        };
+        ix.warnings.push(format!(
+            "{names} not {encoding}. ArcForge shows “\u{FFFD}” for each byte that it cannot read."
+        ));
+    }
 }

@@ -1,6 +1,7 @@
 //! Extended attributes: at the end of an inode, and in one block that any
 //! number of inodes with the same attributes point to. A small file or
 //! folder can have its data in one of them (`inline_data`).
+use super::super::claims::SYSTEM;
 use super::{Index, Inode, Volume, bad, check, le16, le32};
 use crate::archive::ArchiveError;
 use std::collections::HashMap;
@@ -123,7 +124,7 @@ fn block(
     v: &mut Volume,
     number: u64,
 ) -> Result<Result<Names, &'static str>, ArchiveError> {
-    let place = match v.blocks(ix, number, 1, true) {
+    let place = match v.blocks(ix, number, 1, None) {
         Ok(place) => place,
         Err(ArchiveError::InvalidArchive(_)) => {
             return Ok(Err("its extended attributes are not in the image"));
@@ -134,6 +135,7 @@ fn block(
     if le32(&data, 0) != MAGIC {
         return Ok(Err("its block of extended attributes has other data"));
     }
+    v.claims.take(ix, number, 1, SYSTEM)?;
     if let Some(seed) = v.seed
         && !check::attributes(seed, number, &data)
     {
