@@ -413,7 +413,7 @@ fn extraction_lines(report: &ExtractionReport, secret_names: bool) -> Vec<String
     lines
 }
 
-fn skip_reason(reason: SkipReason) -> &'static str {
+pub(super) fn skip_reason(reason: SkipReason) -> &'static str {
     match reason {
         SkipReason::Chosen => "chosen",
         SkipReason::NotNewer => "the existing file is as new",

@@ -1479,6 +1479,11 @@ fn written_below(changed: &HashSet<EntryId>, report: &ExtractionReport) -> u64 {
         .count() as u64
 }
 
+/// Whether `entry` has another path below a folder than in the archive.
+pub(super) fn has_relative_name(entry: &ArchiveEntry) -> bool {
+    relative_name(entry).is_some()
+}
+
 /// The name of `entry` below a destination, when it is not that of the archive.
 fn relative_name(entry: &ArchiveEntry) -> Option<String> {
     let name = &*entry.name.display;
@@ -1492,7 +1497,8 @@ fn relative_name(entry: &ArchiveEntry) -> Option<String> {
     match &*below {
         // A file without a name has none below the destination either.
         "" if !directory => None,
-        "" => (!entry.is_top_folder()).then(|| "./".to_owned()),
+        "" if !matches!(path, "" | ".") => Some("./".to_owned()),
+        "" => None,
         below if below == path => None,
         below if directory => Some(format!("{below}/")),
         below => Some(below.to_owned()),

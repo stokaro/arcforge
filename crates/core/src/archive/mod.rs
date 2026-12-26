@@ -670,9 +670,10 @@ impl ArchiveSnapshot {
 impl ArchiveEntry {
     /// Whether this is the folder that the archive was made in, `./`, which
     /// some programs store. It is the place the archive is extracted to and no
-    /// item of its own.
+    /// item of its own. One that has data is an item: something would be lost.
     pub fn is_top_folder(&self) -> bool {
         self.is_directory
+            && self.size == 0
             && self
                 .name
                 .display
