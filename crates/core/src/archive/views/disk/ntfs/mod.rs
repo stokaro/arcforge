@@ -1,338 +1,293 @@
-//! Read NTFS 3.1 through the volume's own master file table and live
-//! directory indexes. No device handle, mount, journal replay or repair.
+//! Read NTFS through the volume's own master file table and the indexes of
+//! its folders. No device handle, mount, journal replay or repair.
 mod directory;
+mod files;
+mod log;
+mod packed;
 mod record;
+mod reparse;
 mod runs;
 
-use super::super::super::{ArchiveError, FormatDetail, ModifiedTime};
+use super::super::super::ArchiveError;
 use super::super::index::{Index, Piece, Span, bad, le16, le32, le64};
-use super::filesystem::{self, Node};
-use directory::Child;
-use record::Record;
-use runs::{Data, Runs};
-use std::collections::VecDeque;
+use super::claims::{Claims, SYSTEM};
+use log::Log;
+pub(in crate::archive::views) use packed::Packed;
+use record::{File, LIST, Stream};
+use runs::{Extent, Runs};
 
+/// The sizes that the boot record gives.
 struct Shape {
-    heap: Span,
+    /// Where the volume starts in the image, and how much of it is there.
+    start: u64,
+    end: u64,
+    sector: u64,
     unit: u64,
+    clusters: u64,
     record: u64,
-    index: u64,
-    mft: u64,
-    mirror: u64,
 }
 
 fn number(reference: u64) -> u64 {
     reference & 0x0000_ffff_ffff_ffff
 }
-fn text(raw: &[u8]) -> Result<String, ArchiveError> {
-    char::decode_utf16(
-        raw.as_chunks::<2>()
-            .0
-            .iter()
-            .copied()
-            .map(u16::from_le_bytes),
-    )
-    .collect::<Result<_, _>>()
-    .map_err(|_| bad("invalid NTFS UTF-16"))
+
+/// UTF-16 as text. “�” stands for what is none.
+fn text(raw: &[u8]) -> String {
+    let units = raw.as_chunks::<2>().0.iter().copied();
+    char::decode_utf16(units.map(u16::from_le_bytes))
+        .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
+        .collect()
 }
 
-fn remove_bit(map: &mut [u8], bit: u64) -> bool {
-    let Some(value) = usize::try_from(bit / 8).ok().and_then(|i| map.get_mut(i)) else {
-        return false;
-    };
-    let mask = 1 << (bit % 8);
-    let used = (*value & mask) != 0;
-    *value &= !mask;
-    used
-}
-
+/// The size of a record or an index block: a count of clusters, or a power
+/// of two of bytes when it is negative.
 fn block_size(value: u8, unit: u64) -> Result<u64, ArchiveError> {
     match value as i8 {
         n @ 1..=64 if value.is_power_of_two() => Ok(n as u64 * unit),
         n @ -16..=-9 => Ok(1 << (-n)),
-        _ => Err(bad("invalid NTFS record size")),
+        _ => Err(bad("the boot record of the NTFS volume has wrong sizes")),
     }
 }
 
 impl Shape {
-    fn boot(ix: &mut Index<'_>, image: Span, b: &[u8]) -> Result<Self, ArchiveError> {
-        if le16(b, 11) != 512 || !b[13].is_power_of_two() {
-            return Err(ArchiveError::Unsupported(
-                "ArcForge reads NTFS with 512-byte sectors and clusters through 64 KiB.".into(),
-            ));
-        }
-        let unit = u64::from(b[13]) * 512;
-        let record = block_size(b[64], unit)?;
-        let index = block_size(b[68], unit)?;
-        if !(1024..=4096).contains(&record) || index > 65536 {
-            return Err(ArchiveError::Unsupported(
-                "NTFS needs 1 to 4 KiB file records and index blocks up to 64 KiB.".into(),
-            ));
-        }
-        let volume = image.table(0, le64(b, 40), 512)?;
-        let backup = ix.read(image.part(volume.end(), 512)?)?;
-        if backup[..84] != b[..84]
-            || backup[510..] != [0x55, 0xaa]
-            || b[14..21] != [0; 7]
-            || le16(b, 22) != 0
+    /// The sizes, and where the master file table and its copy start.
+    fn boot(ix: &mut Index<'_>, image: Span, b: &[u8]) -> Result<(Self, [u64; 2]), ArchiveError> {
+        let wrong = || bad("the boot record of the NTFS volume has wrong sizes");
+        let sector = le16(b, 11);
+        // Clusters of more than 128 sectors are written as a negative power.
+        let sectors = match b[13] {
+            n @ 0..=128 => u64::from(n),
+            n => 1u64.checked_shl(u32::from(n.wrapping_neg())).unwrap_or(0),
+        };
+        let unit = sector.saturating_mul(sectors);
+        if !(256..=4096).contains(&sector)
+            || !sector.is_power_of_two()
+            || !unit.is_power_of_two()
+            || !(512..=2 << 20).contains(&unit)
         {
-            return Err(bad("invalid NTFS boot record or backup"));
+            return Err(wrong());
         }
-        let heap = volume.part(0, volume.len / unit * unit)?;
-        let mft = le64(b, 48)
-            .checked_mul(unit)
-            .ok_or_else(|| bad("NTFS MFT offset overflow"))?;
-        if mft == 0 || le64(b, 56) >= heap.len / unit || le64(b, 56) == mft / unit {
-            return Err(bad("invalid NTFS MFT location"));
+        let length = le64(b, 40).checked_mul(sector).ok_or_else(wrong)?;
+        let shape = Self {
+            start: image.at,
+            end: image.at + length.min(image.len),
+            sector,
+            unit,
+            clusters: length / unit,
+            record: block_size(b[64], unit)?,
+        };
+        if !(512..=65536).contains(&shape.record) || !shape.record.is_multiple_of(512) {
+            return Err(wrong());
+        }
+        let place = |at| {
+            le64(b, at)
+                .checked_mul(unit)
+                .filter(|at| *at > 0 && *at < length)
+                .ok_or_else(|| bad("the boot record points to no master file table"))
+        };
+        let places = [place(48)?, place(56).unwrap_or(0)];
+        // No file can be in the sectors after the last whole cluster, and a copy
+        // that Windows makes of a volume in use does not have them.
+        if shape.clusters * unit > image.len {
+            ix.damaged(format!(
+                "The image ends after {} of the {length} bytes of its NTFS volume. Items that are past the end cannot be read.",
+                image.len
+            ));
+        }
+        Ok((shape, places))
+    }
+
+    /// `area`, if the image has it.
+    fn present(&self, area: Span) -> Result<Span, ArchiveError> {
+        if area.end() > self.end {
+            return Err(bad("a part of it is past the end of the image"));
+        }
+        Ok(area)
+    }
+}
+
+/// What is read at a time from the table: files that were made together
+/// have neighboring records.
+const WINDOW: u64 = 16384;
+const WINDOWS: usize = 32;
+
+/// The master file table.
+struct Master {
+    runs: Runs,
+    count: u64,
+    windows: Vec<(u64, Vec<u8>)>,
+    oldest: usize,
+}
+
+impl Master {
+    /// Find the whole table. Its first record describes it, and the records
+    /// that continue that one are in the parts of it that are known so far.
+    fn open(ix: &mut Index<'_>, shape: &Shape, places: [u64; 2]) -> Result<Self, ArchiveError> {
+        let first = |ix: &mut Index<'_>, at: u64| {
+            let place = shape.present(Span {
+                at: shape.start + at,
+                len: shape.record,
+            })?;
+            let bytes = ix.read(place)?;
+            File::parse(shape, 0, bytes.clone()).map(|file| (bytes, file))
+        };
+        let (bytes, file) = match first(ix, places[0]) {
+            Err(error @ ArchiveError::InvalidArchive(_)) if places[1] > 0 => {
+                let copy = first(ix, places[1]).map_err(|_| error)?;
+                ix.note(
+                    "The first record of the master file table is damaged. ArcForge read its copy."
+                        .into(),
+                );
+                copy
+            }
+            result => result?,
+        };
+        let mut runs = Runs::join(shape, Extent::known(file.extents(ix, record::DATA)?))?;
+        if file.stream(ix, shape, LIST, "")?.is_some() {
+            // Each round knows more of the table, until nothing is new.
+            loop {
+                let mut file = File::parse(shape, 0, bytes.clone())?;
+                file.collect(ix, shape, &mut |ix, id| {
+                    let at = id.saturating_mul(shape.record);
+                    runs.read(ix, shape, at, shape.record)
+                })?;
+                let known = runs.mapped();
+                runs = Runs::join(shape, Extent::known(file.extents(ix, record::DATA)?))?;
+                if runs.mapped() <= known {
+                    break;
+                }
+            }
+        }
+        if runs.mapped() < runs.size {
+            ix.damaged(
+                "A part of the map of the master file table is missing. Items whose records are there cannot be read."
+                    .into(),
+            );
         }
         Ok(Self {
-            heap,
-            unit,
-            record,
-            index,
-            mft,
-            mirror: le64(b, 56) * unit,
+            count: runs.size / shape.record,
+            runs,
+            windows: Vec::new(),
+            oldest: 0,
         })
+    }
+
+    /// Where a record is in the image.
+    fn place(&self, shape: &Shape, id: u64) -> u64 {
+        let part = self.runs.parts(id * shape.record, shape.record).next();
+        part.and_then(|(_, area)| area).map_or(0, |area| area.at)
+    }
+
+    fn record(
+        &mut self,
+        ix: &mut Index<'_>,
+        shape: &Shape,
+        id: u64,
+    ) -> Result<Vec<u8>, ArchiveError> {
+        if id >= self.count {
+            return Err(bad(&format!("the volume has no file record {id}")));
+        }
+        let at = id * shape.record;
+        if shape.record >= WINDOW {
+            return self.runs.read(ix, shape, at, shape.record);
+        }
+        let start = at / WINDOW * WINDOW;
+        let from = (at - start) as usize;
+        let to = from + shape.record as usize;
+        // The last part of the table can be shorter than the record.
+        if let Some((_, bytes)) = self.windows.iter().find(|(at, _)| *at == start)
+            && let Some(record) = bytes.get(from..to)
+        {
+            return Ok(record.to_vec());
+        }
+        let len = WINDOW.min(self.runs.valid.saturating_sub(start));
+        let bytes = match self.runs.read(ix, shape, start, len) {
+            Ok(bytes) if bytes.len() >= to => bytes,
+            // One record can be there when its neighbors are not.
+            _ => return self.runs.read(ix, shape, at, shape.record),
+        };
+        let record = bytes[from..to].to_vec();
+        if self.windows.len() < WINDOWS {
+            ix.retain(len)?;
+            self.windows.push((start, bytes));
+        } else {
+            self.windows[self.oldest] = (start, bytes);
+            self.oldest = (self.oldest + 1) % WINDOWS;
+        }
+        Ok(record)
     }
 }
 
 pub(super) fn read(ix: &mut Index<'_>, image: Span, b: &[u8]) -> Result<(), ArchiveError> {
-    let shape = Shape::boot(ix, image, b)?;
-    ix.fact("File system", "NTFS 3.1");
-    ix.fact("Cluster size", shape.unit.to_string());
-    ix.fact("File record size", shape.record.to_string());
-    // At most the MFT base, the allocation record and one current
-    // record with their attribute descriptors are live at a time.
-    ix.with_scratch(24 * shape.record, |ix| walk(ix, &shape))
+    let (shape, places) = Shape::boot(ix, image, b)?;
+    // At most a file with its own records and one index block for each level
+    // are live at a time.
+    ix.with_scratch(64 * shape.record + (1 << 20), |ix| {
+        let mut master = Master::open(ix, &shape, places)?;
+        let mut claims = Claims::default();
+        master.runs.claim(ix, &shape, &mut claims, SYSTEM)?;
+        let version = facts(ix, &shape, &mut master)?;
+        ix.info
+            .insert(0, crate::archive::FormatDetail::new("File system", version));
+        ix.fact("Cluster size", shape.unit.to_string());
+        ix.fact("File record size", shape.record.to_string());
+        files::list(ix, &shape, &mut master, claims)
+    })
 }
 
-fn walk(ix: &mut Index<'_>, shape: &Shape) -> Result<(), ArchiveError> {
-    let seed = ix.read(shape.heap.part(shape.mft, shape.record)?)?;
-    let mut master = Record::parse(ix, shape, 0, seed, true)?;
-    let table = master.get(0x80, "")?.runs()?;
-    if table.offset(0)? != shape.mft
-        || !table.size.is_multiple_of(shape.record)
-        || table.size < 16 * shape.record
+/// Read what the volume says about itself, and return its version.
+fn facts(ix: &mut Index<'_>, shape: &Shape, master: &mut Master) -> Result<String, ArchiveError> {
+    const VOLUME: u64 = 3;
+    let file = match File::read(ix, shape, master, VOLUME) {
+        Ok(file) => file,
+        Err(ArchiveError::InvalidArchive(_)) => {
+            ix.damaged(
+                "The record with the name, version and state of the volume is damaged.".into(),
+            );
+            return Ok("NTFS".into());
+        }
+        Err(error) => return Err(error),
+    };
+    if let Some(name) = file.values(0x60).next()
+        && !name.is_empty()
     {
-        return Err(bad("invalid NTFS MFT origin or length"));
+        ix.fact("Volume name", text(name));
     }
-    let count = table.size / shape.record;
-    let mut records = master.get(0xb0, "")?.bitmap(ix, count)?;
-    let volume_bytes = table.read(ix, 6 * shape.record, shape.record)?;
-    let volume_map = Record::parse(ix, shape, 6, volume_bytes, true)?;
-    let mut clusters = volume_map
-        .get(0x80, "")?
-        .bitmap(ix, shape.heap.len / shape.unit)?;
-    claim(ix, shape, &master, &mut clusters)?;
-    claim(ix, shape, &volume_map, &mut clusters)?;
-    if !remove_bit(&mut records, 0) || !remove_bit(&mut records, 6) {
-        return Err(bad("missing NTFS allocation record reference"));
-    }
-    let Data::Mapped(table) = master.take(0x80, "")? else {
-        unreachable!()
+    let Some(info) = file.values(0x70).next().filter(|info| info.len() >= 12) else {
+        ix.note("The volume does not say its NTFS version.".into());
+        return Ok("NTFS".into());
     };
-    let mut queue = VecDeque::new();
-    let mut reserved: [Option<Key>; 12] = std::array::from_fn(|_| None);
-    reserved[0] = Some(Key::of(&master)?);
-    reserved[6] = Some(Key::of(&volume_map)?);
-    for id in 1..16 {
-        if id == 6 {
-            continue;
+    let version = (info[8], info[9]);
+    if !matches!(version, (1, 2) | (3, 0..=1)) {
+        return Err(ArchiveError::Unsupported(format!(
+            "This volume has NTFS version {}.{}. ArcForge reads versions 1.2 to 3.1.",
+            version.0, version.1
+        )));
+    }
+    let flags = le16(info, 10);
+    let mut text = Vec::new();
+    if flags & 0x4000 != 0 {
+        text.push("A repair by Windows (chkdsk) did not finish.");
+    }
+    if flags & 1 != 0 {
+        text.push("Marked as dirty: not unmounted cleanly, or Windows found a problem.");
+    }
+    match log::state(ix, shape, master)? {
+        Log::Closed => {}
+        Log::Open => {
+            text.push("Not unmounted cleanly: the log is open, as on a volume that is in use.");
         }
-        if !remove_bit(&mut records, id) {
-            if id >= 12 {
-                continue;
-            }
-            return Err(bad("missing NTFS system record reference"));
-        }
-        let bytes = table.read(ix, id * shape.record, shape.record)?;
-        let record = Record::parse(ix, shape, id, bytes, true)?;
-        claim(ix, shape, &record, &mut clusters)?;
-        if id < 12 {
-            reserved[id as usize] = Some(Key::of(&record)?)
-        }
-        match id {
-            1 if record.get(0x80, "")?.runs()?.offset(0)? != shape.mirror => {
-                return Err(bad("NTFS MFT mirror is not at the recorded location"));
-            }
-            3 => {
-                let info = record.get(0x70, "")?.inline()?;
-                if info.len() < 12 || info[8..10] != [3, 1] {
-                    return Err(ArchiveError::Unsupported(
-                        "ArcForge reads NTFS 3.1 volumes.".into(),
-                    ));
-                }
-                if le16(info, 10) != 0 {
-                    return Err(ArchiveError::Unsupported(
-                        "This NTFS volume requires recovery or has unsupported flags.".into(),
-                    ));
-                }
-            }
-            5 | 11 => {
-                if !record.directory {
-                    return Err(bad("missing NTFS system directory"));
-                }
-                directory::enqueue(ix, shape, &record, "", &mut queue)?;
-            }
-            _ => {}
+        Log::Unreadable => {
+            text.push("The log cannot be read, so the volume may not have been unmounted cleanly.");
         }
     }
-    while let Some(child) = queue.pop_front() {
-        ix.check()?;
-        let id = number(child.reference);
-        if id < 12 {
-            reserved[id as usize]
-                .take()
-                .ok_or_else(|| bad("duplicate NTFS system reference"))?
-                .check(&child)?;
-            continue;
-        }
-        if id >= count || !remove_bit(&mut records, id) {
-            return Err(bad("missing, repeated or cyclic NTFS file reference"));
-        }
-        // Only the reserved metadata directory can own these records.
-        let system = number(child.parent) == 11;
-        let pos = id * shape.record;
-        let bytes = table.read(ix, pos, shape.record)?;
-        let record = Record::parse(ix, shape, id, bytes, system)?;
-        Key::of(&record)?.check(&child)?;
-        claim(ix, shape, &record, &mut clusters)?;
-        if system {
-            if record.directory
-                || !matches!(
-                    text(&child.original)?.as_str(),
-                    "$Quota" | "$ObjId" | "$Reparse" | "$UsnJrnl"
-                )
-            {
-                return Err(ArchiveError::Unsupported(
-                    "Unrecognized NTFS system file.".into(),
-                ));
-            }
-            continue;
-        }
-        publish(ix, shape, table.offset(pos)?, record, child, &mut queue)?;
-    }
-    if reserved.iter().any(Option::is_some) {
-        return Err(bad("missing NTFS system file name"));
-    }
-    for block in records.chunks(32768) {
-        ix.check()?;
-        if block.iter().any(|b| *b != 0) {
-            return Err(bad("unreachable NTFS file record or directory cycle"));
-        }
-    }
-    Ok(())
-}
-
-/// Validate system keys too. They leave the queue only after matching
-/// their file records, even though no system file becomes an entry.
-struct Key {
-    reference: u64,
-    parent: u64,
-    name: Vec<u8>,
-}
-impl Key {
-    fn of(record: &Record) -> Result<Self, ArchiveError> {
-        let key = record.get(0x30, "")?.inline()?;
-        let name = directory::filename(key)?.to_vec();
-        Ok(Self {
-            reference: record.reference,
-            parent: le64(key, 0),
-            name,
-        })
-    }
-
-    fn check(&self, child: &Child) -> Result<(), ArchiveError> {
-        if self.reference != child.reference {
-            return Err(bad("stale NTFS index reference"));
-        }
-        if self.parent != child.parent {
-            return Err(bad("NTFS file name has a different parent"));
-        }
-        if self.name != child.original {
-            return Err(bad("NTFS file name disagrees with index"));
-        }
-        Ok(())
-    }
-}
-
-/// Consume each allocation bit once, including system files. Subsequent
-/// runs cannot claim metadata, another file's extent or a free cluster.
-fn claim(
-    ix: &Index<'_>,
-    shape: &Shape,
-    record: &Record,
-    bitmap: &mut [u8],
-) -> Result<(), ArchiveError> {
-    for attr in &record.attrs {
-        let Data::Mapped(map) = &attr.data else {
-            continue;
-        };
-        for area in map.sources() {
-            for id in area.at / shape.unit..area.end() / shape.unit {
-                if id.is_multiple_of(4096) {
-                    ix.check()?
-                }
-                if !remove_bit(bitmap, id) {
-                    return Err(bad("unallocated or overlapping NTFS cluster"));
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
-fn publish(
-    ix: &mut Index<'_>,
-    shape: &Shape,
-    at: u64,
-    mut record: Record,
-    child: Child,
-    queue: &mut VecDeque<Child>,
-) -> Result<(), ArchiveError> {
-    let name = text(&child.original)?;
-    let path = filesystem::path(&child.folder, &name)?;
-    let info = record.get(0x10, "")?.inline()?;
-    if info.len() < 48 {
-        return Err(bad("short NTFS standard information"));
-    }
-    let flags = le32(info, 32);
-    if flags & 0x400 != 0 || flags & 0x800 != 0 || flags & 0x4000 != 0 {
-        return Err(ArchiveError::Unsupported(
-            "NTFS reparse points, compressed files and encrypted files are unsupported.".into(),
-        ));
-    }
-    let t = le64(info, 8);
-    let time = ModifiedTime {
-        utc_seconds: (t != 0).then_some((t / 10_000_000) as i64 - 11_644_473_600),
-        dos_seconds: None,
-    };
-    let modified = time.in_zone(&jiff::tz::TimeZone::UTC);
-    let directory = record.directory;
-    let parts = if directory {
-        if record.attrs.iter().any(|f| f.kind == 0x80) {
-            return Err(ArchiveError::Unsupported(
-                "A data stream on an NTFS directory is unsupported.".into(),
-            ));
-        }
-        directory::enqueue(ix, shape, &record, &path, queue)?;
-        vec![]
+    if text.is_empty() {
+        ix.fact("State", "Clean");
     } else {
-        record.take(0x80, "")?.parts()
-    };
-    let details = vec![
-        FormatDetail::new("MFT record", number(child.reference).to_string()),
-        FormatDetail::new("Sequence number", (child.reference >> 48).to_string()),
-        FormatDetail::new("NTFS attributes", format!("0x{flags:08X}")),
-    ];
-    Node {
-        path,
-        original: &child.original,
-        at,
-        directory,
-        time,
-        modified,
-        details,
+        text.push("ArcForge does not replay the log. Files and folders that changed last can be missing, or have old names, sizes and contents, and a file can have the data of another file.");
+        let text = text.join(" ");
+        ix.note(text.clone());
+        ix.fact("State", text);
     }
-    .publish(ix, parts)
+    Ok(format!("NTFS {}.{}", version.0, version.1))
 }

@@ -112,32 +112,138 @@ afc extract Journal.img --inner 0 --entry FILE_ID --output selected
 The [bundled Rust reader](../crates/core/src/archive/views/disk/) uses
 the same read budget and source identity as the table. The image may
 be read-only. Independent tools are needed only to make the fixtures.
-These initial subsets all read regular files and directories.
 
 | Volume | Checked data and supported layout | Limit |
 | --- | --- | --- |
 | FAT12, FAT16, FAT32 | Cluster count selects the width. Follow the chain through the allocation table. Validate mirrored entries, long-name order, checksums and dot records. Show first cluster, attributes and DOS modification time. | ASCII short names or UTF-16 long names. FAT32 requires version 0 with mirroring. The file system label alone proves nothing. |
 | exFAT | Version 1.0 with one allocation table. Verify both boot regions, the allocation bitmap, up-case table, name hash and file sets. Follow contiguous or fragmented streams. A recorded time zone offset permits a UTC timestamp. | No TexFAT. Bytes after the valid data length read as zeros up to the logical length. |
-| NTFS | Version 3.1 with 512-byte sectors, clusters through 64 KiB, 1 to 4 KiB file records and index blocks through 64 KiB. Check the master file table, mirror, sequence numbers, name index and live allocation bits. Read resident data, ordinary runs, sparse runs and the initialized length. Show record number, sequence, flags and UTC modification time. | No alternate streams, multiple names, attribute lists spanning records, reparse points, compressed or encrypted data. No recovery of deleted records. |
-| ext2 | Clean revision 1 with file types in directory entries. Follow direct and indirect block maps and holes. The child inode supplies a missing file type. | Linux creator, UTF-8 names and 1 to 4 KiB blocks. |
-| ext3 | The ext2 checks plus an internal journal. ArcForge reserves journal blocks and checks that no recovery is required. | An external journal or a volume needing replay cannot open. |
-| ext4 | Read extent trees and legacy maps, zero-fill unwritten extents and check CRC-32C metadata where enabled. A backup descriptor can occupy an otherwise unused group. Display inode, mode, flags and UTC time. | No bigalloc, inline data, external attribute blocks, indexed directories, encryption or orphan-file feature. The ext2 and journal limits still apply. |
+| NTFS | Versions 1.2 to 3.1. See [NTFS](#ntfs-1098). | See there. |
+| ext2, ext3, ext4 | Revisions 0 and 1 with every block size from 1 to 64 KiB. See [ext2, ext3 and ext4](#ext2-ext3-and-ext4-1097). | See there. |
 
-The ext labels describe on-disk features. A clean journal with classic
-maps and no distinguishing ext4 features can look like ext3. No reader
-replays a journal or repairs an image. If a link, special node or other
-unsupported representation would change what gets extracted, the reader
-stops. The original bytes remain available through **Raw disk image**
-on a recognized image. **Test** checks referenced structures and reads
-the files. It cannot certify file data without a stored checksum.
+No reader replays a journal or repairs an image. On FAT and exFAT, a
+structure that ArcForge does not support stops the reader. On NTFS and
+ext an item that cannot be read stays in the list with a **Not read**
+detail that says why, and the others open. The original bytes remain
+available through **Raw disk image** on a recognized image. **Test** checks
+referenced structures and reads the files. It cannot certify file data
+without a stored checksum.
 
 The entry ID belongs to one open listing. Directory records, file
 references and inode numbers are evidence for that entry, never host
 paths. The common extraction plan checks collisions and destinations
-and creates ordinary files and directories with host defaults. It does
-not apply volume ownership, special mode bits, device settings, ACLs or
-alternate streams. Reading a sparse file counts every zero against the
-output budget. A canceled operation or a replaced source stops the read.
+and creates files, folders and links with host defaults. It does
+not apply volume ownership, special mode bits, device settings, ACLs,
+extended attributes or alternate streams. Reading a sparse file counts
+every zero against the output budget. A canceled operation or a replaced
+source stops the read.
+
+### ext2, ext3 and ext4 (#1097)
+
+The label says which features the volume has, not which program made it.
+A volume that has nothing newer than ext3 is shown as ext3 with a journal
+and as ext2 without one.
+
+Symbolic links show their target. A second name of a file is a hard link
+to the first in the list, and Info shows how many names the file has.
+Devices, FIFOs and sockets are listed and never created; Info shows the
+device number. Info also shows the inode, mode, owner, flags and the names
+and sizes of extended attributes. Times are shown for the years 1901 to
+2446. A file reads as zeros where it has a hole or space that was
+reserved and never written.
+
+The features of a volume are in Info by the names that e2fsprogs gives
+them. This is what each one means for a reader:
+
+| Features | What ArcForge does |
+| --- | --- |
+| `filetype`, `extent`, `64bit`, `flex_bg`, `meta_bg`, `large_file`, `extra_isize` | Reads the layout they describe. |
+| `inline_data` | Reads small files, folders and long links from the inode and its attribute. |
+| `bigalloc` | Reads the file maps, which still count blocks. |
+| `large_dir`, `dir_index`, `casefold` | Goes through all blocks of a folder and shows each name once, as it was given. The index is not used. |
+| `ea_inode`, `ext_attr` | Lists attributes from the inode, from a block and from an inode of their own. |
+| `metadata_csum`, `metadata_csum_seed`, `uninit_bg` | Checks the CRC-32C of the superblock, groups, inodes, folders, extent trees and attribute blocks, or the CRC-16 of the groups. |
+| `shared_blocks` | Lets two files have the same blocks, as Android images do. |
+| `encrypt` | Opens the volume. An encrypted file is marked, because the key is not on the volume. In an encrypted folder the names are encrypted too, so an item is shown with its number. |
+| `compression` | Opens the volume. A file with blocks of the old e2compr patch is marked. |
+| `has_journal`, `needs_recovery`, `fast_commit`, `orphan_file`, `orphan_present` | Ignores the journal and the list of deleted files. See below. |
+| `sparse_super`, `sparse_super2`, `resize_inode`, `huge_file`, `dir_nlink`, `quota`, `project`, `verity`, `mmp`, `stable_inodes`, `read-only`, `dir_prealloc`, `imagic_inodes`, `btree_dir`, `lazy_bg`, `exclude_inode`, `exclude_bitmap`, `snapshot`, `replica` | Nothing. They say where copies and spare space are, count something in another way, guard against writing, or keep data that no file needs. |
+| `journal_dev` | Refuses it: it is a journal without files. |
+| `dirdata` | Refuses the volume and names the feature. Only Lustre servers use it, and no program at hand makes one to test. |
+
+The format has three sets of flags. A reader may go on when it does not
+know a flag of the first two, and ArcForge does; Info shows its number.
+An unknown flag of the third set refuses the volume by its number.
+
+A volume that was not unmounted cleanly opens with a warning. The
+journal can have changes that are not in place yet. ArcForge does not
+replay it, so files and folders that changed last can be missing or
+have old names, sizes and contents, and a file can have the data of another
+file. Info shows this under **State**, and the report of an extraction says
+it too.
+
+What is damaged is marked, and the rest is read:
+
+| Damage | What happens |
+| --- | --- |
+| The superblock, or the group of the top folder | The volume is refused, with the place. |
+| Another group | The items whose inodes are in it are marked. |
+| An inode, a block map, an extent tree | The item is marked with the reason. |
+| Blocks that two items have, as an old inode leaves on a volume that was not unmounted cleanly | Both are marked with all of their names, because nothing says which one is right. A folder is read all the same, and says that its names can be wrong. A file with blocks of the journal or another hidden file is marked as well. |
+| A block of a folder | The names that can still be read are shown. The folder and the volume say that names can be missing, so Test and an extraction of everything do not pass. |
+| The end of the image is missing | The volume opens. Items that need what is not there are marked. |
+
+The bitmaps of free space are not used. They matter to a program that
+writes.
+
+### NTFS (#1098)
+
+ArcForge shows the names that are in the indexes of the folders, in their
+order, as Windows does. A short name of the DOS form (`FIELDN~1.TXT`) is
+not listed as a file of its own: Info shows it with the long name. A file
+that has only a short name keeps it. Further names of a file are hard
+links to the first, and have no short name of their own. Two names that
+differ only in upper and lower case are both shown. The records of the file
+system itself, such as `$MFT` and `$Extend`, stay hidden.
+
+| What | How it is shown |
+| --- | --- |
+| Alternate data streams, such as `Zone.Identifier` | In Info with their sizes, as for a [WIM file](wim.md). Extraction leaves them out, and a warning on the file says so. |
+| Files compressed by NTFS (LZNT1) | Read. |
+| Files compressed by Windows 10 and later (`compact /exe`, Compact OS) | Read: XPRESS in chunks of 4, 8 and 16 KiB, and LZX. The stream with the compressed data (`WofCompressedData`) is only shown in Info. |
+| Sparse files, and space that was never written | Read as zeros. |
+| Symbolic links, junctions, links of the Windows Subsystem for Linux and of Interix | As links with their target. |
+| Devices, FIFOs and sockets of those systems and of ntfs-3g | Listed, never created. NTFS has no mark for a FIFO or a socket of Interix or ntfs-3g: a system file with no data, or with one byte, is taken for one if it is not hidden and none of its names has a form that Windows gives. |
+| Files of OneDrive and other cloud stores | Read when the volume has data for all of it. Otherwise marked: a part without data is in the cloud or only zeros, and the volume does not say which. |
+| Encrypted files (EFS), deduplicated files, files whose data is in a WIM file (WIMBoot), files with another reparse point | Marked with the reason. |
+
+Sectors of 256 bytes to 4 KiB, clusters of 512 bytes to 2 MiB and file
+records of 512 bytes to 64 KiB are read. Maps in many parts, attributes in
+further records and a master file table in fragments are followed. The
+update sequence of each record is checked, so a record that was written
+only in part is found.
+
+A volume that was not unmounted cleanly opens with the same warning as on
+ext, because the log is not replayed. ArcForge looks at the dirty flag and at
+the log (`$LogFile`): Windows closes it when it unmounts the volume, and the
+flag alone calls a copy of a volume in use clean. A log that cannot be read
+gives the warning as well. A new log of mkntfs or ntfs-3g is empty and counts
+as closed. Info shows this under **State**.
+
+The volume is refused when its boot record, the first record of the master
+file table and its copy, or the index of the top folder cannot be read, or
+when its version is unknown. Damage of one file or folder is marked as for
+ext. If the record of a file says that it was given to another file, the
+file is marked and not read. Two files with the same clusters are both
+marked, and so is one with clusters of a folder or of the file system.
+
+### Names that are no text (#1059)
+
+Linux keeps a name as bytes, and old volumes have names in other encodings
+than UTF-8. On ext, CramFS and NTFS, ArcForge shows “�” for each byte that
+it cannot read, and a warning says how many names have some. The inspector
+and the JSON output of `afc list` have the stored bytes. Such a name never
+stops an extraction. If two names look the same then, the second file gets a
+number.
 
 ### Reproduce the file system checks
 
@@ -150,10 +256,13 @@ arm64 checks used these tool versions.
 | [fat.py](../research/disk-fixtures/fat.py) | dosfstools 4.2, mtools 4.0.49, faketime 0.9.12 and 7-Zip 26.02. Three table widths and a complete FAT12 volume inside an MBR partition. |
 | [exfat.py](../research/disk-fixtures/exfat.py) | exfatprogs 1.4.3 with original data records, fsck.exfat, fls and icat 4.14.0. |
 | [ntfs.py](../research/disk-fixtures/ntfs.py) | NTFS-3G 2026.7.7 with ntfscat and icat 4.14.0. Resident text and a multi-cluster palette. |
+| [ntfs_features.py](../research/disk-fixtures/ntfs_features.py) | mkntfs and libntfs-3g 2022.10.3, wimlib 1.14 for the chunks of files that Windows compresses, ntfscat and fsntfsinfo 20240501. Links, streams, short names, compression, attribute lists, 4 KiB sectors and 128 KiB clusters. |
+| [ntfs_windows.py](../research/disk-fixtures/ntfs_windows.py) | Packs the part of a Windows volume that a test reads. The hashes are from Windows. |
 | [ext.py](../research/disk-fixtures/ext.py) | e2fsprogs 1.47.4 with e2fsck, debugfs and icat 4.14.0. Three generations, a 4 KiB variant and a multi-group ext4 image. |
+| [ext_features.py](../research/disk-fixtures/ext_features.py) | e2fsprogs 1.47.2. Seven volumes with the features above, and one with paths that are too long, compared with what debugfs reads: names, types, modes, owners, times, link targets, attributes, device numbers and contents. |
 
 ```sh
-for kind in fat exfat ntfs ext; do
+for kind in fat exfat ntfs ntfs_features ext ext_features; do
     python3 "research/disk-fixtures/$kind.py" "samples-$kind"
 done
 cargo test --locked --all-features -p arcforge-core --lib -- source::tests::filesystems:: conformance::
@@ -164,12 +273,47 @@ In the [conformance manifest](../tests/fixtures/conformance-manifest.json),
 `#disk` selects the exact uncompressed image. Its digest and entry
 expectations apply to the disk bytes in both the core and packaged CLI.
 Gzip only saves space in the repository. There is one packaged case per
-FAT width, one each for exFAT and NTFS and one per ext generation.
+FAT width, one each for exFAT and NTFS and one per ext generation. The
+volumes of the two `_features` tools are compared in the core tests, with
+their records [ntfs-features.json](../tests/fixtures/disk/ntfs-features.json)
+and [ext-features.json](../tests/fixtures/disk/ext-features.json).
 
 The readers use the [FAT specification](https://academy.cba.mit.edu/classes/networking_communications/SD/FAT.pdf),
 [exFAT specification](https://learn.microsoft.com/en-us/windows/win32/fileio/exfat-specification),
-[NTFS master file table](https://learn.microsoft.com/en-us/windows/win32/devnotes/master-file-table)
+[NTFS master file table](https://learn.microsoft.com/en-us/windows/win32/devnotes/master-file-table),
+[LZNT1 compression](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-xca/),
+[reparse tags](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fscc/)
 and [ext data structures](https://www.kernel.org/doc/html/latest/filesystems/ext4/index.html).
+XPRESS and LZX use the decoders of the [WIM reader](burnout-wim-reuse.md).
+No code of the Linux kernel, e2fsprogs, ntfs-3g or 7-Zip was read or ported.
+
+What was compared, and what was not:
+
+- Volumes that Windows Server 2025 and Windows 11 wrote, with clusters of
+  4 and 64 KiB: the contents, sizes and times of all files equal what
+  Windows says, and the short names equal `dir /x`. They have compressed and
+  sparse files, hard links, junctions and symbolic links. An encrypted file
+  is marked.
+- Three copies of a volume of Windows Server 2025 that was in use, read from
+  the device: State says so for all, and no file has a wrong content. The
+  dirty flag was not set on them.
+- Files that Windows itself compressed, on both systems: `compact /exe` with
+  its four methods and `Dism /Apply-Image /Compact`, 15 files each. All
+  have the right contents. A part of one volume is a
+  [fixture](../tests/fixtures/disk/ntfs-windows.ranges.gz), made by
+  [ntfs_windows.py](../research/disk-fixtures/ntfs_windows.py).
+- ext2, ext3 and ext4 volumes that a Linux kernel wrote, one of them copied
+  while it was mounted, and an NTFS volume that ntfs-3g wrote. Contents,
+  sizes, times, modes and link targets equal what Linux says.
+- 51 ext volumes made with e2fsprogs 1.47.2, with the defaults of `mke2fs`
+  and with its options for the layout one by one, and 39 NTFS volumes made
+  with mkntfs and libntfs-3g 2022.10.3. Names, types, times, link targets
+  and contents equal the folder they were made from, and on ext also what
+  `debugfs` reads.
+- Not compared with another system: files over 4 GiB that Windows
+  compressed, NTFS before version 3.1, revision 0 of ext as an old kernel
+  wrote it, attribute lists of the master file table and files of cloud
+  stores. Changed or built samples cover them.
 
 ## Virtual disks (#107)
 

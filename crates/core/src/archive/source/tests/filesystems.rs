@@ -5,6 +5,7 @@ mod compressed;
 mod discs;
 mod ext;
 mod hfs;
+mod names;
 mod ntfs;
 mod optical;
 use super::*;
