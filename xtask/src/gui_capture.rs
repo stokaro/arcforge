@@ -232,6 +232,10 @@ const SCENES: &[(&str, Option<&str>)] = &[
     // scene 167 closes it and opens a ZIP with an Android app (#1057).
     (choices::FORMATS_SCENE, None),
     (choices::CHOICE_SCENE, None),
+    // Scene 170 chooses Ask in Settings, and scene 171 extracts the Finder
+    // ZIP of scene 101 until it asks about the macOS metadata (#1108).
+    (choices::METADATA_SETTING_SCENE, None),
+    (choices::METADATA_QUESTION_SCENE, None),
     // Scene 119 opens the demo ZIP, and scene 150 keeps it.
     ("119-archive-conversion-review", None),
     // The rendered Markdown preview (#330), Direct Mode (#102) and Collect
@@ -291,6 +295,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "100-macos-metadata-choice"
             | "119-archive-conversion-review"
             | choices::CHOICE_SCENE
+            | choices::METADATA_QUESTION_SCENE
             | "151-direct-mode-alert"
             | "154-archive-from-collection"
             | "82-open-as-alert"
@@ -1543,7 +1548,12 @@ fn capture(
                     recorded["extracted"] =
                         storage::verify_new_names(&storage_directory, &observed)?;
                 }
-                if matches!(*scene, choices::FORMATS_SCENE | "162-extract-new-names") {
+                if matches!(
+                    *scene,
+                    choices::FORMATS_SCENE
+                        | choices::METADATA_SETTING_SCENE
+                        | "162-extract-new-names"
+                ) {
                     let mut form = if cfg!(target_os = "macos") {
                         let window = observed["form_window_id"]
                             .as_u64()
@@ -1570,10 +1580,10 @@ fn capture(
                             format!("the window of {scene} was not captured: {form}").into()
                         );
                     }
-                    form["window_role"] = json!(if *scene == choices::FORMATS_SCENE {
-                        "settings"
-                    } else {
+                    form["window_role"] = json!(if *scene == "162-extract-new-names" {
                         "activity"
+                    } else {
+                        "settings"
                     });
                     recorded["native_window"] = form;
                 }
@@ -3339,6 +3349,8 @@ fn validate_scene(
         nested::validate_state(value, scene, None)?;
     } else if scene == choices::FORMATS_SCENE {
         choices::validate_formats(value)?;
+    } else if scene == choices::METADATA_SETTING_SCENE {
+        choices::validate_metadata_setting(value)?;
     } else if scene == "85-volume-set-info" {
         validate_volume_set_info_state(value)?;
     } else if matches!(
@@ -4061,14 +4073,16 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         }
         // AppKit puts Cancel after the first action of the recovery steps,
         // of the check, of the reviews of scenes 94 and 155, of the macOS
-        // metadata choice and of the question of scene 167, so button 1
-        // cancels: nothing is written, no app opens and the choice stays.
+        // metadata choice and of the questions of scenes 167 and 171, so
+        // button 1 cancels: nothing is written, no app opens and the choice
+        // stays.
         "89-new-rar-recovery-record"
         | "90-new-rar-recovery-volumes"
         | "91-rebuild-volumes-check"
         | "94-separate-streams-review"
         | "155-created-links-review"
         | "100-macos-metadata-choice"
+        | choices::METADATA_QUESTION_SCENE
         | choices::CHOICE_SCENE => "button 1",
         // The reports and AppleDouble review put their default first.
         "92-repair-result"
@@ -4168,6 +4182,9 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     if scene == choices::CHOICE_SCENE {
         return choices::validate_choice(value);
     }
+    if scene == choices::METADATA_QUESTION_SCENE {
+        return choices::validate_metadata_question(value);
+    }
     if scene == "119-archive-conversion-review" {
         let review = &value["conversion_review"];
         let detail = review["detail"].as_str().unwrap_or_default();
@@ -4261,15 +4278,15 @@ fn validate_write_limits_state(value: &Value) -> Result<()> {
 
 /// Scene 100: Archive > macOS Metadata in Archives… in front of scene 88's TAR
 /// (#494). The system's default choice is active, named first and the
-/// default button; macOS offers all three choices, Windows and Linux,
-/// which cannot apply the metadata, two.
+/// default button; macOS offers all four choices, Windows and Linux,
+/// which cannot apply the metadata, three.
 fn validate_mac_metadata_state(value: &Value) -> Result<()> {
     let alert = &value["mac_metadata"];
     let macos = value["os"] == "macos";
     let actions: &[&str] = if macos {
-        &["Apply to Files", "Keep as ._ Files", "Leave Out"]
+        &["Apply to Files", "Ask", "Keep as ._ Files", "Leave Out"]
     } else {
-        &["Leave Out", "Keep as ._ Files"]
+        &["Leave Out", "Ask", "Keep as ._ Files"]
     };
     let active = format!("Active · {} · ", case_of(value, actions[0]));
     if value["snapshot_id"].as_str().is_none_or(str::is_empty) {
@@ -7231,6 +7248,7 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "100-macos-metadata-choice"
             | "119-archive-conversion-review"
             | choices::CHOICE_SCENE
+            | choices::METADATA_QUESTION_SCENE
             | "122-editor-add-review"
             | "125-editor-extract-review"
             | "126-editor-extract-report"
@@ -7995,9 +8013,9 @@ mod tests {
             "snapshot_id": "tar-snapshot",
             "mac_metadata": {
                 "question": "macOS Metadata in Archives",
-                "detail": detail("Apply to Files", &["Keep as ._ Files", "Leave Out"]),
+                "detail": detail("Apply to Files", &["Ask", "Keep as ._ Files", "Leave Out"]),
                 "details": null,
-                "actions": ["Apply to Files", "Keep as ._ Files", "Leave Out"],
+                "actions": ["Apply to Files", "Ask", "Keep as ._ Files", "Leave Out"],
                 "default_button": "Apply to Files",
             },
         });
@@ -8033,14 +8051,14 @@ mod tests {
             assert!(validate_mac_metadata_state(&changed).is_err(), "{pointer}");
         }
 
-        // Windows and Linux cannot apply the metadata: two choices, Leave
+        // Windows and Linux cannot apply the metadata: three choices, Leave
         // Out first; Windows writes them in sentence case.
         scene["os"] = json!("linux");
         assert!(validate_mac_metadata_state(&scene).is_err());
         scene["mac_metadata"] = json!({
             "question": "macOS Metadata in Archives",
-            "detail": detail("Leave Out", &["Keep as ._ Files"]),
-            "actions": ["Leave Out", "Keep as ._ Files"],
+            "detail": detail("Leave Out", &["Ask", "Keep as ._ Files"]),
+            "actions": ["Leave Out", "Ask", "Keep as ._ Files"],
             "default_button": "Leave Out",
         });
         assert!(validate_mac_metadata_state(&scene).is_ok());
@@ -8048,8 +8066,8 @@ mod tests {
         assert!(validate_mac_metadata_state(&scene).is_err());
         scene["mac_metadata"] = json!({
             "question": "macOS metadata in archives",
-            "detail": detail("Leave out", &["Keep as ._ files"]),
-            "actions": ["Leave out", "Keep as ._ files"],
+            "detail": detail("Leave out", &["Ask", "Keep as ._ files"]),
+            "actions": ["Leave out", "Ask", "Keep as ._ files"],
             "default_button": "Leave out",
         });
         assert!(validate_mac_metadata_state(&scene).is_ok());

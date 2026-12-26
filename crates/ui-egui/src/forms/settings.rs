@@ -9,11 +9,11 @@ use std::sync::Arc;
 
 use arcforge_core::EditionFeature;
 use arcforge_core::activity::ActivityRetention;
-use arcforge_core::archive::{AppleDoubleChoice, FilenameChoice, FilenameEncoding};
+use arcforge_core::archive::{FilenameChoice, FilenameEncoding};
 use arcforge_core::jobs::JobConcurrency;
 use arcforge_core::settings::{
-    self as stored, Appearance, DesktopToolbar, FavoritePlace, MAX_FAVORITE_PLACES, SizeUnits,
-    ToolbarItem, ToolbarLabels, ZipWriteProfile,
+    self as stored, Appearance, AppleDoublePolicy, DesktopToolbar, FavoritePlace,
+    MAX_FAVORITE_PLACES, SizeUnits, ToolbarItem, ToolbarLabels, ZipWriteProfile,
 };
 use arcforge_form::{Column, Control, Form, FormEvent, Page, Row, Table, TableButton, TableRow};
 
@@ -586,9 +586,9 @@ impl ArchiveWorkspace {
                     "macOS metadata in archives",
                     "What Extract does with the ._ files that a Mac adds to an archive.",
                     choice(
-                        AppleDoubleChoice::AVAILABLE,
-                        &self.apple_double_choice,
-                        |choice| preferences::mac_metadata_name(*choice),
+                        AppleDoublePolicy::AVAILABLE,
+                        &self.apple_double_policy,
+                        |policy| preferences::mac_metadata_policy_name(*policy),
                     ),
                 )
             },
@@ -1003,8 +1003,8 @@ impl ArchiveWorkspace {
                 }
             }
             key::MAC_METADATA => {
-                if let Some(choice) = AppleDoubleChoice::AVAILABLE.get(option) {
-                    self.set_apple_double_choice(*choice, context);
+                if let Some(policy) = AppleDoublePolicy::AVAILABLE.get(option) {
+                    self.set_apple_double_policy(*policy, context);
                 }
             }
             key::WRITE_LIMITS => {

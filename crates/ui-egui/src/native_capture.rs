@@ -31,7 +31,7 @@ mod workflows;
 
 pub use change_alert::ReadyChangeAlert;
 pub(crate) use choices::SetAside;
-pub use choices::{ReadyFormats, ReadyOpenChoice};
+pub use choices::{ReadyFormats, ReadyMetadataSetting, ReadyOpenChoice};
 pub(super) use extraction_form::EarlierForms;
 pub use extraction_names::ReadyNewNames;
 pub(super) use extraction_progress::{DestinationCheck, ProgressCapture};
@@ -403,6 +403,10 @@ pub enum Scene {
     SortedFormats,
     /// How to open a file that is an archive of another app (#1057).
     OpenChoice,
+    /// Settings with Ask chosen for the macOS metadata in archives (#1108).
+    MacMetadataSetting,
+    /// What an extraction then asks, once it found macOS metadata.
+    MacMetadataQuestion,
     /// `Documents/Release-notes.md` in its rendered view (#330).
     RenderedMarkdown,
     /// The alert before Direct Mode turns on for a copy of the demo
@@ -591,6 +595,8 @@ impl Scene {
         Self::NestedParentSaved,
         Self::SortedFormats,
         Self::OpenChoice,
+        Self::MacMetadataSetting,
+        Self::MacMetadataQuestion,
         Self::ConversionReview,
         // The macOS frames of these come from runs of the packaged app.
         #[cfg(not(target_os = "macos"))]
@@ -765,6 +771,8 @@ impl Scene {
             Self::ConversionReview => "119-archive-conversion-review",
             Self::SortedFormats => "166-sorted-formats",
             Self::OpenChoice => "167-open-choice",
+            Self::MacMetadataSetting => "170-macos-metadata-setting",
+            Self::MacMetadataQuestion => "171-macos-metadata-question",
             Self::RenderedMarkdown => "150-rendered-markdown",
             Self::DirectModeAlert => "151-direct-mode-alert",
             Self::DirectModeRename => "152-direct-mode-rename",
@@ -845,6 +853,7 @@ impl Scene {
                 | Self::MacMetadata
                 | Self::ConversionReview
                 | Self::OpenChoice
+                | Self::MacMetadataQuestion
                 | Self::DirectModeAlert
                 | Self::ArchiveFromCollection
                 | Self::AddReview
@@ -979,6 +988,13 @@ pub enum ReadyScene {
     Formats(ReadyFormats),
     /// Scene 167: how to open an archive of another app.
     OpenChoice(ReadyOpenChoice),
+    /// Scene 170: the macOS metadata in archives in Settings.
+    MetadataSetting(ReadyMetadataSetting),
+    /// Scene 171: what to do with the macOS metadata of the Finder ZIP.
+    MetadataQuestion {
+        snapshot_id: String,
+        alert: ReadyInputAlert,
+    },
     Add(ReadyAdd),
     AddPicker(ReadyAdd),
     SaveReview(ReadySaveReview),
@@ -2184,6 +2200,7 @@ impl ArchiveWorkspace {
             || !self.capture_memory_closed(scene, context)
             || !self.capture_operations_stopped(scene)
             || !self.capture_open_choice_closed(Some(scene))
+            || !self.capture_metadata_question_closed(scene, context)
         {
             return Ok(None);
         }
@@ -2220,6 +2237,10 @@ impl ArchiveWorkspace {
             Scene::ConversionReview => return self.prepare_conversion_capture(context, saved_copy),
             Scene::SortedFormats => return self.prepare_formats_capture(context),
             Scene::OpenChoice => return self.prepare_open_choice_capture(context, saved_copy),
+            Scene::MacMetadataSetting => return self.prepare_metadata_setting_capture(context),
+            Scene::MacMetadataQuestion => {
+                return self.prepare_metadata_question_capture(context, saved_copy);
+            }
             Scene::DirectModeAlert | Scene::DirectModeRename => {
                 return self.prepare_direct_mode_capture(scene, context, saved_copy);
             }
@@ -3008,8 +3029,8 @@ impl ArchiveWorkspace {
         context: &egui::Context,
         saved_copy: &Path,
     ) -> Result<Option<ReadyScene>, String> {
-        use crate::preferences::mac_metadata_name;
-        use arcforge_core::archive::AppleDoubleChoice;
+        use crate::preferences::mac_metadata_policy_name;
+        use arcforge_core::settings::AppleDoublePolicy;
 
         if self.current.is_some() {
             return Ok(None);
@@ -3039,26 +3060,27 @@ impl ArchiveWorkspace {
         let Some(alert) = self.capture_mac_metadata_alert() else {
             return Ok(None);
         };
-        let current = AppleDoubleChoice::default();
+        let current = AppleDoublePolicy::default();
         let expected: Vec<String> = std::iter::once(current)
             .chain(
-                AppleDoubleChoice::AVAILABLE
+                AppleDoublePolicy::AVAILABLE
                     .iter()
                     .copied()
                     .filter(|choice| *choice != current),
             )
-            .map(mac_metadata_name)
+            .map(mac_metadata_policy_name)
             .collect();
         let labels: Vec<String> = alert
             .actions
             .iter()
             .map(|action| action.label.to_string())
             .collect();
-        if self.apple_double_choice != current
+        if self.apple_double_policy != current
             || alert.question != crate::new_archive::platform_case("macOS Metadata in Archives")
-            || !alert
-                .detail
-                .contains(&format!("Active · {} · ", mac_metadata_name(current)))
+            || !alert.detail.contains(&format!(
+                "Active · {} · ",
+                mac_metadata_policy_name(current)
+            ))
             || labels != expected
         {
             return Err(

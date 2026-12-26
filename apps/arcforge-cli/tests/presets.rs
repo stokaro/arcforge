@@ -17,7 +17,7 @@ use arcforge_core::archive::preset::{
 };
 use arcforge_core::archive::rar::RarVersion;
 use arcforge_core::archive::{ConflictChoice, FilterRules, Placement};
-use arcforge_core::settings::{self, Settings, ZipWriteProfile};
+use arcforge_core::settings::{self, AppleDoublePolicy, Settings, ZipWriteProfile};
 use serde_json::{Value, json};
 
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -1086,12 +1086,116 @@ fn an_import_adds_everything_or_leaves_the_settings_alone() {
     );
 }
 
+/// The desktop can ask what to do with macOS metadata (#1108), a command
+/// cannot. It uses the default of the system and says so. Without a preset
+/// a command does not read the settings, and an option decides as always.
+#[test]
+fn a_command_does_not_ask_about_macos_metadata() {
+    let fixture = Fixture::new();
+    let bytes: Vec<u8> =
+        include_str!("../../../tests/fixtures/ditto-macos-appledouble-sequestered.zip.hex")
+            .split_whitespace()
+            .flat_map(|line| {
+                (0..line.len())
+                    .step_by(2)
+                    .map(|at| u8::from_str_radix(&line[at..at + 2], 16).unwrap())
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+    fs::write(fixture.path("mac.zip"), bytes).unwrap();
+    fixture.save(
+        "Unpack",
+        Preset::Extract(ExtractPreset {
+            preserve_metadata: Some(false),
+            ..ExtractPreset::default()
+        }),
+    );
+    fixture.save(
+        "Asks",
+        Preset::Extract(ExtractPreset {
+            apple_double: Some(AppleDoublePolicy::Ask),
+            ..ExtractPreset::default()
+        }),
+    );
+    fixture.change(|settings| settings.set_apple_double(AppleDoublePolicy::Ask));
+    let (done, result) = if cfg!(target_os = "macos") {
+        ("applied to the files", "applied")
+    } else {
+        ("left out", "skipped")
+    };
+    let default = format!("It was {done}, the default on this system.");
+    let note = format!("ArcForge could not ask what to do with the macOS metadata. {default}");
+    let extract = |output: &str, more: &[&str]| {
+        fixture.json(&[&["extract", "mac.zip", "--output", output, "--json"], more].concat())
+    };
+    let results = |document: &Value| -> Vec<String> {
+        let members = document["data"]["report"]["apple_double"].as_array();
+        let members = members.unwrap().iter();
+        members
+            .map(|it| it["result"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let setting = |document: &Value| {
+        let values = document["data"]["preset"]["settings"].as_array().unwrap();
+        let mut values = values.iter();
+        values
+            .find(|it| it["setting"] == "apple_double")
+            .unwrap()
+            .clone()
+    };
+
+    let warnings = |document: &Value| -> Vec<String> {
+        let warnings = document["data"]["report"]["warnings"].as_array();
+        let warnings = warnings.into_iter().flatten();
+        warnings.map(|it| it.as_str().unwrap().to_owned()).collect()
+    };
+
+    let plain = extract("plain", &[]);
+    assert_eq!(results(&plain), [result; 5]);
+    assert_eq!(warnings(&plain), Vec::<String>::new());
+
+    for (preset, from) in [("Unpack", "settings"), ("Asks", "preset")] {
+        let report = extract(preset, &["--preset", preset]);
+        assert_eq!(results(&report), [result; 5], "{preset}");
+        assert_eq!(warnings(&report), std::slice::from_ref(&note));
+        let value = setting(&report);
+        assert_eq!(
+            (&value["value"], &value["from"]),
+            (&json!("ask"), &json!(from))
+        );
+    }
+
+    let keep = ["--preset", "Asks", "--apple-double", "keep"];
+    let kept = extract("kept", &keep);
+    assert_eq!(results(&kept), ["kept"; 5]);
+    assert_eq!(warnings(&kept), Vec::<String>::new());
+
+    let text = fixture.ok(&["extract", "mac.zip", "--output", "text", "--preset", "Asks"]);
+    assert!(text.contains(&format!("Warning: {note}\n")), "{text}");
+    let dry = [
+        "extract",
+        "mac.zip",
+        "--output",
+        "dry",
+        "--preset",
+        "Asks",
+        "--dry-run",
+    ];
+    let text = fixture.ok(&dry);
+    assert!(text.contains(": Ask (preset)\n"), "{text}");
+    assert!(
+        text.contains(&format!("It will be {done}, the default on this system.")),
+        "{text}"
+    );
+    assert!(!fixture.path("dry").exists());
+}
+
 /// A newer ArcForge on the same computer wrote these settings.
 #[test]
 fn a_preset_of_a_newer_version_is_shown_kept_and_exported() {
     let fixture = Fixture::new();
     fs::create_dir(fixture.path("home")).unwrap();
-    let newer = json!({"version": 3, "kind": "sync", "every": "day"});
+    let newer = json!({"version": 4, "kind": "sync", "every": "day"});
     fs::write(
         fixture.settings(),
         json!({"presets": [

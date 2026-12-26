@@ -360,6 +360,12 @@ orders them by task (#142, #144, #146, #147).
   Archive, the app by its name, or Cancel, in the system's alert. The
   question comes each time and has no check box, by the owner's decision.
   [Decision](../decisions/nested-archives.md#files-of-another-app-1057)
+- **Ask is a choice for macOS metadata (#1108).** Someone who decides for
+  each archive had to change the setting each time. The question comes from
+  the running extraction, because only the contents of the `._` files say
+  whether there is anything to ask. It is an alert of the system without a
+  check box, by the owner's decision, and the answer is not saved.
+  [Contract](../apple-double.md#ask)
 - **The list of formats is sorted and searched as Finder and Explorer do it
   (#1055).** A click on a column title sorts, a second click turns the order
   around, and the system draws the mark: `NSTableView` sort descriptors on

@@ -26,7 +26,7 @@ use crate::archive::{
     AppleDoubleChoice, ConflictChoice, CreateCompression, CreateFormat, CreateOptions,
     ExtractionOptions, FilterRule, FilterRules, Placement, ZipSizeMode,
 };
-use crate::settings::{Settings, ZipWriteProfile};
+use crate::settings::{AppleDoublePolicy, Settings, ZipWriteProfile};
 
 /// Where a value came from, the strongest first.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
@@ -141,6 +141,10 @@ pub struct ResolvedExtract {
     pub preset: Option<String>,
     /// Without choices for single paths, which belong to one extraction.
     pub options: ExtractionOptions,
+    /// The user wants to be asked what happens to the macOS metadata.
+    /// `options` has the default of the system, for a host that cannot ask;
+    /// see [`crate::archive::ExtractionReport::could_not_ask_apple_double`].
+    pub ask_apple_double: bool,
     pub destination: Destination,
     pub filter: Option<FilterRules>,
     pub password: PasswordPolicy,
@@ -546,7 +550,7 @@ pub fn resolve_extract(request: &ExtractRequest<'_>, settings: &Settings) -> Res
         default.skip_empty_folders,
     );
     let metadata = layers.pick_or(|layer| &layer.preserve_metadata, default.preserve_metadata);
-    let apple_double = layers.pick_or(|layer| &layer.apple_double, default.apple_double);
+    let apple_double = layers.pick_or(|layer| &layer.apple_double, AppleDoublePolicy::default());
     let no_mark = layers.pick_or(
         |layer| &layer.leave_out_download_mark,
         default.leave_out_download_mark,
@@ -574,7 +578,7 @@ pub fn resolve_extract(request: &ExtractRequest<'_>, settings: &Settings) -> Res
         skip_empty_folders: skip_empty.value,
         files: files.value,
         folders: folders.value,
-        apple_double: apple_double.value,
+        apple_double: apple_double.value.without_asking(),
         leave_out_download_mark: no_mark.value,
         ..default
     };
@@ -615,9 +619,10 @@ pub fn resolve_extract(request: &ExtractRequest<'_>, settings: &Settings) -> Res
         PresetSetting::AppleDouble,
         json!(apple_double.value.key()),
         match apple_double.value {
-            AppleDoubleChoice::Apply => "Apply to the files",
-            AppleDoubleChoice::Keep => "Keep as ._ files",
-            AppleDoubleChoice::Skip => "Leave out",
+            AppleDoublePolicy::Ask => "Ask",
+            AppleDoublePolicy::Always(AppleDoubleChoice::Apply) => "Apply to the files",
+            AppleDoublePolicy::Always(AppleDoubleChoice::Keep) => "Keep as ._ files",
+            AppleDoublePolicy::Always(AppleDoubleChoice::Skip) => "Leave out",
         },
         apple_double.from,
     );
@@ -634,6 +639,7 @@ pub fn resolve_extract(request: &ExtractRequest<'_>, settings: &Settings) -> Res
     ResolvedExtract {
         preset: request.preset.as_ref().map(|used| used.name.to_owned()),
         options,
+        ask_apple_double: apple_double.value == AppleDoublePolicy::Ask,
         destination,
         filter: filter.map(|picked| picked.value),
         password: password.value,

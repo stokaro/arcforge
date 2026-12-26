@@ -47,9 +47,10 @@ use super::post_action::PostActionPlan;
 use super::rar::RarRecoveryVolumes;
 use super::tar::TarVariant;
 use super::{
-    AppleDoubleChoice, ConflictChoice, CreateCompression, CreateFormat, CreateOptions,
-    ExtractionOptions, FilterRules, Placement, ZipSizeMode,
+    ConflictChoice, CreateCompression, CreateFormat, CreateOptions, ExtractionOptions, FilterRules,
+    Placement, ZipSizeMode,
 };
+use crate::settings::AppleDoublePolicy;
 
 /// Named settings for one kind of operation.
 #[derive(Clone, Debug, PartialEq)]
@@ -170,7 +171,9 @@ pub struct ExtractPreset {
     pub flat: Option<bool>,
     pub skip_empty_folders: Option<bool>,
     pub preserve_metadata: Option<bool>,
-    pub apple_double: Option<AppleDoubleChoice>,
+    /// What happens to the macOS metadata in `._` files, or to ask for each
+    /// extraction. See [`ResolvedExtract::ask_apple_double`].
+    pub apple_double: Option<AppleDoublePolicy>,
     pub leave_out_download_mark: Option<bool>,
     /// Which entries are extracted.
     pub filter: Option<FilterRules>,
@@ -388,7 +391,7 @@ impl ExtractPreset {
             flat: Some(options.flatten),
             skip_empty_folders: Some(options.skip_empty_folders),
             preserve_metadata: Some(options.preserve_metadata),
-            apple_double: Some(options.apple_double),
+            apple_double: Some(AppleDoublePolicy::Always(options.apple_double)),
             leave_out_download_mark: Some(options.leave_out_download_mark),
             ..Self::default()
         }

@@ -164,7 +164,12 @@ pub(crate) fn run(request: &ExtractRequest, job: &Job) -> Result<Outcome, Failur
         },
     );
     let report = match extracted {
-        Ok(report) => report,
+        Ok(mut report) => {
+            if resolved.ask_apple_double {
+                report.could_not_ask_apple_double(options.apple_double);
+            }
+            report
+        }
         Err(error) => return Err(stage.discard(Failure::from(error))),
     };
     match report.status {

@@ -7,20 +7,32 @@
 //! user's answer goes back to the waiting job instead of starting a new
 //! one, which would decode the archive again. Closing the review without an
 //! answer drops the channel: the job ends with nothing written.
+//!
+//! An extraction whose settings are Ask also waits here for the choice for
+//! its macOS metadata, once it found some, in any format (#1108).
 
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::time::Duration;
 
-use arcforge_core::archive::{ArchiveError, CancellationToken, ExtractionPreview, ReviewAnswer};
+use arcforge_core::archive::{
+    AppleDoubleChoice, ArchiveError, CancellationToken, ExtractionPreview, ReviewAnswer,
+};
 
 use super::jobs::{JobProgress, Ticket, check_cancel};
 use super::{ArchiveWorkspace, ExtractionState};
 
-/// A review a job waits on.
+/// A question a job waits on.
 pub(super) struct Request {
-    preview: ExtractionPreview,
+    question: Question,
     answer: SyncSender<ReviewAnswer>,
+}
+
+enum Question {
+    Review(Box<ExtractionPreview>),
+    /// What to do with this many `._` files among the selected entries. The
+    /// answer is in the options.
+    MacMetadata(u64),
 }
 
 /// The review the workspace shows for a job that waits on it.
@@ -45,17 +57,43 @@ pub(super) fn review(
     cancel: &CancellationToken,
     progress: &(dyn Fn(JobProgress) + Send + Sync),
 ) -> Result<ReviewAnswer, ArchiveError> {
+    ask(Question::Review(Box::new(preview)), cancel, progress)
+}
+
+/// Ask what to do with `count` `._` files, as [`review`] does.
+pub(super) fn choose_mac_metadata(
+    count: u64,
+    cancel: &CancellationToken,
+    progress: &(dyn Fn(JobProgress) + Send + Sync),
+) -> Result<AppleDoubleChoice, ArchiveError> {
+    match ask(Question::MacMetadata(count), cancel, progress)? {
+        ReviewAnswer::Extract(options) | ReviewAnswer::Review(options) => Ok(options.apple_double),
+    }
+}
+
+fn ask(
+    question: Question,
+    cancel: &CancellationToken,
+    progress: &(dyn Fn(JobProgress) + Send + Sync),
+) -> Result<ReviewAnswer, ArchiveError> {
     check_cancel(cancel)?;
     let (answer, incoming) = mpsc::sync_channel(1);
-    progress(pending_review(preview, answer));
+    progress(JobProgress::ExtractionReview(Box::new(Request {
+        question,
+        answer,
+    })));
     wait(&incoming, cancel)
 }
 
+#[cfg(test)]
 pub(super) fn pending_review(
     preview: ExtractionPreview,
     answer: SyncSender<ReviewAnswer>,
 ) -> JobProgress {
-    JobProgress::ExtractionReview(Box::new(Request { preview, answer }))
+    JobProgress::ExtractionReview(Box::new(Request {
+        question: Question::Review(Box::new(preview)),
+        answer,
+    }))
 }
 
 fn wait(
@@ -98,7 +136,10 @@ impl ArchiveWorkspace {
             ticket,
             answer: Some(request.answer),
         });
-        self.apply_extraction_preview(request.preview);
+        match request.question {
+            Question::Review(preview) => self.apply_extraction_preview(*preview),
+            Question::MacMetadata(count) => self.ask_mac_metadata(count),
+        }
     }
 
     /// Give the waiting job the kept request's options: extract with them,
