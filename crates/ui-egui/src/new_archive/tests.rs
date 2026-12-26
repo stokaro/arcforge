@@ -831,6 +831,7 @@ fn a_rar_is_written_in_parts_with_spare_ones() {
         window.row(Step::Parts, key::PART_SIZE).detail,
         "All files fit into one part."
     );
+    assert!(window.can_create());
     window.choose(Step::Parts, key::PART_SIZE, "Another size");
     window.text(Step::Parts, key::OWN_SIZE, "150 apples");
     assert!(!window.can_create());
@@ -1556,6 +1557,35 @@ fn compressing_one_file_reports_its_phase_share_and_bytes() {
     }
 }
 
+/// Labels of rows are in sentence case on every system; only headings and
+/// buttons follow it.
+#[test]
+fn row_labels_are_in_sentence_case() {
+    let names = ["RAR", "TAR", "ZIP", "ZIP64", "Git"];
+    let mut window = Window::open(&["notes.txt", "data.csv"]);
+    let mut seen = 0;
+    for kind in ["ZIP", "7z", "TAR", "RAR"] {
+        window.kind(kind);
+        window.toggle(Step::Compression, key::ADVANCED, true);
+        window.choose(Step::Parts, key::PARTS, "Several parts");
+        for step in Step::ALL {
+            window.send(FormEvent::Page(window.page_of(step)));
+            let form = window.form();
+            for row in &form.pages[form.page].rows {
+                if matches!(row.control, Control::Heading | Control::Note { .. }) {
+                    continue;
+                }
+                for word in row.label.split(' ').skip(1) {
+                    let titled = word.starts_with(|first: char| first.is_uppercase());
+                    assert!(!titled || names.contains(&word), "{}", row.label);
+                }
+                seen += 1;
+            }
+        }
+    }
+    assert!(seen > 40, "{seen}");
+}
+
 #[test]
 fn windows_labels_are_in_sentence_case() {
     for (title, sentence) in [
@@ -1564,7 +1594,6 @@ fn windows_labels_are_in_sentence_case() {
         ("ZIP Write Limits", "ZIP write limits"),
         ("Use TAR with Zstandard", "Use TAR with Zstandard"),
         ("Save as Preset…", "Save as preset…"),
-        ("Size of a Part", "Size of a part"),
     ] {
         assert_eq!(windows_case(title), sentence);
     }

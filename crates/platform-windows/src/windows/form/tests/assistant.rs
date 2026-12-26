@@ -226,6 +226,48 @@ pub(super) fn on(page: usize) -> Form {
                 ],
             ),
             step(
+                "Parts",
+                "Parts of 10 MB",
+                "One file, or several parts?",
+                vec![
+                    row(
+                        65,
+                        "One file, or several parts?",
+                        "",
+                        radio(
+                            &[
+                                ("One file", "The easiest to copy and to open.", true),
+                                (
+                                    "Several parts",
+                                    "For mail, or for a disk that does not take the whole archive.",
+                                    true,
+                                ),
+                            ],
+                            1,
+                        ),
+                    ),
+                    row(
+                        66,
+                        "Size of a part",
+                        "All files fit into one part.",
+                        choice(&["10 MB (mail)", "Another size"]),
+                    ),
+                    row(
+                        67,
+                        "Kind of parts",
+                        "The parts that the ZIP format has. WinZip and 7-Zip open them.",
+                        choice(&["Split ZIP (.z01, .z02, .zip)", "Numbered files (.zip.001)"]),
+                    ),
+                    Row::heading("If the archive gets damaged"),
+                    row(
+                        68,
+                        "Only RAR has recovery data.",
+                        "",
+                        note(false, Some("Use RAR")),
+                    ),
+                ],
+            ),
+            step(
                 "Save",
                 "Desktop",
                 "Where does it go?",
@@ -320,9 +362,9 @@ fn form_assistant_goes_through_its_pages() {
     assert_eq!(shown.only(), FormEvent::Page(0));
 
     drop(shown);
-    let shown = Shown::new(on(3));
+    let shown = Shown::new(on(4));
     press(&shown, shown.item(NEXT));
-    assert_eq!(shown.only(), FormEvent::Page(4));
+    assert_eq!(shown.only(), FormEvent::Page(5));
     assert_eq!(default(&shown), ACCEPT);
     assert!(!enabled(shown.item(NEXT)));
     assert_eq!(text(shown.focused()), "Photos.zip", "ready to type");

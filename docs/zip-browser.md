@@ -1416,7 +1416,7 @@ page can be opened at any time. The
 
 | Page | What is on it |
 | --- | --- |
-| Files | The chosen files and folders, all their contents, and what is left out with the reason. Files can be dropped on the window. **Leave Files Out** has the saved filters and what Git ignores. |
+| Files | The chosen files and folders, all their contents, and what is left out with the reason. Files can be dropped on the window. **Leave files out** has the saved filters and what Git ignores. |
 | Purpose | What the archive is for, which chooses the format, or the format itself. The presets for new archives are here too. |
 | Compression | One slider from Faster to Smaller. **Advanced** has the settings of the format: ZIP64 and the [ZIP write limits](#zip-write-limits), the version and solid mode of a RAR, block size, dictionary, threads and processor of a 7z, the header format of a TAR, and what the format keeps of a file. |
 | Protection | No password, a password for the files, or one that hides their names too. |
@@ -1670,12 +1670,12 @@ set, `name.part01.rev` and on (RAR 3 and 4: `name01.rev`, or
 damaged volume. ArcForge writes both, repairs from a record and rebuilds
 from recovery volumes, as RAR's `-rr`, `-rv`, `r` and `rc` do.
 
-**Recovery Data** on the page Parts of New Archive for a RAR archive, or
+**Recovery data** on the page Parts of New Archive for a RAR archive, or
 `create --recovery-record PERCENT`, adds a recovery record of 1% to 100% of
 the archive (the page offers 3%, RAR's default, 5% and 10%). Each volume of
 a RAR 5 set gets its own record; a RAR 4 set gets none, as rars writes no
 record into one, and the page and the CLI say so. For a RAR 5 volume set
-**Spare Parts** on the same page adds recovery volumes, and `--recovery-volumes COUNT`
+**Spare parts** on the same page adds recovery volumes, and `--recovery-volumes COUNT`
 or `--recovery-volumes PERCENT%` gives them: a percent counts the data
 volumes, rounded up, as RAR counts it, so 10% of 20 volumes is 2. They are
 written from the staged set after it is checked, read back, and published

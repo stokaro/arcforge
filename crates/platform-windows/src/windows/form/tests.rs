@@ -2497,7 +2497,8 @@ fn form_pictures() {
             ("assistant-purpose", assistant::on(1)),
             ("assistant-compression", assistant::on(2)),
             ("assistant-protection", assistant::on(3)),
-            ("assistant-save", assistant::on(4)),
+            ("assistant-parts", assistant::on(4)),
+            ("assistant-save", assistant::on(5)),
         ] {
             let shown = Shown::on_desktop(&desktop, form, false, points);
             if name == "finder" {

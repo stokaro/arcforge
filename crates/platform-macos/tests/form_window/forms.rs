@@ -527,7 +527,7 @@ pub(crate) fn assistant() -> Form {
                         "",
                         way_out(true),
                     ),
-                    row(7, "Leave Files Out", "", Control::Disclosure(false)),
+                    row(7, "Leave files out", "", Control::Disclosure(false)),
                 ],
             ),
             step(

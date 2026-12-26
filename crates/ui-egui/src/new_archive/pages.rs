@@ -405,7 +405,7 @@ impl NewArchive {
                     column("Size", widths[1]),
                     column(third, widths[2]),
                 ],
-                shows_detail: !rows.is_empty(),
+                shows_detail: selected.is_some(),
                 rows,
                 selected,
                 filters,
@@ -472,7 +472,7 @@ impl NewArchive {
         if self.has(EditionFeature::Automation) {
             rows.push(row(
                 key::LEAVE_OUT,
-                &platform_case("Leave Files Out"),
+                "Leave files out",
                 "",
                 Control::Disclosure(self.view.leave_out),
             ));
@@ -548,7 +548,7 @@ impl NewArchive {
         if draft.purpose == Purpose::Linux {
             rows.push(row(
                 key::STREAM,
-                &platform_case("Compressed with"),
+                "Compressed with",
                 "Zstandard is faster and smaller. Systems from before 2019 need gzip.",
                 Control::Choice {
                     options: vec!["Zstandard".into(), "gzip".into()],
@@ -713,7 +713,7 @@ impl NewArchive {
                 ));
                 rows.push(row(
                     key::LIMITS,
-                    &platform_case("ZIP Write Limits"),
+                    "ZIP write limits",
                     "How large the files of a ZIP may be. This counts for every ZIP that ArcForge writes.",
                     choice(
                         ZipWriteProfile::ALL
@@ -995,7 +995,7 @@ impl NewArchive {
             let known = options.iter().any(|(it, _)| *it == Some(size)) && own.is_none();
             rows.push(row(
                 key::PART_SIZE,
-                &platform_case("Size of a Part"),
+                "Size of a part",
                 self.parts_sentence(),
                 choice(options, &known.then_some(size), |_| String::new()),
             ));
@@ -1006,7 +1006,7 @@ impl NewArchive {
                 });
                 rows.push(row(
                     key::OWN_SIZE,
-                    &platform_case("Another Size"),
+                    "Another size",
                     reason.unwrap_or_else(|| "A number and MB or GB.".into()),
                     Control::Text {
                         value: text,
@@ -1024,7 +1024,7 @@ impl NewArchive {
                 .collect();
             rows.push(row(
                 key::CUT,
-                &platform_case("Kind of Parts"),
+                "Kind of parts",
                 match cut {
                     VolumeKind::Native => "The parts that the ZIP format has. WinZip and 7-Zip open them.",
                     VolumeKind::Numbered => "One ZIP cut into pieces. 7-Zip opens them, and joining them gives the ZIP again.",
@@ -1038,7 +1038,7 @@ impl NewArchive {
             Err(reason) => rows.push(missing(key::NO_RECOVERY, reason)),
             Ok(()) => rows.push(row(
                 key::RECOVERY,
-                &platform_case("Recovery Data"),
+                "Recovery data",
                 format!(
                     "Repairs damage of up to about this share, with {}. The archive gets that much larger.",
                     repair_menu_path()
@@ -1061,7 +1061,7 @@ impl NewArchive {
             Err(reason) => rows.push(missing(key::NO_SPARE, reason)),
             Ok(()) => rows.push(row(
                 key::SPARE,
-                &platform_case("Spare Parts"),
+                "Spare parts",
                 format!(
                     "Each one replaces a part that is lost, with {}. They lie beside the others and end in .rev.",
                     rebuild_menu_path()

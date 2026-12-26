@@ -135,8 +135,8 @@ const PAGES: [Expected; 15] = [
         chosen: &["Several parts", "100 MB", "5%", "10% of the parts"],
         texts: &[
             "If the Archive Gets Damaged",
-            "Recovery Data",
-            "Spare Parts",
+            "Recovery data",
+            "Spare parts",
         ],
         can_finish: true,
     },

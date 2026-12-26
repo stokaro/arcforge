@@ -58,7 +58,7 @@ window. Over the list are three views: **Chosen**, **All Contents**, and
 reason. The path, the time and the permissions of a file are in the text
 field under the list, for the selected row only.
 
-A disclosure, **Leave Files Out**, holds the saved filters and the switch for
+A disclosure, **Leave files out**, holds the saved filters and the switch for
 what Git ignores. Without files the page also offers **Start Empty**, for an
 archive that is filled later.
 
@@ -120,9 +120,9 @@ default.
 | One file | The easiest to copy and to open. |
 | Several parts | For mail, or for a disk that does not take the whole archive. |
 
-With parts, **Size of a Part** offers a size for mail, the usual disks, FAT32
+With parts, **Size of a part** offers a size for mail, the usual disks, FAT32
 and an own size. The line under it says how many parts there will be at most,
-and their names. A ZIP has **Kind of Parts** too: the parts of the format
+and their names. A ZIP has **Kind of parts** too: the parts of the format
 (`.z01`), or one file cut into numbered pieces (`.zip.001`).
 **If the Archive Gets Damaged** has the recovery data and the spare parts of a
 RAR.
@@ -184,7 +184,8 @@ of GTK, KDialog or zenity as before, and says whether a password is set.
 | Window | A sheet on the archive window, as Xcode's assistant for a new project; without an archive window a window of its own | A dialog over the archive window | A window of its own that ArcForge draws; the archive window waits |
 | Steps | Source list with the state as a second line | List view with the state as a second line | Drawn list, a list of tabs for a screen reader |
 | Buttons | Cancel at the left, Back, Continue, Create at the right | Back, Next, Create, Cancel at the right | Cancel at the left, Back, Next, Create at the right |
-| Capitals | Title case | Sentence case | Title case |
+| Capitals of buttons, headings and the title | Title case | Sentence case | Title case |
+| Capitals of labels | Sentence case | Sentence case | Sentence case |
 | Password | On the page | On the page | Secure prompt of the desktop |
 
 The new archive belongs to the window where it was started and replaces what
