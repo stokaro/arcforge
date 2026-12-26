@@ -44,8 +44,8 @@ pub(super) fn of_language(language: u16) -> Option<u32> {
         (9997 | 0x8200, _) => 1252,
         (9999, _) => 1254,
         (0x0404 | 0x0c04 | 0x1404, _) => 950,
-        // Serbian has a Cyrillic and a Latin form.
-        (0x0c1a | 0x1c1a, _) => 1251,
+        // Serbian and Bosnian have a Cyrillic and a Latin form.
+        (0x0c1a | 0x1c1a | 0x201a | 0x281a | 0x301a | 0x641a | 0x6c1a, _) => 1251,
         (_, 0x04) => 936,
         (_, 0x11) => 932,
         (_, 0x12) => 949,
@@ -172,6 +172,17 @@ mod tests {
         // Malagasy, Cibemba and Esperanto take the code page of the computer.
         for language in [1067, 1079, 1081, 1107, 1136, 1538, 1536, 1537, 9998] {
             assert_eq!(of_language(language), None, "{language}");
+        }
+    }
+
+    /// Windows has more numbers for these languages than NSIS.
+    #[test]
+    fn both_scripts_of_serbian_and_bosnian_have_their_code_page() {
+        for cyrillic in [0x0c1a, 0x1c1a, 0x201a, 0x281a, 0x301a, 0x641a, 0x6c1a] {
+            assert_eq!(of_language(cyrillic), Some(1251), "{cyrillic:#06x}");
+        }
+        for latin in [0x081a, 0x141a, 0x181a, 0x241a, 0x2c1a, 0x681a, 0x701a] {
+            assert_eq!(of_language(latin), Some(1250), "{latin:#06x}");
         }
     }
 }
