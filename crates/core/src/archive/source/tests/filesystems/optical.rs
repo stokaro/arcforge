@@ -33,6 +33,8 @@ const MAKEFS: &[u8] = optical!("makefs.iso");
 const MACPC: &[u8] = optical!("mac-pc.iso");
 const SESSION: &[u8] = optical!("later-session.iso");
 const KOI8: &[u8] = optical!("koi8.iso");
+/// The test that uses it writes sparse files of more than 4 GiB.
+#[cfg(unix)]
 const BOTH: &[u8] = optical!("bridge-zisofs.iso");
 
 const SAMPLES: &str = "12422cd2965fc1de1f3c524bffe86e5ae22a83a2dbf616824df6f437569186ee";
