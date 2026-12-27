@@ -2819,6 +2819,71 @@ fn create_requires_explicit_skipping_and_valid_compression_options() {
     assert_eq!(created["data"]["report"]["files"], 1);
 }
 
+/// The methods that few programs read: a ZIP has them only when they are
+/// asked for, and the plan says the memory of LZMA.
+#[test]
+fn create_writes_bzip2_and_lzma_when_asked() {
+    let fixture = Fixture::new();
+    let input = fixture.0.join("compress.txt");
+    let text = "input to compress".repeat(9_000);
+    fs::write(&input, &text).unwrap();
+    for (method, id, level) in [("bzip2", 12_u16, 9), ("lzma", 14, 6)] {
+        let output = fixture.0.join(format!("{method}.zip"));
+        let options = ["--json", "--compression", method];
+        let plan = success(create(&output, &input, &[&options[..], &["-n"]].concat()));
+        let controls = &plan["data"]["compression_plan"];
+        assert_eq!(controls["level"]["value"], level, "{controls}");
+        assert!(controls["encoder_memory_bytes"].as_u64().unwrap() > 1 << 20);
+        success(create(&output, &input, &options));
+        let bytes = fs::read(&output).unwrap();
+        assert_eq!(bytes[8..10], id.to_le_bytes(), "{method}");
+        let extracted = fixture.0.join(method);
+        success(extract(&output, &extracted, &[]));
+        assert_eq!(
+            fs::read(extracted.join("compress.txt")).unwrap(),
+            text.as_bytes()
+        );
+        fs::remove_file(&output).unwrap();
+        for wrong in ["0", "10"] {
+            let run = create(
+                &output,
+                &input,
+                &[&options[..], &["--level", wrong]].concat(),
+            );
+            assert_eq!(run.status.code(), Some(2), "{method} {wrong}");
+        }
+    }
+    let output = fixture.0.join("memory.zip");
+    let options = ["--json", "--compression", "lzma", "--level", "9"];
+    let small = ["--max-memory-bytes", "1000000"];
+    archive_failure(create(&output, &input, &[&options[..], &small].concat()));
+    assert!(!output.exists());
+
+    let said = |options: &[&str]| {
+        let run = create(&output, &input, options);
+        let text = String::from_utf8([run.stdout, run.stderr].concat()).unwrap();
+        (run.status.code(), text)
+    };
+    let (code, text) = said(&[&options[1..], &small].concat());
+    assert_eq!(code, Some(4), "{text}");
+    assert!(text.contains("compressing needs"), "{text}");
+    assert!(text.contains("Give a lower --level, or --max-memory-bytes"));
+    assert!(!text.contains("decod"), "{text}");
+    for (method, range) in [
+        ("bzip2", "bzip2 is 1 to 9, default 9"),
+        ("lzma", "lzma is 1 to 9, default 6"),
+        ("deflate", "zip is 1 to 9, default 6"),
+    ] {
+        let (code, text) = said(&["--compression", method, "--level", "0"]);
+        assert_eq!(code, Some(2), "{text}");
+        assert!(text.contains(range), "{text}");
+        // Only Deflate has a thread for each file.
+        let (code, text) = said(&["--compression", method, "-n"]);
+        assert_eq!(code, Some(0), "{text}");
+        assert_eq!(text.contains("in parallel"), method == "deflate", "{text}");
+    }
+}
+
 #[test]
 fn create_uses_the_supported_deflate_levels_on_actual_files() {
     let fixture = Fixture::new();

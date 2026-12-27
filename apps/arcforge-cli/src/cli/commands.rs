@@ -297,6 +297,9 @@ pub(crate) struct Create {
     #[arg(long, value_name = "level", value_parser = values::level())]
     pub level: Option<PresetLevel>,
     /// How files in a ZIP or a WIM are stored
+    ///
+    /// Every program reads a ZIP with deflate. With bzip2 or lzma it is often
+    /// smaller, and few programs besides 7-Zip and Python open it.
     #[arg(long, value_name = "method", value_parser = values::compression())]
     pub compression: Option<Compression>,
     /// Whether a ZIP may use ZIP64

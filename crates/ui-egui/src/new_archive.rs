@@ -1907,7 +1907,9 @@ impl ArchiveWorkspace {
         let unprotected = |order: &Order| order.protection.encryption().is_err();
         let step = match error {
             _ if order.is_some_and(unprotected) => Step::Protection,
-            ArchiveError::LimitExceeded(_) => Step::Compression,
+            ArchiveError::LimitExceeded(_)
+            | ArchiveError::MemoryNeeded { .. }
+            | ArchiveError::EncoderMemoryNeeded { .. } => Step::Compression,
             ArchiveError::VolumeTooSmall { .. } => Step::Parts,
             ArchiveError::Io(_)
             | ArchiveError::DestinationExists(_)

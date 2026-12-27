@@ -47,11 +47,22 @@ pub(in crate::archive) fn is_alignment_tail(tail: &[u8]) -> bool {
     tail.len() < 4 && tail.iter().all(|&byte| byte == 0)
 }
 
-/// Whether a whole extra field, header included, is zipalign's padding:
-/// ID 0 and nothing but zero bytes. It aligns data only where it stands, so
-/// a rewrite, which moves the data, drops it.
+/// The ID of an extra field that only takes room, with an alignment and then
+/// zero bytes for its data.
+pub(in crate::archive) const PADDING_FIELD: u16 = 0xa11e;
+
+/// Whether a whole extra field, header included, only takes room: zipalign's
+/// padding, which has ID 0 and nothing but zero bytes, or a [`PADDING_FIELD`],
+/// with which ArcForge keeps room in a header. It has a meaning only where
+/// it stands, so a rewrite, which moves the data, drops it.
 pub(in crate::archive) fn is_alignment_field(field: &[u8]) -> bool {
-    field.iter().all(|&byte| byte == 0)
+    let zeros = |bytes: &[u8]| bytes.iter().all(|&byte| byte == 0);
+    match field {
+        [low, high, _, _, data @ ..] if [*low, *high] == PADDING_FIELD.to_le_bytes() => {
+            zeros(data.get(2..).unwrap_or_default())
+        }
+        field => zeros(field),
+    }
 }
 
 /// Only the known position-independent fields and regenerated structure

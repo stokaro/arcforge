@@ -361,7 +361,7 @@ pub(super) fn assert_absent_dos_dates(path: &Path, names: &[&str]) {
 }
 
 #[test]
-fn creating_zip_never_clamps_a_disk_time_to_a_dos_boundary() {
+fn a_disk_time_that_the_dos_fields_cannot_hold_gets_the_nearest_one() {
     let scratch = scratch();
     let early = scratch.directory.join("early.txt");
     let late = scratch.directory.join("late.txt");
@@ -385,12 +385,17 @@ fn creating_zip_never_clamps_a_disk_time_to_a_dos_boundary() {
         saved.snapshot.entry(0).unwrap().modified_time,
         ModifiedTime {
             utc_seconds: Some(1_000),
-            dos_seconds: None,
+            // 1 January 1980.
+            dos_seconds: Some(315_532_800),
         }
     );
     assert_eq!(
         saved.snapshot.entry(1).unwrap().modified_time,
-        ModifiedTime::default()
+        ModifiedTime {
+            utc_seconds: None,
+            // 31 December 2107, 23:59:58.
+            dos_seconds: Some(4_354_819_198),
+        }
     );
     let reopened = open_archive(
         &destination,
@@ -403,8 +408,8 @@ fn creating_zip_never_clamps_a_disk_time_to_a_dos_boundary() {
         reopened.entry(0).unwrap().modified.as_deref(),
         Some("1970-01-01 00:16:40 UTC")
     );
-    assert!(reopened.entry(1).unwrap().modified.is_none());
-    assert_absent_dos_dates(&destination, &["early.txt", "late.txt"]);
+    let late = reopened.entry(1).unwrap().modified.as_deref();
+    assert!(late.is_some_and(|text| text.starts_with("2107-12-31 23:59:58")));
 }
 
 #[test]

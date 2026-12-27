@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
-use super::super::stamp::{KeptStamp, SourceStamp};
+use super::super::stamp::{Facts, KeptStamp, SourceStamp};
 use super::super::{ArchiveError, CancellationToken};
 use super::{
     FileKey, HostFile, HostWindow, ReadSource, SidecarFound, SidecarKind, SidecarPolicy,
@@ -303,6 +303,11 @@ impl PartFile {
         self.key
     }
 
+    /// What tells this part from another file besides its identity.
+    pub(in crate::archive) fn facts(&self) -> Option<Facts> {
+        self.key.facts(self.length, self.modified())
+    }
+
     /// Modification time recorded when this part was selected.
     pub fn modified(&self) -> Option<std::time::SystemTime> {
         self.stamp.get().modified()
@@ -390,7 +395,7 @@ impl PartFile {
             Origin::Selected => {
                 let host =
                     HostFile::open_selected(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
-                if host.key()? != self.key {
+                if host.key()? != self.key && !self.stamp.recognizes(&host.file, &host.stamp()) {
                     return Err(ArchiveError::SourceChanged);
                 }
                 Arc::new(host)

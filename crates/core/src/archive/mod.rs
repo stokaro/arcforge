@@ -218,7 +218,9 @@ pub use positioned::{
 };
 pub use preview_host::*;
 pub use preview_model::*;
-pub use provider::DownloadMark;
+pub use provider::{
+    AddZipEntryError, DownloadMark, NewZipEntry, WrittenZipEntry, ZipEntries, ZipEntriesSummary,
+};
 pub use recovery::{RECOVERED, RECOVERED_FORMAT, scan_entries, scan_entries_with_progress};
 pub use registry::*;
 pub use registry::{
@@ -1237,6 +1239,12 @@ pub enum ArchiveError {
         needed: u64,
         limit: MemoryLimit,
     },
+    /// The same for the method that compresses a new entry. A lower level or
+    /// another method needs less.
+    EncoderMemoryNeeded {
+        needed: u64,
+        limit: MemoryLimit,
+    },
     /// The volume of the temporary folder is low on free space for a
     /// private copy, such as the entry a nested open decodes. Like
     /// extraction, the copy has no size limit and stops while `reserve`
@@ -1470,6 +1478,22 @@ impl fmt::Display for ArchiveError {
                 free_space::size_label(*available),
                 free_space::size_label(*reserve),
             ),
+            Self::EncoderMemoryNeeded { needed, limit } => {
+                let (needed, bound) = memory::memory_labels(*needed, limit.bytes());
+                write!(f, "compressing needs {needed} of memory at this level, ")?;
+                match limit {
+                    MemoryLimit::Available { .. } => write!(f, "and {bound} is available now"),
+                    MemoryLimit::Unmeasured { .. } => write!(
+                        f,
+                        "and the memory available could not be measured; without that, work takes no more than {bound}"
+                    ),
+                    MemoryLimit::Allowed { .. }
+                    | MemoryLimit::Background { .. }
+                    | MemoryLimit::Unasked { .. } => {
+                        write!(f, "more than the {bound} allowed")
+                    }
+                }
+            }
             Self::MemoryNeeded { needed, limit } => {
                 let (needed, bound) = memory::memory_labels(*needed, limit.bytes());
                 match limit {

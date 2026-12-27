@@ -39,6 +39,8 @@ mod damaged_extraction;
 mod decoded_cache;
 mod direct_mode;
 mod editions;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod edits_of_new_zips;
 mod encrypted_creation;
 mod encrypted_edits;
 pub(super) mod everyday;

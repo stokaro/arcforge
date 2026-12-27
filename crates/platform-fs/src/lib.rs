@@ -17,6 +17,7 @@ pub use windows::{
     file_system_name, input_file_identity, make_private_directory, open_directory_security,
     open_for_removal, open_input_metadata, open_to_move, opened_link, owned_by_current_user,
     publish_open_file, remote_volume, remove_open_item, replace_open_file, volume_space,
+    write_access,
 };
 
 #[cfg(windows)]

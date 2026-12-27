@@ -19,7 +19,7 @@ use super::super::clock::local_zone;
 use super::super::destination::{DestinationParent, directory_identity};
 use super::super::folder::{self, StageHome};
 use super::super::free_space::SpaceChecked;
-use super::super::source::FileKey;
+use super::super::stamp::FileMark;
 #[cfg(test)]
 use super::super::temporary::crash;
 use super::super::temporary::{SaveJournal, journal_session};
@@ -1973,19 +1973,19 @@ fn set_name_fields(
         .copy_from_slice(&(extra.len() as u16).to_le_bytes());
 }
 
-struct CentralFields<'a> {
-    flags: u16,
+pub(super) struct CentralFields<'a> {
+    pub flags: u16,
     /// Uncompressed size, compressed size.
-    sizes: (u64, u64),
-    offset: u64,
-    needs_central_sizes: bool,
-    local_version: u16,
-    name: &'a [u8],
-    extra: &'a [u8],
-    comment: &'a [u8],
+    pub sizes: (u64, u64),
+    pub offset: u64,
+    pub needs_central_sizes: bool,
+    pub local_version: u16,
+    pub name: &'a [u8],
+    pub extra: &'a [u8],
+    pub comment: &'a [u8],
 }
 
-fn write_central(
+pub(super) fn write_central(
     writer: &mut impl Write,
     mut header: [u8; 46],
     fields: &CentralFields<'_>,
@@ -2519,14 +2519,14 @@ impl<'a> StagingZip<'a> {
         self.cleanup.path().join(name)
     }
 
-    /// Give the staged file `name`, whose identity is `staged`, the name
+    /// Give the staged file `name`, which `staged` recognizes, the name
     /// `leaf` in the destination's folder, never replacing a file there:
     /// see [`publish`] for how.
     pub(in crate::archive) fn publish_named(
         &self,
         name: &Path,
         leaf: &Path,
-        staged: FileKey,
+        staged: &FileMark,
     ) -> Result<Published, ArchiveError> {
         plain_staged_name(name)?;
         self.verify()?;
@@ -2544,7 +2544,7 @@ impl<'a> StagingZip<'a> {
     /// if it is still the same by its length, time and data.
     pub(in crate::archive) fn publish_all(
         &self,
-        files: &[(PathBuf, FileKey)],
+        files: &[(PathBuf, FileMark)],
     ) -> Result<Vec<Published>, ArchiveError> {
         let target = self.cleanup.target;
         let names: Vec<(&Path, &Path)> = files
@@ -2565,8 +2565,8 @@ impl<'a> StagingZip<'a> {
         }
         let mut published: Vec<Published> = Vec::with_capacity(files.len());
         let mut held = 0;
-        for (name, key) in files {
-            match self.publish_named(name, name, *key) {
+        for (name, mark) in files {
+            match self.publish_named(name, name, mark) {
                 Ok(mut file) => {
                     if file.holds_handle() {
                         if held < MAX_HELD_PUBLICATIONS {
@@ -2717,21 +2717,6 @@ impl<'a> StagingZip<'a> {
         Ok(())
     }
 
-    pub(super) fn open_file_to_patch(
-        &self,
-        identity: &Handle,
-        expected_stamp: &SourceStamp,
-    ) -> Result<Handle, ArchiveError> {
-        self.verify()?;
-        let file = open_regular_nofollow_with_write(&self.directory, Path::new(STAGED_FILE), true)?;
-        let stamp = SourceStamp::of(&file)?;
-        let handle = Handle::from_file(file)?;
-        if handle != *identity || !stamp.same_data(expected_stamp) {
-            return Err(ArchiveError::DestinationChanged);
-        }
-        Ok(handle)
-    }
-
     /// [`Self::finish`] for a ZIP, whose document is stamped as published.
     /// `identity` is the handle the save held the staged file by, which may
     /// have written it.
@@ -2813,9 +2798,9 @@ impl<'a> StagingZip<'a> {
     pub(in crate::archive) fn publish(&self, staged: &Handle) -> Result<Published, ArchiveError> {
         let target = self.cleanup.target;
         self.mark_verified()?;
-        let key = FileKey::of(staged.as_file())?;
+        let mark = FileMark::of(staged.as_file())?;
         self.verify()?;
-        self.place(Path::new(STAGED_FILE), Path::new(&target.leaf), key)
+        self.place(Path::new(STAGED_FILE), Path::new(&target.leaf), &mark)
             .map_err(|error| match error {
                 ArchiveError::DestinationExists(_) => target.exists_error(),
                 error => error,
@@ -2945,7 +2930,7 @@ mod new_directory_tests {
     }
 
     #[test]
-    fn dos_fields_hold_the_local_time_and_omit_out_of_range_dates() {
+    fn dos_fields_hold_the_local_time_or_the_nearest_one() {
         // 2026-11-30 01:00 UTC is 2026-11-29 20:00 five hours west of UTC.
         let west = TimeZone::fixed(offset(-5));
         let folder = record(1_796_000_400, &west);
@@ -2961,10 +2946,13 @@ mod new_directory_tests {
             (12 << 11, (44 << 9) | (2 << 5) | 29)
         );
         let early = record(1_000, &TimeZone::UTC);
-        assert_eq!(early.time.dos_datetime(), (0, 0));
+        assert_eq!(early.time.dos_datetime(), (1 << 5 | 1, 0));
         assert_eq!(early.time.utc_seconds(), Some(1_000));
         let late = record(7_258_118_400, &TimeZone::UTC);
-        assert_eq!(late.time.dos_datetime(), (0, 0));
+        assert_eq!(
+            late.time.dos_datetime(),
+            (127 << 9 | 12 << 5 | 31, 23 << 11 | 59 << 5 | 29)
+        );
         assert_eq!(late.time.utc_seconds(), None);
     }
 

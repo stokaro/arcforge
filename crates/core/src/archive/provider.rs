@@ -15,6 +15,7 @@ mod crypt;
 pub(in crate::archive) mod embedded;
 mod entry_data;
 
+pub use create::{AddZipEntryError, NewZipEntry, WrittenZipEntry, ZipEntries, ZipEntriesSummary};
 pub(super) use create::{
     check_zip_creation, check_zip_destination, create_guarded as create_zip_guarded, create_zip,
     create_zip_at, create_zip_parts, new_zip_destination,
@@ -119,9 +120,10 @@ const CODECS: &[(u16, &str)] = &[
     (95, "xz"),
     (98, "ppmd"),
 ];
-/// The methods ArcForge compresses with: the two that every program reads,
-/// Windows Explorer and macOS Archive Utility among them.
-const WRITE_CODECS: &[&str] = &["stored", "deflate"];
+/// The methods ArcForge compresses with. Every program reads the first two,
+/// Windows Explorer and macOS Archive Utility among them, and few read the
+/// others, so the app does not offer those.
+const WRITE_CODECS: &[&str] = &["stored", "deflate", "bzip2", "lzma"];
 
 /// The codec identity of a ZIP method, as in the support records.
 pub(super) fn codec_name(method: u16) -> String {
@@ -1898,6 +1900,11 @@ fn build_entries(
         let modified_time = modified_time(record);
         let modified = record
             .last_modified
+            .filter(|_| {
+                !modified_time
+                    .utc_seconds
+                    .is_some_and(super::zip_metadata::is_outside_dos)
+            })
             .map(|date| date.to_string())
             .or_else(|| {
                 let timestamp = jiff::Timestamp::from_second(modified_time.utc_seconds?).ok()?;

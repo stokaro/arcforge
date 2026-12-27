@@ -2,12 +2,13 @@
 //! not take the place of one of them: the archive would be gone, and with it
 //! what was to be written.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::source::FileKey;
+use super::stamp::{Facts, KnownFiles};
 use super::{ArchiveError, ArchiveSnapshot};
 
 /// The file that was opened, the other volumes of its set, the files beside
@@ -15,8 +16,8 @@ use super::{ArchiveError, ArchiveSnapshot};
 #[derive(Clone, Debug, Default)]
 pub(super) struct SourceFiles {
     paths: BTreeSet<PathBuf>,
-    /// Files whose identity the open recorded.
-    shared: Vec<FileKey>,
+    /// Files that the open read, and may have closed.
+    shared: Vec<(FileKey, Option<Facts>)>,
     outer: Option<Arc<Self>>,
 }
 
@@ -37,7 +38,7 @@ impl SourceFiles {
             shared: shared
                 .into_iter()
                 .flat_map(|parts| parts.files())
-                .map(|part| part.key())
+                .map(|part| (part.key(), part.facts()))
                 .collect(),
             outer: origin.and_then(|origin| origin.outer.clone()),
         }
@@ -51,22 +52,27 @@ impl SourceFiles {
 
     /// Which files these are now. A file that cannot be opened is not there
     /// to be replaced.
-    pub fn keys(&self) -> HashSet<FileKey> {
-        let mut keys = HashSet::new();
+    pub fn known(&self) -> KnownFiles {
+        let mut known = KnownFiles::default();
         let mut next = Some(self);
         while let Some(files) = next {
-            let paths = files.paths.iter();
-            keys.extend(paths.filter_map(|path| FileKey::at_path(path).ok()));
-            keys.extend(&files.shared);
+            for path in &files.paths {
+                // One that cannot be read is left out, as one that is gone.
+                let _ = super::source::open_regular(path)
+                    .map_err(ArchiveError::from)
+                    .and_then(|file| known.add(&file));
+            }
+            for &(key, facts) in &files.shared {
+                known.insert(key, facts);
+            }
             next = files.outer.as_deref();
         }
-        keys
+        known
     }
 
     /// Refuse to replace `file` when it is one of these, under any name.
     pub fn refuse(&self, file: &File) -> Result<(), ArchiveError> {
-        let keys = self.keys();
-        if !keys.is_empty() && keys.contains(&FileKey::of(file)?) {
+        if self.known().contains(file)? {
             return Err(ArchiveError::InvalidDestination(
                 "the archive is read from this file, and a new file in its place would destroy the archive. Choose another name".into(),
             ));

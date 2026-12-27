@@ -1,8 +1,11 @@
 use super::*;
 use crate::archive::temporary::{PrivateFolder, Sensitivity, process_session};
-use crate::archive::{DecoderMemory, InputLimits, create_archive, plan_new_archive_inputs};
+use crate::archive::{
+    DecoderMemory, InputLimits, ZIP_DEFLATE_LEVELS, create_archive, plan_new_archive_inputs,
+};
 use std::cell::Cell;
 use std::fs;
+use std::io::Write as _;
 
 thread_local! {
     pub(super) static REQUEST: Cell<Option<usize>> = const { Cell::new(None) };

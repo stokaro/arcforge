@@ -1114,11 +1114,20 @@ const ZIP_CODECS: &[CodecRecord] = &[
         "deflate64",
         "Method 9, which Windows Explorer writes for files past 2 GiB. Read only.",
     ),
-    read_codec("bzip2", "Method 12. Read only."),
-    read_codec(
-        "lzma",
-        "Method 14. Read only, with the memory its dictionary needs.",
-    ),
+    CodecRecord {
+        encode: S::Partial,
+        ..read_codec(
+            "bzip2",
+            "Method 12, levels 1 to 9. `create --compression bzip2` and the Rust library write it, and the app does not offer it: few programs besides 7-Zip, Info-ZIP and Python read it (#1121).",
+        )
+    },
+    CodecRecord {
+        encode: S::Partial,
+        ..read_codec(
+            "lzma",
+            "Method 14, levels 1 to 9, read with the memory its dictionary needs. `create --compression lzma` and the Rust library write it, and the app does not offer it: few programs besides 7-Zip and Python read it (#1121).",
+        )
+    },
     read_codec(
         "zstd",
         "Method 93. Read only, with the memory its window needs.",
@@ -1133,7 +1142,7 @@ const ZIP_CODECS: &[CodecRecord] = &[
     ),
 ];
 
-/// ArcForge writes the two methods that Windows Explorer, macOS Archive
+/// The app writes the two methods that Windows Explorer, macOS Archive
 /// Utility and Info-ZIP read, so that a new archive opens everywhere.
 const fn read_codec(id: &'static str, note: &'static str) -> CodecRecord {
     CodecRecord {

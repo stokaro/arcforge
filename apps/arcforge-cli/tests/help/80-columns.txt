@@ -232,9 +232,13 @@ Options
           stores files in 7z and RAR. Each format has its own levels: see
           'afc help formats'.
       --compression <method>
-          How files in a ZIP or a WIM are stored.
+          How files in a ZIP or a WIM are stored. Every program reads a ZIP with
+          deflate. With bzip2 or lzma it is often smaller, and few programs
+          besides 7-Zip and Python open it.
           deflate    ZIP, default
           stored     Not compressed
+          bzip2      ZIP, levels 1 to 9, default 9
+          lzma       ZIP, levels 1 to 9, default 6
           xpress     WIM, faster
           lzx        WIM, default, smaller
       --size <mode>

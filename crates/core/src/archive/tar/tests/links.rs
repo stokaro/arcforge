@@ -154,6 +154,81 @@ fn a_disk_without_hard_links_gets_a_copy_of_the_file() {
     }
 }
 
+/// Linux gives a file on FAT another inode number after it was closed. A hard
+/// link or a copy still names the file that was written.
+#[test]
+fn a_file_that_got_another_identity_is_still_the_one_a_link_names() {
+    use super::super::super::provider::test_file_system::{self, Lacks};
+    use super::super::super::stamp::Forgetting;
+    use super::super::super::{
+        FilenamePolicy, Placement, StreamedExtraction, extract_archive_streaming,
+    };
+    use crate::archive::source::{OpenRequest, TraversalBudget, TraversalLimits};
+    let data = vec![b'x'; 700_000];
+    let mut raw = Raw::default();
+    raw.directory(Magic::Ustar, "sub/")
+        .link(b'1', "early", "data")
+        .file(Magic::Ustar, "data", &data)
+        .link(b'1', "sub/second", "data")
+        .link(b'2', "symbolic", "data")
+        .file(Magic::Ustar, "sub/middle", &data)
+        .link(b'1', "third", "sub/second")
+        .file(Magic::Ustar, "last", b"after the links\n");
+    let folder = Folder::new();
+    let path = folder.write("links.tar", &raw.end());
+    let snapshot = open(&path).unwrap();
+    let _volume = Forgetting::start();
+    let check = |report: &ExtractionReport, output: &Path, case: &str| {
+        assert_eq!(report.error, None, "{case}");
+        for name in ["early", "data", "sub/second", "sub/middle", "third"] {
+            assert_eq!(fs::read(output.join(name)).unwrap(), data, "{case}: {name}");
+        }
+        assert_eq!(fs::read(output.join("last")).unwrap(), b"after the links\n");
+        #[cfg(unix)]
+        assert_eq!(fs::read_dir(output).unwrap().count(), 6, "{case}");
+    };
+    for lacks in [false, true] {
+        let _lacking = lacks.then(|| test_file_system::lack(Lacks::HardLinks));
+        for placement in [Placement::NewDirectory, Placement::ExistingDirectory] {
+            let case = format!("{placement:?} without hard links {lacks}");
+            let output = folder.path(&case);
+            if placement == Placement::ExistingDirectory {
+                fs::create_dir(&output).unwrap();
+            }
+            let report = extract_archive_with(
+                &snapshot,
+                &ExtractionSelection::All,
+                &output,
+                &ExtractionOptions {
+                    placement,
+                    ..ExtractionOptions::default()
+                },
+                &ExtractionLimits::default(),
+                &CancellationToken::new(),
+                &mut |_| Forgetting::forget(),
+            )
+            .unwrap_or_else(|error| panic!("{case}: {error}"));
+            check(&report, &output, &case);
+        }
+        let output = folder.path(&format!("streamed without hard links {lacks}"));
+        let budget = TraversalBudget::new(TraversalLimits::default(), &CancellationToken::new());
+        let (policy, limits) = (FilenamePolicy::default(), ArchiveLimits::default());
+        let streamed = extract_archive_streaming(
+            &path,
+            &OpenRequest::new(&policy, &limits, &budget),
+            &output,
+            &ExtractionOptions::default(),
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| Forgetting::forget(),
+        );
+        let StreamedExtraction::Extracted(streamed) = streamed.unwrap() else {
+            panic!("not streamed");
+        };
+        check(&streamed.report, &output, "streamed");
+    }
+}
+
 #[test]
 fn chains_of_hard_links_and_links_to_nothing() {
     let mut raw = Raw::default();

@@ -52,7 +52,7 @@ pub(in crate::archive) use detect::Route;
 pub(in crate::archive) use detect::detect_with_progress;
 pub(in crate::archive) use detect::group_digits;
 pub use detect::{Confidence, Detection, Interpretation, detect};
-pub(in crate::archive) use file::SourceFile;
+pub(in crate::archive) use file::{SourceFile, read_at};
 pub use host_stream::{HostReader, HostStamp, HostStream};
 pub use nested::{
     LayerEntry, NestedOpenFailure, OpenRequest, SPLIT_CHOICE, SPLIT_PREFIX, Siblings,

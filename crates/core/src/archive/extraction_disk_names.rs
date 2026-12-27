@@ -11,11 +11,12 @@
 //! A disk gives the second names itself, when it makes the item. A dry run
 //! sees those of what is there, and only the extraction sees the others.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
-use cap_std::fs::{Dir, File};
+use cap_std::fs::{Dir, File, Metadata};
 
 use super::super::source::FileKey;
+use super::super::stamp::Created;
 use super::portable_collision_key;
 
 /// The names kept of the folders looked at. After more, they are read again.
@@ -26,6 +27,8 @@ const KEPT_NAMES: usize = 1 << 20;
 pub(super) struct DiskNames {
     /// The files, links and folders that it made.
     made: HashSet<FileKey>,
+    /// When it made them, on a volume that gives them other identities later.
+    times: BTreeSet<Created>,
     /// The folders looked at, by their paths below the destination.
     folders: HashMap<String, Names>,
     kept: usize,
@@ -44,7 +47,18 @@ enum Names {
 impl DiskNames {
     /// The extraction made the open file `file`.
     pub(super) fn made_file(&mut self, file: &File) {
-        self.made.extend(key_of(file));
+        if let Some(key) = key_of(file) {
+            self.made(key, || file.metadata());
+        }
+    }
+
+    fn made(&mut self, key: FileKey, metadata: impl FnOnce() -> std::io::Result<Metadata>) {
+        self.made.insert(key);
+        if key.can_change()
+            && let Some(time) = metadata().ok().and_then(|found| Created::of(&found))
+        {
+            self.times.insert(time);
+        }
     }
 
     /// The extraction removes the open file `file`, which it made.
@@ -58,13 +72,28 @@ impl DiskNames {
 
     /// The extraction made the item `name` in `directory`.
     pub(super) fn made_at(&mut self, directory: &Dir, name: &str) {
-        self.made.extend(key_at(directory, name));
+        if let Some(key) = key_at(directory, name) {
+            self.made(key, || directory.symlink_metadata(name));
+        }
     }
 
-    /// Whether the extraction made what `directory` has at `name`. A disk
-    /// without identities of its own can give a wrong answer only by a no.
+    /// Whether the extraction made what `directory` has at `name`. Where the
+    /// identities do not last, this is also said of an item that was made at
+    /// the same time by something else. That is safe, as nothing is replaced.
     pub(super) fn has_made(&self, directory: &Dir, name: &str) -> bool {
-        !self.made.is_empty() && key_at(directory, name).is_some_and(|key| self.made.contains(&key))
+        if self.made.is_empty() {
+            return false;
+        }
+        let Some(key) = key_at(directory, name) else {
+            return false;
+        };
+        self.made.contains(&key)
+            || key.can_change()
+                && directory
+                    .symlink_metadata(name)
+                    .ok()
+                    .and_then(|found| Created::of(&found))
+                    .is_some_and(|time| self.times.contains(&time))
     }
 
     /// Whether what `directory`, which is at `path` below the destination,
@@ -263,5 +292,28 @@ mod tests {
         ] {
             assert!(!can_be_second(name), "{name}");
         }
+    }
+
+    /// On FAT under Linux the identity of what was made does not last.
+    #[cfg(unix)]
+    #[test]
+    fn what_was_made_is_known_after_the_system_forgot_it() {
+        use crate::archive::stamp::Forgetting;
+        let path = std::env::temp_dir().join(format!("arcforge-disk-names-{}", std::process::id()));
+        std::fs::create_dir(&path).unwrap();
+        let folder = Dir::open_ambient_dir(&path, cap_std::ambient_authority()).unwrap();
+        folder.create_dir("earlier").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let _volume = Forgetting::start();
+        let mut disk = DiskNames::default();
+        folder.create_dir("made").unwrap();
+        disk.made_at(&folder, "made");
+        disk.made_file(&folder.create("file").unwrap());
+        Forgetting::forget();
+        folder.write("file", b"written since").unwrap();
+        folder.create("made/inside").unwrap();
+        let found = ["made", "file", "earlier", "nothing"].map(|name| disk.has_made(&folder, name));
+        std::fs::remove_dir_all(&path).unwrap();
+        assert_eq!(found, [true, true, false, false]);
     }
 }

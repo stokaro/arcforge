@@ -449,7 +449,9 @@ fn changed(time: ZipInputTime) -> String {
             let text = text.trim_start_matches("Modification time ");
             format!("Changed {}", text.trim_end_matches(" only"))
         }
-        ZipInputTime::UnsupportedRange => "Changed at a time that a ZIP cannot hold".into(),
+        ZipInputTime::UnsupportedRange => {
+            "Changed at a time that a ZIP cannot hold, so it gets the nearest one".into()
+        }
         ZipInputTime::Unknown => "The time of its last change is not known".into(),
     }
 }

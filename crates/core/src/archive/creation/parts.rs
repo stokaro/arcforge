@@ -20,7 +20,8 @@ use super::{CreateOptions, VolumeOptions};
 use crate::archive::destination::DestinationParent;
 use crate::archive::free_space::{self, SpaceChecked};
 use crate::archive::provider::StagingZip;
-use crate::archive::source::{FileKey, ReadSource, TraversalBudget, TraversalLimits};
+use crate::archive::source::{ReadSource, TraversalBudget, TraversalLimits};
+use crate::archive::stamp::FileMark;
 use crate::archive::{ArchiveError, CancellationToken};
 
 /// The folder and the names of a new archive in parts, checked before
@@ -109,12 +110,12 @@ pub(in crate::archive) fn check_room(
     free_space::check_needed(free_space::volume_space(&target.parent), bytes)
 }
 
-/// A part in the stage. Its identity is taken once it is written: see
+/// A part in the stage. Its mark is taken once it is written: see
 /// [`StagingZip::create_file`].
 #[derive(Clone, Debug)]
 pub(in crate::archive) struct StagedPart {
     pub name: PathBuf,
-    pub key: FileKey,
+    pub mark: FileMark,
     pub length: u64,
 }
 
@@ -204,7 +205,7 @@ impl<'s, 'a> PartsWriter<'s, 'a> {
             .map_err(io::Error::other)?;
         self.done.push(StagedPart {
             name: part.name,
-            key: FileKey::of(&file).map_err(io::Error::other)?,
+            mark: FileMark::of(&file).map_err(io::Error::other)?,
             length: part.length,
         });
         if self.done.len() == 1 {
@@ -269,13 +270,16 @@ impl<'s, 'a> PartsWriter<'s, 'a> {
         cancel: &CancellationToken,
     ) -> Result<Vec<StagedPart>, ArchiveError> {
         self.close_part()?;
-        drop(self.first.take());
+        if let (Some(first), Some(part)) = (self.first.take(), self.done.first_mut()) {
+            // It may have been written to since.
+            part.mark = FileMark::of(&first)?;
+        }
         let mut parts = self.done;
         let total = parts.len();
         for (index, part) in parts.iter_mut().enumerate() {
             cancel.check()?;
             let file = self.staging.open_named_to_sync(&part.name)?;
-            if FileKey::of(&file)? != part.key || file.metadata()?.len() != part.length {
+            if !part.mark.is(&file)? || file.metadata()?.len() != part.length {
                 return Err(ArchiveError::DestinationChanged);
             }
             crate::durable::sync_in_turn(&file, index + 1 == total)?;
@@ -288,7 +292,7 @@ impl<'s, 'a> PartsWriter<'s, 'a> {
                 if renamed.metadata()?.len() != part.length {
                     return Err(ArchiveError::DestinationChanged);
                 }
-                part.key = FileKey::of(&renamed)?;
+                part.mark = FileMark::of(&renamed)?;
                 part.name = name;
             }
         }
@@ -393,11 +397,15 @@ pub(in crate::archive) fn write_through<T>(
     let (sender, receiver) = sync_channel(4);
     #[cfg(test)]
     let space = free_space::test_space::get();
+    #[cfg(test)]
+    let forgotten = crate::archive::stamp::FORGOTTEN.get();
     std::thread::scope(|scope| {
         let writer = scope.spawn(move || -> Result<Vec<StagedPart>, ArchiveError> {
             // The space that a test reports is one of its thread.
             #[cfg(test)]
             let _space = space.map(|space| free_space::test_space::set(space.available));
+            #[cfg(test)]
+            crate::archive::stamp::FORGOTTEN.set(forgotten);
             let mut parts = PartsWriter::new(staging, &place.set, place.size);
             for piece in receiver {
                 match piece {
@@ -499,9 +507,9 @@ pub(in crate::archive) fn publish(
     }
     .ok_or_else(|| ArchiveError::Io("the archive has no parts".into()))?;
     let held = Handle::from_file(staging.open_named(&opens.name)?)?;
-    let files: Vec<(PathBuf, FileKey)> = parts
+    let files: Vec<(PathBuf, FileMark)> = parts
         .iter()
-        .map(|part| (part.name.clone(), part.key))
+        .map(|part| (part.name.clone(), part.mark.clone()))
         .collect();
     drop(staging.publish_all(&files)?);
     let warnings = staging.finish_named(&opens.name, held, &mut |_| Ok(()));

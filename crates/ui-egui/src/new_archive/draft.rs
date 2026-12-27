@@ -114,7 +114,10 @@ impl Draft {
         let level = match options.format {
             CreateFormat::Zip => match options.compression {
                 CreateCompression::Stored => Some(0),
-                CreateCompression::Deflate { level } => Some(level.into()),
+                // The window and the presets have no choice of the last two.
+                CreateCompression::Deflate { level }
+                | CreateCompression::Bzip2 { level }
+                | CreateCompression::Lzma { level } => Some(level.into()),
             },
             CreateFormat::SevenZip(sevenz) => {
                 self.solid = Some(sevenz.solid);

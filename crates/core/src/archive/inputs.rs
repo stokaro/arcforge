@@ -27,7 +27,7 @@ use super::extraction::{
 #[cfg(unix)]
 use super::network_times;
 use super::placement::{TIME_PRECISION, disk_is_newer, unix_seconds};
-use super::stamp::WriteCount;
+use super::stamp::{Created, Facts, WriteCount, makes_up_identities};
 use super::zip_metadata::EntryTime;
 use super::zip_metadata::policy::CREATE_POLICY;
 use super::{
@@ -112,6 +112,8 @@ pub(super) struct InputStamp {
     len: u64,
     modified: Option<SystemTime>,
     identity: InputIdentity,
+    folder: bool,
+    created: Option<Created>,
     pub(super) change_time: Option<(i64, i64)>,
     /// How often the file was written, for a stamp of an open file on a
     /// volume that counts writes.
@@ -123,7 +125,11 @@ pub(super) struct InputStamp {
 // checks for a mutation during a single stream.
 impl PartialEq for InputStamp {
     fn eq(&self, other: &Self) -> bool {
-        self.identity == other.identity && self.len == other.len && self.modified == other.modified
+        if self.identity == other.identity {
+            self.len == other.len && self.modified == other.modified
+        } else {
+            self.facts().may_be(&other.facts())
+        }
     }
 }
 
@@ -135,9 +141,21 @@ impl InputStamp {
             len: metadata.len(),
             modified: modified_time(metadata),
             identity,
+            folder: metadata.is_dir(),
+            created: Created::of(metadata),
             change_time,
             written: None,
         }
+    }
+
+    fn facts(&self) -> Facts {
+        Facts::new(
+            self.identity.0,
+            self.folder,
+            self.len,
+            self.modified,
+            self.created,
+        )
     }
 
     /// Whether the open file has the data it had at `earlier`. A change of
@@ -146,7 +164,7 @@ impl InputStamp {
     pub(super) fn unwritten_since(&self, earlier: &Self) -> bool {
         self == earlier
             && WriteCount::unwritten(earlier.written, self.written)
-                .unwrap_or(self.change_time == earlier.change_time)
+                .unwrap_or_else(|| self.untouched_since(*earlier))
     }
 
     #[cfg(not(windows))]
@@ -155,7 +173,7 @@ impl InputStamp {
         let (identity, change_time) = {
             use cap_std::fs::MetadataExt;
             (
-                (metadata.dev(), metadata.ino()),
+                (metadata.dev(), super::stamp::inode(metadata.ino())),
                 Some((metadata.ctime(), metadata.ctime_nsec())),
             )
         };
@@ -202,8 +220,28 @@ impl InputStamp {
         Ok((metadata, stamp))
     }
 
+    /// Whether this is the same file or folder, or cannot be told from it:
+    /// see [`Facts`].
     pub(super) fn same_file(self, other: Self) -> bool {
+        self.identity == other.identity || self.facts().may_be(&other.facts())
+    }
+
+    /// The same for a file that ArcForge itself changed since.
+    pub(super) fn same_changed_file(self, other: Self) -> bool {
+        self.identity == other.identity || self.facts().may_be_changed(&other.facts())
+    }
+
+    /// Whether both have the same identity, so that nothing had to be
+    /// compared to find out that it is the same file.
+    pub(super) fn has_identity_of(self, other: Self) -> bool {
         self.identity == other.identity
+    }
+
+    /// Whether the system says that nothing was done to the file since
+    /// `other` was taken. It does not remember the change time of a file on
+    /// FAT that it forgot; the modification time is compared there.
+    pub(super) fn untouched_since(self, other: Self) -> bool {
+        self == other && (self.identity != other.identity || self.change_time == other.change_time)
     }
 
     pub(super) fn size(self) -> u64 {
@@ -214,7 +252,21 @@ impl InputStamp {
         #[cfg(windows)]
         return self.identity;
         #[cfg(not(windows))]
-        (self.identity.0, u128::from(self.identity.1).to_le_bytes())
+        {
+            // Another process may get another number for the same file.
+            let number = if makes_up_identities(self.identity.0) {
+                0
+            } else {
+                self.identity.1
+            };
+            (self.identity.0, u128::from(number).to_le_bytes())
+        }
+    }
+
+    /// The change time, unless the system makes that up as well.
+    pub(super) fn review_change_time(self) -> Option<(i64, i64)> {
+        self.change_time
+            .filter(|_| !makes_up_identities(self.identity.0))
     }
 }
 
@@ -341,8 +393,7 @@ impl StagedInput {
             }
         })?;
         self.verify_permissions(&metadata)?;
-        if !metadata.is_file() || self.stamp != stamp || self.stamp.change_time != stamp.change_time
-        {
+        if !metadata.is_file() || !stamp.untouched_since(self.stamp) {
             return Err(ArchiveError::RewriteReviewChanged {
                 stage_warnings: Vec::new(),
             });

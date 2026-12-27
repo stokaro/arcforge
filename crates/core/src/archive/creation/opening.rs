@@ -106,8 +106,12 @@ fn open_set(
     // A reader may report from a thread of its own, and `progress` stays on
     // this one.
     let (sender, receiver) = channel();
+    #[cfg(test)]
+    let forgotten = crate::archive::stamp::FORGOTTEN.get();
     std::thread::scope(|scope| {
         let opening = scope.spawn(move || {
+            #[cfg(test)]
+            crate::archive::stamp::FORGOTTEN.set(forgotten);
             let steps = sender.clone();
             let sink = OpenProgressSink::new(move |step| {
                 let _ = steps.send(Some(step));

@@ -35,7 +35,7 @@ use super::super::super::ArchiveError;
 use super::super::super::destination::DestinationParent;
 use super::super::super::folder;
 use super::super::super::source::FileKey;
-use super::super::super::stamp::Likeness;
+use super::super::super::stamp::{FileMark, Likeness};
 #[cfg(test)]
 use super::super::super::temporary::crash;
 use super::super::file_metadata::CarriedMark;
@@ -97,13 +97,13 @@ impl Published {
 }
 
 impl StagingZip<'_> {
-    /// Give the staged file `name`, whose identity is `staged`, the name
+    /// Give the staged file `name`, which `staged` recognizes, the name
     /// `leaf` in the destination folder, never replacing a file there.
     pub(super) fn place(
         &self,
         name: &Path,
         leaf: &Path,
-        staged: FileKey,
+        staged: &FileMark,
     ) -> Result<Published, ArchiveError> {
         #[cfg(test)]
         BEFORE_PLACE.with_borrow_mut(|hook| {
@@ -113,9 +113,11 @@ impl StagingZip<'_> {
         });
         // Held while the name is checked against it.
         let source = open_regular_nofollow(&self.directory, name)?;
-        if FileKey::of(&source)? != staged {
+        if !staged.is(&source)? {
             return Err(ArchiveError::DestinationChanged);
         }
+        // It keeps this one while `source` is open.
+        let staged = FileKey::of(&source)?;
         let mark = CarriedMark::of(&source)?;
         match self.link(name, leaf) {
             Ok(()) if self.names(leaf, &source) => {

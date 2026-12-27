@@ -775,3 +775,53 @@ fn the_name_of_a_first_volume_says_the_kind() {
         "{text}"
     );
 }
+
+/// Brotli and zlib have no signature: the name says the format, before the
+/// number of the only volume.
+#[test]
+fn a_set_of_one_volume_opens_when_only_its_name_says_the_format() {
+    let fixture = Fixture::new();
+    let data = noise(20_000);
+    fs::write(fixture.0.join("payload.bin"), &data).unwrap();
+    for name in [
+        "Backup.tar.br",
+        "Backup.tar.zz",
+        "payload.bin.br",
+        "payload.bin.zz",
+        "Backup.tar.gz",
+        "Backup.7z",
+    ] {
+        let created = success(create_named(
+            &fixture,
+            name,
+            &["--volume-size", "1MiB", "--json"],
+        ));
+        let volumes = native_paths(&created["data"]["report"]["volumes"]);
+        let [volume] = &volumes[..] else {
+            panic!("{created}");
+        };
+        assert!(volume.ends_with(format!("{name}.001")), "{created}");
+        let listed = success(cli("list", volume, &["--json"]));
+        assert!(
+            listed.to_string().contains("payload.bin"),
+            "{name}: {listed}"
+        );
+        let tested = cli("test", volume, &[]);
+        // A TAR has no checksum of its files.
+        assert!(
+            matches!(tested.status.code(), Some(0 | 11)),
+            "{name}: {}",
+            String::from_utf8_lossy(&tested.stderr)
+        );
+        let out = fixture.0.join("back");
+        success(run(&[
+            "extract".as_ref(),
+            volume.as_os_str(),
+            "--output".as_ref(),
+            out.as_os_str(),
+            "--json".as_ref(),
+        ]));
+        assert_eq!(fs::read(out.join("payload.bin")).unwrap(), data, "{name}");
+        fs::remove_dir_all(out).unwrap();
+    }
+}

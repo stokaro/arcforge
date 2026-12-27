@@ -287,7 +287,9 @@ fn open_file(
 ) -> Result<ArchiveSnapshot, ArchiveError> {
     let host = HostFile::open_selected(path)?;
     let path = host.path().to_owned();
-    let name = file_name(&path);
+    // The only part of a split is the whole archive, and a format without a
+    // signature is known by the name before the part's number.
+    let name = file_name(&super::split::joined_name(&path));
     let source: Arc<dyn ReadSource> = Arc::new(host);
     // A split ZIP's `name.z02` may start with any bytes, even another
     // format's signature: its name and the set's files beside it say what
@@ -562,7 +564,7 @@ fn file_interpretations(
     match detect(
         registry,
         &source,
-        &file_name(path),
+        &file_name(&super::split::joined_name(path)),
         request.budget,
         request.limits,
     ) {

@@ -82,8 +82,8 @@ Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits; Extended ZIP codecs/AES-256 r
 | stored | verified | verified |  |  |
 | deflate | verified | verified |  |  |
 | deflate64 | partial | unsupported |  | Method 9, which Windows Explorer writes for files past 2 GiB. Read only. |
-| bzip2 | partial | unsupported |  | Method 12. Read only. |
-| lzma | partial | unsupported |  | Method 14. Read only, with the memory its dictionary needs. |
+| bzip2 | partial | partial |  | Method 12, levels 1 to 9. `create --compression bzip2` and the Rust library write it, and the app does not offer it: few programs besides 7-Zip, Info-ZIP and Python read it (#1121). |
+| lzma | partial | partial |  | Method 14, levels 1 to 9, read with the memory its dictionary needs. `create --compression lzma` and the Rust library write it, and the app does not offer it: few programs besides 7-Zip and Python read it (#1121). |
 | zstd | partial | unsupported |  | Method 93. Read only, with the memory its window needs. |
 | xz | partial | unsupported |  | Method 95. Read only, with the memory its dictionary needs. |
 | ppmd | partial | unsupported |  | Method 98, PPMd version I, revision 1. Read only, with the memory the entry's model asks for, up to 256 MiB. |
@@ -129,8 +129,8 @@ Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits. Provider: `zip-rs`. The varia
 | stored | verified | verified |  |  |
 | deflate | verified | verified |  |  |
 | deflate64 | partial | unsupported |  | Method 9, which Windows Explorer writes for files past 2 GiB. Read only. |
-| bzip2 | partial | unsupported |  | Method 12. Read only. |
-| lzma | partial | unsupported |  | Method 14. Read only, with the memory its dictionary needs. |
+| bzip2 | partial | partial |  | Method 12, levels 1 to 9. `create --compression bzip2` and the Rust library write it, and the app does not offer it: few programs besides 7-Zip, Info-ZIP and Python read it (#1121). |
+| lzma | partial | partial |  | Method 14, levels 1 to 9, read with the memory its dictionary needs. `create --compression lzma` and the Rust library write it, and the app does not offer it: few programs besides 7-Zip and Python read it (#1121). |
 | zstd | partial | unsupported |  | Method 93. Read only, with the memory its window needs. |
 | xz | partial | unsupported |  | Method 95. Read only, with the memory its dictionary needs. |
 | ppmd | partial | unsupported |  | Method 98, PPMd version I, revision 1. Read only, with the memory the entry's model asks for, up to 256 MiB. |

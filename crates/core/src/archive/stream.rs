@@ -51,12 +51,14 @@ pub(super) use decode::{
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 pub(super) use decode::{lzma_lc_lp, lzma_memory, lzma_memory_for, lzma2_memory_for, lzma2_window};
 pub(super) use encode::deflate::{
-    Backend as DeflateBackend, zip_way as zip_deflate_way, zlib_flevel,
+    Backend as DeflateBackend, MinizWriter, zip_way as zip_deflate_way, zlib_flevel,
 };
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+pub(super) use encode::zip_lzma_dictionary;
 pub(super) use encode::{
-    CompressWriter, KeptHeader, MAX_KEPT_DICTIONARY, check_write_options, create_stream_at,
-    create_stream_parts, gzip_extra_flags, new_stream_destination, write_gzip_header,
-    writes_xz_check,
+    CompressWriter, KeptHeader, MAX_KEPT_DICTIONARY, ZipEncoder, check_write_options,
+    create_stream_at, create_stream_parts, gzip_extra_flags, new_stream_destination,
+    write_gzip_header, writes_xz_check, zip_encoder_memory,
 };
 pub use encode::{STREAM_CREATE_POLICY, StreamWriteOptions, check_stream_creation, create_stream};
 pub(super) use provider::StreamProvider;

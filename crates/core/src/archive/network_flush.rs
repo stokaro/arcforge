@@ -142,6 +142,62 @@ pub(super) fn is_smb(file: &std::fs::File) -> bool {
     rustix::fs::fstatfs(file).is_ok_and(|volume| smb_volume(volume.f_type as u32))
 }
 
+/// Whether the system makes up the inode numbers of the volume with this
+/// device number when it opens a file, and forgets them with files that are
+/// closed. Linux does so for FAT and exFAT, for an SMB server without numbers
+/// of its own, and for some volumes behind FUSE. A volume that the mount table does not have keeps its numbers.
+#[cfg(target_os = "linux")]
+pub(super) fn makes_up_inode_numbers(device: u64) -> bool {
+    use std::cell::Cell;
+    use std::time::{Duration, Instant};
+
+    /// Another volume can get the number of one that is gone.
+    const KNOWN_FOR: Duration = Duration::from_secs(1);
+    thread_local! {
+        static LAST: Cell<Option<(u64, bool, Instant)>> = const { Cell::new(None) };
+    }
+    if let Some((known, answer, at)) = LAST.get()
+        && known == device
+        && at.elapsed() < KNOWN_FOR
+    {
+        return answer;
+    }
+    let number = format!(
+        "{}:{}",
+        rustix::fs::major(device),
+        rustix::fs::minor(device)
+    );
+    let answer = std::fs::read("/proc/self/mountinfo")
+        .is_ok_and(|table| forgetful_mount(&table, number.as_bytes()));
+    LAST.set(Some((device, answer, Instant::now())));
+    answer
+}
+
+/// Whether the mount table `table` has the device `number` with a file
+/// system that keeps no inode numbers.
+#[cfg(any(target_os = "linux", test))]
+fn forgetful_mount(table: &[u8], number: &[u8]) -> bool {
+    table.split(|&byte| byte == b'\n').any(|line| {
+        let mut fields = line.split(|&byte| byte == b' ');
+        if fields.nth(2) != Some(number) {
+            return false;
+        }
+        // The file system comes after the optional fields and a dash.
+        fields.find(|&field| field == b"-");
+        match fields.next() {
+            Some(b"vfat" | b"msdos" | b"exfat" | b"vboxsf") => true,
+            // The numbers of an SMB server last, if it has any.
+            Some(b"cifs" | b"smb3") => fields.nth(1).is_some_and(|options| {
+                options
+                    .split(|&byte| byte == b',')
+                    .any(|option| option == b"noserverino")
+            }),
+            Some(name) => name.starts_with(b"fuse"),
+            None => false,
+        }
+    })
+}
+
 #[cfg(any(target_os = "linux", test))]
 const fn smb_volume(kind: u32) -> bool {
     const SMB_SUPER_MAGIC: u32 = 0x517b;
@@ -290,6 +346,25 @@ mod tests {
 
     /// ntfs3 and a FUSE file system take the names that Linux allows, or
     /// refuse them by their own options.
+    #[test]
+    fn the_mount_table_says_which_volume_forgets_inode_numbers() {
+        let table = b"\
+753 387 7:2 / /mnt/a\\040stick rw,relatime - vfat /dev/loop2 rw,utf8
+754 387 8:17 / /mnt/card rw shared:9 master:3 - exfat /dev/sdb1 rw
+755 387 0:71 / /mnt/ssh rw - fuse.sshfs host:/ rw
+756 387 0:72 / /mnt/share rw shared:1 - cifs //server/share rw,vers=3.1.1,noserverino,soft
+757 387 0:73 / /mnt/other rw shared:1 - cifs //server/other rw,vers=3.1.1,serverino,soft
+22 1 254:0 / / rw,relatime shared:1 - ext4 /dev/vda rw
+23 1 0:5 /vfat /exfat rw - tmpfs vfat rw
+";
+        for number in ["7:2", "8:17", "0:71", "0:72"] {
+            assert!(forgetful_mount(table, number.as_bytes()), "{number}");
+        }
+        for number in ["254:0", "0:5", "0:73", "7:20", "7", ""] {
+            assert!(!forgetful_mount(table, number.as_bytes()), "{number}");
+        }
+    }
+
     #[test]
     fn only_fat_and_exfat_have_fat_names() {
         assert!(fat_volume(0x4d44) && fat_volume(0x2011_bab0));

@@ -51,7 +51,8 @@ use super::super::provider::{StagingZip, VerifiedFile, check_zip_destination, ve
 use super::super::registry::{
     ArchivePlacement, ArchiveProvider, ProviderSource, hold_published, snapshot_id,
 };
-use super::super::source::{FileKey, SidecarAccess};
+use super::super::source::SidecarAccess;
+use super::super::stamp::FileMark;
 use super::super::write_budget::WriteBudget;
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot,
@@ -176,6 +177,7 @@ pub(in crate::archive) fn volume_names_taken(
     if naming != VolumeNaming::Old && ours.is_none() {
         return Err(no_name());
     }
+    let narrowest = typed_width(&target.path).map_or(2, |width| width.min(2));
     let mut taken = Vec::new();
     for entry in target.parent.entries()? {
         let name = entry?.file_name();
@@ -196,7 +198,7 @@ pub(in crate::archive) fn volume_names_taken(
                         && !theirs.self_extracting
                         && theirs.base.eq_ignore_ascii_case(ours.base)
                         && theirs.index.is_some()
-                        && theirs.width >= 2
+                        && theirs.width >= narrowest
                 })
         };
         if could_be_ours {
@@ -603,9 +605,13 @@ fn create_single(
         cancel: cancel.clone(),
         space: &space,
     };
+    #[cfg(test)]
+    let forgotten = crate::archive::stamp::FORGOTTEN.get();
     let written = std::thread::scope(|scope| {
         let (done, finished) = mpsc::channel::<()>();
         let writer = scope.spawn(|| {
+            #[cfg(test)]
+            crate::archive::stamp::FORGOTTEN.set(forgotten);
             let result = builder.write_to_file(&mut file, &resources, Some(&watch));
             // The builder holds rars's copy of the password; drop it now.
             drop(builder);
@@ -721,7 +727,7 @@ fn create_single(
 struct StagedVolume {
     name: PathBuf,
     writing: Option<File>,
-    key: Option<FileKey>,
+    mark: Option<FileMark>,
     length: Option<u64>,
 }
 
@@ -754,7 +760,7 @@ impl StageSink<'_, '_> {
         self.volumes.push(StagedVolume {
             name,
             writing: Some(writing),
-            key: None,
+            mark: None,
             length: None,
         });
         Ok(GuardedVolume {
@@ -785,8 +791,8 @@ impl VolumeSink for StageSink<'_, '_> {
             ))?;
         volume.length = Some(len);
         if let Some(file) = volume.writing.take() {
-            volume.key = Some(
-                FileKey::of(&file).map_err(|error| rars::Error::from(self.shared.fail(error)))?,
+            volume.mark = Some(
+                FileMark::of(&file).map_err(|error| rars::Error::from(self.shared.fail(error)))?,
             );
         }
         Ok(())
@@ -893,10 +899,14 @@ fn create_volumes(
         shared: &shared,
         volumes: Vec::new(),
     };
+    #[cfg(test)]
+    let forgotten = crate::archive::stamp::FORGOTTEN.get();
     let written = std::thread::scope(|scope| {
         let (done, finished) = mpsc::channel::<()>();
         let sink = &mut sink;
         let writer = scope.spawn(|| {
+            #[cfg(test)]
+            crate::archive::stamp::FORGOTTEN.set(forgotten);
             let result = builder.write_volumes_to(sink, &resources, Some(&watch));
             // The builder holds rars's copy of the password; drop it now.
             drop(builder);
@@ -954,10 +964,11 @@ fn create_volumes(
         cancel.check()?;
         let file = staging.open_named_to_sync(&volume.name)?;
         let length = file.metadata()?.len();
-        if volume.key.is_none()
-            || Some(FileKey::of(&file)?) != volume.key
-            || Some(length) != volume.length
-        {
+        let known = match &volume.mark {
+            Some(mark) => mark.is(&file)?,
+            None => false,
+        };
+        if !known || Some(length) != volume.length {
             return Err(ArchiveError::DestinationChanged);
         }
         crate::durable::sync_in_turn(&file, index + 1 == count)?;
@@ -969,7 +980,7 @@ fn create_volumes(
         if renamed.metadata()?.len() != length {
             return Err(ArchiveError::DestinationChanged);
         }
-        volume.key = Some(FileKey::of(&renamed)?);
+        volume.mark = Some(FileMark::of(&renamed)?);
     }
 
     sample.phase = CreatePhase::Verifying;
@@ -977,7 +988,7 @@ fn create_volumes(
     sample.bytes_done = 0;
     progress(sample);
     let first = staging.open_named(&names[0])?;
-    if Some(FileKey::of(&first)?) != staged[0].key {
+    if !matches!(&staged[0].mark, Some(mark) if mark.is(&first)?) {
         return Err(ArchiveError::DestinationChanged);
     }
     verify_set(
@@ -995,10 +1006,10 @@ fn create_volumes(
         },
     )?;
 
-    let mut linked: Vec<(PathBuf, FileKey)> = staged
+    let mut linked: Vec<(PathBuf, FileMark)> = staged
         .iter()
         .zip(&names)
-        .filter_map(|(volume, name)| Some((name.clone(), volume.key?)))
+        .filter_map(|(volume, name)| Some((name.clone(), volume.mark.clone()?)))
         .collect();
     let mut recovery_names = Vec::new();
     if let Some(recovery) = options.recovery_volumes {
@@ -1009,10 +1020,10 @@ fn create_volumes(
             super::recovery::recovery_volume_names(&names[0], count).ok_or_else(|| {
                 ArchiveError::InvalidDestination("the set's recovery volumes have no names".into())
             })?;
-        let volumes: Vec<(PathBuf, FileKey, u64)> = staged
+        let volumes: Vec<(PathBuf, FileMark, u64)> = staged
             .iter()
             .zip(&names)
-            .filter_map(|(volume, name)| Some((name.clone(), volume.key?, volume.length?)))
+            .filter_map(|(volume, name)| Some((name.clone(), volume.mark.clone()?, volume.length?)))
             .collect();
         sample.phase = CreatePhase::RecoveryVolumes;
         sample.entries_done = 0;
@@ -1079,6 +1090,31 @@ fn create_volumes(
     })
 }
 
+/// The path of volume `index`, from 0, of the `total` volumes that a new set
+/// has, as rars names it. A destination that is the name of a first volume
+/// already, such as `name.part1.rar`, keeps its digits where they are enough
+/// for the last volume.
+fn volume_path(
+    destination: &Path,
+    naming: VolumeNaming,
+    index: usize,
+    total: usize,
+) -> Option<PathBuf> {
+    match typed_width(destination) {
+        Some(width) if naming == VolumeNaming::Part && total.to_string().len() <= width => {
+            volume_name::part_style(destination, index, width)
+        }
+        _ => volume_name::for_writing(destination, naming, index, total),
+    }
+}
+
+/// The digits of a destination that is named as a first volume.
+fn typed_width(destination: &Path) -> Option<usize> {
+    volume_name::parse(destination)
+        .filter(|name| name.naming == VolumeNaming::Part && name.index == Some(0))
+        .map(|name| name.width)
+}
+
 /// The name of volume `index`, from 1, of the `total` volumes of the new
 /// set `destination`.
 pub fn volume_file_name(
@@ -1087,7 +1123,7 @@ pub fn volume_file_name(
     index: u64,
     total: u64,
 ) -> Option<PathBuf> {
-    volume_name::for_writing(
+    volume_path(
         destination,
         VolumeNaming::of(version.archive_version()),
         usize::try_from(index.checked_sub(1)?).ok()?,
@@ -1095,9 +1131,9 @@ pub fn volume_file_name(
     )
 }
 
-/// The file names of a `total`-volume set named from `destination`, as rars
-/// names a set it writes: `name.part01.rar` and on for RAR 5, `name.rar`,
-/// `name.r00` and on for RAR 4. Every one is in the destination's folder.
+/// The file names of a `total`-volume set named from `destination`:
+/// `name.part01.rar` and on for RAR 5, `name.rar`, `name.r00` and on for
+/// RAR 4. Every one is in the destination's folder.
 fn volume_names(
     destination: &Path,
     version: RarVersion,
@@ -1109,7 +1145,7 @@ fn volume_names(
     let naming = VolumeNaming::of(version.archive_version());
     (0..total)
         .map(|index| {
-            let path = volume_name::for_writing(destination, naming, index, total)
+            let path = volume_path(destination, naming, index, total)
                 .filter(|path| path.parent() == destination.parent())
                 .ok_or_else(|| {
                     ArchiveError::Unsupported(format!(

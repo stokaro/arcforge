@@ -796,3 +796,92 @@ fn an_archive_in_several_files_opens_and_extracts_and_nothing_changes_it() {
         }
     }
 }
+
+/// The full edition opens a set that needed one volume from that file, and
+/// saves a change over it. Some formats are known only by the name before the
+/// number.
+#[test]
+fn a_set_of_one_volume_opens_and_is_saved_over() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let (noise, [plan, _]) = planned(&fixture);
+    let CreationPlan::Combined(inputs) = plan else {
+        unreachable!("the first plan is one archive")
+    };
+    let mut sets = sets();
+    for format in StreamFormat::ALL {
+        let Some(create) = CreateFormat::stream(format) else {
+            continue;
+        };
+        let options = |format| CreateOptions {
+            format,
+            volumes: Some(VolumeOptions {
+                size: 1 << 20,
+                kind: VolumeKind::Numbered,
+            }),
+            ..CreateOptions::default()
+        };
+        let suffix = format.extension();
+        let name: &str = Box::leak(format!("noise.bin.{suffix}").into_boxed_str());
+        sets.push((name, options(create)));
+        let tar = options(CreateFormat::Tar(TarWriteOptions {
+            variant: TarVariant::Pax,
+            compression: Some(StreamWriteOptions { format, level: 1 }),
+        }));
+        if tar.volumes_problem().is_none() {
+            sets.push((Box::leak(format!("b.tar.{suffix}").into_boxed_str()), tar));
+        }
+    }
+    for (index, (name, mut options)) in sets.into_iter().enumerate() {
+        if let Some(volumes) = &mut options.volumes {
+            volumes.size = 1 << 20;
+        }
+        if let CreateFormat::Rar(rar) = &mut options.format {
+            rar.volume_size = Some(1 << 20);
+        }
+        let folder = fixture.directory.join(format!("set-{index}"));
+        fs::create_dir(&folder).unwrap();
+        let created = create_archive_files(
+            &inputs,
+            &folder.join(name),
+            &options,
+            None,
+            &StreamLimits::user_started(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        let path = created.report.file_to_open(&folder.join(name)).to_owned();
+        assert!(created.report.volumes.len() < 2, "{name}");
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.open(path.clone(), &context);
+        finish_job(&mut workspace);
+        assert!(workspace.error.is_none(), "{name}: {:?}", workspace.error);
+        workspace.review_extraction_parent(ExtractionScope::All, folder.clone(), false);
+        workspace.extraction.placement = Placement::NewDirectory;
+        let target = workspace.extraction.target();
+        start_default_extraction(&mut workspace, &context);
+        finish_job(&mut workspace);
+        assert_eq!(fs::read(target.join("noise.bin")).unwrap(), noise, "{name}");
+        workspace.select_row(0, egui::Modifiers::NONE);
+        if workspace.toolbar_state().can_delete {
+            run(&mut workspace, C::DeleteSelected, &context);
+            run(&mut workspace, C::Save, &context);
+            assert!(workspace.error.is_none(), "{name}: {:?}", workspace.error);
+            assert!(!workspace.has_staged_edits(), "{name}");
+            let mut again = ArchiveWorkspace::default();
+            again.open(path, &context);
+            finish_job(&mut again);
+            assert!(again.error.is_none(), "{name}: {:?}", again.error);
+            assert_eq!(entry_names(&again), [""; 0], "{name}");
+        } else {
+            // A RAR volume is not changed, whether it is alone or not, nor
+            // is a TAR in Brotli, which has no checksum of its data.
+            let fixed = matches!(
+                options.format,
+                CreateFormat::Cab | CreateFormat::Stream(_) | CreateFormat::Rar(_)
+            );
+            assert!(fixed || name.ends_with(".tar.br"), "{name} can be changed");
+        }
+    }
+}

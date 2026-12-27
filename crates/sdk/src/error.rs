@@ -1,4 +1,6 @@
 use std::fmt;
+use std::io;
+use std::sync::Arc;
 
 use arcforge_core::archive::ArchiveError;
 
@@ -47,6 +49,13 @@ pub enum ErrorCode {
     /// A file the archive needs beside it, such as its next volume, is
     /// missing or was refused.
     MissingPart = 16,
+    /// A reader that the caller gave failed. Its own error is the
+    /// [source](std::error::Error::source) of this one.
+    ReaderFailed = 17,
+    /// A name for a new entry is not one that an archive of ArcForge has.
+    InvalidName = 18,
+    /// The new archive has an entry with this name already.
+    DuplicateName = 19,
     /// Any other failure. The message says what happened.
     Other = 99,
     /// A bug in the library. The message says where.
@@ -79,6 +88,9 @@ impl ErrorCode {
             Self::ChecksumMismatch => "checksum_mismatch",
             Self::ProviderUnavailable => "provider_unavailable",
             Self::MissingPart => "missing_part",
+            Self::ReaderFailed => "reader_failed",
+            Self::InvalidName => "invalid_name",
+            Self::DuplicateName => "duplicate_name",
             Self::Other => "other",
             Self::Internal => "internal",
         }
@@ -86,12 +98,21 @@ impl ErrorCode {
 }
 
 /// A failed operation: a stable [`ErrorCode`] and a sentence that says
-/// what happened.
-#[derive(Clone, Debug, Eq, PartialEq)]
+/// what happened. Two errors are equal when both are.
+#[derive(Clone, Debug)]
 pub struct Error {
     code: ErrorCode,
     message: String,
+    source: Option<Arc<io::Error>>,
 }
+
+impl PartialEq for Error {
+    fn eq(&self, other: &Self) -> bool {
+        self.code == other.code && self.message == other.message
+    }
+}
+
+impl Eq for Error {}
 
 impl Error {
     /// An error with `code` and `message`.
@@ -99,6 +120,16 @@ impl Error {
         Self {
             code,
             message: message.into(),
+            source: None,
+        }
+    }
+
+    /// The reader for the entry `name` failed with `error`.
+    pub(crate) fn of_reader(name: &str, error: io::Error) -> Self {
+        Self {
+            code: ErrorCode::ReaderFailed,
+            message: format!("the data for {name:?} could not be read: {error}"),
+            source: Some(Arc::new(error)),
         }
     }
 
@@ -123,7 +154,11 @@ impl fmt::Display for Error {
     }
 }
 
-impl std::error::Error for Error {}
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.source.as_ref().map(|error| &**error as _)
+    }
+}
 
 impl From<ArchiveError> for Error {
     fn from(error: ArchiveError) -> Self {
@@ -163,7 +198,9 @@ impl From<ArchiveError> for Error {
             ArchiveError::InsufficientSpace { .. } | ArchiveError::SpoolSpace { .. } => {
                 ErrorCode::InsufficientSpace
             }
-            ArchiveError::MemoryNeeded { .. } => ErrorCode::MemoryNeeded,
+            ArchiveError::MemoryNeeded { .. } | ArchiveError::EncoderMemoryNeeded { .. } => {
+                ErrorCode::MemoryNeeded
+            }
             ArchiveError::MissingSidecar { .. } | ArchiveError::SidecarDenied { .. } => {
                 ErrorCode::MissingPart
             }
@@ -200,6 +237,9 @@ mod tests {
             (ErrorCode::ChecksumMismatch, 14),
             (ErrorCode::ProviderUnavailable, 15),
             (ErrorCode::MissingPart, 16),
+            (ErrorCode::ReaderFailed, 17),
+            (ErrorCode::InvalidName, 18),
+            (ErrorCode::DuplicateName, 19),
             (ErrorCode::Other, 99),
             (ErrorCode::Internal, 100),
         ];

@@ -3925,7 +3925,7 @@ fn source_identity(snapshot: &ArchiveSnapshot) -> Result<Handle, ArchiveError> {
 struct ProtectedInputs {
     archive: Handle,
     files: SourceFiles,
-    keys: OnceLock<HashSet<super::source::FileKey>>,
+    known: OnceLock<super::stamp::KnownFiles>,
 }
 
 impl ProtectedInputs {
@@ -3933,7 +3933,7 @@ impl ProtectedInputs {
         Ok(Self {
             archive: source_identity(snapshot)?,
             files: SourceFiles::of(snapshot).without(snapshot.path()),
-            keys: OnceLock::new(),
+            known: OnceLock::new(),
         })
     }
 
@@ -3941,8 +3941,8 @@ impl ProtectedInputs {
         if *file == self.archive {
             return Ok(true);
         }
-        let keys = self.keys.get_or_init(|| self.files.keys());
-        Ok(!keys.is_empty() && keys.contains(&super::source::FileKey::of(file.as_file())?))
+        let known = self.known.get_or_init(|| self.files.known());
+        known.contains(file.as_file())
     }
 }
 

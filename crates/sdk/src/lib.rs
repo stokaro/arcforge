@@ -34,6 +34,7 @@ mod folder;
 mod job;
 mod limits;
 mod positioned;
+mod zip;
 
 pub use archive::{
     Archive, ChangedName, Entry, EntryId, EntryKind, ExtractOptions, ExtractSummary, OnConflict,
@@ -46,9 +47,15 @@ pub use folder::{FolderId, FolderIndex, FolderItem, FolderOmission, FolderPlatfo
 pub use job::{CancelHandle, Job, Phase, Progress};
 pub use limits::Limits;
 pub use positioned::{DecodedCache, PositionedMember, PositionedReads};
+pub use zip::{AddedEntry, EntryOptions, ZipMethod, ZipOptions, ZipSummary, ZipWriter};
 
 /// The version of ArcForge this library was built from.
 pub const VERSION: &str = arcforge_core::VERSION;
+
+/// Compiles the Rust examples of the library guide.
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/library.md")]
+mod library_guide {}
 
 #[cfg(test)]
 mod tests {
@@ -66,5 +73,12 @@ mod tests {
         shared::<CancelHandle>();
         shared::<Error>();
         shared::<CapabilityReport>();
+    }
+
+    /// A program can start a ZIP on one thread and go on with it on another.
+    #[test]
+    fn a_zip_writer_goes_to_another_thread() {
+        fn sent<T: Send>() {}
+        sent::<ZipWriter<std::fs::File>>();
     }
 }

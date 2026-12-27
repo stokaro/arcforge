@@ -36,6 +36,9 @@ use super::{DecodeBudget, StreamFormat, StreamProvider, decode};
 
 #[cfg_attr(arcforge_variant = "unpacker-free", path = "encode/absent.rs")]
 mod codecs;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+pub(in crate::archive) use codecs::zip_lzma_dictionary;
+pub(in crate::archive) use codecs::{ZipEncoder, zip_encoder_memory};
 pub(in crate::archive) mod deflate;
 mod parallel;
 
