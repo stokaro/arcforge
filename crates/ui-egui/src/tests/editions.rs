@@ -776,8 +776,13 @@ fn a_set_of_one_volume_opens_and_is_saved_over() {
             assert!(again.error.is_none(), "{name}: {:?}", again.error);
             assert_eq!(entry_names(&again), [""; 0], "{name}");
         } else {
-            let fixed = matches!(options.format, CreateFormat::Cab | CreateFormat::Stream(_));
-            assert!(fixed, "{name} can be changed");
+            // A RAR volume is not changed, whether it is alone or not, nor
+            // is a TAR in Brotli, which has no checksum of its data.
+            let fixed = matches!(
+                options.format,
+                CreateFormat::Cab | CreateFormat::Stream(_) | CreateFormat::Rar(_)
+            );
+            assert!(fixed || name.ends_with(".tar.br"), "{name} can be changed");
         }
     }
 }
