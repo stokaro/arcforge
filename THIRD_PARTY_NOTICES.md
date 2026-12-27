@@ -164,6 +164,18 @@ active Wayland pointer press for native drag sources. The
 base and the modifications. The crate stays under the **Apache-2.0**
 license, and the [dependency notices](licenses/dependencies.md) include it.
 
+## Uturis source
+
+The desktop application decodes the pictures of previews with
+`uturis-picture` and `uturis-base` from
+[stokaro/uturis](https://github.com/stokaro/uturis). The root `Cargo.toml`
+pins a commit as a Git dependency. These crates have the same owner and the
+same [MIT license](LICENSE) as ArcForge, and most of the code comes from
+ArcForge. The repository's
+[list of origins](https://github.com/stokaro/uturis/blob/main/ORIGINS.md)
+names the rest. The [dependency notices](licenses/dependencies.md) include
+the crates that they use.
+
 ## rars source
 
 ArcForge builds the `rars` crate from the

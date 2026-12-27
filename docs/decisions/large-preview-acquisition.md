@@ -381,17 +381,10 @@ decoding. PNG reads the complete encoded stream and TIFF rereads some bytes
 while seeking. These are isolated decoder and acquisition measurements on
 synthetic fixtures.
 
-Build the optimized test binary and run the probe from the repo. Set
-`scratch` to an existing local directory for the fixtures and spool.
-
-```sh
-CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
-cargo test --locked --release -p arcforge-ui-egui --lib --no-run \
-  --message-format json > "$scratch/raster-build.jsonl"
-raster_test=$(jq -r 'select(.reason=="compiler-artifact" and .target.name=="arcforge_ui_egui" and .profile.test and .executable!=null)|.executable' "$scratch/raster-build.jsonl")
-python3 -B scripts/probe_raster_preview.py --test-binary "$raster_test" \
-  --scratch "$scratch" --repeats 3
-```
+The probe measured ArcForge's own decoders. They are in
+[Uturis](https://github.com/stokaro/uturis) now (#1122), and the probe was
+removed with them. Its last version is `scripts/probe_raster_preview.py` in
+commit `7434d0218032671efa3731fd984804744dbe60bd`.
 
 ## Desktop Quick Look for large PDFs
 

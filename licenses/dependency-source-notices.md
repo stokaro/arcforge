@@ -3094,6 +3094,20 @@ SHA-256: `7101390b4c8edd752f4c0de47f35d61b44d9cf0ee8dd032115e25644e277cfff`.
 
 [Full notice](#notice-7101390b4c8edd752f4c0de47f35d61b44d9cf0ee8dd032115e25644e277cfff).
 
+## fax@0.3.0
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/pdf-rs/fax>.
+
+Manifest authors (not a substituted copyright notice): Sebastian K <s3bk@protonmail.com>.
+
+### Packaged source: LICENSE
+
+SHA-256: `7101390b4c8edd752f4c0de47f35d61b44d9cf0ee8dd032115e25644e277cfff`.
+
+[Full notice](#notice-7101390b4c8edd752f4c0de47f35d61b44d9cf0ee8dd032115e25644e277cfff).
+
 ## fdeflate@0.3.7
 
 Declared license: `MIT OR Apache-2.0`.

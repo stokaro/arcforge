@@ -38,7 +38,6 @@ use super::edits::{EditAction, EditHistory, FolderRelocation};
 use super::folder_list::{FolderList, FolderListBuilder};
 use super::new_archive::CreationPlan;
 use super::preset_use::FollowUp;
-use super::preview_image::RangedRaster;
 
 pub(super) const DESKTOP_PREVIEW_BYTES: u64 = 25 * 1024 * 1024;
 pub(super) const EXTENDED_PREVIEW_BYTES: u64 = 64 * 1024 * 1024;
@@ -1089,6 +1088,8 @@ pub(super) struct PreparedPreview {
     #[cfg(target_os = "macos")]
     pub rich_text: bool,
     pub image_error: Option<String>,
+    /// What the image does not show, because the file is damaged.
+    pub image_note: Option<String>,
 }
 
 impl PreparedPreview {
@@ -1105,13 +1106,12 @@ impl PreparedPreview {
             && name
                 .is_some_and(|name| super::quick_look::recognizes_rich_text(name, &preview.bytes));
         let decoded = super::preview_image::decode(&preview.bytes, name, image_decoder, cancel);
-        let (image, image_error) = match decoded {
-            Some(Ok(image)) => (Some(Arc::new(image)), None),
-            Some(Err(error)) => (None, Some(error)),
-            None => (None, None),
+        let (image, image_note, image_error) = match decoded {
+            Some(Ok(decoded)) => (Some(decoded.image), decoded.note, None),
+            Some(Err(error)) => (None, None, Some(error)),
+            None => (None, None, None),
         };
-        // The reduced JPEG decoder checks cancellation during decoding. Other image
-        // decoders may finish their bounded work before we discard the result.
+        // Some image decoders may finish their bounded work before we discard the result.
         check_cancel(cancel)?;
         let text = preview.text();
         let text_rows = text
@@ -1147,6 +1147,7 @@ impl PreparedPreview {
             #[cfg(target_os = "macos")]
             rich_text,
             image_error,
+            image_note,
         })
     }
 
@@ -1384,7 +1385,7 @@ pub(super) enum Task {
     PreviewImage {
         document: Arc<PreparedDocument>,
         source: Arc<arcforge_core::archive::EntryPreviewRange>,
-        raster: RangedRaster,
+        raster: uturis_picture::Format,
     },
     #[cfg(target_os = "macos")]
     PreviewSystemPdf {
@@ -1664,7 +1665,7 @@ pub(super) enum Completed {
     PreviewPage(super::range_preview::Page),
     PreviewImage {
         source: Arc<arcforge_core::archive::EntryPreviewRange>,
-        image: Result<Arc<egui::ColorImage>, String>,
+        image: Result<super::preview_image::Decoded, String>,
     },
     #[cfg(target_os = "macos")]
     PreviewSystemPdf {
@@ -3169,7 +3170,7 @@ pub(super) fn execute(
             };
             let content = source.read_page(*offset, &limits, &request.cancel)?;
             let raster = (*offset == 0)
-                .then(|| RangedRaster::from_prefix(&content.window.bytes))
+                .then(|| super::preview_image::format_read_in_parts(&content.window.bytes))
                 .flatten();
             Ok(Completed::PreviewPage(super::range_preview::Page {
                 #[cfg(target_os = "macos")]
@@ -3189,7 +3190,7 @@ pub(super) fn execute(
             document
                 .snapshot
                 .check_entry(EntryAccess::Preview, source.entry_id())?;
-            let image = raster.decode(source, &request.cancel)?.map(Arc::new);
+            let image = super::preview_image::decode_range(source, *raster, &request.cancel)?;
             Ok(Completed::PreviewImage {
                 source: Arc::clone(source),
                 image,
