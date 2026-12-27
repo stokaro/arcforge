@@ -1609,27 +1609,37 @@ A split ZIP follows APPNOTE 8.5. No header, descriptor or end record goes over
 the end of a volume, only data does, so a volume can be some bytes shorter than
 the size. `zip -s 0` of Info-ZIP 3.0, which joins such a set, loses the rest of
 an entry when a volume holds a multiple of 16 KiB of its data, also in sets
-that `zip -s` wrote. ArcForge ends such a volume one byte earlier. An archive
-that needs one volume is `name.zip`: an ordinary ZIP if ArcForge knows that
-before it writes, and otherwise one with the four bytes `PK00` in front, which
-APPNOTE has for this case. ArcForge opens both, and a set of one volume from
-`zip -s`. Numbered files are the bytes of the archive as one file, cut. 7-Zip
-opens them as they are, in every format that it knows. For GNU tar,
-`cabextract`, `wimlib-imagex` and others, `cat name.tar.* > name.tar` joins
-them.
+that `zip -s` wrote, and all of it when the data starts in the volume after its
+header. ArcForge ends such a volume one byte earlier, and puts a header only
+where data follows it. An archive that needs one volume is `name.zip`, an
+ordinary ZIP. Other programs leave the mark of a split ZIP in front of such a
+file, `PK00` or the four bytes of a set (APPNOTE 8.5.3 and 8.5.4). ArcForge opens
+and changes these files, and a save leaves the mark out.
+
+Numbered files are the bytes of the archive as one file, cut. 7-Zip opens them
+as they are, in every format that it knows. For GNU tar, `cabextract`,
+`wimlib-imagex` and others, `cat name.tar.* > name.tar` joins them. A command
+can also name the first of them: `create name.zip.001 FILES --volume-size SIZE`
+writes numbered files, and `--volume-kind native` with such a name is refused,
+as is the name for a RAR. The last file of a split ZIP keeps the name that was
+typed, so `Photos.Zip` has the volumes `Photos.z01` and on.
 
 All volumes go into a private stage beside the destination, are read there as
 the archive they are and compared with the files on the disk. Then they get
-their names together. If that fails, or after Cancel, none of them stays.
+their names together. If that fails, or after Cancel, none of them stays. A
+name that another program took meanwhile, or a volume that it replaced, is left
+alone and named.
 
 ZIP, 7z, TAR, compressed TAR, CAB, single-file streams and RAR are written into
 their volumes from the start. They need the space of the archive once, and a
 FAT32 disk takes an archive of any size. WIM is the exception: its writer goes
 back to what it wrote, so the WIM is one file first, and the volumes are taken
 off its end, one at a time. That needs the space of the archive and of one more
-volume, and a file system that holds the whole archive in one file. On FAT32,
-files of more than 4 GiB together are refused before anything is written, also
-when they might have compressed to less.
+volume, and a file system that holds the whole archive in one file. ArcForge
+refuses a stored WIM before it writes when it surely does not fit, in the free
+space or in the 4 GiB of a file on FAT32. Files of one size count once there,
+as a WIM stores equal files once. In every other case the writer finds out, and
+no file stays.
 
 The stage leaves the [reserve](#creating-an-archive) of 256 MiB free. Stored
 files are measured before anything is written. So is the number of volumes:
@@ -1640,10 +1650,29 @@ are written.
 A file in the folder that has a name of the set, such as `name.7z.004` of an
 earlier one, stops the create before it starts and is named. It is not
 replaced, and it would be read as the next volume. `create --dry-run` says
-about how many volumes there will be, with their names. The JSON of a create
-lists all of them in `report.volumes`. `snapshot_id` and `metadata_revision` are
-`null` for numbered files, which `create` checks and does not open again: a
-numbered set is read through a private copy of all its files.
+about how many volumes there will be, with their names, for each archive of
+`--each` too. The JSON of a create lists all of them in `report.volumes`.
+
+When the volumes have their names, the archive is there and Cancel does not take
+it back. The app then opens it, and reads the volumes where they are, without a
+private copy. A numbered set that was opened this way is read-only until it is
+opened again. If it cannot be opened, or after Cancel, the app says that the
+archive was created and why it is not open.
+
+`create` checks the volumes before they get their names and opens the set again
+only to compare it with the files that `--after-trash-sources` or
+`--after-move-sources` takes away, and for the JSON of a split ZIP or a RAR.
+`snapshot_id` and `metadata_revision` are `null` in the JSON when it was not
+opened. If opening fails or is interrupted, `not_opened` says why, the exit
+code is 19, and the report of the archive stays.
+
+Any volume opens the set. A missing one is named (exit code 17). For the last
+volume of a numbered 7z, ZIP, CAB or WIM, that is so when the archive goes on
+after the volumes that are there. A TAR or a compressed stream opens as far as
+it goes, and is reported as cut. A file can have a number at its end for
+another reason, such as `app.log.gz.002` of a log rotation: one that is
+complete opens alone. ArcForge reads a compressed file to its end to know this,
+when the volumes that its name asks for are not there.
 
 #### RAR volume sets and byte splits
 
@@ -1862,8 +1891,9 @@ the form of the total, such as `64 KiB (65,536 bytes)`, or `910 bytes`
 below one KiB. The desktop Info card shows each file on a line of its own;
 `info` joins them with `; ` on one line, and its JSON also gives them one to
 an item in the row's `items`. A split ZIP is read only: editing and Save As
-are turned off with that reason, and ArcForge does not write one. Info gives
-the reason once, with the other operations that are unavailable.
+are turned off with that reason. Info gives the reason once, with the other
+operations that are unavailable. ArcForge writes such a set only as a
+[new archive](#archives-in-volumes).
 
 A file of a split ZIP is recognized by the first file's spanning signature
 without an end record, the end record or the ZIP64 locator naming another
@@ -1877,11 +1907,11 @@ other files cannot be found, is refused as a split ZIP (exit code 7,
 set's files by the joined file's name. A disk number names another disk
 when it is neither 0 nor the ZIP64 placeholder 0xFFFF, and a ZIP64 locator
 when it counts more than one disk; a count of 0, which some writers store,
-is one file. A ZIP64 archive is read as one file. Two ZIPs end to end,
-damaged disk fields, entry counts on the disk that differ from the total,
-and a ZIP of one file that keeps the spanning signature before its first
-entry are refused as damaged (exit code 9), with Scan for Entries offered;
-none of them is taken for a split ZIP.
+is one file. A ZIP64 archive is read as one file, and so is a ZIP of one file
+that keeps the mark of a split ZIP before its first entry. Two ZIPs end to end,
+damaged disk fields and entry counts on the disk that differ from the total
+are refused as damaged (exit code 9), with Scan for Entries offered; none of
+them is taken for a split ZIP.
 
 Names are stored in Unicode in both formats. RAR 4 gives a name outside ASCII
 the format's Unicode name field, with its UTF-8 bytes as the older name, as

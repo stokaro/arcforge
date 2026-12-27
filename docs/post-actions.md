@@ -60,6 +60,11 @@ keeps the whole folder it is in. Each selected item is judged alone, so one that
 changed does not keep the others. With `--each`, an input is compared
 with its own archive.
 
+An archive in several files gets its names first and is opened again for the
+comparison. When that does not work, the archive is there all the same: the
+sources stay with the reason, and the programs, Show in the file manager and
+the notification run as they do otherwise. After Cancel nothing runs.
+
 ### An archive that was extracted
 
 The archive moves only when **every required entry** was extracted. Required are
@@ -139,8 +144,8 @@ in `PATH`. Three arguments stand for a value when they are the whole argument:
 
 | Argument | Value |
 | --- | --- |
-| `{archive}` | The archive that was written or extracted. Refused when a command writes several |
-| `{result}` | The archive that was written, or the folder of an extraction |
+| `{archive}` | The archive that was written or extracted. Of an archive in several files, the one that opens it: `.001`, the `.zip` of a split ZIP, or the first RAR volume. Refused when a command writes several |
+| `{result}` | The archive that was written, as `{archive}` has it, or the folder of an extraction |
 | `{operation}` | `create`, `update`, `edit` or `extract` |
 
 The paths are full paths, so a name that starts with `-` is never read as an
