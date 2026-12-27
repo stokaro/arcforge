@@ -495,7 +495,8 @@ fn a_part_without_the_next_one_says_so() {
     packed.resize(500, 7);
     folder.write("x.aa", &packed);
     let doc = open(&folder.0.join("x.aa"), &budget(), None).unwrap();
-    let missing = |doc: &ArchiveSnapshot| doc.warnings.iter().any(|w| w.contains("“x.ac” is missing"));
+    let missing =
+        |doc: &ArchiveSnapshot| doc.warnings.iter().any(|w| w.contains("“x.ac” is missing"));
     assert!(missing(&doc), "{:?}", doc.warnings);
     // Files of one day each start alike.
     folder.write("x.ab", &packed);

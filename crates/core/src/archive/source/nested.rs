@@ -831,7 +831,10 @@ impl Part {
         let capabilities = first_file.capabilities();
         let has_end = if is_archive {
             // Nothing says where these end, so the first part looks complete.
-            !matches!(capabilities.format.id.as_str(), "cd-sectors" | "uefi" | "mbox")
+            !matches!(
+                capabilities.format.id.as_str(),
+                "cd-sectors" | "uefi" | "mbox"
+            )
         } else {
             let provider = capabilities.provider.as_str();
             provider == STREAM_PROVIDER || Self::WITH_END.contains(&provider)
