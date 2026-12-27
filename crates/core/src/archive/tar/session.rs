@@ -947,6 +947,7 @@ impl ArchiveSession for TarSession {
             failure: None,
             reader,
             claimed: false,
+            after_open: false,
             damage: None,
             entry_error: false,
             headers: AheadHeaders::default(),
@@ -965,6 +966,8 @@ struct TarEntries<'a> {
     /// An entry was reported verified on the strength of the compressed
     /// stream's check, which `finish` must then see to the end.
     claimed: bool,
+    /// See [`EntryStream::count_the_open`].
+    after_open: bool,
     /// Where the compressed stream stopped decoding, and why: members after
     /// it fail at once instead of decoding the stream again.
     damage: Option<(u64, ArchiveError)>,
@@ -1172,6 +1175,24 @@ impl TarEntries<'_> {
     fn covered(&self) -> bool {
         self.session.outer.as_ref().is_some_and(Outer::checked)
     }
+
+    /// The result of an entry that the open decoded and checked.
+    fn opened(&mut self, entry: EntryId) -> Result<StreamedEntry, ArchiveError> {
+        self.check()?;
+        self.entry_error = false;
+        if self.totals.entries >= self.limits.max_entries {
+            return Err(ArchiveError::LimitExceeded("streamed entry count".into()));
+        }
+        let size = (self.session.content_member(entry)?).map_or(0, |member| member.size);
+        self.size_fits(size)?;
+        self.totals.entries += 1;
+        self.totals.bytes_written += size;
+        Ok(StreamedEntry {
+            entry_id: entry,
+            bytes_written: size,
+            crc32_verified: true,
+        })
+    }
 }
 
 impl Counting<'_> {
@@ -1279,6 +1300,10 @@ impl EntryStream for TarEntries<'_> {
         progress: &mut dyn FnMut(StreamProgress),
     ) -> Result<StreamedEntry, ArchiveError> {
         let covered = self.covered();
+        if covered && self.after_open && self.session.listing.damage.is_none() {
+            let result = self.opened(entry);
+            return self.poison(result);
+        }
         self.reader.read_whole();
         let read = self.read(entry, Sink::Plain(sink), progress);
         let result = read.map(|bytes| StreamedEntry {
@@ -1292,6 +1317,10 @@ impl EntryStream for TarEntries<'_> {
             self.claimed = true;
         }
         self.poison(result)
+    }
+
+    fn count_the_open(&mut self) {
+        self.after_open = true;
     }
 
     fn resume_after_entry_error(&mut self) -> bool {

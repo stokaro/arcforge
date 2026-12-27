@@ -524,7 +524,7 @@ GUI and headless clients use the same outcomes.
 | Open, list, inspect, reinterpret | `open_archive`, snapshot metadata, `reinterpret` and the explicit profile model |
 | Preview one entry | `preview_entry`, with the selected view and preview limits |
 | Plan or run selected or whole-archive extraction | `preview_extraction`, `extract_archive_with`; explicit selection scope and options |
-| Test or hash content | `test_archive`, `checksum_list` and `verify_checksums`; use the actual provider capability and structured integrity result |
+| Test or hash content | `test_archive`, `test_opened_archive` right after the open, `checksum_list` and `verify_checksums`; use the actual provider capability and structured integrity result |
 | Publish an archive edit or filename conversion | Current staged edits, verified save transaction and UTF-8-copy APIs; publish only a supported variant |
 | Create a new archive | `plan_new_archive_inputs` and `create_archive` stream confirmed disk inputs and publish a verified ZIP |
 | Preset management | Implemented as the `preset` command, with `--preset` and `--preset-file` for `create` and `extract`. See [presets](presets.md) |

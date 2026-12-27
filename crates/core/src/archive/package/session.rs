@@ -31,7 +31,7 @@ use super::PackageFormat;
 use super::digest::{Check, Checking};
 use super::external::{part_reader, setup_memory};
 use super::inno::Calls;
-use super::input::{Layer, Part, PartInput, Window, WindowReader, open_part};
+use super::input::{Layer, Part, PartInput, Window, WindowReader, open_member, open_part};
 use super::model::{Body, Contents, Encoding, Item, Kind, Lead, Place, Section, build};
 
 /// The file as it was opened, to notice a change before reading it again.
@@ -615,7 +615,7 @@ impl Pass<'_> {
             ))));
         }
         let part = Part::encoded(window, layers);
-        let mut input = open_part(&self.file, &part, &self.left(), None, false)?;
+        let mut input = open_member(&self.file, &part, &self.left(), size)?;
         let mut checking = check.map(|check| (Checking::start(check), check.label()));
         let result = copy_bytes(input.input(), size, &mut |chunk| {
             if let Some((checking, _)) = &mut checking {

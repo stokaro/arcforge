@@ -1390,6 +1390,12 @@ pub trait EntryStream {
     /// the whole read finish. A stream that does not use it ignores it.
     fn will_read(&mut self, _entries: &mut dyn Iterator<Item = EntryId>) {}
 
+    /// The archive was opened for this work, so what the open checked counts:
+    /// `verify_entry` need not read data again that the open decoded to its end
+    /// and compared. Not for a test of a document that has been open for some
+    /// time, which is to say what the disk has now.
+    fn count_the_open(&mut self) {}
+
     /// After `copy_entry` or `verify_entry` failed on the entry's own data
     /// (a size or CRC mismatch, data that does not decode, or a method or
     /// kind the stream does not read), let the stream go on with other

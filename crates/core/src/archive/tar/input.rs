@@ -96,6 +96,21 @@ pub(in crate::archive) struct ReadBudget {
 }
 
 impl ReadBudget {
+    /// The same limits for a decoder.
+    fn decoding(&self) -> DecodeBudget<'_> {
+        DecodeBudget {
+            max_output: u64::MAX,
+            output_limit: "decoded archive bytes",
+            max_input: self.max_read,
+            input_limit: &self.read_limit,
+            deadline: self.deadline,
+            time_limit: &self.time_limit,
+            cancel: &self.cancel,
+            memory: self.memory,
+            recorded_size: self.recorded_size,
+        }
+    }
+
     fn check(&self) -> Result<(), ArchiveError> {
         self.cancel.check()?;
         if self
@@ -353,6 +368,12 @@ const WAIT_STEP: Duration = Duration::from_millis(20);
 /// Decoded bytes one skip passes: 16 chunks, a few milliseconds of decoding.
 const SKIP_STEP: u64 = 1024 * 1024;
 
+#[cfg(test)]
+thread_local! {
+    /// The decoder threads that this thread has started.
+    pub(in crate::archive) static THREADS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 enum Message {
     Data(Chunk),
     /// The decode ended: its result, which covers the outer stream's check.
@@ -406,6 +427,30 @@ impl Write for PipeWriter {
 
     fn flush(&mut self) -> io::Result<()> {
         self.send()
+    }
+}
+
+/// Keeps up to `most` decoded bytes, and ends the decode after them.
+struct ShortWriter {
+    bytes: Vec<u8>,
+    most: usize,
+}
+
+impl Write for ShortWriter {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let taken = bytes.len().min(self.most - self.bytes.len());
+        if taken == 0 && !bytes.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "the archive reader stopped",
+            ));
+        }
+        self.bytes.extend_from_slice(&bytes[..taken]);
+        Ok(taken)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }
 
@@ -512,6 +557,52 @@ impl PipeInput {
         })
     }
 
+    /// Decode a short stream on this thread, up to `most` bytes of it. A thread
+    /// takes longer to start than such a stream takes to decode.
+    pub(in crate::archive) fn decode_short(
+        file: impl Read,
+        format: StreamFormat,
+        budget: &ReadBudget,
+        most: usize,
+    ) -> Self {
+        let read = Arc::new(AtomicU64::new(0));
+        let mut input = Counted {
+            file,
+            read: Arc::clone(&read),
+            meter: None,
+        };
+        let mut sink = ShortWriter {
+            bytes: Vec::new(),
+            most,
+        };
+        let budget = budget.clone();
+        let result = decode_with(
+            format,
+            &mut input,
+            &mut sink,
+            &budget.decoding(),
+            None,
+            None,
+            &mut |_| {},
+        );
+        Self {
+            receiver: None,
+            thread: None,
+            chunk: Chunk {
+                bytes: sink.bytes,
+                sum: None,
+            },
+            at: 0,
+            position: 0,
+            started: 0,
+            sums: false,
+            sum: None,
+            ended: Some(result),
+            read,
+            budget,
+        }
+    }
+
     /// Start `decoder` on its own thread: it reads the bytes of `file`,
     /// writes what they decode to and keeps to the budget it is given.
     pub(in crate::archive) fn spawn_decoder(
@@ -549,12 +640,9 @@ impl PipeInput {
         let counter = Arc::clone(&read);
         // The thread stops when the caller cancels, or at its next write
         // once this input is dropped and the channel is closed.
-        let cancel = budget.cancel.clone();
-        let max_input = budget.max_read;
-        let input_limit = budget.read_limit.clone();
-        let deadline = budget.deadline;
-        let time_limit = budget.time_limit.clone();
-        let (memory, recorded_size) = (budget.memory, budget.recorded_size);
+        let limits = budget.clone();
+        #[cfg(test)]
+        THREADS.set(THREADS.get() + 1);
         let thread = thread::Builder::new()
             .name("archive-decode".into())
             .spawn(move || {
@@ -568,21 +656,7 @@ impl PipeInput {
                     read: counter,
                     meter,
                 };
-                let result = decoder(
-                    &mut input,
-                    &mut writer,
-                    &DecodeBudget {
-                        max_output: u64::MAX,
-                        output_limit: "decoded archive bytes",
-                        max_input,
-                        input_limit: &input_limit,
-                        deadline,
-                        time_limit: &time_limit,
-                        cancel: &cancel,
-                        memory,
-                        recorded_size,
-                    },
-                );
+                let result = decoder(&mut input, &mut writer, &limits.decoding());
                 // Bytes decoded before a failure still reach the reader, so
                 // the members before the damage read and check normally.
                 let _ = writer.send();

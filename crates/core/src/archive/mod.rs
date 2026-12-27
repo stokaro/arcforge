@@ -192,6 +192,7 @@ pub use inputs::{
 };
 pub use integrity::{
     EntryVerdict, IntegrityMode, TestOutcome, TestProgress, TestReport, TestedEntry, test_archive,
+    test_opened_archive,
 };
 pub use inventory::{InventoryError, write_archive_inventory};
 pub use listing::*;
