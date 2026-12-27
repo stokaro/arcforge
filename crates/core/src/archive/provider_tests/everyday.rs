@@ -1421,3 +1421,35 @@ fn a_wim_without_its_base_says_that_data_is_in_another_file() {
     let new = pairs(&[("new.txt", "new\n"), ("sub", "/")]);
     assert_eq!(written(&file), new);
 }
+
+/// The time in the header of a gzip file is the one that the list shows.
+#[test]
+fn a_decompressed_file_gets_the_time_of_its_gzip_header() {
+    let mut encoder = flate2::GzBuilder::new()
+        .filename("notes.txt")
+        .mtime(1_600_000_001)
+        .write(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(b"notes\n").unwrap();
+    let file = TempArchive::new(&encoder.finish().unwrap());
+    let snapshot = file.open();
+    let time = snapshot.entries[0].modified_time.utc_seconds;
+    assert_eq!(time, Some(1_600_000_001));
+    let report = extract_archive_with(
+        &snapshot,
+        &ExtractionSelection::All,
+        &file.directory.join("out"),
+        &ExtractionOptions {
+            preserve_metadata: true,
+            ..ExtractionOptions::default()
+        },
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.metadata.unwrap().modification_times_restored, 1);
+    let written = file.directory.join("out").join(&report.outputs[0]);
+    let modified = fs::metadata(written).unwrap().modified();
+    let since = modified.unwrap().duration_since(std::time::UNIX_EPOCH);
+    assert_eq!(since.unwrap().as_secs(), 1_600_000_001);
+}

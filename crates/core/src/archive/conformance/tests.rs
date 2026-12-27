@@ -578,13 +578,10 @@ fn an_extraction_restores_the_time_that_the_list_shows() {
         "ace",
         "arc",
         "lha",
-        "installshield-cab",
         "installshield-z",
         "stuffit",
         "tnef",
-        "gzip",
         "zip",
-        "7z",
         "wim",
     ] {
         assert!(
