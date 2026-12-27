@@ -2409,6 +2409,7 @@ fn packaged_reads_cover_the_package_and_cabinet_reference_fixtures() -> Result<(
         "mds/two-sessions",
         "isz/zlib",
         "cd-sectors/mode1",
+        "disc-sessions/genisoimage",
     ] {
         for operation in ["list", "test", "raw_extract"] {
             let id = format!("{fixture}/{operation}");

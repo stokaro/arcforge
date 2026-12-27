@@ -2075,6 +2075,22 @@
       "entry_point": "explicit"
     },
     {
+      "id": "disc-sessions/genisoimage",
+      "provider": "disk-images-rs",
+      "format": "disc-sessions",
+      "source": "tests/fixtures/disk/optical-sessions-genisoimage.iso.gz#disk",
+      "name": "sessions.iso",
+      "creator": {"name": "genisoimage", "version": "1.1.11", "generator": "research/optical-fixtures/sessions.py"},
+      "input_sha256": "1e4eca0029197830cca6ea088bdbc4fb1fca09ef0bec4a81486f8322ea7f2fc0",
+      "expected_by": {"name": "xorriso", "version": "1.5.6"},
+      "entries": [
+        {"id": 0, "path": "Session 1.iso", "kind": "file", "size": 393216, "sha256": "1dce4c4bf30177112b4a69b69ecc686141156472e160b90060bd998adcb9bfb1"},
+        {"id": 1, "path": "Session 2.iso", "kind": "file", "size": 786432, "sha256": "b7e97f3045671e2a51c3495957bd5d1d17772149146d8165a51ad97765bc1726"}
+      ],
+      "test": "unverified",
+      "entry_point": "explicit"
+    },
+    {
       "id": "fat/fat12",
       "provider": "disk-images-rs",
       "format": "fat",

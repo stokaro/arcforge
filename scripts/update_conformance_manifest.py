@@ -23,6 +23,7 @@ SHA-256.
   ihex, uefi        7-Zip payloads and physical records from the data-only examples
   mbr, gpt, apm, raw-disk  fixed sector ranges reported by sfdisk and mmls
   el-torito        places that xorriso reported, with the lengths of the files
+  disc-sessions    sectors from which xorriso reads each session
   fat, exfat, ntfs, ext2/3/4  generator data checked by 7-Zip or icat
   vdi, vhd, vhdx, vmdk, qcow, qcow2  qemu-img round trip to a common raw disk
   dmg       hdiutil and diskutil round trips to the partitioned FAT disk
@@ -678,6 +679,15 @@ def read_boot_images(data):
         rows.append(entry(f"Boot image {image['number']} - {image['platform']}.img", "file",
                           data[image["at"]:image["at"] + size]))
     return {"name": "xorriso", "version": "1.5.6"}, rows
+
+
+def read_sessions(data):
+    """xorriso reads a session from each of these sectors with -load sbsector.
+    The disc after a session goes up to the start of the next one."""
+    starts = [0, 192, 384]
+    return {"name": "xorriso", "version": "1.5.6"}, [
+        entry(f"Session {number}.iso", "file", data[:end * 2048])
+        for number, end in enumerate(starts[1:], 1)]
 
 
 def read_virtual_disk(fixture):
@@ -1454,6 +1464,8 @@ def expectations(fixture, manifest, scratch):
         reader, entries = read_partitions(fixture, data)
     elif format_id == "el-torito":
         reader, entries = read_boot_images(data)
+    elif format_id == "disc-sessions":
+        reader, entries = read_sessions(data)
     elif format_id in ("hfsplus", "hfsx", "apfs"):
         reader, entries = read_apple(fixture, data)
     elif format_id == "apfs-snapshots":
