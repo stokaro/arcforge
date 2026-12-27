@@ -530,15 +530,20 @@ mod tests {
         lock.lock().unwrap();
         assert!(!is_abandoned(&base));
         drop(lock);
-        // A program that another test starts just now can hold the lock
-        // for a moment.
-        let end = Instant::now() + Duration::from_secs(10);
-        while !is_abandoned(&base) {
-            assert!(Instant::now() < end);
-            thread::sleep(Duration::from_millis(5));
-        }
+        // A child process started by another test can briefly inherit
+        // either the owner's lock or the one taken by the first probe.
+        let wait_for_release = || {
+            let end = Instant::now() + Duration::from_secs(10);
+            while !is_abandoned(&base) {
+                assert!(Instant::now() < end);
+                thread::sleep(Duration::from_millis(5));
+            }
+        };
+        wait_for_release();
         assert!(remove(&base).is_err());
-        assert!(is_abandoned(&base));
+        assert!(held.is_dir());
+        assert!(base.join(LOCK).is_file());
+        wait_for_release();
         fs::remove_dir(held).unwrap();
         remove(&base).unwrap();
         assert!(!base.exists());
