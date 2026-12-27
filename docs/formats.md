@@ -2473,7 +2473,7 @@ Epic #6 row: UEFI/FFS/Intel HEX. Provider: `object-views-rs`. Also: intel hex, i
 
 ### UEFI firmware files (`uefi`)
 
-Epic #6 row: UEFI/FFS/Intel HEX. Provider: `object-views-rs`. Also: ffs2, ffs3, firmware. Revision 2 FFS2 and FFS3 volumes and single small firmware files up to 64 MiB. No device access or execution. See [Firmware files](firmware-files.md).
+Epic #6 row: UEFI/FFS/Intel HEX. Provider: `object-views-rs`. Also: ffs2, ffs3, firmware. Images with any number of volumes, single volumes with the file systems FFS2 and FFS3, and single files. The variables of EDK II are listed by name. Volumes with another file system stay as original bytes. An image that begins with other data than a volume or empty space is not recognized. See [Firmware files](firmware-files.md#uefi-volumes-and-files).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -2500,7 +2500,9 @@ Epic #6 row: UEFI/FFS/Intel HEX. Provider: `object-views-rs`. Also: ffs2, ffs3, 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Original file and section bytes. |
-| lzma | partial | unsupported |  | EDK II LZMA GUID-defined sections with a known size. |
+| lzma | partial | unsupported |  | Sections in the LZMA of EDK II, also with the filter for x86 code. |
+| brotli | partial | unsupported |  | Sections in the Brotli of EDK II. |
+| tiano | partial | unsupported |  | The compression of the UEFI specification and its variant with five position bits. |
 
 ### OLE compound storage (`ole-cfb`)
 

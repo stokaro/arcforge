@@ -35,7 +35,7 @@ mod exfat;
 mod ext;
 mod fat;
 mod filesystem;
-pub(super) use filesystem::text_component;
+pub(super) use filesystem::{Problem, apart, text_component};
 mod gpt;
 mod hfs;
 mod mac;

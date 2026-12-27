@@ -5667,7 +5667,7 @@ pub const RECORDS: &[FormatRecord] = &[
         matrix_row: MATRIX_ROWS[31],
         further_matrix_rows: &[],
         aliases: &["ffs2", "ffs3", "firmware"],
-        extensions: &["fv", "ffs"],
+        extensions: &["fv", "ffs", "fd"],
         provider: Some(OBJECT_PROVIDER),
         operations: FIRMWARE_OPERATIONS,
         features: OBJECT_FEATURES,
@@ -5675,11 +5675,16 @@ pub const RECORDS: &[FormatRecord] = &[
             package_codec("stored", "Original file and section bytes."),
             package_codec(
                 "lzma",
-                "EDK II LZMA GUID-defined sections with a known size.",
+                "Sections in the LZMA of EDK II, also with the filter for x86 code.",
+            ),
+            package_codec("brotli", "Sections in the Brotli of EDK II."),
+            package_codec(
+                "tiano",
+                "The compression of the UEFI specification and its variant with five position bits.",
             ),
         ],
         pending: &[],
-        boundary: "Revision 2 FFS2 and FFS3 volumes and single small firmware files up to 64 MiB. No device access or execution. See [Firmware files](firmware-files.md).",
+        boundary: "Images with any number of volumes, single volumes with the file systems FFS2 and FFS3, and single files. The variables of EDK II are listed by name. Volumes with another file system stay as original bytes. An image that begins with other data than a volume or empty space is not recognized. See [Firmware files](firmware-files.md#uefi-volumes-and-files).",
     },
     FormatRecord {
         id: "ole-cfb",

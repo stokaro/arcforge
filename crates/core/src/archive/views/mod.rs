@@ -104,8 +104,8 @@ impl ObjectProvider {
         let uefi = FormatCapabilities {
             id: UEFI.into(),
             label: "UEFI firmware files".into(),
-            preview_compression: vec!["stored".into(), "lzma".into()],
-            extraction_compression: vec!["stored".into(), "lzma".into()],
+            preview_compression: firmware::CODECS.map(String::from).to_vec(),
+            extraction_compression: firmware::CODECS.map(String::from).to_vec(),
             ..pe.clone()
         };
         ProviderDescriptor {
@@ -176,6 +176,17 @@ impl ArchiveProvider for ObjectProvider {
                     identify: |header| pe_header(header).then_some(PE),
                 })
         })
+    }
+    fn signatures_at(&self, prefix: &[u8]) -> Vec<SignatureProbe> {
+        let mut probes: Vec<_> = self.signature_at(prefix).into_iter().collect();
+        if firmware::begins_empty(prefix) {
+            probes.extend(firmware::probes().map(|offset| SignatureProbe {
+                offset,
+                length: firmware::HEADER,
+                identify: |header| firmware::probe(header).then_some(UEFI),
+            }));
+        }
+        probes
     }
     fn recognized_format(&self, _name: &str, prefix: &[u8]) -> Option<String> {
         Some(
@@ -250,24 +261,25 @@ fn open_source(
     let host = Arc::new(HostFile::from_open(source.path, source.file, None, true)?);
     let whole = Span::whole(host.len());
     let mut index = Index::new(host, source.meter, limits, cancel, progress);
-    let bytes = index.read(whole.part(0, whole.len.min(64))?)?;
-    let format = if let Some(label) = game::container(&bytes) {
-        game::read(&mut index, whole, &bytes, label)?;
+    let sector = index.read(whole.part(0, whole.len.min(512))?)?;
+    let bytes = &sector[..sector.len().min(64)];
+    let format = if let Some(label) = game::container(bytes) {
+        game::read(&mut index, whole, bytes, label)?;
         QUAKE
-    } else if ihex::recognizes(&bytes) {
+    } else if ihex::recognizes(bytes) {
         ihex::read(&mut index, whole)?;
         IHEX
-    } else if firmware::recognizes(&bytes) {
-        firmware::read(&mut index, whole, &bytes)?;
+    } else if firmware::recognizes(&sector) || firmware::begins_empty(&sector) {
+        firmware::read(&mut index, whole, &sector)?;
         UEFI
-    } else if let Some(at) = pe_offset(&bytes) {
+    } else if let Some(at) = pe_offset(bytes) {
         image::pe(&mut index, whole, at)?;
         PE
     } else {
-        if image::is_te(&bytes) || image::is_coff(&bytes) {
-            image::object(&mut index, whole, &bytes)?;
+        if image::is_te(bytes) || image::is_coff(bytes) {
+            image::object(&mut index, whole, bytes)?;
         } else {
-            objects::read(&mut index, whole, &bytes)?;
+            objects::read(&mut index, whole, bytes)?;
         }
         OBJECT
     };

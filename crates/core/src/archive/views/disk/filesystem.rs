@@ -49,7 +49,7 @@ impl Node<'_> {
 
 /// Why one item of a volume cannot be read. The other items can.
 #[derive(Clone, Debug)]
-pub(super) struct Problem {
+pub(in crate::archive::views) struct Problem {
     pub reason: String,
     /// The data contradicts itself, rather than being of a kind that
     /// ArcForge does not read.
@@ -90,7 +90,7 @@ impl Problem {
 }
 
 /// Keep the problem of one item apart from what ends the operation.
-pub(super) fn apart<T>(
+pub(in crate::archive::views) fn apart<T>(
     result: Result<T, ArchiveError>,
 ) -> Result<Result<T, Problem>, ArchiveError> {
     match result {

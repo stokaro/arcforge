@@ -1,154 +1,379 @@
-//! A section stream starts at its own alignment origin. Every descent
-//! shares the enclosing job's deadline, entry count, memory and output cap.
-use super::{ArchiveError, FormatDetail, Index, Region, dword, guid, invalid, size, wide, word};
+//! The sections of a file. Some of them hold other sections, in the clear or
+//! compressed, and some hold a volume.
+use super::super::index::{guid, le64};
+use super::{
+    ArchiveError, DEPTH, FormatDetail, From, Header, Problem, Reader, Region, apart, dword,
+    invalid, size24, tiano, word,
+};
 use crate::archive::{
     DecoderMemory,
     backends::require_stream,
-    stream::{DecodeBudget, StreamFormat, decode},
+    stream::{DecodeBudget, StreamFormat, decode_with},
 };
+use std::io::Read as _;
 use std::sync::Arc;
 
-const LZMA_GUID: &str = "EE4E5898-3914-4259-9D6E-DC7BD79403CF";
+const LZMA: &str = "EE4E5898-3914-4259-9D6E-DC7BD79403CF";
+const LZMA_X86: &str = "D42AE6BD-1352-4BFB-909A-CA72A6EAE889";
+const BROTLI: &str = "3D532050-5CDA-4FD0-879E-0F7F630D5AFB";
+const TIANO: &str = "A31280AD-481E-41B6-95E8-127F4C984779";
+const CRC32: &str = "FC1BCDB0-7D31-49AA-936A-A4600D9DD083";
 
-pub(super) struct Sections {
-    left: u64,
+/// No firmware comes near this. It keeps a wrong length from asking for all of
+/// the memory.
+const MOST_DECODED: u64 = 1 << 30;
+
+/// The length of the section at the start of `b` and of its header.
+fn size(b: &[u8]) -> Option<(usize, usize)> {
+    if b.len() < 4 {
+        return None;
+    }
+    let (head, len) = match size24(b, 0) {
+        0xff_ffff if b.len() >= 8 => (8, dword(b, 4) as usize),
+        len => (4, len),
+    };
+    (head..=b.len()).contains(&len).then_some((len, head))
 }
 
-impl Sections {
-    pub(super) fn new(index: &Index<'_>) -> Self {
-        Self {
-            left: index.remaining_metadata().min(super::MAX_VOLUME),
-        }
-    }
+fn is_empty(b: &[u8]) -> bool {
+    b.iter().all(|byte| *byte == 0) || b.iter().all(|byte| *byte == 0xff)
+}
 
-    pub(super) fn list(
+/// What a section is.
+fn purpose(kind: u8) -> &'static str {
+    match kind {
+        0x01 => "compressed",
+        0x02 => "defined by its GUID",
+        0x03 => "disposable",
+        0x10 => "PE32 image",
+        0x11 => "position-independent code",
+        0x12 => "terse image",
+        0x13 => "DXE dependencies",
+        0x14 => "version",
+        0x15 => "name",
+        0x16 => "16-bit code",
+        0x17 => "volume image",
+        0x18 => "data with its own GUID",
+        0x19 => "raw data",
+        0x1b => "PEI dependencies",
+        0x1c => "MM dependencies",
+        _ => "not known",
+    }
+}
+
+/// The name of a file, which is in a section of its own.
+pub(super) fn title(mut data: &[u8]) -> Option<String> {
+    while let Some((len, head)) = size(data) {
+        if data[3] == 0x15 {
+            let units = data[head..len].as_chunks::<2>().0.iter();
+            let units = units.map(|unit| u16::from_le_bytes(*unit));
+            let name: String = char::decode_utf16(units.take_while(|unit| *unit != 0))
+                .map(|unit| unit.unwrap_or(char::REPLACEMENT_CHARACTER))
+                .filter(|c| !c.is_control())
+                .take(80)
+                .collect();
+            let name = super::super::disk::text_component(name.trim());
+            return (!name.is_empty()).then_some(name);
+        }
+        data = data.get(len.next_multiple_of(4)..)?;
+    }
+    None
+}
+
+impl Reader<'_, '_> {
+    /// List the sections in `area`. Only a file says that its data are
+    /// sections, and there can be other data all the same: `may_be_raw`.
+    pub(super) fn sections(
         &mut self,
-        index: &mut Index<'_>,
         area: Region<'_>,
         root: &str,
-        depth: usize,
-        large: bool,
+        depth: u32,
+        may_be_raw: bool,
     ) -> Result<(), ArchiveError> {
-        if depth >= 16 {
-            return Err(ArchiveError::LimitExceeded("UEFI section depth".into()));
-        }
-        if area.len == 0 {
-            return Err(invalid("empty section stream"));
-        }
         let mut at = 0;
         let mut number = 0;
         while at < area.len {
-            index.check()?;
-            let bytes = &area.bytes()[at..];
-            if bytes.len() < 4 {
-                return Err(invalid("truncated section header"));
+            self.ix.check()?;
+            let rest = area.rest(at);
+            let bytes = rest.bytes();
+            if bytes.len() < 4 && is_empty(bytes) {
+                break;
             }
-            let n = size(bytes);
-            let (h, len) = if n == 0xffffff {
-                if !large || bytes.len() < 8 {
-                    return Err(invalid("unexpected extended section length"));
+            let Some((len, head)) = size(bytes) else {
+                if number != 0 && is_empty(bytes) {
+                    break;
                 }
-                let len = dword(&bytes[4..]) as usize;
-                if len < 0xffffff {
-                    return Err(invalid("extended section length"));
+                let path = format!("{root}/Rest.bin");
+                let id = self.publish(rest, path.clone(), Vec::new())?;
+                if number == 0 && may_be_raw {
+                    let row = self.ix.row_mut(id);
+                    row.warnings
+                        .push("The file has data that are not sections.".into());
+                } else {
+                    self.damage(Some(id), &path, "the length of a section is wrong");
                 }
-                (8, len)
-            } else {
-                (4, n)
+                break;
             };
-            if len < h || len > bytes.len() {
-                return Err(invalid("section length"));
-            }
             number += 1;
             let name = format!("{root}/{number:03}");
-            let record = area.part(at, len)?;
-            let ty = bytes[3];
-            let mut details = vec![FormatDetail::new("Section type", format!("0x{ty:02X}"))];
-            let body = &bytes[h..len];
-            if ty == 2 {
-                if body.len() < 20 {
-                    return Err(invalid("truncated GUID-defined section"));
-                }
-                details.push(FormatDetail::new("Section GUID", guid(body)));
-            }
-            record.publish(index, format!("{name}/Section.bin"), details)?;
-            let decoded = format!("{name}/Decoded");
-            match ty {
-                1=>{
-                    if body.len()<5{return Err(invalid("truncated compression header"));}
-                    if body[4]==0 {
-                        if dword(body) as usize!=body.len()-5{return Err(invalid("uncompressed section size"));}
-                        self.list(index,record.part(h+5,body.len()-5)?,&decoded,depth+1,large)?;
-                    }else{
-                        index.warnings.push(format!("{name} uses unsupported UEFI compression type {}. Only the original section is available.",body[4]));
-                    }
-                }
-                2=>{
-                    let offset=word(&body[16..]);
-                    if !(h+20..=len).contains(&offset){return Err(invalid("GUID-defined data offset"));}
-                    let id=guid(body);
-                    if id==LZMA_GUID && word(&body[18..])==1{
-                        let payload=&record.bytes()[offset..];
-                        let result=self.lzma(index,payload)?;
-                        let child=Region::whole(&result,Some(record.origin()));
-                        self.list(index,child,&decoded,depth+1,large)?;
-                    }else{
-                        index.warnings.push(format!("{name} uses an unsupported GUID-defined format ({id}). Only the original section is available."));
-                    }
-                }
-                0x10..=0x1c=>record.part(h,len-h)?.publish(index,format!("{name}/Data.bin"),vec![])?,
-                _=>index.warnings.push(format!("{name} has unsupported UEFI section type 0x{ty:02X}. Only the original section is available.")),
-            }
-            let end = at + len;
-            at = end.next_multiple_of(4).min(area.len);
-            if area.bytes()[end..at].iter().any(|&b| b != 0) {
-                return Err(invalid("section alignment padding"));
-            }
+            self.section(rest.part(0, len)?, head, &name, depth)?;
+            at += len.next_multiple_of(4);
         }
         Ok(())
     }
 
-    fn lzma(
+    fn section(
         &mut self,
-        index: &mut Index<'_>,
-        mut input: &[u8],
-    ) -> Result<Arc<Vec<u8>>, ArchiveError> {
-        if input.len() < 13 {
-            return Err(invalid("LZMA section header"));
+        record: Region<'_>,
+        head: usize,
+        name: &str,
+        depth: u32,
+    ) -> Result<(), ArchiveError> {
+        let kind = record.bytes()[3];
+        let body = record.rest(head);
+        let mut details = vec![FormatDetail::new(
+            "Section type",
+            format!("0x{kind:02X} ({})", purpose(kind)),
+        )];
+        if matches!(kind, 2 | 0x18) && body.len >= 16 {
+            details.push(FormatDetail::new("Section GUID", guid(body.bytes())));
         }
-        let size = wide(&input[5..]);
-        let limit = || ArchiveError::LimitExceeded("UEFI decoded section bytes".into());
-        self.left = self.left.checked_sub(size).ok_or_else(limit)?;
-        require_stream(StreamFormat::LzmaAlone)?;
-        index.check()?;
-        index.retain(size)?;
+        let path = format!("{name}/Section.bin");
+        let id = self.publish(record, path.clone(), details)?;
+        if matches!(kind, 0x10..=0x19 | 0x1b | 0x1c) {
+            self.publish(body, format!("{name}/Data.bin"), Vec::new())?;
+        }
+        let deep = depth + 1 >= DEPTH;
+        if deep && matches!(kind, 1..=3 | 0x17 | 0x19) {
+            let row = self.ix.row_mut(id);
+            row.warnings.push(format!(
+                "ArcForge reads {DEPTH} levels of sections. This one is deeper, and only its original bytes are listed."
+            ));
+            return Ok(());
+        }
+        let inside = match kind {
+            // The parts are in the clear.
+            3 => Ok(Some((body, None))),
+            1 => apart(self.compressed(body))?,
+            2 => apart(self.guided(record, head))?,
+            // A maker can put a volume into raw data, too.
+            0x17 | 0x19 => {
+                if let Ok(header) = Header::parse(body.bytes())
+                    && header.is_likely()
+                {
+                    self.volume(body, &header, &format!("{name}/Volume/"), depth + 1)?;
+                } else if kind == 0x17 {
+                    self.damage(Some(id), &path, "it has no volume");
+                }
+                return Ok(());
+            }
+            0x10..=0x1c => return Ok(()),
+            _ => {
+                self.count_unknown(format!("section of type 0x{kind:02X}"));
+                return Ok(());
+            }
+        };
+        let inner = format!("{name}/Decoded");
+        match inside {
+            Ok(None) => {
+                let what = match kind {
+                    1 => format!("section with compression {}", body.bytes()[4]),
+                    _ => format!("section of the kind {}", guid(body.bytes())),
+                };
+                self.count_unknown(what);
+            }
+            Ok(Some((area, None))) => self.sections(area, &inner, depth + 1, false)?,
+            Ok(Some((_, Some((how, bytes))))) => {
+                let area = Region::whole(&bytes, From::Decoded(how, record.origin()));
+                self.sections(area, &inner, depth + 1, false)?;
+            }
+            Err(Problem { reason, damaged }) if damaged => {
+                let reason = reason
+                    .trim_start_matches("Damaged: ")
+                    .trim_start_matches("Invalid UEFI file: ")
+                    .trim_end_matches('.');
+                self.damage(Some(id), &path, reason);
+            }
+            Err(problem) => self.ix.row_mut(id).warnings.push(problem.reason),
+        }
+        Ok(())
+    }
+
+    /// The contents of a compressed section. `None` when the kind of the
+    /// compression is not known.
+    fn compressed<'b>(&mut self, body: Region<'b>) -> Result<Option<Inside<'b>>, ArchiveError> {
+        let bytes = body.bytes();
+        if bytes.len() < 5 {
+            return Err(invalid("the compressed section is too short"));
+        }
+        let length = u64::from(dword(bytes, 0));
+        let packed = &bytes[5..];
+        match bytes[4] {
+            0 => {
+                if length != packed.len() as u64 {
+                    return Err(invalid("the uncompressed section has another length"));
+                }
+                Ok(Some((body.rest(5), None)))
+            }
+            1 => {
+                let out = self.tiano(packed, &[4, 5])?;
+                if out.len() as u64 != length {
+                    return Err(invalid("the decoded section has another length"));
+                }
+                Ok(Some((body, Some(("Tiano", out)))))
+            }
+            // The specification leaves the meaning to the maker. All known
+            // ones use LZMA.
+            2 => Ok(Some((body, Some(("LZMA", self.lzma(packed)?))))),
+            _ => Ok(None),
+        }
+    }
+
+    /// The contents of a section that a GUID describes. `None` when the GUID
+    /// is not known and the contents need it.
+    fn guided<'b>(
+        &mut self,
+        record: Region<'b>,
+        head: usize,
+    ) -> Result<Option<Inside<'b>>, ArchiveError> {
+        let bytes = record.bytes();
+        if bytes.len() < head + 20 {
+            return Err(invalid("the section is too short for its GUID"));
+        }
+        let start = word(bytes, head + 16);
+        if !(head + 20..=bytes.len()).contains(&start) {
+            return Err(invalid("the data of the section have a wrong place"));
+        }
+        let data = &bytes[start..];
+        let id = guid(&bytes[head..]);
+        let (how, out) = match id.as_str() {
+            LZMA => ("LZMA", self.lzma(data)?),
+            LZMA_X86 => ("LZMA (x86)", self.lzma_x86(data)?),
+            BROTLI => ("Brotli", self.brotli(data)?),
+            TIANO => ("Tiano", self.tiano(data, &[5, 4])?),
+            CRC32 => {
+                let stored = bytes
+                    .get(head + 20..head + 24)
+                    .filter(|_| start >= head + 24);
+                if stored.is_none_or(|sum| crc32fast::hash(data).to_le_bytes() != sum) {
+                    return Err(invalid("the CRC-32 of the section does not match"));
+                }
+                return Ok(Some((record.rest(start), None)));
+            }
+            // A signature, for example. The contents need no work.
+            _ if word(bytes, head + 18) & 1 == 0 => return Ok(Some((record.rest(start), None))),
+            _ => return Ok(None),
+        };
+        Ok(Some((record, Some((how, out)))))
+    }
+
+    /// Book a buffer for `size` decoded bytes, which the list keeps.
+    fn room(&mut self, size: u64) -> Result<Vec<u8>, ArchiveError> {
+        if size > MOST_DECODED {
+            return Err(ArchiveError::Unsupported(
+                "ArcForge decodes UEFI sections of up to 1 GiB.".into(),
+            ));
+        }
+        if size > self.ix.remaining_metadata() {
+            return Err(ArchiveError::LimitExceeded(
+                "UEFI decoded section bytes".into(),
+            ));
+        }
+        self.ix.check()?;
+        self.ix.retain(size)?;
+        self.ix.decoded_metadata(size)?;
         let mut output = Vec::new();
         output
             .try_reserve_exact(size as usize)
-            .map_err(|_| limit())?;
+            .map_err(|_| ArchiveError::LimitExceeded("UEFI decoded section bytes".into()))?;
         output.resize(size as usize, 0);
+        Ok(output)
+    }
+
+    fn stream(
+        &mut self,
+        format: StreamFormat,
+        mut input: &[u8],
+        size: u64,
+    ) -> Result<Vec<u8>, ArchiveError> {
+        require_stream(format)?;
+        let mut output = self.room(size)?;
         let budget = DecodeBudget {
             max_input: input.len() as u64,
             max_output: size,
             recorded_size: Some(size),
             input_limit: "UEFI compressed section length",
             output_limit: "UEFI decoded section length",
-            cancel: index.cancellation(),
-            deadline: index.deadline(),
+            cancel: self.ix.cancellation(),
+            deadline: self.ix.deadline(),
             time_limit: "UEFI listing time",
-            memory: DecoderMemory::Allowed(index.remaining_memory()),
+            memory: DecoderMemory::Allowed(self.ix.remaining_memory()),
         };
-        let report = decode(
-            StreamFormat::LzmaAlone,
+        let report = decode_with(
+            format,
             &mut input,
             &mut output.as_mut_slice(),
             &budget,
+            None,
+            None,
             &mut |_| {},
         )
-        .map_err(|error| index.decoder_error(error.into()))?;
-        if report.input_bytes != budget.max_input || report.bytes != size || report.members != 1 {
-            return Err(invalid("LZMA section length"));
+        .map_err(|error| self.ix.decoder_error(error.into()))?;
+        if report.bytes != size {
+            return Err(invalid("the decoded section has another length"));
         }
+        self.trailing += u64::from(report.trailing.is_some());
+        Ok(output)
+    }
+
+    fn lzma(&mut self, input: &[u8]) -> Result<Arc<Vec<u8>>, ArchiveError> {
+        if input.len() < 13 {
+            return Err(invalid("the LZMA data are too short"));
+        }
+        self.stream(StreamFormat::LzmaAlone, input, le64(input, 5))
+            .map(Arc::new)
+    }
+
+    /// LZMA after a filter that makes the jumps of x86 code easier to pack.
+    fn lzma_x86(&mut self, input: &[u8]) -> Result<Arc<Vec<u8>>, ArchiveError> {
+        let packed = self.lzma(input)?;
+        let mut output = self.room(packed.len() as u64)?;
+        lzma_rust2::filter::bcj::BcjReader::new_x86(packed.as_slice(), 0)
+            .read_exact(&mut output)
+            .map_err(|_| invalid("the filtered LZMA data are damaged"))?;
+        self.ix.release(packed.len() as u64);
         Ok(Arc::new(output))
     }
+
+    /// The Brotli data come after their decoded size and the memory for them.
+    fn brotli(&mut self, input: &[u8]) -> Result<Arc<Vec<u8>>, ArchiveError> {
+        if input.len() < 16 {
+            return Err(invalid("the Brotli data are too short"));
+        }
+        self.stream(StreamFormat::Brotli, &input[16..], le64(input, 0))
+            .map(Arc::new)
+    }
+
+    /// Try the variants of the compression, which differ in one number and do
+    /// not say which one they are.
+    fn tiano(&mut self, input: &[u8], bits: &[u32]) -> Result<Arc<Vec<u8>>, ArchiveError> {
+        let (packed, size) = tiano::sizes(input)?;
+        let mut output = self.room(size as u64)?;
+        for bits in bits {
+            let ix = &*self.ix;
+            let done = apart(tiano::decode(packed, &mut output, *bits, || ix.check()))?;
+            // A wrong variant can end without an error.
+            if done.is_ok() && size_is_plausible(&output) {
+                return Ok(Arc::new(output));
+            }
+        }
+        Err(invalid("the compressed data are damaged"))
+    }
+}
+
+/// The contents of a section: other sections, in place or decoded.
+type Inside<'a> = (Region<'a>, Option<(&'static str, Arc<Vec<u8>>)>);
+
+fn size_is_plausible(sections: &[u8]) -> bool {
+    size(sections).is_some()
 }

@@ -1,158 +1,103 @@
-//! UEFI PI volume and firmware file system data, inspected as inert bytes.
-//! The header determines the file system, erase polarity, and file bounds.
+//! UEFI firmware, inspected as inert bytes: images with several volumes, one
+//! volume, or one file of a volume. What is wrong with one item is said there,
+//! and the others are read.
 mod sections;
+mod tiano;
+mod variables;
+mod volume;
 
-use super::super::{ArchiveError, FormatDetail};
-use super::index::guid;
+use super::super::{ArchiveError, EntryId, FormatDetail};
+use super::disk::{Problem, apart};
 use super::index::{Index, Piece, Span};
+use std::collections::BTreeMap;
 use std::sync::Arc;
+use volume::Header;
 
-const FFS2: [u8; 16] = [
-    0x78, 0xe5, 0x8c, 0x8c, 0x3d, 0x8a, 0x1c, 0x4f, 0x99, 0x35, 0x89, 0x61, 0x85, 0xc3, 0x2d, 0xd3,
-];
-const FFS3: [u8; 16] = [
-    0x7a, 0xc0, 0x73, 0x54, 0xcb, 0x3d, 0xca, 0x4d, 0xbd, 0x6f, 0x1e, 0x96, 0x89, 0xe7, 0x34, 0x9a,
-];
-const MAX_VOLUME: u64 = 64 << 20;
+pub(super) const CODECS: [&str; 4] = ["stored", "lzma", "brotli", "tiano"];
+/// How many volumes and sections can be inside each other.
+const DEPTH: u32 = 32;
+/// How much of an image is searched for a volume at a time.
+const PART: u64 = 1 << 20;
+/// The first place after the start where an image with an empty beginning is
+/// looked at. The next ones are twice as far each.
+const PROBED: u64 = 4096;
+/// What a volume header without its block map takes.
+pub(super) const HEADER: usize = 72;
 
 fn invalid(why: &str) -> ArchiveError {
     ArchiveError::InvalidArchive(format!("Invalid UEFI file: {why}"))
 }
 
-fn word(b: &[u8]) -> usize {
-    u16::from_le_bytes([b[0], b[1]]) as usize
+fn word(b: &[u8], at: usize) -> usize {
+    u16::from_le_bytes([b[at], b[at + 1]]).into()
 }
-fn size(b: &[u8]) -> usize {
-    u32::from_le_bytes([b[0], b[1], b[2], 0]) as usize
+fn size24(b: &[u8], at: usize) -> usize {
+    u32::from_le_bytes([b[at], b[at + 1], b[at + 2], 0]) as usize
 }
-fn dword(b: &[u8]) -> u32 {
-    u32::from_le_bytes(b[..4].try_into().unwrap())
-}
-fn wide(b: &[u8]) -> u64 {
-    u64::from_le_bytes(b[..8].try_into().unwrap())
+fn dword(b: &[u8], at: usize) -> u32 {
+    super::index::le32(b, at) as u32
 }
 fn sum(b: &[u8]) -> u8 {
     b.iter().copied().fold(0, u8::wrapping_add)
 }
-fn volume(b: &[u8]) -> bool {
-    b.get(40..44) == Some(b"_FVH") && (b[16..32] == FFS2 || b[16..32] == FFS3)
-}
-
-fn header_ok(b: &[u8]) -> bool {
-    sum(b).wrapping_sub(b[17]).wrapping_sub(b[23]) == 0
-}
 
 pub(super) fn recognizes(prefix: &[u8]) -> bool {
-    if volume(prefix) {
-        return true;
-    }
-    // A standalone small FFS has no magic. Require a complete, plausible
-    // PI file header, including the checksum, before claiming the input.
-    prefix.len() >= 24
-        && matches!(prefix[23], 7 | 0xf8)
-        && prefix[19] & 0x81 == 0
-        && matches!(prefix[18], 1..=0xf)
-        && size(&prefix[20..]) >= 24
-        && header_ok(&prefix[..24])
-        && (prefix[19] & 0x40 != 0 || prefix[17] == 0xaa)
+    starts_volume(prefix) || volume::is_file(prefix)
 }
 
-struct Layout {
-    start: usize,
-    erased: u8,
-    large: bool,
-    single: bool,
+fn starts_volume(prefix: &[u8]) -> bool {
+    Header::parse(prefix).is_ok_and(|header| header.is_likely())
 }
 
-fn layout(b: &[u8]) -> Result<Layout, ArchiveError> {
-    if !volume(b) {
-        return Ok(Layout {
-            start: 0,
-            erased: if b[23] == 7 { 0 } else { 0xff },
-            large: false,
-            single: true,
-        });
-    }
-    if b.len() < 72 || wide(&b[32..]) != b.len() as u64 {
-        return Err(invalid("volume length"));
-    }
-    if b[55] != 2 {
-        return Err(ArchiveError::Unsupported(format!(
-            "UEFI volume revision {}",
-            b[55]
-        )));
-    }
-    let h = word(&b[48..]);
-    if h < 72 || h > b.len() || !h.is_multiple_of(2) {
-        return Err(invalid("volume header length"));
-    }
-    if b[..h]
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .fold(0u16, |n, w| n.wrapping_add(word(w) as u16))
-        != 0
-    {
-        return Err(invalid("volume checksum"));
-    }
-    if word(&b[52..]) != 0 {
-        return Err(ArchiveError::Unsupported(
-            "Extended UEFI volume headers are not supported".into(),
-        ));
-    }
-    let mut total = 0u64;
-    let mut end = false;
-    for pair in b[56..h].as_chunks::<8>().0 {
-        let n = u64::from(dword(pair));
-        let len = u64::from(dword(&pair[4..]));
-        if n == 0 && len == 0 {
-            end = true;
-            break;
-        }
-        if n == 0 || len == 0 {
-            return Err(invalid("empty block run"));
-        }
-        total = total
-            .checked_add(n * len)
-            .ok_or_else(|| invalid("block map overflow"))?;
-    }
-    if !end || total != b.len() as u64 {
-        return Err(invalid("volume block map"));
-    }
-    let erased = if dword(&b[44..]) & 0x800 != 0 {
-        0xff
-    } else {
-        0
+/// Whether the first sector has nothing but a jump, as in an image for ARM, or
+/// nothing at all. Then the volumes can come later.
+pub(super) fn begins_empty(prefix: &[u8]) -> bool {
+    let Some((first, rest)) = prefix.get(16..512).and_then(<[u8]>::split_first) else {
+        return false;
     };
-    Ok(Layout {
-        start: h.next_multiple_of(8),
-        erased,
-        large: b[16..32] == FFS3,
-        single: false,
-    })
+    matches!(first, 0 | 0xff) && rest.iter().all(|byte| byte == first)
 }
 
-/// The original file and decoded buffers have disjoint address spaces.
-/// For a decoded section, keep the physical parent offset for Info.
+/// Where such an image is looked at for a volume.
+pub(super) fn probes() -> impl Iterator<Item = u64> {
+    (0..12).map(|step| PROBED << step)
+}
+
+pub(super) fn probe(header: &[u8]) -> bool {
+    starts_volume(header)
+}
+
+/// Bytes to read, and where they came from.
 #[derive(Clone, Copy)]
 struct Region<'a> {
     buf: &'a Arc<Vec<u8>>,
     at: usize,
     len: usize,
-    parent: Option<usize>,
+    from: From,
 }
+
+#[derive(Clone, Copy)]
+enum From {
+    /// The buffer is a part of the input that starts there.
+    Input(u64),
+    /// The buffer is a section after this kind of decoding. The section starts
+    /// at the offset in the input.
+    Decoded(&'static str, u64),
+}
+
 impl<'a> Region<'a> {
-    fn whole(buf: &'a Arc<Vec<u8>>, parent: Option<usize>) -> Self {
+    fn whole(buf: &'a Arc<Vec<u8>>, from: From) -> Self {
         Self {
             buf,
             at: 0,
             len: buf.len(),
-            parent,
+            from,
         }
     }
+
     fn part(self, at: usize, len: usize) -> Result<Self, ArchiveError> {
         if at > self.len || len > self.len - at {
-            return Err(invalid("range outside parent"));
+            return Err(invalid("range outside its parent"));
         }
         Ok(Self {
             at: self.at + at,
@@ -160,200 +105,288 @@ impl<'a> Region<'a> {
             ..self
         })
     }
+
+    fn rest(self, at: usize) -> Self {
+        let at = at.min(self.len);
+        Self {
+            at: self.at + at,
+            len: self.len - at,
+            ..self
+        }
+    }
+
     fn bytes(self) -> &'a [u8] {
         &self.buf[self.at..self.at + self.len]
     }
-    fn origin(self) -> usize {
-        self.parent.unwrap_or(self.at)
+
+    /// The place in the input. What was decoded has the one of its section.
+    fn origin(self) -> u64 {
+        match self.from {
+            From::Input(start) => start + self.at as u64,
+            From::Decoded(_, section) => section,
+        }
     }
+}
+
+/// The list of an image while it is made.
+struct Reader<'i, 'a> {
+    ix: &'i mut Index<'a>,
+    volumes: u64,
+    files: u64,
+    /// Files that are marked as deleted or were never finished.
+    unused: u64,
+    /// Kinds of sections and files that are not known, with their number.
+    unknown: BTreeMap<String, u64>,
+    /// Compressed sections with more data behind the compressed ones.
+    trailing: u64,
+    /// Damaged items. The first ones are named.
+    damaged: u64,
+}
+
+/// How many damaged items are named in the warnings of the whole image.
+const NAMED: u64 = 8;
+
+impl Reader<'_, '_> {
     fn publish(
-        self,
-        index: &mut Index<'_>,
+        &mut self,
+        region: Region<'_>,
         path: String,
         mut details: Vec<FormatDetail>,
-    ) -> Result<(), ArchiveError> {
+    ) -> Result<EntryId, ArchiveError> {
+        let piece = match region.from {
+            From::Input(_) => Piece::Source(Span {
+                at: region.origin(),
+                len: region.len as u64,
+            }),
+            From::Decoded(..) => {
+                Piece::Shared(Arc::clone(region.buf), region.at..region.at + region.len)
+            }
+        };
         details.push(FormatDetail::new(
             "Source offset",
-            self.origin().to_string(),
+            region.origin().to_string(),
         ));
-        let action = if self.parent.is_some() {
-            details.push(FormatDetail::new(
-                "Offset after decoding",
-                self.at.to_string(),
+        let action = match region.from {
+            From::Input(_) => "Original bytes".into(),
+            From::Decoded(kind, _) => {
+                details.push(FormatDetail::new(
+                    "Offset after decoding",
+                    region.at.to_string(),
+                ));
+                format!("{kind} decoded section")
+            }
+        };
+        details.push(FormatDetail::new("Transformation", action));
+        let name = path.clone();
+        self.ix
+            .add(path, name.as_bytes(), region.origin(), vec![piece], details)
+    }
+
+    /// Say that `item` is damaged. The original bytes are listed all the same.
+    fn damage(&mut self, item: Option<EntryId>, path: &str, reason: &str) {
+        if let Some(id) = item {
+            let row = self.ix.row_mut(id);
+            row.warnings.push(format!("Damaged: {reason}."));
+        }
+        self.damaged += 1;
+        if self.damaged <= NAMED {
+            self.ix.damaged(format!("“{path}” is damaged: {reason}."));
+        }
+    }
+
+    fn count_unknown(&mut self, what: String) {
+        *self.unknown.entry(what).or_default() += 1;
+    }
+
+    /// A volume with its header, files or variables under `root`, which is
+    /// empty or ends with a slash.
+    fn volume(
+        &mut self,
+        area: Region<'_>,
+        header: &Header,
+        root: &str,
+        depth: u32,
+    ) -> Result<(), ArchiveError> {
+        self.volumes += 1;
+        let area = Region {
+            len: area.len.min(header.len),
+            ..area
+        };
+        let path = format!("{root}Volume header.bin");
+        let start = header.start.min(area.len);
+        let id = self.publish(area.part(0, start)?, path.clone(), header.details())?;
+        for reason in &header.wrong {
+            self.damage(Some(id), &path, reason);
+        }
+        if area.len < header.len {
+            self.damage(Some(id), &path, "the image ends before the volume does");
+        }
+        match header.kind {
+            volume::Kind::Files { .. } => self.files(area, header, root, depth),
+            volume::Kind::Variables => self.variables(area.rest(start), root),
+            volume::Kind::Other => {
+                self.count_unknown("volume with another file system".into());
+                self.publish(area.rest(start), format!("{root}Data.bin"), Vec::new())
+                    .map(drop)
+            }
+        }
+    }
+
+    fn report(&mut self) {
+        if self.damaged > NAMED {
+            self.ix
+                .damaged(format!("{} more items are damaged.", self.damaged - NAMED));
+        }
+        for (what, count) in std::mem::take(&mut self.unknown) {
+            self.ix.warnings.push(format!(
+                "{count} {what}{} only as original bytes.",
+                if count == 1 {
+                    " is available"
+                } else {
+                    "s are available"
+                }
             ));
-            "LZMA decoded section"
-        } else {
-            "Original bytes"
+        }
+        if self.unused != 0 {
+            self.ix.warnings.push(format!(
+                "{} file{} marked as deleted or unfinished. ArcForge leaves such files out.",
+                self.unused,
+                if self.unused == 1 { " is" } else { "s are" }
+            ));
+        }
+        if self.trailing != 0 {
+            self.ix.warnings.push(format!(
+                "{} other data behind the compressed data. It is only in the original bytes.",
+                if self.trailing == 1 {
+                    "One section has".into()
+                } else {
+                    format!("{} sections have", self.trailing)
+                }
+            ));
+        }
+        if self.volumes != 0 {
+            self.ix.fact("Volumes", self.volumes.to_string());
+        }
+        self.ix.fact("Files", self.files.to_string());
+    }
+}
+
+/// Read an image that starts with `head`.
+pub(super) fn read(ix: &mut Index<'_>, whole: Span, head: &[u8]) -> Result<(), ArchiveError> {
+    let mut reader = Reader {
+        ix,
+        volumes: 0,
+        files: 0,
+        unused: 0,
+        unknown: BTreeMap::new(),
+        trailing: 0,
+        damaged: 0,
+    };
+    if !starts_volume(head) && volume::is_file(head) {
+        reader.ix.fact("File system", "Standalone FFS");
+        reader.standalone(whole)?;
+    } else {
+        reader.image(whole)?;
+    }
+    reader.report();
+    Ok(())
+}
+
+impl Reader<'_, '_> {
+    /// Search an image for volumes, and list what is between them.
+    fn image(&mut self, whole: Span) -> Result<(), ArchiveError> {
+        let mut at = 0;
+        let mut found = false;
+        while let Some((start, header)) = self.find(whole, at)? {
+            if start != at {
+                self.between(whole.part(at, start - at)?)?;
+            }
+            let end = whole.len.min(start.saturating_add(header.len as u64));
+            // The usual names for a file that is one volume.
+            let alone = start == 0 && end == whole.len;
+            let root = if alone {
+                let name = header.system();
+                self.ix.fact("File system", name);
+                String::new()
+            } else {
+                format!("0x{start:08X} {}/", header.name())
+            };
+            let span = whole.part(start, end - start)?;
+            self.ix.retain(span.len)?;
+            let bytes = Arc::new(self.ix.read(span)?);
+            // The buffer starts at the volume, and entries name the place in
+            // the input.
+            let area = Region::whole(&bytes, From::Input(start));
+            self.volume(area, &header, &root, 0)?;
+            drop(bytes);
+            self.ix.release(span.len);
+            found = true;
+            at = end;
+        }
+        if !found {
+            return Err(invalid("no volume in the image"));
+        }
+        if at != whole.len {
+            self.between(whole.part(at, whole.len - at)?)?;
+        }
+        Ok(())
+    }
+
+    /// The first volume from `from` on. Volumes start at a multiple of eight.
+    fn find(&mut self, whole: Span, from: u64) -> Result<Option<(u64, Header)>, ArchiveError> {
+        let mut at = from;
+        while at + HEADER as u64 <= whole.len {
+            // The next part starts early enough for a header that is cut here.
+            let len = (whole.len - at).min(PART + 4096);
+            let mut found = None;
+            self.ix.visit_payload(whole.part(at, len)?, |bytes| {
+                for start in (0..bytes.len().min(PART as usize)).step_by(8) {
+                    if bytes.get(start + 40..start + 44) != Some(b"_FVH") {
+                        continue;
+                    }
+                    if let Ok(header) = Header::parse(&bytes[start..])
+                        && header.is_likely()
+                    {
+                        found = Some((at + start as u64, header));
+                        break;
+                    }
+                }
+            })?;
+            if found.is_some() {
+                return Ok(found);
+            }
+            at += PART;
+        }
+        Ok(None)
+    }
+
+    /// A part of an image without a volume.
+    fn between(&mut self, span: Span) -> Result<(), ArchiveError> {
+        let mut filled = None;
+        let mut empty = true;
+        let mut at = 0;
+        while empty && at < span.len {
+            let len = (span.len - at).min(PART);
+            self.ix.visit_payload(span.part(at, len)?, |bytes| {
+                let first = *filled.get_or_insert(bytes[0]);
+                empty = matches!(first, 0 | 0xff) && bytes.iter().all(|byte| *byte == first);
+            })?;
+            at += len;
+        }
+        let (name, contents) = match filled {
+            Some(byte) if empty => ("Empty space", format!("Only bytes 0x{byte:02X}")),
+            _ => ("Other data", "Not a volume".into()),
         };
-        details.push(FormatDetail::new("Transformation", action.into()));
-        let piece = if self.parent.is_none() {
-            Piece::Source(Span {
-                at: self.at as u64,
-                len: self.len as u64,
-            })
-        } else {
-            Piece::Shared(Arc::clone(self.buf), self.at..self.at + self.len)
-        };
-        index.add(
+        let path = format!("0x{:08X} {name}.bin", span.at);
+        self.ix.raw(
             path.clone(),
             path.as_bytes(),
-            self.origin() as u64,
-            vec![piece],
-            details,
+            span,
+            vec![
+                FormatDetail::new("Contents", contents),
+                FormatDetail::new("Source offset", span.at.to_string()),
+            ],
         )?;
         Ok(())
     }
-}
-
-fn file(
-    index: &Index<'_>,
-    tail: Region<'_>,
-    layout: &Layout,
-) -> Result<(usize, usize), ArchiveError> {
-    let b = tail.bytes();
-    if b.len() < 24 {
-        return Err(invalid("truncated file header"));
-    }
-    let large = b[19] & 1 != 0;
-    let h = if large { 32 } else { 24 };
-    let size24 = size(&b[20..]);
-    let len = if large {
-        if !layout.large || b.len() < h || size24 != 0 {
-            return Err(invalid("unexpected large file header"));
-        }
-        let n = wide(&b[24..]);
-        if n <= 0xffffff || n > b.len() as u64 {
-            return Err(invalid("extended file length"));
-        }
-        n as usize
-    } else {
-        size24
-    };
-    if len < h || len > b.len() {
-        return Err(invalid("file length"));
-    }
-    if (b[23] ^ layout.erased) != 7 {
-        return Err(invalid("file state is not data-valid"));
-    }
-    if !header_ok(&b[..h]) {
-        return Err(invalid("file header checksum"));
-    }
-    if b[19] & 0x80 != 0 {
-        return Err(invalid("reserved file attribute"));
-    }
-    let value = (b[19] >> 3) & 7;
-    let align = if b[19] & 2 == 0 {
-        [1, 16, 128, 512, 1024, 4096, 32768, 65536][value as usize]
-    } else {
-        1 << (17 + value)
-    };
-    if !layout.single && !(tail.at + h).is_multiple_of(align) {
-        return Err(invalid("file data alignment"));
-    }
-    if b[19] & 0x40 != 0 {
-        let mut check = b[17];
-        for chunk in b[h..len].chunks(32768) {
-            index.check()?;
-            check = check.wrapping_add(sum(chunk));
-        }
-        if check != 0 {
-            return Err(invalid("file data checksum"));
-        }
-    } else if b[17] != 0xaa {
-        return Err(invalid("fixed file checksum"));
-    }
-    Ok((len, h))
-}
-
-pub(super) fn read(index: &mut Index<'_>, span: Span, head: &[u8]) -> Result<(), ArchiveError> {
-    if span.len > MAX_VOLUME {
-        return Err(ArchiveError::Unsupported(
-            "UEFI inspection supports volumes and files through 64 MiB".into(),
-        ));
-    }
-    let bytes = Arc::new(index.read(span)?);
-    if !bytes.starts_with(head) {
-        return Err(ArchiveError::SourceChanged);
-    }
-    index.retain(span.len)?;
-    let layout = layout(&bytes)?;
-    let whole = Region::whole(&bytes, None);
-    if !layout.single {
-        index.fact("File system", if layout.large { "FFS3" } else { "FFS2" });
-        whole
-            .part(0, layout.start)?
-            .publish(index, "Volume header.bin".into(), vec![])?;
-    } else {
-        index.fact("File system", "Standalone FFS");
-    }
-    let mut ids = std::collections::BTreeSet::new();
-    let mut at = layout.start;
-    let mut number = 0;
-    let mut children = sections::Sections::new(index);
-    while at < bytes.len() {
-        index.check()?;
-        let remaining = &bytes[at..];
-        if !layout.single
-            && remaining[..remaining.len().min(24)]
-                .iter()
-                .all(|&b| b == layout.erased)
-        {
-            for block in remaining.chunks(32768) {
-                index.check()?;
-                if !block.iter().all(|&b| b == layout.erased) {
-                    return Err(invalid("data after free space"));
-                }
-            }
-            break;
-        }
-        let tail = whole.part(at, remaining.len())?;
-        let (len, h) = file(index, tail, &layout)?;
-        if layout.single && len != remaining.len() {
-            return Err(invalid("standalone file length"));
-        }
-        let ty = remaining[18];
-        // PI permits repeated file names only for alignment padding.
-        if ty != 0xf0 {
-            index.retain(64)?;
-            if !ids.insert(&remaining[..16]) {
-                return Err(invalid("duplicate file GUID"));
-            }
-        }
-        number += 1;
-        let root = format!("Files/{number:03}");
-        let record = whole.part(at, len)?;
-        record.publish(
-            index,
-            format!("{root}/File.ffs"),
-            vec![
-                FormatDetail::new("File GUID", guid(remaining)),
-                FormatDetail::new("File type", format!("0x{ty:02X}")),
-                FormatDetail::new(
-                    "File checksum",
-                    if remaining[19] & 0x40 == 0 {
-                        "Omitted"
-                    } else {
-                        "Matches"
-                    }
-                    .into(),
-                ),
-            ],
-        )?;
-        let data = record.part(h, len - h)?;
-        match ty {
-            1 => data.publish(index, format!("{root}/Data.bin"), vec![])?,
-            2..=0xf => children.list(index, data, &format!("{root}/Sections"), 0, layout.large)?,
-            0xf0 => {}
-            _ => index.warnings.push(format!(
-                "UEFI file type 0x{ty:02X} is available only as an original file."
-            )),
-        }
-        let next = at + len;
-        at = next.next_multiple_of(8).min(bytes.len());
-        if bytes[next..at].iter().any(|&b| b != layout.erased) {
-            return Err(invalid("file alignment padding"));
-        }
-    }
-    index.fact("Files", number.to_string());
-    Ok(())
 }
