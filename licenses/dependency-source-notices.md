@@ -2,7 +2,7 @@
 
 Generated from the same graph as dependencies.md. Every package/source below links to its complete original notice. Exact texts are deduplicated by SHA-256 after CRLF-to-LF normalization; original source-file hashes remain recorded separately. No license paragraphs or copyright statements are omitted. This conservative inventory includes build/dev and non-desktop target dependencies.
 
-## ab_glyph@0.2.32
+## ab_glyph@0.2.33
 
 Declared license: `Apache-2.0`.
 
