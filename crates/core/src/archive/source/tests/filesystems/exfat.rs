@@ -246,7 +246,7 @@ fn a_volume_that_was_cut_lists_its_files_and_marks_the_missing_ones() {
         assert_eq!(doc.entries.iter().filter(failed).count(), lost, "{cut}");
         assert!(doc.session.damage().is_some(), "{cut}");
     }
-    let doc = open(&f.write("volume", &whole[..cluster(11)]), &budget(), None).unwrap();
+    let doc = open(&f.write("cut", &whole[..cluster(11)]), &budget(), None).unwrap();
     assert!(doc.session.damage().is_none());
     assert!(doc.warnings[0].contains("shorter than its volume"));
     for cut in [512, 24 * 512, TABLE + 4096, cluster(5)] {

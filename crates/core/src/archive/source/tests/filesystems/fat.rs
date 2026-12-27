@@ -134,12 +134,12 @@ fn short_names_are_read_in_the_encoding_that_is_chosen() {
         .unwrap();
     for (bits, name) in [(8, "рак.TXT"), (16, "РАК.txt"), (24, "рак.txt")] {
         data[at + 12] = bits;
-        let doc = in_encoding(&f.write("volume", &data), "cp866");
+        let doc = in_encoding(&f.write("letters", &data), "cp866");
         assert!(names(&doc).contains(&name.to_owned()), "{name}");
     }
     // The first byte 0xE5 is the mark of a free record, so 5 stands for it.
     data[at] = 5;
-    let doc = in_encoding(&f.write("volume", &data), "cp866");
+    let doc = in_encoding(&f.write("mark", &data), "cp866");
     assert!(
         names(&doc).contains(&"хак.txt".to_owned()),
         "{:?}",

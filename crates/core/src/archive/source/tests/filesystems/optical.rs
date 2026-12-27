@@ -664,7 +664,7 @@ fn an_image_that_was_cut_lists_its_files_and_marks_the_missing_ones() {
         let names: Vec<_> = doc.entries.iter().map(|e| e.name.display.clone()).collect();
         let samples = b"LakeLake";
         let at = whole.windows(8).position(|w| w == samples).unwrap();
-        let path = f.write(name, &whole[..at + 5000]);
+        let path = f.write(&format!("{name}-cut"), &whole[..at + 5000]);
         let doc = open(&path, &budget(), Some(view)).unwrap_or_else(|e| panic!("{name}: {e}"));
         let found: Vec<_> = doc.entries.iter().map(|e| e.name.display.clone()).collect();
         assert_eq!(found, names, "{name}");
@@ -1094,7 +1094,7 @@ fn a_session_without_its_list_of_files_is_mentioned() {
         let follows = |w: &String| w.contains("follows at sector 384");
         assert!(doc.warnings.iter().any(follows), "{:?}", doc.warnings);
         // One session alone does not have the data of the earlier ones.
-        let path = f.write(tool, &data[STARTS[2] * 2048..]);
+        let path = f.write(&format!("{tool}-last"), &data[STARTS[2] * 2048..]);
         let doc = open(&path, &budget(), None).unwrap();
         assert_eq!(
             read_entry(&doc, entry(&doc, "same.txt")).unwrap(),
