@@ -7,7 +7,7 @@ use super::super::super::index::{Index, Piece, Span, bad, le16, le32, le64};
 use super::super::filesystem::{self, Problem, apart};
 use super::super::packed::Block;
 use super::rock::{self, Rock};
-use super::twins::Twins;
+use super::twins::{LOST, Twins};
 use super::{Item, Kind, LINK_LIMIT, SECTOR};
 use crate::archive::views::names::{Shape, first_guess};
 use crate::archive::{ArchiveError, EntryId, FormatDetail};
@@ -1012,7 +1012,6 @@ impl<'a, 'b> Walk<'a, 'b> {
     /// asked. The size there is too small by a multiple of 4 GiB, and then
     /// this much is free behind the file.
     fn doubts(&mut self, set: &Descriptors) -> Result<(), ArchiveError> {
-        const LOST: u64 = 1 << 32;
         let Some(problem) = &self.twins.incomplete else {
             return Ok(());
         };
@@ -1028,12 +1027,14 @@ impl<'a, 'b> Walk<'a, 'b> {
             .min(self.volume.len)
             + self.volume.at;
         let mut names = Vec::new();
-        for (i, (start, until, id)) in extents.iter().enumerate() {
-            let next = extents[i..]
-                .iter()
-                .map(|(next, ..)| *next)
-                .find(|next| next > start)
-                .unwrap_or(end);
+        // From the last one on, to know where the next data starts. Files can
+        // have the same data.
+        let (mut here, mut next) = (end, end);
+        for (start, until, id) in extents.iter().rev() {
+            self.ix.check()?;
+            if *start != here {
+                (here, next) = (*start, here);
+            }
             if let Some(id) = id
                 && until.next_multiple_of(SECTOR).saturating_add(LOST) <= next
             {
@@ -1047,6 +1048,7 @@ impl<'a, 'b> Walk<'a, 'b> {
         }
         let reason = reason.trim_start_matches("Damaged: ").trim_end_matches('.');
         if !names.is_empty() {
+            names.reverse();
             self.ix.doubt = true;
             let more = names.len().saturating_sub(NAMED);
             names.truncate(NAMED);
@@ -1095,10 +1097,7 @@ impl<'a, 'b> Walk<'a, 'b> {
             Some(Piece::Source(span)) => Some(span.at),
             _ => None,
         };
-        let twin = self
-            .twins
-            .find(place, &item.path)
-            .filter(|twin| twin.size > size)?;
+        let twin = self.twins.whole(place, &item.path, size)?;
         let all = twin.size;
         if let Some(problem) = twin.problem() {
             return Some(Completed::Short(problem, all));

@@ -8,6 +8,9 @@ use super::{has_udf, udf};
 use crate::archive::{ArchiveError, EntryKind};
 use std::collections::{HashMap, HashSet};
 
+/// The bits of a size that a record of ISO 9660 has no room for.
+pub(super) const LOST: u64 = 1 << 32;
+
 /// One file with data in UDF.
 pub(super) struct Twin {
     pub size: u64,
@@ -104,14 +107,22 @@ impl Twins {
         Ok(twins)
     }
 
-    /// The file of the ISO tree at `path` whose data starts at `place`. Both
-    /// trees use the same data, while the names in UDF can be shorter.
-    pub fn find(&mut self, place: Option<u64>, path: &str) -> Option<&Twin> {
-        let by_place = place.and_then(|place| self.by_place.get(&place));
-        let number = *by_place.or_else(|| self.by_path.get(path))?;
-        self.paths.insert(number);
+    /// Note the file of the ISO tree at `path` with `size` bytes that start at
+    /// `place`. The result is the same file in UDF, when that has more of it.
+    ///
+    /// Only a multiple of 4 GiB can be missing. A program that changes a disc
+    /// can write a new ISO tree and leave the UDF tree with the old files, so
+    /// any other difference, and data in another place, is another file. The
+    /// names in UDF can be shorter, so the path counts only without a place.
+    pub fn whole(&mut self, place: Option<u64>, path: &str, size: u64) -> Option<&Twin> {
+        let by_place = place.and_then(|place| self.by_place.get(&place).copied());
+        let by_path = self.by_path.get(path).copied();
+        self.paths.extend(by_place.into_iter().chain(by_path));
         self.places.extend(place);
-        self.files.get(number)
+        let number = if place.is_some() { by_place } else { by_path };
+        self.files
+            .get(number?)
+            .filter(|twin| twin.size > size && (twin.size - size).is_multiple_of(LOST))
     }
 
     /// Whether a file that starts at `place` has a known size.

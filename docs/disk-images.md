@@ -843,9 +843,12 @@ of them, Info names the others, and **Open As** offers them (`iso9660`, `udf`,
 ISO 9660 has 32 bits for the size of a file in one part. `genisoimage
 -allow-limited-size` stores only these bits of a larger size, so the size in that
 tree is too small without a sign, and UDF has the right one. ArcForge compares the
-two. A file that is larger in UDF gets its data and size from there, also with
-`--open-as iso9660`, and Info says so. When that is not possible, as for a file
-that zisofs compressed, the file is **Not read** and names `--open-as udf`. When
+two. A file that starts at the same place in UDF and is larger there by a multiple of
+4 GiB gets its data and size from there, also with `--open-as iso9660`, and Info says
+so. Any other difference is no sign of a lost part: xorriso changes the files of a
+bridge disc in the ISO tree and leaves the old ones in UDF, so the file of ISO 9660
+stays. When the data cannot be taken from UDF, as for a file that zisofs compressed,
+the file is **Not read** and names `--open-as udf`. When
 the UDF tree is damaged, a warning says so and names the files that can be cut:
 those with more than 4 GiB of free space behind their data.
 
