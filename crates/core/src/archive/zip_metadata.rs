@@ -212,6 +212,14 @@ pub(super) struct EntryTime {
 }
 
 impl EntryTime {
+    /// The start of 1980, the first time that the DOS fields hold, for an
+    /// entry whose time nobody knows.
+    pub(super) const EARLIEST: Self = Self {
+        dos_time: 0,
+        dos_date: 1 << 5 | 1,
+        unix_time: None,
+    };
+
     pub(super) fn from_modified(modified: Option<SystemTime>, zone: &TimeZone) -> Self {
         let Some(timestamp) = modified.and_then(|time| Timestamp::try_from(time).ok()) else {
             return Self {

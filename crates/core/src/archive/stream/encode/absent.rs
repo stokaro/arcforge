@@ -5,7 +5,7 @@ use std::convert::Infallible;
 use std::io::{self, Read, Write};
 use std::marker::PhantomData;
 
-use super::super::super::ArchiveError;
+use super::super::super::{ArchiveError, CreateCompression};
 use super::super::StreamFormat;
 use super::KeptHeader;
 
@@ -35,3 +35,39 @@ impl<W: Write> Encoder<W> {
 
 /// Never called: [`super::check_write_options`] refuses the format first.
 pub(super) fn zstd(_source: &mut impl Read, _target: &mut impl Write) {}
+
+/// No value of this type exists: this build writes no ZIP.
+pub(in crate::archive) struct ZipEncoder<W>(Infallible, PhantomData<W>);
+
+pub(in crate::archive) fn zip_encoder_memory(
+    _compression: CreateCompression,
+    _size: Option<u64>,
+) -> Option<u64> {
+    None
+}
+
+impl<W: Write> ZipEncoder<W> {
+    pub(in crate::archive) fn new(
+        _compression: CreateCompression,
+        _size: Option<u64>,
+        _inner: W,
+    ) -> Result<Self, ArchiveError> {
+        Err(super::super::super::capabilities::not_in_this_build(
+            "this ZIP method",
+        ))
+    }
+
+    pub(in crate::archive) fn finish(self) -> io::Result<W> {
+        match self.0 {}
+    }
+}
+
+impl<W: Write> Write for ZipEncoder<W> {
+    fn write(&mut self, _bytes: &[u8]) -> io::Result<usize> {
+        match self.0 {}
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match self.0 {}
+    }
+}

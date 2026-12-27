@@ -2,18 +2,19 @@
 //! bounded window, and retire headers and payloads strictly in plan order.
 
 use std::collections::VecDeque;
+use std::io::Write;
 
+use super::compress::method_id;
 use super::pool::{BUFFER_LIMIT, Pool, Ticket, charge};
+use super::records::{EntryWriter, Record, Sink};
 use super::{
     ArchiveError, CancellationToken, CreateCompression, CreateOptions, CreateProgress,
-    EntryVerification, FullFileOptions, Instant, NewArchiveEncryption, Seek, StagedInput,
-    StreamLimits, Write, ZipError, ZipWriter, added, entry_options, io, remaining_time,
-    zip_deflate_level, zip_error,
+    EntryVerification, Instant, NewArchiveEncryption, StagedInput, StreamLimits, added,
+    entry_record, io, remaining_time,
 };
 
 struct Row<'a> {
-    name: &'a str,
-    options: FullFileOptions<'a, 'static>,
+    record: Record<'a>,
     payload: Payload<'a>,
     reservation: usize,
 }
@@ -24,11 +25,8 @@ enum Payload<'a> {
     Compressed(Ticket),
 }
 
-pub(super) struct Ordered<'a, W: Write + Seek> {
-    pub writer: &'a mut ZipWriter<W>,
-    /// Complete each entry as soon as its data is there, and flush the
-    /// writer then, for a sink that has to know where an entry ends.
-    pub flush_entries: bool,
+pub(super) struct Ordered<'a, S: Sink> {
+    pub writer: &'a mut EntryWriter<S>,
     pub started: Instant,
     pub limits: &'a StreamLimits,
     pub cancel: &'a CancellationToken,
@@ -36,7 +34,7 @@ pub(super) struct Ordered<'a, W: Write + Seek> {
     pub progress: &'a mut dyn FnMut(CreateProgress),
 }
 
-impl<W: Write + Seek> Ordered<'_, W> {
+impl<S: Sink> Ordered<'_, S> {
     pub(super) fn write(
         &mut self,
         entries: &[(&str, &StagedInput)],
@@ -45,7 +43,7 @@ impl<W: Write + Seek> Ordered<'_, W> {
     ) -> Result<Vec<EntryVerification>, ArchiveError> {
         let pool = match options.compression {
             CreateCompression::Deflate { level } if encryption.is_none() => {
-                Pool::start(entries, zip_deflate_level(level), self.limits, self.cancel)
+                Pool::start(entries, level, self.limits, self.cancel)
             }
             _ => None,
         };
@@ -58,7 +56,7 @@ impl<W: Write + Seek> Ordered<'_, W> {
             self.check()?;
             let time = input.zip_time();
             let password = encryption.filter(|_| !input.directory).map(|p| &p.password);
-            let file_options = entry_options(input, options, password, time)?;
+            let record = entry_record(name, input, options, password, time);
             let buffering = pool
                 .as_ref()
                 .and_then(|workers| charge(input).map(|cost| (workers, cost)));
@@ -80,13 +78,10 @@ impl<W: Write + Seek> Ordered<'_, W> {
             self.check()?;
             let verification = |crc32| EntryVerification {
                 crc32,
-                method: match options.compression {
-                    CreateCompression::Deflate { .. }
-                        if !input.directory && input.link.is_none() =>
-                    {
-                        added::DEFLATED
-                    }
-                    _ => added::STORED,
+                method: if input.directory {
+                    added::STORED
+                } else {
+                    method_id(record.compression)
                 },
                 encrypted: password.is_some(),
                 time,
@@ -101,21 +96,17 @@ impl<W: Write + Seek> Ordered<'_, W> {
                 let mut data = Vec::new();
                 data.try_reserve_exact(input.size as usize)
                     .map_err(io::Error::other)?;
-                let crc = self.copy(&mut folders, input, Some(&mut data))?;
+                let crc = self.read(&mut folders, input, &mut data)?;
                 (crc, Payload::Compressed(workers.submit(data)?))
             } else {
-                self.writer
-                    .start_file(name, file_options)
-                    .map_err(zip_error)?;
-                let crc = self.copy(&mut folders, input, None)?;
-                self.completed()?;
+                let crc = self.stream(&mut folders, input, &record)?;
+                self.completed();
                 checksums.push(verification(crc));
                 continue;
             };
             checksums.push(verification(crc32));
             let row = Row {
-                name,
-                options: file_options,
+                record,
                 payload,
                 reservation,
             };
@@ -144,61 +135,61 @@ impl<W: Write + Seek> Ordered<'_, W> {
         Ok(())
     }
 
-    fn copy(
+    /// Read `input` into `buffer`.
+    fn read(
         &mut self,
         folders: &mut added::InputFolders,
         input: &StagedInput,
-        mut buffer: Option<&mut Vec<u8>>,
+        buffer: &mut Vec<u8>,
     ) -> Result<u32, ArchiveError> {
         folders.copy_verified(input, self.cancel, |chunk| {
             remaining_time(self.started, self.limits).map_err(io::Error::other)?;
-            if let Some(data) = buffer.as_mut() {
-                data.extend_from_slice(chunk);
-            } else {
-                self.writer.write_all(chunk)?;
-            }
+            buffer.extend_from_slice(chunk);
             self.sample.bytes_done += chunk.len() as u64;
             (self.progress)(self.sample);
             Ok(())
         })
     }
 
+    /// Write `input` as it is read.
+    fn stream(
+        &mut self,
+        folders: &mut added::InputFolders,
+        input: &StagedInput,
+        record: &Record<'_>,
+    ) -> Result<u32, ArchiveError> {
+        let mut data = self.writer.start(record)?;
+        let crc = folders.copy_verified(input, self.cancel, |chunk| {
+            remaining_time(self.started, self.limits).map_err(io::Error::other)?;
+            data.write_all(chunk)?;
+            self.sample.bytes_done += chunk.len() as u64;
+            (self.progress)(self.sample);
+            Ok(())
+        })?;
+        data.finish()?;
+        Ok(crc)
+    }
+
     fn retire(&mut self, row: Row<'_>) -> Result<(), ArchiveError> {
         self.check()?;
         match row.payload {
-            Payload::Directory => self
-                .writer
-                .add_directory(row.name, row.options)
-                .map_err(zip_error)?,
+            Payload::Directory => self.writer.write_folder(&row.record)?,
             Payload::Link(target) => {
-                self.writer
-                    .start_file(row.name, row.options)
-                    .map_err(zip_error)?;
-                self.writer.write_all(target.as_bytes())?;
+                let mut data = self.writer.start(&row.record)?;
+                data.write_all(target.as_bytes())?;
+                data.finish()?;
             }
             Payload::Compressed(ticket) => {
                 let output = ticket.wait(self.cancel, self.started, self.limits)?;
-                self.writer
-                    .write_deflated(row.name, row.options, output)
-                    .map_err(zip_error)?;
+                self.writer.write_deflated(&row.record, &output)?;
             }
         }
-        self.completed()
+        self.completed();
+        Ok(())
     }
 
-    fn completed(&mut self) -> Result<(), ArchiveError> {
-        if self.flush_entries {
-            // Hiding an entry completes the one being written first. No
-            // entry has an empty name, so nothing is hidden.
-            match self.writer.hide_file("") {
-                Err(ZipError::FileNotFound) => {}
-                Err(error) => return Err(zip_error(error)),
-                Ok(()) => return Err(ArchiveError::Io("a ZIP entry without a name".into())),
-            }
-            self.writer.flush()?;
-        }
+    fn completed(&mut self) {
         self.sample.entries_done += 1;
         (self.progress)(self.sample);
-        Ok(())
     }
 }

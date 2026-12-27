@@ -1,21 +1,15 @@
 //! The ZIP writer shares disk-input validation and the Save publication boundary.
 
-use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufWriter};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use same_file::Handle;
-#[cfg(not(arcforge_variant = "unpacker-free"))]
-use zip::AesMode;
-use zip::result::ZipError;
-use zip::write::FullFileOptions;
-use zip::{CompressionMethod, DateTime, System, ZipWriter};
 
 use super::super::creation::CreationGuard;
 use super::super::destination::DestinationParent;
 use super::super::free_space::SpaceChecked;
-use super::super::stream::{DeflateBackend, zip_deflate_way};
 use super::super::zip_metadata::EntryTime;
 use super::super::zip_metadata::policy::CREATE_POLICY;
 use super::super::{
@@ -23,10 +17,10 @@ use super::super::{
     ArchiveSnapshot, CancellationToken, CreateCompression, CreateOptions, CreatePhase,
     CreateProgress, CreateReport, CreatedArchive, EntryKind, FilenamePolicy,
     MAX_CLASSIC_FILE_BYTES, NameState, NewArchiveEncryption, NewArchiveInputs, StagedInput,
-    StreamLimits, ZIP_DEFLATE_LEVELS, ZipSizeMode,
+    StreamLimits, ZipSizeMode,
 };
 use super::crypt::AesField;
-use super::headers::{checked_write_end, u16_at, u32_at, u64_at};
+use super::headers::{u16_at, u32_at};
 use super::payload::SessionPassword;
 use super::rewrite::{
     PlainCrc32, StagingZip, archive_footer, external_attributes, link_external_attributes,
@@ -35,12 +29,18 @@ use super::stream::begin_zip_stream;
 use super::{OpenedZip, ProviderRecord, ZipProvider, added, hex, read_zip};
 use crate::archive::registry::snapshot_id;
 
+mod compress;
+mod entries;
 mod parallel;
 mod parts;
 mod pool;
+mod records;
 #[cfg(test)]
 mod tests;
 
+use records::{EntryWriter, InOrder, Record, Sizes};
+
+pub use entries::{AddZipEntryError, NewZipEntry, WrittenZipEntry, ZipEntries, ZipEntriesSummary};
 pub(in crate::archive) use parts::create_zip_parts;
 
 pub(in crate::archive) fn create_zip(
@@ -119,21 +119,13 @@ pub(in crate::archive) fn create_guarded(
     // for a file whose actual sizes both fit the classic fields.
     // With No Limits nothing else bounds the write: the stage keeps the
     // free-space reserve of its volume, as extraction does.
-    let writer = ZipWriter::new_stream(BufWriter::new(SpaceChecked::new(file)));
-    let auto_zip64 = options.size_mode == ZipSizeMode::AllowZip64;
-    let mut writer = if auto_zip64 {
-        let mut writer = writer.set_auto_large_file();
-        // Force an empty, fixed-length ZIP64 trailer while streaming. The
-        // dependency otherwise leaves the exact reserved count without a
-        // ZIP64 footer, and can emit classic version values in a ZIP64 footer.
-        writer.set_raw_zip64_extensible_data_sector(Box::default());
-        writer
-    } else {
-        writer
-    };
+    let mut writer = EntryWriter::new(
+        InOrder(BufWriter::new(SpaceChecked::new(file))),
+        Sizes::Described,
+        options.size_mode,
+    );
     let checksums = parallel::Ordered {
         writer: &mut writer,
-        flush_entries: false,
         started,
         limits,
         cancel,
@@ -143,32 +135,13 @@ pub(in crate::archive) fn create_guarded(
     .write(&entries, options, encryption)?;
     cancel.check()?;
     remaining_time(started, limits)?;
-    let mut file = writer
-        .finish()
-        .map_err(zip_error)?
-        .into_inner()
+    let (sink, written) = writer.finish(&[])?;
+    let bytes_written = written.length;
+    let file = sink
+        .0
         .into_inner()
         .map_err(|error| ArchiveError::from(error.into_error()))?
         .finish()?;
-    let mut remaining_reads = limits.max_read_bytes;
-    let written_len = file.metadata()?.len();
-    let bytes_written = if auto_zip64 {
-        let (length, reads) = normalize_creation_footer(
-            &mut file,
-            written_len,
-            entries.len() as u64,
-            remaining_reads,
-        )?;
-        remaining_reads = verification_remaining(remaining_reads, reads)?;
-        file.set_len(length)?;
-        length
-    } else if written_len > MAX_CLASSIC_FILE_BYTES {
-        return Err(ArchiveError::LimitExceeded(
-            "archive would require ZIP64".into(),
-        ));
-    } else {
-        written_len
-    };
     crate::durable::sync_all(&file)?;
     // Taken after writing, through the handle written: see create_file.
     let written_identity = Handle::from_file(file.try_clone()?.into_std())?;
@@ -187,37 +160,15 @@ pub(in crate::archive) fn create_guarded(
     progress(progress_sample);
 
     let policy = FilenamePolicy::default();
-    let mut opened = read_staged_zip(&staging, &policy, limits, remaining_reads, started, cancel)?;
+    let mut opened = read_staged_zip(&staging, &policy, limits, started, cancel)?;
     if opened.source.identity.as_ref() != Some(&identity) {
         return Err(ArchiveError::DestinationChanged);
     }
     let zip64 = opened.source.uses_zip64();
-    if !auto_zip64 && zip64 {
+    if options.size_mode == ZipSizeMode::Classic && zip64 {
         return Err(ArchiveError::LimitExceeded(
             "archive would require ZIP64".into(),
         ));
-    }
-    if checksums.iter().any(|entry| !entry.time.has_dos_date())
-        || opened
-            .source
-            .records
-            .iter()
-            .any(|record| creation_versions(record).needs_patch())
-    {
-        remaining_reads = verification_remaining(remaining_reads, opened.source.opened_read)?;
-        // Normalize headers in the private stage bound to the discovered file.
-        let mut patch = staging.open_file_to_patch(&identity, &opened.source.stamp.get())?;
-        let file = patch.as_file_mut();
-        normalize_creation_headers(file, &opened, &entries, &checksums, || {
-            cancel.check()?;
-            remaining_time(started, limits).map(|_| ())
-        })?;
-        crate::durable::sync_all(file)?;
-        drop(patch);
-        opened = read_staged_zip(&staging, &policy, limits, remaining_reads, started, cancel)?;
-        if opened.source.identity.as_ref() != Some(&identity) {
-            return Err(ArchiveError::DestinationChanged);
-        }
     }
     let format = if zip64 { "zip64" } else { "zip" };
     let capability = descriptor
@@ -238,7 +189,7 @@ pub(in crate::archive) fn create_guarded(
     let mut verifier_limits = limits.clone();
     verifier_limits.operation_timeout = remaining_time(started, limits)?;
     verifier_limits.max_read_bytes =
-        verification_remaining(remaining_reads, opened.source.opened_read)?;
+        verification_remaining(limits.max_read_bytes, opened.source.opened_read)?;
     let verification_reads = verify_contents(
         &opened,
         &entries,
@@ -303,7 +254,6 @@ fn read_staged_zip(
     staging: &StagingZip,
     policy: &FilenamePolicy,
     limits: &StreamLimits,
-    max_read_bytes: u64,
     started: Instant,
     cancel: &CancellationToken,
 ) -> Result<OpenedZip, ArchiveError> {
@@ -313,7 +263,7 @@ fn read_staged_zip(
         // Only the creation's own limits bound reading its listing back.
         &ArchiveLimits {
             max_entries: limits.max_entries,
-            max_read_bytes,
+            max_read_bytes: limits.max_read_bytes,
             operation_timeout: remaining_time(started, limits)?,
             ..ArchiveLimits::user_started()
         },
@@ -329,63 +279,6 @@ fn verification_remaining(available: u64, used: u64) -> Result<u64, ArchiveError
     available
         .checked_sub(used)
         .ok_or_else(|| ArchiveError::LimitExceeded("new ZIP verification reads".into()))
-}
-
-/// Replace the fixed trailer emitted by the streaming writer with the
-/// shared single-disk footer. The caller still owns the original writer
-/// handle and charges the exact footer reads to the verification budget.
-fn normalize_creation_footer(
-    file: &mut (impl Read + Seek + Write),
-    written_len: u64,
-    count: u64,
-    available_reads: u64,
-) -> Result<(u64, u64), ArchiveError> {
-    const TRAILER_BYTES: u64 = 98;
-    let end = written_len.checked_sub(TRAILER_BYTES).ok_or_else(|| {
-        ArchiveError::InvalidArchive("written ZIP has no fixed ZIP64 trailer".into())
-    })?;
-    verification_remaining(available_reads, TRAILER_BYTES)?;
-    let mut trailer = [0; TRAILER_BYTES as usize];
-    file.seek(SeekFrom::Start(end))?;
-    file.read_exact(&mut trailer)?;
-    let size = u64_at(&trailer, 40);
-    let offset = u64_at(&trailer, 48);
-    if trailer[..4] != *b"PK\x06\x06"
-        || u64_at(&trailer, 4) != 44
-        || u32_at(&trailer, 16) != 0
-        || u32_at(&trailer, 20) != 0
-        || u64_at(&trailer, 24) != count
-        || u64_at(&trailer, 32) != count
-        || checked_write_end(offset, size)? != end
-        || trailer[56..60] != *b"PK\x06\x07"
-        || u32_at(&trailer, 60) != 0
-        || u64_at(&trailer, 64) != end
-        || u32_at(&trailer, 72) != 1
-        || trailer[76..80] != *b"PK\x05\x06"
-        || u16_at(&trailer, 96) != 0
-    {
-        return Err(ArchiveError::InvalidArchive(
-            "written ZIP trailer disagrees with the plan".into(),
-        ));
-    }
-
-    let mut reads = TRAILER_BYTES;
-    let locator_lookalike = if size >= 20 {
-        // Removing the provisional ZIP64 records would expose this suffix
-        // exactly where readers search for a locator.
-        reads += 4;
-        verification_remaining(available_reads, reads)?;
-        let mut signature = [0; 4];
-        file.seek(SeekFrom::Start(end - 20))?;
-        file.read_exact(&mut signature)?;
-        signature == *b"PK\x06\x07"
-    } else {
-        false
-    };
-    let footer = archive_footer(offset, size, count, &[], locator_lookalike)?;
-    file.seek(SeekFrom::Start(end))?;
-    file.write_all(&footer)?;
-    Ok((checked_write_end(end, footer.len() as u64)?, reads))
 }
 
 struct CreationVersions {
@@ -415,55 +308,6 @@ fn creation_versions(record: &ProviderRecord) -> CreationVersions {
     }
 }
 
-fn normalize_creation_headers(
-    file: &mut (impl Seek + Write),
-    opened: &OpenedZip,
-    entries: &[(&str, &StagedInput)],
-    checksums: &[EntryVerification],
-    check_limits: impl Fn() -> Result<(), ArchiveError>,
-) -> Result<(), ArchiveError> {
-    if opened.source.records.len() != entries.len() {
-        return Err(ArchiveError::InvalidArchive(
-            "written ZIP entry count differs from the plan".into(),
-        ));
-    }
-    let mut central_offset = opened.source.footer.directory_offset;
-    for ((record, &(name, _)), expected) in opened.source.records.iter().zip(entries).zip(checksums)
-    {
-        check_limits()?;
-        if record.raw.name != name.as_bytes() || record.local.name != name.as_bytes() {
-            return Err(ArchiveError::InvalidArchive(format!(
-                "written ZIP entry differs from the plan: {name:?}"
-            )));
-        }
-        let versions = creation_versions(record);
-        if versions.local {
-            file.seek(SeekFrom::Start(checked_write_end(
-                record.raw.local_offset,
-                4,
-            )?))?;
-            file.write_all(&45_u16.to_le_bytes())?;
-        }
-        if versions.central {
-            file.seek(SeekFrom::Start(checked_write_end(central_offset, 6)?))?;
-            file.write_all(&45_u16.to_le_bytes())?;
-        }
-        if !expected.time.has_dos_date() {
-            // The streaming writer requires a valid DOS date. Clear its
-            // placeholder in both verified headers.
-            for offset in [
-                checked_write_end(record.raw.local_offset, 10)?,
-                checked_write_end(central_offset, 12)?,
-            ] {
-                file.seek(SeekFrom::Start(offset))?;
-                file.write_all(&[0; 4])?;
-            }
-        }
-        central_offset = record.raw.next_offset;
-    }
-    Ok(())
-}
-
 pub(in crate::archive) fn new_zip_destination(
     destination: &Path,
 ) -> Result<DestinationParent, ArchiveError> {
@@ -485,16 +329,6 @@ pub(in crate::archive) fn check_zip_destination(
     }
 }
 
-/// The level the ZIP writer is given for Deflate `level`: zlib-rs's own
-/// level, or the one that asks for miniz_oxide, as the level table says.
-fn zip_deflate_level(level: u8) -> i64 {
-    let way = zip_deflate_way(u32::from(level));
-    match way.backend {
-        DeflateBackend::MinizOxide => zip::write::miniz_oxide_level(way.level),
-        DeflateBackend::ZlibRs => i64::from(way.level),
-    }
-}
-
 pub(in crate::archive) fn check_zip_creation(
     inputs: &NewArchiveInputs,
     options: &CreateOptions,
@@ -503,13 +337,7 @@ pub(in crate::archive) fn check_zip_creation(
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
     cancel.check()?;
-    if let CreateCompression::Deflate { level } = options.compression
-        && !ZIP_DEFLATE_LEVELS.contains(&level)
-    {
-        return Err(ArchiveError::Unsupported(
-            "Deflate level must be 1 through 9".into(),
-        ));
-    }
+    compress::check_level(options.compression)?;
     if !options.skip_problems
         && let Some(problem) = inputs.preview().problems().next()
         && let crate::archive::InputAction::Skip { reason } = &problem.action
@@ -539,6 +367,10 @@ pub(in crate::archive) fn check_zip_creation(
             "new ZIP entry count would require ZIP64".into(),
         ));
     }
+    let largest = inputs.staged().map(|(_, input)| input.size).max();
+    if let Some(size) = largest.filter(|&size| size > 0) {
+        compress::check_memory(options.compression, Some(size), limits.decoder_memory)?;
+    }
     // The headers' size has no limit of its own: they hold the planned
     // names, which the input plan and the write profile's entry limit bound.
     for (_, input) in inputs.staged() {
@@ -565,62 +397,33 @@ fn stored_size(input: &StagedInput, encrypted: bool) -> u64 {
     input.size.saturating_add(added)
 }
 
-fn entry_options<'a>(
+/// The record of a planned input.
+fn entry_record<'a>(
+    name: &'a str,
     input: &StagedInput,
     options: &CreateOptions,
     password: Option<&'a ArchivePassword>,
     time: EntryTime,
-) -> Result<FullFileOptions<'a, 'static>, ArchiveError> {
-    let (date, clock) = time.dos_datetime();
-    let modified = if !time.has_dos_date() {
-        DateTime::default()
-    } else {
-        DateTime::try_from_msdos(date, clock).map_err(|error| {
-            ArchiveError::Unsupported(format!("ZIP entry modification time: {error}"))
-        })?
-    };
-    let (method, level) = match options.compression {
+) -> Record<'a> {
+    Record {
+        name,
+        folder: input.directory,
         // A link's target is short and stays readable as it is.
-        _ if input.link.is_some() => (CompressionMethod::Stored, None),
-        CreateCompression::Stored => (CompressionMethod::Stored, None),
-        CreateCompression::Deflate { level } => {
-            (CompressionMethod::Deflated, Some(zip_deflate_level(level)))
-        }
-    };
-    let attributes = if input.link.is_some() {
-        link_external_attributes(input.mode)
-    } else {
-        external_attributes(input.mode, input.directory)
-    };
-    // The uncompressed size is already known. In Auto mode the descriptor
-    // can still widen if the compressed size turns out to require it.
-    let needs_wide_size = stored_size(input, password.is_some()) > MAX_CLASSIC_FILE_BYTES;
-    let mut result = FullFileOptions::default()
-        .compression_method(method)
-        .compression_level(level)
-        .last_modified_time(modified)
-        // The high half of the external attributes encodes Unix permissions on every host.
-        .system(System::Unix)
-        .external_attributes(attributes)
-        .large_file(options.size_mode == ZipSizeMode::AllowZip64 && needs_wide_size);
-    #[cfg(arcforge_variant = "unpacker-free")]
-    if password.is_some() {
-        return Err(super::super::capabilities::not_in_this_build(
-            "ZIP encryption",
-        ));
+        compression: if input.link.is_some() {
+            CreateCompression::Stored
+        } else {
+            options.compression
+        },
+        time,
+        attributes: if input.link.is_some() {
+            link_external_attributes(input.mode)
+        } else {
+            external_attributes(input.mode, input.directory)
+        },
+        comment: "",
+        password,
+        size: (!input.directory).then_some(input.size),
     }
-    #[cfg(not(arcforge_variant = "unpacker-free"))]
-    if let Some(password) = password {
-        result = result.with_aes_encryption_bytes(AesMode::Aes256, password.expose());
-    }
-    if let Some(seconds) = time.utc_seconds() {
-        let mut payload = [1_u8, 0, 0, 0, 0];
-        payload[1..].copy_from_slice(&seconds.to_le_bytes());
-        result
-            .add_extra_field(0x5455, payload, false)
-            .map_err(zip_error)?;
-    }
-    Ok(result)
 }
 
 struct EntryVerification {
@@ -723,12 +526,5 @@ fn staged_error(error: ArchiveError) -> ArchiveError {
         ArchiveError::DestinationChanged
     } else {
         error
-    }
-}
-
-fn zip_error(error: ZipError) -> ArchiveError {
-    match error {
-        ZipError::Io(error) => error.into(),
-        error => ArchiveError::InvalidArchive(format!("could not write ZIP: {error}")),
     }
 }

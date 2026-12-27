@@ -63,12 +63,21 @@ impl CreationGuard<'_> {
 
 /// The levels accepted by the configured ZIP Deflate backend.
 pub const ZIP_DEFLATE_LEVELS: RangeInclusive<u8> = 1..=9;
+/// The levels of bzip2 in a ZIP: blocks of 100 kB each.
+pub const ZIP_BZIP2_LEVELS: RangeInclusive<u8> = 1..=9;
+/// The levels of LZMA in a ZIP, which are its presets.
+pub const ZIP_LZMA_LEVELS: RangeInclusive<u8> = 1..=9;
 
+/// How the files of a new ZIP are compressed. Every program reads Deflate.
+/// bzip2 and LZMA are smaller, and few programs besides 7-Zip, Info-ZIP
+/// (bzip2 only) and Python read them.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CreateCompression {
     Stored,
     Deflate { level: u8 },
+    Bzip2 { level: u8 },
+    Lzma { level: u8 },
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]

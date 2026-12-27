@@ -15,6 +15,7 @@ mod crypt;
 pub(in crate::archive) mod embedded;
 mod entry_data;
 
+pub use create::{AddZipEntryError, NewZipEntry, WrittenZipEntry, ZipEntries, ZipEntriesSummary};
 pub(super) use create::{
     check_zip_creation, check_zip_destination, create_guarded as create_zip_guarded, create_zip,
     create_zip_at, create_zip_parts, new_zip_destination,

@@ -1973,19 +1973,19 @@ fn set_name_fields(
         .copy_from_slice(&(extra.len() as u16).to_le_bytes());
 }
 
-struct CentralFields<'a> {
-    flags: u16,
+pub(super) struct CentralFields<'a> {
+    pub flags: u16,
     /// Uncompressed size, compressed size.
-    sizes: (u64, u64),
-    offset: u64,
-    needs_central_sizes: bool,
-    local_version: u16,
-    name: &'a [u8],
-    extra: &'a [u8],
-    comment: &'a [u8],
+    pub sizes: (u64, u64),
+    pub offset: u64,
+    pub needs_central_sizes: bool,
+    pub local_version: u16,
+    pub name: &'a [u8],
+    pub extra: &'a [u8],
+    pub comment: &'a [u8],
 }
 
-fn write_central(
+pub(super) fn write_central(
     writer: &mut impl Write,
     mut header: [u8; 46],
     fields: &CentralFields<'_>,
@@ -2715,21 +2715,6 @@ impl<'a> StagingZip<'a> {
             return Err(ArchiveError::DestinationChanged);
         }
         Ok(())
-    }
-
-    pub(super) fn open_file_to_patch(
-        &self,
-        identity: &Handle,
-        expected_stamp: &SourceStamp,
-    ) -> Result<Handle, ArchiveError> {
-        self.verify()?;
-        let file = open_regular_nofollow_with_write(&self.directory, Path::new(STAGED_FILE), true)?;
-        let stamp = SourceStamp::of(&file)?;
-        let handle = Handle::from_file(file)?;
-        if handle != *identity || !stamp.same_data(expected_stamp) {
-            return Err(ArchiveError::DestinationChanged);
-        }
-        Ok(handle)
     }
 
     /// [`Self::finish`] for a ZIP, whose document is stamped as published.

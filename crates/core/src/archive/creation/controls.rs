@@ -6,6 +6,8 @@ use serde::Serialize;
 use super::CreateOptions;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 use super::{CreateCompression, CreateFormat};
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+use crate::archive::stream::{zip_encoder_memory, zip_lzma_dictionary};
 
 /// The active choice, a fixed property, or the reason there is no control.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -76,11 +78,19 @@ impl CreateOptions {
         };
         match self.format {
             CreateFormat::Zip => {
-                if let CreateCompression::Deflate { level } = self.compression {
-                    plan.method = "Deflate";
-                    plan.level = Selectable(level);
-                    plan.dictionary_bytes = Fixed(32 * 1024);
-                }
+                (plan.method, plan.level) = match self.compression {
+                    CreateCompression::Stored => (plan.method, plan.level),
+                    CreateCompression::Deflate { level } => ("Deflate", Selectable(level)),
+                    CreateCompression::Bzip2 { level } => ("bzip2", Selectable(level)),
+                    CreateCompression::Lzma { level } => ("LZMA", Selectable(level)),
+                };
+                plan.dictionary_bytes = match self.compression {
+                    CreateCompression::Stored => plan.dictionary_bytes,
+                    CreateCompression::Deflate { .. } => Fixed(32 * 1024),
+                    CreateCompression::Bzip2 { level } => Fixed(u64::from(level) * 100_000),
+                    CreateCompression::Lzma { level } => Fixed(zip_lzma_dictionary(level)),
+                };
+                plan.encoder_memory_bytes = zip_encoder_memory(self.compression, None);
             }
             CreateFormat::SevenZip(options) => {
                 if options.tuning_problems().next().is_some() {

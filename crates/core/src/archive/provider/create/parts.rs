@@ -28,6 +28,7 @@ use super::super::super::creation::parts::{
 use super::super::super::creation::volumes::most_split_zip_volumes;
 use super::super::super::source::{ReadSource, group_digits, split_zip};
 use super::super::headers::{u16_at, u32_at, u64_at};
+use super::records::{PADDING_FIELD, Sink, needs_zip64};
 use super::*;
 
 const LOCAL: &[u8; 4] = b"PK\x03\x04";
@@ -35,8 +36,6 @@ const DESCRIPTOR: &[u8; 4] = b"PK\x07\x08";
 const CENTRAL: &[u8; 4] = b"PK\x01\x02";
 /// The mark at the start of a split ZIP.
 const SPANNED: &[u8; 4] = DESCRIPTOR;
-/// An extra field that only takes room.
-const PADDING_FIELD: u16 = 0xa11e;
 /// The length of a data descriptor with sizes of 8 bytes, the longer one.
 const LONGEST_DESCRIPTOR: usize = 24;
 /// The flag of an entry with a data descriptor.
@@ -48,12 +47,10 @@ const WIDE: u32 = u32::MAX;
 /// What the ZIP writer writes next.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Next {
-    /// A local header, a central record or the end records.
+    /// A local header or a central record.
     Record,
     /// The data of an entry, and its descriptor.
     Data,
-    /// The end records, which are written here instead.
-    End,
 }
 
 /// The central directory as it is written.
@@ -97,8 +94,7 @@ pub(super) struct ZipParts<'s, 'a> {
     entries: usize,
     directory: Directory,
     zip64: bool,
-    /// Stop writing: the ZIP writer completes its archive when it is
-    /// dropped, also after a failure.
+    /// A write failed. Nothing more is written.
     failed: bool,
 }
 
@@ -133,7 +129,6 @@ impl<'s, 'a> ZipParts<'s, 'a> {
     fn take(&mut self, mut bytes: &[u8]) -> io::Result<()> {
         while !bytes.is_empty() {
             match self.next {
-                Next::End => return Ok(()),
                 Next::Data => return self.take_data(bytes),
                 Next::Record => {
                     let wanted = self.record_length() - self.record.len();
@@ -174,7 +169,7 @@ impl<'s, 'a> ZipParts<'s, 'a> {
         } else if record.starts_with(CENTRAL) {
             self.central(&mut record)?;
         } else {
-            self.next = Next::End;
+            return Err(io::Error::other("a new ZIP has an unknown record"));
         }
         record.clear();
         self.record = record;
@@ -394,7 +389,11 @@ impl<'s, 'a> ZipParts<'s, 'a> {
         count: u64,
         cancel: &CancellationToken,
     ) -> Result<(Vec<StagedPart>, bool), ArchiveError> {
-        if self.failed || self.next != Next::End || self.directory.count != count {
+        if self.failed
+            || self.next != Next::Record
+            || !self.record.is_empty()
+            || self.directory.count != count
+        {
             return Err(ArchiveError::InvalidArchive(
                 "written ZIP entry count differs from the plan".into(),
             ));
@@ -411,7 +410,7 @@ impl<'s, 'a> ZipParts<'s, 'a> {
             self.check_count(self.parts.place().0)?;
             if footer.len() > 22 {
                 if !self.allow_zip64 {
-                    return Err(needs_zip64().into());
+                    return Err(needs_zip64());
                 }
                 self.zip64 = true;
             }
@@ -425,7 +424,7 @@ impl<'s, 'a> ZipParts<'s, 'a> {
             let footer = archive_footer(offset, self.directory.size, count, &[], lookalike)?;
             let wide = footer.len() > 22;
             if !self.allow_zip64 && (wide || end + footer.len() as u64 > MAX_CLASSIC_FILE_BYTES) {
-                return Err(needs_zip64().into());
+                return Err(needs_zip64());
             }
             self.zip64 |= wide;
             self.parts.write_all(&footer)?;
@@ -515,6 +514,12 @@ impl Write for ZipParts<'_, '_> {
     }
 
     fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Sink for ZipParts<'_, '_> {
+    fn end_entry(&mut self) -> io::Result<()> {
         if self.failed || self.next != Next::Data {
             return Ok(());
         }
@@ -522,12 +527,6 @@ impl Write for ZipParts<'_, '_> {
         self.failed = ended.is_err();
         ended
     }
-}
-
-fn needs_zip64() -> io::Error {
-    io::Error::other(ArchiveError::LimitExceeded(
-        "archive would require ZIP64".into(),
-    ))
 }
 
 /// Give the central `record` the place of its local header: a part, from
@@ -647,20 +646,19 @@ pub(in crate::archive) fn create_zip_parts(
         .iter()
         .map(|(_, input)| !input.zip_time().has_dos_date())
         .collect();
-    let mut writer = ZipWriter::new_stream(ZipParts::new(
-        PartsWriter::new(&staging, &place.set, place.size),
-        place.size,
-        split,
-        auto_zip64,
-        without_date,
-    ));
-    if auto_zip64 {
-        writer = writer.set_auto_large_file();
-    }
+    let mut writer = EntryWriter::new(
+        ZipParts::new(
+            PartsWriter::new(&staging, &place.set, place.size),
+            place.size,
+            split,
+            auto_zip64,
+            without_date,
+        ),
+        Sizes::Described,
+        options.size_mode,
+    );
     let checksums = parallel::Ordered {
         writer: &mut writer,
-        // A flush tells the parts that an entry ended.
-        flush_entries: true,
         started,
         limits,
         cancel,
@@ -671,9 +669,7 @@ pub(in crate::archive) fn create_zip_parts(
     cancel.check()?;
     remaining_time(started, limits)?;
     let (parts, zip64) = writer
-        .finish()
-        .map_err(zip_error)?
-        .into_inner()
+        .finish_directory()?
         .finish(entries.len() as u64, cancel)?;
 
     sample.phase = CreatePhase::Verifying;

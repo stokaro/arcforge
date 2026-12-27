@@ -963,6 +963,9 @@ impl NewArchive {
                 let compression = match self.options.compression {
                     CreateCompression::Stored => "Store".to_owned(),
                     CreateCompression::Deflate { level } => format!("Deflate level {level}"),
+                    // The window has no choice of these.
+                    CreateCompression::Bzip2 { level } => format!("bzip2 level {level}"),
+                    CreateCompression::Lzma { level } => format!("LZMA level {level}"),
                 };
                 let size = match self.options.size_mode {
                     ZipSizeMode::Classic => "Classic ZIP",

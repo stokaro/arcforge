@@ -216,7 +216,9 @@ pub use positioned::{
 };
 pub use preview_host::*;
 pub use preview_model::*;
-pub use provider::DownloadMark;
+pub use provider::{
+    AddZipEntryError, DownloadMark, NewZipEntry, WrittenZipEntry, ZipEntries, ZipEntriesSummary,
+};
 pub use recovery::{RECOVERED, RECOVERED_FORMAT, scan_entries, scan_entries_with_progress};
 pub use registry::*;
 pub use registry::{

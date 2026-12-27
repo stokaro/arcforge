@@ -7,11 +7,8 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use zip::write::{DeflatedEntry, EntryDeflater};
-
-use super::{
-    ArchiveError, CancellationToken, StagedInput, StreamLimits, remaining_time, zip_error,
-};
+use super::compress::{Deflated, WholeDeflater};
+use super::{ArchiveError, CancellationToken, StagedInput, StreamLimits, remaining_time};
 
 const MIB: usize = 1024 * 1024;
 pub(super) const BUFFER_LIMIT: usize = 16 * MIB;
@@ -26,7 +23,7 @@ pub(super) fn charge(input: &StagedInput) -> Option<usize> {
         return None;
     }
     let size = usize::try_from(input.size).ok()?;
-    Some(size + EntryDeflater::output_capacity(size)?)
+    Some(size + WholeDeflater::output_capacity(size)?)
 }
 
 fn budget() -> usize {
@@ -44,10 +41,10 @@ fn budget() -> usize {
 
 struct Job {
     input: Vec<u8>,
-    done: SyncSender<Result<DeflatedEntry, ArchiveError>>,
+    done: SyncSender<Result<Deflated, ArchiveError>>,
 }
 
-pub(super) struct Ticket(Receiver<Result<DeflatedEntry, ArchiveError>>);
+pub(super) struct Ticket(Receiver<Result<Deflated, ArchiveError>>);
 
 impl Ticket {
     pub(super) fn wait(
@@ -55,7 +52,7 @@ impl Ticket {
         cancel: &CancellationToken,
         started: Instant,
         limits: &StreamLimits,
-    ) -> Result<DeflatedEntry, ArchiveError> {
+    ) -> Result<Deflated, ArchiveError> {
         loop {
             cancel.check()?;
             let wait = remaining_time(started, limits)?.min(Duration::from_millis(25));
@@ -90,7 +87,7 @@ pub(super) struct Pool {
 impl Pool {
     pub(super) fn start(
         entries: &[(&str, &StagedInput)],
-        level: i64,
+        level: u8,
         limits: &StreamLimits,
         cancel: &CancellationToken,
     ) -> Option<Self> {
@@ -171,15 +168,15 @@ impl Drop for Pool {
     }
 }
 
-fn compress(jobs: Arc<Mutex<Receiver<Job>>>, stop: CancellationToken, level: i64) {
-    let mut encoder = EntryDeflater::default();
+fn compress(jobs: Arc<Mutex<Receiver<Job>>>, stop: CancellationToken, level: u8) {
+    let mut encoder = WholeDeflater::default();
     while !stop.is_cancelled() {
         let Some(job) = jobs.lock().ok().and_then(|queue| queue.recv().ok()) else {
             break;
         };
         let result = encoder
             .compress(&job.input, level, || stop.check().map_err(io::Error::other))
-            .map_err(zip_error);
+            .map_err(ArchiveError::from);
         // Release the input before the writer may retire its reservation.
         drop(job.input);
         let _ = job.done.send(result);
