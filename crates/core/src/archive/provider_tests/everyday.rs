@@ -1357,6 +1357,7 @@ fn what_follows_the_archives_of_an_image_is_told() {
         b"\0\0\0\0#BOOTCONFIG\n".to_vec(),
         b"init=/bin/sh quiet, and a text that is as long as a header\n".repeat(20),
         b"]\0\0\x80\0 looks like LZMA to Linux".to_vec(),
+        b"BZh is how bzip2 starts, and a digit from 1 to 9 follows".to_vec(),
         gzip(b"only a text"),
     ] {
         let file = TempArchive::new(&[&bytes[..], &more].concat());
@@ -1392,7 +1393,7 @@ fn what_follows_the_archives_of_an_image_is_told() {
 /// bytes of a file say which one it is.
 const NEXT: [(&str, &str, usize); 8] = [
     ("gz", "gzip", 2),
-    ("bz2", "bzip2", 3),
+    ("bz2", "bzip2", 4),
     ("xz", "XZ", 6),
     ("zst", "Zstandard", 4),
     ("lz4", "LZ4", 4),
@@ -1485,6 +1486,107 @@ fn a_window_of_two_terabytes_behind_an_archive_is_told() {
     let (files, _, damage) = behind_an_archive(&next);
     assert_eq!(files, NEXT_FILES);
     assert!(damage.is_some());
+}
+
+/// An archive with one file.
+fn small_archive(name: &str) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for (name, mode, data) in [(name, 0o100_644, &b"data\n"[..]), ("TRAILER!!!", 0, b"")] {
+        let fields = [
+            1,
+            mode,
+            0,
+            0,
+            1,
+            0,
+            data.len(),
+            0,
+            0,
+            0,
+            0,
+            name.len() + 1,
+            0,
+        ];
+        bytes.extend(b"070701");
+        for field in fields {
+            bytes.extend(format!("{field:08x}").bytes());
+        }
+        bytes.extend(name.bytes().chain([0]));
+        bytes.resize(bytes.len().next_multiple_of(4), 0);
+        bytes.extend(data);
+        bytes.resize(bytes.len().next_multiple_of(4), 0);
+    }
+    bytes
+}
+
+/// What an image has must not depend on which of its parts are packed, and how. Each
+/// file of each archive is listed, or the extraction says that some can be missing.
+#[test]
+fn the_parts_of_an_image_are_found_however_they_are_packed() {
+    use crate::archive::stream::{CompressWriter, StreamFormat, StreamWriteOptions};
+    let formats = [
+        None,
+        Some(StreamFormat::Gzip),
+        Some(StreamFormat::Xz),
+        Some(StreamFormat::Zstd),
+    ];
+    let pack = |format: Option<StreamFormat>, data: &[u8]| {
+        let Some(format) = format else {
+            return data.to_vec();
+        };
+        let options = StreamWriteOptions { format, level: 1 };
+        let mut writer = CompressWriter::new(&options, Vec::new(), None).unwrap();
+        writer.write_all(data).unwrap();
+        writer.finish().unwrap()
+    };
+    // Each part with what to call it, and the file that it has.
+    let parts = |file: &'static str| {
+        let contents = [
+            ("archive", small_archive(file), Some(file)),
+            ("empty", Vec::new(), None),
+            ("zeros", vec![0; 512], None),
+            ("text", b"a text and no archive\n".repeat(30), None),
+        ];
+        let mut parts = Vec::new();
+        for (what, data, file) in &contents {
+            for format in formats {
+                let name = format!("{} {what}", format.map_or("raw", StreamFormat::name));
+                parts.push((name, pack(format, data), *file));
+            }
+        }
+        parts
+    };
+    let (seconds, thirds) = (parts("second"), parts("third"));
+    let none = ("nothing".to_owned(), Vec::new(), None);
+    for first in &parts("first")[..formats.len()] {
+        for second in &seconds {
+            for third in thirds.iter().chain([&none]) {
+                let all = [first, second, third];
+                let what = all.map(|part| part.0.as_str()).join(", ");
+                let file = TempArchive::new(&all.map(|part| &part.1[..]).concat());
+                let snapshot = file.open();
+                let listed = |name| {
+                    let mut entries = snapshot.entries.iter();
+                    entries.any(|entry| entry.name.display == name)
+                };
+                let complete = all.iter().filter_map(|part| part.2).all(listed);
+                let damage = snapshot.session.extraction_damage();
+                assert!(
+                    complete || damage.is_some(),
+                    "{what}: {:?}",
+                    snapshot.warnings
+                );
+                if what.contains("text") {
+                    assert!(!snapshot.warnings.is_empty(), "{what}");
+                } else {
+                    assert!(
+                        complete && snapshot.warnings.is_empty(),
+                        "{what}: {damage:?}"
+                    );
+                }
+            }
+        }
+    }
 }
 
 /// Change one bit of the second archive, in every byte. Its files are listed then, or
