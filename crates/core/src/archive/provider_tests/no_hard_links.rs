@@ -1,6 +1,7 @@
 //! New files on a file system without hard links, such as FAT and exFAT
 //! (#84): they are published with an exclusive rename or, where there is
-//! none, a verified copy, and a file that has the name is never replaced.
+//! none, over an empty file, and a file that has the name is never replaced.
+//! So are those on sshfs, where a hard link cannot be told from another file.
 //! The tests make the file system lack them; `fat_volume_publication`
 //! runs the same operations on a real FAT or exFAT volume.
 
@@ -13,10 +14,12 @@ use super::super::stamp::FileMark;
 use super::super::stream::StreamFormat;
 use super::*;
 
-const MODES: [Lacks; 3] = [
+const MODES: &[Lacks] = &[
     Lacks::Nothing,
     Lacks::HardLinks,
     Lacks::HardLinksAndExclusiveRename,
+    #[cfg(unix)]
+    Lacks::OneNumberForAFile,
 ];
 
 /// A folder with a few files to archive.
@@ -200,7 +203,7 @@ fn every_publication(folder: &Path, case: &str) {
 /// it was published.
 #[test]
 fn new_files_are_published_where_the_file_system_has_no_hard_links() {
-    for lacks in MODES {
+    for &lacks in MODES {
         let _lacking = test_file_system::lack(lacks);
         let file = TempArchive::new(b"");
         every_publication(&file.directory, &format!("{lacks:?}"));
@@ -216,7 +219,7 @@ fn staged(staging: &StagingZip<'_>, name: &str, bytes: &[u8]) -> FileMark {
 
 #[test]
 fn a_file_that_has_the_name_is_never_replaced_whatever_the_file_system_lacks() {
-    for lacks in MODES {
+    for &lacks in MODES {
         let _lacking = test_file_system::lack(lacks);
         let file = TempArchive::new(b"");
         let taken = file.directory.join("taken.bin");
@@ -247,9 +250,7 @@ fn a_file_that_has_the_name_is_never_replaced_whatever_the_file_system_lacks() {
                 {
                     Placement::Renamed
                 }
-                Lacks::HardLinks | Lacks::HardLinksAndExclusiveRename => {
-                    Placement::OverPlaceholder
-                }
+                _ => Placement::OverPlaceholder,
             }
         );
         assert_eq!(
@@ -275,7 +276,7 @@ fn a_file_that_has_the_name_is_never_replaced_whatever_the_file_system_lacks() {
 /// files that something else replaced.
 #[test]
 fn a_failed_publication_of_several_leaves_none_of_them() {
-    for lacks in MODES {
+    for &lacks in MODES {
         let _lacking = test_file_system::lack(lacks);
         let file = TempArchive::new(b"");
         let target =
@@ -346,7 +347,13 @@ fn a_placeholder_takes_the_name_and_the_files_need_no_room_twice() {
 /// name; a rename that fails leaves no placeholder behind.
 #[test]
 fn a_file_put_in_place_of_the_placeholder_is_kept() {
-    let _lacking = test_file_system::lack(Lacks::HardLinksAndExclusiveRename);
+    for &lacks in &MODES[2..] {
+        keeps_a_file_put_in_place_of_the_placeholder(lacks);
+    }
+}
+
+fn keeps_a_file_put_in_place_of_the_placeholder(lacks: Lacks) {
+    let _lacking = test_file_system::lack(lacks);
     let file = TempArchive::new(b"");
     let target = DestinationParent::open_file(&file.directory.join("taken.bin"), "test").unwrap();
     let staging = StagingZip::new(&target).unwrap();
@@ -401,7 +408,7 @@ fn a_listing_is_published_where_the_file_system_has_no_hard_links() {
     };
 
     let bytes = zip_fixture(&[EntryFixture::stored(b"file.txt", b"payload")], b"").bytes;
-    for lacks in MODES {
+    for &lacks in MODES {
         let _lacking = test_file_system::lack(lacks);
         let file = TempArchive::new(&bytes);
         let snapshot = file.open();
@@ -441,7 +448,7 @@ fn a_listing_is_published_where_the_file_system_has_no_hard_links() {
 }
 
 /// Run the operations on a real volume: set `ARCFORGE_FAT_TEST_DIR` to an
-/// empty folder on FAT or exFAT, or on NFS, SMB or FUSE, where a file that
+/// empty folder on FAT or exFAT, or on NFS, SMB or FUSE (`sshfs` too), where a file that
 /// is open keeps its folder, and run the ignored tests. FAT on macOS:
 /// `hdiutil create -size 200m -fs MS-DOS -volname T t.dmg` (or `-fs ExFAT`),
 /// `hdiutil attach t.dmg`. On Linux: `mkfs.vfat` on an image mounted with

@@ -121,15 +121,17 @@ pub(super) fn rename_over_placeholder(
         .map_err(Refusal::Failed)?
         .is_dir();
     let taken = if folder {
-        fs::create_dir(to)
+        fs::create_dir(to).map(|()| None)
     } else {
         fs::File::options()
             .write(true)
             .create_new(true)
             .open(to)
-            .map(drop)
+            .map(Some)
     };
-    taken.map_err(|error| match error.kind() {
+    // Held until the rename: libfuse moves a file out of the way that is
+    // open, and some servers behind sshfs rename over no other one.
+    let _held = taken.map_err(|error| match error.kind() {
         io::ErrorKind::AlreadyExists => Refusal::Taken,
         _ => Refusal::Failed(error),
     })?;

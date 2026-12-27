@@ -675,7 +675,8 @@ fn no_attribute() -> i32 {
 }
 
 /// Attribute names, retrying when another process changes the list between
-/// the size query and the read.
+/// the size query and the read. A file on a volume without attributes, such
+/// as one of sshfs or exfat-fuse, has none.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(in crate::archive) fn list_attributes(file: &File) -> io::Result<Vec<Vec<u8>>> {
     list_attributes_bounded(file, usize::MAX)
@@ -683,8 +684,12 @@ pub(in crate::archive) fn list_attributes(file: &File) -> io::Result<Vec<Vec<u8>
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn list_attributes_bounded(file: &File, max_bytes: usize) -> io::Result<Vec<Vec<u8>>> {
+    use rustix::io::Errno;
     for _ in 0..4 {
-        let size = rustix::fs::flistxattr_query(file)?;
+        let size = match rustix::fs::flistxattr_query(file) {
+            Err(error) if [Errno::NOTSUP, Errno::OPNOTSUPP].contains(&error) => 0,
+            size => size?,
+        };
         if size > max_bytes {
             return Err(io::Error::other(
                 "extended attribute inventory limit exceeded",
@@ -804,6 +809,15 @@ fn zone_identifier(path: &Path) -> std::path::PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The files of `/proc` have no attributes, as those of sshfs and
+    /// exfat-fuse have none, and the system calls that unsupported.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_volume_without_attributes_is_no_error() {
+        let file = File::open("/proc/version").unwrap();
+        list_attributes(&file).unwrap();
+    }
 
     #[cfg(target_os = "macos")]
     #[test]

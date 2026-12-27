@@ -14,6 +14,8 @@ fn the_published_cab_session_reads_each_file_across_stored_blocks() {
         Lacks::Nothing,
         Lacks::HardLinks,
         Lacks::HardLinksAndExclusiveRename,
+        #[cfg(unix)]
+        Lacks::OneNumberForAFile,
     ] {
         let _filesystem = test_file_system::lack(mode);
         let fixture = Folder::new();
