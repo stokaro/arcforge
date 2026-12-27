@@ -48,7 +48,7 @@ what a script needs next:
 | --- | --- |
 | `outcome` | A save: `unchanged` (the source and any destination are as they were) or `recoverable` (the verified copy is kept at the `recovery_path` the error names) |
 | `extraction` | An extraction that started: what was written and kept, and the entry it did not finish |
-| `open_failure` | The archive did not open: why, with what to choose next ([CLI use](zip-browser.md#cli-use)) |
+| `open_failure` | The archive, or one that `--inner` names, did not open: why, with what to choose next ([CLI use](zip-browser.md#cli-use)) |
 | `inner` | An `--inner` archive did not open: which entry, inside what |
 | `warnings`, `plan`, `summary` | What the command found before it stopped |
 

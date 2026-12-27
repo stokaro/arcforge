@@ -142,6 +142,7 @@ pub(super) fn table_label(prefix: &[u8]) -> Option<&'static str> {
         NRG => Some("Nero image"),
         MDS => Some("Alcohol 120% image"),
         ISZ => Some("ISZ image"),
+        disc::SECTORS => Some("Raw CD sectors"),
         DMG => Some("DMG (UDIF)"),
         CRAMFS => Some("CramFS volume"),
         SQUASHFS => Some("SquashFS volume"),
@@ -205,6 +206,9 @@ fn signature(prefix: &[u8]) -> Option<&'static str> {
     }
     if vmdk::is_descriptor(prefix) {
         return Some(VMDK);
+    }
+    if disc::raw::recognizes(prefix) {
+        return Some(disc::SECTORS);
     }
     if prefix.len() < 512 {
         return None;
@@ -475,6 +479,7 @@ impl DiskProvider {
                 }
                 NRG => disc::nrg::read(&mut ix, whole)?,
                 ISZ => disc::isz::read(&mut ix, whole)?,
+                disc::SECTORS => disc::raw::read(&mut ix, whole, &head)?,
                 CUE | MDS => {
                     return Err(ArchiveError::Unsupported(
                         "This disc image keeps its tracks in files beside it. Open it from its own folder.".into(),
@@ -539,6 +544,7 @@ impl ArchiveProvider for DiskProvider {
                 variant(NRG, "Nero image"),
                 variant(MDS, "Alcohol 120% image"),
                 variant(ISZ, "ISZ image"),
+                variant(disc::SECTORS, "Raw CD sectors"),
                 variant(VDI, "VirtualBox disk image"),
                 variant(VHD, "Virtual hard disk"),
                 variant(VHDX, "Hyper-V disk image"),

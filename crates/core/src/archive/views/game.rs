@@ -1,5 +1,8 @@
-//! Read stored Quake PAK files and WAD2/3 lumps. A type byte identifies
-//! a lump in its container. It does not imply a rendered image or sound.
+//! Read stored Quake PAK files and WAD2/3 lumps, and the WAD files of Doom.
+//! A type byte identifies a lump in its container. It does not imply a
+//! rendered image or sound.
+mod doom;
+
 use super::index::{Index, Ranges, Span, bad, component, le32};
 use crate::archive::registry::SignatureProbe;
 use crate::archive::{ArchiveError, FormatDetail};
@@ -14,6 +17,7 @@ pub(super) fn container(header: &[u8]) -> Option<&'static str> {
         b"PACK" if le32(head, 4) >= 12 && le32(head, 8).is_multiple_of(PAK_ROW as u64) => {
             Some("Quake PAK")
         }
+        b"IWAD" | b"PWAD" if doom::recognizes(head) => Some("Doom WAD"),
         b"WAD2" => Some("Quake WAD2"),
         b"WAD3" => Some("GoldSrc WAD3"),
         _ => None,
@@ -73,6 +77,9 @@ pub(super) fn read(
     header: &[u8],
     format: &'static str,
 ) -> Result<(), ArchiveError> {
+    if doom::recognizes(header) {
+        return doom::read(index, file, header);
+    }
     let pak = header.starts_with(b"PACK");
     let (a, b) = (le32(header, 4), le32(header, 8));
     let (start, count, width) = if pak {

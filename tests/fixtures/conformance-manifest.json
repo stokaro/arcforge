@@ -2976,6 +2976,21 @@
       "test": "unverified"
     },
     {
+      "id": "cd-sectors/mode1",
+      "provider": "disk-images-rs",
+      "format": "cd-sectors",
+      "source": "tests/fixtures/disk/optical-cue-mode1.bin.gz#disk",
+      "name": "cue-mode1.bin",
+      "creator": {"name": "CPython", "version": "3", "generator": "research/optical-fixtures/wrappers.py"},
+      "input_sha256": "c85d8789a742ac740c081090567a1da0feb5efd9de2a9a263971a0717c40ff6e",
+      "expected_by": {"name": "CPython", "version": "3"},
+      "entries": [
+        {"id": 0, "path": "Track 01.iso", "kind": "file", "size": 401408, "sha256": "1e1b60a947337545408ebbfdb1da0503f3535014f8b5806824073ee4819e430b"},
+        {"id": 1, "path": "Track 02.wav", "kind": "file", "size": 529244, "sha256": "c568d615e4fca1afd8a8e3b39a1974fc2ce8be3e481f22185bf8ba146f1f7b26"}
+      ],
+      "test": "unverified"
+    },
+    {
       "id": "lha/header0.lzh",
       "provider": "lha-rs",
       "format": "lha",

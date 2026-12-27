@@ -44,6 +44,11 @@ fn bcd(b: u8) -> Option<u32> {
     (high < 10 && low < 10).then_some(u32::from(high * 10 + low))
 }
 
+/// Whether a raw data sector starts here.
+pub(super) fn is_synced(sector: &[u8]) -> bool {
+    sector.starts_with(&SYNC)
+}
+
 /// The header address of a raw sector as a frame number, 75 a second.
 pub(super) fn address(sector: &[u8]) -> Option<u32> {
     let (m, s, f) = (bcd(sector[12])?, bcd(sector[13])?, bcd(sector[14])?);

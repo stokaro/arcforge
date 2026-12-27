@@ -1704,6 +1704,7 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
         "nrg",
         "mds",
         "isz",
+        "cd-sectors",
         "vdi",
         "vhd",
         "vhdx",
@@ -2404,6 +2405,7 @@ fn packaged_reads_cover_the_package_and_cabinet_reference_fixtures() -> Result<(
         "nrg/track-at-once",
         "mds/two-sessions",
         "isz/zlib",
+        "cd-sectors/mode1",
     ] {
         for operation in ["list", "test", "raw_extract"] {
             let id = format!("{fixture}/{operation}");

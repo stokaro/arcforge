@@ -75,7 +75,7 @@ impl ObjectProvider {
         };
         let quake = FormatCapabilities {
             id: QUAKE.into(),
-            label: "Quake PAK and WAD".into(),
+            label: "PAK and WAD of Quake and Doom".into(),
             ..objects.clone()
         };
         let codecs = [

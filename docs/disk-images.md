@@ -817,6 +817,23 @@ bare and in a DMG, and one with two volumes.
 cargo test --locked -p arcforge-core --all-features --lib -- source::tests::filesystems::apfs_snapshots::
 ```
 
+## File systems and images that ArcForge names (#1106)
+
+ArcForge does not read these, and says what they are instead of "not an archive",
+for a file as well as for a partition of a disk:
+
+- Btrfs, XFS, EROFS, F2FS, ReiserFS, Reiser4, JFS, NILFS2, Minix, UFS, romfs, JFFS2,
+  UBIFS and UBI images
+- Linux swap space, LUKS volumes and physical volumes of LVM
+- Android sparse and boot images, U-Boot images and device trees
+- CHD, EnCase (E01), QED and Parallels disk images
+
+A magic number has two to eight bytes, and other data can have them by accident. So
+each name needs a second sign: a checksum, a size that fits, or a field that repeats
+what is known. The [generator](../research/disk-fixtures/unread.py) makes the samples
+with the program that usually writes each kind. A label of LVM is built in the test,
+and Reiser4 has no sample.
+
 ## Optical images (#106)
 
 Open an `.iso` file, or another file that holds an ISO 9660 or UDF
@@ -987,6 +1004,11 @@ record](decisions/disc-tracks.md) explains this choice.
 | NRG | Nero 5.5 and later (`NER5`) and older (`NERO`) images, disc at once (`DAOX`, `DAOI`) and track at once (`ETN2`, `ETNF`), with 2048-, 2336- and 2352-byte sectors and 96 subchannel bytes, and several sessions. | |
 | MDS | Version 1 descriptors with one or more MDFs, several sessions, CD tracks with 2048-, 2324-, 2336- and 2352-byte sectors and 96 interleaved subchannel bytes, and DVD tracks of 2048-byte sectors. | Version 2 descriptors (DAEMON Tools MDX, encrypted). |
 | ISZ | Version 1 with 2048-byte sectors: stored, zero, zlib and bzip2 chunks. Open the first segment of a split image. | Encrypted images. |
+
+A `.bin` or `.img` file with raw sectors opens without the file that describes it
+(#1106). The sectors themselves show where a track with data ends: by their address,
+mode and form. Nothing in the file says where the tracks with sound start, so all of
+the sound is one track, with a warning. Open the CUE sheet when you have it.
 
 For a `CDG` track, ArcForge separates each 2,448-byte frame into 2,352 bytes
 of audio and 96 bytes of raw P–W subchannel data. Extract `Track 01.wav`

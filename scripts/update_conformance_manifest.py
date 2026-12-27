@@ -34,6 +34,7 @@ SHA-256.
   hfs             forks and Finder info that hfsutils and machfs both read
   iso9660, udf      generator trees checked by bsdtar, libudfread and the macOS UDF driver
   cue, nrg, mds, isz  generator tracks, each read back by libmirage
+  cd-sectors       the user bytes of the sectors, and CPython wave for the sound
   nsis             7-Zip payload files and Python lzma header bytes
   inno             innoextract (reference reader only)
   aar              CPython field lengths and file digests from the plain aa fixture
@@ -123,6 +124,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import wave
 import zipfile
 import zlib
 from xml.etree import ElementTree
@@ -951,6 +953,24 @@ GAME_READERS = {
 GAME_FOLDERS = {"freespace-vp", "relic-sga"}
 
 
+def read_sectors(data):
+    """The user bytes of the Mode 1 sectors, and the rest as a WAV file."""
+    sectors = [data[at:at + 2352] for at in range(0, len(data), 2352)]
+    is_data = [sector.startswith(b"\0" + b"\xff" * 10 + b"\0") for sector in sectors]
+    count = is_data.index(False)
+    iso = b"".join(sector[16:16 + 2048] for sector in sectors[:count])
+    sound = io.BytesIO()
+    with wave.open(sound, "wb") as track:
+        track.setnchannels(2)
+        track.setsampwidth(2)
+        track.setframerate(44100)
+        track.writeframes(b"".join(sectors[count:]))
+    return {"name": "CPython", "version": "3"}, [
+        entry("Track 01.iso", "file", iso),
+        entry("Track 02.wav", "file", sound.getvalue()),
+    ]
+
+
 def read_disc(fixture):
     """research/optical-fixtures/wrappers.py wrapped the optical images in
     tracks, and libmirage read each track back as the image it holds
@@ -1425,6 +1445,8 @@ def expectations(fixture, manifest, scratch):
         reader, entries = read_optical(fixture)
     elif format_id in ("cue", "nrg", "mds", "isz"):
         reader, entries = read_disc(fixture)
+    elif format_id == "cd-sectors":
+        reader, entries = read_sectors(data)
     elif format_id in ("mbr", "gpt", "apm", "raw-disk"):
         reader, entries = read_partitions(fixture, data)
     elif format_id == "el-torito":

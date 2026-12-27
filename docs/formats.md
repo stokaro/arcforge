@@ -1668,6 +1668,36 @@ Epic #6 row: NRG/CUE-BIN/MDF-MDS/ISZ. Provider: `disk-images-rs`. ISZ version 1 
 | deflate | partial | unsupported |  | zlib chunks. |
 | bzip2 | partial | unsupported |  | bzip2 chunks, whose stream signature UltraISO overwrites. |
 
+### Raw CD sectors (`cd-sectors`)
+
+Epic #6 row: NRG/CUE-BIN/MDF-MDS/ISZ. Provider: `disk-images-rs`. Sectors of 2352 bytes, with or without 96 subchannel bytes, without a file that describes them. The data tracks are found by their sectors, and all sound is one track. See [Disk images](disk-images.md#disc-images-with-tracks-106).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Read the NRG footer, the MDS or ISZ signature, or the commands of a CUE sheet. |
+| list | partial |  | List one file per track: a data track as its 2048-byte sectors, a Mode 2 Form 2 track as its 2324-byte sectors, audio as WAV or AIFF. |
+| metadata | partial |  | Show each track's mode, start sector on the disc, sector count, pregap and file. |
+| read_stream | partial |  | Read sectors in place without their headers and subchannel bytes. Decode ISZ one chunk at a time. |
+| raw_extract | partial |  | Export a track file or open a data track as its file system. |
+| transformed_export | unsupported |  | A track file already holds the track's user data. |
+| test | partial |  | Check the sync, address and EDC of raw data sectors and the zlib or bzip2 checks of ISZ chunks. Audio and 2048-byte sectors have no checksum. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Track sectors read in place. |
+
 ### MBR partition table (`mbr`)
 
 Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. 512-byte sectors. Primary partitions and one linked extended table. See [Disk images](disk-images.md).
@@ -2443,7 +2473,7 @@ Epic #6 row: exFAT. Provider: `disk-images-rs`. exFAT 1.0 with one allocation ta
 
 ### Intel HEX records (`ihex`)
 
-Epic #6 row: UEFI/FFS/Intel HEX. Provider: `object-views-rs`. Also: intel hex, intel-hex. Records 00–05 with matching lengths and checksums, one address mode and no overlaps. See [Firmware files](firmware-files.md).
+Epic #6 row: UEFI/FFS/Intel HEX. Provider: `object-views-rs`. Also: intel hex, intel-hex. Records 00–05 with segments, 32-bit addresses or both. A damaged record is marked and its data left out. The lines of a file over 1 MiB are not listed one by one. See [Firmware files](firmware-files.md#intel-hex).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -3039,13 +3069,13 @@ Epic #6 row: Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP. Provider: `game-archives-rs`. V
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Files as they are. |
 
-### Quake PAK and WAD (`quake-pak`)
+### PAK and WAD of Quake and Doom (`quake-pak`)
 
-Epic #6 row: Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP. Provider: `object-views-rs`. Also: wad, wad2, wad3. Read-only Quake PAK, WAD2 and GoldSrc WAD3. No compressed lumps or texture conversion. See [game engine archives](research/game-archives.md).
+Epic #6 row: Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP. Provider: `object-views-rs`. Also: wad, wad2, wad3, iwad, pwad. Read-only Quake PAK and WAD2, GoldSrc WAD3 and Doom IWAD and PWAD. No compressed lumps or texture conversion. See [game engine archives](research/game-archives.md).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
-| detect | partial |  | Quake PACK directories and WAD2 or WAD3 headers. A .pak filename alone is ambiguous. |
+| detect | partial |  | Quake PACK directories and WAD2, WAD3, IWAD or PWAD headers. A .pak filename alone is ambiguous. |
 | list | partial |  | Stored PAK files and uncompressed WAD lumps with separate entry IDs. |
 | metadata | partial |  | Directory order, byte offsets and WAD lump types. |
 | read_stream | partial |  | Preview and hash the stored member. |
@@ -3559,7 +3589,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | IMP, AIN, UC2, RK, LIMIT and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #6 | The known decoders have terms or origins that ArcForge cannot take, or none was found. An old .j archive is not a Java JAR. See [old archives and classic Mac files](research/legacy-archives.md). |
 | Plugin formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-124 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+125 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 
 ## Other extensions
 

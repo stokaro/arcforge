@@ -5352,6 +5352,13 @@ pub const RECORDS: &[FormatRecord] = &[
             "ISZ version 1 with 2048-byte sectors and stored, zero, zlib and bzip2 chunks. Split images start at .isz with .i01, .part01.isz or .part001.isz. No encrypted images. See [Disk images](disk-images.md#disc-images-with-tracks-106).",
         )
     },
+    disc(
+        "cd-sectors",
+        "Raw CD sectors",
+        // BIN and IMG are names for everything.
+        &[],
+        "Sectors of 2352 bytes, with or without 96 subchannel bytes, without a file that describes them. The data tracks are found by their sectors, and all sound is one track. See [Disk images](disk-images.md#disc-images-with-tracks-106).",
+    ),
     partition(
         "mbr",
         "MBR partition table",
@@ -6578,10 +6585,10 @@ pub const RECORDS: &[FormatRecord] = &[
     },
     FormatRecord {
         id: "quake-pak",
-        label: "Quake PAK and WAD",
+        label: "PAK and WAD of Quake and Doom",
         matrix_row: MATRIX_ROWS[40],
         further_matrix_rows: &[],
-        aliases: &["wad", "wad2", "wad3"],
+        aliases: &["wad", "wad2", "wad3", "iwad", "pwad"],
         extensions: &[],
         provider: Some(OBJECT_PROVIDER),
         operations: &[
@@ -6589,7 +6596,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Detect,
                 S::Partial,
                 OBJECT_PROVIDER,
-                "Quake PACK directories and WAD2 or WAD3 headers. A .pak filename alone is ambiguous.",
+                "Quake PACK directories and WAD2, WAD3, IWAD or PWAD headers. A .pak filename alone is ambiguous.",
             ),
             offered(
                 O::List,
@@ -6629,7 +6636,7 @@ pub const RECORDS: &[FormatRecord] = &[
         features: OBJECT_FEATURES,
         codecs: &[package_codec("stored", "Stored files and lumps.")],
         pending: &[],
-        boundary: "Read-only Quake PAK, WAD2 and GoldSrc WAD3. No compressed lumps or texture conversion. See [game engine archives](research/game-archives.md).",
+        boundary: "Read-only Quake PAK and WAD2, GoldSrc WAD3 and Doom IWAD and PWAD. No compressed lumps or texture conversion. See [game engine archives](research/game-archives.md).",
     },
     FormatRecord {
         id: "bsp",

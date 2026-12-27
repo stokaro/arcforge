@@ -17,8 +17,12 @@ without another program:
 
 The desktop and the CLI use the same read-only `game-archives-rs` provider. It
 works the same on macOS, Windows and Linux. The contents of a file decide its
-format, and the extension alone never does. Quake PAK and WAD files have a reader
-of their own, described in the [research](research/game-archives.md#stored-resources-in-arcforge).
+format, and the extension alone never does. PAK and WAD files of Quake and Doom have
+a reader of their own, described in the [research](research/game-archives.md#stored-resources-in-arcforge).
+
+The WAD files of Doom (`IWAD` and `PWAD`) and of the games on its engine list their
+lumps in one row, and each map repeats the same names. ArcForge shows a map as a
+folder with its lumps (#1106). A lump has the name `NAME.lmp` and is not converted.
 
 Other programs use the same extensions, so ArcForge does not register these file
 types with the system. Its own Files list shows `.vpk`, `.bsp`, `.vp`, `.sga` and

@@ -14,6 +14,7 @@ pub(super) mod cue;
 pub(super) mod isz;
 pub(super) mod mds;
 pub(super) mod nrg;
+pub(super) mod raw;
 mod sector;
 mod sound;
 
@@ -33,6 +34,8 @@ pub(in crate::archive::views) const CUE: &str = "cue";
 pub(in crate::archive::views) const NRG: &str = "nrg";
 pub(in crate::archive::views) const MDS: &str = "mds";
 pub(in crate::archive::views) const ISZ: &str = "isz";
+/// Sectors without a file that describes them.
+pub(in crate::archive::views) const SECTORS: &str = "cd-sectors";
 
 /// A disc holds tracks 1 to 99.
 pub(super) const MAX_TRACK: u32 = 99;

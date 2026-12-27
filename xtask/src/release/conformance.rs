@@ -1264,6 +1264,9 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/disk/optical-isz-zlib.isz.gz#disk" => {
             include_bytes!("../../../tests/fixtures/disk/optical-isz-zlib.isz.gz")
         }
+        "tests/fixtures/disk/optical-cue-mode1.bin.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/optical-cue-mode1.bin.gz")
+        }
         "tests/fixtures/wim/none.wim.gz#disk" => {
             include_bytes!("../../../tests/fixtures/wim/none.wim.gz")
         }

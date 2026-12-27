@@ -1047,6 +1047,101 @@ fn game_exports_preserve_the_stored_resources_and_never_advertise_conversions() 
     }
 }
 
+/// A WAD of Doom with these lumps, one after the other.
+fn doom(kind: &[u8; 4], lumps: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut data = vec![0; 12];
+    let mut rows = Vec::new();
+    for (name, body) in lumps {
+        rows.extend((data.len() as u32).to_le_bytes());
+        rows.extend((body.len() as u32).to_le_bytes());
+        let mut field = [0; 8];
+        field[..name.len()].copy_from_slice(name.as_bytes());
+        rows.extend(field);
+        data.extend(*body);
+    }
+    data[..4].copy_from_slice(kind);
+    number(&mut data, 4, lumps.len() as u32);
+    let table = data.len() as u32;
+    number(&mut data, 8, table);
+    data.extend(rows);
+    data
+}
+
+#[test]
+fn doom_wads_show_each_map_as_a_folder() {
+    let lumps: [(&str, &[u8]); 14] = [
+        ("PLAYPAL", b"colors"),
+        ("E1M1", b""),
+        ("THINGS", b"things of the first map"),
+        ("LINEDEFS", b"lines"),
+        ("E1M2", b""),
+        ("THINGS", b"things of the second map"),
+        ("BLOCKMAP", b""),
+        ("MAP01", b""),
+        ("TEXTMAP", b"namespace"),
+        ("MORE", b"of a port"),
+        ("ENDMAP", b""),
+        ("S_START", b""),
+        ("VILE\\1", b"sprite"),
+        ("S_END", b""),
+    ];
+    let wanted = [
+        "PLAYPAL.lmp",
+        "E1M1.lmp",
+        "E1M1/THINGS.lmp",
+        "E1M1/LINEDEFS.lmp",
+        "E1M2.lmp",
+        "E1M2/THINGS.lmp",
+        "E1M2/BLOCKMAP.lmp",
+        "MAP01.lmp",
+        "MAP01/TEXTMAP.lmp",
+        "MAP01/MORE.lmp",
+        "MAP01/ENDMAP.lmp",
+        "S_START.lmp",
+        "VILE%5C1.lmp",
+        "S_END.lmp",
+    ];
+    for kind in [b"IWAD", b"PWAD"] {
+        let sample = doom(kind, &lumps);
+        let file = TempArchive::new(&sample);
+        let doc = read(&file, &Default::default()).unwrap();
+        assert_eq!(doc.capabilities().format.id, "quake-pak");
+        let paths: Vec<_> = doc.entries.iter().map(|e| &*e.name.display).collect();
+        assert_eq!(paths, wanted);
+        for (path, (_, body)) in wanted.iter().zip(lumps) {
+            assert_eq!(bytes(&doc, path), body, "{path}");
+        }
+        assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+        assert!(doc.session.damage().is_none());
+    }
+    // A cut list, and a lump behind the end of the file.
+    let sample = doom(b"PWAD", &lumps);
+    let file = TempArchive::new(&sample[..sample.len() - 20]);
+    let doc = read(&file, &Default::default()).unwrap();
+    assert_eq!(doc.entries.len(), 12);
+    assert!(doc.session.damage().is_some());
+    let mut sample = doom(b"PWAD", &lumps);
+    let table = sample.len() - 14 * 16;
+    number(&mut sample, table + 4, 1 << 20);
+    let file = TempArchive::new(&sample);
+    let doc = read(&file, &Default::default()).unwrap();
+    assert!(doc.session.damage().unwrap().contains("PLAYPAL"));
+    assert_eq!(bytes(&doc, "E1M1/LINEDEFS.lmp"), b"lines");
+}
+
+/// A text or a program can begin with the four letters.
+#[test]
+fn four_letters_are_no_wad() {
+    for data in [
+        &b"IWAD is a file of the game Doom."[..],
+        b"PWAD\xff\xff\xff\xff\x0c\0\0\0 ",
+        b"PWAD\x01\0\0\0\x01\0\0\0  ",
+    ] {
+        let file = TempArchive::new(data);
+        assert!(read(&file, &Default::default()).is_err());
+    }
+}
+
 #[test]
 fn game_exports_validate_the_directory_and_payload_ranges_before_listing() {
     let pak = game_sample!("quake.pak");

@@ -128,6 +128,7 @@ pub mod stream;
 pub mod support;
 pub mod tar;
 pub mod temporary;
+mod unread_images;
 mod utf8;
 #[cfg_attr(arcforge_variant = "unpacker-free", path = "wim/absent.rs")]
 pub mod wim;

@@ -193,6 +193,42 @@ fn mapped_partition_reads_stay_inside_the_volume_even_with_an_extra_physical_sec
     }
 }
 
+/// A partition with a file system that ArcForge does not read has its name,
+/// as a file has.
+#[test]
+fn an_unread_file_system_has_its_name_as_a_file_and_as_a_partition() {
+    use crate::archive::{OpenFailure, diagnose_open, diagnose_source};
+    let volume = image(include_bytes!(
+        "../../../../../../tests/fixtures/disk/unread/btrfs.gz"
+    ));
+    let dir = Folder::new();
+    let alone = dir.write("volume.img", &volume);
+    let mut disk = image(JOURNAL);
+    disk[1 << 20..][..volume.len()].copy_from_slice(&volume);
+    let path = dir.write("disk.img", &disk);
+    let named = |failure: &OpenFailure, name: &str| {
+        assert!(
+            matches!(failure, OpenFailure::UnsupportedFormat { format } if *format == "Btrfs file system"),
+            "{failure:?}"
+        );
+        assert_eq!(
+            failure.summary(name),
+            format!("“{name}” is a Btrfs file system, which ArcForge cannot open yet.")
+        );
+    };
+    let error = open(&alone, &budget(), None).unwrap_err();
+    named(&diagnose_open(&alone, &error).failure, "volume.img");
+    let doc = open(&path, &budget(), None).unwrap();
+    let error = nested(&doc, 0, &budget(), None).unwrap_err();
+    let part = SourceSlice::new(
+        Arc::new(HostFile::open_selected(&path).unwrap()) as Arc<dyn ReadSource>,
+        1 << 20,
+        2880 * 512,
+    )
+    .unwrap();
+    named(&diagnose_source(&part, &error).failure, "Partition 1");
+}
+
 fn invalid(data: &[u8], reason: &str) {
     let f = Folder::new();
     let path = f.write("unknown", data);
