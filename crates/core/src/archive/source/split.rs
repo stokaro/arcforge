@@ -19,10 +19,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
-use super::super::ArchiveError;
+use super::super::{ArchiveError, CancellationToken};
 use super::{
     FileKey, JoinedSource, Parts, SidecarKind, SidecarPolicy, SidecarReference, SidecarResolver,
-    TraversalBudget,
+    TraversalBudget, TraversalLimits,
 };
 
 /// The fewest digits a split part's number has: `.001`, as splitters and
@@ -401,6 +401,31 @@ pub(in crate::archive) fn open_split(
     }
     check_lengths(&parts, &name)?;
     JoinedSource::new(parts)
+}
+
+/// Why the file at `path` cannot be joined with the ones that its name belongs
+/// to, if the first of them starts an archive.
+pub(in crate::archive) fn missing_part(path: &Path) -> Option<String> {
+    let name = SplitName::of(path).filter(SplitName::is_vague)?;
+    let budget = TraversalBudget::new(TraversalLimits::default(), &CancellationToken::new());
+    let why = match open_split(path, &name, None, &budget).err()? {
+        ArchiveError::MissingSidecar { reference, .. } => format!("“{reference}” is missing"),
+        ArchiveError::SidecarDenied {
+            reference, reason, ..
+        } => format!(
+            "“{reference}” was not opened: {}",
+            reason.trim_end_matches('.')
+        ),
+        _ => return None,
+    };
+    let first = name.part(1);
+    crate::archive::diagnosis::is_archive(&path.with_file_name(&first)).then(|| {
+        format!(
+            "Its name is the one of part {} of a file that starts with “{}”, and {why}.",
+            name.index,
+            first.to_string_lossy()
+        )
+    })
 }
 
 /// Whether a part of the split `name` after the missing part `missing` is

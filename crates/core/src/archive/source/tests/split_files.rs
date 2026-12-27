@@ -271,6 +271,221 @@ fn the_parts_of_an_archive_with_another_problem_are_joined() {
     }
 }
 
+/// A TAR has nothing at its start but the header of its first file, so the last
+/// part of one can be a complete TAR.
+#[test]
+fn the_rest_of_an_archive_is_no_archive_of_its_own() {
+    let names = ["db-00", "db-01", "db-02"];
+    let tar = |names: &[&str]| {
+        let mut bytes = Vec::new();
+        for name in names {
+            let mut header = [0; 512];
+            header[..name.len()].copy_from_slice(name.as_bytes());
+            header[100..107].copy_from_slice(b"0000644");
+            header[124..135].copy_from_slice(b"00000001750");
+            header[148..156].fill(b' ');
+            header[156] = b'0';
+            header[257..265].copy_from_slice(b"ustar\x0000");
+            let sum: u32 = header.iter().copied().map(u32::from).sum();
+            header[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+            bytes.extend(header);
+            bytes.extend([b'x'; 1000]);
+            bytes.resize(bytes.len().next_multiple_of(512), 0);
+        }
+        bytes.resize(bytes.len() + 1024, 0);
+        bytes
+    };
+    let cpio = |names: &[&str]| {
+        let mut bytes = Vec::new();
+        for (name, data) in names
+            .iter()
+            .map(|name| (*name, 100))
+            .chain([("TRAILER!!!", 0)])
+        {
+            bytes.extend(b"070701");
+            for field in [
+                1,
+                0o100_644,
+                0,
+                0,
+                1,
+                0,
+                data,
+                0,
+                0,
+                0,
+                0,
+                name.len() + 1,
+                0,
+            ] {
+                bytes.extend(format!("{field:08x}").bytes());
+            }
+            bytes.extend(name.bytes().chain([0]));
+            bytes.resize(bytes.len().next_multiple_of(4), 0);
+            bytes.resize(bytes.len() + data, b'x');
+        }
+        bytes
+    };
+    let files = ["a", "b", "c", "d", "e", "f", "g"];
+    type Make<'a> = &'a dyn Fn(&[&str]) -> Vec<u8>;
+    let cases: [(Make<'_>, usize); 2] = [(&tar, 512 + 1024), (&cpio, 112 + 100)];
+    for (make, item) in cases {
+        let whole = make(&files);
+        let folder = Folder::new();
+        for (n, name) in names.iter().enumerate() {
+            let end = if n == 2 {
+                whole.len()
+            } else {
+                (n + 1) * 3 * item
+            };
+            folder.write(name, &whole[n * 3 * item..end]);
+        }
+        for name in names {
+            let doc = open(&folder.0.join(name), &budget(), None).unwrap();
+            assert_eq!(paths(&doc), files, "{name}");
+            assert!(doc.session.damage().is_none(), "{name}");
+        }
+        // Archives of one day each.
+        let days = [&files[..3], &files[3..6], &files[6..]];
+        for (name, files) in names.iter().zip(days) {
+            folder.write(name, &make(files));
+        }
+        for (name, files) in names.iter().zip(days) {
+            let doc = open(&folder.0.join(name), &budget(), None).unwrap();
+            assert_eq!(paths(&doc), files, "{name}");
+            assert_eq!(neighbors(&doc), Some(3), "{name}");
+        }
+    }
+}
+
+/// The joined file is damaged as well, and has more to read.
+#[test]
+fn a_set_with_a_damaged_item_is_joined() {
+    use std::io::Read as _;
+    let mut image = Vec::new();
+    let packed = include_bytes!("../../../../../../tests/fixtures/disk/ext4-default.img.gz");
+    flate2::read::GzDecoder::new(&packed[..])
+        .read_to_end(&mut image)
+        .unwrap();
+    // A changed name makes the checksum of its folder wrong.
+    let whole = Folder::new();
+    let sound = open(&whole.write("disk", &image), &budget(), None).unwrap();
+    let names = paths(&sound);
+    let name = names.iter().map(|name| name.rsplit('/').next().unwrap());
+    let name = name.max_by_key(|name| name.len()).unwrap().as_bytes();
+    let at = image.windows(name.len()).position(|bytes| bytes == name);
+    image[at.unwrap()] ^= 1;
+    let wanted = open(&whole.write("damaged", &image), &budget(), None).unwrap();
+    assert!(wanted.session.damage().is_some());
+    let folder = Folder::new();
+    let ends = ["aa", "ab", "ac", "ad"];
+    for (end, part) in ends.iter().zip(image.chunks(image.len().div_ceil(4))) {
+        folder.write(&format!("disk.{end}"), part);
+    }
+    for end in ends {
+        let doc = open(&folder.0.join(format!("disk.{end}")), &budget(), None).unwrap();
+        assert_eq!(paths(&doc), paths(&wanted), "{end}");
+        let sound = |doc: &ArchiveSnapshot| {
+            let rows = doc.entries.iter();
+            rows.filter(|row| row.warnings.is_empty()).count()
+        };
+        assert_eq!(sound(&doc), sound(&wanted), "{end}");
+    }
+}
+
+/// Numbers from one with three digits are also the names of the disks of a set.
+#[test]
+fn a_complete_archive_with_a_number_opens_alone() {
+    let folder = Folder::new();
+    let names = ["seq.001", "seq.002", "seq.003"];
+    for (n, name) in names.iter().enumerate() {
+        folder.write(name, &zip(&[(&*format!("{n}.txt"), &text())]));
+    }
+    for (n, name) in names.iter().enumerate() {
+        let doc = open(&folder.0.join(name), &budget(), None).unwrap();
+        assert_eq!(paths(&doc), [format!("{n}.txt")]);
+        assert_eq!(neighbors(&doc), Some(3));
+    }
+    // What is beside them is no part of the first one.
+    let length = fs::metadata(folder.0.join("seq.001")).unwrap().len();
+    let notes = folder.write("seq.002", &vec![b'n'; length as usize]);
+    let error = open(&notes, &budget(), None).unwrap_err();
+    assert!(matches!(error, ArchiveError::Unsupported(_)), "{error:?}");
+}
+
+/// Reading all of a large backup only to find its end would take minutes.
+#[test]
+fn the_end_of_a_compressed_file_is_found_without_reading_it() {
+    use crate::archive::stream::{CompressWriter, StreamFormat, StreamWriteOptions};
+    use std::io::Write as _;
+    let pack = |format, data: &[u8]| {
+        let options = StreamWriteOptions { format, level: 1 };
+        let mut writer = CompressWriter::new(&options, Vec::new(), None).unwrap();
+        writer.write_all(data).unwrap();
+        writer.finish().unwrap()
+    };
+    let noise: Vec<u8> = (0..300_000u32)
+        .flat_map(|n| n.wrapping_mul(2_654_435_761).to_le_bytes())
+        .collect();
+    for format in [StreamFormat::Gzip, StreamFormat::Xz, StreamFormat::Zstd] {
+        let folder = Folder::new();
+        let packed = pack(format, &noise);
+        folder.write("log.01", &pack(format, b"another day"));
+        let path = folder.write("log.00", &packed);
+        let doc = open(&path, &budget(), None).unwrap();
+        assert_eq!(neighbors(&doc), Some(2), "{format:?}");
+        let read = doc.bytes_read_opening().unwrap();
+        assert!(read < packed.len() as u64 / 2, "{format:?}: {read}");
+        // Other data behind it says nothing, so its end is looked for.
+        folder.write("log.01", b"a text");
+        let doc = open(&path, &budget(), None).unwrap();
+        assert_eq!(neighbors(&doc), Some(2), "{format:?}");
+        for (name, part) in ["log.00", "log.01"]
+            .iter()
+            .zip(packed.chunks(packed.len() - 9))
+        {
+            folder.write(name, part);
+        }
+        let doc = open(&path, &budget(), None).unwrap();
+        assert_eq!(read_entry(&doc, 0).unwrap(), noise, "{format:?}");
+    }
+}
+
+/// The answer about a file that is no archive names what its set lacks.
+#[test]
+fn a_part_without_the_next_one_says_so() {
+    let folder = Folder::new();
+    let whole = zip(&[("notes.txt", &text())]);
+    let parts = ["x.aa", "x.ab", "x.ac", "x.ad"];
+    for (name, part) in parts.iter().zip(whole.chunks(whole.len().div_ceil(4))) {
+        folder.write(name, part);
+    }
+    fs::remove_file(folder.0.join("x.ac")).unwrap();
+    let path = folder.0.join("x.ab");
+    let error = open(&path, &budget(), None).unwrap_err();
+    let diagnosis = crate::archive::diagnose_open(&path, &error);
+    assert_eq!(diagnosis.failure.exit_code(), 6);
+    let sentence =
+        "Its name is the one of part 2 of a file that starts with “x.aa”, and “x.ac” is missing.";
+    assert!(diagnosis.explanation().ends_with(sentence), "{diagnosis:?}");
+    // A compressed file opens without a look at its end.
+    let mut packed = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3];
+    packed.resize(500, 7);
+    folder.write("x.aa", &packed);
+    let doc = open(&folder.0.join("x.aa"), &budget(), None).unwrap();
+    let missing = |doc: &ArchiveSnapshot| doc.warnings.iter().any(|w| w.contains("“x.ac” is missing"));
+    assert!(missing(&doc), "{:?}", doc.warnings);
+    // Files of one day each start alike.
+    folder.write("x.ab", &packed);
+    let doc = open(&folder.0.join("x.aa"), &budget(), None).unwrap();
+    assert!(!missing(&doc), "{:?}", doc.warnings);
+    drop(doc);
+    folder.write("x.ab", b"a text");
+    // Texts with such names are no parts of anything.
+    folder.write("x.aa", b"a text");
+    assert_eq!(crate::archive::diagnose_open(&path, &error).hint, None);
+}
+
 /// A file with such a name and without a first part says nothing about parts.
 #[test]
 fn a_name_alone_is_no_reason_to_look_for_parts() {

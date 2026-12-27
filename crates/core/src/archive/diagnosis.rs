@@ -123,6 +123,21 @@ pub struct OpenDiagnosis {
     pub failure: OpenFailure,
     /// The provider's own message.
     pub technical: String,
+    /// What the names of the files beside it say, as a sentence.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+}
+
+impl OpenDiagnosis {
+    /// What the failure means and what can be done, with the hint.
+    pub fn explanation(&self) -> String {
+        let hint = self.hint.iter().map(String::as_str);
+        let text = self.failure.explanation();
+        std::iter::once(&*text)
+            .chain(hint)
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
 }
 
 impl OpenFailure {
@@ -474,11 +489,26 @@ impl OpenFailure {
 /// Say why `path` failed to open with `error`, from the file's content.
 /// Reads at most the first 68 KiB and the last 64 KiB of the file.
 pub fn diagnose_open(path: &Path, error: &ArchiveError) -> OpenDiagnosis {
-    diagnose(
+    let mut diagnosis = diagnose(
         error,
         &|| sniff(path),
         super::source::split_zip::recognized(path),
-    )
+    );
+    if matches!(
+        diagnosis.failure,
+        OpenFailure::NotArchive { .. }
+            | OpenFailure::BrokenArchive { .. }
+            | OpenFailure::Damaged { .. }
+            | OpenFailure::Incomplete
+    ) {
+        diagnosis.hint = super::source::missing_part(path);
+    }
+    diagnosis
+}
+
+/// Whether the file at `path` starts an archive.
+pub(super) fn is_archive(path: &Path) -> bool {
+    sniff(path).is_ok_and(|found| matches!(found.content, Content::Zip | Content::Archive(_)))
 }
 
 /// Say why `source` failed to open with `error`, as [`diagnose_open`]
@@ -575,7 +605,11 @@ fn diagnose(
             },
         },
     };
-    OpenDiagnosis { failure, technical }
+    OpenDiagnosis {
+        failure,
+        technical,
+        hint: None,
+    }
 }
 
 /// The support record for a format `recognize` names.

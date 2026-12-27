@@ -1715,16 +1715,13 @@ recovery volume's `usable` and `problem`, `volumes rebuild` the volumes
 
 A numbered byte split (`name.zip.001`, `name.7z.001`, `name.001`), as file
 splitters and 7-Zip's volumes write it, opens from any part as the archive
-its parts make. A file only named like a part is read for what it is: when
-the parts do not join into an archive, the file opens alone, and an error of
-its own, such as the password an archive with encrypted headers needs, is
-reported rather than a missing part. When the file alone lists the same
-archive as the joined parts, the archive ends inside it and the files after
-it are not its parts, so it opens alone and can be saved in place. A lone
-part, with no others beside it, is the file's own bytes and is offered only
-once. The way not taken is offered in Open
-As: the joined parts as **Split**, and the file alone as its formats. In
-the CLI, `--open-as split` reads the parts joined; the interpretations of
+its parts make. Backups of one day each and the disks of a set have such names,
+too. So a file that is a complete archive opens alone, whatever its number and size
+are, and can be saved in place. Info says that there are others. Only a file that is no
+archive by itself, or ends too early, opens as a part of the joined file. A file behind
+a complete archive is no part of it. The way not taken is offered in Open
+As: the joined parts as **Split**, and the file alone as its formats. In the CLI,
+`--open-as split` reads the parts joined; the interpretations of
 the joined bytes have IDs such as `split:zip@0`, and any other choice reads
 the file alone. Its parts are found as volumes are. A part number has three
 digits or more: 7-Zip follows `.999` with `.1000`, and some splitters start
@@ -1732,14 +1729,27 @@ at `.0001`, so a number without a leading zero is tried with each width part
 1 may have. The names of the program `split` are read as well
 ([#1119](https://github.com/stokaro/arcforge/issues/1119)): two or more letters
 (`name.zip.aa`, `name.zip-ab`, `xaa`) or digits from zero (`name.zip.00`), and the
-longer ones that it uses for more than 650 parts (`name.zip.zaaa`). Backups of one day
-each and the disks of a set have such names, too, so these files are treated in
-another way. The first two parts have to be in the folder. The file opens alone when it
-is a complete archive, whatever its number and size are; Info says that there are others,
-and Open As joins them. Only a file that is no archive by itself, or ends too early,
-opens as a part of the joined file. To know that, ArcForge reads the entry whose data is
-stored last. The parts of `split -n` can differ in size by a byte. When nothing opens, the
-answer is the one for the file alone. Names with `split -x` or `--additional-suffix`
+longer ones that it uses for more than 650 parts (`name.zip.zaaa`). Many other files
+have such names, so the first two parts have to be in the folder. When nothing opens, the
+answer is the one for the file alone, with a sentence about a part that is missing or was
+not opened if the first file starts an archive. For numbers of three digits, the part that
+is missing is the answer. The parts of `split -n` can differ in size by a byte.
+
+Where an archive ends decides whether it is complete:
+
+- ZIP, 7z, RAR and TAR show it when they open.
+- For other archives, ArcForge reads the entry whose data is stored last, if it has up to
+  64 MiB.
+- A compressed file is complete when the next file starts one of the same format, or when
+  the index at the end of an XZ or lzip file leads to its start. Otherwise ArcForge
+  decodes up to 64 MiB to find the end. A larger one is joined with the files behind it,
+  with a warning, as such a set is much more common than other data with the next name.
+- A TAR, CPIO, LHA or ARC has nothing at its start but the header of its first file, so
+  the last part of one can be complete by itself. It is joined when the archive that
+  starts in the first file has its files.
+
+Several gzip files in one, as `bgzip` or `cat` make them, can be cut exactly between two of
+them. Such a part opens alone. Names with `split -x` or `--additional-suffix`
 and numbers that start with another one than 0 or 1 are not read. A split records neither its part count nor its part lengths, so
 it ends at the first missing number; a missing part is named when any later
 part of the split is in the folder, and every part but the last must be as

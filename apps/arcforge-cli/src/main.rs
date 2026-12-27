@@ -3121,7 +3121,7 @@ fn open_failure(path: &Path, error: ArchiveError, json: bool) -> Output {
     let mut text = format!(
         "error: {}\n{}\n",
         escape_display(&diagnosis.failure.summary(&name)),
-        escape_display(&diagnosis.failure.explanation())
+        escape_display(&diagnosis.explanation())
     );
     if diagnosis.failure.can_scan() {
         text.push_str("Use --scan-entries to list and extract the entries that are there.\n");

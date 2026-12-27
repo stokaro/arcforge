@@ -9,6 +9,7 @@
 
 use std::collections::BTreeSet;
 use std::fs::File;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,13 +22,13 @@ use super::super::registry::{
     RegisteredProvider, refuse_encrypted, snapshot_id, unrecognized, validate_entry_ids,
 };
 use super::super::source_files::SourceFiles;
-use super::super::stream::{STREAM_PROVIDER, StreamFailure};
+use super::super::stream::{STREAM_PROVIDER, StreamFailure, StreamFormat};
 use super::super::temporary::TemporaryCopy;
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot,
     DecoderMemory, EntryId, EntryKind, EntryVerdict, FilenamePolicy, IntegrityMode, OpenPhase,
-    OpenProgress, OpenProgressSink, StreamLimits, StreamProgress, UnsupportedLayout, tar,
-    test_archive,
+    OpenProgress, OpenProgressSink, StreamLimits, StreamProgress, TestProgress, TestReport,
+    TestedEntry, UnsupportedLayout, tar, test_archive,
 };
 use super::detect::{CABINET, Confidence, Route};
 use tar::volumes::Ending;
@@ -433,12 +434,9 @@ fn split_choice(choice: &str) -> Option<Option<&str>> {
         .then_some((!rest.is_empty()).then_some(rest))
 }
 
-/// Open a file named as part `split.index` of a split: its parts joined,
-/// when they make an archive, or else the file alone, unless the request
-/// chooses one. A real error of either, such as a password the archive
-/// needs, is reported as it is; when neither is an archive, the reason the
-/// parts did not make one is, such as the part that is missing. The way
-/// not taken is offered for Open As when it exists.
+/// Open a file named as part `split.index` of a split: alone, or its parts
+/// joined, unless the request chooses one. The way not taken is offered for
+/// Open As when it exists.
 fn open_named_part(
     registry: &ProviderRegistry,
     path: &Path,
@@ -457,63 +455,22 @@ fn open_named_part(
         };
         return Ok(offer(snapshot, offered));
     }
-    if chosen.is_none() && split.is_vague() {
-        return open_vague_part(registry, path, split, request);
-    }
-    let joined = super::split::open_split(path, split, request.sidecars, request.budget);
-    if let Some(Some(inner)) = chosen {
-        let snapshot = open_joined(registry, joined?, split, path, inner, request)?;
-        let alone = file_interpretations(registry, path, request)?;
-        return Ok(alone
-            .into_iter()
-            .fold(snapshot, |snapshot, choice| offer(snapshot, Some(choice))));
-    }
-    let (split_error, offered) = match joined {
-        // A part with no others beside it is the file's own bytes.
-        Ok(joined) if joined.joined_parts() < 2 => return open_file(registry, path, request),
-        Ok(joined) => {
-            let offered = split_interpretation(&joined);
-            match open_joined(registry, joined, split, path, None, request) {
-                Ok(snapshot) => {
-                    // An archive that ends inside the selected file reads
-                    // the same alone: the files after it are not its
-                    // parts, so the file opens alone, editable, and the
-                    // parts joined stay an Open As choice.
-                    match open_file(registry, path, request) {
-                        Ok(alone) if same_entries(&alone, &snapshot) => {
-                            return Ok(offer(alone, Some(offered)));
-                        }
-                        Err(ArchiveError::Cancelled) => return Err(ArchiveError::Cancelled),
-                        _ => {}
-                    }
-                    let alone = file_interpretations(registry, path, request)?;
-                    return Ok(alone
-                        .into_iter()
-                        .fold(snapshot, |snapshot, choice| offer(snapshot, Some(choice))));
-                }
-                Err(error) if not_an_archive(&error) => (error, Some(offered)),
-                Err(error) => return Err(error),
-            }
-        }
-        Err(
-            error @ (ArchiveError::MissingSidecar { .. }
-            | ArchiveError::SidecarDenied { .. }
-            | ArchiveError::InvalidArchive(_)),
-        ) => (error, None),
-        Err(error) => return Err(error),
+    let Some(Some(inner)) = chosen else {
+        return open_part_or_file(registry, path, split, request);
     };
-    match open_file(registry, path, request) {
-        Ok(snapshot) => Ok(offer(snapshot, offered)),
-        Err(error) if not_an_archive(&error) => Err(split_error),
-        Err(error) => Err(error),
-    }
+    let joined = super::split::open_split(path, split, request.sidecars, request.budget)?;
+    let snapshot = open_joined(registry, joined, split, path, inner, request)?;
+    let alone = file_interpretations(registry, path, request)?;
+    Ok(alone
+        .into_iter()
+        .fold(snapshot, |snapshot, choice| offer(snapshot, Some(choice))))
 }
 
-/// Open a file with a name that the program `split` gives. Archives of one day
-/// each and the disks of a set have such names, too, so a complete archive
-/// opens alone, and Info says that there are others. The parts are joined for
-/// a file that is no archive by itself, or ends too early.
-fn open_vague_part(
+/// Open a file whose name is one of a set. Archives of one day each and the
+/// disks of a set have such names, too, so a complete archive opens alone, and
+/// Info says that there are others. The parts are joined for a file that is no
+/// archive by itself, or ends too early.
+fn open_part_or_file(
     registry: &ProviderRegistry,
     path: &Path,
     split: &super::SplitName,
@@ -524,44 +481,384 @@ fn open_vague_part(
         Err(ArchiveError::Cancelled) => return Err(ArchiveError::Cancelled),
         joined => joined,
     };
-    let alone = match (open_file(registry, path, request), &joined) {
-        (Ok(alone), Err(_)) => return Ok(alone),
-        (Ok(alone), Ok(joined)) => {
-            if is_complete(&alone, request)? {
-                let alone = beside_others(alone, joined.joined_parts());
-                return Ok(offer(alone, Some(split_interpretation(joined))));
-            }
-            Ok(alone)
-        }
-        (Err(error), _) if not_an_archive(&error) => Err(error),
+    // The limits of an open are for the archive, and not for the looks at the
+    // files that show where it is.
+    let aside = |path: &Path| {
+        let budget = request.default_limits.then(|| {
+            let limits = request.budget.limits().clone();
+            TraversalBudget::new(limits, request.budget.cancellation())
+        });
+        let mut request = request.clone();
+        request.budget = budget.as_ref().unwrap_or(request.budget);
+        open_file(registry, path, &request)
+    };
+    let alone = match aside(path) {
         // A limit of the open does not hold the copy of joined parts.
-        (Err(error @ ArchiveError::LimitExceeded(_)), Ok(_)) => Err(error),
-        (Err(error), _) => return Err(error),
+        Err(ArchiveError::LimitExceeded(_)) if joined.is_ok() => None,
+        Err(error) if !not_an_archive(&error) => return Err(error),
+        alone => Some(alone),
     };
     let joined = match joined {
         Ok(joined) => joined,
-        // The names alone are no reason to ask for a part that is missing.
-        Err(_) => return alone,
+        Err(error) => return without_a_part(alone, error, path, split),
+    };
+    let part = Part::of(&joined, split);
+    let end = match &alone {
+        Some(Ok(alone)) => match part.end(alone, &joined, request)? {
+            End::Here if part.can_be_a_rest(alone, &joined)? => End::Further,
+            end => end,
+        },
+        _ => End::Further,
     };
     let (offered, count) = (split_interpretation(&joined), joined.joined_parts());
+    // Behind a complete archive no file is a part of it.
+    let is_apart = end == End::Here
+        || alone.is_some()
+            && part.index > 0
+            && part.follows_a_whole_file(&aside, &joined, request)?;
+    let alone = match alone {
+        Some(alone) if is_apart => {
+            return alone.map(|alone| offer(beside_others(alone, count), Some(offered)));
+        }
+        alone => alone,
+    };
     match open_joined(registry, joined, split, path, None, request) {
-        Ok(snapshot) => {
-            // The other files do not repair an archive that is damaged, unless
-            // its list goes on in them.
-            if let Ok(alone) = alone
-                && !goes_on(&alone, &snapshot)
-                && (snapshot.session.damage().is_some()
-                    || alone.session.damage().is_none() && !lists_all(&snapshot))
+        Ok(mut snapshot) => {
+            if let Some(Ok(alone)) = alone
+                && !part.belongs(&alone, &snapshot)
             {
                 return Ok(offer(beside_others(alone, count), Some(offered)));
+            }
+            if end == End::Unknown {
+                snapshot.warnings.push(
+                    "ArcForge joined this file with the ones behind it, because only reading all of it shows where it ends. Open As shows it alone."
+                        .into(),
+                );
             }
             let choices = file_interpretations(registry, path, request)?;
             Ok(choices
                 .into_iter()
                 .fold(snapshot, |snapshot, choice| offer(snapshot, Some(choice))))
         }
-        Err(error) if not_an_archive(&error) => alone.map(|alone| offer(alone, Some(offered))),
+        Err(error) if not_an_archive(&error) => match alone {
+            Some(Ok(alone)) => Ok(offer(alone, Some(offered))),
+            Some(Err(alone)) if split.is_vague() => Err(alone),
+            _ => Err(error),
+        },
         Err(error) => Err(error),
+    }
+}
+
+/// What a file is whose set cannot be joined, for `error`. A name with a number
+/// says that it is a part, and the names of `split` say so only beside a file
+/// that starts an archive.
+fn without_a_part(
+    alone: Option<Result<ArchiveSnapshot, ArchiveError>>,
+    error: ArchiveError,
+    path: &Path,
+    split: &super::SplitName,
+) -> Result<ArchiveSnapshot, ArchiveError> {
+    let is_about_parts = matches!(
+        error,
+        ArchiveError::MissingSidecar { .. }
+            | ArchiveError::SidecarDenied { .. }
+            | ArchiveError::InvalidArchive(_)
+    );
+    match alone {
+        Some(alone) if split.is_vague() => {
+            let mut alone = alone?;
+            // A compressed file does not say where it ends. Files of one day each
+            // start alike.
+            let is_first = split.index == 1
+                && alone.capabilities().provider == STREAM_PROVIDER
+                && stream_of(path) != stream_of(&path.with_file_name(split.part(2)));
+            if is_first || !lists_all(&alone) {
+                alone.warnings.extend(super::split::missing_part(path));
+            }
+            Ok(alone)
+        }
+        Some(Ok(alone)) if is_about_parts => Ok(alone),
+        _ => Err(error),
+    }
+}
+
+/// The format of the compressed file at `path`.
+fn stream_of(path: &Path) -> Option<StreamFormat> {
+    let mut head = Vec::new();
+    let file = super::open_for_reading(path, true).ok()?;
+    file.take(super::detect::PROBE_BYTES as u64)
+        .read_to_end(&mut head)
+        .ok()?;
+    StreamFormat::detect("", &head)
+}
+
+/// Where an archive ends that starts in a file of a set.
+#[derive(Clone, Copy, PartialEq)]
+enum End {
+    /// In the file.
+    Here,
+    /// In a file behind it.
+    Further,
+    /// Only reading all of it can tell.
+    Unknown,
+}
+
+/// The selected file among the files of its set.
+#[derive(Clone, Copy)]
+struct Part {
+    /// Its place, from 0.
+    index: usize,
+    /// Where it starts in the joined file, and its length.
+    start: u64,
+    length: u64,
+}
+
+impl Part {
+    /// The most that is read or decoded to find an end.
+    const LOOKED_AT: u64 = 64 << 20;
+    const DECODED: u64 = 1 << 30;
+
+    fn of(joined: &super::JoinedSource, split: &super::SplitName) -> Self {
+        Self::at(
+            joined,
+            usize::try_from(split.index - 1).unwrap_or(usize::MAX),
+        )
+    }
+
+    fn at(joined: &super::JoinedSource, index: usize) -> Self {
+        let files = joined.parts().files();
+        let length = |file: &Arc<super::PartFile>| file.len();
+        Self {
+            index,
+            start: files.iter().take(index).map(length).sum(),
+            length: files.get(index).map_or(0, length),
+        }
+    }
+
+    /// The format of the compressed file that starts at `at`.
+    fn stream(joined: &super::JoinedSource, at: u64) -> Result<Option<StreamFormat>, ArchiveError> {
+        let mut head = vec![0; super::detect::PROBE_BYTES];
+        let mut filled = 0;
+        while filled < head.len() {
+            match joined.read_at(at + filled as u64, &mut head[filled..])? {
+                0 => break,
+                count => filled += count,
+            }
+        }
+        Ok(StreamFormat::detect("", &head[..filled]))
+    }
+
+    /// Where the archive ends that this file opens as.
+    fn end(
+        self,
+        alone: &ArchiveSnapshot,
+        joined: &super::JoinedSource,
+        request: &OpenRequest<'_>,
+    ) -> Result<End, ArchiveError> {
+        if !lists_all(alone) {
+            return Ok(End::Further);
+        }
+        match alone.capabilities().provider.as_str() {
+            STREAM_PROVIDER => return self.end_of_stream(alone, joined, request),
+            // The list is at the end, or opening goes through all of the file.
+            "zip-rs" | "sevenz-rust2" | "tar-rs" | "rars" => return Ok(End::Here),
+            _ => {}
+        }
+        let end = alone
+            .entries
+            .iter()
+            .map(|entry| {
+                entry
+                    .local_header_offset
+                    .saturating_add(entry.compressed_size)
+            })
+            .max();
+        if end > Some(self.length) {
+            return Ok(End::Further);
+        }
+        // The first part of an archive can open as well when the list is at its
+        // start, so the entry whose data is stored last is read.
+        let files = alone.entries.iter();
+        let last = files
+            .filter(|entry| entry.kind == EntryKind::File && !entry.encrypted)
+            .max_by_key(|entry| entry.local_header_offset);
+        let Some(last) = last.filter(|last| last.size <= Self::LOOKED_AT) else {
+            return Ok(End::Here);
+        };
+        // The place of a partition was compared with the end of the file.
+        if alone.session.entry_window(last.id)?.is_some() {
+            return Ok(End::Here);
+        }
+        Ok(match Self::test(alone, last.id, request)? {
+            Some(report) => {
+                let damaged =
+                    |entry: &TestedEntry| matches!(entry.verdict, EntryVerdict::Damaged { .. });
+                if report.archive_damage.is_some() || report.entries.iter().any(damaged) {
+                    End::Further
+                } else {
+                    End::Here
+                }
+            }
+            None => End::Here,
+        })
+    }
+
+    /// A compressed file has no list, and few formats have a size at their end.
+    fn end_of_stream(
+        self,
+        alone: &ArchiveSnapshot,
+        joined: &super::JoinedSource,
+        request: &OpenRequest<'_>,
+    ) -> Result<End, ArchiveError> {
+        let format = Self::stream(joined, self.start)?;
+        // A part has the start of a compressed file only at the start of its
+        // set. So the next file with one is a file of its own as well.
+        if self.index > 0 || format.is_some() && Self::stream(joined, self.length)? == format {
+            return Ok(End::Here);
+        }
+        // Their size is known when the index at the end leads to the start.
+        let entry = alone.entries.first();
+        if matches!(format, Some(StreamFormat::Xz | StreamFormat::Lzip))
+            && entry.is_some_and(|entry| entry.container.size.is_some())
+        {
+            return Ok(End::Here);
+        }
+        let Some(entry) = entry.filter(|_| self.length <= Self::LOOKED_AT) else {
+            return Ok(End::Unknown);
+        };
+        let Some(report) = Self::test(alone, entry.id, request)? else {
+            return Ok(End::Unknown);
+        };
+        // A file that is damaged and has its end is a file of its own. Other
+        // data behind one is a sign that it goes on.
+        let early = StreamFailure::Truncated.to_string();
+        let ends_early = report.entries.iter().any(|entry| {
+            matches!(&entry.verdict, EntryVerdict::Damaged { reason } if reason.contains(&early))
+        });
+        Ok(if ends_early || alone.session.unlisted_part().is_some() {
+            End::Further
+        } else {
+            End::Here
+        })
+    }
+
+    /// Test one entry. `None` if that takes too much, or it cannot be tested.
+    fn test(
+        alone: &ArchiveSnapshot,
+        entry: EntryId,
+        request: &OpenRequest<'_>,
+    ) -> Result<Option<TestReport>, ArchiveError> {
+        let limits = StreamLimits {
+            max_entry_bytes: Self::DECODED,
+            max_total_bytes: Self::DECODED,
+            ..StreamLimits::user_started()
+        };
+        let mut report = |progress: TestProgress| {
+            request.progress.report(OpenProgress::bytes(
+                OpenPhase::Detecting,
+                progress.bytes_done,
+                None,
+            ));
+        };
+        let cancel = request.budget.cancellation();
+        let entries = BTreeSet::from([entry]);
+        match test_archive(
+            alone,
+            &entries,
+            IntegrityMode::Test,
+            &limits,
+            cancel,
+            &mut report,
+        ) {
+            Ok(report) => {
+                let is_known = report.stopped.is_none()
+                    && !(report.entries.iter())
+                        .any(|entry| matches!(entry.verdict, EntryVerdict::Skipped { .. }));
+                Ok(is_known.then_some(report))
+            }
+            Err(ArchiveError::Cancelled) => Err(ArchiveError::Cancelled),
+            Err(_) => Ok(None),
+        }
+    }
+
+    /// Whether the file can be the end of an archive and one by itself: these
+    /// formats have nothing at their start but the header of the first item.
+    fn can_be_a_rest(
+        self,
+        alone: &ArchiveSnapshot,
+        joined: &super::JoinedSource,
+    ) -> Result<bool, ArchiveError> {
+        let format = alone.capabilities().format.id.as_str();
+        let family = format.split('-').next().unwrap_or(format);
+        Ok(self.index > 0
+            && matches!(family, "tar" | "cpio" | "lha" | "arc")
+            && Self::stream(joined, self.start)?.is_none())
+    }
+
+    /// Whether the first file of the set is a complete archive, so that the
+    /// others are files of their own.
+    fn follows_a_whole_file(
+        self,
+        open: &dyn Fn(&Path) -> Result<ArchiveSnapshot, ArchiveError>,
+        joined: &super::JoinedSource,
+        request: &OpenRequest<'_>,
+    ) -> Result<bool, ArchiveError> {
+        let first = Self::at(joined, 0);
+        if let Some(format) = Self::stream(joined, 0)? {
+            if Self::stream(joined, first.length)? == Some(format) {
+                return Ok(true);
+            }
+            if first.length > Self::LOOKED_AT {
+                return Ok(false);
+            }
+        }
+        let files = joined.parts().files();
+        let Some(file) = files.first() else {
+            return Ok(false);
+        };
+        let first_file = match open(file.path()) {
+            Ok(snapshot) => snapshot,
+            Err(ArchiveError::Cancelled) => return Err(ArchiveError::Cancelled),
+            Err(_) => return Ok(false),
+        };
+        // Nothing says where these end, so the first part looks complete.
+        let has_end = !matches!(
+            first_file.capabilities().format.id.as_str(),
+            "cd-sectors" | "uefi" | "mbox"
+        );
+        Ok(has_end && first.end(&first_file, joined, request)? == End::Here)
+    }
+
+    /// Whether the archive in the joined files is the one of this file.
+    fn belongs(self, alone: &ArchiveSnapshot, joined: &ArchiveSnapshot) -> bool {
+        let sound = |snapshot: &ArchiveSnapshot| {
+            let entries = snapshot.entries.iter();
+            entries.filter(|entry| entry.warnings.is_empty()).count()
+        };
+        let is_damaged = |snapshot: &ArchiveSnapshot| snapshot.session.damage().is_some();
+        if self.index == 0 {
+            // The other files do not repair an archive that is damaged and has
+            // its end in this one.
+            let adds_nothing = same_entries(alone, joined)
+                && sound(alone) == sound(joined)
+                && is_damaged(alone) == is_damaged(joined);
+            return !adds_nothing && sound(joined) >= sound(alone);
+        }
+        // Its items are in the joined list behind the ones of the other files.
+        let Some(first) = alone.entries.first() else {
+            return lists_all(joined);
+        };
+        let at = self.start.saturating_add(first.local_header_offset);
+        let from = joined.entries.iter().position(|entry| {
+            entry.local_header_offset == at && entry.raw_name_hex == first.raw_name_hex
+        });
+        if let Some(from) = from.filter(|from| *from > 0) {
+            let rest = &joined.entries[from..];
+            let mut names = rest.iter().zip(&alone.entries);
+            return rest.len() >= alone.entries.len()
+                && names.all(|(joined, alone)| joined.raw_name_hex == alone.raw_name_hex);
+        }
+        !lists_all(alone) && lists_all(joined)
     }
 }
 
@@ -600,67 +897,6 @@ fn lists_all(snapshot: &ArchiveSnapshot) -> bool {
     session.damage().is_none()
         && !session.contents_in_doubt()
         && session.cautions().iter().all(has_end)
-}
-
-/// Whether `joined` has the entries of `alone` and more.
-fn goes_on(alone: &ArchiveSnapshot, joined: &ArchiveSnapshot) -> bool {
-    let mut names = alone.entries.iter().zip(&joined.entries);
-    alone.entries.len() < joined.entries.len()
-        && names.all(|(alone, joined)| alone.raw_name_hex == joined.raw_name_hex)
-}
-
-/// Whether the file has all of the archive. The first part of one can open as
-/// well when the list is at its start, so the entry whose data is stored last
-/// is read.
-fn is_complete(
-    snapshot: &ArchiveSnapshot,
-    request: &OpenRequest<'_>,
-) -> Result<bool, ArchiveError> {
-    if !lists_all(snapshot) {
-        return Ok(false);
-    }
-    let files = snapshot.entries.iter();
-    let last = files
-        .filter(|entry| entry.kind == EntryKind::File && !entry.encrypted)
-        .max_by_key(|entry| entry.local_header_offset);
-    let Some(last) = last else {
-        return Ok(true);
-    };
-    // The place of a partition was compared with the end of the file.
-    if snapshot.session.entry_window(last.id)?.is_some() {
-        return Ok(true);
-    }
-    let tested = test_archive(
-        snapshot,
-        &BTreeSet::from([last.id]),
-        IntegrityMode::Test,
-        &StreamLimits::user_started(),
-        request.budget.cancellation(),
-        &mut |progress| {
-            request.progress.report(OpenProgress::bytes(
-                OpenPhase::Detecting,
-                progress.bytes_done,
-                None,
-            ));
-        },
-    );
-    match tested {
-        Ok(report) => {
-            // A compressed file that is damaged and has its end is a file of
-            // its own. Other data behind one is a sign that it goes on.
-            let is_stream = snapshot.capabilities().provider == STREAM_PROVIDER;
-            let early = StreamFailure::Truncated.to_string();
-            let ends_early = report.entries.iter().any(|entry| match &entry.verdict {
-                EntryVerdict::Damaged { reason } => !is_stream || reason.contains(&early),
-                _ => false,
-            });
-            let has_more = ends_early || is_stream && !report.warnings.is_empty();
-            Ok(!has_more && report.archive_damage.is_none())
-        }
-        Err(ArchiveError::Cancelled) => Err(ArchiveError::Cancelled),
-        // What cannot be tested has no sign of an early end.
-        Err(_) => Ok(true),
-    }
 }
 
 /// The ways the selected file alone could be read, for Open As beside its

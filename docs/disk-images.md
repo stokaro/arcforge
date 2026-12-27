@@ -1111,7 +1111,9 @@ Opening checks the track layout: track numbers, modes and sector sizes,
 and that every track lies inside its file. Reading a raw data track checks
 each sector's sync pattern, address and mode, the two Mode 2 subheaders and
 its EDC; a Form 2 sector may leave its EDC zero. A damaged sector fails
-the read and names its number. Audio and 2048-byte sectors carry no
+the read and names its number. A file system is found by the first sectors of its
+track, so when the first one is damaged, the track is listed and does not open as a disc;
+in an image without a sheet, a wrong address there refuses the image. Audio and 2048-byte sectors carry no
 checks. Reading an ISZ image checks each zlib chunk's Adler-32 and each
 bzip2 chunk's CRCs. ECMA-130 describes the CD sector layouts.
 
