@@ -642,7 +642,7 @@ mod tests {
 
     #[test]
     fn a_canceled_pdf_ends_early() {
-        let canceled = |pdf: Arc<Vec<u8>>| {
+        let ends_with = |pdf: Arc<Vec<u8>>, reasons: &[&str]| {
             let stop = Stop::new();
             std::thread::scope(|scope| {
                 scope.spawn(|| {
@@ -653,7 +653,7 @@ mod tests {
                 let error = open(pdf, &Fonts::none(), &stop)
                     .and_then(|mut pdf| draw(&mut pdf, 0, &stop))
                     .unwrap_err();
-                assert_eq!(error, "PDF preview canceled.");
+                assert!(reasons.contains(&error.as_str()), "{error}");
                 assert!(started.elapsed() < Duration::from_secs(2));
             });
         };
@@ -667,13 +667,20 @@ mod tests {
             let node = format!("<< /Type /Pages /Kids {next} 0 R >>");
             tree.push(format!("[{node} {node}]"));
         }
-        canceled(pdf_with_objects(&tree));
+        // A fast computer comes to the limit for pages before the stop.
+        ends_with(
+            pdf_with_objects(&tree),
+            &[
+                "PDF preview canceled.",
+                "This PDF has too many pages to preview.",
+            ],
+        );
 
         // The end of the image could be at each of these places.
         let mut contents = b"BI /W 1 /H 1 /BPC 8 /CS /G ID ".to_vec();
         contents.extend(b"EI \xFF".repeat(2_000_000));
         let contents = stream("/Filter /FlateDecode", &deflated(&contents));
-        canceled(page_with(contents, "", &[]));
+        ends_with(page_with(contents, "", &[]), &["PDF preview canceled."]);
     }
 
     #[test]
