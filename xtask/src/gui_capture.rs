@@ -23,6 +23,7 @@ mod native_workspace;
 mod nested;
 #[cfg(target_os = "macos")]
 mod outline_scroll;
+mod previews;
 mod storage;
 pub(crate) mod type_capture;
 mod workflows;
@@ -236,6 +237,10 @@ const SCENES: &[(&str, Option<&str>)] = &[
     // ZIP of scene 101 until it asks about the macOS metadata (#1108).
     (choices::METADATA_SETTING_SCENE, None),
     (choices::METADATA_QUESTION_SCENE, None),
+    // The Inspector with a picture that is cut off (#1122) and with a PDF
+    // whose second page is broken (#1129).
+    (previews::PICTURE_SCENE, None),
+    (previews::PDF_SCENE, None),
     // Scene 119 opens the demo ZIP, and scene 150 keeps it.
     ("119-archive-conversion-review", None),
     // The rendered Markdown preview (#330), Direct Mode (#102) and Collect
@@ -2125,6 +2130,7 @@ fn capture(
                 // Add this only now so it cannot change the earlier Files captures.
                 evidence["nested_archive_fixture"] = nested::write_fixture(directory)?;
                 evidence["open_choice_fixture"] = choices::write_fixture(directory)?;
+                evidence["damaged_preview_fixture"] = previews::write_fixture(directory)?;
             }
             if matches!(
                 *scene,
@@ -2275,6 +2281,8 @@ fn capture(
     evidence["nested_archive_fixture"]["unchanged_after_capture"] = json!(true);
     choices::verify_fixture(directory, &evidence["open_choice_fixture"])?;
     evidence["open_choice_fixture"]["unchanged_after_capture"] = json!(true);
+    previews::verify_fixture(directory, &evidence["damaged_preview_fixture"])?;
+    evidence["damaged_preview_fixture"]["unchanged_after_capture"] = json!(true);
     verify_volume_fixtures(directory, &volume_hashes, Some(&repair_source_hash))?;
     evidence["volume_set_fixture"]["unchanged_after_capture"] = json!(true);
     evidence["recovery_set_fixture"]["unchanged_and_missing_volume_not_rebuilt"] = json!(true);
@@ -3351,6 +3359,8 @@ fn validate_scene(
         choices::validate_formats(value)?;
     } else if scene == choices::METADATA_SETTING_SCENE {
         choices::validate_metadata_setting(value)?;
+    } else if matches!(scene, previews::PICTURE_SCENE | previews::PDF_SCENE) {
+        previews::validate(value, scene)?;
     } else if scene == "85-volume-set-info" {
         validate_volume_set_info_state(value)?;
     } else if matches!(

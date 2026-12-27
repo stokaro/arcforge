@@ -37,6 +37,8 @@ crates/core/src/archive/passphrase/eff_large_wordlist.txt -whitespace
 # part of what the tests read.
 tests/fixtures/mail/** -text -whitespace
 tests/fixtures/thebat/*.tbb binary
+# The table in a PDF has the byte positions of its objects.
+tests/fixtures/previews/* binary
 
 # Keep the Mac fixtures as the tools of macOS wrote them.
 tests/fixtures/mac-files/** -text -whitespace

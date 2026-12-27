@@ -22,6 +22,7 @@ mod new_archive;
 mod operations;
 mod passwords;
 mod preparation;
+mod previews;
 mod rar;
 mod rar_edit;
 mod recovery;
@@ -44,6 +45,7 @@ pub use operations::ReadyOperations;
 pub(crate) use operations::{CaptureGate, OperationsCapture};
 pub use passwords::ReadyPassword;
 pub use preparation::ReadyPreparation;
+pub use previews::ReadyDamagedPreview;
 #[cfg(test)]
 pub(crate) use rar::LONG_TAR_FIXTURE;
 pub use rar::ReadyOpenStatus;
@@ -407,6 +409,10 @@ pub enum Scene {
     MacMetadataSetting,
     /// What an extraction then asks, once it found macOS metadata.
     MacMetadataQuestion,
+    /// A picture of which a third is missing, in the Inspector (#1122).
+    DamagedPicture,
+    /// A PDF whose second page is broken, in the Inspector (#1129).
+    DamagedPdf,
     /// `Documents/Release-notes.md` in its rendered view (#330).
     RenderedMarkdown,
     /// The alert before Direct Mode turns on for a copy of the demo
@@ -597,6 +603,8 @@ impl Scene {
         Self::OpenChoice,
         Self::MacMetadataSetting,
         Self::MacMetadataQuestion,
+        Self::DamagedPicture,
+        Self::DamagedPdf,
         Self::ConversionReview,
         // The macOS frames of these come from runs of the packaged app.
         #[cfg(not(target_os = "macos"))]
@@ -773,6 +781,8 @@ impl Scene {
             Self::OpenChoice => "167-open-choice",
             Self::MacMetadataSetting => "170-macos-metadata-setting",
             Self::MacMetadataQuestion => "171-macos-metadata-question",
+            Self::DamagedPicture => "188-damaged-picture",
+            Self::DamagedPdf => "189-damaged-pdf",
             Self::RenderedMarkdown => "150-rendered-markdown",
             Self::DirectModeAlert => "151-direct-mode-alert",
             Self::DirectModeRename => "152-direct-mode-rename",
@@ -995,6 +1005,8 @@ pub enum ReadyScene {
         snapshot_id: String,
         alert: ReadyInputAlert,
     },
+    /// Scenes 188 and 189: a damaged picture and a PDF with a broken page.
+    DamagedPreview(ReadyDamagedPreview),
     Add(ReadyAdd),
     AddPicker(ReadyAdd),
     SaveReview(ReadySaveReview),
@@ -2240,6 +2252,9 @@ impl ArchiveWorkspace {
             Scene::MacMetadataSetting => return self.prepare_metadata_setting_capture(context),
             Scene::MacMetadataQuestion => {
                 return self.prepare_metadata_question_capture(context, saved_copy);
+            }
+            Scene::DamagedPicture | Scene::DamagedPdf => {
+                return self.prepare_damaged_preview_capture(scene, context, saved_copy);
             }
             Scene::DirectModeAlert | Scene::DirectModeRename => {
                 return self.prepare_direct_mode_capture(scene, context, saved_copy);
