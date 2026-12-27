@@ -2079,6 +2079,19 @@ pub(super) const SAVE_ACTION: &str = "Saving the archive";
 const MAX_OPEN_READS: usize = 3;
 const MAX_PREVIEW_READS: usize = 2;
 
+/// A test opens this name to see what a panic in a job does.
+#[cfg(test)]
+const PANICS: &str = "panics.test";
+
+#[cfg(test)]
+fn asked_to_panic(request: &Request) -> bool {
+    request
+        .task
+        .paths()
+        .iter()
+        .any(|path| path.ends_with(PANICS))
+}
+
 /// These reads have no user-visible output until their reply is accepted.
 /// Each can keep a decoder and a private copy if a system call stalls.
 struct ReadJobs {
@@ -2138,9 +2151,11 @@ impl ReadJobs {
                 let ticket = request.ticket;
                 // The window waits for the reply, so a panic sends one too.
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    #[cfg(test)]
+                    assert!(!asked_to_panic(&request), "a test asked for it");
                     complete(&request, &report, &access)
                 }))
-                .unwrap_or_else(|_| Err(ArchiveError::Io("archive worker stopped".into())));
+                .unwrap_or_else(|_| Err(ArchiveError::Io(super::queue::LOST.into())));
                 drop(request);
                 // A worker waiting to deliver a result still uses a slot.
                 let _ = outcome.send(Reply { ticket, result });
@@ -2345,6 +2360,10 @@ impl Worker {
             .spawn(move || {
                 while let Ok(request) = incoming.recv() {
                     let report = reporter(&request, &worker_progress, &context);
+                    // A panic ends this thread. The window sees that the channel
+                    // is closed, says it, and starts another worker.
+                    #[cfg(test)]
+                    assert!(!asked_to_panic(&request), "a test asked for it");
                     let result = complete(&request, &report, &access);
                     if outgoing
                         .send(Reply {
@@ -4276,6 +4295,62 @@ mod tests {
                 memory: None,
             },
         }
+    }
+
+    fn reply_of(worker: &mut Worker, request: Request) -> Result<Reply, ArchiveError> {
+        let ticket = request.ticket;
+        worker.submit(request)?;
+        for _ in 0..6000 {
+            if let Some(reply) = (worker.poll()?.into_iter()).find(|reply| reply.ticket == ticket) {
+                return Ok(reply);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("the worker gave no answer");
+    }
+
+    fn lost<T>(result: &Result<T, ArchiveError>) -> bool {
+        matches!(result, Err(ArchiveError::Io(reason)) if reason == super::super::queue::LOST)
+    }
+
+    fn open_of(number: u64, file: PathBuf) -> Request {
+        let mut request = request(number);
+        if let Task::Open { path, .. } = &mut request.task {
+            *path = file;
+        }
+        request
+    }
+
+    /// A defect in the reader of one format ends the open of that file, and nothing
+    /// else.
+    #[test]
+    fn a_panic_ends_only_its_own_job() {
+        let new = || Worker::new(egui::Context::default(), Access::default()).unwrap();
+        let mut worker = new();
+        let broken = open_of(1, PANICS.into());
+        assert!(lost(&reply_of(&mut worker, broken).unwrap().result));
+        // The next one is answered as ever.
+        assert!(!lost(&reply_of(&mut worker, request(2)).unwrap().result));
+        // The worker for the other jobs is gone after a panic. The window is told, and
+        // starts a new one.
+        let mut broken = request(3);
+        broken.task = Task::TestFile {
+            path: PANICS.into(),
+        };
+        assert!(reply_of(&mut worker, broken).is_err());
+        assert!(!lost(&reply_of(&mut new(), request(4)).unwrap().result));
+    }
+
+    /// The index of these XZ streams has 4 bytes by their footers (#1137).
+    #[test]
+    fn an_xz_file_with_a_wrong_footer_opens() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("footer.xz");
+        let stream = b"\xfd7zXZ\0\0\x04\xe6\xd6\xb4\x46\0\0\0\0\xba\x65\xaf\xb6\0\0\0\0\0\x04YZ";
+        std::fs::write(&file, stream.repeat(2)).unwrap();
+        let mut worker = Worker::new(egui::Context::default(), Access::default()).unwrap();
+        let result = reply_of(&mut worker, open_of(1, file)).unwrap().result;
+        assert!(result.is_ok(), "{:?}", result.err());
     }
 
     #[test]

@@ -60,6 +60,9 @@ pub struct ExtractionMetadataItem {
 pub struct ExtractionMetadataReport {
     pub modification_times_restored: u64,
     pub permissions_restored: u64,
+    /// Files for which the archive has no time, or one that no calendar has. They
+    /// keep the time of the extraction.
+    pub files_without_time: u64,
 }
 
 impl ExtractionEntryMetadata {
@@ -103,6 +106,13 @@ impl ExtractionEntryMetadata {
     }
 
     pub(super) fn restore_file(self, file: &File, path: &str) -> AppliedMetadata {
+        AppliedMetadata {
+            unknown_time: self.modification_time == ExtractionTimeAction::Unknown,
+            ..self.restore_open(file, path)
+        }
+    }
+
+    fn restore_open(self, file: &File, path: &str) -> AppliedMetadata {
         self.apply(
             path,
             |time| set_file_time(file, time),
@@ -122,7 +132,7 @@ impl ExtractionEntryMetadata {
             ExtractionPermissionsAction::Restore { .. }
         ) && let Ok(handle) = directory.open(".")
         {
-            return self.restore_file(&handle, path);
+            return self.restore_open(&handle, path);
         }
         self.apply(
             path,
@@ -201,6 +211,8 @@ pub(super) struct AppliedMetadata {
     /// The modification time restored and read back.
     time: Option<SystemTime>,
     mode: bool,
+    /// It is a file, and the archive has no time for it.
+    unknown_time: bool,
     /// A streamed entry can be the source of a hard link later in the archive.
     pub(super) identity: Option<Identity>,
     warnings: Vec<String>,
@@ -212,6 +224,7 @@ pub(super) struct AppliedMetadata {
 pub(super) struct Restored {
     pub(super) time: Option<SystemTime>,
     pub(super) mode: bool,
+    pub(super) unknown_time: bool,
 }
 
 impl AppliedMetadata {
@@ -255,6 +268,7 @@ impl AppliedMetadata {
         Restored {
             time: self.time,
             mode: self.mode,
+            unknown_time: self.unknown_time,
         }
     }
 
@@ -262,6 +276,7 @@ impl AppliedMetadata {
         if let Some(counts) = &mut report.metadata {
             counts.modification_times_restored += u64::from(self.time.is_some());
             counts.permissions_restored += u64::from(self.mode);
+            counts.files_without_time += u64::from(self.unknown_time);
         }
         report.warnings.extend(self.warnings);
     }

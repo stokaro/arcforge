@@ -2227,6 +2227,13 @@ fn placement_lines(report: &ExtractionReport) -> String {
             "Permission modes restored: {}",
             metadata.permissions_restored
         );
+        if metadata.files_without_time > 0 {
+            let _ = writeln!(
+                text,
+                "Files without a usable time in the archive: {} (they have the time of the extraction)",
+                metadata.files_without_time
+            );
+        }
     }
     if let Some(policy) = report.metadata_policy {
         let _ = writeln!(text, "{}", policy.summary);

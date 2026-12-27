@@ -5186,8 +5186,7 @@ impl<'p> Output<'_, 'p> {
         let restore = self
             .options
             .preserve_metadata
-            .then(|| ExtractionEntryMetadata::from_entry(archived))
-            .filter(|metadata| metadata.has_restorable_fields());
+            .then(|| ExtractionEntryMetadata::from_entry(archived));
         // A hard link or copy may name this file: keep its identity.
         let track = self.links.is_source(entry.entry_id);
         let (parent, name) = split_path(&entry.path);

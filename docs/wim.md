@@ -63,7 +63,9 @@ afc list new.wim --sidecar base.wim=/images/2025.wim --sidecar base2.wim=/images
 The names before `=` are always `base.wim`, `base2.wim` and so on, whatever the
 files are called. The data is compared with the SHA-1 in the new WIM, so a wrong
 base gives no wrong files. The app shows the warning, and has no way to choose the
-other WIM yet. Such a WIM is read only.
+other WIM yet. With the other WIM chosen, the archive cannot be changed. Without it,
+a save works: it copies what the file has, and the new WIM is based on the same other
+WIM as before.
 
 ## Extract
 

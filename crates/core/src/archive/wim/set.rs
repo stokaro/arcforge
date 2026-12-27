@@ -406,12 +406,25 @@ fn join_parts(
 /// where the rest is.
 pub(super) const BASE: &str = "base.wim";
 
+/// The file as it was chosen, for an error, and what it is.
+type Base = (Arc<PartFile>, WimFile, Header);
+
+/// An error about the data of a chosen file, which has to name it.
+fn refused(file: &PartFile, what: &str, error: ArchiveError) -> ArchiveError {
+    match &error {
+        ArchiveError::InvalidArchive(problem) => file
+            .refused_choice(&format!("{what}: {problem}"))
+            .unwrap_or(error),
+        _ => error,
+    }
+}
+
 /// The files that the user chose for the image to be based on: `base.wim`, then
 /// `base2.wim` and so on when that is based on another one.
 fn bases(
     (parts, access): (&Arc<Parts>, &SidecarAccess),
     cancel: &CancellationToken,
-) -> Result<Vec<(WimFile, Header)>, ArchiveError> {
+) -> Result<Vec<Base>, ArchiveError> {
     let mut chain = vec![access.selected];
     let mut bases = Vec::new();
     for number in 1..=u16::MAX {
@@ -424,18 +437,10 @@ fn bases(
         cancel.check()?;
         let file = parts.resolve(SidecarKind::BackingFile, reference, &chain, &access.budget)?;
         let wim = part_cabinet(Arc::clone(&file), &shown);
-        let header = match read_header(&wim) {
-            Ok(header) => header,
-            Err(ArchiveError::InvalidArchive(problem)) => {
-                let problem = format!("is not a WIM file: {problem}");
-                return Err(file
-                    .refused_choice(&problem)
-                    .unwrap_or(ArchiveError::InvalidArchive(problem)));
-            }
-            Err(error) => return Err(error),
-        };
+        let header =
+            read_header(&wim).map_err(|error| refused(&file, "is not a WIM file", error))?;
         chain.push(file.key());
-        bases.push((wim, header));
+        bases.push((file, wim, header));
     }
     Ok(bases)
 }
@@ -474,8 +479,14 @@ pub(super) fn open(
         damage: Vec::new(),
     };
     let cancel = || opening.cancel.check();
-    for (part, (file, header)) in files.into_iter().chain(bases).enumerate() {
+    let own = files.len();
+    for (part, (file, header)) in files.into_iter().enumerate() {
         read_part(&mut set, part, file, header, opening, decoding, &cancel)?;
+    }
+    for (number, (chosen, file, header)) in bases.into_iter().enumerate() {
+        let part = own + number;
+        read_part(&mut set, part, file, header, opening, decoding, &cancel)
+            .map_err(|error| refused(&chosen, "is damaged", error))?;
     }
     // Only the data of a base counts, and not the images in it.
     set.images.retain(|(part, _)| *part < usize::from(total));

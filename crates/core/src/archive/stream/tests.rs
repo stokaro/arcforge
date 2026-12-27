@@ -2004,6 +2004,43 @@ fn xz_checks_every_stream_and_every_index_record() {
     assert_eq!(report.outcome, TestOutcome::Damaged);
 }
 
+/// The footer says how long the index is (#1137). One of 4 bytes has no room for any of
+/// its fields and ended the program. `xz -t` refuses all of these.
+#[test]
+fn xz_footers_with_a_wrong_size_of_the_index_are_damage() {
+    let corpus = corpus();
+    let healthy = &corpus.get("xz/crc64.xz").bytes;
+    let with_size = |backward: u32| {
+        let mut bytes = healthy.clone();
+        let footer = bytes.len() - 12;
+        bytes[footer + 4..footer + 8].copy_from_slice(&backward.to_le_bytes());
+        let crc = crc32fast::hash(&bytes[footer + 4..footer + 10]);
+        bytes[footer..footer + 4].copy_from_slice(&crc.to_le_bytes());
+        bytes
+    };
+    let right = (xz_index(healthy).1 / 4 - 1) as u32;
+    assert_eq!(&with_size(right), healthy);
+    let short = b"\xfd7zXZ\0\0\x04\xe6\xd6\xb4\x46\0\0\0\0\xba\x65\xaf\xb6\0\0\0\0\0\x04YZ";
+    let mut files = vec![short.to_vec(), [&healthy[..], short].concat()];
+    files.extend([right + 1, right - 1, 0, 1, u32::MAX].map(with_size));
+    let folder = Folder::new();
+    for (at, bytes) in files.iter().enumerate() {
+        assert_eq!(facts_of(StreamFormat::Xz, bytes).size, None, "{at}");
+        assert!(decode_all(StreamFormat::Xz, bytes).is_err(), "{at}");
+        let snapshot = open(&folder.write(&format!("{at}.xz"), bytes)).unwrap();
+        let report = test_archive(
+            &snapshot,
+            &BTreeSet::new(),
+            IntegrityMode::Test,
+            &StreamLimits::user_started(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(report.outcome, TestOutcome::Damaged, "{at}");
+    }
+}
+
 #[test]
 fn xz_sizes_come_from_a_bounded_walk_back_through_the_indexes() {
     let corpus = corpus();

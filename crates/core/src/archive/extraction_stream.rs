@@ -995,6 +995,9 @@ impl Writer<'_, '_> {
             counts.modification_times_restored = counts
                 .modification_times_restored
                 .saturating_sub(u64::from(restored.time.is_some()));
+            counts.files_without_time = counts
+                .files_without_time
+                .saturating_sub(u64::from(restored.unknown_time));
         }
     }
 
@@ -1772,7 +1775,6 @@ impl Writer<'_, '_> {
             .options
             .preserve_metadata
             .then(|| ExtractionEntryMetadata::from_entry(entry))
-            .filter(|metadata| metadata.has_restorable_fields())
         {
             let (parent, name) = split_path(path);
             let directory = open_path(self.root_dir, parent)?;
@@ -1951,7 +1953,6 @@ impl Writer<'_, '_> {
             .options
             .preserve_metadata
             .then(|| ExtractionEntryMetadata::from_entry(entry))
-            .filter(|metadata| metadata.has_restorable_fields())
         {
             let applied = metadata.restore_file(&file, path);
             let state = (applied.restored(), applied.identity);

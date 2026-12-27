@@ -115,7 +115,8 @@ decodes a block with several filters before LZMA2, through `StreamFilters` in
 the sizes that its header has. [`src/xz.rs`](vendor/lzma-rust2/src/xz.rs)
 checks a block header in one place for all readers. It refuses a number with
 more bytes than it needs and an impossible packed size, and reports an unknown
-filter or field as unsupported. In [`src/decoder.rs`](vendor/lzma-rust2/src/decoder.rs),
+filter or field as unsupported. All readers compare the size of the index in the
+footer with the index. In [`src/decoder.rs`](vendor/lzma-rust2/src/decoder.rs),
 ArcForge requests inlining for `LengthCoder::decode` on ARM64 in the
 [LZMA and LZMA2 decoding loop](research/linux-archive-folder/solid/README.md).
 For Linux and macOS on ARM64, ArcForge also specializes forward bit trees

@@ -237,6 +237,18 @@ fn a_wim_extracts_with_the_one_that_it_is_based_on() {
         &["--sidecar", &choice(&wrong)],
     );
     assert_eq!(refused.0, Some(18), "{}", refused.1);
+    // The header is there, and the list of the data is not.
+    let cut = fixture.0.join("cut.wim");
+    let bytes = fs::read(&base).unwrap();
+    let list = u64::from_le_bytes(bytes[56..64].try_into().unwrap());
+    fs::write(&cut, &bytes[..list as usize + 9]).unwrap();
+    let refused = extract_text(
+        &archive,
+        &fixture.0.join("no"),
+        &["--sidecar", &choice(&cut)],
+    );
+    assert_eq!(refused.0, Some(18), "{}", refused.1);
+    assert!(refused.1.contains("cut.wim” is damaged"), "{}", refused.1);
 }
 
 /// A clock that is set forward never shows the times between.
