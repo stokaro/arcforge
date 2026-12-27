@@ -3005,6 +3005,8 @@ With `--preserve-metadata`, or **Extract with Metadata** in the app, every forma
 
 - A time without a time zone is taken for the local time of this computer, with the clock change that was in force on that day, as other programs do. This is so for the DOS time of a ZIP, and for ACE, ARC, ARJ from DOS and Windows, CAB, InstallShield, LHA, the setup programs, FAT and HFS volumes, MacBinary and StuffIt. The plan has the action `restore_local` for them. On a computer in another time zone the same file gets another moment, and the same time of day.
 - A time stops nothing. One that no clock showed, because the clock was set forward over it, is taken as if the clock had gone on, so the file gets the time an hour later. Of two moments with one time, when the clock is set back, the first counts. A time that the destination cannot hold is named in the report, and the file is written. FAT keeps steps of two seconds.
+- The report has the number of files for which the archive has no time, or one that no calendar has, such as day 0. They keep the time of the extraction.
+- A symbolic link does not get its time.
 
 Without that choice files get the time of the extraction.
 

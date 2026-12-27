@@ -1759,3 +1759,33 @@ fn a_decompressed_file_gets_the_time_of_its_gzip_header() {
     let since = modified.unwrap().duration_since(std::time::UNIX_EPOCH);
     assert_eq!(since.unwrap().as_secs(), 1_600_000_001);
 }
+
+/// Day 0 of month 0 is no date. The file is written, and the report counts it.
+#[test]
+fn a_file_with_an_impossible_time_is_counted() {
+    let mut bytes = corpus("zipapp.pyz");
+    for (signature, offset) in [(b"PK\x03\x04", 12), (b"PK\x01\x02", 14)] {
+        let at = bytes.windows(4).position(|found| found == signature);
+        let at = at.unwrap() + offset;
+        bytes[at..at + 2].fill(0);
+    }
+    let file = TempArchive::new(&bytes);
+    let report = extract_archive_with(
+        &file.open(),
+        &ExtractionSelection::All,
+        &file.directory.join("out"),
+        &ExtractionOptions {
+            preserve_metadata: true,
+            ..ExtractionOptions::default()
+        },
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert!(report.is_complete(), "{report:?}");
+    let metadata = report.metadata.unwrap();
+    let files = report.files_written;
+    assert_eq!(metadata.files_without_time, 1);
+    assert_eq!(metadata.modification_times_restored, files - 1);
+}
