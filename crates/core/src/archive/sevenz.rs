@@ -762,15 +762,14 @@ fn kind(record: &SevenZipEntry) -> EntryKind {
     let from_input = super::data_of_input(mode, record.size);
     // p7zip and 7-Zip extend Windows attributes with Unix mode in the high
     // word. The data of a Windows reparse point is not text, so that is no
-    // link here.
-    if record.is_anti_item
-        || (record.has_windows_attributes && record.windows_attributes & 0x400 != 0)
-    {
-        EntryKind::Special
-    } else if unix_mode(record).is_some_and(|mode| mode & 0o170_000 == 0o120_000)
+    // link here. py7zr gives its links of Unix both marks.
+    let unix_link = unix_mode(record).is_some_and(|mode| mode & 0o170_000 == 0o120_000)
         && record.has_stream
-        && !record.is_directory
-    {
+        && !record.is_directory;
+    let reparse = record.has_windows_attributes && record.windows_attributes & 0x400 != 0;
+    if record.is_anti_item || reparse && !unix_link {
+        EntryKind::Special
+    } else if unix_link {
         EntryKind::Symlink
     } else if record.has_windows_attributes
         && !(from_input || matches!(mode & 0o170_000, 0 | 0o100_000 | 0o040_000))

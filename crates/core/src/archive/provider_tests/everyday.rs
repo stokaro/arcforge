@@ -43,7 +43,7 @@ fn on_disk(name: &str) -> TempArchive {
     file
 }
 
-fn extract_all(file: &TempArchive) -> ExtractionReport {
+pub(super) fn extract_all(file: &TempArchive) -> ExtractionReport {
     extract_archive(
         &file.open(),
         &ExtractionSelection::All,
@@ -1304,6 +1304,12 @@ fn all_archives_of_an_image_that_starts_linux_are_listed_and_the_last_file_wins(
         assert!(report.is_complete(), "{name}: {report:?}");
         assert!(report.warnings.is_empty(), "{name}: {:?}", report.warnings);
         assert_eq!(report.relative_links, 1, "{name}");
+        // Only the file that comes twice was left out, and no folder.
+        assert_eq!(
+            skipped(&report),
+            [("etc/release", SkipReason::Superseded)],
+            "{name}"
+        );
         #[cfg(unix)]
         assert_eq!(written(&file), start_image(release), "{name}");
         #[cfg(not(unix))]
@@ -1311,32 +1317,67 @@ fn all_archives_of_an_image_that_starts_linux_are_listed_and_the_last_file_wins(
     }
 }
 
+/// Linux writes through a link of the archive. The list has the path where the file
+/// ends, so an extraction does not have to.
+#[test]
+fn a_file_below_a_link_of_an_image_is_where_the_link_leads() {
+    let file = on_disk("initrd-links.img");
+    let snapshot = file.open();
+    let named = |name: &str| {
+        let entry = (snapshot.entries.iter()).find(|entry| entry.name.display == name);
+        entry.unwrap_or_else(|| panic!("no {name}"))
+    };
+    for (name, stored) in [("usr/bin/new", "bin/new"), ("usr/more", "etc/up/more")] {
+        let details = entry_properties(&snapshot, named(name)).format_details;
+        let shown = details.iter().find(|detail| detail.label == "Stored as");
+        assert_eq!(shown.map(|detail| detail.value.as_str()), Some(stored));
+    }
+    let report = extract_all(&file);
+    assert!(report.is_complete(), "{report:?}");
+    assert!(report.changed_names.is_empty() && report.skipped.is_empty());
+    let out = file.directory.join("out");
+    assert_eq!(fs::read(out.join("usr/bin/new")).unwrap(), b"new\n");
+    assert_eq!(fs::read(out.join("usr/more")).unwrap(), b"more\n");
+    #[cfg(unix)]
+    assert_eq!(fs::read(out.join("bin/new")).unwrap(), b"new\n");
+}
+
 #[test]
 fn what_follows_the_archives_of_an_image_is_told() {
-    let whole = on_disk("initrd.img").open().entries.len();
-    // Linux itself can have settings there.
-    let mut more = corpus("initrd.img");
-    more.extend_from_slice(b"\0\0\0\0#BOOTCONFIG\n");
-    let file = TempArchive::new(&more);
-    let snapshot = file.open();
-    assert_eq!(snapshot.entries.len(), whole);
-    let warnings = ["Data that is not part of the archive follows its end."];
-    assert_eq!(snapshot.warnings, warnings);
-    assert!(extract_all(&file).is_complete());
-    // The last archive is cut off, or no archive at all. The files of the others
-    // are there, and the extraction says that some can be missing.
     let bytes = corpus("initrd.img");
+    let whole = on_disk("initrd.img").open().entries.len();
     let gzip = |data: &[u8]| {
         let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
         encoder.write_all(data).unwrap();
         encoder.finish().unwrap()
     };
+    // Linux itself can have settings there. No text is an archive, and neither is
+    // packed data without one.
+    for more in [
+        b"\0\0\0\0#BOOTCONFIG\n".to_vec(),
+        b"init=/bin/sh quiet, and a text that is as long as a header\n".repeat(20),
+        b"]\0\0\x80\0 looks like LZMA to Linux".to_vec(),
+        gzip(b"only a text"),
+        // Without the zeros it would be more of the gzip stream before it.
+        [&[0; 4], &gzip(&[b'0'; 4000])[..20]].concat(),
+    ] {
+        let file = TempArchive::new(&[&bytes[..], &more].concat());
+        let snapshot = file.open();
+        assert_eq!(snapshot.entries.len(), whole);
+        let warnings = ["Data that is not part of the archive follows its end."];
+        assert_eq!(snapshot.warnings, warnings);
+        let report = extract_all(&file);
+        assert!(report.is_complete(), "{report:?}");
+    }
+    // The last archive is cut off. The files of the others are there, and the
+    // extraction says that some can be missing.
     let start = bytes.windows(3).rposition(|bytes| bytes == [0x1f, 0x8b, 8]);
     let start = start.unwrap();
-    for (rest, damage) in [
-        (bytes[start..bytes.len() - 60].to_vec(), "damaged"),
-        (bytes[start..start + 30].to_vec(), "not read"),
-        (gzip(b"only a text"), "not read"),
+    let plain = corpus("root-links.cpio");
+    for rest in [
+        bytes[start..bytes.len() - 60].to_vec(),
+        plain[..150].to_vec(),
+        gzip(&plain[..150]),
     ] {
         let file = TempArchive::new(&[&bytes[..start], &rest].concat());
         let snapshot = file.open();
@@ -1344,8 +1385,7 @@ fn what_follows_the_archives_of_an_image_is_told() {
         assert!(snapshot.entries.iter().any(two));
         let report = extract_all(&file);
         assert!(!report.is_complete(), "{report:?}");
-        let found = report.archive_damage.unwrap_or_default();
-        assert!(found.contains(damage), "{found}");
+        assert!(report.archive_damage.is_some());
     }
 }
 

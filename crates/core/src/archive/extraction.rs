@@ -1309,15 +1309,16 @@ fn selected_ids(
 }
 
 /// The selected entries a later selected entry with the same path replaces,
-/// in an archive whose later entries replace earlier ones.
+/// in an archive whose later entries replace earlier ones. Each has whether both
+/// are folders, which is one folder that comes again, and nothing that is left out.
 fn superseded(
     snapshot: &ArchiveSnapshot,
     ids: &BTreeSet<EntryId>,
     limits: &ExtractionLimits,
     cancel: &CancellationToken,
     started: Instant,
-) -> Result<HashSet<EntryId>, ArchiveError> {
-    let mut superseded = HashSet::new();
+) -> Result<HashMap<EntryId, bool>, ArchiveError> {
+    let mut superseded = HashMap::new();
     if !snapshot.session.later_entries_replace() {
         return Ok(superseded);
     }
@@ -1327,8 +1328,13 @@ fn superseded(
         let entry = entry_by_id(snapshot, id)?;
         let path = entry.name.display.trim_end_matches('/');
         if let Some(earlier) = latest.insert(path, id) {
-            superseded.insert(earlier);
+            superseded.insert(earlier, false);
         }
+    }
+    for (id, same_folder) in &mut superseded {
+        let entry = entry_by_id(snapshot, *id)?;
+        let last = latest[entry.name.display.trim_end_matches('/')];
+        *same_folder = entry.is_directory && entry_by_id(snapshot, last)?.is_directory;
     }
     Ok(superseded)
 }
@@ -1682,7 +1688,7 @@ fn build_plan(
         PlanNames::OwnFirst => {
             let paths = ids
                 .iter()
-                .filter(|id| !superseded.contains(id))
+                .filter(|id| !superseded.contains_key(id))
                 .filter_map(|&id| snapshot.entry(id))
                 .filter(|entry| !(layout.flatten && entry.kind == EntryKind::Directory))
                 .map(|entry| {
@@ -1745,7 +1751,7 @@ fn build_plan(
             && apple_double_describes(archived).is_some();
         if let Names::InOrder(order) = &mut names {
             order::detach(order, &mut nodes, layout.rules, (archived, directory));
-            if (superseded.contains(&id)
+            if (superseded.contains_key(&id)
                 || snapshot.session.extraction_skip(id) == Some(SkipReason::LinkUnresolved))
                 && takes_a_name(snapshot, entry, layout.apple_double, limits)
             {
@@ -1759,12 +1765,14 @@ fn build_plan(
                 unwritten.insert(id);
             }
         }
-        if superseded.contains(&id) {
-            plan.skipped.push(SkippedOutput {
-                entry_id: Some(id),
-                path: entry.name.display.clone(),
-                reason: SkipReason::Superseded,
-            });
+        if let Some(&same_folder) = superseded.get(&id) {
+            if !same_folder {
+                plan.skipped.push(SkippedOutput {
+                    entry_id: Some(id),
+                    path: entry.name.display.clone(),
+                    reason: SkipReason::Superseded,
+                });
+            }
             continue;
         }
         if let Some(reason) = snapshot.session.extraction_skip(id) {

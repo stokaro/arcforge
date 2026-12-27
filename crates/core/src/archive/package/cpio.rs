@@ -692,6 +692,7 @@ pub(super) fn open(opening: &Opening<'_>) -> Result<Contents, ArchiveError> {
     contents.fact("Compression", found.streams.join(", "));
     // An image that starts Linux has an `init`. Any other CPIO can be of a folder.
     contents.from_top = found.init;
+    below_links(opening, &mut contents)?;
     if found.archives > 1 {
         contents.fact(
             "Archives",
@@ -717,6 +718,171 @@ pub(super) fn open(opening: &Opening<'_>) -> Result<Contents, ArchiveError> {
         });
     }
     Ok(contents)
+}
+
+/// How many links of a path are followed, as in Linux.
+const MAX_LINKS: usize = 40;
+/// The longest path in Linux, here with all links that are followed.
+const MAX_PATH: usize = 4096;
+
+/// Give a member below a symbolic link of the archive the path that the link leads
+/// to. Linux writes it there: with `lib` a link to `usr/lib`, `lib/a` is
+/// `usr/lib/a`. An extraction writes nothing through a link, so the list has the
+/// path. It never leads out of the archive: a member whose path would, or has too
+/// many links, keeps its own.
+fn below_links(opening: &Opening<'_>, contents: &mut Contents) -> Result<(), ArchiveError> {
+    let from_top = contents.from_top;
+    let mut lists: Vec<&mut Vec<Item>> = (contents.sections.iter_mut())
+        .filter_map(|section| match section {
+            Section::Items(items) => Some(items),
+            Section::Tar { .. } => None,
+        })
+        .collect();
+    let mut links = Links::default();
+    for item in lists.iter().flat_map(|items| items.iter()) {
+        if item.kind == Kind::Symlink && usable(item) {
+            opening.work(MAX_PATH as u64)?;
+            opening.charge(links.expect(&item.name) + item.target.len() as u64)?;
+        }
+    }
+    if links.places.len() == 1 {
+        return Ok(());
+    }
+    for item in lists.iter_mut().flat_map(|items| items.iter_mut()) {
+        if !usable(item) {
+            continue;
+        }
+        opening.work(MAX_PATH as u64)?;
+        if let Some(path) = links.resolve(&item.name, from_top) {
+            opening.charge(path.len() as u64)?;
+            let stored = String::from_utf8_lossy(&item.name).into_owned();
+            item.facts.push(("Stored as", stored));
+            item.name = path;
+            if item.kind == Kind::Symlink {
+                opening.charge(links.expect(&item.name))?;
+            }
+        }
+        links.pass(
+            &item.name,
+            (item.kind == Kind::Symlink).then_some(&item.target),
+        );
+    }
+    Ok(())
+}
+
+/// Linux does not take a longer path either.
+fn usable(item: &Item) -> bool {
+    item.name.len() <= MAX_PATH && item.target.len() <= MAX_PATH
+}
+
+/// The paths at which a file has a link, and what is there after the members so
+/// far. A path without a link needs no place.
+struct Links {
+    /// The first one is the top.
+    places: Vec<Place>,
+}
+
+#[derive(Default)]
+struct Place {
+    children: HashMap<Vec<u8>, usize>,
+    target: Option<Vec<u8>>,
+    /// It is a folder with something in it, which no link replaces.
+    holds: bool,
+}
+
+impl Default for Links {
+    fn default() -> Self {
+        Self {
+            places: vec![Place::default()],
+        }
+    }
+}
+
+fn parts(path: &[u8]) -> impl DoubleEndedIterator<Item = &[u8]> {
+    path.split(|&byte| byte == b'/')
+        .filter(|part| !matches!(*part, b"" | b"."))
+}
+
+impl Links {
+    /// Make the places of a link's path, and return about the memory they take.
+    fn expect(&mut self, name: &[u8]) -> u64 {
+        let mut at = 0;
+        let mut taken = 0;
+        for part in parts(name) {
+            let next = self.places.len();
+            at = match self.places[at].children.get(part) {
+                Some(&known) => known,
+                None => {
+                    self.places[at].children.insert(part.to_vec(), next);
+                    self.places.push(Place::default());
+                    taken += (2 * size_of::<Place>() + part.len()) as u64;
+                    next
+                }
+            };
+        }
+        taken
+    }
+
+    fn below(&self, at: Option<usize>, part: &[u8]) -> Option<usize> {
+        self.places[at?].children.get(part).copied()
+    }
+
+    /// A member called `name` is there now, a link when it has a target.
+    fn pass(&mut self, name: &[u8], target: Option<&Vec<u8>>) {
+        let mut at = 0;
+        for part in parts(name) {
+            self.places[at].holds = true;
+            match self.below(Some(at), part) {
+                Some(next) => at = next,
+                None => return,
+            }
+        }
+        let place = &mut self.places[at];
+        place.target = target.filter(|_| !place.holds).cloned();
+    }
+
+    /// The path of a member called `name` when a folder of it is a link.
+    fn resolve(&self, name: &[u8], from_top: bool) -> Option<Vec<u8>> {
+        let mut left: Vec<&[u8]> = parts(name).rev().collect();
+        // The path so far, with the place of each part.
+        let mut path: Vec<(&[u8], Option<usize>)> = Vec::new();
+        let (mut followed, mut length) = (0, 0);
+        while let Some(part) = left.pop() {
+            length += part.len() + 1;
+            if length > MAX_PATH {
+                return None;
+            }
+            if part == b".." {
+                // What is above the top of a file system is the top.
+                if path.pop().is_none() && !from_top {
+                    return None;
+                }
+                continue;
+            }
+            let folder = path.last().map_or(Some(0), |(_, at)| *at);
+            let place = self.below(folder, part);
+            path.push((part, place));
+            if left.is_empty() {
+                break;
+            }
+            let Some(target) = place.and_then(|at| self.places[at].target.as_deref()) else {
+                continue;
+            };
+            followed += 1;
+            let absolute = target.starts_with(b"/");
+            if followed > MAX_LINKS || absolute && !from_top {
+                return None;
+            }
+            if absolute {
+                path.clear();
+            } else {
+                path.pop();
+            }
+            left.extend(parts(target).rev());
+        }
+        let path: Vec<&[u8]> = path.into_iter().map(|(part, _)| part).collect();
+        (followed > 0 && !path.is_empty()).then(|| path.join(&b'/'))
+    }
 }
 
 /// What the archives of a file have, each thing once.
@@ -751,17 +917,20 @@ fn segment(
     let first = found.archives == 0;
     let outer = if looks_like_header(head) {
         None
+    } else if first {
+        let outer = StreamFormat::detect(&opening.name, head);
+        Some(outer.ok_or_else(|| ArchiveError::InvalidArchive("not a CPIO archive".into()))?)
     } else {
-        // Linux reads `.lzma` data as well, which has no signature.
-        let name = if first { &opening.name } else { "next.lzma" };
-        let Some(outer) = StreamFormat::detect(name, head) else {
-            if first {
-                return Err(ArchiveError::InvalidArchive("not a CPIO archive".into()));
+        // Linux knows `.lzma` data, which has no signature, by these two bytes.
+        let lzma = head.starts_with(&[0x5d, 0]);
+        let name = if lzma { "next.lzma" } else { "" };
+        match StreamFormat::detect(name, head) {
+            Some(outer) if starts_cpio(opening, start, outer)? => Some(outer),
+            _ => {
+                note_trailing(contents, "archive");
+                return Ok(None);
             }
-            note_trailing(contents, "archive");
-            return Ok(None);
-        };
-        Some(outer)
+        }
     };
     let window = Window {
         start,
@@ -774,7 +943,7 @@ fn segment(
     let listing = match list(opening, input.input(), outer.is_some(), None, true) {
         Ok(listing) => listing,
         Err(ArchiveError::InvalidArchive(reason)) if !first => {
-            // It can be a damaged archive, so files can be missing.
+            // Its start was one of an archive, so files are missing.
             contents.damaged(format!(
                 "what follows archive {} in the file is not read: {reason}",
                 found.archives
@@ -826,6 +995,30 @@ fn segment(
     Ok(next.filter(|_| listing.damage.is_none()))
 }
 
+/// Whether a stream of `format` at `start` begins with a CPIO. Other data can look
+/// like one of its headers.
+fn starts_cpio(
+    opening: &Opening<'_>,
+    start: u64,
+    format: StreamFormat,
+) -> Result<bool, ArchiveError> {
+    let window = Window {
+        start,
+        length: opening.length - start,
+    };
+    let mut input = opening.open(&Part::encoded(window, vec![Layer::Stream(format)]))?;
+    let mut head = [0; HEAD];
+    let mut held = 0;
+    while held < head.len() {
+        match input.input().read(&mut head[held..]) {
+            Ok(0) | Err(ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_)) => break,
+            Ok(count) => held += count,
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(looks_like_header(&head[..held]))
+}
+
 /// The first byte that is no zero from `at` on, with the bytes there. `None` at
 /// the end of the file.
 fn after_zeros(opening: &Opening<'_>, at: u64) -> Result<Option<(u64, Vec<u8>)>, ArchiveError> {
@@ -873,4 +1066,58 @@ fn note_trailing(contents: &mut Contents, what: &str) {
     contents
         .unlisted
         .get_or_insert_with(|| format!("data that is no part of the {what} follows its end"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_below_links_stays_in_the_archive() {
+        let mut links = Links::default();
+        let there = [
+            ("lib", "/usr/lib"),
+            ("usr/lib64", "lib"),
+            ("sub/up", "../usr"),
+            ("chain", "sub/up/lib64"),
+            ("out", "../../etc"),
+            ("a", "b"),
+            ("b", "a"),
+            ("self", "self/self"),
+        ];
+        for (name, _) in there.into_iter().chain([("usr", "")]) {
+            links.expect(name.as_bytes());
+        }
+        for (name, target) in there {
+            links.pass(name.as_bytes(), Some(&target.as_bytes().to_vec()));
+        }
+        let resolve = |name: &str, from_top| {
+            let path = links.resolve(name.as_bytes(), from_top);
+            path.map(|path| String::from_utf8(path).unwrap())
+        };
+        for (name, from_top, relative) in [
+            ("lib/new", Some("usr/lib/new"), None),
+            ("./lib//x/new", Some("usr/lib/x/new"), None),
+            ("sub/up/new", Some("usr/new"), Some("usr/new")),
+            ("chain/new", Some("usr/lib/new"), Some("usr/lib/new")),
+            // The top of a file system is above itself.
+            ("out/new", Some("etc/new"), None),
+            // The link itself, and a path without one.
+            ("lib", None, None),
+            ("usr/bin/new", None, None),
+            ("a/new", None, None),
+            ("self/new", None, None),
+        ] {
+            assert_eq!(resolve(name, true).as_deref(), from_top, "{name}");
+            assert_eq!(resolve(name, false).as_deref(), relative, "{name}");
+        }
+        let long = [b"sub/up/".to_vec(), b"x/".repeat(2100)].concat();
+        assert_eq!(links.resolve(&long, true), None);
+        // A folder takes the place of a link, and a link not that of a folder with
+        // something in it.
+        links.pass(b"lib", None);
+        links.pass(b"usr", Some(&b"other".to_vec()));
+        assert_eq!(links.resolve(b"lib/new", true), None);
+        assert_eq!(links.resolve(b"usr/lib/new", true), None);
+    }
 }

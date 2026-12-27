@@ -10,7 +10,7 @@ Deflate64, Swap2 and Swap4, filters in a row, and the methods of the 7-Zip forks
 The files in them are lines of their own, `program.bin` and `text.txt`. Both are
 made up here. The program has calls and jumps as code for x86 has them.
 
-Run it on Debian 13 with 7zip and python3-py7zr:
+Run it on Debian 13 with 7zip, zstd and python3-py7zr:
 
     python3 -I scripts/generate_sevenz_fixtures.py > tests/fixtures/sevenz-corpus.txt
 """
@@ -101,6 +101,60 @@ def in_frames(data, content):
     return data[:8] + struct.pack("<I", zlib.crc32(first)) + first + packed + header
 
 
+def number(value):
+    """A number as the header of a 7z has it."""
+    for extra in range(8):
+        if value < 1 << 7 * (extra + 1):
+            first = 0xFF00 >> extra & 0xFF | value >> 8 * extra
+            return bytes([first]) + (value & (1 << 8 * extra) - 1).to_bytes(extra, "little")
+    return b"\xff" + value.to_bytes(8, "little")
+
+
+def zstd_in_a_row(packed, inner, rest):
+    """A 7z with a file `x` of one byte and one of `rest` bytes, packed with Zstandard several times. `inner` has what
+    the coders below the last one give."""
+    count = len(inner) + 1
+    folder = number(count) + b"\x04\x04\xf7\x11\x01" * count
+    folder += b"".join(number(at) + number(at + 1) for at in range(count - 1))
+    header = b"\x01\x04\x06\x00\x01\x09" + number(len(packed)) + b"\x00\x07\x0b\x01\x00" + folder
+    header += b"\x0c" + b"".join(map(number, [1 + rest, *inner])) + b"\x00"
+    # Two files, the size of the first one, and the checksum of both.
+    header += b"\x08\x0d\x02\x09\x01\x0a\x01" + struct.pack("<II", zlib.crc32(b"x"), 0) + b"\x00\x00"
+    names = "x\0rest\0".encode("utf-16-le")
+    header += b"\x05\x02\x11" + number(1 + len(names)) + b"\x00" + names + b"\x00\x00"
+    first = struct.pack("<QQI", len(packed), len(header), zlib.crc32(header))
+    return b"7z\xbc\xaf\x27\x1c\x00\x04" + struct.pack("<I", zlib.crc32(first)) + first + packed + header
+
+
+def frame(window, blocks):
+    """A frame of Zstandard. A block is bytes, or a number of zeros up to 128 KiB."""
+    out = bytearray(b"\x28\xb5\x2f\xfd\x00" + bytes([window]))
+    for at, block in enumerate(blocks):
+        zeros = isinstance(block, int)
+        size = block if zeros else len(block)
+        out += (size << 3 | zeros << 1 | (at == len(blocks) - 1)).to_bytes(3, "little")
+        out += b"\0" if zeros else block
+    return bytes(out)
+
+
+def hostile():
+    """Small archives that take long, or much memory."""
+    # 100 frames of 4 GiB to skip, before one with a byte.
+    skipped = 0xFFFFFFFF
+    skip = struct.pack("<II", 0x184D2A50, skipped)
+    zeros = [1 << 17] * (skipped >> 17) + [skipped & (1 << 17) - 1]
+    last = frame(0x50, [b"x"])
+    middle = frame(0x50, ([skip] + zeros) * 100 + [last])
+    packed = subprocess.run(["zstd", "-19", "-c", "--no-check"], input=middle, stdout=subprocess.PIPE, check=True).stdout
+    unpacked = 100 * (8 + skipped) + len(last)
+    emit("skips.7z", zstd_in_a_row(packed, [unpacked, len(middle)], unpacked))
+    # Windows of 256 MiB, each in the one before it.
+    data = b"x"
+    for _ in range(3):
+        data = frame(18 << 3, [data])
+    emit("windows.7z", zstd_in_a_row(data, [1 << 30] * 2, 1 << 30))
+
+
 def main():
     folder = tempfile.mkdtemp()
     files = {"program.bin": program(), "text.txt": b"".join(b"line %d of the text\n" % n for n in range(80))}
@@ -120,6 +174,7 @@ def main():
     for name, options in SEVENZ.items():
         run(name, ["7z", "a", *options.split(), "$A", *files])
     run("lz4.7z", ["7z", "a", "-m0=PPMd", "-mhc=off", "$A", *files], unread)
+    hostile()
     import py7zr
     for name, method in [("zstd.7z", py7zr.FILTER_ZSTD), ("brotli.7z", py7zr.FILTER_BROTLI)]:
         path = os.path.join(folder, "out-" + name)
@@ -129,6 +184,21 @@ def main():
                 archive.write(os.path.join(folder, file), file)
         with open(path, "rb") as file:
             emit(name, file.read())
+    # py7zr writes two bytes more than the properties of PPMd have.
+    path = os.path.join(folder, "ppmd-py7zr.7z")
+    with py7zr.SevenZipFile(path, "w", filters=[{"id": py7zr.FILTER_PPMD, "order": 6, "mem": 24}]) as archive:
+        for file in files:
+            archive.write(os.path.join(folder, file), file)
+    with open(path, "rb") as file:
+        emit("ppmd-py7zr.7z", file.read())
+    # And it marks a link of Unix as a reparse point too.
+    path = os.path.join(folder, "link-py7zr.7z")
+    os.symlink("text.txt", os.path.join(folder, "link"))
+    with py7zr.SevenZipFile(path, "w", filters=[{"id": py7zr.FILTER_COPY}]) as archive:
+        for file in ("text.txt", "link"):
+            archive.write(os.path.join(folder, file), file)
+    with open(path, "rb") as file:
+        emit("link-py7zr.7z", file.read())
     path = os.path.join(folder, "plain.7z")
     with py7zr.SevenZipFile(path, "w", filters=[{"id": py7zr.FILTER_BROTLI, "level": 3}]) as archive:
         archive.set_encoded_header_mode(False)
