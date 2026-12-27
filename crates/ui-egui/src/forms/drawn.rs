@@ -38,6 +38,9 @@ struct Outcome {
     menu: Option<(Vec<MenuEntry>, egui::Response)>,
     /// What Return presses when it has the keyboard.
     buttons: Vec<egui::Id>,
+    /// The keyboard starts in the radio buttons that are drawn next, at the
+    /// one that is chosen.
+    starts_in_radio: bool,
 }
 
 impl Outcome {
@@ -555,7 +558,7 @@ fn assistant_window(
     let before: Option<egui::Vec2> = ui.data(|data| data.get_temp(around));
     let now = if let Some(panels) = before {
         if !assistant.locked {
-            start_on_the_page(ui, window, form);
+            start_on_the_page(ui, window, form, outcome);
         }
         let mut place = ui.available_rect_before_wrap();
         place.min.x += panels.x;
@@ -601,7 +604,7 @@ fn shown_page_id(viewport: egui::ViewportId, window: FormWindow) -> egui::Id {
 
 /// Give the keyboard to the first field of a page that comes on screen, unless
 /// the user moves in the list of steps.
-fn start_on_the_page(ui: &egui::Ui, window: FormWindow, form: &Form) {
+fn start_on_the_page(ui: &egui::Ui, window: FormWindow, form: &Form, outcome: &mut Outcome) {
     let shown = shown_page_id(ui.ctx().viewport_id(), window);
     let before: Option<usize> = ui.data(|data| data.get_temp(shown));
     if before == Some(form.page) {
@@ -630,6 +633,10 @@ fn start_on_the_page(ui: &egui::Ui, window: FormWindow, form: &Form) {
         }
         if let Some(focused) = memory.focused() {
             memory.surrender_focus(focused);
+        }
+        if first.is_some_and(|row| matches!(row.control, Control::Radio { .. })) {
+            outcome.starts_in_radio = true;
+            return;
         }
         memory.move_focus(egui::FocusDirection::Next);
     });
@@ -1104,6 +1111,11 @@ fn radio(
         node.set_role(Role::RadioGroup);
         node.set_label(row.label.as_str());
     });
+    if std::mem::take(&mut outcome.starts_in_radio)
+        && let Some(button) = buttons.get(selected.unwrap_or_default())
+    {
+        button.request_focus();
+    }
     if let Some(at) = buttons.iter().position(egui::Response::has_focus) {
         let id = buttons[at].id;
         ui.memory_mut(|memory| {

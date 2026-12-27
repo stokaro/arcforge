@@ -253,7 +253,10 @@ def run(application, output, source):
         wait("the archive window", lambda: windows() == {window: "ArcForge"})
         close_window(window)
         wait("the question", lambda: active_dialog(window))
-        capture(output, "05-stop-writing")
+        # The progress under the question never settles.
+        time.sleep(1)
+        subprocess.run(["import", "-window", "root", output / "05-stop-writing.png"],
+                       check=True, timeout=20)
         keys("Escape")
         wait("the archive window again", lambda: active_window() == window)
         time.sleep(1)

@@ -1159,6 +1159,10 @@ fn the_keyboard_goes_over_the_page_the_buttons_and_the_steps() {
         "As small as possible"
     );
 
+    // Back on the page, the keyboard is on what is chosen there.
+    drawn.show_page(Step::Purpose);
+    assert_eq!(drawn.window_focus(), "As small as possible");
+
     // Somebody who moves in the steps stays there.
     let tree = drawn.window_frame(Vec::new());
     let steps = node_named(&tree, "Steps", egui::accesskit::Role::TabList);
