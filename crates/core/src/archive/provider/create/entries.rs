@@ -552,3 +552,165 @@ impl Sink for Box<dyn Sink + Send + '_> {
         (**self).end_entry()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use super::*;
+
+    /// A file in memory. One call in `fails` fails, or none when it is 0.
+    #[derive(Default)]
+    struct Disk {
+        bytes: Vec<u8>,
+        at: usize,
+        state: u64,
+        fails: u64,
+        failed: bool,
+    }
+
+    impl Disk {
+        fn next(&mut self) -> u64 {
+            self.state ^= self.state << 13;
+            self.state ^= self.state >> 7;
+            self.state ^= self.state << 17;
+            self.state
+        }
+
+        fn check(&mut self) -> io::Result<()> {
+            if self.fails != 0 && self.next().is_multiple_of(self.fails) {
+                self.failed = true;
+                return Err(io::Error::other("the disk failed"));
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone)]
+    struct Shared(Rc<RefCell<Disk>>);
+
+    impl Write for Shared {
+        /// Takes a part of the bytes, also in a call that fails.
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            let mut disk = self.0.borrow_mut();
+            let count = (1 + disk.next() as usize % 70_000).min(bytes.len());
+            let failed = disk.check();
+            let (at, end) = (disk.at, disk.at + count);
+            if disk.bytes.len() < end {
+                disk.bytes.resize(end, 0);
+            }
+            disk.bytes[at..end].copy_from_slice(&bytes[..count]);
+            disk.at = end;
+            failed.map(|()| count)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.0.borrow_mut().check()
+        }
+    }
+
+    impl Seek for Shared {
+        fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+            let mut disk = self.0.borrow_mut();
+            disk.check()?;
+            disk.at = match position {
+                SeekFrom::Start(at) => at as usize,
+                SeekFrom::End(0) => disk.bytes.len(),
+                _ => unreachable!("the sink uses no other seek"),
+            };
+            Ok(disk.at as u64)
+        }
+    }
+
+    impl Cut for Shared {
+        fn cut(&mut self, length: u64) -> io::Result<()> {
+            let mut disk = self.0.borrow_mut();
+            disk.check()?;
+            assert!(length as usize <= disk.bytes.len(), "a cut adds nothing");
+            disk.bytes.truncate(length as usize);
+            Ok(())
+        }
+    }
+
+    fn record(name: &str, compression: CreateCompression) -> Record<'_> {
+        Record {
+            name,
+            folder: false,
+            compression,
+            time: EntryTime::EARLIEST,
+            attributes: 0,
+            comment: "",
+            password: None,
+            size: None,
+        }
+    }
+
+    /// Whatever call of the file fails, the entry is cut off once the file
+    /// works again, and the archive is the one that is written without it.
+    #[test]
+    fn a_file_that_fails_anywhere_gives_the_same_archive_after_it() {
+        let data: Vec<u8> = (0..300_000_u32)
+            .map(|at| (at.wrapping_mul(at) >> 7) as u8)
+            .collect();
+        let entries = [
+            ("small", 10, CreateCompression::Stored),
+            ("long", 300_000, CreateCompression::Stored),
+            ("packed", 300_000, CreateCompression::Deflate { level: 1 }),
+            ("empty", 0, CreateCompression::Stored),
+        ];
+        let mut expected = None;
+        let mut failures = 0;
+        for seed in 0..400_u64 {
+            let disk = Rc::new(RefCell::new(Disk {
+                state: 0x2545_f491_4f6c_dd1d ^ (seed << 20),
+                ..Disk::default()
+            }));
+            let sink = FileSink::new(Shared(Rc::clone(&disk))).unwrap();
+            let sizes = Sizes::InHeader { held: HELD };
+            let mut writer = EntryWriter::new(sink, sizes, ZipSizeMode::AllowZip64);
+            for (name, length, compression) in entries {
+                loop {
+                    // The first seed writes the archive without a failure.
+                    disk.borrow_mut().fails = if seed == 0 { 0 } else { 4 };
+                    let result = writer
+                        .start(&record(name, compression))
+                        .and_then(|mut output| {
+                            output.write_all(&data[..length])?;
+                            output.finish()
+                        });
+                    if result.is_ok() {
+                        break;
+                    }
+                    assert!(disk.borrow().failed);
+                    failures += 1;
+                    let _ = writer.recover();
+                    disk.borrow_mut().fails = 0;
+                    writer.recover().unwrap();
+                }
+            }
+            disk.borrow_mut().fails = 0;
+            let (_, written) = writer.finish(&[]).unwrap();
+            let bytes = std::mem::take(&mut disk.borrow_mut().bytes);
+            assert_eq!(written.length, bytes.len() as u64);
+            assert_eq!(written.entries, 4);
+            let expected = expected.get_or_insert_with(|| bytes.clone());
+            assert!(*expected == bytes, "seed {seed}");
+        }
+        assert!(failures > 400, "{failures}");
+    }
+
+    /// What the documentation says of the memory of LZMA.
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
+    #[test]
+    fn the_memory_of_lzma_is_known_and_grows_with_the_level() {
+        let memory = |level, size| {
+            let compression = CreateCompression::Lzma { level };
+            crate::archive::stream::zip_encoder_memory(compression, size).unwrap() >> 20
+        };
+        let levels: Vec<u64> = (1..=9).map(|level| memory(level, None)).collect();
+        assert!(levels.is_sorted(), "{levels:?}");
+        let small = memory(9, Some(65_536));
+        assert_eq!((levels[0], levels[5], levels[8], small), (0, 0, 0, 0));
+    }
+}

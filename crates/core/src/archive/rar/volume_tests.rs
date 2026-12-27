@@ -1815,6 +1815,38 @@ fn cancel_after_publication_still_reports_the_published_set() {
     assert!(!created.snapshot.entries.is_empty());
 }
 
+/// The name of a first volume is the name that the first volume gets, unless
+/// there are more volumes than its digits can count.
+#[test]
+fn a_set_named_by_its_first_volume_keeps_that_name() {
+    for (name, size, first) in [
+        ("Backup.part1.rar", 8 * 1024, "Backup.part1.rar"),
+        ("Backup.part001.rar", 8 * 1024, "Backup.part001.rar"),
+        ("Backup.PART1.RAR", 8 * 1024, "Backup.part1.RAR"),
+        ("Backup.part1.rar", 1024, "Backup.part01.rar"),
+        ("Backup.part2.rar", 8 * 1024, "Backup.part01.rar"),
+    ] {
+        let scratch = Scratch::new();
+        let cancel = CancellationToken::new();
+        let rar5 = super::RarVersion::Rar5;
+        let destination = scratch.0.join(name);
+        let (created, _) = create_set(&destination, rar5, size, None, &cancel, &mut |_| {});
+        let created = created.unwrap();
+        let volumes = &created.report.volumes;
+        assert!(
+            volumes.len() > 1 && (size == 1024) == (volumes.len() > 9),
+            "{name}"
+        );
+        assert_eq!(volumes[0], scratch.0.join(first), "{name}");
+        drop(created);
+        let (again, _) = create_set(&destination, rar5, size, None, &cancel, &mut |_| {});
+        assert!(
+            matches!(again, Err(ArchiveError::DestinationExists(_))),
+            "{name}"
+        );
+    }
+}
+
 #[test]
 fn a_volume_size_needs_entries_and_a_byte() {
     let scratch = Scratch::new();

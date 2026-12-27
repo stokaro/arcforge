@@ -176,6 +176,7 @@ pub(in crate::archive) fn volume_names_taken(
     if naming != VolumeNaming::Old && ours.is_none() {
         return Err(no_name());
     }
+    let narrowest = typed_width(&target.path).map_or(2, |width| width.min(2));
     let mut taken = Vec::new();
     for entry in target.parent.entries()? {
         let name = entry?.file_name();
@@ -196,7 +197,7 @@ pub(in crate::archive) fn volume_names_taken(
                         && !theirs.self_extracting
                         && theirs.base.eq_ignore_ascii_case(ours.base)
                         && theirs.index.is_some()
-                        && theirs.width >= 2
+                        && theirs.width >= narrowest
                 })
         };
         if could_be_ours {
@@ -1079,6 +1080,31 @@ fn create_volumes(
     })
 }
 
+/// The path of volume `index`, from 0, of the `total` volumes that a new set
+/// has, as rars names it. A destination that is the name of a first volume
+/// already, such as `name.part1.rar`, keeps its digits where they are enough
+/// for the last volume.
+fn volume_path(
+    destination: &Path,
+    naming: VolumeNaming,
+    index: usize,
+    total: usize,
+) -> Option<PathBuf> {
+    match typed_width(destination) {
+        Some(width) if naming == VolumeNaming::Part && total.to_string().len() <= width => {
+            volume_name::part_style(destination, index, width)
+        }
+        _ => volume_name::for_writing(destination, naming, index, total),
+    }
+}
+
+/// The digits of a destination that is named as a first volume.
+fn typed_width(destination: &Path) -> Option<usize> {
+    volume_name::parse(destination)
+        .filter(|name| name.naming == VolumeNaming::Part && name.index == Some(0))
+        .map(|name| name.width)
+}
+
 /// The name of volume `index`, from 1, of the `total` volumes of the new
 /// set `destination`.
 pub fn volume_file_name(
@@ -1087,7 +1113,7 @@ pub fn volume_file_name(
     index: u64,
     total: u64,
 ) -> Option<PathBuf> {
-    volume_name::for_writing(
+    volume_path(
         destination,
         VolumeNaming::of(version.archive_version()),
         usize::try_from(index.checked_sub(1)?).ok()?,
@@ -1095,9 +1121,9 @@ pub fn volume_file_name(
     )
 }
 
-/// The file names of a `total`-volume set named from `destination`, as rars
-/// names a set it writes: `name.part01.rar` and on for RAR 5, `name.rar`,
-/// `name.r00` and on for RAR 4. Every one is in the destination's folder.
+/// The file names of a `total`-volume set named from `destination`:
+/// `name.part01.rar` and on for RAR 5, `name.rar`, `name.r00` and on for
+/// RAR 4. Every one is in the destination's folder.
 fn volume_names(
     destination: &Path,
     version: RarVersion,
@@ -1109,7 +1135,7 @@ fn volume_names(
     let naming = VolumeNaming::of(version.archive_version());
     (0..total)
         .map(|index| {
-            let path = volume_name::for_writing(destination, naming, index, total)
+            let path = volume_path(destination, naming, index, total)
                 .filter(|path| path.parent() == destination.parent())
                 .ok_or_else(|| {
                     ArchiveError::Unsupported(format!(
