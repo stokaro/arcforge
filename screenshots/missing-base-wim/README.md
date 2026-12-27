@@ -13,6 +13,24 @@ open document, the expected filename, the count of two files, the explanation
 of how to return through Info, and the platform's file selection action.
 The driver then dismisses the alert before continuing.
 
+## macOS
+
+![ArcForge with the native base WIM sheet on macOS](aarch64-apple-darwin/01-choose-base.png)
+
+- [macOS 26 ARM64 job](https://github.com/stokaro/arcforge/actions/runs/52151646590/job/161263728575)
+  on the clean PR merge commit `c8aa3dc2aaed1042dcdcdc9742796c4f863a9acf`,
+  with head `0023b2d23`. Light appearance, 1600 × 1200 display, 1× and 100% UI zoom.
+- The debug capture build uses the `native-capture` feature. Run
+  `cargo xtask gui-capture --target aarch64-apple-darwin --directory /tmp/arcforge-wim-scenes`
+  on an isolated macOS desktop with screen recording access.
+- The 1280 × 800 window includes native chrome and the focused AppKit sheet.
+  The capture uses `screencapture -x -o -l` without the shadow.
+  The title wraps above a legible explanation. Cancel and the blue Choose
+  File… button fit on one row. The dimmed toolbar, file list and inspector
+  still identify the open WIM behind the sheet. No row or pane overlaps it.
+  This scene covers the prompt at 1×. It does not check a Retina display,
+  the packaged app or the contents of the system file panel.
+
 ## Linux
 
 ![Native Linux dialog offering to choose the base WIM](x86_64-unknown-linux-gnu/01-choose-base.png)
@@ -32,8 +50,6 @@ GSK_RENDERER=cairo bash scripts/run_linux_gui_capture.sh \
   --target x86_64-unknown-linux-gnu --directory /tmp/arcforge-wim-scenes
 ```
 
-## Remaining platform checks
+## Windows
 
-The same scene runs under `cargo xtask gui-capture` on macOS and the native
-desktop capture job on Windows. The platform screenshots and their visual
-review are pending.
+The native Windows screenshot and its visual review are pending.
