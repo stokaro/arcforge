@@ -31,8 +31,9 @@ pub(super) fn read(ix: &mut Index<'_>, image: Span, b: &[u8]) -> Result<(), Arch
             "ArcForge reads exFAT 1.0 with one allocation table.".into(),
         ));
     }
-    if le16(b, 106) != 0 {
-        return Err(bad("unsupported flags or dirty exFAT volume"));
+    let flags = le16(b, 106);
+    if flags & 1 != 0 {
+        return Err(bad("exFAT volume with a table that does not exist"));
     }
     let volume = image.table(0, le64(b, 72), sector)?;
     let table = volume.table(le32(b, 80) * sector, le32(b, 84), sector)?;
@@ -45,8 +46,10 @@ pub(super) fn read(ix: &mut Index<'_>, image: Span, b: &[u8]) -> Result<(), Arch
     {
         return Err(bad("invalid exFAT volume layout"));
     }
-    let mut links = Links::new(ix, Layout::ExFat, heap, table, None, unit)?;
-    links.reserved(ix, 0xf8)?;
+    let mut links = Links::new(ix, Layout::ExFat, heap, table, None, unit, image.end())?;
+    if links.reserved(ix)? != (0xffff_fff8, 0xffff_ffff) {
+        return Err(bad("invalid reserved exFAT table entries"));
+    }
     let root = links.chain(ix, le32(b, 96), None)?;
     let mut pending = VecDeque::new();
     let mut tables = ix.with_scratch(length(&root), |ix| {
@@ -58,6 +61,7 @@ pub(super) fn read(ix: &mut Index<'_>, image: Span, b: &[u8]) -> Result<(), Arch
     ix.fact("File system", "exFAT 1.0");
     ix.fact("Sector size", sector.to_string());
     ix.fact("Cluster size", unit.to_string());
+    super::fat::state(ix, flags & 2 != 0, flags & 4 != 0);
     while let Some((path, spans)) = pending.pop_front() {
         ix.with_scratch(length(&spans), |ix| {
             Directory::load(ix, path, spans)?.publish(ix, &mut tables, &mut pending)

@@ -35,7 +35,8 @@ come from DOS, Windows or OS/2 (systems 0, 6, 10, 11 and 14 in "version made by"
 A shorter name from these systems is provisional. It is shown as UTF-8, or in CP437
 when another undeclared name of the archive is not UTF-8. RAR 1.5 to 4 has the same
 rule for names without the Unicode field, except that a short one keeps the encoding
-that is detected from all names. TAR, CPIO, AR, LHA from Unix, ARJ, ARC, ACE, CAB,
+that is detected from all names. The short names of a FAT volume follow the rule of a
+ZIP from DOS; its long names are Unicode. TAR, CPIO, AR, LHA from Unix, ARJ, ARC, ACE, CAB,
 ISO 9660 images and the installer formats read every valid UTF-8 name as UTF-8.
 
 The limit comes from a measurement with

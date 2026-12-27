@@ -445,7 +445,14 @@ impl DiskProvider {
             } else {
                 None
             };
-            let found = trailer.or(at_1024).or(optical).or(first);
+            let mut found = trailer.or(at_1024).or(optical).or(first);
+            if found.is_none()
+                && let Some(at) = fat::table_start(&head)
+                && let Ok(table) = whole.part(at, 3)
+                && fat::is_table(&ix.read(table)?)
+            {
+                found = Some(FAT);
+            }
             let format = match found {
                 Some(format) => optical::settle(&mut ix, whole, format)?,
                 None => EXT2,
@@ -582,6 +589,15 @@ impl ArchiveProvider for DiskProvider {
         }
         // Later probes win. A hybrid image's partition table yields to
         // its ISO 9660 or UDF volume; an ext or HFS superblock beats both.
+        if first.is_none()
+            && let Some(offset) = fat::table_start(prefix)
+        {
+            probes.push(SignatureProbe {
+                offset,
+                length: 3,
+                identify: |b| fat::is_table(b).then_some(FAT),
+            });
+        }
         if first.is_none_or(is_table) {
             probes.push(SignatureProbe {
                 offset: optical::FIRST * 2048,

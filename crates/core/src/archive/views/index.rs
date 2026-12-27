@@ -860,6 +860,11 @@ impl<'a> Index<'a> {
         self.source.len()
     }
 
+    /// How many entries are listed so far.
+    pub fn count(&self) -> u64 {
+        self.entries.len() as u64
+    }
+
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }

@@ -5510,7 +5510,7 @@ pub const RECORDS: &[FormatRecord] = &[
         "FAT volume",
         27,
         &["fat"],
-        "FAT12, FAT16 and FAT32 with checked cluster chains and long names. See [Disk images](disk-images.md).",
+        "FAT12, FAT16 and FAT32 with long names. A short name that is not ASCII needs an encoding. A volume that was not unmounted cleanly opens with a warning, and an item that cannot be read is marked. See [Disk images](disk-images.md#fat-1105).",
     ),
     FormatRecord {
         codecs: NTFS_CODECS,
@@ -5642,7 +5642,7 @@ pub const RECORDS: &[FormatRecord] = &[
         "exFAT volume",
         30,
         &["exfat"],
-        "exFAT 1.0, single FAT, allocation bitmap, file sets, valid data length and contiguous or chained files.",
+        "exFAT 1.0, single FAT, allocation bitmap, file sets, valid data length and contiguous or chained files. A volume that is marked as in use opens with a warning.",
     ),
     FormatRecord {
         id: "ihex",

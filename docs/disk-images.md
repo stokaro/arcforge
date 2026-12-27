@@ -124,13 +124,13 @@ be read-only. Independent tools are needed only to make the fixtures.
 
 | Volume | Checked data and supported layout | Limit |
 | --- | --- | --- |
-| FAT12, FAT16, FAT32 | Cluster count selects the width. Follow the chain through the allocation table. Validate mirrored entries, long-name order, checksums and dot records. Show first cluster, attributes and DOS modification time. | ASCII short names or UTF-16 long names. FAT32 requires version 0 with mirroring. The file system label alone proves nothing. |
-| exFAT | Version 1.0 with one allocation table. Verify both boot regions, the allocation bitmap, up-case table, name hash and file sets. Follow contiguous or fragmented streams. A recorded time zone offset permits a UTC timestamp. | No TexFAT. Bytes after the valid data length read as zeros up to the logical length. |
+| FAT12, FAT16, FAT32 | Sectors of 512 bytes to 4 KiB, 1 to 128 sectors in a cluster, any number of table copies. See [FAT](#fat-1105). | FAT32 version 0. |
+| exFAT | Version 1.0 with one allocation table. Verify both boot regions, the allocation bitmap, up-case table, name hash and file sets. Follow contiguous or fragmented streams. A recorded time zone offset permits a UTC timestamp. A volume that is marked as in use opens with a warning. | No TexFAT. Bytes after the valid data length read as zeros up to the logical length. |
 | NTFS | Versions 1.2 to 3.1. See [NTFS](#ntfs-1098). | See there. |
 | ext2, ext3, ext4 | Revisions 0 and 1 with every block size from 1 to 64 KiB. See [ext2, ext3 and ext4](#ext2-ext3-and-ext4-1097). | See there. |
 
-No reader replays a journal or repairs an image. On FAT and exFAT, a
-structure that ArcForge does not support stops the reader. On NTFS and
+No reader replays a journal or repairs an image. On exFAT, a
+structure that ArcForge does not support stops the reader. On FAT, NTFS and
 ext an item that cannot be read stays in the list with a **Not read**
 detail that says why, and the others open. The original bytes remain
 available through **Raw disk image** on a recognized image. **Test** checks
@@ -145,6 +145,34 @@ not apply volume ownership, special mode bits, device settings, ACLs,
 extended attributes or alternate streams. Reading a sparse file counts
 every zero against the output budget. A canceled operation or a replaced
 source stops the read.
+
+### FAT (#1105)
+
+FAT32 has no table size of 16 bits, and the number of clusters decides between
+FAT12 and FAT16. The type text in the boot sector only informs. A boot sector
+without the usual jump and mark, as `mkfs.fat -A` writes for the Atari, is
+recognized by its layout and the start of the allocation table.
+
+A volume that was not unmounted cleanly opens with a warning, and **State** in
+Info says so. Windows and Linux mark it in the allocation table or in the boot
+sector while they use it; a memory card or USB stick that was pulled out keeps
+the mark. When the copies of the table are not the same, ArcForge reads the first
+one, as Linux does, or the one that FAT32 names, and says so.
+
+A long name is Unicode. A short name is in the DOS code page of the computer that
+wrote it, and the volume does not say which one. Such a name follows the rules
+for the names of a ZIP: it is shown in CP437 and marked as provisional until you
+choose the [filename encoding](filename-codecs.md), in `afc` with
+`--filename-encoding`. A short name that Windows keeps in small letters is shown
+so. A long name whose file was removed or renamed by a program for DOS belongs to
+nothing; the short name is shown, with a warning.
+
+Each item is checked on its own. A file is **Not read** when its chain of
+clusters is broken or too short, when something else has the same clusters, or
+when the image ends before its data. A chain that is longer than the file is
+normal. A damaged folder is marked, and the rest of the volume is listed.
+ArcForge ignores what the `.` and `..` records say, because `mcopy -b` writes
+cluster 0 there.
 
 ### ext2, ext3 and ext4 (#1097)
 
@@ -262,7 +290,7 @@ arm64 checks used these tool versions.
 
 | Generator | Independent checks |
 | --- | --- |
-| [fat.py](../research/disk-fixtures/fat.py) | dosfstools 4.2, mtools 4.0.49, faketime 0.9.12 and 7-Zip 26.02. Three table widths and a complete FAT12 volume inside an MBR partition. |
+| [fat.py](../research/disk-fixtures/fat.py) | dosfstools 4.2, mtools 4.0.49, faketime 0.9.12 and 7-Zip 26.02. Three table widths and a complete FAT12 volume inside an MBR partition. Three more, which `--unusual` makes alone, have short names in CP866, clusters of 64 KiB, and the Atari layout with three tables. `mcopy -b` filled them. |
 | [exfat.py](../research/disk-fixtures/exfat.py) | exfatprogs 1.4.3 with original data records, fsck.exfat, fls and icat 4.14.0. |
 | [ntfs.py](../research/disk-fixtures/ntfs.py) | NTFS-3G 2026.7.7 with ntfscat and icat 4.14.0. Resident text and a multi-cluster palette. |
 | [ntfs_features.py](../research/disk-fixtures/ntfs_features.py) | mkntfs and libntfs-3g 2022.10.3, wimlib 1.14 for the chunks of files that Windows compresses, ntfscat and fsntfsinfo 20240501. Links, streams, short names, compression, attribute lists, 4 KiB sectors and 128 KiB clusters. |

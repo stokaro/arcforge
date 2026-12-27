@@ -64,12 +64,54 @@ def partition(work, out):
     pack(disk, out)
 
 
+def unusual(work, out):
+    """Volumes that need more than the usual layout. mtools leaves the short
+    names in the code page of its settings, as DOS does, and with -b it writes
+    folders whose "." record has cluster 0."""
+    settings = work / "mtoolsrc"
+    settings.write_text("default_codepage=866\n")
+    source = work / "Папка"
+    (source / "Глубже").mkdir(parents=True)
+    (source / "Глубже/Notes.txt").write_bytes(b"Blue notes.\n")
+    (source / "Palette.bin").write_bytes(bytes(range(256)) * 300)
+    os.environ.update(MTOOLSRC=str(settings), SOURCE_DATE_EPOCH="1768566600")
+    for name, size, unit, options in [
+            ("short-names", 360 * 1024, 1024, ["-F", "12"]),
+            ("big-clusters", 4 << 20, 65536, ["-F", "32", "-s", "128"]),
+            ("atari", 1 << 20, 1024, ["-A", "-f", "3"])]:
+        disk = work / f"fat-{name}.img"
+        with disk.open("xb") as image:
+            image.truncate(size)
+        run("mkfs.fat", "--invariant", *options, disk)
+        run("mcopy", "-s", "-b", "-i", disk, source, "::")
+        if name == "short-names":
+            run("mmd", "-i", disk, "::/ПИСЬМА")
+            for path in ["ПИСЬМА/ПРИВЕТ.TXT", "РАК.TXT", "README.TXT"]:
+                run("mcopy", "-i", disk, "-", "::/" + path, input=path.encode())
+        run("mdir", "-i", disk, "-/b", "::")
+        for path in source.rglob("*.*"):
+            name = "::/" + str(path.relative_to(work))
+            found = run("mcopy", "-i", disk, name, "-", stdout=subprocess.PIPE).stdout
+            assert found == path.read_bytes(), name
+            # mcopy fills the last cluster with memory that it did not clear.
+            data = disk.read_bytes()
+            at = data.index(found)
+            end = at + -(-len(found) // unit) * unit
+            disk.write_bytes(data[:at + len(found)] + bytes(end - at - len(found)) + data[end:])
+        pack(disk, out)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path, help="a new directory")
-    folder = parser.parse_args().out.absolute()
+    parser.add_argument("--unusual", action="store_true",
+                        help="only the volumes with an unusual layout")
+    args = parser.parse_args()
+    folder = args.out.absolute()
     folder.mkdir()
     with tempfile.TemporaryDirectory() as workdir:
-        for width, length in [(12, 1440 * 1024), (16, 8 << 20), (32, 34 << 20)]:
-            fat(Path(workdir), folder, width, length)
-        partition(Path(workdir), folder)
+        if not args.unusual:
+            for width, length in [(12, 1440 * 1024), (16, 8 << 20), (32, 34 << 20)]:
+                fat(Path(workdir), folder, width, length)
+            partition(Path(workdir), folder)
+        unusual(Path(workdir), folder)

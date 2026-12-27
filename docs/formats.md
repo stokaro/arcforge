@@ -2038,7 +2038,7 @@ Epic #6 row: DMG/UDIF compressed/encrypted. Provider: `disk-images-rs`. Read sin
 
 ### FAT volume (`fat`)
 
-Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. FAT12, FAT16 and FAT32 with checked cluster chains and long names. See [Disk images](disk-images.md).
+Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. FAT12, FAT16 and FAT32 with long names. A short name that is not ASCII needs an encoding. A volume that was not unmounted cleanly opens with a warning, and an item that cannot be read is marked. See [Disk images](disk-images.md#fat-1105).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -2413,7 +2413,7 @@ Epic #6 row: SquashFS/CramFS. Provider: `disk-images-rs`. SquashFS 4.0 with each
 
 ### exFAT volume (`exfat`)
 
-Epic #6 row: exFAT. Provider: `disk-images-rs`. exFAT 1.0, single FAT, allocation bitmap, file sets, valid data length and contiguous or chained files.
+Epic #6 row: exFAT. Provider: `disk-images-rs`. exFAT 1.0, single FAT, allocation bitmap, file sets, valid data length and contiguous or chained files. A volume that is marked as in use opens with a warning.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |

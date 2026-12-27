@@ -38,7 +38,7 @@ pub(super) struct Node<'a> {
     pub details: Vec<FormatDetail>,
 }
 impl Node<'_> {
-    pub fn publish(self, ix: &mut Index<'_>, parts: Vec<Piece>) -> Result<(), ArchiveError> {
+    pub fn publish(self, ix: &mut Index<'_>, parts: Vec<Piece>) -> Result<EntryId, ArchiveError> {
         if self.directory && !parts.is_empty() {
             return Err(bad("a directory cannot have file contents"));
         }
@@ -50,7 +50,7 @@ impl Node<'_> {
         }
         row.modified = self.modified;
         row.modified_time = self.time;
-        Ok(())
+        Ok(id)
     }
 }
 
