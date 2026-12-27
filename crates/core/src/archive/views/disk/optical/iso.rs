@@ -7,7 +7,7 @@ use super::super::super::index::{Index, Piece, Span, bad, le16, le32, le64};
 use super::super::filesystem::{self, Problem, apart};
 use super::super::packed::Block;
 use super::rock::{self, Rock};
-use super::twins::{LOST, Twins};
+use super::twins::{LOST, MOST, Twins};
 use super::{Item, Kind, LINK_LIMIT, SECTOR};
 use crate::archive::views::names::{Shape, first_guess};
 use crate::archive::{ArchiveError, EntryId, FormatDetail};
@@ -102,6 +102,7 @@ pub(super) fn read(
     let (mut walk, tree) = Walk::open(ix, whole, base, &set)?;
     std::mem::swap(&mut walk.twins, twins);
     let done = walk.list(&tree.root).and_then(|()| walk.doubts(&set));
+    walk.mark_empty();
     std::mem::swap(&mut walk.twins, twins);
     done?;
     facts(walk.ix, &set, &tree);
@@ -231,6 +232,8 @@ struct Walk<'a, 'b> {
     twins: Twins,
     /// Files with the data of their twin.
     completed: u64,
+    /// Empty files that UDF does not have under the same path.
+    empty: Vec<EntryId>,
     /// Where data starts and ends, with the entry when its size can be wrong.
     extents: Vec<(u64, u64, Option<EntryId>)>,
 }
@@ -383,6 +386,7 @@ impl<'a, 'b> Walk<'a, 'b> {
             unnamed: 0,
             twins: Twins::default(),
             completed: 0,
+            empty: Vec::new(),
             extents: Vec::new(),
         };
         let root = |volume: &[u8]| volume[156..190].to_vec();
@@ -992,7 +996,12 @@ impl<'a, 'b> Walk<'a, 'b> {
             Ok(file.parts)
         };
         let parts = data.unwrap_or_else(|problem| vec![problem.piece(Some(size))]);
+        let is_unknown = kind == Kind::File && size == 0 && !self.twins.has_path(&item.path);
         let id = item.publish(self.ix, folder.entry, parts)?;
+        if is_unknown && self.twins.can_lose() {
+            self.ix.retain(size_of::<EntryId>() as u64)?;
+            self.empty.push(id);
+        }
         if let Some(start) = start.filter(|_| self.can_be_short()) {
             self.ix
                 .retain(size_of::<(u64, u64, Option<EntryId>)>() as u64)?;
@@ -1002,6 +1011,20 @@ impl<'a, 'b> Walk<'a, 'b> {
         Ok(())
     }
 
+    /// A size of exactly 4 GiB is zero in the records of genisoimage. The place
+    /// of such a file says nothing, as empty files have one, too.
+    fn mark_empty(&mut self) {
+        if !self.twins.has_lost() {
+            return;
+        }
+        for id in std::mem::take(&mut self.empty) {
+            self.ix.row_mut(id).warnings.push(
+                "ISO 9660 says that this file is empty. UDF has a file of 4 GiB or a multiple of it that is not in this list, and it can be this one. Open As UDF shows it."
+                    .into(),
+            );
+        }
+    }
+
     /// Whether nothing says that the sizes are right. In a smaller image they
     /// are.
     fn can_be_short(&self) -> bool {
@@ -1009,8 +1032,8 @@ impl<'a, 'b> Walk<'a, 'b> {
     }
 
     /// Say which files can be larger than ISO 9660 says when UDF cannot be
-    /// asked. The size there is too small by a multiple of 4 GiB, and then
-    /// this much is free behind the file.
+    /// asked. The size there is the largest one, or too small by a multiple of
+    /// 4 GiB, and then this much is free behind the file.
     fn doubts(&mut self, set: &Descriptors) -> Result<(), ArchiveError> {
         let Some(problem) = &self.twins.incomplete else {
             return Ok(());
@@ -1035,14 +1058,17 @@ impl<'a, 'b> Walk<'a, 'b> {
             if *start != here {
                 (here, next) = (*start, here);
             }
+            let is_most = until - start == MOST;
             if let Some(id) = id
-                && until.next_multiple_of(SECTOR).saturating_add(LOST) <= next
+                && (is_most || until.next_multiple_of(SECTOR).saturating_add(LOST) <= next)
             {
                 let row = self.ix.row_mut(*id);
-                row.warnings.push(
+                row.warnings.push(if is_most {
+                    "This file can be cut: it has the largest size that ISO 9660 can say.".into()
+                } else {
                     "This file can be cut: the disc has more than 4 GiB behind its data, and ISO 9660 cannot say larger sizes."
-                        .into(),
-                );
+                        .into()
+                });
                 names.push(row.name.display.clone());
             }
         }
