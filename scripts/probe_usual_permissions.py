@@ -239,7 +239,8 @@ for umask in ([0o022, 0o002, 0o077] if UNIX else [0]):
 
         def fill():
             other = folder / "made by another program.txt"
-            run(*(["touch", other] if UNIX else ["cmd", "/c", f'echo x> "{other}"']), check=True)
+            # Let the OS create an ordinary file without shell quoting.
+            other.touch()
             for kind in FORMATS:
                 archive = folder / f"a.{kind}"
                 done = run(AFC, "create", archive, "in", cwd=place)
