@@ -35,7 +35,7 @@ dependencies = [
 [[package]]
 name = "arcforge-rars"
 version = "0.13.6+arcforge"
-source = "git+https://github.com/stokaro/rars?rev=d3391c9110f228302deb443bf215e7f72c332134#d3391c9110f228302deb443bf215e7f72c332134"
+source = "git+https://github.com/stokaro/rars?rev=9ef82ba229ff81865493973655a756b85bf54c66#9ef82ba229ff81865493973655a756b85bf54c66"
 dependencies = [
  "aes",
  "aho-corasick",

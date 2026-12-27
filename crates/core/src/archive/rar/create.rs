@@ -292,7 +292,32 @@ fn planned<'a>(
             "a volume set needs at least one entry; add inputs, or write one file".into(),
         ));
     }
-    Ok(planned)
+    Ok(folders_after_contents(planned))
+}
+
+/// `planned`, in which a folder comes before what it holds, with each folder
+/// after everything in it, as RAR stores them (#1150). RAR and UnRAR give a
+/// folder its permissions as soon as they come to it, and could write nothing
+/// into a read-only one after that.
+fn folders_after_contents(planned: Vec<Planned<'_>>) -> Vec<Planned<'_>> {
+    let mut ordered = Vec::with_capacity(planned.len());
+    let mut open: Vec<Planned<'_>> = Vec::new();
+    let holds = |folder: &Planned<'_>, name: &str| {
+        name.strip_prefix(folder.name)
+            .is_some_and(|rest| rest.starts_with('/'))
+    };
+    for entry in planned {
+        while let Some(folder) = open.pop_if(|folder| !holds(folder, entry.name)) {
+            ordered.push(folder);
+        }
+        if entry.input.directory {
+            open.push(entry);
+        } else {
+            ordered.push(entry);
+        }
+    }
+    ordered.extend(open.into_iter().rev());
+    ordered
 }
 
 /// What the writer's threads share with the caller's.
@@ -460,6 +485,7 @@ fn builder(
             .header_encryption(encryption.encrypt_names);
     }
     for (index, entry) in planned.iter().enumerate() {
+        shared.cancel.check()?;
         let input = entry.input;
         let name = entry.name.as_bytes().to_vec();
         let mtime = modified(input.modified);
@@ -555,6 +581,7 @@ fn create_single(
     let planned = planned(inputs, options, encryption.is_some(), skip_problems, cancel)?;
     let target = new_rar_destination(destination, options)?;
     for entry in planned.iter().filter(|entry| entry.input.directory) {
+        cancel.check()?;
         verify_directory(entry.input)?;
     }
     let files = planned
@@ -856,6 +883,7 @@ fn create_volumes(
     let planned = planned(inputs, options, encryption.is_some(), skip_problems, cancel)?;
     let target = new_rar_destination(destination, options)?;
     for entry in planned.iter().filter(|entry| entry.input.directory) {
+        cancel.check()?;
         verify_directory(entry.input)?;
     }
     let files = planned
@@ -1519,8 +1547,38 @@ fn open_created(
 #[cfg(test)]
 mod tests {
     use super::super::super::free_space::{FREE_SPACE_RESERVE, test_space};
-    use super::super::tests::Scratch;
+    use super::super::tests::{Scratch, plan};
     use super::*;
+
+    /// The names are added before rars asks whether to go on. With many files
+    /// that takes a while (#1152).
+    #[test]
+    fn cancel_stops_while_the_files_are_added() {
+        let scratch = Scratch::new();
+        let root = scratch.0.join("in");
+        std::fs::create_dir(&root).unwrap();
+        for name in ["a", "b"] {
+            std::fs::write(root.join(name), name).unwrap();
+        }
+        let inputs = plan(std::slice::from_ref(&root));
+        let options = RarWriteOptions::default();
+        let cancel = CancellationToken::new();
+        let planned = planned(&inputs, &options, false, false, &cancel).unwrap();
+        let shared = Arc::new(Shared {
+            cancel: cancel.clone(),
+            failure: Mutex::new(None),
+            read: AtomicU64::new(0),
+            finished: AtomicU64::new(0),
+            crc32: Mutex::new(vec![None; planned.len()]),
+            opened: Mutex::new(vec![None; planned.len()]),
+        });
+        assert_eq!(builder(&planned, &options, None, &shared).unwrap().len(), 3);
+        cancel.cancel();
+        assert!(matches!(
+            builder(&planned, &options, None, &shared),
+            Err(ArchiveError::Cancelled)
+        ));
+    }
 
     /// rars sees only a generic I/O error from a volume, so a volume that
     /// would go below its free-space reserve keeps the shortage for the
