@@ -711,6 +711,6 @@ mod tests {
         let levels: Vec<u64> = (1..=9).map(|level| memory(level, None)).collect();
         assert!(levels.is_sorted(), "{levels:?}");
         let small = memory(9, Some(65_536));
-        assert_eq!((levels[0], levels[5], levels[8], small), (0, 0, 0, 0));
+        assert_eq!((levels[0], levels[5], levels[8], small), (8, 92, 672, 1));
     }
 }

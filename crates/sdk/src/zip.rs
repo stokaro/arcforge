@@ -24,10 +24,10 @@ pub enum ZipMethod {
     /// it, and few other programs.
     Bzip2,
     /// LZMA. Levels 1 to 9, 6 without one. 7-Zip and Python read it, and few
-    /// other programs. It takes from 6 MiB of memory at level 1 to about
-    /// 700 MiB at level 9, less for an entry of up to 64 KiB, and
-    /// [`Limits::max_memory_bytes`](crate::Limits::max_memory_bytes) bounds
-    /// it.
+    /// other programs. It takes 8 MiB of memory at level 1, 92 MiB at
+    /// level 6 and 672 MiB at level 9, and at most a few for an entry of up to
+    /// 64 KiB. [`Limits::max_memory_bytes`](crate::Limits::max_memory_bytes)
+    /// bounds it.
     Lzma,
 }
 
@@ -198,8 +198,8 @@ pub struct ZipSummary {
 /// - the part `._.`, where macOS keeps the data of a folder, and the names of
 ///   ArcForge's temporary folders
 ///
-/// A name can still be one that some system cannot hold, such as `a:b.txt` on
-/// Windows. Two names that differ in case or in their Unicode form are two
+/// A name can still be one that some system cannot hold, such as `10:30.txt`
+/// on Windows, or a file with the name of a folder of another entry. Two names that differ in case or in their Unicode form are two
 /// entries.
 ///
 /// # What is written

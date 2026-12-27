@@ -291,7 +291,7 @@ fn a_name_is_refused_by_the_documented_rules_and_nothing_is_written() {
     // Names of other systems, and names that differ in case or in form, are
     // entries like any other.
     let names = [
-        "a:b.txt",
+        "10:30.txt",
         "Notes",
         "notes",
         "caf\u{e9}",
@@ -558,7 +558,8 @@ fn an_entry_has_its_time_mode_and_comment() {
     zip.add("run.sh", &b"#!/bin/sh\n"[..], &options).unwrap();
     zip.finish().unwrap();
     let bytes = contents(&mut file);
-    assert!(bytes.windows(12).any(|part| part == "überprüft".as_bytes()));
+    let comment = "überprüft".as_bytes();
+    assert!(bytes.windows(comment.len()).any(|part| part == comment));
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("a.zip");
     fs::write(&path, &bytes).unwrap();

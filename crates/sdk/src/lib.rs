@@ -52,6 +52,11 @@ pub use zip::{AddedEntry, EntryOptions, ZipMethod, ZipOptions, ZipSummary, ZipWr
 /// The version of ArcForge this library was built from.
 pub const VERSION: &str = arcforge_core::VERSION;
 
+/// Compiles the Rust examples of the library guide.
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/library.md")]
+mod library_guide {}
+
 #[cfg(test)]
 mod tests {
     use super::*;

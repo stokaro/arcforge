@@ -1962,8 +1962,16 @@ with a per-input plan and any preflight blocker. A completed batch returns
 publication returns `create_batch_incomplete` inside the error envelope on
 stderr with exit code 4, including the published reports and the cause.
 
-Use `--compression stored` or `--compression deflate`. Deflate accepts levels
-1 through 9 and defaults to 6. `--size classic` requires a classic ZIP.
+Use `--compression stored` or `--compression deflate`, which every program
+reads. Deflate accepts levels 1 through 9 and defaults to 6. `--compression
+bzip2` (levels 1 to 9, default 9) and `--compression lzma` (levels 1 to 9,
+default 6) often make a smaller ZIP, but few programs open it: 7-Zip and Python
+read both, Info-ZIP reads bzip2, and Windows Explorer and the Finder read neither.
+LZMA takes 8 MiB of memory at level 1, 92 MiB at level 6 and 672 MiB at level 9,
+and less for a small file.
+A level that needs more than `--max-memory-bytes` or the free memory is refused
+before anything is written. The app and presets offer Deflate and Store only.
+`--size classic` requires a classic ZIP.
 The default `--size auto` permits ZIP64 and the report identifies the
 format that was written. A data descriptor declares the actual compressed
 size, so a file below the classic limit keeps classic size fields when its
