@@ -676,5 +676,24 @@ fn an_archive_in_several_files_opens_and_extracts_and_nothing_changes_it() {
             assert_eq!(fs::read(target.join("noise.bin")).unwrap(), noise, "{name}");
             fs::remove_dir_all(&out).unwrap();
         }
+
+        // The full edition changes numbered files and saves them as one.
+        if ["b.zip", "a.7z", "a.tar", "a.tar.gz"].contains(&name) {
+            let before: Vec<_> = volumes.iter().map(|path| fs::read(path).unwrap()).collect();
+            let mut full = ArchiveWorkspace::default();
+            full.open(volumes[0].clone(), &context);
+            finish_job(&mut full);
+            full.select_row(0, egui::Modifiers::NONE);
+            run(&mut full, C::DeleteSelected, &context);
+            let state = full.toolbar_state();
+            assert!(state.can_save_as && !state.can_save, "{name}");
+            let copy = fixture.directory.join(format!("copy-{name}"));
+            full.start_save_as(copy.clone(), &context);
+            finish_job(&mut full);
+            assert!(full.error.is_none(), "{name}: {:?}", full.error);
+            assert_eq!(entry_names(&opened(&copy, &context)), [""; 0], "{name}");
+            let after: Vec<_> = volumes.iter().map(|path| fs::read(path).unwrap()).collect();
+            assert!(before == after, "{name}: the volumes changed");
+        }
     }
 }

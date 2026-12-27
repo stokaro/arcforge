@@ -1619,8 +1619,8 @@ and changes these files, and a save leaves the mark out.
 Numbered files are the bytes of the archive as one file, cut. 7-Zip opens them
 as they are, in every format that it knows. For GNU tar, `cabextract`,
 `wimlib-imagex` and others, `cat name.tar.* > name.tar` joins them. A command
-can also name the first of them: `create name.zip.001 FILES --volume-size SIZE`
-writes numbered files, and `--volume-kind native` with such a name is refused,
+can also name the first of them:
+`afc create Photos.zip.001 Photos --volume-size 100MB` writes numbered files, and `--volume-kind native` with such a name is refused,
 as is the name for a RAR. The last file of a split ZIP keeps the name that was
 typed, so `Photos.Zip` has the volumes `Photos.z01` and on.
 
@@ -1831,9 +1831,14 @@ budget covers everything it reads. Either way what the open read counts the
 copy, so the operation after it gets what is left. The copy is listed with
 the private copies, so an interrupted CLI removes it. A part renamed over
 or rewritten while it is copied fails the open as a changed file, and the
-copy is removed; `join` does the same with its stage. An archive joined from several parts
+copy is removed; `join` does the same with its stage.
+
+An archive joined from several parts can be changed when its format can, and
 saves only as a new file: Save As writes the whole archive, and Save, which
-would write one file over the first part, is turned off with that reason. `afc split FILE
+would write one file over the first part, is turned off with that reason. The
+free edition does not change an archive in several files.
+
+`afc split FILE
 --part-size SIZE` and `afc join PART --output FILE` write parts
 (`.001` on, with no limit on their count) or a joined file through a stage, checking every length and the SHA-256 before
 any output appears. Each part and the joined file keep the free-space
