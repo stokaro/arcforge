@@ -40,10 +40,30 @@ pub(super) fn decode(
     if cancel.is_cancelled() {
         return None;
     }
+    let portable = || {
+        let source = Cursor::new(bytes);
+        read(source, format, MAX_PREVIEW_SIDE, &limits(format), cancel)
+            .map(Decoded::from)
+            .map_err(|failure| failure.message(format))
+    };
+    let mut decoded = None;
     if matches!(format, Format::Jpeg | Format::Png)
         && bytes.len() <= MAX_INPUT_BYTES
         && let Some(decode) = native
     {
+        // The system says nothing about damage. If the portable decoder finds
+        // nothing missing either, the system still draws the image, because it
+        // knows the colors of more profiles.
+        if !super::image_damage::seems_whole(format, bytes) {
+            let result = portable();
+            if cancel.is_cancelled() {
+                return None;
+            }
+            if matches!(&result, Ok(decoded) if decoded.note.is_some()) {
+                return Some(result);
+            }
+            decoded = Some(result);
+        }
         let image = decode(bytes, MAX_PREVIEW_SIDE, cancel);
         if cancel.is_cancelled() {
             return None;
@@ -55,12 +75,7 @@ pub(super) fn decode(
             }));
         }
     }
-    format.is_supported().then(|| {
-        let source = Cursor::new(bytes);
-        read(source, format, MAX_PREVIEW_SIDE, &limits(format), cancel)
-            .map(Decoded::from)
-            .map_err(|failure| failure.message(format))
-    })
+    decoded.or_else(|| format.is_supported().then(portable))
 }
 
 /// The image within `side` pixels, or at its own size when it is smaller.
@@ -315,6 +330,50 @@ mod tests {
         assert!(
             image.is_none(),
             "the canceled preview started another decode"
+        );
+    }
+
+    /// Image I/O draws a cut file and calls it complete, as this decoder does.
+    fn silent_system(_: &[u8], _: u32, _: &CancellationToken) -> Option<egui::ColorImage> {
+        Some(egui::ColorImage::filled([5, 5], egui::Color32::BLUE))
+    }
+
+    #[test]
+    fn a_damaged_image_has_a_note_where_the_system_decodes_too() {
+        let decode = |bytes: &[u8]| {
+            super::decode(bytes, None, Some(silent_system), &CancellationToken::new())
+                .expect("recognized")
+                .expect("decoded")
+        };
+        let is_by_system = |decoded: &Decoded| decoded.image.resolution() == [5, 5];
+        for format in [ImageFormat::Jpeg, ImageFormat::Png] {
+            let good = encoded(640, 480, format);
+            let shown = decode(&good);
+            assert!(is_by_system(&shown), "{format:?}");
+            assert_eq!(shown.note, None, "{format:?}");
+
+            let cut = decode(&good[..good.len() / 2]);
+            assert_eq!(cut.image.resolution(), [640, 480], "{format:?}");
+            let note = cut.note.expect("a note");
+            assert!(note.starts_with("The file ends too early: "), "{note}");
+
+            // Only the mark at the end is missing, and all pixels are there.
+            let mark = if format == ImageFormat::Png { 12 } else { 2 };
+            let shown = decode(&good[..good.len() - mark]);
+            assert!(is_by_system(&shown), "{format:?}");
+            assert_eq!(shown.note, None, "{format:?}");
+        }
+
+        let mut changed = encoded(640, 480, ImageFormat::Png);
+        let place = changed.len() / 2;
+        changed[place] ^= 0x10;
+        let changed = decode(&changed);
+        assert_eq!(changed.image.resolution(), [640, 480]);
+        assert!(
+            changed
+                .note
+                .expect("a note")
+                .starts_with("The image is damaged: ")
         );
     }
 

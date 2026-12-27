@@ -51,6 +51,7 @@ mod forms;
 pub mod gtk_alert;
 mod held_extraction;
 mod help;
+mod image_damage;
 mod jobs;
 mod kdialog;
 mod keys;

@@ -16,7 +16,7 @@ No version has been released yet. Development bundles contain the following.
 - PDF pages that are black and white scans with 600 dots per inch are shown up to A3, whatever their compression. Before, they ended with an image error (#1011, #1014).
 - A large photo or scan has a preview at a reduced size: JPEG, PNG and TIFF pictures are made smaller while they are decoded. For another format that needs too much memory, and for a few kinds of TIFF, the preview says why and offers the default image app or Hex.
 - More pictures have a preview, and some look better (#1122):
-  - A picture that is damaged or cut off is shown as far as it can be read, and the preview says how much is missing. On macOS, the system decodes JPEG and PNG files first and does not tell about damage.
+  - A picture that is damaged or cut off is shown as far as it can be read, and the preview says how much is missing. On macOS, damage in the middle of a JPEG is not named, because the system decodes these files and does not tell about it.
   - The colors at the edge of a transparent part stay right when a picture is made smaller. Before, colors that nobody should see could shine through.
   - A JPEG with CMYK colors that no Adobe program wrote has its right colors.
   - More kinds of TIFF are shown, such as large ones with separate color planes or with samples of other sizes than 8 or 16 bits.

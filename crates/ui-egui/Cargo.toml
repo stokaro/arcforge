@@ -21,6 +21,10 @@ egui.workspace = true
 skrifa.workspace = true
 # Writes the PNG file that Quick Look shows.
 image.workspace = true
+# Look at the checksums of a PNG and the markers of a JPEG before the system
+# decodes them.
+crc32fast.workspace = true
+memchr = "2"
 # Decode the pictures of previews and of the Icons view, and draw PDF pages.
 uturis-base.workspace = true
 uturis-pdf.workspace = true
