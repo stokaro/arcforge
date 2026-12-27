@@ -37,7 +37,8 @@ const GATHERED: usize = 128 * 1024;
 pub struct NewZipEntry<'a> {
     /// The path in the archive, with `/` between the folders.
     pub name: &'a str,
-    /// Not used for a folder.
+    /// Not used for a folder. Deflate at level 0 holds the data as it is, in
+    /// blocks that a reader finds the end of.
     pub compression: CreateCompression,
     /// Without it, the first time that a ZIP can record. One that it cannot
     /// record becomes the nearest one that it can.
@@ -205,7 +206,7 @@ impl<W: Write> ZipEntries<W> {
         progress: &mut dyn FnMut(u64),
     ) -> Result<WrittenZipEntry, AddZipEntryError> {
         let path = self.check(entry, false)?;
-        compress::check_level(entry.compression)?;
+        compress::check_entry_level(entry.compression)?;
         self.resume()?;
         let password = self.password.as_ref().map(ArchivePassword::share);
         let result = self.write(

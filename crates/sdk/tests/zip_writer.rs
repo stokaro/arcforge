@@ -482,7 +482,6 @@ fn options_and_limits_are_checked_and_the_zip_goes_on() {
     let target = file.try_clone().unwrap();
     let mut zip = ZipWriter::new(target, &ZipOptions::default(), &job).unwrap();
     for (method, level) in [
-        (ZipMethod::Deflate, 0),
         (ZipMethod::Deflate, 10),
         (ZipMethod::Bzip2, 0),
         (ZipMethod::Lzma, 10),
@@ -841,4 +840,103 @@ fn more_entries_than_65535_need_zip64() {
     let job = Job::new();
     let archive = Archive::open(&path, &OpenOptions::default(), &job).unwrap();
     assert_eq!(archive.entries().len(), 65_600);
+}
+
+/// Reads the entries of a ZIP from start to end, as `ZipInputStream` of Java
+/// does: the local headers, the data and what follows it, and never the list
+/// at the end. Deflate blocks with compressed data are refused.
+fn read_forward(mut bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
+    fn take<'a>(bytes: &mut &'a [u8], count: usize) -> &'a [u8] {
+        let (taken, rest) = bytes.split_at(count);
+        *bytes = rest;
+        taken
+    }
+    fn short(bytes: &[u8]) -> usize {
+        u16::from_le_bytes([bytes[0], bytes[1]]).into()
+    }
+    fn long(bytes: &[u8]) -> usize {
+        short(bytes) | short(&bytes[2..]) << 16
+    }
+    let mut entries = Vec::new();
+    while bytes.starts_with(b"PK\x03\x04") {
+        let header = take(&mut bytes, 30);
+        let name = take(&mut bytes, short(&header[26..])).to_vec();
+        take(&mut bytes, short(&header[28..]));
+        let described = short(&header[6..]) & 8 != 0;
+        let before = bytes.len();
+        let mut data = Vec::new();
+        match short(&header[8..]) {
+            0 => {
+                assert!(!described, "nothing says where the data ends");
+                data.extend_from_slice(take(&mut bytes, long(&header[18..])));
+            }
+            8 => loop {
+                let last = match take(&mut bytes, 1) {
+                    [last @ 0..=1] => *last == 1,
+                    other => panic!("no block that holds data as it is: {other:?}"),
+                };
+                let length = take(&mut bytes, 4);
+                assert_eq!(short(length), !short(&length[2..]) & 0xffff);
+                data.extend_from_slice(take(&mut bytes, short(length)));
+                if last {
+                    break;
+                }
+            },
+            other => panic!("method {other}"),
+        }
+        let taken = before - bytes.len();
+        let sums = if described {
+            assert_eq!(take(&mut bytes, 4), b"PK\x07\x08");
+            take(&mut bytes, 12)
+        } else {
+            &header[14..26]
+        };
+        let expected = [crc32fast::hash(&data) as usize, taken, data.len()];
+        assert_eq!([0, 4, 8].map(|at| long(&sums[at..])), expected);
+        entries.push((String::from_utf8(name).unwrap(), data));
+    }
+    assert!(bytes.starts_with(b"PK\x01\x02"));
+    entries
+}
+
+/// Deflate at level 0 is for data that is compressed already, in a stream for
+/// programs that cannot see the list at the end.
+#[test]
+fn deflate_at_level_0_is_read_from_start_to_end() {
+    let mut numbers = Numbers(12);
+    let expected: Vec<_> = [0, 1, 65_535, 65_536, 65_537, 200_000, 3_000_001]
+        .into_iter()
+        .map(|length| (format!("Übung {length}"), numbers.bytes(length)))
+        .collect();
+    let level_0 = EntryOptions::default().with_level(0);
+    let write = |mut zip: ZipWriter<Vec<u8>>| {
+        zip.add_folder("folder", &level_0).unwrap();
+        for (name, data) in &expected {
+            let added = zip.add(name, Pieces::new(data, 9), &level_0).unwrap();
+            // Little more than the data, and never less. A password adds 28.
+            let more = added.compressed_size - added.size;
+            assert!((5..=40 + added.size / 1_000).contains(&more), "{added:?}");
+        }
+        zip.finish().unwrap().0
+    };
+    let plain = ZipOptions::default();
+    let bytes = write(ZipWriter::stream(Vec::new(), &plain, &Job::new()).unwrap());
+    let read = read_forward(&bytes);
+    assert_eq!(read[0], ("folder/".to_owned(), Vec::new()));
+    assert!(read[1..] == expected);
+    assert!(read_back(&bytes, None) == expected);
+    // Under a password, too, where nothing of it can be seen.
+    let secret = plain.with_password("a password");
+    let bytes = write(ZipWriter::stream(Vec::new(), &secret, &Job::new()).unwrap());
+    assert!(read_back(&bytes, Some("a password")) == expected);
+}
+
+/// What the text about streams warns of.
+#[test]
+#[should_panic(expected = "nothing says where the data ends")]
+fn a_long_stored_entry_in_a_stream_is_not_read_from_start_to_end() {
+    let stored = EntryOptions::default().with_method(ZipMethod::Stored);
+    let mut zip = ZipWriter::stream(Vec::new(), &ZipOptions::default(), &Job::new()).unwrap();
+    zip.add("a", &vec![1; 200_000][..], &stored).unwrap();
+    read_forward(&zip.finish().unwrap().0);
 }
