@@ -1399,7 +1399,7 @@ const NEXT: [(&str, &str, usize); 8] = [
     ("lz4", "LZ4", 4),
     ("legacy.lz4", "LZ4", 4),
     ("lzma", "LZMA", 13),
-    ("lzo", "LZO", 4),
+    ("lzo", "lzop", 4),
 ];
 
 /// The files and folders of each of them.
@@ -1430,23 +1430,19 @@ fn unread(format: &str) -> String {
 fn an_archive_behind_another_is_read_or_missed() {
     for (suffix, format, _) in NEXT {
         let next = corpus(&format!("next.{suffix}"));
-        let missed = (0, vec![format!("W{}", unread(format))]);
-        let (files, warnings, damage) = behind_an_archive(&next);
-        // ArcForge does not read LZO.
-        if format == "LZO" {
-            assert_eq!((files, warnings), missed);
-            assert!(damage.is_some());
-        } else {
-            assert_eq!(
-                (files, warnings, damage),
-                (NEXT_FILES, vec![], None),
-                "{suffix}"
-            );
-        }
+        assert_eq!(
+            behind_an_archive(&next),
+            (NEXT_FILES, vec![], None),
+            "{suffix}"
+        );
         // Nothing of it can be read.
         let bytes = [&first_archive()[..], &next[..20]].concat();
         let file = TempArchive::new(&bytes);
-        assert_eq!(file.open().warnings, missed.1, "{suffix}");
+        assert_eq!(
+            file.open().warnings,
+            [format!("W{}", unread(format))],
+            "{suffix}"
+        );
         let report = extract_all(&file);
         assert!(!report.is_whole(), "{suffix}");
         let damage = format!("The archive is damaged: w{}", unread(format));
@@ -1455,14 +1451,12 @@ fn an_archive_behind_another_is_read_or_missed() {
         let file =
             TempArchive::new(&[&first_archive()[..], &corpus(&format!("text.{suffix}"))].concat());
         let report = extract_all(&file);
-        assert_eq!(report.is_whole(), format != "LZO", "{suffix}");
-        if format != "LZO" {
-            assert_eq!(file.open().warnings, [OTHER_DATA], "{suffix}");
-            assert!(
-                report.warnings.iter().any(|note| note == OTHER_DATA),
-                "{suffix}"
-            );
-        }
+        assert!(report.is_whole(), "{suffix}");
+        assert_eq!(file.open().warnings, [OTHER_DATA], "{suffix}");
+        assert!(
+            report.warnings.iter().any(|note| note == OTHER_DATA),
+            "{suffix}"
+        );
     }
 }
 
@@ -1534,9 +1528,10 @@ fn small_archive(name: &str) -> Vec<u8> {
 /// file of each archive is listed, or the extraction says that some can be missing.
 #[test]
 fn the_parts_of_an_image_are_found_however_they_are_packed() {
-    use crate::archive::stream::{CompressWriter, StreamFormat, StreamWriteOptions};
+    use crate::archive::stream::{CompressWriter, StreamFormat, StreamWriteOptions, lzop_tests};
     let formats = [
         None,
+        Some(StreamFormat::Lzop),
         Some(StreamFormat::Gzip),
         Some(StreamFormat::Xz),
         Some(StreamFormat::Zstd),
@@ -1545,6 +1540,9 @@ fn the_parts_of_an_image_are_found_however_they_are_packed() {
         let Some(format) = format else {
             return data.to_vec();
         };
+        if format == StreamFormat::Lzop {
+            return lzop_tests::Writer::default().file(data);
+        }
         let options = StreamWriteOptions { format, level: 1 };
         let mut writer = CompressWriter::new(&options, Vec::new(), None).unwrap();
         writer.write_all(data).unwrap();

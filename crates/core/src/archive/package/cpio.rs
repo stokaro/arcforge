@@ -1092,8 +1092,7 @@ fn rest_of(opening: &Opening<'_>, start: u64, head: &[u8]) -> Result<Rest, Archi
         // Linux does not unpack .Z, whose two bytes are in much other data.
         let format = stream_at(bytes).filter(|format| *format != StreamFormat::Compress);
         let Some(format) = format else {
-            // Other data has nine such bytes only by intent.
-            return Ok(bytes.starts_with(LZOP));
+            return Ok(false);
         };
         tried += 1;
         // So many signatures are no accident either.
@@ -1187,14 +1186,10 @@ fn starts_lzma(head: &[u8]) -> bool {
     possible && dictionary >= 4096 && (size == u64::MAX || size < 1 << 38)
 }
 
-/// What the lzop program puts in front of its data.
-const LZOP: &[u8] = b"\x89LZO\x00\r\n\x1a\n";
-
-/// The format of a stream that Linux unpacks and this build does not read, or whose
-/// header is damaged.
+/// The format of a stream that Linux unpacks and whose header is damaged.
 fn unread_stream(head: &[u8]) -> Option<&'static str> {
     Some(match head {
-        [0x89, b'L', b'Z', b'O', ..] => "LZO",
+        [0x89, b'L', b'Z', b'O', ..] => "lzop",
         [0x1f, 0x8b, ..] => "gzip",
         [b'B', b'Z', b'h', b'1'..=b'9', ..] => "bzip2",
         [0xfd, b'7', b'z', b'X', b'Z', 0, ..] => "XZ",
