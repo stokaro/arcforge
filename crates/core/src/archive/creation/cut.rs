@@ -7,12 +7,13 @@
 //! shortened after each, so the stage never holds more than one part twice.
 //! What stays of the file is the first part.
 
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 
 use super::parts::{PartsTarget, StagedPart, check_room, publish};
-use super::{CreateOptions, CreatePhase, CreateProgress, CreateReport, CreatedArchive};
+use super::{CreateOptions, CreatePhase, CreateProgress, CreateReport, CreatedFiles};
 use crate::archive::free_space::{SpaceChecked, largest_file, size_label};
 use crate::archive::provider::StagingZip;
 use crate::archive::source::FileKey;
@@ -24,25 +25,30 @@ const CHUNK: usize = 1 << 20;
 
 const ONE_FILE_FIRST: &str = "A WIM is written as one file before it is cut into parts. Choose another folder, or a ZIP, 7z or TAR, which are written in parts from the start";
 
-/// Refuse, before anything is written, an archive that the destination may
-/// not hold as one file, or whose stored files need more room there than it
-/// has with one part twice.
+/// Refuse, before anything is written, an archive that the destination
+/// surely does not hold: as one file, or with one part twice. What the files
+/// need compressed is not known yet, and the writer stores files that are
+/// equal once, so files of one size count once here. The writer finds the
+/// rest.
 pub(super) fn check_one_file(
     place: &PartsTarget,
     inputs: &NewArchiveInputs,
     options: &CreateOptions,
 ) -> Result<(), ArchiveError> {
-    let bytes = inputs.preview().summary().bytes;
+    if options.compresses() {
+        return Ok(());
+    }
+    let sizes: BTreeSet<u64> = inputs.staged().map(|(_, input)| input.size).collect();
+    let bytes = sizes
+        .iter()
+        .fold(0, |sum: u64, &size| sum.saturating_add(size));
     if let Some(limit) = largest_file(&place.target.parent).filter(|&limit| bytes > limit) {
         return Err(ArchiveError::InvalidDestination(format!(
-            "the file system of “{}” holds no file over {}, and the files to add have {}. {ONE_FILE_FIRST}",
+            "the file system of “{}” holds no file over {}, and the files to add need at least {}. {ONE_FILE_FIRST}",
             place.target.parent_path.display(),
             size_label(limit),
             size_label(bytes),
         )));
-    }
-    if options.compresses() {
-        return Ok(());
     }
     let twice = bytes.saturating_sub(place.size).min(place.size);
     check_room(&place.target, bytes.saturating_add(twice))
@@ -55,7 +61,7 @@ pub(super) fn create_and_cut(
     place: &PartsTarget,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(CreateProgress),
-    create: impl FnOnce(&Path, &mut dyn FnMut(CreateProgress)) -> Result<CreatedArchive, ArchiveError>,
+    create: impl FnOnce(&Path, &mut dyn FnMut(CreateProgress)) -> Result<CreatedFiles, ArchiveError>,
 ) -> Result<(CreateReport, MetadataPolicy), ArchiveError> {
     let staging = StagingZip::new(&place.target)?;
     let whole = PathBuf::from(place.set.archive());
@@ -75,7 +81,7 @@ pub(super) fn create_and_cut(
         error => error,
     })?;
     staging.adopt_named(&whole)?;
-    let CreatedArchive {
+    let CreatedFiles {
         mut report,
         metadata_policy,
         snapshot,

@@ -140,6 +140,17 @@ file and one part, and FAT32 takes no file over 4 GiB. When the place cannot
 do it, the page says so under the folder as soon as both are known, not only
 after Create.
 
+## When the archive is there and not open
+
+An archive in parts gets its names first and is opened after that. The status
+says **The archive was created. Opening it…**, without a percentage, because
+the counts start again with each step. Cancel ends only the opening. Then, or
+when the opening fails, an alert names the file that opens the archive, says
+why it is not open and offers to show it in the file manager. The window does
+not come back, because there is nothing left to correct. After Cancel no action
+runs, so the packed files stay, and the alert says that too. After a failure
+the actions run and say themselves which files stay and why.
+
 ## What is not possible
 
 A choice that the format does not have stays on its page, turned off, with a

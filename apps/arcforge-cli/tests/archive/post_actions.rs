@@ -492,6 +492,72 @@ mod programs {
         );
     }
 
+    /// Of an archive in several files, a program gets the one that opens it.
+    /// An older archive with the name of the whole one is none of its files.
+    #[test]
+    fn a_program_gets_the_file_that_opens_a_set() {
+        let mut state = 0x2545_f491_u32;
+        let noise: Vec<u8> = (0..200_000)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                state as u8
+            })
+            .collect();
+        for (name, options, opens) in [
+            ("a.7z", &[][..], "a.7z.001"),
+            ("a.tar", &[], "a.tar.001"),
+            ("a.cab", &[], "a.cab.001"),
+            ("a.wim", &[], "a.wim.001"),
+            ("a.zip", &["--volume-kind", "numbered"], "a.zip.001"),
+            ("a.zip", &[], "a.zip"),
+            ("a.rar", &[], "a.part01.rar"),
+            ("a.rar", &["--format", "rar4"], "a.rar"),
+        ] {
+            let fixture = folder();
+            fs::write(fixture.0.join("in/noise.bin"), &noise).unwrap();
+            script(&fixture, "printf '%s\\n' \"$@\" > args; cat > context");
+            // Beside a set in numbered files the name of the whole is free.
+            let older = opens.ends_with(".001");
+            if older {
+                fs::write(fixture.0.join("out").join(name), b"older").unwrap();
+            }
+            let archive = format!("out/{name}");
+            let mut args = vec!["create", &archive, "in/noise.bin"];
+            args.extend(options);
+            args.extend(["--volume-size", "64KiB", "--after-run", "tool"]);
+            args.extend(["--after-run-argument", "{archive}"]);
+            args.extend(["--after-run-argument", "{result}"]);
+            args.extend(["--after-move-sources", "done"]);
+            let output = run(&fixture, &args);
+            assert_eq!(
+                output.status.code(),
+                Some(0),
+                "{name} {}",
+                text(&output.stderr)
+            );
+            let expected = fixture.0.canonicalize().unwrap().join("out").join(opens);
+            assert!(expected.is_file(), "{name}");
+            let given = fs::read_to_string(fixture.0.join("args")).unwrap();
+            let given: Vec<PathBuf> = given
+                .lines()
+                .map(|line| Path::new(line).canonicalize().unwrap())
+                .collect();
+            assert_eq!(given, [expected.clone(), expected], "{name}");
+            let context = document(&fs::read(fixture.0.join("context")).unwrap());
+            let files = context["archives"][0]["files"].as_array().unwrap();
+            assert!(files.len() > 2, "{name}: {context}");
+            assert!(fixture.0.join("done/noise.bin").is_file(), "{name}");
+            if older {
+                assert_eq!(
+                    fs::read(fixture.0.join("out").join(name)).unwrap(),
+                    b"older"
+                );
+            }
+        }
+    }
+
     #[test]
     fn an_edit_can_be_followed_by_the_programs_of_a_plan_file() {
         let fixture = folder();

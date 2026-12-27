@@ -13,7 +13,10 @@ use arcforge_core::archive::preset::{
     PresetKind,
 };
 use arcforge_core::archive::rar::RarVersion;
-use arcforge_core::archive::{ArchivePassword, FilterRules, PasswordStatus, Placement};
+use arcforge_core::archive::stream::StreamFormat;
+use arcforge_core::archive::{
+    ArchivePassword, CreatePhase, FilterRules, PasswordStatus, Placement,
+};
 use arcforge_core::settings::Settings;
 use zeroize::Zeroizing;
 
@@ -251,6 +254,172 @@ fn the_actions_of_a_preset_run_once_the_archive_is_written() {
     assert_eq!(
         document.snapshot.path(),
         stage.archives().join("Field Notes.7z")
+    );
+}
+
+/// Each archive of a selection is compared through the file that opens it,
+/// which is not the planned name for one in numbered files.
+#[test]
+fn the_actions_follow_archives_in_volumes() {
+    use arcforge_core::archive::VolumeKind;
+    use arcforge_core::archive::preset::CreateOutputs;
+    for (outputs, kind) in [
+        (CreateOutputs::Each, VolumeKind::Numbered),
+        (CreateOutputs::Each, VolumeKind::Native),
+        (CreateOutputs::One, VolumeKind::Numbered),
+    ] {
+        let mut stage = Stage::new(|settings, folder| {
+            add(
+                settings,
+                "Volumes",
+                Preset::Create(CreatePreset {
+                    format: Some(PresetFormat::Zip),
+                    volume_size: Some(64 * 1024),
+                    volume_kind: Some(kind),
+                    destination: Some(DestinationPolicy::Folder(folder.join("Archives"))),
+                    outputs: Some(outputs),
+                    after: Some(PostActionPlan {
+                        sources: SourceAction::Trash,
+                        reveal: true,
+                        ..PostActionPlan::default()
+                    }),
+                    ..CreatePreset::default()
+                }),
+            );
+        });
+        let sources = vec![
+            stage.source().join("notes.txt"),
+            stage.source().join("debug.log"),
+        ];
+        stage.workspace.dispatch_command(LISTED, &stage.context);
+        stage
+            .workspace
+            .creation_sources_picked(Some(sources.clone()));
+        stage.settle();
+        stage.create();
+        super::post_actions::finish(&mut stage.workspace, &stage.context);
+        for source in sources {
+            assert!(!source.exists(), "{outputs:?} {kind:?}: {source:?}");
+        }
+        let asked = stage.desktop.asked.lock().unwrap();
+        assert!(!asked.revealed.is_empty());
+        for path in &asked.revealed {
+            assert!(path.is_file(), "{path:?}");
+            let numbered = path.extension().is_some_and(|number| number == "001");
+            assert_eq!(numbered, kind == VolumeKind::Numbered, "{path:?}");
+        }
+    }
+}
+
+/// Run New Archive with a preset that writes parts and moves the files to the
+/// Trash afterward. `opening` runs when the new parts are read back.
+fn parts_that_do_not_open(
+    opening: impl Fn(&CancellationToken, &Path) + Send + Sync + 'static,
+) -> Stage {
+    let mut stage = Stage::new(|settings, folder| {
+        add(
+            settings,
+            "Volumes",
+            Preset::Create(CreatePreset {
+                format: Some(PresetFormat::Tar(Some(StreamFormat::Zstd))),
+                volume_size: Some(64 * 1024),
+                destination: Some(DestinationPolicy::Folder(folder.join("Archives"))),
+                after: Some(PostActionPlan {
+                    sources: SourceAction::Trash,
+                    reveal: true,
+                    ..PostActionPlan::default()
+                }),
+                ..CreatePreset::default()
+            }),
+        );
+    });
+    stage.begin(LISTED);
+    let held = hold_jobs(&mut stage.workspace);
+    stage.send(arcforge_form::FormEvent::Finish);
+    let request = loop {
+        stage
+            .workspace
+            .service_creation(&NoNativeParent, &stage.context);
+        stage.workspace.poll();
+        if let Ok(request) = held.try_recv() {
+            break request;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    };
+    let (cancel, folder) = (request.cancel.clone(), stage.archives());
+    let report: jobs::ReportProgress = Arc::new(move |sample| {
+        if let jobs::JobProgress::Creation(sample) = sample
+            && sample.phase == CreatePhase::Opening
+        {
+            opening(&cancel, &folder);
+        }
+    });
+    let result = jobs::complete(&request, &report, &Default::default());
+    assert!(result.is_ok(), "the archive is there");
+    held.send(Reply {
+        ticket: request.ticket,
+        result,
+    });
+    stage.workspace.poll();
+    // Every alert is closed, however many there are.
+    let answers = [String::new(), String::new()];
+    stage.answers.lock().unwrap().extend(answers);
+    super::post_actions::finish(&mut stage.workspace, &stage.context);
+    let context = stage.context.clone();
+    stage.workspace.service_creation(&NoNativeParent, &context);
+    assert!(stage.source().join("notes.txt").is_file());
+    assert!(stage.desktop.asked.lock().unwrap().trashed.is_empty());
+    stage
+}
+
+/// Cancel while the parts are read back: they are there, one sentence says
+/// so, and the files that were to go to the Trash stay.
+#[test]
+fn a_cancel_while_the_new_parts_are_opened_keeps_them_and_the_files() {
+    let stage = parts_that_do_not_open(|cancel, _| cancel.cancel());
+    assert!(stage.archives().join("Field Notes.tar.zst.001").is_file());
+    let shown = stage.last();
+    let [only] = &shown[..] else {
+        panic!(
+            "{:?}",
+            shown.iter().map(|it| &it.question).collect::<Vec<_>>()
+        );
+    };
+    assert_eq!(only.question, "“Field Notes.tar.zst.001” was created.");
+    assert_eq!(
+        only.detail,
+        "It was not opened, because you canceled that. The packed files stay where they are."
+    );
+    let error = &stage.workspace.error;
+    assert!(error.is_none(), "{error:?}");
+}
+
+/// Parts that cannot be read back: first that they are there, then, from the
+/// actions, that the files were not moved and why.
+#[test]
+fn parts_that_cannot_be_read_back_are_named_and_the_files_stay() {
+    let stage = parts_that_do_not_open(|_, folder| {
+        let _ = fs::remove_file(folder.join("Field Notes.tar.zst.001"));
+    });
+    let shown = stage.last();
+    let [created, kept] = &shown[..] else {
+        panic!(
+            "{:?}",
+            shown.iter().map(|it| &it.question).collect::<Vec<_>>()
+        );
+    };
+    assert_eq!(created.question, "“Field Notes.tar.zst.001” was created.");
+    assert!(
+        created.detail.starts_with("It could not be opened."),
+        "{}",
+        created.detail
+    );
+    assert!(!created.detail.contains("stay"), "{}", created.detail);
+    assert!(
+        kept.detail.contains("Field Notes"),
+        "{}: {}",
+        kept.question,
+        kept.detail
     );
 }
 

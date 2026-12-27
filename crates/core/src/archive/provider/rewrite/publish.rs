@@ -21,6 +21,8 @@
 //! system gives a freed inode number to the next new file at once, so a
 //! name that no longer holds the published file could otherwise pass for
 //! it, and undoing the publication would remove another program's file.
+//! Where more files are published than handles may be open, the others are
+//! recognized by their length, time and data ([`Likeness`]).
 
 use std::fs::File;
 use std::io;
@@ -33,6 +35,7 @@ use super::super::super::ArchiveError;
 use super::super::super::destination::DestinationParent;
 use super::super::super::folder;
 use super::super::super::source::FileKey;
+use super::super::super::stamp::Likeness;
 #[cfg(test)]
 use super::super::super::temporary::crash;
 use super::super::file_metadata::CarriedMark;
@@ -70,7 +73,11 @@ enum Pin {
     Staged(PathBuf),
     /// An open handle to a file moved out of the stage.
     Open(File),
-    /// Nothing holds the file, so it is never removed again.
+    /// Nothing holds the file. It is removed again only if it is still the
+    /// one that was published, by its data.
+    Known(Likeness),
+    /// Nothing holds the file and nothing tells it from another one, so it
+    /// is never removed again.
     Released,
 }
 
@@ -80,11 +87,11 @@ impl Published {
         matches!(self.pin, Pin::Open(_))
     }
 
-    /// Close the handle, if any: the file is then left where it is should
+    /// Close the handle, if any, and keep what recognizes the file should
     /// the publication be undone.
     pub(in crate::archive) fn release(&mut self) {
-        if self.holds_handle() {
-            self.pin = Pin::Released;
+        if let Pin::Open(file) = &self.pin {
+            self.pin = Likeness::of(file).map_or(Pin::Released, Pin::Known);
         }
     }
 }
@@ -98,6 +105,12 @@ impl StagingZip<'_> {
         leaf: &Path,
         staged: FileKey,
     ) -> Result<Published, ArchiveError> {
+        #[cfg(test)]
+        BEFORE_PLACE.with_borrow_mut(|hook| {
+            if let Some(hook) = hook {
+                hook(&self.cleanup.target.parent_path.join(leaf));
+            }
+        });
         // Held while the name is checked against it.
         let source = open_regular_nofollow(&self.directory, name)?;
         if FileKey::of(&source)? != staged {
@@ -172,16 +185,27 @@ impl StagingZip<'_> {
     /// Remove a file [`Self::publish_named`] published, while `leaf` still
     /// names it. Returns whether it was removed.
     pub(in crate::archive) fn unpublish_named(&self, leaf: &Path, published: &Published) -> bool {
-        let staged;
+        let opened;
         let held = match &published.pin {
             Pin::Open(file) => file,
             Pin::Staged(name) => match open_regular_nofollow(&self.directory, name) {
                 Ok(file) => {
-                    staged = file;
-                    &staged
+                    opened = file;
+                    &opened
                 }
                 Err(_) => return false,
             },
+            // Held from the comparison on, so that the name is checked to be
+            // that file's when it is removed.
+            Pin::Known(likeness) => {
+                match open_regular_nofollow(&self.cleanup.target.parent, leaf) {
+                    Ok(file) if likeness.is(&file) => {
+                        opened = file;
+                        &opened
+                    }
+                    _ => return false,
+                }
+            }
             Pin::Released => return false,
         };
         let removed =
@@ -481,7 +505,13 @@ pub(in crate::archive) fn names(folder: &Dir, leaf: &Path, held: &File) -> bool 
 }
 
 #[cfg(test)]
+type PlaceHook = Box<dyn FnMut(&Path)>;
+
+#[cfg(test)]
 thread_local! {
+    /// Run with the path of each file that this thread is about to publish.
+    pub(in crate::archive) static BEFORE_PLACE: std::cell::RefCell<Option<PlaceHook>> =
+        const { std::cell::RefCell::new(None) };
     /// Run once on the next placeholder, before its name is checked and
     /// renamed over, with the placeholder's path: a test puts another file
     /// there.

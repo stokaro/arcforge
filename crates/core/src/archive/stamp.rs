@@ -246,6 +246,50 @@ impl Evidence {
     }
 }
 
+/// What recognizes a file that is not held open and may have no lasting
+/// identity: FAT and exFAT have none, and Linux gives a file there another
+/// inode number once the first one was forgotten.
+#[derive(Clone, Debug)]
+pub(in crate::archive) struct Likeness {
+    len: u64,
+    modified: Option<SystemTime>,
+    ends: [u8; 32],
+}
+
+impl Likeness {
+    /// `None` when the open `file` cannot be read.
+    pub(in crate::archive) fn of(file: &File) -> Option<Self> {
+        let metadata = file.metadata().ok()?;
+        Some(Self {
+            len: metadata.len(),
+            modified: metadata.modified().ok(),
+            ends: ends(file, metadata.len())?,
+        })
+    }
+
+    /// Whether the open `file` is the one this was taken of: it has the same
+    /// length, begins and ends with the same data, all of it in a file of up
+    /// to 64 KiB, and was written at the same time. FAT keeps that time to
+    /// two seconds.
+    pub(in crate::archive) fn is(&self, file: &File) -> bool {
+        const COARSE: std::time::Duration = std::time::Duration::from_secs(2);
+        let near = |found: SystemTime, known: SystemTime| {
+            found
+                .duration_since(known)
+                .unwrap_or_else(|earlier| earlier.duration())
+                <= COARSE
+        };
+        Self::of(file).is_some_and(|found| {
+            found.len == self.len
+                && found.ends == self.ends
+                && match (found.modified, self.modified) {
+                    (Some(found), Some(known)) => near(found, known),
+                    (found, known) => found == known,
+                }
+        })
+    }
+}
+
 /// The evidence a reader keeps of its file for as long as it reads it. A
 /// stamp that differs only in the file's status becomes the kept one, so the
 /// contents are compared once for each such change.

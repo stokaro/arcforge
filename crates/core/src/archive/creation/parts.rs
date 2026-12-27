@@ -8,7 +8,7 @@
 //! name that is taken, a failure or Cancel leaves none of them.
 
 use std::fs::File;
-use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufWriter, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{SyncSender, sync_channel};
@@ -16,14 +16,12 @@ use std::sync::mpsc::{SyncSender, sync_channel};
 use same_file::Handle;
 
 use super::volumes::VolumeSet;
-use super::{CreateOptions, CreateReport, CreatedArchive, VolumeOptions};
+use super::{CreateOptions, VolumeOptions};
 use crate::archive::destination::DestinationParent;
 use crate::archive::free_space::{self, SpaceChecked};
 use crate::archive::provider::StagingZip;
 use crate::archive::source::{FileKey, ReadSource, TraversalBudget, TraversalLimits};
-use crate::archive::{
-    ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken, FilenamePolicy, MetadataPolicy,
-};
+use crate::archive::{ArchiveError, CancellationToken};
 
 /// The folder and the names of a new archive in parts, checked before
 /// anything is written.
@@ -431,24 +429,6 @@ pub(in crate::archive) fn write_through<T>(
     })
 }
 
-/// Reads the bytes of `source` in order, for a decoder that takes a
-/// stream.
-pub(in crate::archive) struct SourceReader {
-    pub source: Arc<dyn ReadSource>,
-    pub at: u64,
-}
-
-impl Read for SourceReader {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        let count = self
-            .source
-            .read_at(self.at, buffer)
-            .map_err(io::Error::other)?;
-        self.at += count as u64;
-        Ok(count)
-    }
-}
-
 /// The budget of reading a set back from the stage: only Cancel ends it.
 pub(in crate::archive) fn stage_budget(cancel: &CancellationToken) -> TraversalBudget {
     TraversalBudget::new(
@@ -531,34 +511,5 @@ pub(in crate::archive) fn publish(
             .map(|part| place.target.parent_path.join(&part.name))
             .collect(),
         warnings,
-    })
-}
-
-/// Open the published set as the one archive it is. Nothing can undo the
-/// publication now, so this has no Cancel, and an error says that the parts
-/// are there.
-pub(in crate::archive) fn open(
-    report: CreateReport,
-    metadata_policy: MetadataPolicy,
-    password: Option<&ArchivePassword>,
-) -> Result<CreatedArchive, ArchiveError> {
-    let snapshot = crate::archive::open_archive_with_password(
-        Path::new(&report.destination),
-        &FilenamePolicy::default(),
-        &ArchiveLimits::user_started(),
-        &CancellationToken::new(),
-        password,
-    )
-    .map_err(|error| {
-        ArchiveError::Io(format!(
-            "the archive was created in {} parts as “{}”, but opening it again failed: {error}",
-            report.volumes.len(),
-            report.destination
-        ))
-    })?;
-    Ok(CreatedArchive {
-        report,
-        metadata_policy,
-        snapshot,
     })
 }

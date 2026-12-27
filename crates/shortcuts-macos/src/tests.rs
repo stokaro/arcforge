@@ -220,6 +220,34 @@ fn keep_both_numbers_the_new_name() {
     assert_eq!(extracted.outputs, [target.join("Photos-extracted 2")]);
 }
 
+/// The files of a set have the number of a volume after the name.
+#[test]
+#[cfg(unix)]
+fn keep_both_passes_over_an_archive_in_volumes() {
+    let root = tempfile::tempdir().unwrap();
+    let inputs = inputs(root.path());
+    let out = root.path().join("out");
+    fs::create_dir(&out).unwrap();
+    let settings = root.path().join("settings.json");
+    fs::write(
+        &settings,
+        serde_json::json!({"presets": [{"id": "a", "name": "Volumes", "value": {
+            "version": 4, "kind": "create", "format": "7z", "volume_size": 65_536,
+        }}]})
+        .to_string(),
+    )
+    .unwrap();
+    let mut request = create(inputs, &out);
+    request.preset = Some("Volumes".into());
+    request.settings = Some(settings);
+    request.if_exists = IfExists::KeepBoth;
+    for name in ["Photos.7z.001", "Photos 2.7z.001"] {
+        let outcome = run(&Request::Create(request.clone()), &Job::new());
+        assert_eq!(outcome.outputs, [out.join(name)], "{outcome:?}");
+        assert!(outcome.message.contains(name), "{}", outcome.message);
+    }
+}
+
 #[test]
 fn a_canceled_job_leaves_nothing() {
     let root = tempfile::tempdir().unwrap();

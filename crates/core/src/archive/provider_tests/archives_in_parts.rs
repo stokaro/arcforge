@@ -4,6 +4,7 @@
 
 use super::super::creation::volumes::MOST_SPLIT_ZIP_VOLUMES;
 use super::super::free_space::{FREE_SPACE_RESERVE, test_space};
+use super::super::rar::{RarVersion, RarWriteOptions};
 use super::super::sevenz::SevenZipWriteOptions;
 use super::super::stream::{StreamFormat, StreamWriteOptions};
 use super::super::tar::{TarVariant, TarWriteOptions};
@@ -11,9 +12,9 @@ use super::super::wim::{WimCompression, WimWriteOptions};
 use super::no_hard_links::{holds_only, plan, tests_clean};
 use super::*;
 use crate::archive::{
-    CreateCompression, CreatedArchive, MIN_VOLUME_SIZE, NewArchiveEncryption, VolumeKind,
-    VolumeOptions, ZipSizeMode, check_creation, create_archive_encrypted, create_archive_files,
-    earlier_volumes,
+    CreateCompression, CreatedArchive, CreatedFiles, MIN_VOLUME_SIZE, NewArchiveEncryption,
+    NotOpened, VolumeKind, VolumeOptions, ZipSizeMode, check_creation, create_and_open_archive,
+    create_archive_encrypted, create_archive_files, earlier_volumes,
 };
 
 const PART: u64 = MIN_VOLUME_SIZE;
@@ -462,22 +463,31 @@ fn a_seven_zip_in_parts_keeps_its_password_and_hidden_names() {
 }
 
 /// What fits into one part keeps the names the user was shown: a split ZIP
-/// is then `name.zip`, an ordinary one when its size is known before, and
-/// one that opens in any case.
+/// is then `name.zip`, an ordinary one without a mark in front.
 #[test]
 fn an_archive_that_needs_one_part_has_one() {
     let place = Place::new();
     let small = place.file("small.txt", b"a few words");
     let zeros = place.file("zeros.bin", &vec![0; 1_000_000]);
     let zip = |kind| options(CreateFormat::Zip, kind);
-    for (inputs, start) in [(&small, b"PK\x03\x04"), (&zeros, b"PK00")] {
+    for inputs in [&small, &zeros] {
         let path = place.out().join("one.zip");
         let created = create(inputs, &path, &zip(VolumeKind::Native), None).unwrap();
         let (names, bytes) = parts(&place, &created, "native");
         assert_eq!(names, ["one.zip"]);
-        assert_eq!(bytes[0][..4], *start);
+        assert_eq!(bytes[0][..4], *b"PK\x03\x04");
         assert_eq!(Path::new(&created.report.destination), path);
         tests_clean(&created.snapshot, "native");
+        assert!(
+            created
+                .snapshot
+                .capabilities()
+                .supports(ArchiveCapability::Rename)
+        );
+        let mut other = zip::ZipArchive::new(File::open(&path).unwrap()).unwrap();
+        for index in 0..other.len() {
+            std::io::copy(&mut other.by_index(index).unwrap(), &mut std::io::sink()).unwrap();
+        }
         drop(created);
         clear(&place);
     }
@@ -501,27 +511,68 @@ fn an_archive_that_needs_one_part_has_one() {
     }
 }
 
-/// `zip -s` leaves the mark of several volumes in a set of one, and
-/// APPNOTE has a mark for it.
+/// The records of a split ZIP by what `zip -s 0` needs: the data of an
+/// entry starts in the part of its header, also when the header would fill
+/// the part to its end, and no part but the last one of an entry has a
+/// multiple of 16 KiB of it.
 #[test]
-fn a_split_zip_of_one_volume_opens() {
+fn the_data_of_a_split_zip_starts_beside_its_header() {
     let place = Place::new();
-    let zeros = place.file("zeros.bin", &vec![0; 1_000_000]);
-    let path = place.out().join("one.zip");
-    let options = options(CreateFormat::Zip, VolumeKind::Native);
-    drop(create(&zeros, &path, &options, None).unwrap());
-    let mut bytes = fs::read(&path).unwrap();
-    bytes[..4].copy_from_slice(b"PK\x07\x08");
-    fs::write(&path, bytes).unwrap();
-    let opened = open_archive(
-        &path,
-        &FilenamePolicy::default(),
-        &ArchiveLimits::default(),
-        &CancellationToken::new(),
-    )
-    .unwrap();
-    assert_eq!(opened.entries.len(), 1);
-    tests_clean(&opened, "one volume");
+    let stored = CreateOptions {
+        compression: CreateCompression::Stored,
+        ..options(CreateFormat::Zip, VolumeKind::Native)
+    };
+    for password in [None, Some(("Пароль 1", false))] {
+        // The header of `b` ends at the end of the first part, and some
+        // bytes before and after it.
+        let mut at_the_end = 0;
+        for short in 0..60 {
+            let (a, b) = (place.0.join("a"), place.0.join("b"));
+            fs::write(&a, vec![0; PART as usize - 100 - short]).unwrap();
+            fs::write(&b, b"twenty bytes of text").unwrap();
+            let created = create(
+                &plan(&[a, b]),
+                &place.out().join("x.zip"),
+                &stored,
+                password,
+            )
+            .unwrap();
+            let (_, bytes) = parts(&place, &created, "border");
+            check_split_data(&bytes, &format!("short by {short}"));
+            at_the_end += usize::from(bytes[0].len() < PART as usize);
+            tests_clean(&created.snapshot, "border");
+            drop(created);
+            clear(&place);
+        }
+        assert!(at_the_end > 0);
+    }
+}
+
+fn check_split_data(parts: &[Vec<u8>], case: &str) {
+    let last = parts.last().unwrap();
+    let end = last.len() - 22;
+    let (mut disk, mut at) = (u16_at(last, end + 6), u32_at(last, end + 16));
+    for _ in 0..u16_at(last, end + 10) {
+        if parts[disk].len() - at < 46 {
+            (disk, at) = (disk + 1, 0);
+        }
+        let record = &parts[disk][at..];
+        let (part, offset) = (u16_at(record, 34), u32_at(record, 42));
+        let local = &parts[part][offset..];
+        let mut from = offset + 30 + u16_at(local, 26) + u16_at(local, 28);
+        let mut left = u32_at(record, 20);
+        let mut part = part;
+        while left > 0 {
+            let here = left.min(parts[part].len() - from);
+            assert!(
+                here == left || !here.is_multiple_of(16 * 1024),
+                "{case}: {here} bytes of {left} in part {part}"
+            );
+            left -= here;
+            (part, from) = (part + 1, 0);
+        }
+        at += 46 + u16_at(record, 28) + u16_at(record, 30) + u16_at(record, 32);
+    }
 }
 
 /// A part of an earlier archive with the same name is named before anything
@@ -655,30 +706,24 @@ fn no_file_is_larger_than_a_part_while_an_archive_is_written() {
 fn a_wim_asks_for_room_for_the_whole_file_before_it_writes() {
     let place = Place::new();
     let destination = place.out().join("a.wim");
-    let mut options = options(
+    let compressed = options(
         CreateFormat::Wim(WimWriteOptions::default()),
         VolumeKind::Numbered,
     );
-    let check = |options: &CreateOptions| {
+    let stored = options(
+        CreateFormat::Wim(WimWriteOptions {
+            compression: WimCompression::Stored,
+        }),
+        VolumeKind::Numbered,
+    );
+    let check = |inputs: &NewArchiveInputs, options: &CreateOptions| {
         let limits = StreamLimits::user_started();
         let cancel = CancellationToken::new();
-        let checked = check_creation(
-            &place.tree(),
-            &destination,
-            options,
-            false,
-            &limits,
-            &cancel,
-        );
+        let checked = check_creation(inputs, &destination, options, false, &limits, &cancel);
         let mut started = false;
-        let created = create_archive(
-            &place.tree(),
-            &destination,
-            options,
-            &limits,
-            &cancel,
-            &mut |_| started = true,
-        )
+        let created = create_archive(inputs, &destination, options, &limits, &cancel, &mut |_| {
+            started = true
+        })
         .map(|_| ());
         assert_eq!(checked, created);
         if created.is_err() {
@@ -690,7 +735,9 @@ fn a_wim_asks_for_room_for_the_whole_file_before_it_writes() {
         created
     };
     test_space::LARGEST_FILE.set(Some(PART));
-    let error = check(&options).unwrap_err().to_string();
+    let error = check(&place.tree(), &stored).unwrap_err().to_string();
+    // How large it gets compressed is not known before it is written.
+    check(&place.tree(), &compressed).unwrap();
     test_space::LARGEST_FILE.set(None);
     assert!(
         error.contains("holds no file over 64 KiB")
@@ -698,15 +745,27 @@ fn a_wim_asks_for_room_for_the_whole_file_before_it_writes() {
         "{error}"
     );
     // Stored files need their size, and one part that is there twice.
-    options.format = CreateFormat::Wim(WimWriteOptions {
-        compression: WimCompression::Stored,
-    });
-    let bytes = place.tree().preview().summary().bytes;
-    let _space = test_space::set(FREE_SPACE_RESERVE + bytes + PART - 1);
-    assert!(matches!(
-        check(&options).unwrap_err(),
-        ArchiveError::InsufficientSpace { needed: Some(needed), .. } if needed == bytes + PART
-    ));
+    let files = place.0.join("files");
+    fs::create_dir(&files).unwrap();
+    let size = 3 * PART;
+    for (name, seed) in [("a.bin", 1), ("b.bin", 2)] {
+        fs::write(files.join(name), noise(seed, size as usize)).unwrap();
+    }
+    fs::write(files.join("c.bin"), noise(3, size as usize + 1)).unwrap();
+    let least = 2 * size + 1;
+    {
+        let _space = test_space::set(FREE_SPACE_RESERVE + least + PART - 1);
+        assert!(matches!(
+            check(&plan(std::slice::from_ref(&files)), &stored).unwrap_err(),
+            ArchiveError::InsufficientSpace { needed: Some(needed), .. } if needed == least + PART
+        ));
+    }
+    // Equal files are stored once.
+    for name in ["b.bin", "c.bin"] {
+        fs::copy(files.join("a.bin"), files.join(name)).unwrap();
+    }
+    let _space = test_space::set(FREE_SPACE_RESERVE + size + 2 * PART);
+    check(&plan(&[files]), &stored).unwrap();
 }
 
 /// The records of a split ZIP number its parts. Stored files that need more
@@ -882,6 +941,51 @@ fn a_name_that_is_taken_late_leaves_no_part() {
     }
 }
 
+/// A file system without hard links, as FAT and exFAT are, keeps none of
+/// many parts either when a later name is taken. A part that something else
+/// replaced meanwhile is not ours any more: it stays, and is named.
+#[test]
+fn many_parts_leave_again_where_there_are_no_hard_links() {
+    use super::super::provider::BEFORE_PLACE;
+    use super::super::provider::test_file_system::{Lacks, lack};
+    let place = Place::new();
+    let inputs = place.file("n.bin", &noise(3, 80 * PART as usize));
+    let options = options(tar(None), VolumeKind::Numbered);
+    for lacks in [Lacks::HardLinks, Lacks::HardLinksAndExclusiveRename] {
+        for replaced in [false, true] {
+            let _lacking = lack(lacks);
+            BEFORE_PLACE.set(Some(Box::new(move |path| {
+                if path.extension().unwrap() == "070" {
+                    fs::write(path, b"another program").unwrap();
+                    if replaced {
+                        let ours = path.with_extension("050");
+                        let mut bytes = fs::read(&ours).unwrap();
+                        bytes[100] ^= 1;
+                        fs::remove_file(&ours).unwrap();
+                        fs::write(&ours, bytes).unwrap();
+                    }
+                }
+            })));
+            let error = create(&inputs, &place.out().join("a.tar"), &options, None).unwrap_err();
+            BEFORE_PLACE.set(None);
+            let error = error.to_string();
+            assert!(error.contains("a.tar.070"), "{error}");
+            if replaced {
+                holds_only(&place.out(), &["a.tar.050", "a.tar.070"], "replaced");
+                assert!(error.contains("a.tar.050"), "{error}");
+                assert!(!error.contains("a.tar.051"), "{error}");
+            } else {
+                holds_only(&place.out(), &["a.tar.070"], "taken");
+            }
+            assert_eq!(
+                fs::read(place.out().join("a.tar.070")).unwrap(),
+                b"another program"
+            );
+            clear(&place);
+        }
+    }
+}
+
 #[test]
 fn a_set_keeps_the_reserve_of_its_volume_free() {
     let place = Place::new();
@@ -953,6 +1057,168 @@ fn a_file_too_large_for_its_file_system_says_so() {
     assert!(error.to_string().contains("FAT32 ends at 4 GiB"), "{error}");
 }
 
+/// Each way to write a set, and the archive in volumes that the options of
+/// its format ask for.
+fn every_set(place: &Place) -> Vec<(&'static str, NewArchiveInputs, CreateOptions)> {
+    let rar = CreateFormat::Rar(RarWriteOptions {
+        version: RarVersion::Rar5,
+        level: 1,
+        solid: false,
+        volume_size: Some(PART),
+        recovery_record: None,
+        recovery_volumes: None,
+    });
+    let mut sets = each_way(place);
+    sets.extend([
+        (
+            "a.tar.gz",
+            place.tree(),
+            options(tar(Some(StreamFormat::Gzip)), VolumeKind::Numbered),
+        ),
+        (
+            "a.rar",
+            place.tree(),
+            CreateOptions {
+                format: rar,
+                ..CreateOptions::default()
+            },
+        ),
+    ]);
+    sets
+}
+
+fn create_and_open(
+    (name, inputs, options): &(&'static str, NewArchiveInputs, CreateOptions),
+    place: &Place,
+    cancel: &CancellationToken,
+    opening: &mut dyn FnMut(CreateProgress),
+) -> CreatedFiles {
+    create_and_open_archive(
+        inputs,
+        &place.out().join(name),
+        options,
+        None,
+        &StreamLimits::user_started(),
+        cancel,
+        &mut |at| {
+            if at.phase == CreatePhase::Opening {
+                opening(at);
+            }
+        },
+    )
+    .unwrap_or_else(|error| panic!("{name}: {error}"))
+}
+
+/// The files of a set are read where they are: its limits allow no private
+/// copy of them.
+#[test]
+fn a_new_set_opens_from_its_own_files() {
+    let place = Place::new();
+    for set in every_set(&place) {
+        let name = set.0;
+        let mut samples = Vec::new();
+        let created = create_and_open(&set, &place, &CancellationToken::new(), &mut |at| {
+            samples.push(at);
+        });
+        assert_eq!(
+            samples[0].bytes_total, created.report.bytes_written,
+            "{name}"
+        );
+        let volumes = &created.report.volumes;
+        assert!(volumes.len() > 2, "{name}");
+        let snapshot = created
+            .snapshot
+            .unwrap_or_else(|reason| panic!("{name}: {reason}"));
+        assert_eq!(
+            snapshot.path(),
+            created.report.file_to_open(Path::new("elsewhere")),
+            "{name}"
+        );
+        assert_eq!(&snapshot.source_files(), volumes, "{name}");
+        tests_clean(&snapshot, name);
+        let out = place.0.join("extracted");
+        extract_archive(
+            &snapshot,
+            &ExtractionSelection::All,
+            &out,
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(
+            largest_in(&out),
+            200_000,
+            "{name}: the file that needs several parts"
+        );
+        fs::remove_dir_all(&out).unwrap();
+        let again = revalidate_archive(
+            &snapshot,
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        );
+        assert_eq!(
+            again.unwrap().entries.len(),
+            snapshot.entries.len(),
+            "{name}"
+        );
+        // A change of a file that is read is noticed.
+        let changed = fs::File::options().append(true).open(&volumes[1]).unwrap();
+        (&changed).write_all(b"more").unwrap();
+        let result = test_archive(
+            &snapshot,
+            &BTreeSet::new(),
+            IntegrityMode::Test,
+            &StreamLimits::user_started(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        );
+        assert!(
+            matches!(result, Err(ArchiveError::SourceChanged)),
+            "{name}: {result:?}"
+        );
+        drop(snapshot);
+        clear(&place);
+    }
+}
+
+/// After the files have their names there is an archive, whatever happens to
+/// opening it.
+#[test]
+fn a_set_that_does_not_open_is_reported_as_created() {
+    let place = Place::new();
+    for set in every_set(&place) {
+        let name = set.0;
+        let cancel = CancellationToken::new();
+        let created = create_and_open(&set, &place, &cancel, &mut |_| cancel.cancel());
+        assert_eq!(created.snapshot.unwrap_err(), NotOpened::Canceled, "{name}");
+        let volumes = &created.report.volumes;
+        let names: Vec<_> = volumes
+            .iter()
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        assert!(names.len() > 2, "{name}");
+        holds_only(&place.out(), &names, name);
+        clear(&place);
+
+        let gone = volumes[1].clone();
+        let created = create_and_open(&set, &place, &CancellationToken::new(), &mut |_| {
+            let _ = fs::remove_file(&gone);
+        });
+        let reason = created.snapshot.unwrap_err();
+        assert!(
+            matches!(
+                &reason,
+                NotOpened::Failed(ArchiveError::MissingSidecar { .. })
+            ),
+            "{name}: {reason:?}"
+        );
+        assert_eq!(created.report.volumes.len(), names.len(), "{name}");
+        clear(&place);
+    }
+}
+
 /// A caller that needs only the files gets them checked, and no private
 /// copy of all parts is made.
 #[test]
@@ -969,8 +1235,7 @@ fn files_alone_are_not_opened_again() {
             &mut |_| {},
         )
         .unwrap();
-        let native = options.volumes.unwrap().kind == VolumeKind::Native;
-        assert_eq!(created.snapshot.is_some(), native, "{name}");
+        assert_eq!(created.snapshot.unwrap_err(), NotOpened::NotAsked, "{name}");
         assert!(created.report.volumes.len() > 2, "{name}");
         clear(&place);
     }
@@ -1037,5 +1302,128 @@ fn a_missing_part_is_named_from_a_part_that_looks_like_a_split_zip() {
             matches!(&error, ArchiveError::MissingSidecar { reference, .. } if reference == "a.tar.002"),
             "{error}"
         );
+    }
+}
+
+/// Without its last part an archive goes on after what is there, and its own
+/// header or its missing end says so. The error names that part, from
+/// whichever part the set is opened.
+#[test]
+fn a_missing_last_part_is_named() {
+    let place = Place::new();
+    for (name, inputs, options) in each_way(&place) {
+        // A TAR and a compressed stream open as far as they go.
+        if options.volumes.unwrap().kind == VolumeKind::Native
+            || matches!(
+                options.format,
+                CreateFormat::Tar(_) | CreateFormat::Stream(_)
+            )
+        {
+            continue;
+        }
+        let created = create(&inputs, &place.out().join(name), &options, None).unwrap();
+        let mut volumes = created.report.volumes;
+        drop(created.snapshot);
+        while volumes.len() > 1 {
+            let gone = volumes.pop().unwrap();
+            fs::remove_file(&gone).unwrap();
+            for part in [volumes.first().unwrap(), volumes.last().unwrap()] {
+                let error = open_archive(
+                    part,
+                    &FilenamePolicy::default(),
+                    &ArchiveLimits::default(),
+                    &CancellationToken::new(),
+                )
+                .unwrap_err();
+                let ArchiveError::MissingSidecar { reference, .. } = error else {
+                    panic!("{name}: {error:?}");
+                };
+                assert_eq!(Some(reference.as_ref()), gone.file_name().unwrap().to_str());
+            }
+        }
+        clear(&place);
+    }
+}
+
+/// A last part that is cut is damage: no part after it is missing.
+#[test]
+fn a_last_part_that_is_cut_is_not_a_missing_one() {
+    let place = Place::new();
+    let seven = CreateFormat::SevenZip(SevenZipWriteOptions::level(1));
+    let options = options(seven, VolumeKind::Numbered);
+    let created = create(&place.tree(), &place.out().join("a.7z"), &options, None).unwrap();
+    let last = created.report.volumes.last().unwrap();
+    let length = fs::metadata(last).unwrap().len();
+    let file = fs::File::options().write(true).open(last).unwrap();
+    file.set_len(length - 1).unwrap();
+    let error = open_archive(
+        &created.report.volumes[0],
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(error, ArchiveError::InvalidArchive(_)),
+        "{error:?}"
+    );
+}
+
+/// A whole compressed file whose name only looks like a part's opens alone
+/// when the parts that its name asks for are not there. One that is cut asks
+/// for them.
+#[test]
+fn a_whole_stream_named_as_a_part_opens_alone() {
+    let place = Place::new();
+    let data = noise(8, 50_000);
+    for (format, extension) in [
+        (StreamFormat::Gzip, "gz"),
+        (StreamFormat::Xz, "xz"),
+        (StreamFormat::Zstd, "zst"),
+    ] {
+        let one = CreateOptions {
+            format: CreateFormat::Stream(stream(format)),
+            ..CreateOptions::default()
+        };
+        let whole = place.out().join(format!("app.log.{extension}"));
+        create(&place.file("app.log", &data), &whole, &one, None).unwrap();
+        let bytes = fs::read(&whole).unwrap();
+        fs::remove_file(&whole).unwrap();
+        let open = |number: &str| {
+            open_archive(
+                &place.out().join(format!("app.log.{extension}.{number}")),
+                &FilenamePolicy::default(),
+                &ArchiveLimits::default(),
+                &CancellationToken::new(),
+            )
+        };
+        let write = |number: &str, bytes: &[u8]| {
+            fs::write(
+                place.out().join(format!("app.log.{extension}.{number}")),
+                bytes,
+            )
+            .unwrap();
+        };
+        write("002", &bytes);
+        tests_clean(&open("002").unwrap(), extension);
+        // Another one, and none between them.
+        write("004", &bytes);
+        tests_clean(&open("004").unwrap(), extension);
+        write("001", &bytes[..bytes.len() - 1]);
+        fs::remove_file(place.out().join(format!("app.log.{extension}.002"))).unwrap();
+        for (number, missing) in [("001", "002"), ("004", "002")] {
+            if number == "004" {
+                write("004", &bytes[..bytes.len() / 2]);
+            }
+            let error = open(number).unwrap_err();
+            let ArchiveError::MissingSidecar { reference, .. } = &error else {
+                panic!("{extension}.{number}: {error:?}");
+            };
+            assert_eq!(
+                reference.as_ref() as &str,
+                format!("app.log.{extension}.{missing}")
+            );
+        }
+        clear(&place);
     }
 }

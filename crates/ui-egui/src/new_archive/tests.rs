@@ -1013,12 +1013,12 @@ impl crate::Desktop for Shows {
 fn an_archive_that_was_not_opened_is_there_all_the_same() {
     for (reason, said) in [
         (
-            ArchiveError::Cancelled,
+            NotOpened::Canceled,
             "It was not opened, because you canceled that. The packed files stay where they are.",
         ),
         (
-            ArchiveError::Io("the disk is gone".into()),
-            "It could not be opened. Archive I/O failed: the disk is gone. The packed files stay where they are.",
+            NotOpened::Failed(ArchiveError::Io("the disk is gone".into())),
+            "It could not be opened. Archive I/O failed: the disk is gone.",
         ),
     ] {
         let mut window = Window::open(&["notes.txt"]);

@@ -1720,6 +1720,38 @@ impl ProviderRegistry {
         super::source::open_host(self, path, &request)
     }
 
+    /// Open an archive in several files that ArcForge just wrote, from `path`,
+    /// the file that opens it. The files are read where they are: a private
+    /// copy would need as much space as they take.
+    pub(in crate::archive) fn open_written_set(
+        &self,
+        path: &Path,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<ArchiveSnapshot, ArchiveError> {
+        cancel.check()?;
+        let policy = FilenamePolicy::default();
+        let limits = ArchiveLimits::user_started();
+        let budget = super::source::TraversalBudget::new(
+            super::source::TraversalLimits {
+                max_depth: 0,
+                max_read_bytes: limits.max_read_bytes,
+                max_metadata_bytes: limits.max_metadata_bytes,
+                max_temp_bytes: 0,
+                time_limit: limits.operation_timeout,
+                ..super::source::TraversalLimits::default()
+            },
+            cancel,
+        );
+        let mut request = super::source::OpenRequest::new(&policy, &limits, &budget);
+        request.password = password;
+        request.progress = progress.clone();
+        request.default_limits = true;
+        request.in_place = true;
+        super::source::open_host(self, path, &request)
+    }
+
     /// Open the archive in bytes a native preview host lends for one
     /// request (#94), such as the `IStream` Explorer hands a preview
     /// handler. Detection and the provider read the stream in place under
@@ -2410,6 +2442,10 @@ pub fn revalidate_archive_with_progress(
     let mut request = super::source::OpenRequest::new(&snapshot.policy, limits, &budget);
     request.open_as = layer.map(|layer| layer.interpretation.id.as_str());
     request.progress = progress.clone();
+    request.in_place = snapshot
+        .origin
+        .as_ref()
+        .is_some_and(|origin| origin.source.in_place_set().is_some());
     // An archive read from one file that now asks for others, as the last
     // file of a split ZIP does (#491), is another file. A set that asks
     // for a missing file still says which.

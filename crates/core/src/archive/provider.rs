@@ -35,13 +35,13 @@ pub(in crate::archive) use file_metadata::{CarriedMark, copy_download_mark};
 pub(in crate::archive) use file_metadata::{list_attributes, read_attribute};
 #[cfg(not(windows))]
 pub(in crate::archive) use rewrite::move_new;
+#[cfg(test)]
+pub(in crate::archive) use rewrite::{
+    BEFORE_PLACE, INTRUDE_AFTER_LINK, INTRUDE_BEFORE_RENAME, Placement, test_file_system,
+};
 pub(in crate::archive) use rewrite::{
     ExistingTarget, FileReview, ReviewBinding, StagingZip, carry_file_metadata, names, place_new,
     review_id, verify_reviewed_stage,
-};
-#[cfg(test)]
-pub(in crate::archive) use rewrite::{
-    INTRUDE_AFTER_LINK, INTRUDE_BEFORE_RENAME, Placement, test_file_system,
 };
 mod stream;
 pub(in crate::archive) use super::stamp::SourceStamp;
@@ -571,8 +571,8 @@ impl SourceState {
                 signatures.push(kind.label());
             }
         }
-        if self.window.first_entry != 0 {
-            push("Data before the archive", bytes(self.window.first_entry));
+        if self.window.data_before() != 0 {
+            push("Data before the archive", bytes(self.window.data_before()));
         }
         if self.behind.bytes != 0 {
             let zeros = if self.behind.only_zeros {
@@ -621,7 +621,7 @@ impl SourceState {
         if self.footer.has_zip64_extension
             || self.apk_signed
             || self.set.is_some()
-            || self.window.first_entry != 0
+            || self.window.data_before() != 0
             || self.window.start() != 0
             || self.window.len() != self.stamp.get().len
         {
@@ -1249,7 +1249,7 @@ impl ArchiveSession for SourceState {
         if self.apk_signed {
             return Some(APK_SIGNED.to_owned());
         }
-        let what = match (self.window.first_entry, self.behind.bytes) {
+        let what = match (self.window.data_before(), self.behind.bytes) {
             (0, 0) => return None,
             (first, 0) => format!("{} before its first entry", bytes(first)),
             (0, behind) => format!("{} behind its end", bytes(behind)),

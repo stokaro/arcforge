@@ -1348,6 +1348,18 @@ fn a_preset_writes_a_zip_in_volumes() {
     fixture.ok(&[&command[..], &["--volume-kind", "native"]].concat());
     assert!(Path::new(&destination).exists());
     assert!(fixture.0.join("notes.z01").exists());
+
+    // The name of a first numbered volume wins over the kind of the preset.
+    let native = fs::read_to_string(&preset)
+        .unwrap()
+        .replace("numbered", "native")
+        .replace("Volumes", "Split");
+    fs::write(&preset, native).unwrap();
+    fixture.ok(&["preset", "import", &preset.to_string_lossy()]);
+    let first = fixture.text("other.zip.001");
+    fixture.ok(&["create", &first, &source, "--preset", "Split"]);
+    assert!(Path::new(&first).exists());
+    assert!(!fixture.0.join("other.zip").exists());
 }
 
 #[test]

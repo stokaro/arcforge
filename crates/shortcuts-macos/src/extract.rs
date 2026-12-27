@@ -134,7 +134,7 @@ pub(crate) fn run(request: &ExtractRequest, job: &Job) -> Result<Outcome, Failur
         }
         None => proposed_extraction_folder(&request.archive),
     };
-    destination(&request.folder, &name, 0, request.if_exists)?;
+    destination(&request.folder, &name, 0, request.if_exists, &|_| false)?;
 
     let snapshot = crate::check::open(&request.archive, job)?;
     snapshot.require(ArchiveCapability::Extract)?;
@@ -376,7 +376,7 @@ impl Stage {
         if_exists: IfExists,
     ) -> Result<PathBuf, Failure> {
         for _ in 0..8 {
-            let target = match destination(folder, name, 0, if_exists) {
+            let target = match destination(folder, name, 0, if_exists, &|_| false) {
                 Ok(target) => target,
                 Err(failure) => return Err(self.discard(failure)),
             };

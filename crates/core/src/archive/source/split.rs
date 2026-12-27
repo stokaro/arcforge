@@ -105,6 +105,11 @@ impl SplitName {
     }
 }
 
+/// The name of the file that the parts of `path` join into, or `path`.
+pub(in crate::archive) fn joined_name(path: &Path) -> std::path::PathBuf {
+    SplitName::parse(path).map_or_else(|| path.to_owned(), |name| name.joined().into())
+}
+
 /// An OS string from bytes that are an OS string's encoded bytes followed
 /// by ASCII.
 pub(in crate::archive) fn os_string_from_bytes(bytes: Vec<u8>) -> OsString {
@@ -196,13 +201,12 @@ pub(in crate::archive) fn open_split(
                 if later_part(&parts, &name, index, budget)? {
                     return Err(missing);
                 }
-                break;
+                check_lengths(&parts, &name)?;
+                return JoinedSource::new(parts).map(|joined| joined.followed_by(missing));
             }
             Err(error) => return Err(error),
         }
     }
-    check_lengths(&parts, &name)?;
-    JoinedSource::new(parts)
 }
 
 /// Whether a part of the split `name` after the missing part `missing` is

@@ -29,7 +29,7 @@ use arcforge_core::archive::preset::{
 use arcforge_core::archive::{
     ArchiveError, ArchivePassword, BatchOutput, CreateBatchPlan, CreateFormat, CreateOptions,
     CreatePhase, CreateProgress, CreateReport, CreatedArchiveBatch, FilterRules, InputPlan,
-    NewArchiveEncryption, NewArchiveInputs, PlanSummary, StoredNames, escape_display,
+    NewArchiveEncryption, NewArchiveInputs, NotOpened, PlanSummary, StoredNames, escape_display,
 };
 use arcforge_core::settings::{Settings, ZipWriteProfile};
 use arcforge_core::{BuildVariant, EditionFeature};
@@ -1882,6 +1882,11 @@ impl ArchiveWorkspace {
                 return;
             }
             CreatePhase::Publishing => "Saving",
+            // The counts start again with each step, so there are none.
+            CreatePhase::Opening => {
+                self.status = "The archive was created. Opening it…".into();
+                return;
+            }
         };
         let output = self
             .new_archive
@@ -2018,15 +2023,16 @@ impl ArchiveWorkspace {
 
     /// The new archive has its name, and was not opened after that. `moves`
     /// says that its files were to go away then.
-    fn show_unopened_archive(&mut self, path: &Path, reason: &ArchiveError, moves: bool) {
+    fn show_unopened_archive(&mut self, path: &Path, reason: &NotOpened, moves: bool) {
         let mut message = match reason {
-            ArchiveError::Cancelled => "It was not opened, because you canceled that.".to_owned(),
-            reason => format!(
+            NotOpened::Failed(error) => format!(
                 "It could not be opened. {}",
-                contents::sentence(&native_path::archive_error(reason))
+                contents::sentence(&native_path::archive_error(error))
             ),
+            _ => "It was not opened, because you canceled that.".to_owned(),
         };
-        if moves {
+        // After a failure the actions run, and say themselves what stays.
+        if moves && !matches!(reason, NotOpened::Failed(_)) {
             message.push_str(" The packed files stay where they are.");
         }
         self.new_archive = Some(NewArchive {
@@ -2035,7 +2041,7 @@ impl ArchiveWorkspace {
                 title: format!("“{}” was created.", super::archive_label(path)),
                 paths: Vec::new(),
                 message,
-                warning: !matches!(reason, ArchiveError::Cancelled),
+                warning: matches!(reason, NotOpened::Failed(_)),
                 reveal: self.help.desktop.is_some().then(|| path.to_path_buf()),
             }),
             ..NewArchive::default()
@@ -2047,7 +2053,7 @@ impl ArchiveWorkspace {
         report: CreateReport,
         path: &std::path::Path,
         mode: ViewMode,
-        view: Result<(Arc<PreparedDocument>, Vec<ViewRow>), ArchiveError>,
+        view: Result<(Arc<PreparedDocument>, Vec<ViewRow>), NotOpened>,
     ) {
         let creation = self.new_archive.take();
         let remember = creation
@@ -2179,6 +2185,7 @@ fn stream_progress(
         }
         CreatePhase::Splitting => format!("Splitting the {format} file{of}"),
         CreatePhase::Publishing => return format!("Saving the {format} file{of}…"),
+        CreatePhase::Opening => return "The file was created. Opening it…".into(),
     };
     let percent = if sample.bytes_total == 0 {
         100

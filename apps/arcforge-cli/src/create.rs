@@ -22,9 +22,9 @@ use arcforge_core::archive::wim::{WIM_CREATE_POLICY, WimWriteOptions};
 use arcforge_core::archive::{
     ArchiveError, BatchOutput, CreateBatchPlan, CreateCompression, CreateFormat, CreateOptions,
     CreatePhase, CreateProgress, CreateReport, CreatedFiles, InputFilter, InputLimits, InputPlan,
-    NewArchiveEncryption, NewArchiveInputs, StreamLimits, VolumeKind, VolumeOptions, WorkPhase,
-    WorkProgress, WorkProgressSink, ZipSizeMode, check_create_batch, check_creation,
-    create_archive_batch_encrypted, create_archive_encrypted, create_archive_files, escape_display,
+    NewArchiveEncryption, NewArchiveInputs, NotOpened, StreamLimits, VolumeKind, VolumeOptions,
+    WorkPhase, WorkProgress, WorkProgressSink, ZipSizeMode, check_create_batch, check_creation,
+    create_and_open_archive, create_archive_batch_encrypted, create_archive_files, escape_display,
     escape_message, plan_create_batch_with_names, plan_filtered_archive_inputs, volume_size_label,
 };
 
@@ -79,6 +79,21 @@ impl Request {
             let _ = writeln!(text, "{}", plan.description());
         }
         text
+    }
+
+    /// Whether an archive in several files is opened after it has its names:
+    /// to compare it with the inputs that go, or for the revision of a volume
+    /// set in the JSON.
+    fn opens_volumes(&self) -> bool {
+        let native = self
+            .options
+            .volumes()
+            .is_some_and(|volumes| volumes.kind == VolumeKind::Native);
+        self.json && native
+            || self
+                .after
+                .as_ref()
+                .is_some_and(|after| after.moves_sources())
     }
 
     /// "Encrypted with a password; the names too.", for an encrypted archive.
@@ -166,6 +181,7 @@ pub(super) fn report_creation(sink: &WorkProgressSink, sample: CreateProgress) {
             WorkPhase::Writing
         }
         CreatePhase::Verifying => WorkPhase::CheckingWritten,
+        CreatePhase::Opening => WorkPhase::Verifying,
         CreatePhase::Publishing => return,
     };
     sink.report(WorkProgress::step(
@@ -361,63 +377,71 @@ fn combined(request: &Request, output: &Path) -> Output {
         "Creating the archive"
     });
     let mut report = |sample| report_creation(progress.sink(), sample);
-    let created = if request.after.is_some() {
-        // What follows needs the new archive open.
-        create_archive_encrypted(
-            sources,
-            output,
-            &request.options,
-            encryption.as_ref(),
-            &request.limits,
-            &cancel,
-            &mut report,
-        )
-        .map(|created| CreatedFiles {
-            report: created.report,
-            metadata_policy: created.metadata_policy,
-            snapshot: Some(created.snapshot),
-        })
+    let create = if request.opens_volumes() {
+        create_and_open_archive
     } else {
-        create_archive_files(
-            sources,
-            output,
-            &request.options,
-            encryption.as_ref(),
-            &request.limits,
-            &cancel,
-            &mut report,
-        )
+        create_archive_files
     };
+    let created = create(
+        sources,
+        output,
+        &request.options,
+        encryption.as_ref(),
+        &request.limits,
+        &cancel,
+        &mut report,
+    );
     drop(progress);
-    if let Ok(created) = &created
-        && let (Some(snapshot), Some(after)) = (&created.snapshot, &request.after)
-    {
-        after.wrote(snapshot);
-    }
-    match created {
-        Ok(created) if request.json => request.json_output(serde_json::json!({
-            "kind": "create",
-            "data": {
-                "snapshot_id": created.snapshot.as_ref().map(|snapshot| &snapshot.id),
-                "metadata_revision": created
-                    .snapshot
-                    .as_ref()
-                    .map(|snapshot| &snapshot.metadata_revision),
+    let mut shown = match &created {
+        Ok(created) if request.json => {
+            let snapshot = created.snapshot.as_ref();
+            let mut data = serde_json::json!({
+                "snapshot_id": snapshot.ok().map(|snapshot| &snapshot.id),
+                "metadata_revision": snapshot.ok().map(|snapshot| &snapshot.metadata_revision),
                 "encrypted": encryption.is_some(),
                 "names_encrypted": request.encrypt_names,
                 "report": created.report,
                 "metadata_policy": created.metadata_policy,
                 "warnings": warnings(&request.options, plan),
-            },
-        })),
+            });
+            if let Some(reason) = not_opened(created) {
+                data["not_opened"] = reason.to_string().into();
+            }
+            request.json_output(serde_json::json!({"kind": "create", "data": data}))
+        }
         Ok(created) => show_created(
             request,
             &created.report,
             created.metadata_policy.summary,
             warnings(&request.options, plan),
         ),
-        Err(error) => archive_error(error, request.json),
+        Err(error) => return archive_error(error.clone(), request.json),
+    };
+    if let Ok(created) = created {
+        if let Some(reason) = not_opened(&created) {
+            shown.code = super::post_actions::EXIT_CODE;
+            if !request.json {
+                let _ = writeln!(
+                    shown.text,
+                    "The new archive was not opened again: {}.",
+                    escape_message(&reason.to_string())
+                );
+            }
+        }
+        if let Some(after) = &request.after {
+            after.created(created, output, encryption.as_ref());
+        }
     }
+    shown
+}
+
+/// Why the archive is there but was not opened, when this was tried.
+fn not_opened(created: &CreatedFiles) -> Option<&NotOpened> {
+    created
+        .snapshot
+        .as_ref()
+        .err()
+        .filter(|reason| !matches!(reason, NotOpened::NotAsked))
 }
 
 /// What a dry run says of the volumes: their size, about how many there
@@ -654,6 +678,16 @@ fn separate(request: &Request, directory: &Path) -> Output {
         .err();
         if request.json {
             let mut plan_json = serde_json::to_value(&plan).unwrap_or_default();
+            if let Some(archives) = plan_json["archives"].as_array_mut() {
+                for (planned, archive) in plan.archives().iter().zip(archives) {
+                    let Some(name) = &planned.filename else {
+                        continue;
+                    };
+                    let path = directory.join(name);
+                    archive["volumes"] =
+                        volume_plan(&request.options, &planned.inputs, &path).into();
+                }
+            }
             if !zip {
                 let items = plan_json["archives"]
                     .as_array_mut()
@@ -735,20 +769,24 @@ fn separate(request: &Request, directory: &Path) -> Output {
         &mut |sample| report_creation(progress.sink(), sample.current),
     );
     drop(progress);
+    if let (Err(ArchiveError::CreateBatchIncomplete { .. }), Some(after)) =
+        (&created, &request.after)
+    {
+        after.stopped("not every archive was written");
+    }
     if let (Ok(batch), Some(after)) = (&created, &request.after) {
         after.wrote_all(
             planned
                 .into_iter()
                 .zip(&batch.archives)
                 .map(|((path, inputs), report)| {
-                    // An archive in numbered volumes is opened by the first.
-                    let path = report
-                        .volumes
-                        .iter()
-                        .find(|volume| volume.as_os_str() == report.destination.as_str())
-                        .cloned()
-                        .unwrap_or(path);
-                    WrittenArchive::open(&path, inputs, &cancel)
+                    WrittenArchive::open_created(
+                        report,
+                        &path,
+                        encryption.as_ref(),
+                        inputs,
+                        &cancel,
+                    )
                 })
                 .collect(),
         );
@@ -1026,19 +1064,27 @@ fn create_format(create: &Create, format: PresetFormat) -> Result<CreateFormat, 
 }
 
 fn request(mut create: Create) -> Result<Request, Usage> {
-    if create.volume_size.is_some() && create.each.is_none() {
-        create.archive = create.archive.map(without_volume_number);
-    }
+    let preset = PresetArguments::from(create.preset.clone());
+    let preset = preset.is_used().then(|| preset.load()).transpose()?;
+    let in_volumes = create.volume_size.is_some()
+        || preset
+            .as_ref()
+            .is_some_and(|preset| preset.volume_size().is_some());
+    let numbered = if in_volumes && create.each.is_none() {
+        numbered_volumes(&mut create)?
+    } else {
+        false
+    };
     let output = destination(&mut create)?;
     let each = matches!(output, Some(Destination::Separate(_)));
-    let preset = PresetArguments::from(create.preset.clone());
-    if preset.is_used() {
-        return with_preset(create, output, &preset.load()?);
+    if let Some(preset) = &preset {
+        return with_preset(create, output, numbered, preset);
     }
     let format = chosen_format(create.format, None, output.as_ref())?
         .expect("without a preset the format is known");
     note_format(&create, format);
     check_options(&create, format, each)?;
+    check_numbered(numbered, format, output.as_ref())?;
     let password = PasswordSource::from(create.encryption);
     let encrypt_names = create.encryption.encrypt_names;
     if encrypt_names && password == PasswordSource::None {
@@ -1061,7 +1107,7 @@ fn request(mut create: Create) -> Result<Request, Usage> {
     if let Some(size) = create.size {
         options.size_mode = size;
     }
-    set_volumes(&create, &mut options)?;
+    set_volumes(&create, numbered, &mut options)?;
     if format == PresetFormat::Zip && create.compression == Some(Compression::Stored) {
         options.compression = CreateCompression::Stored;
     } else if let (PresetFormat::Zip, Some(PresetLevel::Number(level))) = (format, create.level) {
@@ -1104,7 +1150,7 @@ fn request(mut create: Create) -> Result<Request, Usage> {
 
 /// Write the archive in the volumes that the command asks for. A RAR has
 /// them in its format already.
-fn set_volumes(create: &Create, options: &mut CreateOptions) -> Result<(), Usage> {
+fn set_volumes(create: &Create, numbered: bool, options: &mut CreateOptions) -> Result<(), Usage> {
     let Some(size) = create.volume_size else {
         return match create.volume_kind {
             Some(_) => Err(Usage::prerequisite(
@@ -1119,6 +1165,7 @@ fn set_volumes(create: &Create, options: &mut CreateOptions) -> Result<(), Usage
             size,
             kind: create
                 .volume_kind
+                .or(numbered.then_some(VolumeKind::Numbered))
                 .or(options.format.volume_kinds().first().copied())
                 .unwrap_or(VolumeKind::Numbered),
         });
@@ -1129,12 +1176,42 @@ fn set_volumes(create: &Create, options: &mut CreateOptions) -> Result<(), Usage
     }
 }
 
-/// The archive that `path` names as its first volume, such as `name.7z` of
-/// `name.7z.001`: the name says the format then.
-fn without_volume_number(path: PathBuf) -> PathBuf {
-    match path.extension() {
-        Some(number) if number == "001" && path.file_stem().is_some() => path.with_extension(""),
-        _ => path,
+/// Whether the command names the archive as its first numbered volume, such as
+/// `name.zip.001`. The archive is `name.zip` then, which says the format.
+fn numbered_volumes(create: &mut Create) -> Result<bool, Usage> {
+    let first = |path: &&PathBuf| path.extension().is_some_and(|number| number == "001");
+    let Some(path) = create.archive.as_ref().filter(first) else {
+        return Ok(false);
+    };
+    let archive = path.with_extension("");
+    if create.volume_kind == Some(VolumeKind::Native) {
+        return Err(Usage::conflict(format!(
+            "“{}” is the name of a numbered volume, and '--volume-kind native' writes others. Leave the option out, or name the archive “{}”",
+            display_path(path),
+            display_path(&archive)
+        ))
+        .about("--volume-kind"));
+    }
+    create.archive = Some(archive);
+    Ok(true)
+}
+
+/// Refuse the name of a numbered volume for a RAR, whose format has other
+/// names for its volumes.
+fn check_numbered(
+    numbered: bool,
+    format: PresetFormat,
+    output: Option<&Destination>,
+) -> Result<(), Usage> {
+    match output {
+        Some(Destination::Combined(path)) if numbered && matches!(format, PresetFormat::Rar(_)) => {
+            Err(Usage::invalid(format!(
+                "a RAR numbers its volumes in another way, such as name.part1.rar: name the archive “{}”",
+                display_path(path)
+            ))
+            .about("<archive>"))
+        }
+        _ => Ok(()),
     }
 }
 
@@ -1162,12 +1239,16 @@ fn note_format(create: &Create, format: PresetFormat) {
 fn with_preset(
     create: Create,
     output: Option<Destination>,
+    numbered: bool,
     preset: &preset::Loaded,
 ) -> Result<Request, Usage> {
     let each = matches!(output, Some(Destination::Separate(_)));
     let format = chosen_format(create.format, preset.format(), output.as_ref())?;
     if let Some(format) = format.filter(|_| preset.format().is_none()) {
         note_format(&create, format);
+    }
+    if let Some(format) = format.or(preset.format()) {
+        check_numbered(numbered, format, output.as_ref())?;
     }
     let filter = FilterArguments::new(create.filter.clone(), create.gitignore.gitignore, false);
     let given = PasswordSource::from(create.encryption);
@@ -1184,7 +1265,9 @@ fn with_preset(
                 threads: create.threads,
                 solid_block_size: create.solid_block_size,
                 volume_size: create.volume_size,
-                volume_kind: create.volume_kind,
+                volume_kind: create
+                    .volume_kind
+                    .or(numbered.then_some(VolumeKind::Numbered)),
                 recovery_record: create.recovery_record,
                 recovery_volumes: create.recovery_volumes,
                 outputs: output.as_ref().map(|output| match output {

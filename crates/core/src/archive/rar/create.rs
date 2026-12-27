@@ -55,9 +55,9 @@ use super::super::source::{FileKey, SidecarAccess};
 use super::super::write_budget::WriteBudget;
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot,
-    CancellationToken, CreatePhase, CreateProgress, CreateReport, CreatedArchive, FilenamePolicy,
-    InputAction, NewArchiveEncryption, NewArchiveInputs, OpenProgressSink, StagedInput,
-    StreamLimits,
+    CancellationToken, CreatePhase, CreateProgress, CreateReport, CreatedArchive, CreatedFiles,
+    FilenamePolicy, InputAction, NewArchiveEncryption, NewArchiveInputs, NotOpened,
+    OpenProgressSink, StagedInput, StreamLimits,
 };
 use super::options::{
     RAR_CREATE_POLICY, RAR_LEVELS, RAR_SMALLEST_LEVEL, RarVersion, RarWriteOptions,
@@ -513,7 +513,7 @@ pub fn create_rar(
     limits: &StreamLimits,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(CreateProgress),
-) -> Result<CreatedArchive, ArchiveError> {
+) -> Result<CreatedFiles, ArchiveError> {
     let budget = WriteBudget::new("RAR creation", limits);
     budget.run(cancel, |cancel| {
         let request = Request {
@@ -526,7 +526,7 @@ pub fn create_rar(
         };
         match options.volume_size {
             Some(volume_size) => create_volumes(&request, volume_size, cancel, progress),
-            None => create_single(&request, cancel, progress),
+            None => create_single(&request, cancel, progress).map(CreatedFiles::from),
         }
     })
 }
@@ -840,7 +840,7 @@ fn create_volumes(
     volume_size: u64,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(CreateProgress),
-) -> Result<CreatedArchive, ArchiveError> {
+) -> Result<CreatedFiles, ArchiveError> {
     let &Request {
         inputs,
         destination,
@@ -1044,17 +1044,8 @@ fn create_volumes(
     cancel.check()?;
     budget.check()?;
     drop(staged);
-    // The first volume, for the document that reads the set from it.
     let held = Handle::from_file(staging.open_named(&names[0])?)?;
     let published = staging.publish_all(&linked)?;
-    #[cfg(test)]
-    if CANCEL_AFTER_PUBLICATION.with(std::cell::Cell::take) {
-        cancel.cancel();
-    }
-    // The set is published, so Cancel can no longer undo anything: the
-    // reopening below runs to its end rather than report a published set
-    // as a failure.
-    let uncancelled = CancellationToken::new();
     let paths: Vec<PathBuf> = names
         .iter()
         .map(|name| target.parent_path.join(name))
@@ -1064,24 +1055,8 @@ fn create_volumes(
         .map(|name| target.parent_path.join(name))
         .collect();
     drop(published);
-    let mut first = None;
-    let mut warnings = staging.finish_named(&names[0], held, &mut |file| {
-        first = Some(file);
-        Ok(())
-    });
-    let snapshot = first
-        .ok_or(ArchiveError::DestinationChanged)
-        .and_then(|file| open_published(&paths[0], file, password, &uncancelled))
-        .map_err(|error| {
-            ArchiveError::Io(format!(
-                "the volume set was published as “{}” and the {} volumes after it, but opening it again failed: {error}",
-                paths[0].display(),
-                paths.len() - 1
-            ))
-        },
-    )?;
-    warnings.extend(snapshot.1);
-    Ok(CreatedArchive {
+    let warnings = staging.finish_named(&names[0], held, &mut |_| Ok(()));
+    Ok(CreatedFiles {
         report: CreateReport {
             destination: paths[0].to_string_lossy().into_owned(),
             format: if options.version == RarVersion::Rar5 {
@@ -1100,16 +1075,8 @@ fn create_volumes(
             self_extracting: None,
         },
         metadata_policy: RAR_CREATE_POLICY,
-        snapshot: snapshot.0,
+        snapshot: Err(NotOpened::NotAsked),
     })
-}
-
-#[cfg(test)]
-thread_local! {
-    /// Cancel the next volume set's creation just after it is published,
-    /// as a user can while the set is opened again.
-    pub(super) static CANCEL_AFTER_PUBLICATION: std::cell::Cell<bool> =
-        const { std::cell::Cell::new(false) };
 }
 
 /// The name of volume `index`, from 1, of the `total` volumes of the new
@@ -1280,25 +1247,6 @@ fn verify_set(
     }
     progress(planned.len() as u64, bytes);
     Ok(())
-}
-
-/// Open the published set from its first volume, `file`, which the caller
-/// checked is the file ArcForge staged, as the document the caller shows.
-/// Returns the snapshot and any warning.
-fn open_published(
-    first: &Path,
-    file: File,
-    password: Option<&ArchivePassword>,
-    cancel: &CancellationToken,
-) -> Result<(ArchiveSnapshot, Option<String>), ArchiveError> {
-    let access = SidecarAccess::written(first, &file, cancel)?;
-    let snapshot = open_snapshot(
-        ProviderSource::new(first.to_owned(), file),
-        Some(&access),
-        password,
-        cancel,
-    )?;
-    Ok((snapshot, None))
 }
 
 /// The size and CRC-32 each planned file must decode to. An empty file
@@ -1497,17 +1445,6 @@ fn open_created(
     password: Option<&ArchivePassword>,
     cancel: &CancellationToken,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
-    open_snapshot(source, None, password, cancel)
-}
-
-/// Open an archive ArcForge wrote, or the first volume of a set it wrote
-/// with `sidecars` to reach the others.
-fn open_snapshot(
-    source: ProviderSource,
-    sidecars: Option<&SidecarAccess>,
-    password: Option<&ArchivePassword>,
-    cancel: &CancellationToken,
-) -> Result<ArchiveSnapshot, ArchiveError> {
     let path = source.path.clone();
     // ArcForge wrote and decoded this archive itself, so the listing limits
     // for archives from elsewhere would only refuse a large one after all
@@ -1518,7 +1455,7 @@ fn open_snapshot(
         .open_with_sidecars(
             source,
             ArchivePlacement::Whole,
-            sidecars,
+            None,
             &policy,
             &limits,
             cancel,
