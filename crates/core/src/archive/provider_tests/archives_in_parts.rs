@@ -1448,7 +1448,8 @@ fn a_whole_stream_named_as_a_part_opens_alone() {
 
 /// Every format that can be written in parts, with inputs that need one.
 fn one_part_of_each(place: &Place) -> Vec<(String, NewArchiveInputs, CreateOptions)> {
-    let small = || place.file("small.bin", &noise(6, 9_000));
+    place.file("small.bin", &noise(6, 9_000));
+    let small = || plan(&[place.0.join("small.bin")]);
     let wide = |format, kind| CreateOptions {
         volumes: Some(VolumeOptions {
             size: 64 * PART,
@@ -1575,8 +1576,8 @@ fn a_set_of_one_part_opens_and_can_be_changed() {
                 | CreateFormat::SevenZip(_)
                 | CreateFormat::Tar(_)
                 | CreateFormat::Wim(_)
-                | CreateFormat::Rar(_)
         );
+        // A RAR volume is not changed, whether it is alone or not.
         assert_eq!(changes, writes, "{name}");
         if changes {
             let removed = snapshot
@@ -1612,19 +1613,11 @@ fn a_set_of_one_part_opens_and_can_be_changed() {
 /// short. A set is written, checked, published, opened and read all the same.
 #[test]
 fn a_file_that_gets_another_identity_while_it_is_closed_is_still_the_same() {
-    use super::super::source::FORGOTTEN;
-    struct Forgetting;
-    impl Drop for Forgetting {
-        fn drop(&mut self) {
-            FORGOTTEN.set(None);
-        }
-    }
-    let forget = || FORGOTTEN.set(FORGOTTEN.get().map(|times| times + 1));
+    use super::super::stamp::Forgetting;
     let place = Place::new();
     for set in every_set(&place) {
         let (name, inputs, options) = &set;
-        FORGOTTEN.set(Some(1));
-        let _forgetting = Forgetting;
+        let _volume = Forgetting::start();
         let mut last = None;
         let created = create_and_open_archive(
             inputs,
@@ -1635,7 +1628,7 @@ fn a_file_that_gets_another_identity_while_it_is_closed_is_still_the_same() {
             &CancellationToken::new(),
             &mut |at| {
                 if last.replace(at.phase) != Some(at.phase) {
-                    forget();
+                    Forgetting::forget();
                 }
             },
         )
@@ -1659,7 +1652,8 @@ fn a_file_that_gets_another_identity_while_it_is_closed_is_still_the_same() {
 /// is found out.
 #[test]
 fn the_files_of_a_long_set_are_known_again_after_they_were_closed() {
-    use super::super::source::{FORGOTTEN, MAX_OPEN_PARTS};
+    use super::super::source::MAX_OPEN_PARTS;
+    use super::super::stamp::Forgetting;
     let place = Place::new();
     let inputs = place.file("n.bin", &noise(3, 40 * PART as usize));
     let split = options(CreateFormat::Zip, VolumeKind::Native);
@@ -1667,7 +1661,7 @@ fn the_files_of_a_long_set_are_known_again_after_they_were_closed() {
     let volumes = created.report.volumes.clone();
     drop(created);
     assert!(volumes.len() > MAX_OPEN_PARTS + 1);
-    FORGOTTEN.set(Some(1));
+    let _volume = Forgetting::start();
     let snapshot = open_archive(
         &volumes[0],
         &FilenamePolicy::default(),
@@ -1686,7 +1680,7 @@ fn the_files_of_a_long_set_are_known_again_after_they_were_closed() {
         )
     };
     assert_eq!(test().unwrap().damaged, 0);
-    FORGOTTEN.set(Some(2));
+    Forgetting::forget();
     let known = test();
     let changed = &volumes[1];
     let time = fs::metadata(changed).unwrap().modified().unwrap();
@@ -1696,9 +1690,124 @@ fn the_files_of_a_long_set_are_known_again_after_they_were_closed() {
     fs::write(changed, bytes).unwrap();
     let file = fs::File::options().write(true).open(changed).unwrap();
     file.set_modified(time).unwrap();
-    FORGOTTEN.set(Some(3));
+    Forgetting::forget();
     let other = test();
-    FORGOTTEN.set(None);
     assert_eq!(known.unwrap().damaged, 0);
-    assert!(matches!(other, Err(ArchiveError::SourceChanged)), "{other:?}");
+    assert!(
+        matches!(other, Err(ArchiveError::SourceChanged)),
+        "{other:?}"
+    );
+}
+
+/// The files and folders to add can be on such a disk too, and there can be
+/// more of them than the system remembers until each is read.
+#[test]
+fn inputs_that_get_another_identity_are_still_the_ones_that_were_chosen() {
+    use super::super::stamp::Forgetting;
+    let place = Place::new();
+    #[cfg(unix)]
+    {
+        fs::create_dir_all(place.0.join("input")).unwrap();
+        std::os::unix::fs::symlink("docs/nothing", place.0.join("input/a link")).unwrap();
+    }
+    fs::create_dir_all(place.0.join("input/more")).unwrap();
+    fs::write(place.0.join("input/more/last.txt"), b"the last one").unwrap();
+    let _volume = Forgetting::start();
+    let seven = CreateFormat::SevenZip(SevenZipWriteOptions::level(1));
+    let rar = CreateFormat::Rar(RarWriteOptions {
+        version: RarVersion::Rar5,
+        level: 1,
+        solid: false,
+        volume_size: None,
+        recovery_record: None,
+        recovery_volumes: None,
+    });
+    let changed = place.0.join("input/more/last.txt");
+    let was = fs::metadata(&changed).unwrap().modified().unwrap();
+    for (name, format) in [
+        ("a.zip", CreateFormat::Zip),
+        ("a.7z", seven),
+        ("a.tar", tar(None)),
+        ("a.tar.gz", tar(Some(StreamFormat::Gzip))),
+        ("a.wim", CreateFormat::Wim(WimWriteOptions::default())),
+        ("a.rar", rar),
+    ] {
+        let options = CreateOptions {
+            format,
+            ..CreateOptions::default()
+        };
+        let write = |inputs: &NewArchiveInputs, destination: &str| {
+            create_and_open_archive(
+                inputs,
+                &place.out().join(destination),
+                &options,
+                None,
+                &StreamLimits::user_started(),
+                &CancellationToken::new(),
+                &mut |_| Forgetting::forget(),
+            )
+        };
+        let inputs = plan(&[place.0.join("input")]);
+        Forgetting::forget();
+        let created = write(&inputs, name).unwrap_or_else(|error| panic!("{name}: {error}"));
+        tests_clean(&created.snapshot.unwrap(), name);
+
+        // A file with another length or another time is another file.
+        for (bytes, time) in [
+            (b"the last one, changed".as_slice(), was),
+            (b"the last one", was + std::time::Duration::from_secs(60)),
+        ] {
+            fs::remove_file(&changed).unwrap();
+            fs::write(&changed, bytes).unwrap();
+            let file = fs::File::options().write(true).open(&changed).unwrap();
+            file.set_modified(time).unwrap();
+            drop(file);
+            Forgetting::forget();
+            let refused = write(&inputs, &format!("b-{name}")).unwrap_err();
+            assert!(
+                refused.to_string().contains("was replaced by another file"),
+                "{name}: {refused}"
+            );
+            fs::write(&changed, b"the last one").unwrap();
+            let file = fs::File::options().write(true).open(&changed).unwrap();
+            file.set_modified(was).unwrap();
+        }
+
+        // So is a folder that was made at another time, and a link to the
+        // folder that was chosen.
+        let (folder, aside) = (place.0.join("input/more"), place.0.join("aside"));
+        fs::rename(&folder, &aside).unwrap();
+        for link in [false, true] {
+            if link && cfg!(not(unix)) {
+                continue;
+            }
+            #[cfg(unix)]
+            if link {
+                std::os::unix::fs::symlink(&aside, &folder).unwrap();
+            }
+            if !link {
+                fs::create_dir(&folder).unwrap();
+                fs::copy(aside.join("last.txt"), folder.join("last.txt")).unwrap();
+            }
+            Forgetting::forget();
+            let refused = write(&inputs, &format!("c-{name}")).unwrap_err();
+            assert!(
+                refused
+                    .to_string()
+                    .contains("is no longer the directory selected"),
+                "{name}, link {link}: {refused}"
+            );
+            if link {
+                fs::remove_file(&folder).unwrap();
+            } else {
+                fs::remove_dir_all(&folder).unwrap();
+            }
+        }
+        fs::rename(&aside, &folder).unwrap();
+        // A folder has another length and time once something is put into it.
+        fs::write(folder.join("since.txt"), b"not planned").unwrap();
+        Forgetting::forget();
+        write(&inputs, &format!("d-{name}")).unwrap_or_else(|error| panic!("{name}: {error}"));
+        fs::remove_file(folder.join("since.txt")).unwrap();
+    }
 }

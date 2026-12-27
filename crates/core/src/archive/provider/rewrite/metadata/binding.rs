@@ -146,7 +146,7 @@ fn disk_input(input: &StagedInput) -> impl Serialize + '_ {
     (
         input.source.as_os_str().as_encoded_bytes(),
         input.stamp.review_identity(),
-        input.stamp.change_time,
+        input.stamp.review_change_time(),
         timestamp(input.modified),
         input.size,
         input.directory,
@@ -172,7 +172,13 @@ fn file_identity(file: &File) -> Option<(u64, [u8; 16])> {
     {
         use std::os::unix::fs::MetadataExt;
         let metadata = file.metadata().ok()?;
-        Some((metadata.dev(), u128::from(metadata.ino()).to_le_bytes()))
+        // Another process may get another number for the same file.
+        let number = if crate::archive::stamp::makes_up_identities(metadata.dev()) {
+            0
+        } else {
+            metadata.ino()
+        };
+        Some((metadata.dev(), u128::from(number).to_le_bytes()))
     }
     #[cfg(windows)]
     {

@@ -38,7 +38,7 @@ use cap_std::fs::{Dir, OpenOptions};
 use serde::Serialize;
 
 use super::super::ArchiveError;
-use super::super::stamp::{Evidence, SourceStamp};
+use super::super::stamp::{self, Evidence, SourceStamp};
 use super::{HostFile, ReadSource, TraversalBudget};
 
 /// What a sidecar file is to the archive that needs it.
@@ -133,9 +133,10 @@ impl SidecarReference {
     }
 }
 
-/// A file's identity, kept without holding it open, to recognize the same
-/// file again and to refuse cycles: its device and inode, or its Windows
-/// volume serial number and file ID.
+/// A file's identity: its device and inode, or its Windows volume serial
+/// number and file ID. Compare two of them only while both files are open,
+/// or to refuse cycles. To know a file again that was closed, use a
+/// [`FileMark`](stamp::FileMark) or [`Facts`](stamp::Facts).
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct FileKey {
     #[cfg(unix)]
@@ -146,20 +147,41 @@ pub struct FileKey {
     id: arcforge_platform_fs::FileIdentity,
 }
 
-#[cfg(test)]
-thread_local! {
-    /// How often the system forgot the numbers of the files on this thread, as
-    /// Linux does on FAT: each file has another identity after it. `None`
-    /// for a volume that keeps them.
-    pub(in crate::archive) static FORGOTTEN: std::cell::Cell<Option<u64>> =
-        const { std::cell::Cell::new(None) };
-}
-
 impl FileKey {
     /// The identity of a file or folder with this device and inode.
     #[cfg(unix)]
     pub(in crate::archive) fn from_parts(device: u64, inode: u64) -> Self {
-        Self { device, inode }
+        Self {
+            device,
+            inode: stamp::inode(inode),
+        }
+    }
+
+    /// Whether the file can have another identity after it was closed. Then
+    /// [`Facts`](stamp::Facts) and what goes with them tell more.
+    pub(in crate::archive) fn can_change(self) -> bool {
+        #[cfg(unix)]
+        return stamp::makes_up_identities(self.device);
+        #[cfg(not(unix))]
+        false
+    }
+
+    /// What else tells a file with this identity from another one, `None`
+    /// when the identity is enough.
+    pub(in crate::archive) fn facts(
+        self,
+        len: u64,
+        modified: Option<std::time::SystemTime>,
+    ) -> Option<stamp::Facts> {
+        #[cfg(unix)]
+        return self
+            .can_change()
+            .then(|| stamp::Facts::new(self.device, false, len, modified, None));
+        #[cfg(not(unix))]
+        {
+            let _ = (len, modified);
+            None
+        }
     }
 
     /// Identify the regular file at a native path, following the selected
@@ -174,14 +196,7 @@ impl FileKey {
         {
             use std::os::unix::fs::MetadataExt as _;
             let metadata = file.metadata()?;
-            #[cfg(test)]
-            let forgotten = FORGOTTEN.get().unwrap_or(0);
-            #[cfg(not(test))]
-            let forgotten = 0;
-            Ok(Self {
-                device: metadata.dev(),
-                inode: metadata.ino().wrapping_add(forgotten),
-            })
+            Ok(Self::from_parts(metadata.dev(), metadata.ino()))
         }
         #[cfg(windows)]
         {
@@ -395,10 +410,10 @@ pub struct SidecarResolver {
 #[derive(Debug)]
 struct Root {
     path: PathBuf,
-    /// The folder's device and inode when the resolver was made, or why
-    /// they could not be read.
+    /// The folder as it was when the resolver was made, or why it could not
+    /// be read.
     #[cfg(unix)]
-    key: Result<(u64, u64), io::ErrorKind>,
+    seen: Result<(FileKey, stamp::Facts), io::ErrorKind>,
     dir: OnceLock<Result<Dir, RootError>>,
 }
 
@@ -411,16 +426,23 @@ enum RootError {
     Replaced,
 }
 
+/// The identity of a folder, and what else tells it from another one.
+#[cfg(unix)]
+fn seen(metadata: &cap_std::fs::Metadata) -> (FileKey, stamp::Facts) {
+    use cap_std::fs::MetadataExt as _;
+    (
+        FileKey::from_parts(metadata.dev(), metadata.ino()),
+        stamp::Facts::of(metadata),
+    )
+}
+
 impl Root {
     fn new(path: &Path) -> Self {
         let root = Self {
             path: path.to_owned(),
             #[cfg(unix)]
-            key: std::fs::metadata(path)
-                .map(|metadata| {
-                    use std::os::unix::fs::MetadataExt as _;
-                    (metadata.dev(), metadata.ino())
-                })
+            seen: std::fs::metadata(path)
+                .map(|metadata| seen(&cap_std::fs::Metadata::from_just_metadata(metadata)))
                 .map_err(|error| error.kind()),
             dir: OnceLock::new(),
         };
@@ -436,16 +458,16 @@ impl Root {
                 #[cfg(test)]
                 note_root_opened(&self.path);
                 #[cfg(unix)]
-                let key = self.key.map_err(RootError::Io)?;
+                let (key, facts) = self.seen.map_err(RootError::Io)?;
                 let dir = Dir::open_ambient_dir(&self.path, ambient_authority())
                     .map_err(|error| RootError::Io(error.kind()))?;
                 #[cfg(unix)]
                 {
-                    use cap_std::fs::MetadataExt as _;
                     let found = dir
                         .dir_metadata()
                         .map_err(|error| RootError::Io(error.kind()))?;
-                    if (found.dev(), found.ino()) != key {
+                    let (now, now_facts) = seen(&found);
+                    if now != key && !facts.may_be(&now_facts) {
                         return Err(RootError::Replaced);
                     }
                 }

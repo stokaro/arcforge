@@ -640,7 +640,9 @@ fn modified_nanos(metadata: &std::fs::Metadata) -> Option<u64> {
 #[cfg(unix)]
 fn identity(_file: &std::fs::File, metadata: &std::fs::Metadata) -> Option<String> {
     use std::os::unix::fs::MetadataExt as _;
-    Some(format!("{}:{}", metadata.dev(), metadata.ino()))
+    // Without a lasting one the size, the times and the digest have to do.
+    (!crate::archive::stamp::makes_up_identities(metadata.dev()))
+        .then(|| format!("{}:{}", metadata.dev(), metadata.ino()))
 }
 
 #[cfg(windows)]

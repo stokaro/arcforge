@@ -7,6 +7,7 @@ mod cargo_env;
 mod crates_io;
 mod forks;
 mod gui_capture;
+mod identities;
 mod layers;
 mod library;
 mod licensing;
@@ -165,6 +166,7 @@ fn execute() -> Result<()> {
             licensing::run(&root)?;
             notices::run(&root)?;
             baselines::check(&root)?;
+            identities::check(&root)?;
             library::check_header(&root)?;
             if options.variant().operations("clippy").is_some() {
                 cargo_operation(&root, "clippy", &options)?;

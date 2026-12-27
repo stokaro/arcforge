@@ -398,14 +398,14 @@ pub(in crate::archive) fn write_through<T>(
     #[cfg(test)]
     let space = free_space::test_space::get();
     #[cfg(test)]
-    let forgotten = crate::archive::source::FORGOTTEN.get();
+    let forgotten = crate::archive::stamp::FORGOTTEN.get();
     std::thread::scope(|scope| {
         let writer = scope.spawn(move || -> Result<Vec<StagedPart>, ArchiveError> {
             // The space that a test reports is one of its thread.
             #[cfg(test)]
             let _space = space.map(|space| free_space::test_space::set(space.available));
             #[cfg(test)]
-            crate::archive::source::FORGOTTEN.set(forgotten);
+            crate::archive::stamp::FORGOTTEN.set(forgotten);
             let mut parts = PartsWriter::new(staging, &place.set, place.size);
             for piece in receiver {
                 match piece {

@@ -528,7 +528,7 @@ fn copy_items(
         else {
             return Err(failed(&from, &"the copy is no file or folder"));
         };
-        if !stamp.same_file(copy.stamp) {
+        if !stamp.same_changed_file(copy.stamp) {
             return Err(failed(&from, &"the copy was replaced"));
         }
         copy.stamp = stamp;

@@ -605,9 +605,13 @@ fn create_single(
         cancel: cancel.clone(),
         space: &space,
     };
+    #[cfg(test)]
+    let forgotten = crate::archive::stamp::FORGOTTEN.get();
     let written = std::thread::scope(|scope| {
         let (done, finished) = mpsc::channel::<()>();
         let writer = scope.spawn(|| {
+            #[cfg(test)]
+            crate::archive::stamp::FORGOTTEN.set(forgotten);
             let result = builder.write_to_file(&mut file, &resources, Some(&watch));
             // The builder holds rars's copy of the password; drop it now.
             drop(builder);
@@ -895,10 +899,14 @@ fn create_volumes(
         shared: &shared,
         volumes: Vec::new(),
     };
+    #[cfg(test)]
+    let forgotten = crate::archive::stamp::FORGOTTEN.get();
     let written = std::thread::scope(|scope| {
         let (done, finished) = mpsc::channel::<()>();
         let sink = &mut sink;
         let writer = scope.spawn(|| {
+            #[cfg(test)]
+            crate::archive::stamp::FORGOTTEN.set(forgotten);
             let result = builder.write_volumes_to(sink, &resources, Some(&watch));
             // The builder holds rars's copy of the password; drop it now.
             drop(builder);

@@ -45,11 +45,11 @@ use rars::{Archive, ArchiveReadOptions, ArchiveReader, ReadCancellation};
 use super::super::destination::DestinationParent;
 use super::super::free_space::{self, SpaceChecked, SpaceWatch};
 use super::super::provider::StagingZip;
-use super::super::stamp::FileMark;
 use super::super::source::{
     FileKey, PartFile, Parts, SidecarKind, SidecarPolicy, SidecarReference, SidecarResolver,
     TraversalBudget, TraversalLimits,
 };
+use super::super::stamp::FileMark;
 use super::super::{ArchiveError, ArchivePassword, CancellationToken, WorkPhase, WorkProgressSink};
 use super::map_error;
 use super::reports::{
@@ -1170,10 +1170,14 @@ fn watched<T: Send>(
     work: impl FnOnce(&ReadCancellation) -> rars::Result<T> + Send,
 ) -> rars::Result<T> {
     let token = ReadCancellation::new();
+    #[cfg(test)]
+    let forgotten = crate::archive::stamp::FORGOTTEN.get();
     std::thread::scope(|scope| {
         let (done, finished) = mpsc::channel::<()>();
         let token = &token;
         let worker = scope.spawn(move || {
+            #[cfg(test)]
+            crate::archive::stamp::FORGOTTEN.set(forgotten);
             let result = work(token);
             drop(done);
             result

@@ -65,8 +65,6 @@ pub use parts::{
     JoinedSource, MAX_OPEN_PARTS, PartFile, PartReader, PartSource, Parts, SidecarAccess,
 };
 pub(in crate::archive) use sidecar::HandleSlot as HeldHandle;
-#[cfg(test)]
-pub(in crate::archive) use sidecar::FORGOTTEN;
 pub use sidecar::{
     FileKey, ResolvedSidecar, SidecarFound, SidecarKind, SidecarPolicy, SidecarReference,
     SidecarRequest, SidecarResolver, SidecarSeal, validate_sidecar_name,

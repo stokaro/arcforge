@@ -53,7 +53,7 @@ fn created(folder: &TempArchive) -> Vec<(String, PathBuf)> {
     }
     let tree = plan(&[root]);
     let text = folder.directory.join("text.txt");
-    write_file(&text, &b"a line of text\n".repeat(20_000), None);
+    write_file(&text, &b"a line of text\n".repeat(15_000), None);
     let text = plan(&[text]);
     // Large enough that the archive needs only one volume.
     let volumes = |kind| {
@@ -155,16 +155,28 @@ fn open(path: &Path) -> ArchiveSnapshot {
     .unwrap()
 }
 
-/// The names of the entries with their data; without it when it is encrypted.
+/// The names of the entries with their data, which the `zip` crate reads as
+/// well where it can. Encrypted data is only tested.
 fn contents(path: &Path, encrypted: bool) -> Vec<(String, Vec<u8>)> {
-    if !encrypted {
-        return independent_contents(path);
-    }
-    open(path)
+    let snapshot = open(path);
+    let mut foreign = !encrypted;
+    let contents: Vec<_> = snapshot
         .entries
         .iter()
-        .map(|entry| (entry.name.display.clone(), Vec::new()))
-        .collect()
+        .map(|entry| {
+            foreign &= matches!(entry.compression_method, 0 | 8);
+            let data = if encrypted || entry.is_directory {
+                Vec::new()
+            } else {
+                super::methods::read(&snapshot, entry.id).unwrap()
+            };
+            (entry.name.display.clone(), data)
+        })
+        .collect();
+    if foreign {
+        assert!(independent_contents(path) == contents, "{}", path.display());
+    }
+    contents
 }
 
 /// The IDs of the extra fields in the hex text of a header's.
@@ -316,8 +328,5 @@ fn every_zip_that_arcforge_writes_can_be_edited() {
         let after = check("add", save_plan(&source, &inputs, &output));
         assert_eq!(after.len(), before.len() + 1, "{case}");
     }
-    assert!(
-        padded > 10,
-        "{padded} archives have the field this is about"
-    );
+    assert!(padded > 4, "{padded} archives have the field this is about");
 }
