@@ -255,9 +255,7 @@ impl ArchiveWorkspace {
             return Some(FormWindow::Activity);
         }
         if self.new_archive_window_open() {
-            return self
-                .new_archive_asks()
-                .then_some(FormWindow::NewArchive);
+            return self.new_archive_asks().then_some(FormWindow::NewArchive);
         }
         let asks = self.write_limits_dialog.is_some()
             || self.mac_metadata_dialog.is_some()

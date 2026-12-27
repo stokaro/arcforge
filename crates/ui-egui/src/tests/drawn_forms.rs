@@ -1084,7 +1084,11 @@ fn new_archive_from_outside_is_the_only_window() {
     let output = show(&mut drawn, Vec::new());
     assert_eq!(output.viewport_output.len(), 1, "there is no second window");
     let tree = output.platform_output.accesskit_update.unwrap();
-    let says = |text: &str| tree.nodes.iter().any(|(_, node)| node.label() == Some(text));
+    let says = |text: &str| {
+        tree.nodes
+            .iter()
+            .any(|(_, node)| node.label() == Some(text))
+    };
     assert!(says("Create") && says("Cancel"));
     // It takes the keys and clicks itself.
     let mut input = egui::RawInput {
@@ -1100,10 +1104,7 @@ fn new_archive_from_outside_is_the_only_window() {
     assert!(closes(&show(&mut drawn, Vec::new())));
 
     let mut drawn = start();
-    show(
-        &mut drawn,
-        vec![key_event(Key::Enter, Modifiers::COMMAND)],
-    );
+    show(&mut drawn, vec![key_event(Key::Enter, Modifiers::COMMAND)]);
     drawn.settle();
     assert!(!closes(&show(&mut drawn, Vec::new())));
     assert!(drawn.workspace.document.is_some());

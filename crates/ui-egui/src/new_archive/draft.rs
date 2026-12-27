@@ -36,6 +36,10 @@ pub(super) struct Draft {
     pub effort: Option<Effort>,
     pub solid: Option<bool>,
     pub recovery: Option<Option<u8>>,
+    /// A person chose these two, so it is said when the format has no use
+    /// for them.
+    pub chose_solid: bool,
+    pub chose_recovery: bool,
     pub size_mode: ZipSizeMode,
     pub rar: RarVersion,
     pub dictionary: Option<u64>,
@@ -82,6 +86,8 @@ impl Draft {
             ..Self::default()
         };
         draft.take_format(options);
+        draft.chose_solid = values.solid.is_some();
+        draft.chose_recovery = values.recovery_record.is_some();
         if let Some(volumes) = options.volumes() {
             draft.parts = Some(volumes.size);
             draft.cut = Some(volumes.kind);
@@ -129,11 +135,38 @@ impl Draft {
             .levels(self.rar)
             .zip(level)
             .map(|(levels, level)| levels.effort(level));
-        self.purpose = Purpose::of(
+        self.purpose = self.served();
+    }
+
+    /// The purpose whose format this is, and that stands for it.
+    fn named(&self) -> Purpose {
+        Purpose::of(
             self.kind,
-            self.recovery().is_some(),
+            matches!(self.recovery, Some(Some(_))),
             self.effort == Some(Effort::SMALLEST),
-        );
+        )
+    }
+
+    /// The purpose that sets just these values. Any other value is the
+    /// user's own choice of a format.
+    fn served(&self) -> Purpose {
+        let purpose = self.named();
+        let of_purpose = Self {
+            purpose,
+            kind: self.kind,
+            recovery: self.recovery,
+            ..Self::default()
+        };
+        let here = Self {
+            parts: None,
+            spare: None,
+            ..self.clone()
+        };
+        if here.options() == of_purpose.options() {
+            purpose
+        } else {
+            Purpose::Own
+        }
     }
 
     pub fn effort(&self) -> Effort {
@@ -285,13 +318,14 @@ impl Draft {
         if self.parts.is_some() && self.part_size().is_none() {
             unused.push("parts");
         }
-        if matches!(self.recovery, Some(Some(_))) && self.recovery().is_none() {
+        let recovery = self.chose_recovery && matches!(self.recovery, Some(Some(_)));
+        if recovery && self.recovery().is_none() {
             unused.push("recovery data");
         }
         if self.spare.is_some() && self.spare().is_none() && self.parts.is_some() {
             unused.push("spare parts");
         }
-        if self.solid == Some(true) && !self.solid() {
+        if self.chose_solid && self.solid == Some(true) && !self.solid() {
             unused.push("solid compression");
         }
         if self.each && !self.each() {
@@ -300,41 +334,47 @@ impl Draft {
         unused
     }
 
-    /// Choose what the archive is for. The format follows, and what the user
-    /// did not choose comes from the new purpose. What the purpose is named
-    /// for comes from it in any case, also when the last archive was fast or
-    /// had no recovery data.
+    /// Choose what the archive is for. A purpose sets the format and all its
+    /// values. What the last archive had, and what was chosen before, counts
+    /// only for the format that the user chooses. The answers of the other
+    /// pages stay: the password, the parts, and data for a repair that
+    /// somebody asked for.
     pub fn choose_purpose(&mut self, purpose: Purpose, edition: BuildVariant) {
         if purpose == Purpose::Own {
             self.keep_settings();
         } else if let Some(kind) = purpose.kind(edition) {
-            self.kind = kind;
-        }
-        match purpose {
-            Purpose::Small => {
-                self.effort = None;
-                self.solid = None;
-            }
-            Purpose::Repair => {
-                self.rar = RarVersion::Rar5;
-                self.recovery = self.recovery.filter(Option::is_some);
-            }
-            Purpose::Anyone | Purpose::Linux | Purpose::Own => {}
+            let asked = self.chose_recovery && purpose != Purpose::Repair;
+            *self = Self {
+                kind,
+                effort: None,
+                solid: None,
+                chose_solid: false,
+                recovery: self.recovery.filter(|_| asked),
+                chose_recovery: asked,
+                size_mode: ZipSizeMode::default(),
+                rar: RarVersion::Rar5,
+                dictionary: None,
+                threads: None,
+                solid_block: None,
+                x64: false,
+                tar: TarVariant::default(),
+                ..std::mem::take(self)
+            };
         }
         self.purpose = purpose;
     }
 
     /// Choose the format itself. The settings stay as they are.
     pub fn choose_kind(&mut self, kind: ArchiveKind) {
+        let purpose = self.purpose;
         self.keep_settings();
         self.kind = kind;
-        if self.purpose != Purpose::Own {
-            self.purpose = Purpose::of(
-                kind,
-                matches!(self.recovery, Some(Some(_))),
-                self.effort == Some(Effort::SMALLEST),
-            );
-        }
+        self.purpose = match purpose {
+            Purpose::Own => Purpose::Own,
+            // Zstandard or gzip is one choice of the same purpose.
+            purpose if self.named() == purpose => purpose,
+            _ => self.served(),
+        };
     }
 
     /// Make the settings that came from the purpose the ones of the archive,
@@ -456,15 +496,35 @@ mod tests {
     }
 
     #[test]
-    fn a_purpose_does_not_take_back_what_the_user_chose() {
-        let mut draft = Draft {
-            effort: Some(Effort::At(-1000)),
-            ..Draft::default()
-        };
-        for purpose in [Purpose::Repair, Purpose::Linux, Purpose::Anyone] {
-            draft.choose_purpose(purpose, BuildVariant::Full);
-            assert_eq!(draft.level(), Some(1), "{purpose:?}");
+    fn a_purpose_sets_all_its_values_and_no_answer_of_another_page() {
+        for purpose in &Purpose::ALL[..4] {
+            let mut tuned = Draft {
+                effort: Some(Effort::At(-1000)),
+                solid: Some(true),
+                chose_solid: true,
+                size_mode: ZipSizeMode::Classic,
+                rar: RarVersion::Rar4,
+                dictionary: Some(4096),
+                threads: Some(2),
+                solid_block: Some(1 << 20),
+                tar: TarVariant::Ustar,
+                parts: Some(100_000_000),
+                password: PasswordPolicy::Ask,
+                each: true,
+                ..Draft::default()
+            };
+            tuned.choose_purpose(*purpose, BuildVariant::Full);
+            let mut fresh = draft(*purpose);
+            fresh.parts = Some(100_000_000);
+            fresh.password = PasswordPolicy::Ask;
+            fresh.each = true;
+            assert_eq!(tuned, fresh, "{purpose:?}");
         }
+        let mut own = draft(Purpose::Small);
+        own.effort = Some(Effort::At(-1000));
+        let before = own.format();
+        own.choose_purpose(Purpose::Own, BuildVariant::Full);
+        assert_eq!(own.format(), before, "the own choice goes on with it");
     }
 
     #[test]
@@ -489,11 +549,26 @@ mod tests {
         assert_eq!((draft.purpose, draft.recovery()), (Purpose::Own, None));
         draft.choose_purpose(Purpose::Repair, BuildVariant::Full);
         assert_eq!(draft.recovery(), Some(BACKUP_RECOVERY));
-        // A share that the user chose stays.
-        draft.recovery = Some(Some(10));
-        draft.choose_purpose(Purpose::Anyone, BuildVariant::Full);
-        draft.choose_purpose(Purpose::Repair, BuildVariant::Full);
-        assert_eq!(draft.recovery(), Some(10));
+    }
+
+    /// A preset or the last archive is a purpose only when it has just the
+    /// values of that purpose.
+    #[test]
+    fn other_values_than_those_of_a_purpose_are_an_own_choice() {
+        let of = |options: &CreateOptions| Draft::of_preset(&CreatePreset::of(options), options);
+        for purpose in Purpose::ALL.into_iter().filter(|it| *it != Purpose::Own) {
+            assert_eq!(of(&draft(purpose).options()).purpose, purpose);
+        }
+        let fast = Draft {
+            effort: Some(Effort::At(-1000)),
+            ..Draft::default()
+        };
+        assert_eq!(of(&fast.options()).purpose, Purpose::Own);
+        let old = Draft {
+            size_mode: ZipSizeMode::Classic,
+            ..Draft::default()
+        };
+        assert_eq!(of(&old.options()).purpose, Purpose::Own);
     }
 
     #[test]
@@ -533,6 +608,7 @@ mod tests {
         draft.parts = Some(100_000_000);
         draft.spare = Some(RarRecoveryVolumes::Percent(10));
         draft.recovery = Some(Some(10));
+        draft.chose_recovery = true;
         let rar = draft.format();
         assert!(draft.unused().is_empty());
 
@@ -580,6 +656,7 @@ mod tests {
     fn a_rar_4_has_no_spare_parts_and_as_a_set_no_recovery_data() {
         let mut draft = draft(Purpose::Repair);
         draft.recovery = Some(Some(3));
+        draft.chose_recovery = true;
         draft.rar = RarVersion::Rar4;
         assert_eq!(draft.recovery(), Some(3), "one file can have it");
         draft.parts = Some(100_000_000);

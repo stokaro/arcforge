@@ -631,6 +631,7 @@ pub(crate) fn assistant() -> Form {
                             differing: "The passwords do not match.".into(),
                             button: "Set Password…".into(),
                             suggestion: Suggestion::new(|| Some(Secret::new(SUGGESTED.into()))),
+                            entered: Suggestion::default(),
                         }),
                     ),
                 ],

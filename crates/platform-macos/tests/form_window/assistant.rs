@@ -1,7 +1,7 @@
 //! An assistant: steps with their state, a question on each page, and the
 //! buttons under them.
 
-use arcforge_form::{Control, Form, FormEvent, PasswordEntry, Secret};
+use arcforge_form::{Control, Form, FormEvent, PasswordEntry, Secret, Suggestion};
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, sel};
 use objc2_app_kit::{
@@ -30,6 +30,7 @@ pub(crate) const TESTS: &[Test] = &[
         password_stays,
     ),
     ("a_suggested_password_is_shown", suggestion),
+    ("a_new_window_has_the_password_that_was_entered", entered),
     ("nothing_overlaps_in_an_assistant", overlaps),
     ("delete_removes_the_selected_file", delete),
     ("escape_leaves_an_assistant_once", escape),
@@ -256,6 +257,22 @@ fn password_stays(_: MainThreadMarker) {
     driven.update(on(3));
     assert_eq!([typed(0), typed(1)], ["", ""]);
     assert_eq!(driven.events(), []);
+}
+
+/// The window closed while the archive was written, and opens again.
+fn entered(_: MainThreadMarker) {
+    let mut form = on(3);
+    for row in &mut form.pages[3].rows {
+        if let Control::NewPassword(fields) = &mut row.control {
+            fields.entered = Suggestion::new(|| Some(Secret::new("tree frog".into())));
+        }
+    }
+    let driven = Driven::new(form);
+    let typed = |field: usize| driven.value(&format!("row.{PASSWORD}.secure.{field}"));
+    assert_eq!([typed(0), typed(1)], ["tree frog", "tree frog"]);
+    let shown = labels(&driven.window.contentView().unwrap());
+    assert!(shown.iter().any(|label| label == "The passwords match."));
+    assert_eq!(driven.events(), [], "nobody typed it now");
 }
 
 fn suggestion(_: MainThreadMarker) {

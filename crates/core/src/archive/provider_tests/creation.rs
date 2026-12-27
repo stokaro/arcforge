@@ -588,6 +588,52 @@ fn creation_checks_destination_identity_before_publishing() {
     assert_eq!(fs::read(output).unwrap(), b"another process wrote first");
 }
 
+/// Free names are given to all archives of a plan at once.
+#[test]
+fn a_batch_takes_other_names_that_are_plain_and_not_the_same() {
+    use crate::archive::{
+        BatchOutput, CreateOptions, InputLimits, create_archive_batch, plan_create_batch,
+    };
+    let fixture = TempArchive::new(b"alpha");
+    let files = ["a.txt", "b.txt"].map(|name| fixture.directory.join(name));
+    for file in &files {
+        fs::write(file, b"notes").unwrap();
+    }
+    let cancel = CancellationToken::new();
+    let limits = StreamLimits::default();
+    let input_limits = InputLimits::from(&limits);
+    let plan = plan_create_batch(&files, BatchOutput::Zip, None, &input_limits, &cancel).unwrap();
+    let renamed = |at, name: &str| plan.renamed(&[(at, name.to_owned())].into());
+    for (at, name) in [
+        (0, ""),
+        (0, ".."),
+        (0, "../a.zip"),
+        (0, "folder/a.zip"),
+        (0, "b.txt.zip"),
+        (0, "B.TXT.zip"),
+        (2, "c.zip"),
+    ] {
+        assert!(renamed(at, name).is_err(), "{at} {name:?}");
+    }
+    let destination = fixture.directory.join("destination");
+    fs::create_dir(&destination).unwrap();
+    create_archive_batch(
+        &renamed(0, "a.txt (1).zip").unwrap(),
+        &destination,
+        &CreateOptions::default(),
+        &limits,
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    let mut written: Vec<_> = fs::read_dir(&destination)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    written.sort();
+    assert_eq!(written, ["a.txt (1).zip", "b.txt.zip"]);
+}
+
 #[test]
 fn separate_creation_checks_all_destinations_and_reports_verified_partial_output() {
     use crate::archive::{

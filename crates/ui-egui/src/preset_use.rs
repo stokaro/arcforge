@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use arcforge_core::EditionFeature;
-use arcforge_core::archive::credentials::{CredentialId, CredentialKey, RememberedPasswords};
+use arcforge_core::archive::credentials::CredentialId;
 use arcforge_core::archive::post_action::{
     ArchivedInputs, PlanError, PostActionHost, PostActionOperation, PostActionPlan, PostActions,
     PreparedPostActions, SourceAction, WrittenArchive,
@@ -20,9 +20,9 @@ use arcforge_core::archive::preset::{
     ResolvedValue, UsedPreset, resolve_create, resolve_extract,
 };
 use arcforge_core::archive::{
-    ArchiveError, ArchivePassword, ArchiveSnapshot, CancellationToken, CreateBatchPlan,
-    CreateReport, FilterClock, FilterProgram, FilterRules, InputFilter, NewArchiveEncryption,
-    NewArchiveInputs, NotOpened, escape_display,
+    ArchiveError, ArchiveSnapshot, CancellationToken, CreateBatchPlan, CreateReport, FilterClock,
+    FilterProgram, FilterRules, InputFilter, NewArchiveEncryption, NewArchiveInputs, NotOpened,
+    escape_display,
 };
 use arcforge_core::settings::saved::Saved;
 use arcforge_core::settings::{AppleDoublePolicy, Settings};
@@ -130,60 +130,6 @@ pub(super) fn filter_sentence(
     match (filter, gitignore) {
         (Some(filter), Some(gitignore)) => Some(format!("{filter} {gitignore}")),
         (filter, gitignore) => filter.or(gitignore),
-    }
-}
-
-/// What the worker does for a new archive while it plans the inputs: it
-/// looks at the folder, and into the credential store.
-pub(super) struct CreationLook {
-    pub folder: Option<PathBuf>,
-    /// Where the password of the archive is, when it needs one now.
-    pub password: Option<(RememberedPasswords, CredentialId)>,
-}
-
-/// What the worker found for a new archive.
-#[derive(Default)]
-pub(super) struct CreationFindings {
-    /// Why the folder cannot be used.
-    pub folder: Option<String>,
-    pub password: Option<ArchivePassword>,
-    /// Why there is no password from the store.
-    pub no_password: Option<String>,
-    /// What the files have that the archive does not keep.
-    pub extras: arcforge_core::archive::InputExtras,
-}
-
-impl CreationLook {
-    pub fn run(&self) -> CreationFindings {
-        let gone = self.folder.as_ref().filter(|folder| !folder.is_dir());
-        let mut found = CreationFindings {
-            folder: gone.map(|folder| {
-                format!(
-                    "The folder {} is not there. The archive goes to the folder of the files.",
-                    super::native_path::display(folder)
-                )
-            }),
-            ..CreationFindings::default()
-        };
-        if let Some((store, id)) = &self.password {
-            match store.find(&CredentialKey::for_preset(id)) {
-                Ok(Some(password)) => found.password = Some(password),
-                Ok(None) => {
-                    found.no_password = Some(format!(
-                        "The password of the preset is not in {} any more.",
-                        store.kind().name()
-                    ));
-                }
-                Err(error) => {
-                    eprintln!("arcforge: the password of a preset: {error}");
-                    found.no_password = Some(format!(
-                        "{} did not give the password of the preset.",
-                        store.kind().title()
-                    ));
-                }
-            }
-        }
-        found
     }
 }
 

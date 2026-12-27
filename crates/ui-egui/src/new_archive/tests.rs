@@ -1,15 +1,19 @@
 //! Uses the window of New Archive as a person does, through its form and its
 //! events, without a window on screen.
 
+mod choices;
+mod names;
+
 use std::collections::VecDeque;
 use std::sync::{Mutex, MutexGuard};
 
 use arcforge_core::archive::rar::{RarRecoveryVolumes, RarVersion};
 use arcforge_core::archive::stream::StreamFormat;
-use arcforge_core::archive::{FilenamePolicy, VolumeKind, VolumeOptions};
+use arcforge_core::archive::{CreateOptions, FilenamePolicy, VolumeKind, VolumeOptions};
 use arcforge_form::{Control, Form, FormEvent, PasswordEntry, Row, Secret};
 
 use super::pages::{button, key};
+use super::place::split_suffix;
 use super::*;
 use crate::forms::FormWindow;
 use crate::lifecycle::Decision;
@@ -57,9 +61,11 @@ pub(crate) trait UsesPages {
             if workspace.current.is_some() || workspace.operations.busy() {
                 finish_job(workspace);
             }
-            let creation = workspace.new_archive.as_mut();
-            if let Some(room) = creation.and_then(|creation| creation.room.as_mut()) {
-                room.wait();
+            if let Some(creation) = &mut workspace.new_archive {
+                creation.wait_for_answers();
+            }
+            if let Some((_, attributes)) = &mut workspace.left_behind {
+                attributes.wait();
             }
         }
     }
@@ -1277,7 +1283,7 @@ fn the_pages_keep_what_was_entered() {
     // A page that does not exist is no page.
     window.send(FormEvent::Page(99));
     assert_eq!(*window.draft(), before);
-    assert!(matches!(window.creation().typed, Typed::Password(_)));
+    assert!(matches!(window.creation().typed, Typed::Password { .. }));
 }
 
 #[test]
@@ -1306,8 +1312,20 @@ fn the_summary_has_all_pages_in_sentences() {
     );
     // What the files have is named only when they have it.
     let creation = window.workspace.new_archive.as_mut().unwrap();
-    creation.extras.attributes = true;
-    creation.extras.other_owner = true;
+    let (mut attributes, answer) = Aside::held(Attributes {
+        plan: creation.inputs.clone().unwrap(),
+        sources: creation.sources.clone(),
+        filter: None,
+        gitignore: false,
+    });
+    let found = arcforge_core::archive::InputExtras {
+        attributes: true,
+        other_owner: true,
+        ..Default::default()
+    };
+    answer.send(found).unwrap();
+    attributes.poll();
+    creation.attributes = Some(attributes);
     let text = summary(&mut window);
     assert!(
         text.ends_with("The archive does not keep them. Some files belong to other users. The archive does not keep who owns them."),
@@ -1781,7 +1799,10 @@ fn changes() -> Vec<Change> {
             it.typed = Typed::Differs;
         }),
         ("the password, another", |it| {
-            it.typed = Typed::Password(ArchivePassword::new("other".into()).unwrap());
+            it.typed = Typed::Password {
+                password: ArchivePassword::new("other".into()).unwrap(),
+                text: None,
+            };
         }),
         ("the stored password", |it| {
             it.stored = ArchivePassword::new("stored".into());
@@ -2069,7 +2090,11 @@ fn a_name_never_leaves_the_folder() {
     assert_eq!(obstacle.step, Step::Save);
     creation.draft.name = None;
     let mut order = creation.order().unwrap();
-    order.rename(Path::new("/elsewhere/free.zip"));
+    let found = PlaceFindings {
+        free: Some("/elsewhere/free.zip".into()),
+        ..PlaceFindings::default()
+    };
+    order.rename(&found).unwrap();
     let folder = window.folder.path();
     assert_eq!(order.destination().unwrap(), folder.join("free.zip"));
 }
@@ -2138,7 +2163,10 @@ fn the_archive_window_asks_before_the_answers_are_lost() {
         row: key::ADVANCED,
         on: true,
     });
-    assert!(!window.workspace.hold_window_close(), "nothing was answered");
+    assert!(
+        !window.workspace.hold_window_close(),
+        "nothing was answered"
+    );
     assert!(window.asked().is_empty());
 
     for (label, stays) in [("", true), ("Discard", false)] {

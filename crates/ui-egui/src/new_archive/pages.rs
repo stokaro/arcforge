@@ -2,6 +2,7 @@
 //! on them. See docs/decisions/new-archive-assistant.md.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use arcforge_core::EditionFeature;
 use arcforge_core::archive::post_action::SourceAction;
@@ -167,6 +168,7 @@ pub(crate) mod key {
     pub const SAVE_PRESET: u16 = 69;
     pub const PRESET_NAME: u16 = 70;
     pub const ROOM: u16 = 71;
+    pub const NO_FOLDER: u16 = 72;
 }
 
 /// The buttons under the list of files.
@@ -464,7 +466,9 @@ impl NewArchive {
                     (self.view.list != Files::LeftOut).then(|| "Show Them".into()),
                 ));
             }
-            if let Some(text) = self.link_note() {
+            if self.draft.format().stores_links()
+                && let Some(text) = self.contents.link_note()
+            {
                 rows.push(note(key::LINKS, true, text, None));
             }
         }
@@ -496,34 +500,6 @@ impl NewArchive {
             }
         }
         rows
-    }
-
-    /// The links whose target is a place on this computer or is missing.
-    /// The text of each one under the list has the rest.
-    fn link_note(&self) -> Option<String> {
-        let plan = self.inputs.as_ref()?;
-        if !self.draft.format().stores_links() {
-            return None;
-        }
-        let mut links = Vec::new();
-        plan.for_each(&mut |plan| {
-            links.extend(plan.items.iter().filter_map(|item| {
-                item.link_warning()?;
-                Some((&item.path, &item.link.as_ref()?.target))
-            }));
-        });
-        let (path, target) = links.first()?;
-        let first = [path, target].map(|text| format!("“{}”", crate::bounded_display(text)));
-        let [path, target] = first;
-        Some(match links.len() {
-            1 => format!(
-                "{path} is a link to {target}. On another computer it can lead somewhere else or nowhere."
-            ),
-            count => format!(
-                "{}, such as {path} to {target}, can lead somewhere else or nowhere on another computer.",
-                counted(count as u64, "link", "links")
-            ),
-        })
     }
 
     fn purpose_rows(&self, workspace: &ArchiveWorkspace) -> Vec<Row> {
@@ -927,7 +903,7 @@ impl NewArchive {
             return rows;
         }
         let aids = new_password_aids();
-        let set = matches!(self.typed, Typed::Password(_));
+        let set = matches!(self.typed, Typed::Password { .. });
         rows.push(row(
             key::PASSWORD,
             "Password",
@@ -944,6 +920,7 @@ impl NewArchive {
                 } else {
                     "Set Password…"
                 }),
+                entered: self.entered(),
                 suggestion: Suggestion::new(move || {
                     let mut text = aids.suggest.make()?;
                     Some(Secret::new(std::mem::take(&mut *text)))
@@ -1164,6 +1141,9 @@ impl NewArchive {
                 },
             ));
         }
+        if let Some(folder) = self.missing_folder() {
+            rows.push(note(key::NO_FOLDER, true, folder_is_gone(folder), None));
+        }
         rows.push(row(
             key::FOLDER,
             "Folder",
@@ -1188,7 +1168,7 @@ impl NewArchive {
             .problem
             .as_ref()
             .is_some_and(|it| it.step == Step::Save);
-        if let Some(reason) = self.room.as_ref().and_then(Room::reason)
+        if let Some(Some(reason)) = self.room.as_ref().and_then(Room::answer)
             && !failed
         {
             rows.push(note(key::ROOM, true, contents::sentence(reason), None));
@@ -1327,6 +1307,7 @@ impl NewArchive {
         ]
         .into_iter()
         .flatten()
+        .filter(|folder| self.missing_folder() != Some(folder))
         {
             if !folders.contains(&folder) {
                 folders.push(folder);
@@ -1388,15 +1369,23 @@ impl NewArchive {
             text.push(' ');
             text.push_str(&unused);
         }
-        if !self.sources.is_empty() && !self.needs_plan() {
-            text.push_str(&left_behind(self.extras));
+        if let Some(extras) = self.extras().filter(|_| !self.sources.is_empty()) {
+            text.push_str(&left_behind(extras));
         }
         text
     }
 }
 
+/// What the page says until another folder is chosen.
+pub(super) fn folder_is_gone(folder: &Path) -> String {
+    format!(
+        "The folder {} is not there. Choose another one.",
+        native_path::display(folder)
+    )
+}
+
 /// What the files have and the archive does not keep.
-fn left_behind(extras: InputExtras) -> String {
+pub(super) fn left_behind(extras: InputExtras) -> String {
     let attributes = if cfg!(target_os = "macos") {
         "Finder tags, comments or resource forks"
     } else {
@@ -1539,7 +1528,10 @@ impl ArchiveWorkspace {
             FormEvent::Page(_)
                 | FormEvent::Finish
                 | FormEvent::Filter { .. }
-                | FormEvent::Select { row: key::FILES, .. }
+                | FormEvent::Select {
+                    row: key::FILES,
+                    ..
+                }
                 | FormEvent::Toggle {
                     row: key::ADVANCED | key::LEAVE_OUT,
                     ..
@@ -1675,6 +1667,9 @@ impl ArchiveWorkspace {
             None => {
                 creation.preset = None;
                 creation.stored = None;
+                creation.look = None;
+                creation.look_due = false;
+                creation.view.own_size = None;
                 creation.draft = Draft {
                     name: creation.draft.name.take(),
                     ..Default::default()
@@ -1727,6 +1722,20 @@ impl ArchiveWorkspace {
 }
 
 impl NewArchive {
+    /// What the password fields start with. A failed write opens a new
+    /// window, and its fields have to show what the archive would get.
+    fn entered(&self) -> Suggestion {
+        match &self.typed {
+            Typed::Password {
+                text: Some(text), ..
+            } => {
+                let text = text.clone();
+                Suggestion::new(move || Some(Secret::clone(&text)))
+            }
+            _ => Suggestion::default(),
+        }
+    }
+
     /// Take the selected item off the list and select its neighbor, so
     /// several can be removed one after the other.
     fn remove(&mut self, item: Option<u32>) {
@@ -1763,11 +1772,11 @@ impl NewArchive {
         self.typed = match entry {
             PasswordEntry::Empty => Typed::Nothing,
             PasswordEntry::Differs => Typed::Differs,
-            PasswordEntry::Same(secret) => {
-                let mut text = secret.into_text();
-                super::ArchivePassword::new(std::mem::take(&mut *text))
-                    .map_or(Typed::Nothing, Typed::Password)
-            }
+            PasswordEntry::Same(secret) => super::ArchivePassword::new(secret.text().to_owned())
+                .map_or(Typed::Nothing, |password| Typed::Password {
+                    password,
+                    text: Some(Arc::new(secret)),
+                }),
         };
     }
 
@@ -1777,7 +1786,10 @@ impl NewArchive {
             key::LEAVE_OUT => self.view.leave_out = on,
             key::ADVANCED => self.view.advanced = on,
             key::GITIGNORE => draft.gitignore = on,
-            key::SOLID => draft.solid = Some(on),
+            key::SOLID => {
+                draft.solid = Some(on);
+                draft.chose_solid = true;
+            }
             key::REMEMBER => self.remember_password = on,
             key::EACH => draft.each = on,
             key::REVEAL => draft.after.reveal = on,
@@ -1908,6 +1920,7 @@ impl NewArchive {
             key::RECOVERY => {
                 if let Some(share) = RECOVERY.get(option) {
                     draft.recovery = Some(*share);
+                    draft.chose_recovery = true;
                 }
             }
             key::SPARE => {

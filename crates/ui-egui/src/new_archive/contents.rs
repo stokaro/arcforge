@@ -5,12 +5,13 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use arcforge_core::archive::{
-    InputAction, InputPlan, PlannedInput, ZipInputMetadata, ZipInputPermissions, ZipInputTime,
-    escape_display,
+    ArchiveError, CancellationToken, InputAction, InputPlan, PlannedInput, ZipInputMetadata,
+    ZipInputPermissions, ZipInputTime, escape_display,
 };
 use arcforge_form::TableRow;
 
 use super::CreationPlan;
+use super::aside::check;
 use crate::open_failure::group_digits;
 use crate::{display, forms, native_path};
 
@@ -20,13 +21,17 @@ const SHOWN: usize = 1000;
 
 /// What the plan says about the chosen items. Made once for each plan.
 #[derive(Clone, Debug, Default)]
-pub(super) struct Contents {
+pub(crate) struct Contents {
     pub files: usize,
     pub folders: usize,
     /// Only the files that will be packed.
     pub bytes: u64,
     /// Left out although they exist and were asked for.
     pub problems: usize,
+    /// Links whose target is a place on this computer or is missing, and the
+    /// first of them with its target.
+    outside: usize,
+    first_outside: Option<[String; 2]>,
     chosen: HashMap<PathBuf, Chosen>,
     all: List,
     left_out: List,
@@ -72,7 +77,13 @@ impl View {
 }
 
 impl Contents {
-    pub(super) fn of(plan: &CreationPlan, sources: &[PathBuf], zip: bool) -> Self {
+    /// For the worker: there can be very many files.
+    pub(crate) fn of(
+        plan: &CreationPlan,
+        sources: &[PathBuf],
+        zip: bool,
+        cancel: &CancellationToken,
+    ) -> Result<Self, ArchiveError> {
         let mut contents = Self {
             chosen: sources
                 .iter()
@@ -80,12 +91,28 @@ impl Contents {
                 .collect(),
             ..Self::default()
         };
-        plan.for_each(&mut |plan| contents.add_plan(plan, zip));
-        contents
+        let mut done = Ok(());
+        plan.for_each(&mut |plan| {
+            if done.is_ok() {
+                done = contents.add_plan(plan, zip, cancel);
+            }
+        });
+        done.map(|()| contents)
     }
 
-    fn add_plan(&mut self, plan: &InputPlan, zip: bool) {
+    fn add_plan(
+        &mut self,
+        plan: &InputPlan,
+        zip: bool,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
         for item in &plan.items {
+            check(cancel)?;
+            if let Some(link) = item.link.as_ref().filter(|_| item.link_warning().is_some()) {
+                self.outside += 1;
+                self.first_outside
+                    .get_or_insert_with(|| [item.path.clone(), link.target.clone()]);
+            }
             let packed = item.action == InputAction::Add;
             let detail = detail(item, zip);
             if packed {
@@ -137,6 +164,25 @@ impl Contents {
                 }
             }
         }
+        Ok(())
+    }
+
+    /// What to know about links that lead out of the archive. The text of
+    /// each one under the list has the rest.
+    pub(super) fn link_note(&self) -> Option<String> {
+        let names = self.first_outside.as_ref()?;
+        let [path, target] = names
+            .each_ref()
+            .map(|text| format!("“{}”", crate::bounded_display(text)));
+        Some(match self.outside {
+            1 => format!(
+                "{path} is a link to {target}. On another computer it can lead somewhere else or nowhere."
+            ),
+            count => format!(
+                "{}, such as {path} to {target}, can lead somewhere else or nowhere on another computer.",
+                counted(count as u64, "link", "links")
+            ),
+        })
     }
 
     pub(super) fn count(&self, view: View) -> usize {

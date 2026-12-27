@@ -75,15 +75,24 @@ gets all of them.
 | For Linux and servers | TAR with Zstandard. Keeps permissions and links. |
 | I choose the format myself | Shows every format that ArcForge writes. |
 
-The line names the format and says why. A purpose also sets what it is named
-for, whatever the last archive was: the smallest level and solid blocks for
-the second, 5% recovery data for the third. The others keep the level that the
-user chose. The fourth has one more control, **Compressed with**, for
+The line names the format and says why. A purpose sets all its values,
+whatever the last archive had and whatever was chosen before: the smallest
+level and solid blocks for the second, 5% recovery data for the third, the
+normal level for the others, and no limits for the dictionary, the blocks or
+the threads. What the last archive had counts only for the fifth choice, which
+goes on with the values on screen. So New Archive starts with a purpose only
+when the last archive had just the values of that purpose. The answers of the
+other pages stay: the password, the parts and the files. The fourth has one
+more control, **Compressed with**, for
 Zstandard or gzip. The fifth opens the list of formats, each with one line.
 A format for a single file is in the list also when there are more files, and
 says that it is not for them.
 
-A **Preset** pop-up is on this page when there are presets.
+A **Preset** pop-up is on this page when there are presets. A preset can name
+a folder and a password in the system's store. Both are looked up when it is
+chosen, and Create waits for them. When the folder is not there, Save names it
+and Create is off until another one is chosen. The archive never goes beside
+the files instead.
 
 In the free edition the second choice is TAR with XZ, and the third is off
 and says that the edition does not write RAR. It has no page Parts: parts and
@@ -98,7 +107,9 @@ that only some people know: ZIP64 and the write limits of a ZIP, the version
 and solid mode of a RAR, solid blocks, dictionary, threads and the processor
 of a self-extracting 7z, the header format of a TAR. The last line there says
 what the format keeps of a file besides its contents. The summary on the last
-page names what is lost only when the files have it.
+page names what is lost only when the files have it. Finding that out takes
+longer than the plan of many files, so nothing waits for it: the sentence comes
+when it is known, and after Create the archive window says it.
 
 ### Protection
 
@@ -132,7 +143,12 @@ RAR.
 
 **Name**, **Folder**, **One archive for each item**, then under **Afterward**
 what happens to the files, whether the file manager shows the archive and
-whether a notification comes. **Summary** says all of it in sentences. **Save as
+whether a notification comes. A name that no file can have is refused on the
+page, also when only the names of the parts would be too long. With one archive
+for each item all names are looked at before the first one is written. When
+some are taken there is one question for all of them, "3 names are taken.",
+with **Use Free Names** or Cancel. Nothing is replaced. **Summary** says all of
+it in sentences. **Save as
 Preset…** keeps the choices.
 
 A WIM in parts is one file before it is cut. Its disk needs room for that
@@ -182,7 +198,9 @@ The model of a form never holds a password. The fields belong to the system
 before. The window reports only that the fields are empty, that they differ,
 or, once both are the same, their text in a type that is wiped when it is
 dropped and that prints nothing. The workspace turns it into the password of
-the new archive at once.
+the new archive at once, and keeps the text until New Archive closes. When the
+writing fails, the window opens again and its fields ask the workspace for it,
+so that they show what the archive would get.
 
 On Linux ArcForge draws the window itself, and it draws no password field:
 egui keeps the text, its undo history and the layout of each line in ordinary
@@ -267,7 +285,7 @@ Then the writing starts. The window closes, and the archive
 window shows the progress with Stop, as before. When the writing fails before
 anything is saved, for example because the name is taken, the window comes
 back on the page where the problem can be solved, with everything that was
-entered.
+entered, and the reason names the file or the folder.
 
 Parts of an earlier archive in the folder are a question of their own, because
 a reader would take them for parts of the new one. ArcForge names them and

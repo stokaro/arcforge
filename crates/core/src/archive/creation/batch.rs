@@ -66,7 +66,7 @@ impl BatchOutput {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct PlannedOutput {
     /// Generated relative filename. An entirely skipped input has no output.
     pub filename: Option<String>,
@@ -90,6 +90,36 @@ impl CreateBatchPlan {
     /// skipped folders, depend on it.
     pub fn output(&self) -> BatchOutput {
         self.output
+    }
+
+    /// The same archives, some of them under another name: `names` has their
+    /// places in [`Self::archives`]. A name is one plain file name that no
+    /// other archive of the plan has.
+    pub fn renamed(&self, names: &BTreeMap<usize, String>) -> Result<Self, ArchiveError> {
+        let mut archives = self.archives.clone();
+        for (at, name) in names {
+            let plain = Path::new(name).file_name() == Some(name.as_ref());
+            let archive = archives
+                .get_mut(*at)
+                .filter(|archive| plain && archive.filename.is_some())
+                .ok_or_else(|| {
+                    ArchiveError::InvalidDestination(format!("{name:?} is no name for an archive"))
+                })?;
+            archive.filename = Some(name.clone());
+        }
+        let mut used = BTreeSet::new();
+        for name in archives.iter().filter_map(|it| it.filename.as_deref()) {
+            if !used.insert(portable_collision_key(name)) {
+                return Err(ArchiveError::InvalidDestination(format!(
+                    "two archives have the name {name:?}"
+                )));
+            }
+        }
+        Ok(Self {
+            metadata_policy: self.metadata_policy,
+            output: self.output,
+            archives,
+        })
     }
 }
 

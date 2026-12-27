@@ -3645,11 +3645,7 @@ impl arcforge_ui_egui::ViewportWindows for SystemWindows {
         eframe::with_immediate_window(id, |window| use_window(window));
     }
 
-    fn tie(
-        &self,
-        window: arcforge_ui_egui::AlertParent,
-        owner: arcforge_ui_egui::AlertParent,
-    ) {
+    fn tie(&self, window: arcforge_ui_egui::AlertParent, owner: arcforge_ui_egui::AlertParent) {
         // A Wayland window can only be given an owner by its own toolkit.
         if let (Some(window), Some(owner)) = (window.window, owner.window) {
             arcforge_platform_linux::keep_x11_window_over(window, owner);

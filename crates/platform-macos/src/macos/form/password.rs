@@ -76,7 +76,7 @@ impl PasswordPane {
             button.setTag(tag_of(key));
             button.setAccessibilityIdentifier(Some(&text(&format!("row.{key}.{name}"))));
         }
-        Self {
+        let pane = Self {
             key,
             secure,
             plain,
@@ -84,7 +84,15 @@ impl PasswordPane {
             reveal,
             suggest,
             fields: RefCell::new(fields.clone()),
+        };
+        if let Some(secret) = fields.entered.make() {
+            let value = text(secret.text());
+            for field in &pane.secure {
+                field.setStringValue(&value);
+            }
+            pane.entry();
         }
+        pane
     }
 
     fn is_revealed(&self) -> bool {

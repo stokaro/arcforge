@@ -13,7 +13,8 @@ use arcforge_core::archive::{ArchiveError, ArchivePassword, CreateOptions, NewAr
 
 use super::draft::Draft;
 use super::kinds::ArchiveKind;
-use super::{CreationPlan, NewArchive, Obstacle, Step, Typed, check_name};
+use super::place::{PlaceFindings, check_name};
+use super::{CreationPlan, NewArchive, Obstacle, Step, Typed};
 
 /// What the answers ask for, together with what the archive gets. The two can
 /// only be read as one ([`Self::encryption`]), so nobody writes an archive
@@ -105,6 +106,9 @@ pub(super) struct Order {
     pub message: String,
     pub remember: CreatePreset,
     pub remember_password: bool,
+    /// It was not known yet what the files have that the archive does not
+    /// keep, so the report says it.
+    pub unsaid: bool,
 }
 
 impl Order {
@@ -114,7 +118,7 @@ impl Order {
         let Some(name) = &self.name else {
             return Ok(self.folder.clone());
         };
-        check_name(name).map_err(|reason| Obstacle::at(Step::Save, reason))?;
+        check_name(name, self.several_files).map_err(|reason| Obstacle::at(Step::Save, reason))?;
         Ok(self.folder.join(name))
     }
 
@@ -128,11 +132,25 @@ impl Order {
         self.is_one().then(|| self.kind.extension())
     }
 
-    /// Take the name of `free`, which the question offered.
-    pub(super) fn rename(&mut self, free: &Path) {
-        if let Some(name) = free.file_name() {
-            self.name = Some(name.to_string_lossy().into_owned());
+    /// The folder that the archive goes to.
+    pub(super) fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// Take the free names that the question offered.
+    pub(super) fn rename(&mut self, found: &PlaceFindings) -> Result<(), ArchiveError> {
+        match &self.inputs {
+            CreationPlan::Separate(batch) => {
+                self.inputs = CreationPlan::Separate(Arc::new(batch.renamed(&found.names)?));
+            }
+            CreationPlan::Combined(_) => {
+                let free = found.free.as_deref().and_then(Path::file_name);
+                if let Some(name) = free {
+                    self.name = Some(name.to_string_lossy().into_owned());
+                }
+            }
         }
+        Ok(())
     }
 
     /// Why the job must not start, whatever the check of the place said.
@@ -163,7 +181,7 @@ impl NewArchive {
             .ok_or_else(|| Obstacle::at(Step::Save, "Choose a folder for the archive."))?;
         let draft = &self.draft;
         let password = match (&self.typed, &self.stored) {
-            (Typed::Password(password), _) | (Typed::Nothing, Some(password)) => {
+            (Typed::Password { password, .. }, _) | (Typed::Nothing, Some(password)) => {
                 Some(password.share())
             }
             _ => None,
@@ -187,6 +205,7 @@ impl NewArchive {
             },
             remember: draft.to_remember(),
             remember_password: self.remember_password,
+            unsaid: self.extras().is_none() && !self.sources.is_empty(),
             options,
         };
         match order.refusal() {

@@ -99,7 +99,10 @@ pub fn keep_x11_window_over(window: RawWindowHandle, owner: RawWindowHandle) {
         let atom = |name: &[u8]| -> Result<u32, Box<dyn std::error::Error>> {
             Ok(connection.intern_atom(false, name)?.reply()?.atom)
         };
-        let (kind, dialog) = (atom(b"_NET_WM_WINDOW_TYPE")?, atom(b"_NET_WM_WINDOW_TYPE_DIALOG")?);
+        let (kind, dialog) = (
+            atom(b"_NET_WM_WINDOW_TYPE")?,
+            atom(b"_NET_WM_WINDOW_TYPE_DIALOG")?,
+        );
         connection
             .change_property32(PropMode::REPLACE, window, kind, AtomEnum::ATOM, &[dialog])?
             .check()?;

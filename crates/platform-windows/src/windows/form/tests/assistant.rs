@@ -112,6 +112,7 @@ pub(super) fn on(page: usize) -> Form {
         differing: "The passwords do not match.".into(),
         button: "Set password…".into(),
         suggestion: Suggestion::new(|| Some(Secret::new(SUGGESTED.into()))),
+        entered: Suggestion::default(),
     };
     Form {
         title: "New archive".into(),
@@ -504,6 +505,23 @@ fn form_password_counts_when_both_fields_are_the_same() {
     shown.update(&form);
     shown.update(&on(3));
     assert_eq!(fields(&shown).map(text), ["", ""]);
+    shown.nothing();
+}
+
+/// The window closed while the archive was written, and opens again.
+#[test]
+fn form_a_new_window_has_the_password_that_was_entered() {
+    let mut form = on(3);
+    for row in &mut form.pages[3].rows {
+        if let Value::NewPassword(fields) = &mut row.control {
+            fields.entered = Suggestion::new(|| Some(Secret::new("tree frog".into())));
+        }
+    }
+    let shown = Shown::new(form);
+    let [first, second] = fields(&shown);
+    assert_eq!([text(first), text(second)], ["tree frog", "tree frog"]);
+    assert_ne!(send(first, EM_GETPASSWORDCHAR, 0, 0), 0, "it is hidden");
+    shown.named("The passwords match.");
     shown.nothing();
 }
 

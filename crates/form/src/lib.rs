@@ -203,6 +203,9 @@ pub struct NewPassword {
     pub button: String,
     /// What makes a suggestion.
     pub suggestion: Suggestion,
+    /// Gives the password that both fields had, for a window that opens
+    /// again. A field that is made new starts with it.
+    pub entered: Suggestion,
 }
 
 /// Makes a password to suggest.

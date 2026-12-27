@@ -139,7 +139,15 @@ impl PasswordControls {
         Kept(Some((texts, revealed)))
     }
 
+    /// Put back what the controls had before, or what the workspace has from
+    /// an earlier window.
     pub(super) fn restore(&self, kept: &Kept) {
+        let entered = self.form.borrow().entered.clone();
+        if kept.0.is_none()
+            && let Some(secret) = entered.make()
+        {
+            self.fill([&secret, &secret]);
+        }
         if let Some((texts, revealed)) = &kept.0 {
             let check = if *revealed {
                 BST_CHECKED

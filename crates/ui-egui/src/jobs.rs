@@ -16,16 +16,16 @@ use arcforge_core::archive::{
     CreateFormat, CreateOptions, CreateProgress, CreateReport, CreatedArchiveBatch, DecoderMemory,
     EditReport, EntryAccess, EntryId, EntryPreviewPayload, ExtractionLimits, ExtractionOptions,
     ExtractionPhase, ExtractionPreview, ExtractionProgress, ExtractionReport, ExtractionSelection,
-    ExtractionStatus, FilenamePolicy, InputAction, InputExtras, InputLimits, InputNames, InputPlan,
-    InputRequest, IntegrityMode, ListingFormat, ListingLimits, ListingReport, ListingRequest,
-    ModifiedTime, NameProvenance, NameResolution, NameState, NewFolders, NotOpened, OpenPhase,
-    OpenProgress, OpenProgressSink, PasswordChange, PlanSummary, RenameTarget, ReviewPoint,
-    Reviewed, SaveTarget, StagedFiles, StoredNames, StreamLimits, WorkPhase, WorkProgress,
-    WorkProgressSink, WrittenNames, archive_properties, check_create_batch_options,
-    check_creation_options, check_staged_files, create_archive_batch_encrypted,
-    export_listing_with_progress, extract_archive_reviewed, plan_copy,
-    plan_create_batch_with_names, plan_filtered_archive_inputs, plan_move, plan_named_inputs,
-    plan_new_folder, plan_portable_cleanup_with_progress, plan_rename_with_edits,
+    ExtractionStatus, FilenamePolicy, InputLimits, InputNames, InputPlan, InputRequest,
+    IntegrityMode, ListingFormat, ListingLimits, ListingReport, ListingRequest, ModifiedTime,
+    NameProvenance, NameResolution, NameState, NewFolders, NotOpened, OpenPhase, OpenProgress,
+    OpenProgressSink, PasswordChange, PlanSummary, RenameTarget, ReviewPoint, Reviewed, SaveTarget,
+    StagedFiles, StoredNames, StreamLimits, WorkPhase, WorkProgress, WorkProgressSink,
+    WrittenNames, archive_properties, check_create_batch_options, check_creation_options,
+    check_staged_files, create_archive_batch_encrypted, export_listing_with_progress,
+    extract_archive_reviewed, plan_copy, plan_create_batch_with_names,
+    plan_filtered_archive_inputs, plan_move, plan_named_inputs, plan_new_folder,
+    plan_portable_cleanup_with_progress, plan_rename_with_edits,
     preview_entry_payload_with_progress, project_names, reinterpret,
     revalidate_archive_with_progress, save_archive_reviewed_with_progress, test_archive,
     validate_archive_comment,
@@ -36,7 +36,7 @@ use super::RowKey;
 use super::columns::{AUTO_SIZE_SAMPLE_ROWS, MetadataSamples};
 use super::edits::{EditAction, EditHistory, FolderRelocation};
 use super::folder_list::{FolderList, FolderListBuilder};
-use super::new_archive::CreationPlan;
+use super::new_archive::{Contents, CreationPlan};
 use super::preset_use::FollowUp;
 use super::preview_image::RangedRaster;
 
@@ -1240,8 +1240,6 @@ pub(super) enum Task {
         gitignore: bool,
         /// Decorates the names of separate outputs.
         name_pattern: Option<arcforge_core::archive::preset::NamePattern>,
-        /// What to look up for the preset it uses.
-        look: Option<Box<super::preset_use::CreationLook>>,
     },
     CheckCreation {
         inputs: CreationPlan,
@@ -1608,11 +1606,7 @@ pub(super) enum OpenAs {
 pub(super) enum Completed {
     Conversion(Box<super::conversion::Completed>),
     CleanupPlanned(arcforge_core::archive::PortableCleanupPlan),
-    CreationPlanned(
-        CreationPlan,
-        PlanSummary,
-        super::preset_use::CreationFindings,
-    ),
+    CreationPlanned(CreationPlan, PlanSummary, Box<Contents>),
     CreationChecked(super::new_archive::PlaceFindings),
     CreatedBatch(CreatedArchiveBatch),
     Created {
@@ -2674,7 +2668,6 @@ pub(super) fn execute(
             filter,
             gitignore,
             name_pattern,
-            look,
         } => {
             let filter = super::preset_use::input_filter(filter.as_ref(), *gitignore)?;
             let filter = filter.as_ref();
@@ -2707,18 +2700,13 @@ pub(super) fn execute(
                 let summary = inputs.preview().summary();
                 (CreationPlan::Combined(Arc::new(inputs)), summary)
             };
-            let found = look.as_ref().map(|look| look.run());
-            let mut found = found.unwrap_or_default();
-            let mut files = Vec::new();
-            plan.for_each(&mut |plan| {
-                let kept = plan
-                    .items
-                    .iter()
-                    .filter(|item| !matches!(item.action, InputAction::Skip { .. }));
-                files.extend(kept.filter_map(|item| item.source.as_deref()));
-            });
-            found.extras = InputExtras::of(files, &request.cancel)?;
-            Ok(Completed::CreationPlanned(plan, summary, found))
+            // Only a ZIP has write limits.
+            let contents = Contents::of(&plan, sources, !*unlimited, &request.cancel)?;
+            Ok(Completed::CreationPlanned(
+                plan,
+                summary,
+                Box::new(contents),
+            ))
         }
         Task::CheckCreation {
             inputs,
@@ -2748,7 +2736,7 @@ pub(super) fn execute(
                     &request.cancel,
                 ),
             }?;
-            let found = place.as_ref().map(|place| place.run());
+            let found = place.as_ref().map(|place| place.run(&request.cancel));
             Ok(Completed::CreationChecked(
                 found.transpose()?.unwrap_or_default(),
             ))

@@ -870,6 +870,9 @@ pub struct ArchiveWorkspace {
     quit_requested: bool,
     window_open_request: Option<WindowOpenRequest>,
     window_close_canceled: bool,
+    /// What the files of the last new archive have that it does not keep, when
+    /// Create did not wait for the answer.
+    left_behind: Option<new_archive::LeftBehind>,
     /// Closing this window ends the program.
     #[cfg(target_os = "macos")]
     quits_with_window: bool,
@@ -1495,6 +1498,7 @@ impl ArchiveWorkspace {
             quit_requested: false,
             window_open_request: None,
             window_close_canceled: false,
+            left_behind: None,
             #[cfg(target_os = "macos")]
             quits_with_window: false,
             #[cfg(target_os = "macos")]
@@ -4731,8 +4735,8 @@ impl ArchiveWorkspace {
             self.ask_memory(needed, limit, resume);
         }
         match result {
-            Ok(Completed::CreationPlanned(inputs, summary, preset)) => {
-                self.creation_plan_ready(inputs, summary, preset)
+            Ok(Completed::CreationPlanned(inputs, summary, contents)) => {
+                self.creation_plan_ready(inputs, summary, *contents)
             }
             Ok(Completed::CreationChecked(found)) => self.creation_checked(found),
             // Creations run as queued operations (#46).
