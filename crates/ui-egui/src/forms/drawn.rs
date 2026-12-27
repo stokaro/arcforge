@@ -580,7 +580,11 @@ fn assistant_window(
     ui.data_mut(|data| data.insert_temp(pushed, drawn));
 
     // The page comes first: what was pressed there counts before Return.
-    if (pressed || create) && !assistant.locked && outcome.events.iter().all(FormEvent::is_text) {
+    // Another page changes no answer, so Create counts beside it. A slow frame
+    // can hold both.
+    let beside =
+        |event: &FormEvent| event.is_text() || create && matches!(event, FormEvent::Page(_));
+    if (pressed || create) && !assistant.locked && outcome.events.iter().all(beside) {
         let saves = assistant
             .enter
             .filter(|(field, _)| pressed && focused == Some(text_id(window, *field)));

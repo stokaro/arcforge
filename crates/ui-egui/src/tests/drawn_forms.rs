@@ -991,6 +991,22 @@ fn control_return_creates_on_every_page() {
     }
 }
 
+/// A slow frame can hold a click on a step and the Ctrl+Return after it. The
+/// key was taken then, and nothing happened.
+#[test]
+fn control_return_counts_in_the_frame_of_a_click_on_a_step() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut drawn = Drawn::new_archive(folder.path());
+    drawn.show_page(Step::Parts);
+    let mut events = Leave::Step("Purpose").events(&mut drawn);
+    events.push(key_event(Key::Enter, Modifiers::COMMAND));
+    drawn.window_frame(events);
+    assert!(drawn.form().assistant.unwrap().locked);
+    assert_eq!(drawn.form().page, drawn.page_of(Step::Purpose));
+    drawn.settle();
+    assert!(folder.path().join("work.txt.zip").exists());
+}
+
 /// Return on a button presses it, and does not go on as well.
 #[test]
 fn return_on_a_button_presses_only_the_button() {
