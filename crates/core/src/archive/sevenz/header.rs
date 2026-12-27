@@ -4,18 +4,21 @@
 //! rules, and records that the parser skips are found: a save would lose
 //! them.
 
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::io::{self, Read, Seek, SeekFrom};
+use std::rc::Rc;
 
 use crc32fast::Hasher;
 use sevenz_rust2::Archive;
 use sha2::{Digest, Sha256};
 
 use super::aes::Password;
-use super::stream::Decoder;
+use super::decoder::{Budget, PackedSource, Stage};
 use super::{
     BudgetReader, HEADER_BYTES, Header, SevenZipProvider, header_memory, header_memory_error,
-    header_need, invalid, layout, parser_memory, u32_field, u64_field, unsupported,
+    header_need, invalid, layout, metadata_budget, parser_memory, u32_field, u64_field,
+    unsupported,
 };
 use crate::archive::{
     ArchiveError, ArchiveLimits, ArchiveProvider, OpenPhase, OpenProgress, OpenProgressSink,
@@ -468,6 +471,35 @@ impl Read for HeaderReader<'_> {
     }
 }
 
+/// The packed streams of a header, and where the last read of them ended.
+struct HeaderSource<'a, 'b>(Rc<RefCell<(&'a mut HeaderReader<'b>, Option<u64>)>>);
+
+/// The most that the methods of a packed header may give each other in work
+/// that the user did not start. A header of that work has at most 2 MiB.
+const BETWEEN: u64 = 64 << 20;
+
+impl Clone for HeaderSource<'_, '_> {
+    fn clone(&self) -> Self {
+        Self(Rc::clone(&self.0))
+    }
+}
+
+impl PackedSource for HeaderSource<'_, '_> {
+    fn read_at(&self, offset: u64, output: &mut [u8]) -> io::Result<usize> {
+        let (input, end) = &mut *self.0.borrow_mut();
+        if *end != Some(offset) {
+            input.seek_to(offset)?;
+        }
+        let count = input.read(output)?;
+        *end = Some(offset + count as u64);
+        Ok(count)
+    }
+
+    fn check(&self) -> io::Result<()> {
+        self.0.borrow().0.input.check().map_err(io::Error::other)
+    }
+}
+
 impl HeaderReader<'_> {
     fn seek_to(&mut self, offset: u64) -> io::Result<()> {
         self.input.seek(SeekFrom::Start(offset))?;
@@ -568,17 +600,20 @@ fn decode(
         return Err(invalid("a packed header in more than one block"));
     };
     let spec = block.decoder.clone()?;
-    if spec.filter.is_some() {
-        return Err(unsupported("a filter on the packed header"));
-    }
-    if spec.encryption.is_some() && password.is_none() {
+    if block.encrypted && password.is_none() {
         return Err(ArchiveError::PasswordRequired { entry_id: None });
     }
-    let memory = spec.method.memory(block.size);
+    let memory = spec.memory();
     header_memory(limits).check(header_need(block.size, memory, limits))?;
     input.total = input.total.saturating_add(block.packed_size);
-    input.seek_to(block.start)?;
-    let mut decoder = Decoder::new(&spec, block, input, password)?;
+    let input = HeaderSource(Rc::new(RefCell::new((input, None))));
+    let between = metadata_budget(limits).map_or(u64::MAX, |_| BETWEEN);
+    let budget = Budget::new(
+        &Rc::new(Cell::new(u64::MAX)),
+        &Rc::new(Cell::new(between)),
+        header_memory(limits),
+    );
+    let mut decoder = Stage::new(&spec, &input, password, &budget)?;
     let header = Pieces::read(&mut decoder, block.size).map_err(super::decoder_error)?;
     let crc = block.crc.or(file.has_crc.then_some(file.crc as u32));
     if crc.is_some_and(|crc| crc != header.crc) {

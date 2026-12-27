@@ -177,6 +177,21 @@ pub trait ArchiveProvider: Send + Sync {
         Vec::new()
     }
 
+    /// Which format opens by default for a source that has several at once,
+    /// such as a disc with two file systems, when the signatures alone do not
+    /// decide. `format` is the one that they give. Every byte read is added to
+    /// the meter.
+    fn settle(
+        &self,
+        _format: &'static str,
+        _source: &Arc<dyn super::source::ReadSource>,
+        _meter: &super::source::ReadMeter,
+        _limits: &ArchiveLimits,
+        _cancel: &CancellationToken,
+    ) -> Result<Option<&'static str>, ArchiveError> {
+        Ok(None)
+    }
+
     /// Recognition from at most 512 source bytes. Full validation belongs to open.
     fn recognizes(&self, prefix: &[u8]) -> bool;
 
@@ -353,6 +368,7 @@ pub trait ArchiveProvider: Send + Sync {
         &self,
         _source: std::sync::Arc<dyn super::source::ReadSource>,
         _meter: &super::source::ReadMeter,
+        _names: &FilenamePolicy,
         _limits: &ArchiveLimits,
         _cancel: &CancellationToken,
         _progress: &OpenProgressSink,
@@ -1163,6 +1179,19 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
     /// entry and reports the earlier as superseded.
     fn later_entries_replace(&self) -> bool {
         false
+    }
+
+    /// Whether a time without a zone is restored as the local time of this
+    /// computer. That is what every ZIP program does.
+    fn restores_local_times(&self) -> bool {
+        false
+    }
+
+    /// The path below the top folder that the link target `target` names when
+    /// it starts at the top of a file system, in an archive whose top folder is
+    /// that top: a package, or the image of a disk with Linux.
+    fn target_from_top<'a>(&self, _target: &'a str) -> Option<&'a str> {
+        None
     }
 
     /// Why this archive turned off `capability`, which its format declares,

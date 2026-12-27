@@ -15,6 +15,7 @@ macro_rules! files {
 
 const FILES: &[(&str, &[u8])] = files![
     "packed.qcow",
+    "twice.qcow",
     "zlib.qcow2",
     "zstd.qcow2",
     "wide.qcow2",
@@ -89,7 +90,7 @@ fn record() -> Vec<(String, u64, String)> {
 fn every_disk_has_the_bytes_that_qemu_reads() {
     let folder = all();
     let record = record();
-    assert_eq!(record.len(), 16);
+    assert_eq!(record.len(), 17);
     for (name, size, sum) in record {
         let doc = open(&folder.0.join(&name), &budget(), None)
             .unwrap_or_else(|error| panic!("{name}: {error}"));

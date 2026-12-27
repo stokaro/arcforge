@@ -328,7 +328,8 @@ fn short_path(path: &str) -> std::borrow::Cow<'_, str> {
 
 fn time_description(time: ExtractionTimeAction) -> String {
     match time {
-        ExtractionTimeAction::Restore { utc_seconds } => {
+        ExtractionTimeAction::Restore { utc_seconds }
+        | ExtractionTimeAction::RestoreLocal { utc_seconds } => {
             let time = ModifiedTime {
                 utc_seconds: Some(utc_seconds),
                 dos_seconds: None,

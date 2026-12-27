@@ -3,12 +3,13 @@
 
 They are small files that everyday programs write and that ArcForge did not
 read: from pipes, with names in UTF-8 without a mark, with links, with data in
-front or behind (#1109 to #1115). Each line of the output is
+front or behind (#1109 to #1115, #1117). Each line of the output is
 
     <name> <zlib data as hexadecimal digits>
 
 Run it on Debian 13 with zip, 7zip, libarchive-tools, tar, python3,
-libarchive-zip-perl, fp-utils (chmcmd) and a JDK:
+libarchive-zip-perl, fp-utils (chmcmd), cpio, xz-utils, squashfs-tools,
+util-linux-extra (mkfs.cramfs), e2fsprogs, rpm and a JDK:
 
     python3 -I scripts/generate_everyday_fixtures.py > tests/fixtures/everyday-corpus.txt
 """
@@ -32,6 +33,7 @@ def version(command):
 
 class Work:
     def __init__(self):
+        os.umask(0o022)
         self.folder = tempfile.mkdtemp()
         self.out = os.path.join(self.folder, "out")
         self.tree = os.path.join(self.folder, "tree")
@@ -270,6 +272,84 @@ def volume_breaks(work):
         shutil.rmtree(os.path.join(work.tree, folder))
 
 
+CPIO = "find . | LC_ALL=C sort | cpio --quiet -o -H newc --reproducible -R 0:0"
+
+
+def start_images(work):
+    """#1117: images that start Linux have several CPIO archives, one after the other."""
+    # Two archives for the processor, which a system can also change a file with.
+    work.write("early/kernel/x86/microcode/AuthenticAMD.bin", b"amd\n")
+    work.write("early/etc/release", b"early\n")
+    work.write("early/one", b"a link of the first\n")
+    work.write("early2/kernel/x86/microcode/GenuineIntel.bin", b"intel\n")
+    work.write("main/init", b"#!/bin/sh\n")
+    work.write("main/etc/release", b"main\n")
+    work.write("main/three", b"a link of the last\n")
+    work.write("main/usr/bin/tool", b"tool\n")
+    for source, name in (("early/one", "early/two"), ("main/three", "main/four")):
+        os.link(os.path.join(work.tree, source), os.path.join(work.tree, name))
+    os.symlink("/usr/bin", os.path.join(work.tree, "main/bin"))
+    work.settle()
+    early, second, late = (f"(cd {folder}; {CPIO})" for folder in ("early", "early2", "main"))
+    zeros = "head -c 1536 /dev/zero"
+    work.run("initrd.img", f"({early}; {second}; {zeros}; {late} | gzip -n) > $A")
+    work.run("initrd-late.img", f"({late} | gzip -n; {zeros}; {early}; {second} | xz --check=crc32) > $A")
+    # A later archive has a file below a link of the first one, and no folder.
+    os.symlink("../usr", os.path.join(work.tree, "main/etc/up"))
+    work.write("more/bin/new", b"new\n")
+    work.write("more/etc/up/more", b"more\n")
+    work.settle()
+    pack = "cpio --quiet -o -H newc --reproducible -R 0:0"
+    work.run("initrd-links.img", f"({late}; (cd more; printf 'bin/new\\netc/up/more\\n' | {pack})) > $A")
+    for folder in ("early", "early2", "main", "more"):
+        shutil.rmtree(os.path.join(work.tree, folder))
+
+
+def next_archives(work):
+    """#1117: what can follow an archive of such an image, in each format that Linux unpacks."""
+    work.write("next/etc/next", b"the next archive\n" * 8)
+    work.write("next/usr/lib/one.txt", b"one\n" * 30)
+    work.write("next/usr/lib/two.txt", b"two\n" * 30)
+    work.write("text", b"no archive\n" * 20)
+    work.settle()
+    programs = {"gz": "gzip -n9", "bz2": "bzip2 -9", "xz": "xz --check=crc32", "zst": "zstd -q --check -19",
+                "lz4": "lz4 -q -9", "legacy.lz4": "lz4 -q -l -9", "lzma": "xz --format=lzma", "lzo": "lzop -q -9"}
+    for suffix, program in programs.items():
+        work.run(f"next.{suffix}", f"(cd next; {CPIO}) | {program} > $A")
+        work.run(f"text.{suffix}", f"{program} < text > $A")
+    shutil.rmtree(os.path.join(work.tree, "next"))
+    os.remove(os.path.join(work.tree, "text"))
+
+
+def root_links(work):
+    """#1117: links that start at the top of a file system."""
+    work.write("root/usr/bin/tool", b"tool\n")
+    os.makedirs(os.path.join(work.tree, "root/usr/sbin"))
+    os.mkdir(os.path.join(work.tree, "root/etc"))
+    for target, name in (("/usr/bin/tool", "usr/sbin/start"), ("/usr/bin", "bin"), ("/", "etc/top"),
+                         ("/proc/mounts", "etc/mtab"), ("tool", "usr/bin/same"), ("../../x", "etc/out")):
+        os.symlink(target, os.path.join(work.tree, "root", name))
+    work.settle()
+    work.run("root-links.cpio", f"cd root; {CPIO} > $A")
+    # Everything belongs to root, without the rights of root.
+    work.run("root-links.squashfs", "mksquashfs root $A -quiet -no-progress -noappend -all-root "
+             "-b 4096 -no-xattrs -nopad")
+    work.run("root-links.cramfs", "mkfs.cramfs root $A")
+    work.run("root-links.ext2", "/usr/sbin/mke2fs -q -t ext2 -b 1024 -N 32 -m 0 -E root_owner=0:0 "
+             "-U clear -d root $A 64k")
+    work.run("root-links.deb", "cp -a root deb; mkdir deb/DEBIAN; printf 'Package: links\\nVersion: 1\\n"
+             "Architecture: all\\nMaintainer: Nobody <nobody@example.com>\\nDescription: Links\\n' > deb/DEBIAN/control; "
+             "touch -d @1700000000 deb/DEBIAN/control deb/DEBIAN deb; dpkg-deb -Zgzip --root-owner-group -b deb $A; rm -r deb")
+    work.run("root-links.rpm", "printf 'Name: links\\nVersion: 1\\nRelease: 1\\nSummary: Links\\nLicense: MIT\\n"
+             "BuildArch: noarch\\nAutoReqProv: no\\n%%description\\nLinks\\n%%files\\n%%defattr(-,root,root)\\n/bin\\n/etc\\n/usr\\n' "
+             "> links.spec; cp -a root buildroot; "
+             "rpmbuild --quiet -bb --buildroot $PWD/buildroot --define \"_topdir $PWD/rpm\" --define '_buildhost example.com' "
+             "--define 'use_source_date_epoch_as_buildtime 1' --define 'clamp_mtime_to_source_date_epoch 1' "
+             "--define '__os_install_post %{nil}' --define '_binary_payload w9.gzdio' --define '__spec_install_pre true' "
+             "links.spec; mv rpm/RPMS/noarch/*.rpm $A; rm -rf rpm buildroot links.spec")
+    shutil.rmtree(os.path.join(work.tree, "root"))
+
+
 def main():
     print("# Archives of everyday programs, for the tests of #1109 to #1115.")
     print("# Written by scripts/generate_everyday_fixtures.py.")
@@ -292,6 +372,9 @@ def main():
     help_file(work)
     tars(work)
     volume_breaks(work)
+    start_images(work)
+    next_archives(work)
+    root_links(work)
     shutil.rmtree(work.folder)
 
 

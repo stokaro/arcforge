@@ -51,6 +51,7 @@ mod forms;
 pub mod gtk_alert;
 mod held_extraction;
 mod help;
+mod image_damage;
 mod jobs;
 mod kdialog;
 mod keys;
@@ -75,6 +76,7 @@ mod native_stops;
 mod nested;
 mod new_archive;
 mod new_folder;
+mod not_shown;
 mod open_choice;
 mod open_failure;
 mod open_file;
@@ -6568,14 +6570,17 @@ impl ArchiveWorkspace {
                 self.preview_select_all_requested = false;
                 self.preview_copy_requested = false;
                 match &page.image {
-                    Some(Ok(image)) => {
+                    Some(Ok(decoded)) => {
                         let texture = self.preview_texture.get_or_insert_with(|| {
                             ui.ctx().load_texture(
                                 format!("archive-image-{}-{entry}", self.generation),
-                                Arc::clone(image),
+                                Arc::clone(&decoded.image),
                                 egui::TextureOptions::LINEAR,
                             )
                         });
+                        if let Some(note) = &decoded.note {
+                            ui.colored_label(ui.visuals().warn_fg_color, note);
+                        }
                         show_preview_texture(ui, texture, false);
                     }
                     Some(Err(error)) => {
@@ -6825,8 +6830,10 @@ impl ArchiveWorkspace {
     #[cfg(target_os = "macos")]
     fn quick_look_raster(&self, entry: EntryId) -> Option<&Arc<egui::ColorImage>> {
         self.preview.as_ref().and_then(|preview| {
+            // Only ArcForge's own view says that a part of the picture is missing.
             (preview.preview.entry_id == entry
                 && preview.preview.crc32_verified
+                && preview.image_note.is_none()
                 && self.preview_show_image)
                 .then_some(preview.image.as_ref())
                 .flatten()
@@ -13453,6 +13460,9 @@ impl ArchiveWorkspace {
             ui.colored_label(ui.visuals().warn_fg_color, error);
         }
         if show_image && let Some(texture) = &self.preview_texture {
+            if let Some(note) = &preview.image_note {
+                ui.colored_label(ui.visuals().warn_fg_color, note);
+            }
             if window {
                 self.preview_image_view.show(ui, texture);
                 return;

@@ -67,6 +67,30 @@ impl Decoder {
         }
     }
 
+    /// Decode raw Deflate data that can lack its end mark. It has to fill the
+    /// `size` bytes of `out`.
+    pub fn inflate_unmarked(
+        &mut self,
+        packed: &[u8],
+        out: &mut Vec<u8>,
+        size: usize,
+    ) -> Result<(), ArchiveError> {
+        backends::require_stream(StreamFormat::DeflateRaw)?;
+        out.resize(size, 0);
+        let decoder = self.inflate.get_or_insert_with(|| Decompress::new(false));
+        decoder.reset(false);
+        let status = decoder.decompress(packed, out, FlushDecompress::Finish);
+        let whole = decoder.total_out() as usize == size
+            // Data that is left over belongs to a longer block.
+            && (matches!(status, Ok(Status::StreamEnd))
+                || status.is_ok() && decoder.total_in() as usize == packed.len());
+        if !whole {
+            out.clear();
+            return Err(damaged("Deflate"));
+        }
+        Ok(())
+    }
+
     fn inflate(
         &mut self,
         zlib: bool,

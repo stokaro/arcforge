@@ -500,7 +500,10 @@ impl Reader<'_> {
             return Err(bad("invalid QCOW compressed cluster"));
         }
         self.tables.add_packed(ix, area)?;
-        let form = Form::Bare(self.header.codec);
+        let form = match self.header.version {
+            1 => Form::Unmarked,
+            _ => Form::Bare(self.header.codec),
+        };
         let cluster = Cluster::new(area.at, most, self.unit, form)?;
         self.map.packed(ix, cluster, len)
     }

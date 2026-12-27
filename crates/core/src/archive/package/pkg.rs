@@ -312,7 +312,7 @@ fn expand(
             part.end = bytes.position();
             (items, "Apple Archive".to_owned())
         } else {
-            let listing = cpio::list(opening, &mut bytes, decoded, None)?;
+            let listing = cpio::list(opening, &mut bytes, decoded, None, false)?;
             note_end(contents, &listing, what);
             part.end = listing.end;
             let name = format!("CPIO, {}", cpio::layouts(&listing.members));

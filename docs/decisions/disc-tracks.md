@@ -39,9 +39,9 @@ This record says how ArcForge maps the stored bytes to the files it shows.
    point to an MPEG stream on a separate Mode 2 Form 2 track. ArcForge
    keeps a range for each data track and reads it on demand. Only XA
    records marked Form 2 can address the 2324-byte payloads. Audio,
-   pregaps and omitted tracks leave gaps. An incomplete file is skipped
-   with a warning. A broken directory or an incomplete multi-extent file
-   stops the listing. Opening an individual track as bytes still returns
+   pregaps and omitted tracks leave gaps. An incomplete file is listed as
+   Not read, with a warning, and a broken directory does not hide the
+   others (#1104). Opening an individual track as bytes still returns
    that track alone. UDF keeps its track-relative reader.
 4. **Where the disc starts.** NRG and MDS images record each track's
    sector. A CUE sheet records offsets in its files, so ArcForge counts the

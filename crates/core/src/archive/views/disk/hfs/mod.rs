@@ -50,6 +50,18 @@ pub(super) fn identify(s: &[u8]) -> Option<&'static str> {
         .then_some(format)
 }
 
+pub(super) fn is_hfs(format: &str) -> bool {
+    matches!(format, HFS | HFSPLUS | HFSX)
+}
+
+/// The kind of the HFS volume that `image` is.
+pub(super) fn find(ix: &mut Index<'_>, image: Span) -> Result<Option<&'static str>, ArchiveError> {
+    let Ok(place) = image.part(1024, 130) else {
+        return Ok(None);
+    };
+    Ok(identify(&ix.read(place)?))
+}
+
 /// A Unix time from an HFS+ date, which counts seconds from 1904 in UTC.
 fn unix_time(date: u64) -> Option<u32> {
     date.checked_sub(EPOCH)

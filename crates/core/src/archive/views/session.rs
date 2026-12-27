@@ -4,12 +4,13 @@ use super::super::registry::{ArchiveSession, EntryAccess};
 use super::super::source::SourceWindow;
 use super::super::source::{ImageOrigin, ReadSource, SourceIdentity, SourceSlice};
 use super::super::{
-    ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken, DownloadMark, EntryId,
-    EntryStream, FilenamePolicy, FormatDetail, OpenPhase, OpenProgress, OpenProgressSink,
+    ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken, DownloadMark,
+    EntryId, EntryStream, FilenamePolicy, FormatDetail, OpenPhase, OpenProgress, OpenProgressSink,
     ProviderMetadataProperties, SkipReason, StreamLimits, StreamProgress, StreamTotals,
     StreamedEntry,
 };
-use super::index::{Item, Piece, bad};
+use super::index::{Item, Piece, bad, note_repeated};
+use super::names::Names;
 use std::io::Write;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -23,6 +24,8 @@ pub(super) struct Session {
     pub format: String,
     pub read: u64,
     pub items: Vec<Item>,
+    /// What reads the names again in another encoding, when some need one.
+    pub renamed: Option<Renamed>,
     pub info: Vec<FormatDetail>,
     /// See [`super::index::Index::note`].
     pub notes: Vec<String>,
@@ -30,6 +33,14 @@ pub(super) struct Session {
     pub damage: Option<String>,
     /// See [`super::index::Index::doubt`].
     pub doubt: bool,
+}
+
+/// The entries as they were listed, and the names among them that need an
+/// encoding.
+#[derive(Debug)]
+pub(super) struct Renamed {
+    pub names: Names,
+    pub entries: Vec<ArchiveEntry>,
 }
 
 /// A sentence as a clause, to follow a colon.
@@ -74,9 +85,27 @@ impl Session {
     }
 }
 impl ArchiveSession for Session {
+    fn target_from_top<'a>(&self, target: &'a str) -> Option<&'a str> {
+        super::disk::target_from_top(&self.format, target)
+    }
     fn extraction_note(&self, id: EntryId) -> Option<&'static str> {
         let copy = matches!(self.item(id).ok()?.parts.as_slice(), [Piece::Disk(_)]);
         (copy && self.format == super::disk::SNAPSHOTS).then_some(super::disk::COPY_NOTE)
+    }
+    fn reinterpret(
+        &self,
+        policy: &FilenamePolicy,
+        cancel: &CancellationToken,
+        _progress: &OpenProgressSink,
+    ) -> Result<Vec<ArchiveEntry>, ArchiveError> {
+        policy.validate().map_err(ArchiveError::Unsupported)?;
+        let renamed = self.renamed.as_ref().ok_or_else(|| {
+            ArchiveError::Unsupported("the names of this volume say their encoding".into())
+        })?;
+        let mut entries = renamed.entries.clone();
+        renamed.names.apply(&mut entries, policy);
+        note_repeated(&mut entries, || cancel.check())?;
+        Ok(entries)
     }
     fn copy_workspace(&self, id: EntryId) -> Result<u64, ArchiveError> {
         Ok(self.item(id)?.workspace)

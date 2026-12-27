@@ -124,13 +124,13 @@ be read-only. Independent tools are needed only to make the fixtures.
 
 | Volume | Checked data and supported layout | Limit |
 | --- | --- | --- |
-| FAT12, FAT16, FAT32 | Cluster count selects the width. Follow the chain through the allocation table. Validate mirrored entries, long-name order, checksums and dot records. Show first cluster, attributes and DOS modification time. | ASCII short names or UTF-16 long names. FAT32 requires version 0 with mirroring. The file system label alone proves nothing. |
-| exFAT | Version 1.0 with one allocation table. Verify both boot regions, the allocation bitmap, up-case table, name hash and file sets. Follow contiguous or fragmented streams. A recorded time zone offset permits a UTC timestamp. | No TexFAT. Bytes after the valid data length read as zeros up to the logical length. |
+| FAT12, FAT16, FAT32 | Sectors of 512 bytes to 4 KiB, 1 to 128 sectors in a cluster, any number of table copies. See [FAT](#fat-1105). | FAT32 version 0. |
+| exFAT | Version 1.0 with one allocation table. Verify both boot regions, the allocation bitmap, up-case table, name hash and file sets. Follow contiguous or fragmented streams. A recorded time zone offset permits a UTC timestamp. A volume that is marked as in use opens with a warning. | No TexFAT. Bytes after the valid data length read as zeros up to the logical length. |
 | NTFS | Versions 1.2 to 3.1. See [NTFS](#ntfs-1098). | See there. |
 | ext2, ext3, ext4 | Revisions 0 and 1 with every block size from 1 to 64 KiB. See [ext2, ext3 and ext4](#ext2-ext3-and-ext4-1097). | See there. |
 
-No reader replays a journal or repairs an image. On FAT and exFAT, a
-structure that ArcForge does not support stops the reader. On NTFS and
+No reader replays a journal or repairs an image. On exFAT, a
+structure that ArcForge does not support stops the reader. On FAT, NTFS and
 ext an item that cannot be read stays in the list with a **Not read**
 detail that says why, and the others open. The original bytes remain
 available through **Raw disk image** on a recognized image. **Test** checks
@@ -145,6 +145,43 @@ not apply volume ownership, special mode bits, device settings, ACLs,
 extended attributes or alternate streams. Reading a sparse file counts
 every zero against the output budget. A canceled operation or a replaced
 source stops the read.
+
+### FAT (#1105)
+
+FAT32 has no table size of 16 bits, and the number of clusters decides between
+FAT12 and FAT16. The type text in the boot sector only informs. A boot sector
+without the usual jump and mark, as `mkfs.fat -A` writes for the Atari, is
+recognized by its layout and the start of the allocation table.
+
+A volume that was not unmounted cleanly opens with a warning, and **State** in
+Info says so. Windows and Linux mark it in the allocation table or in the boot
+sector while they use it; a memory card or USB stick that was pulled out keeps
+the mark. When the copies of the table are not the same, ArcForge reads the first
+one, as Linux does, and says so. FAT32 can name one copy as the only one in use.
+Then ArcForge reads that one, and Info names it under **Allocation table**.
+
+A long name is Unicode. A short name is in the DOS code page of the computer that
+wrote it, and the volume does not say which one. Such a name follows the rules
+for the names of a ZIP: it is shown in CP437 and marked as provisional until you
+choose the [filename encoding](filename-codecs.md), in `afc` with
+`--filename-encoding`. A short name that Windows keeps in small letters is shown
+so. A long name whose file was removed or renamed by a program for DOS belongs to
+nothing; the short name is shown, with a warning.
+
+Each item is checked on its own. A file is **Not read** when its chain of
+clusters is broken or too short, when something else has the same clusters, or
+when the image ends before its data. A chain that is longer than the file is
+normal. A damaged folder is marked, and the rest of the volume is listed.
+ArcForge ignores what the `.` and `..` records say, because `mcopy -b` writes
+cluster 0 there. But a folder below the top one has to begin with them. Without
+them it is marked, and its other records are listed when most of them make sense.
+
+FAT has no checksums, so a damaged sector shows only in records that make no sense:
+an impossible date together with a cluster that the volume does not have, or with a
+name that has control characters. One odd field alone is not enough. Such a record is
+left out and the folder is marked. When
+most of the records in a sector make no sense, all of them are left out, because the
+others would be names that no one gave.
 
 ### ext2, ext3 and ext4 (#1097)
 
@@ -262,7 +299,7 @@ arm64 checks used these tool versions.
 
 | Generator | Independent checks |
 | --- | --- |
-| [fat.py](../research/disk-fixtures/fat.py) | dosfstools 4.2, mtools 4.0.49, faketime 0.9.12 and 7-Zip 26.02. Three table widths and a complete FAT12 volume inside an MBR partition. |
+| [fat.py](../research/disk-fixtures/fat.py) | dosfstools 4.2, mtools 4.0.49, faketime 0.9.12 and 7-Zip 26.02. Three table widths and a complete FAT12 volume inside an MBR partition. Three more, which `--unusual` makes alone, have short names in CP866, clusters of 64 KiB, and the Atari layout with three tables. `mcopy -b` filled them. |
 | [exfat.py](../research/disk-fixtures/exfat.py) | exfatprogs 1.4.3 with original data records, fsck.exfat, fls and icat 4.14.0. |
 | [ntfs.py](../research/disk-fixtures/ntfs.py) | NTFS-3G 2026.7.7 with ntfscat and icat 4.14.0. Resident text and a multi-cluster palette. |
 | [ntfs_features.py](../research/disk-fixtures/ntfs_features.py) | mkntfs and libntfs-3g 2022.10.3, wimlib 1.14 for the chunks of files that Windows compresses, ntfscat and fsntfsinfo 20240501. Links, streams, short names, compression, attribute lists, 4 KiB sectors and 128 KiB clusters. |
@@ -568,7 +605,8 @@ ArcForge's own, written from the
 bytes decoded for another file count toward the corresponding budgets.
 The CramFS checksum consumes read time and a temporary buffer. Listing
 a large file does not use up the metadata allowance on its contents.
-Links follow the extraction link policy. ArcForge shows devices, sockets
+Links follow the extraction [link policy](zip-browser.md#links): one to an
+absolute path is written as a relative link to the same place in the destination. ArcForge shows devices, sockets
 and FIFOs without creating any of them. Ownership and mode bits are
 informational. A name with a colon or a backslash is written as it is on
 macOS and Linux. Windows cannot hold it, so extraction writes `_` for each of
@@ -775,20 +813,64 @@ the partitions instead.
 
 | Volume | Read | Not read |
 | --- | --- | --- |
-| ISO 9660 | Level 1 to 3 names, Joliet (UCS-2 levels 1 to 3), the ISO 9660:1999 descriptor, Rock Ridge (SUSP 1.12, RRIP 1.09 and 1.12): long names, modes, owners, times, symbolic links, devices, FIFOs, sockets and relocated deep directories. zisofs files (Rock Ridge `ZF`), files that span several directory records, and 512, 1024 and 2048 byte logical blocks. | Interleaved files and Rock Ridge sparse files are refused. Associated files are skipped with a warning. |
+| ISO 9660 | Level 1 to 3 names, Joliet (UCS-2 levels 1 to 3), the ISO 9660:1999 descriptor, Rock Ridge (SUSP 1.12, RRIP 1.09 and 1.12): long names, modes, owners, times, symbolic links, devices, FIFOs, sockets and relocated deep directories. zisofs files of both versions with zlib (Rock Ridge `ZF`), files that span several directory records, and 512, 1024 and 2048 byte logical blocks. An image of a later session that was made for another place of the disc. | Interleaved files, Rock Ridge sparse files and zisofs files with another method are marked **Not read**. Associated files are skipped with a warning. |
 | UDF | Revisions 1.02, 1.50, 2.01, 2.50 and 2.60 with 512 to 4096 byte blocks. Type 1 partitions and the 2.50 metadata partition with its mirror. Short, long and embedded allocation descriptors, continuation extents, unrecorded extents as zeros, symbolic links, hidden files and Unicode names. | Virtual (VAT) and sparable partitions, ICB strategy 4096, extended allocation descriptors and named streams. |
 
 ArcForge picks one directory tree, in this order: Rock Ridge when the
 root has its `SP` entry and a root child has an `NM` name, then Joliet,
 then the ISO 9660:1999 tree, then the plain names. The inspector names
-the tree in **Names** and lists the extensions found. A UDF bridge disc
-has both an ISO 9660 and a UDF tree; ArcForge opens the UDF tree. The
-genisoimage UDF tree records a symbolic link as an empty file, and
-ArcForge shows that file as written.
+the tree in **Names** and lists the extensions found. A Rock Ridge name that
+is not UTF-8, as on many old discs, is shown in a provisional encoding; choose
+the right one under [filename encoding](filename-codecs.md).
+
+Rock Ridge has no more than eight levels of folders, so a writer moves deeper
+ones to a folder such as `rr_moved`. ArcForge shows them in their real place. The
+helper folder is left out when it has nothing else in it, and **Moved folders** in
+Info says so.
+
+### Discs with several file systems (#1104)
+
+A disc can have more than one file system for the same files. ArcForge shows one
+of them, Info names the others, and **Open As** offers them (`iso9660`, `udf`,
+`hfs`, `hfsplus`).
+
+- A disc for Mac and PC opens as ISO 9660, which is what most programs show. The
+  HFS volume has the types, creators and resource forks of the files.
+- A bridge disc with Rock Ridge names opens as ISO 9660. The UDF tree of
+  genisoimage has the shorter Joliet names, and each symbolic link is an empty
+  file there. A warning names a file that only UDF has.
+- Any other disc with UDF opens as UDF, unless that has no top folder that can be
+  read.
+
+ISO 9660 has 32 bits for the size of a file in one part. `genisoimage
+-allow-limited-size` stores only these bits of a larger size, and `hdiutil
+makehybrid` stores the largest number that fits. So the size in that tree is too small
+without a sign, and UDF has the right one. ArcForge compares the
+two. A file that starts at the same place in UDF and is larger there by a multiple of
+4 GiB, or than the largest size, gets its data and size from there, also with `--open-as iso9660`, and Info says
+so. Any other difference is no sign of a lost part: xorriso changes the files of a
+bridge disc in the ISO tree and leaves the old ones in UDF, so the file of ISO 9660
+stays. When the data cannot be taken from UDF, as for a file that zisofs compressed,
+the file is **Not read** and names `--open-as udf`. When
+the UDF tree is damaged, a warning says so and names the files that can be cut:
+those with the largest size, or with more than 4 GiB of free space behind their data.
+
+### Damaged and cut images (#1104)
+
+An image that ends too early, such as a download that stopped, lists its files
+when the folders are there; most writers put them first. A file whose data is
+missing is marked **Not read**, the others are read, and a test does not pass.
+What is wrong with one file or folder is said there and does not hide the rest.
+Rock Ridge data in front of a damaged entry is kept. A link whose target is damaged
+is **Not read**, and so is a file whose data zisofs compressed when the disc does not
+say how any more.
+
+An image of a whole disc can have two sessions one after the other. ArcForge shows
+the first one and warns that another one follows.
 
 Opening checks the descriptor tags, their checksums and CRCs, the
 descriptor locations and every extent against the image length. A
-directory that leads back to one already listed is refused. Listing is
+directory that leads back to one already listed is not read again. Listing is
 iterative, and each name and path counts toward the metadata budget, so
 deep trees end at that limit instead of exhausting the stack. ISO 9660
 has no data checksums. UDF checks only its descriptors. A zisofs block
@@ -816,6 +898,9 @@ how long it is. ArcForge takes the length of the file or partition at the same
 place, or of the FAT volume that starts there. Otherwise it shows the part that a
 computer loads, and says so in the list and in the report of an extraction.
 
+The other file systems of a disc are views, too: see [discs with several file
+systems](#discs-with-several-file-systems-1104).
+
 A partition or a boot image that goes on behind the end of a cut image is listed
 as **Not read**. The partition of a hybrid image that is the whole disc often ends
 with a cylinder. When only that padding is missing, the partition is read, with a
@@ -838,10 +923,15 @@ length; ArcForge skips it.
 The [generator](../research/optical-fixtures/optical.py) writes one tree
 with several tools. In Debian trixie, xorriso 1.5.6 writes plain ISO 9660,
 Rock Ridge with Joliet, a relocated deep directory and zisofs files, and
-genisoimage 1.1.11 writes the UDF 1.02 bridge image. On macOS, `hdiutil
+genisoimage 1.1.11 writes the UDF 1.02 bridge image. `optical.py writers` adds
+images of bsdtar and makefs, a disc for Mac and PC, a session for sector 1000 of
+a disc, zisofs2 files, a bridge disc with zisofs files and KOI8-R names, and reads them back with xorriso or
+isoinfo. On macOS, `hdiutil
 makehybrid` writes Joliet and UDF 1.02 and 1.50 images, and `newfs_udf`
 formats UDF 2.01, 2.50 and 2.60 volumes that the system driver fills
-through a temporary mount. The checks then read every image with another
+through a temporary mount. [large.py](../research/optical-fixtures/large.py)
+makes a `makehybrid` disc of 9 GB with files over 4 GiB and keeps only its blocks
+that are not zero. The checks then read every image with another
 reader and compare paths and bytes: bsdtar 3.7.4 for ISO 9660,
 [libudfread](https://code.videolan.org/videolan/libudfread) 1.1.2 for
 UDF 1.02 to 2.01 (through the small [lister](../research/optical-fixtures/udfls.c)),
@@ -851,6 +941,8 @@ partition libudfread cannot read.
 ```sh
 # Debian trixie with xorriso, genisoimage, libarchive-tools and libudfread-dev
 python3 research/optical-fixtures/optical.py linux optical-out
+python3 research/optical-fixtures/optical.py writers writers-out
+python3 research/optical-fixtures/optical.py pack writers-out
 # macOS
 python3 research/optical-fixtures/optical.py macos optical-out
 python3 research/optical-fixtures/optical.py mounted optical-out
@@ -863,8 +955,8 @@ afc list rock-ridge.iso --json
 afc extract rock-ridge.iso --entry 7 --output selected
 ```
 
-genisoimage writes the current time into its descriptors, so the bridge
-image differs from run to run; the other images follow the tree.
+genisoimage and makefs write the current time into their descriptors, so their
+images differ from run to run; the other images follow the tree.
 
 ## Disc images with tracks (#106)
 
@@ -937,8 +1029,8 @@ On a Video CD, ArcForge reads the whole `MPEGAV/AVSEQ01.DAT` file from
 the Mode 2 Form 2 track named by the XA directory record. Each complete
 2048-byte unit in the directory size represents 2324 bytes of payload.
 The output keeps the lead-in and trailing padding of the stream. A gap,
-missing track or wrong sector form prevents that file from being listed.
-The listing warns about skipped files. Interleaved ISO files and mixed
+missing track or wrong sector form marks that file as **Not read**, with a
+warning for the disc. Interleaved ISO files and mixed
 sector forms within one track remain unsupported.
 
 Opening checks the track layout: track numbers, modes and sector sizes,

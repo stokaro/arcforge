@@ -24,10 +24,20 @@ VERSION = "cargo-about 0.9.3"
 # ArcForge's builds of other projects' crates, published under ArcForge's
 # prefix; their notices are their own, not ArcForge's LICENSE.
 FORKS = ("arcforge-rars@", "arcforge-zip@", "arcforge-lzma-rust2@")
+UTURIS = "https://github.com/stokaro/uturis"
 
 
 def own(name: str) -> bool:
     return name.startswith("arcforge") and not name.startswith(FORKS)
+
+
+def uturis_copies() -> list[dict]:
+    """The changed crates of other projects in stokaro/uturis. They are not
+    published, so cargo-about leaves them out as it does ArcForge's crates."""
+    command = ["cargo", "metadata", "--locked", "--offline", "--all-features", "--format-version", "1"]
+    metadata = json.loads(subprocess.check_output(command, cwd=ROOT))
+    return [package for package in metadata["packages"]
+            if (package["source"] or "").startswith(f"git+{UTURIS}?") and package["repository"] != UTURIS]
 
 
 def digest(path: Path) -> str:
@@ -90,6 +100,15 @@ def main() -> None:
         raise SystemExit("Cargo.lock changed during notice generation; retry after dependency changes finish")
 
     packages = {f"{entry['package']['name']}@{entry['package']['version']}": entry["package"] for entry in report["crates"]}
+    for package in uturis_copies():
+        name = f"{package['name']}@{package['version']}"
+        packages[name] = package
+        text = (Path(package["manifest_path"]).parent / "LICENSE-MIT").read_text(encoding="utf-8")
+        license = next((entry for entry in report["licenses"] if entry["id"] == "MIT" and entry["text"].split() == text.split()), None)
+        if license is None:
+            license = {"name": "MIT License", "id": "MIT", "text": text, "source_path": "LICENSE-MIT", "used_by": []}
+            report["licenses"].append(license)
+        license["used_by"].append({"crate": package})
     mpl_package = packages.get("option-ext@0.2.0")
     if mpl_package is None:
         raise SystemExit("Review the corresponding MPL source distribution after changing option-ext")
@@ -237,8 +256,6 @@ def main() -> None:
     files = [ROOT / "Cargo.lock", ROOT / "Cargo.toml", ROOT / "about.toml", ROOT / "scripts/dependency-licenses.md.in", Path(__file__), ROOT / "LICENSE"]
     files += list(ROOT.glob("crates/*/Cargo.toml")) + list(ROOT.glob("apps/*/Cargo.toml")) + [ROOT / "xtask/Cargo.toml"]
     files += list(ROOT.glob("crates/*/assets/fonts/*.ttf"))
-    files += [ROOT / "vendor/hayro-syntax/Cargo.toml", *sorted((ROOT / "vendor/hayro-syntax").glob("LICENSE*"))]
-    files += [ROOT / "vendor/hayro-font/Cargo.toml", *sorted((ROOT / "vendor/hayro-font").rglob("LICENSE*"))]
     files += [ROOT / "vendor/accesskit_macos/Cargo.toml", *sorted((ROOT / "vendor/accesskit_macos").glob("LICENSE*"))]
     files += [ROOT / "vendor/eframe/Cargo.toml", ROOT / "vendor/eframe/LICENSE-MIT"]
     files += [ROOT / "vendor/lzma-rust2/Cargo.toml", ROOT / "vendor/lzma-rust2/LICENSE"]

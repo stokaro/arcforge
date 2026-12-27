@@ -78,6 +78,7 @@ mod replacement;
 mod rewrite_metadata;
 mod sevenz;
 mod sevenz_codecs;
+mod sevenz_coders;
 mod sevenz_edits;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod sevenz_sfx;

@@ -180,7 +180,7 @@ ArcForge's changes. Four dependencies of the published crates carry such
 changes, so the owner decided on 2026-12-18 and 2026-12-19 to publish
 them under ArcForge's prefix, with their license, authors and upstream
 links kept. The desktop-only patches (winit, eframe,
-accesskit_macos, smithay-clipboard, hayro-syntax, hayro-font) are not
+accesskit_macos, smithay-clipboard) and the crates of stokaro/uturis are not
 reached.
 
 | Package | Built from | Upstream | License | What upstream's crate lacks | Needed by |
@@ -238,7 +238,9 @@ first crate of ArcForge.
 ### Keeping forks current
 
 These rules cover every changed copy of another project's crate: the folders
-of `vendor/`, and winit and rars, which come from forks on GitHub.
+of `vendor/`, and winit and rars, which come from forks on GitHub. They also
+cover the copies of hayro in [stokaro/uturis](https://github.com/stokaro/uturis),
+which are [updated there](reference/pdf-renderer.md#the-dependency).
 
 `cargo xtask forks` compares each copy with the newest release on crates.io.
 CI runs it every Monday (`.github/workflows/forks.yml`) and fails when one is
@@ -267,7 +269,7 @@ commit must not be slower or pack larger than the one before.
 All crates ArcForge publishes carry the workspace version, `0.x` until 1.0,
 except `arcforge-asar`, which has [its own](#a-crate-with-its-own-version).
 The workspace dependencies on them name it exactly (`version =
-"=0.3.0-dev"`), so they are released together, and Cargo refuses a build
+"=0.4.0-dev"`), so they are released together, and Cargo refuses a build
 in which one of those versions differs from the crate's own. A version on
 crates.io is permanent; a fix is a new version.
 
@@ -799,7 +801,7 @@ command failed. For example, the Quick Look check as CI runs it:
 ```sh
 cargo xtask package --target aarch64-apple-darwin
 python3 scripts/macos_test_vm.py run 26 --screenshot \
-  --put dist/arcforge-0.3.0-dev-aarch64-apple-darwin.zip --put scripts \
+  --put dist/arcforge-0.4.0-dev-aarch64-apple-darwin.zip --put scripts \
   --put tests/fixtures/native-preview.hex:tests/fixtures --get out -- \
   'ditto -x -k arcforge-[0-9]*.zip bundle && GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
      python3 -B scripts/check_macos_quicklook.py \

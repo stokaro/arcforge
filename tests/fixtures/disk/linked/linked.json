@@ -3,6 +3,10 @@
     "size": 8388608,
     "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"
   },
+  "twice.qcow": {
+    "size": 3145728,
+    "sha256": "7c0ddd4876accf7cc418ecc011ba30a4edd89e857f3d19dcb68e3ade4c9af36a"
+  },
   "zlib.qcow2": {
     "size": 8388608,
     "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"

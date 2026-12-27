@@ -294,6 +294,51 @@
       "test": "verified"
     },
     {
+      "id": "7z/7zip-26.04-deflate64",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.04-deflate64.hex",
+      "name": "deflate64.7z",
+      "creator": {"name": "7-Zip", "version": "26.04"},
+      "input_sha256": "70a77992a2310a3fad677fb58d1b379461472594d9a985d708aaf49e9fa27f59",
+      "expected_by": {"name": "7-Zip", "version": "26.06"},
+      "entries": [
+        {"id": 0, "path": "01.dat", "kind": "file", "size": 4720, "sha256": "133ea43d606aea962bd6d6728f944c0a3116d4c74ab12ffc06f6f36c913238a6"},
+        {"id": 1, "path": "02.dat", "kind": "file", "size": 3001, "sha256": "47ef817633a9029e6eacfd99a7ea289f1e0179ee533ef4b699a03107239b06c7"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "7z/7zip-26.04-ppmd",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.04-ppmd.hex",
+      "name": "ppmd.7z",
+      "creator": {"name": "7-Zip", "version": "26.04"},
+      "input_sha256": "2f57b05db5351602d27ac38c8ddc1d7284f5e83a198d62eb7c01cf984c0db774",
+      "expected_by": {"name": "7-Zip", "version": "26.06"},
+      "entries": [
+        {"id": 0, "path": "01.dat", "kind": "file", "size": 4720, "sha256": "133ea43d606aea962bd6d6728f944c0a3116d4c74ab12ffc06f6f36c913238a6"},
+        {"id": 1, "path": "02.dat", "kind": "file", "size": 3001, "sha256": "47ef817633a9029e6eacfd99a7ea289f1e0179ee533ef4b699a03107239b06c7"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "7z/7zip-26.06-bcj2",
+      "provider": "sevenz-rust2",
+      "format": "7z",
+      "source": "tests/fixtures/7zip-26.06-bcj2.hex",
+      "name": "bcj2.7z",
+      "creator": {"name": "7-Zip", "version": "26.06"},
+      "input_sha256": "2823f941ad35ff56c5583c94ffc91bce785cd771758b58b35ef944323efd820a",
+      "expected_by": {"name": "7-Zip", "version": "26.06"},
+      "entries": [
+        {"id": 0, "path": "01.dat", "kind": "file", "size": 37, "sha256": "f45f7ee68974eabee280533bf14f95cb3455284aadd351319e4ee6667db0dbf7"},
+        {"id": 1, "path": "02.dat", "kind": "file", "size": 51, "sha256": "abac8e9c62f25ec7f6782f11047ef0716e52452f99d0b8aa294da949de939ffe"}
+      ],
+      "test": "verified"
+    },
+    {
       "id": "7z/7zip-26.04-lzma-solid",
       "provider": "sevenz-rust2",
       "format": "7z",
@@ -5426,10 +5471,9 @@
       "id": "7z/7zip-26.06-bcj-x86/unsupported_method",
       "category": "unsupported_method",
       "from": "7z/7zip-26.06-bcj-x86",
-      "source": "tests/fixtures/7zip-26.06-bcj2.hex",
-      "source_sha256": "2823f941ad35ff56c5583c94ffc91bce785cd771758b58b35ef944323efd820a",
+      "mutation": [{"flip": {"offset": 1334, "xor": 64}}, {"reseal": "7z"}],
       "expect": {"operation": "read_stream", "error": "unsupported", "fails": ["01.dat", "02.dat"]},
-      "note": "7-Zip 26.06's BCJ2 filter, which ArcForge does not decode."
+      "note": "The filter has a number that no program uses."
     },
     {
       "id": "7z/7zip-26.06-bcj-x86/duplicate_name",
@@ -5468,19 +5512,17 @@
       "id": "7z/7zip-26.04-bzip2/unsupported_method",
       "category": "unsupported_method",
       "from": "7z/7zip-26.04-bzip2",
-      "source": "tests/fixtures/7zip-26.04-ppmd.hex",
-      "source_sha256": "2f57b05db5351602d27ac38c8ddc1d7284f5e83a198d62eb7c01cf984c0db774",
+      "mutation": [{"flip": {"offset": 353, "xor": 64}}, {"reseal": "7z"}],
       "expect": {"operation": "read_stream", "error": "unsupported", "fails": ["01.dat", "02.dat"]},
-      "note": "The same files in 7-Zip 26.04's PPMd, which ArcForge does not decode."
+      "note": "The method has a number that no program uses."
     },
     {
       "id": "7z/7zip-26.04-deflate/unsupported_method",
       "category": "unsupported_method",
       "from": "7z/7zip-26.04-deflate",
-      "source": "tests/fixtures/7zip-26.04-deflate64.hex",
-      "source_sha256": "70a77992a2310a3fad677fb58d1b379461472594d9a985d708aaf49e9fa27f59",
+      "mutation": [{"flip": {"offset": 435, "xor": 64}}, {"reseal": "7z"}],
       "expect": {"operation": "read_stream", "error": "unsupported", "fails": ["01.dat", "02.dat"]},
-      "note": "The same files in 7-Zip 26.04's Deflate64, which ArcForge does not decode."
+      "note": "The method has a number that no program uses."
     },
     {
       "id": "rar/rar-6.24-field-notes/truncated",

@@ -1011,6 +1011,7 @@ fn open_interpretation(
                     let result = provider.adapter.open_mapped(
                         Arc::clone(source),
                         &meter,
+                        request.policy,
                         &granted,
                         budget.cancellation(),
                         &request.progress,

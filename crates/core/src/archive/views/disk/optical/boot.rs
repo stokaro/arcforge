@@ -3,7 +3,7 @@
 //! they are, so the file or the partition at the same place says it.
 use super::super::super::index::{Index, Piece, Span, bad, le16, le32};
 use super::super::{fat, gpt, mbr};
-use super::{FIRST, SECTOR, iso};
+use super::{FIRST, SECTOR, Twins, iso};
 use crate::archive::{ArchiveError, FormatDetail};
 
 const NAME: &[u8] = b"CD001\x01EL TORITO SPECIFICATION";
@@ -129,7 +129,12 @@ pub(in super::super) fn read_boot(ix: &mut Index<'_>, whole: Span) -> Result<(),
     let mut known: Vec<Option<(String, u64)>> = vec![None; images.len()];
     for source in 0..3 {
         let listed = match source {
-            0 => iso::read(ix, whole, ix.disc_sector().unwrap_or(0)),
+            0 => iso::read(
+                ix,
+                whole,
+                ix.disc_sector().unwrap_or(0),
+                &mut Twins::default(),
+            ),
             1 => ix
                 .read(whole.part(0, 512)?)
                 .and_then(|head| gpt::read(ix, whole, &head, true)),

@@ -10,8 +10,12 @@ use std::collections::VecDeque;
 /// How a cluster is stored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Form {
-    /// The compressed data, and then the rest of a sector (QCOW).
+    /// The compressed data, and then the rest of a sector (QCOW2).
     Bare(Codec),
+    /// Raw Deflate data of QCOW version 1. QEMU can write longer data to the
+    /// place of a cluster and leave its length, which then ends before the end
+    /// mark.
+    Unmarked,
     /// A grain of VMDK: its first sector on the disk, the length of the
     /// zlib data, and the data.
     Grain,
@@ -50,6 +54,7 @@ impl Cluster {
     fn codec(&self) -> Codec {
         match self.form {
             Form::Bare(codec) => codec,
+            Form::Unmarked => Codec::Deflate,
             Form::Grain => Codec::Zlib,
         }
     }
@@ -134,7 +139,7 @@ impl Cache {
             filled += count;
         }
         let packed = match cluster.form {
-            Form::Bare(_) => &self.packed[..],
+            Form::Bare(_) | Form::Unmarked => &self.packed[..],
             Form::Grain => {
                 let head = self.packed.get(..GRAIN as usize);
                 if head.is_some_and(|head| !fits(le64(head, 0))) {
@@ -148,8 +153,12 @@ impl Cache {
                     .ok_or_else(|| bad("a VMDK grain is longer than its place"))?
             }
         };
-        self.decoder
-            .decode(cluster.codec(), packed, data, cluster.size() as usize)?;
+        let size = cluster.size() as usize;
+        if cluster.form == Form::Unmarked {
+            self.decoder.inflate_unmarked(packed, data, size)?;
+        } else {
+            self.decoder.decode(cluster.codec(), packed, data, size)?;
+        }
         // The last grain of a disk can end with the disk.
         if data.len() as u64 != cluster.size() && cluster.form != Form::Grain {
             return Err(bad("wrong compressed cluster length"));

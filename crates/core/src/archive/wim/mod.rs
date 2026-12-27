@@ -229,6 +229,7 @@ impl ArchiveProvider for WimProvider {
         &self,
         source: Arc<dyn ReadSource>,
         meter: &ReadMeter,
+        _: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
         progress: &OpenProgressSink,

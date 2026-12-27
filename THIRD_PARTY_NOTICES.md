@@ -77,16 +77,15 @@ OpenZip is the secondary interface/implementation reference for details unresolv
 ## PDF renderer source
 
 The desktop PDF preview uses [hayro](https://github.com/LaurenzV/hayro) 0.10.0
-(**MIT OR Apache-2.0**, Copyright (c) The Hayro Authors) from crates.io. Two
-of its crates are copies that ArcForge changed.
-[`vendor/hayro-syntax`](vendor/hayro-syntax/) 0.10.0 has limits, can be
-stopped, decodes large JPEG images at a reduced size, and can be built without
-its ciphers. [`vendor/hayro-font`](vendor/hayro-font/) 0.6.0 can use the fonts
-of the computer. The license texts are kept beside both. The
-[bundled dependency notices](licenses/dependency-source-notices.md) have the
-licenses of all crates and of the embedded fonts, color profile and character
-maps. The [PDF renderer inventory](docs/reference/pdf-renderer.md) records the
-crates and the changes.
+(**MIT OR Apache-2.0**, Copyright (c) The Hayro Authors) by way of `uturis-pdf`
+from [stokaro/uturis](https://github.com/stokaro/uturis). Four of its crates are
+changed copies in that repository: `uturis-hayro`, `uturis-hayro-interpret`,
+`uturis-hayro-syntax` and `uturis-hayro-font`. The
+[record of the renderer](https://github.com/stokaro/uturis/blob/1d0c60c93c4e2da6953eb9c3a3038af279263d46/docs/pdf-renderer.md)
+names the changes. The [bundled dependency notices](licenses/dependency-source-notices.md)
+have the licenses of all crates and of the embedded fonts, color profile and
+character maps. The [PDF preview page](docs/reference/pdf-renderer.md) says how
+ArcForge uses it.
 
 ## 7z parser source
 
@@ -162,6 +161,19 @@ active Wayland pointer press for native drag sources. The
 [winit inventory](docs/reference/winit.md) names the commit, its upstream
 base and the modifications. The crate stays under the **Apache-2.0**
 license, and the [dependency notices](licenses/dependencies.md) include it.
+
+## Uturis source
+
+The desktop application decodes the pictures of previews with
+`uturis-picture` and draws PDF pages with `uturis-pdf`. Both use
+`uturis-base`, and all three come from
+[stokaro/uturis](https://github.com/stokaro/uturis). The root `Cargo.toml`
+pins a commit as a Git dependency. These three crates have the same owner
+and the same [MIT license](LICENSE) as ArcForge, and most of their code
+comes from ArcForge. The repository's
+[list of origins](https://github.com/stokaro/uturis/blob/1d0c60c93c4e2da6953eb9c3a3038af279263d46/ORIGINS.md)
+names the rest. The [dependency notices](licenses/dependencies.md) include
+the crates that they use, and the changed copies of hayro.
 
 ## rars source
 

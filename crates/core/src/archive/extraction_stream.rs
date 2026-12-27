@@ -254,6 +254,7 @@ fn stream_tar(
         kept_both: Vec::new(),
         changed_names: Vec::new(),
         relative_paths: 0,
+        relative_links: 0,
         outputs: Vec::new(),
         skipped: Vec::new(),
         damage: None,
@@ -678,6 +679,9 @@ struct Replaced {
     /// The path in the archive that both have.
     path: String,
     was: Was,
+    /// Both are folders: it is one folder that comes again, and nothing is left
+    /// out.
+    same_folder: bool,
     /// What a member with macOS metadata described, when it counted.
     describes: Option<String>,
 }
@@ -1247,10 +1251,12 @@ impl Writer<'_, '_> {
             } else {
                 Was::Node(self.nodes.remove(&key)?)
             };
-            return Some(self.replacing(by, earlier, path, was));
+            let same_folder = folder && made.is_some();
+            return Some(self.replacing(by, earlier, path, was, same_folder));
         }
         if let Some(other) = self.others.remove(path) {
-            return Some(self.replacing(by, other.id, path, Was::Other(other)));
+            let same_folder = folder && other.directory;
+            return Some(self.replacing(by, other.id, path, Was::Other(other), same_folder));
         }
         // A member that waits for its item is replaced too.
         let (_, describes) = apple_double_describes(path)?;
@@ -1264,15 +1270,23 @@ impl Writer<'_, '_> {
         }
         let waiting = self.take_waiting(&describes)?;
         let earlier = waiting.entry.id;
-        Some(self.replacing(by, earlier, path, Was::Waiting(Box::new(waiting))))
+        Some(self.replacing(by, earlier, path, Was::Waiting(Box::new(waiting)), false))
     }
 
-    fn replacing(&mut self, by: EntryId, earlier: EntryId, path: &str, was: Was) -> Replaced {
+    fn replacing(
+        &mut self,
+        by: EntryId,
+        earlier: EntryId,
+        path: &str,
+        was: Was,
+        same_folder: bool,
+    ) -> Replaced {
         Replaced {
             by,
             earlier,
             path: path.to_owned(),
             was,
+            same_folder,
             describes: self.uncount(earlier, path),
         }
     }
@@ -1332,7 +1346,8 @@ impl Writer<'_, '_> {
     }
 
     /// Remove what the entry `by` replaces, now that it passed its checks:
-    /// from the disk, and from the report, where it is `superseded`.
+    /// from the disk, and from the report, where it is `superseded` unless it is a
+    /// folder that comes again.
     fn commit(&mut self, by: EntryId) -> Result<(), ArchiveError> {
         if self
             .replaced
@@ -1342,7 +1357,11 @@ impl Writer<'_, '_> {
             return Ok(());
         }
         let Some(Replaced {
-            earlier, path, was, ..
+            earlier,
+            path,
+            was,
+            same_folder,
+            ..
         }) = self.replaced.take()
         else {
             return Ok(());
@@ -1376,6 +1395,9 @@ impl Writer<'_, '_> {
             }
         }
         self.gone(earlier);
+        if same_folder {
+            return Ok(());
+        }
         let record = SkippedOutput {
             entry_id: Some(earlier),
             path,
@@ -1528,7 +1550,7 @@ impl Writer<'_, '_> {
             && let Some(metadata) = self
                 .options
                 .preserve_metadata
-                .then(|| ExtractionEntryMetadata::from_entry(entry))
+                .then(|| ExtractionEntryMetadata::from_entry(entry, false))
                 .filter(|metadata| metadata.has_restorable_fields())
         {
             self.folders.insert(
@@ -1749,7 +1771,7 @@ impl Writer<'_, '_> {
         if let Some(metadata) = self
             .options
             .preserve_metadata
-            .then(|| ExtractionEntryMetadata::from_entry(entry))
+            .then(|| ExtractionEntryMetadata::from_entry(entry, false))
             .filter(|metadata| metadata.has_restorable_fields())
         {
             let (parent, name) = split_path(path);
@@ -1928,7 +1950,7 @@ impl Writer<'_, '_> {
         let (restored, identity) = if let Some(metadata) = self
             .options
             .preserve_metadata
-            .then(|| ExtractionEntryMetadata::from_entry(entry))
+            .then(|| ExtractionEntryMetadata::from_entry(entry, false))
             .filter(|metadata| metadata.has_restorable_fields())
         {
             let applied = metadata.restore_file(&file, path);

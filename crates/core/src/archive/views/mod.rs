@@ -8,6 +8,7 @@ mod image;
 mod index;
 pub(in crate::archive) mod mac;
 pub(in crate::archive) mod mail;
+mod names;
 pub(in crate::archive) mod objects;
 mod pdf;
 mod resources;
