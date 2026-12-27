@@ -1726,7 +1726,7 @@ macro_rules! package {
                     F::MetadataPreservation,
                     S::Partial,
                     &[],
-                    "Modification times and safe permissions can be restored, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them.",
+                    "Files get their modification times and permissions, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them.",
                 ),
             ],
             codecs: $codecs,
@@ -2650,7 +2650,7 @@ const LHA_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Modification times and safe permissions can be restored, as for TAR. Owners are shown and never applied. On macOS, extraction gives a file of MacLHA its resource fork and Finder information; elsewhere they can be kept as a ._name file.",
+        "Files get their modification times and permissions, as for TAR. Owners are shown and never applied. On macOS, extraction gives a file of MacLHA its resource fork and Finder information; elsewhere they can be kept as a ._name file.",
     ),
 ];
 
@@ -2723,7 +2723,7 @@ const ARJ_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Modification times and safe permissions from Unix programs can be restored, as for TAR. DOS times have no time zone and are taken for the local time of this computer. DOS attributes are shown.",
+        "Files get their modification times and, from Unix programs, permissions, as for TAR. DOS times have no time zone and are taken for the local time of this computer. DOS attributes are shown.",
     ),
 ];
 

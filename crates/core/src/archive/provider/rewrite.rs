@@ -16,6 +16,8 @@ use same_file::Handle;
 use sha2::{Digest, Sha256};
 
 use super::super::clock::local_zone;
+#[cfg(unix)]
+use super::super::destination::NEW_FILE;
 use super::super::destination::{DestinationParent, directory_identity};
 use super::super::folder::{self, StageHome};
 use super::super::free_space::SpaceChecked;
@@ -2386,7 +2388,9 @@ impl<'a> StagingZip<'a> {
         }
     }
 
-    /// Create the stage's file. Take its identity once it is written, from
+    /// Create the stage's file, with the permissions of any new file (#1159).
+    /// Nobody else can reach it in the stage's private folder before it has its
+    /// name. Take its identity once it is written, from
     /// the handle written through: FAT on macOS numbers an empty file
     /// provisionally and gives it its own number with its first data.
     pub(in crate::archive) fn create_file(&self) -> Result<cap_std::fs::File, ArchiveError> {
@@ -2395,7 +2399,7 @@ impl<'a> StagingZip<'a> {
         #[cfg(unix)]
         {
             use cap_std::fs::OpenOptionsExt;
-            options.mode(0o600);
+            options.mode(NEW_FILE);
         }
         Ok(self.directory.open_with(STAGED_FILE, &options)?)
     }
@@ -2437,7 +2441,7 @@ impl<'a> StagingZip<'a> {
         #[cfg(unix)]
         {
             use cap_std::fs::OpenOptionsExt;
-            options.mode(0o600);
+            options.mode(NEW_FILE);
         }
         let file = self.directory.open_with(name, &options)?.into_std();
         self.named_files().push(name.to_owned());

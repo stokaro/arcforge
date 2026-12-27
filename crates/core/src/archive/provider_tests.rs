@@ -64,6 +64,7 @@ mod local_names;
 mod methods;
 mod move_entries;
 mod names_between_archives;
+mod names_not_text;
 #[cfg(unix)]
 mod network_inputs;
 mod new_folders;
@@ -93,6 +94,8 @@ mod split_zip;
 mod transfer_response;
 pub(super) mod user_started;
 mod user_started_work;
+#[cfg(unix)]
+mod usual_permissions;
 #[cfg(windows)]
 mod windows_inputs;
 #[cfg(unix)]
@@ -1130,10 +1133,13 @@ fn a_zip_with_cp852_names_is_listed_and_extracted_in_the_chosen_encoding() {
         )
     };
     let destination = file.directory.join("out");
-    assert!(matches!(
-        extract(&original, &destination),
-        Err(ArchiveError::FilenameEncodingRequired { .. })
-    ));
+    let report = extract(&original, &destination).unwrap();
+    assert_eq!(report.guessed_names.len(), 2);
+    assert_eq!(
+        fs::read(destination.join("ºlut∞/kàσ.txt")).unwrap(),
+        b"horse"
+    );
+    fs::remove_dir_all(&destination).unwrap();
     let policy = FilenamePolicy {
         archive: FilenameChoice {
             encoding: Some(FilenameEncoding::Cp852),

@@ -190,6 +190,7 @@ impl StageHomes {
         &self,
         parent: &Dir,
         path: (&str, &str),
+        mode: u32,
     ) -> io::Result<Option<super::CreatedDirectory>> {
         let mut tree = self.tree.borrow_mut();
         let Some(tree) = tree.as_mut() else {
@@ -216,7 +217,7 @@ impl StageHomes {
         if !NewTree::compatible(&wrapper.directory, parent).unwrap_or(false) {
             return Ok(None);
         }
-        super::publish_directory(&wrapper.directory, parent, path).map(Some)
+        super::publish_directory(&wrapper.directory, parent, path, mode).map(Some)
     }
 }
 

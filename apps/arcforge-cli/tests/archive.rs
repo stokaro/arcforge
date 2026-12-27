@@ -1176,12 +1176,24 @@ fn local_and_central_name_candidates_are_inspectable_and_explicitly_selectable()
         );
     }
     let unresolved = fixture.0.join("unresolved");
-    let failure = archive_failure(extract(&fixture.path(), &unresolved, &[]));
+    let failure = archive_failure(extract(&fixture.path(), &unresolved, &["--names", "stop"]));
     assert_eq!(
         failure["data"]["error"]["kind"],
         "filename_encoding_required"
     );
     assert!(!unresolved.exists());
+    // Otherwise the file gets the name that the list shows, and the report
+    // says that there is another one.
+    let extracted = success(extract(&fixture.path(), &unresolved, &[]));
+    let guessed = &extracted["data"]["report"]["guessed_names"];
+    assert_eq!(guessed.as_array().unwrap().len(), 1, "{extracted}");
+    assert_eq!(guessed[0]["two_names"], true);
+    let shown = entry["name"]["display"].as_str().unwrap();
+    assert_eq!(guessed[0]["path"], shown);
+    assert_eq!(
+        fs::read(unresolved.join(shown)).unwrap(),
+        b"Filename evidence stays tied to this entry.\n"
+    );
     let revision = listing["data"]["metadata_revision"].as_str().unwrap();
     let args = [
         "--metadata-revision",
@@ -1440,7 +1452,7 @@ fn extraction_requires_resolved_names_and_current_revision_before_creating_outpu
     let listing = success(cli("list", &fixture.path(), &["--json"]));
     let revision = listing["data"]["metadata_revision"].as_str().unwrap();
     let destination = fixture.0.join("unresolved");
-    let failure = archive_failure(extract(&fixture.path(), &destination, &[]));
+    let failure = archive_failure(extract(&fixture.path(), &destination, &["--names", "stop"]));
     assert_eq!(
         failure["data"]["error"]["kind"],
         "filename_encoding_required"
@@ -2255,6 +2267,9 @@ mod volumes;
 mod layouts;
 #[path = "archive/left_out.rs"]
 mod left_out;
+#[cfg(unix)]
+#[path = "archive/permissions.rs"]
+mod permissions;
 
 #[path = "archive/recovery.rs"]
 mod recovery;

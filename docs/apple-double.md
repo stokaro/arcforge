@@ -344,9 +344,8 @@ What happens to each member is listed in the review and in the report:
   its new name. They are set through the open file before its mode is
   restored and before a replacement takes the old name. A member stored
   after its item is applied to the item written earlier, reopened without
-  following links and checked to be the same file or folder. With **Extract
-  with Metadata** (`--preserve-metadata`), that file's time and mode are
-  restored by then (#591). Setting a resource fork moves the modification
+  following links and checked to be the same file or folder. That file's time
+  and mode are restored by then (#591). Setting a resource fork moves the modification
   time to now, so the restored time is set again through the reopened file.
   It counts as restored only when the filesystem reads it back; otherwise
   the report warns and does not count it. macOS refuses metadata on a file

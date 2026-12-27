@@ -85,7 +85,7 @@ const HEADER_MEMORY_KIB: usize = 2 * 1024;
 
 const EXTRACT: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extract regular data and folders using the destination defaults.",
+    "Files and folders get the times and permissions of the archive, less the umask.",
     &[EXTRACT_DEFAULT],
 );
 

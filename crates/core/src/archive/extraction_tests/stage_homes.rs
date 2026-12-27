@@ -4,7 +4,7 @@
 use super::placement::{completed, extended_time};
 use super::*;
 use std::cell::{Cell, RefCell};
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, UNIX_EPOCH};
 
 const OLD: &[u8] = b"old destination";
@@ -493,7 +493,7 @@ fn without_a_stage_home_only_the_entries_that_need_one_are_held_back() {
         UNIX_EPOCH + Duration::from_secs(1_600_000_000)
     );
     let ordinary = fixture.0.join("ordinary");
-    fs::DirBuilder::new().mode(0o700).create(&ordinary).unwrap();
+    fs::create_dir(&ordinary).unwrap();
     assert_eq!(
         made.permissions().mode() & 0o7777,
         fs::metadata(&ordinary).unwrap().permissions().mode() & 0o7777

@@ -70,6 +70,44 @@ fn assert_rejected_before_output(snapshot: &ArchiveSnapshot, file: &TempArchive)
     assert!(!destination.exists(), "preflight failure created output");
 }
 
+/// An entry with two names is written under the one of the central directory,
+/// and the report says so. When names must stay as they are, it is refused
+/// before any output (#1156).
+fn assert_named_by_the_central_directory(snapshot: &ArchiveSnapshot, file: &TempArchive, id: u64) {
+    let strict = file.directory.join("strict");
+    let options = ExtractionOptions {
+        names: NameChoice::Stop,
+        ..ExtractionOptions::default()
+    };
+    let refused = extract_archive_with(
+        snapshot,
+        &ExtractionSelection::All,
+        &strict,
+        &options,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    );
+    assert_eq!(
+        refused.unwrap_err(),
+        ArchiveError::FilenameEncodingRequired(vec![id])
+    );
+    assert!(!strict.exists(), "preflight failure created output");
+
+    let output = file.directory.join("named");
+    let report = extract_all(snapshot, &output).unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    let guessed = &report.guessed_names;
+    assert_eq!(guessed.len(), 1);
+    assert_eq!((guessed[0].entry_id, guessed[0].two_names), (id, true));
+    let shown = &snapshot.entry(id).unwrap().name.display;
+    assert_eq!(&guessed[0].path, shown);
+    assert!(output.join(shown).is_file());
+    let files = fs::read_dir(&output).unwrap().count();
+    assert_eq!(files, snapshot.entries.len());
+    fs::remove_dir_all(&output).unwrap();
+}
+
 #[test]
 fn local_only_unicode_is_resolved_before_planning_and_placement() {
     let entry = local_unicode_entry(b"legacy.txt", "folder/имя.txt", b"payload");
@@ -97,7 +135,7 @@ fn local_only_unicode_is_resolved_before_planning_and_placement() {
 }
 
 #[test]
-fn central_local_unicode_conflict_rejects_before_any_output() {
+fn central_local_unicode_conflict_takes_the_central_name_and_says_so() {
     let fixture = zip_fixture(&[conflicting_entry()], b"");
     let file = TempArchive::new(&fixture.bytes);
     let snapshot = file.open();
@@ -115,7 +153,8 @@ fn central_local_unicode_conflict_rejects_before_any_output() {
                 .any(|candidate| { candidate.id == id && candidate.display == display })
         );
     }
-    assert_rejected_before_output(&snapshot, &file);
+    assert_eq!(snapshot.entries[0].name.display, "Central name.txt");
+    assert_named_by_the_central_directory(&snapshot, &file, 0);
     assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
 }
 
@@ -392,10 +431,11 @@ fn public_extraction_plan_rejects_replaced_source_identity_before_output() {
 
 #[test]
 fn every_selected_local_name_is_preflighted_before_output_creation() {
-    // The first entry is entirely valid: a late second-entry inconsistency of
-    // the name must still fail before even the first output is created. One
-    // of the method, the time or the CRC-32 is damage of that file alone.
-    for (field_offset, stops) in [(8, false), (10, false), (14, false), (30, true)] {
+    // The first entry is entirely valid. When names must stay as they are, a
+    // late second-entry inconsistency of the name must still fail before even
+    // the first output is created. One of the method, the time or the CRC-32
+    // is damage of that file alone.
+    for (field_offset, name) in [(8, false), (10, false), (14, false), (30, true)] {
         let mut fixture = zip_fixture(
             &[
                 EntryFixture::stored(b"first.txt", b"first"),
@@ -409,8 +449,9 @@ fn every_selected_local_name_is_preflighted_before_output_creation() {
         let snapshot = file.open();
         assert_eq!(snapshot.entries.len(), 2);
         assert_eq!(preview(&snapshot, 0).bytes, b"first");
-        if stops {
-            assert_rejected_before_output(&snapshot, &file);
+        if name {
+            assert_eq!(snapshot.entries[1].name.display, "second.txt");
+            assert_named_by_the_central_directory(&snapshot, &file, 1);
         } else {
             super::super::members::test_support::leaves_out(&snapshot, &[1]);
         }
@@ -468,7 +509,7 @@ fn explicit_local_candidate_resolves_conflict_without_mutating_source_or_identit
 }
 
 #[test]
-fn raw_header_mismatch_requires_deliberate_header_qualified_selection() {
+fn raw_header_mismatch_takes_the_central_name_until_another_is_selected() {
     let mut entry = EntryFixture::stored(b"central.txt", b"payload");
     entry.local_name = Some(b"another.txt".to_vec());
     let fixture = zip_fixture(&[entry], b"");
@@ -487,7 +528,8 @@ fn raw_header_mismatch_requires_deliberate_header_qualified_selection() {
         };
         let ordinary = reinterpret(&source, &policy, &CancellationToken::new()).unwrap();
         assert_eq!(ordinary.entries[0].name.state, NameState::Conflict);
-        assert_rejected_before_output(&ordinary, &file);
+        assert_eq!(ordinary.entries[0].name.display, "central.txt");
+        assert_named_by_the_central_directory(&ordinary, &file, 0);
     }
     let selected = select_candidate(
         &source,

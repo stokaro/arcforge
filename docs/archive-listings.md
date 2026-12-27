@@ -151,8 +151,8 @@ and once more immediately before publication. This uses its dedicated
 without this guard returns an explicit unsupported error.
 
 The writer creates a uniquely named staging directory under the chosen parent
-(mode 0700 on Unix), then streams into an exclusively created file (mode 0600 on
-Unix; inherited platform permissions elsewhere) with a bounded buffer, flushes it,
+(mode 0700 on Unix), then streams into an exclusively created file (with the
+permissions of any new file) with a bounded buffer, flushes it,
 checks source and directory/file identities, then publishes through an exclusive
 hard link. The publication is atomic and refuses an existing file, symlink or
 hardlink. On a file system without hard links, such as FAT and exFAT, it is an

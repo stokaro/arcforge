@@ -776,7 +776,7 @@ fn seventh_edition_archives_read_as_ustar() {
 }
 
 #[test]
-fn undeclared_names_are_utf8_or_need_an_encoding() {
+fn undeclared_names_are_utf8_or_a_guess() {
     let mut raw = Raw::default();
     raw.file(Magic::Ustar, "naïve.txt", b"u")
         .header(&Header::new(Magic::Ustar, b"caf\xe9.txt", b'0', 0));
@@ -791,11 +791,10 @@ fn undeclared_names_are_utf8_or_need_an_encoding() {
         snapshot.entries[1].name.provenance,
         NameProvenance::ProvisionalCp437
     );
-    let result = extract_all(&snapshot, &folder.path("out"));
-    assert!(
-        matches!(result, Err(ArchiveError::FilenameEncodingRequired(_))),
-        "{result:?}"
-    );
+    let report = extract_all(&snapshot, &folder.path("out")).unwrap();
+    // Linux has the bytes, and the others the name of the list.
+    let bytes = cfg!(all(unix, not(target_os = "macos")));
+    assert_eq!(report.guessed_names.len(), usize::from(!bytes));
 }
 
 #[test]

@@ -57,7 +57,7 @@ const SIZE_ONLY: &str =
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extract files with filesystem defaults. A time that the archive records is restored only when selected.",
+    "Extract files with the times that the archive records and the permissions of any new file.",
     &[EXTRACT_DEFAULT],
 );
 

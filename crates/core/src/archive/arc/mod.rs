@@ -45,7 +45,7 @@ const EXTENSIONS: [&str; 3] = ["arc", "ark", "pak"];
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extract files with filesystem defaults. Times are restored only when selected.",
+    "Extract files with their times and the permissions of any new file.",
     &[EXTRACT_DEFAULT],
 );
 

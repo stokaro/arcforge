@@ -235,14 +235,14 @@ pub(super) const EXTENDED_ATTRIBUTES: MetadataRule = MetadataRule {
 };
 
 #[cfg(target_os = "macos")]
-const EXTRACT_SUMMARY: &str = "Extraction uses filesystem times and default output permissions. AppleDouble members are applied as macOS metadata, kept as ._ files or left out, as chosen. Owners, ACLs, other extended attributes and devices stay in the archive.";
+const EXTRACT_SUMMARY: &str = "Files and folders get the times and permissions of the archive, less the umask. AppleDouble members are applied as macOS metadata, kept as ._ files or left out, as chosen. Owners, ACLs, other extended attributes and devices stay in the archive.";
 #[cfg(not(target_os = "macos"))]
-const EXTRACT_SUMMARY: &str = "Extraction uses filesystem times and default output permissions. Owners, ACLs, extended attributes and devices stay in the archive, and AppleDouble members are left out or kept as ._ files, as chosen.";
+const EXTRACT_SUMMARY: &str = "Files and folders get the times and permissions of the archive, less the umask. Owners, ACLs, extended attributes and devices stay in the archive, and AppleDouble members are left out or kept as ._ files, as chosen.";
 
 #[cfg(target_os = "macos")]
-const EXTRACT_WITH_METADATA_SUMMARY: &str = "Modification times and safe POSIX modes can be restored. AppleDouble members are applied as macOS metadata, kept as ._ files or left out, as chosen. Setuid, setgid and sticky bits, owners, ACLs, other extended attributes and devices are never applied.";
+const EXTRACT_WITH_METADATA_SUMMARY: &str = "Modification times and the exact permission bits can be restored. AppleDouble members are applied as macOS metadata, kept as ._ files or left out, as chosen. Setuid, setgid and sticky bits, owners, ACLs, other extended attributes and devices are never applied.";
 #[cfg(not(target_os = "macos"))]
-const EXTRACT_WITH_METADATA_SUMMARY: &str = "Modification times and safe POSIX modes can be restored. Setuid, setgid and sticky bits, owners, ACLs, extended attributes and devices are never applied, and AppleDouble members are left out or kept as ._ files, as chosen.";
+const EXTRACT_WITH_METADATA_SUMMARY: &str = "Modification times and the exact permission bits can be restored. Setuid, setgid and sticky bits, owners, ACLs, extended attributes and devices are never applied, and AppleDouble members are left out or kept as ._ files, as chosen.";
 
 pub(super) const TAR_EXTRACT_POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,

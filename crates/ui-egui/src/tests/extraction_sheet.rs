@@ -257,7 +257,7 @@ fn native_metadata_review_can_cancel_then_restore_the_previewed_time() {
         let shown = time.in_zone(&local_zone()).unwrap();
         assert!(rows.contains(&format!("to {shown}")), "{rows}");
         if cfg!(unix) {
-            assert!(rows.contains("0755 from archive mode 0777"), "{rows}");
+            assert!(rows.contains("Set permissions to 0777"), "{rows}");
         }
         assert_eq!(preview.actions[0].label, "Extract with Metadata");
         if pass == 0 {
@@ -2106,6 +2106,7 @@ fn reviewed(
         items,
         blocked,
         changed_names: Vec::new(),
+        guessed_names: Vec::new(),
         relative_paths: 0,
         total_bytes: 3,
         metadata: metadata.then(Vec::new),

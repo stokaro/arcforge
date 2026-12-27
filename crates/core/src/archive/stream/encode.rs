@@ -140,7 +140,7 @@ pub const STREAM_CREATE_POLICY: MetadataPolicy = MetadataPolicy::new(
 
 pub(in crate::archive) const STREAM_EXTRACT_POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "The decompressed file gets the current time and default permissions. The time in a gzip header is restored only when selected, and the name in it is shown.",
+    "The decompressed file gets the permissions of any new file, and the time in a gzip header if there is one. The name in it is shown.",
     &[MetadataRuleGroup {
         scope: MetadataScope::ExtractionOutputs,
         rules: EXTRACT_RULES,

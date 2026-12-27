@@ -25,11 +25,10 @@ pub(in crate::archive) const fn can_restore_permissions(directory: bool) -> bool
     cfg!(unix) && (!directory || EXPLICIT_DIRECTORY_PERMISSIONS)
 }
 
-pub(in crate::archive) const fn safe_extraction_mode(source_mode: u32, directory: bool) -> u32 {
-    // Keep an explicit owner-read-only file read-only. The owner must still
-    // be able to access and finish an explicitly created directory.
-    let required = if directory { 0o700 } else { 0o400 };
-    (source_mode & 0o755) | required
+/// The permissions of the archive without the set-user-ID, set-group-ID and
+/// sticky bits.
+pub(in crate::archive) const fn safe_extraction_mode(source_mode: u32) -> u32 {
+    source_mode & 0o777
 }
 
 #[derive(Clone, Copy)]
@@ -268,14 +267,14 @@ pub(in crate::archive) const EXTRACT_DEFAULT: MetadataRuleGroup = MetadataRuleGr
     rules: &[
         MetadataRule {
             field: ModificationTime,
-            action: Drop,
-            description: "Use filesystem modification times instead of archive times.",
+            action: Transform,
+            description: "Give files and new folders the time of the archive in whole seconds, where the destination can store it. A date without a time zone is taken for the local time of this computer.",
         },
         MetadataRule {
             field: Permissions,
-            action: Drop,
+            action: if cfg!(unix) { Transform } else { Drop },
             description: if cfg!(unix) {
-                "Request private output modes of 0600 for new files and 0700 for new directories. The destination can restrict them further."
+                "Give files and folders the permissions of the archive, less the umask and without the set-user-ID, set-group-ID and sticky bits. Where the archive has none, they get those of any new file or folder."
             } else {
                 "Use destination permissions instead of archive modes."
             },
@@ -301,9 +300,9 @@ const EXTRACT_PERMISSIONS: MetadataRule = MetadataRule {
         Unsupported
     },
     description: if can_restore_permissions(true) {
-        "Restore safe POSIX modes on files and newly created explicit directories where supported. Remove privileged and group or other write bits. Ensure owner read access for files and owner read, write, and search access for directories."
+        "Restore the exact permission bits on files and newly created explicit directories where supported, whatever the umask is. Remove the set-user-ID, set-group-ID and sticky bits."
     } else if can_restore_permissions(false) {
-        "Restore safe POSIX modes on files only. Remove privileged and group or other write bits. Ensure owner read access."
+        "Restore the exact permission bits on files only, whatever the umask is. Remove the set-user-ID, set-group-ID and sticky bits."
     } else {
         "Use destination permissions. POSIX modes from the archive cannot be restored on this platform."
     },
@@ -336,7 +335,7 @@ pub(in crate::archive) const RESTORE_TIMES: MetadataPolicy = MetadataPolicy::new
 pub(in crate::archive) const RESTORE_TIMES_AND_PERMISSIONS: MetadataPolicy = MetadataPolicy::new(
     ExtractWithMetadata,
     if can_restore_permissions(false) {
-        "Modification times and safe POSIX modes can be restored. A time without a time zone is taken for the local time of this computer."
+        "Modification times and the exact permission bits can be restored. A time without a time zone is taken for the local time of this computer."
     } else {
         "Modification times can be restored. A time without a time zone is taken for the local time of this computer. The destination supplies permissions."
     },
@@ -381,7 +380,7 @@ const CONVERSION_POLICY: MetadataPolicy = MetadataPolicy::new(
 
 const EXTRACT_POLICY: MetadataPolicy = MetadataPolicy::new(
     Extract,
-    "Extraction uses filesystem times and default output permissions. Archive comments and extended metadata stay in the ZIP.",
+    "Files and folders get the times and permissions of the ZIP, less the umask. Archive comments and extended metadata stay in the ZIP.",
     &[EXTRACT_DEFAULT, EXTRACT_SHARED],
 );
 

@@ -38,7 +38,7 @@ cabinet has the same extension, starts with `MSCF`, and is
 - **Files** are listed in their file groups and folders, with sizes, dates and
   DOS attributes. The name of a group becomes a folder. Characters that a folder
   of Windows cannot have become `_`, and Info shows the name as it is written.
-  Dates have no time zone: `--preserve-metadata` restores them as
+  Dates have no time zone and are restored as
   [local time of this computer](zip-browser.md#restoring-times).
 - **Names** before version 17 have no recorded encoding, and the filename
   encoding can be chosen for the set or one file. Later names are UTF-16.
@@ -115,7 +115,7 @@ decide and not the name.
 
 - **Files** are listed in their folders, with sizes, dates and DOS attributes.
   An empty folder is listed too. Dates have no time zone: they are shown as
-  written, and `--preserve-metadata` restores them as
+  written and restored as
   [local time of this computer](zip-browser.md#restoring-times).
 - **Names** have no recorded encoding. ArcForge guesses as it does for ZIP,
   and the filename encoding can be chosen for the archive or one file.

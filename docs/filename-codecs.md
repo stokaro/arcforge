@@ -106,7 +106,8 @@ the valid Shift JIS bytes `95 5c` yield `表`, not a path boundary.
 
 A byte that the table above calls undefined makes a name invalid, as an invalid
 multibyte sequence does. The name shows its bytes, for example `\x61\xd5`, and
-is not extracted until you choose an encoding that defines them. Windows-1258
+an extraction uses that name, or on Linux the bytes, until you choose an encoding
+that defines them. Windows-1258
 has separate bytes for some Vietnamese tone marks. They stay separate
 characters in the name, because nothing is normalized.
 

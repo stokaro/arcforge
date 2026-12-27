@@ -140,9 +140,8 @@ without a stored checksum.
 The entry ID belongs to one open listing. Directory records, file
 references and inode numbers are evidence for that entry, never host
 paths. The common extraction plan checks collisions and destinations
-and creates files, folders and links with host defaults. With
-`--preserve-metadata` it sets the modification times of files and folders
-([#1130](https://github.com/stokaro/arcforge/issues/1130)). FAT and HFS have no
+and creates files, folders and links. It sets the modification times of files
+and folders ([#1130](https://github.com/stokaro/arcforge/issues/1130)). FAT and HFS have no
 time zone, and exFAT need not have one: such a time is taken for the
 [local time of this computer](zip-browser.md#restoring-times). ext, SquashFS, CramFS, HFS+
 and APFS also give their permissions, with the [rules of TAR](tar.md). The

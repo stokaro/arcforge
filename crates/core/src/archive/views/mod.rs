@@ -35,7 +35,7 @@ const IHEX: &str = "ihex";
 const UEFI: &str = "uefi";
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Export data files with filesystem defaults. Do not copy executable permissions or attest to a program signature.",
+    "Export data as any new files. Do not copy executable permissions or attest to a program signature.",
     &[EXTRACT_DEFAULT],
 );
 

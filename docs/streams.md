@@ -126,7 +126,7 @@ gzip is compressed on several threads, as pigz does, whether it holds one file o
 
 ## Metadata
 
-The create policy drops modification time, permissions, ownership, ACLs, extended attributes and resource forks, because a stream stores only data, and refuses links and special files. The extract policy gives the decompressed file the current time and default permissions. The time in a gzip header is restored with `--preserve-metadata`. Its comment is only shown. Both policies appear in plans, reports and `doctor --json`; `create --dry-run --format` shows the stream policy, not the ZIP metadata mapping of the plan's rows.
+The create policy drops modification time, permissions, ownership, ACLs, extended attributes and resource forks, because a stream stores only data, and refuses links and special files. The extract policy gives the decompressed file the permissions of any new file and the time in a gzip header, if there is one. Its comment is only shown. Both policies appear in plans, reports and `doctor --json`; `create --dry-run --format` shows the stream policy, not the ZIP metadata mapping of the plan's rows.
 
 ## Desktop and CLI
 

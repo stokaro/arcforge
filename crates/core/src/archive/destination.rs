@@ -226,12 +226,21 @@ impl UnixMetadata for cap_std::fs::Metadata {
     }
 }
 
+/// The permissions of any new file, from which the system takes the umask.
+pub(super) const NEW_FILE: u32 = 0o666;
+
 pub(super) fn private_directory_builder() -> DirBuilder {
+    directory_builder(0o700)
+}
+
+/// A folder with the permissions `mode`, from which the system takes the
+/// umask, or to which it adds the default ACL of the parent.
+pub(super) fn directory_builder(#[cfg_attr(not(unix), allow(unused))] mode: u32) -> DirBuilder {
     let mut builder = DirBuilder::new();
     #[cfg(unix)]
     {
         use cap_std::fs::DirBuilderExt;
-        builder.mode(0o700);
+        builder.mode(mode);
     }
     builder.recursive(false);
     builder

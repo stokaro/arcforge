@@ -298,7 +298,7 @@ no further than its length, and nothing runs.
 - **Times**: the compiler stores the local time of the author's computer without
   its zone, or UTC when `TimeStampsInUTC` is on. That is the default only since
   7.0.0.2, so nearly all older installers have times without a zone. ArcForge
-  shows such a time as it is stored, and `--preserve-metadata` restores it as
+  shows such a time as it is stored and restores it as
   [local time of this computer](zip-browser.md#restoring-times).
 - **Compression**: stored, zlib, bzip2, LZMA and LZMA2 with any dictionary. The
   memory limit counts what the decoder takes for the data that is there, not the

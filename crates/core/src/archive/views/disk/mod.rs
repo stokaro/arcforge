@@ -114,7 +114,7 @@ const APM: &str = "apm";
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Copy the selected data to regular files with filesystem defaults. Times, and safe permissions of Unix file systems, are restored only when selected.",
+    "Copy the selected data to regular files with their times and, from Unix file systems, their permissions, less the umask.",
     &[super::EXTRACT_DEFAULT],
 );
 

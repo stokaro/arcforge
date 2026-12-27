@@ -3,7 +3,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use arcforge_core::archive::{
-    AppleDoubleChoice, ArchiveLimits, EntryPreviewPayload, local_zone, open_archive, reinterpret,
+    AppleDoubleChoice, ArchiveLimits, EntryPreviewPayload, GuessedName, local_zone, open_archive,
+    reinterpret,
 };
 
 use super::jobs::{FolderTotals, SaveDestination};
@@ -419,7 +420,7 @@ fn filename_surfaces_paint_opaque_theme_backgrounds() {
         };
         assert_surface(
             &mut workspace,
-            "1 filename needs a decision before extraction.",
+            "1 filename is in an encoding that the archive does not say. The list shows a guess.",
             24.0,
         );
         workspace.preview_filename_choice(
@@ -589,8 +590,70 @@ fn folders_stay_selected_open_and_shown_when_an_encoding_renames_them() {
     assert_eq!(workspace.applied_folder, workspace.folder);
 }
 
+/// Names in an unknown encoding do not stop an extraction. Its result says how
+/// they were read, and offers to read them in another encoding (#1156).
 #[test]
-fn unresolved_placement_requires_an_explicit_choice_before_native_destination() {
+fn an_extraction_asks_nothing_about_names_and_offers_another_encoding() {
+    let fixture = Fixture::new(b"S\x9bren.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.open_extraction(ExtractionScope::All);
+    assert!(!workspace.filename_review.open);
+    assert_eq!(
+        workspace.native_picker_request.take(),
+        Some(NativePickerPurpose::ExtractionParent {
+            scope: ExtractionScope::All,
+            keep_name: false
+        })
+    );
+    let mut report = extraction_report(ExtractionStatus::Completed);
+    let shown = |workspace: &mut ArchiveWorkspace, report: &ExtractionReport| {
+        let alerts = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let recorded = alerts.clone();
+        workspace.extraction = ExtractionDialog {
+            open: true,
+            state: ExtractionState::Finished(Ok(Box::new(report.clone()))),
+            ..Default::default()
+        };
+        workspace.set_native_alerts(Box::new(move |alert, _| {
+            let answer = match alert.actions.len() {
+                2 => NativeAlertAnswer::Action(1),
+                _ => NativeAlertAnswer::Cancel,
+            };
+            recorded.borrow_mut().push(alert);
+            Box::pin(std::future::ready(answer))
+        }));
+        workspace.service_native_picker(&NoNativeParent, &context);
+        alerts.take().pop().unwrap()
+    };
+    let alert = shown(&mut workspace, &report);
+    assert_eq!(alert.actions.len(), 1, "nothing was guessed");
+    assert!(!workspace.filename_review.open);
+
+    report.guessed_names = vec![GuessedName {
+        entry_id: 0,
+        path: "S¢ren.txt".into(),
+        encoding: Some(FilenameEncoding::Cp437),
+        two_names: false,
+    }];
+    let alert = shown(&mut workspace, &report);
+    assert!(
+        alert.detail.contains(
+            "1 name is in an encoding that the archive does not say. It was read as CP437"
+        ),
+        "{}",
+        alert.detail
+    );
+    assert_eq!(alert.actions[1].label, "Choose Encoding…");
+    assert!(!workspace.extraction.open);
+    assert!(workspace.filename_review.open);
+}
+
+/// Another program gets a file with a name, so there the user decides.
+#[test]
+fn opening_a_file_requires_an_explicit_choice_for_its_name() {
     let fixture = Fixture::new(b"S\x9bren.txt");
     let original = fs::read(&fixture.path).unwrap();
     let context = egui::Context::default();
@@ -598,9 +661,12 @@ fn unresolved_placement_requires_an_explicit_choice_before_native_destination() 
     workspace.open(fixture.path.clone(), &context);
     finish_job(&mut workspace);
     workspace.select_row(0, egui::Modifiers::NONE);
-    workspace.open_extraction(ExtractionScope::Selected);
-    assert!(workspace.native_picker_request.is_none());
-    workspace.pump_filename_review(&context);
+    let chooser = |workspace: &ArchiveWorkspace| {
+        workspace.open_with_chooser.is_some()
+            || workspace.native_picker_request == Some(NativePickerPurpose::Application(0))
+    };
+    workspace.open_file_in(0, open_file::OpenTarget::Chooser, &context);
+    assert!(!chooser(&workspace));
     finish_job(&mut workspace);
     workspace.pump_filename_review(&context);
     finish_job(&mut workspace);
@@ -635,7 +701,7 @@ fn unresolved_placement_requires_an_explicit_choice_before_native_destination() 
             .can_apply()
     );
     workspace.apply_filename_review(&context);
-    assert!(workspace.native_picker_request.is_none());
+    assert!(!chooser(&workspace));
     workspace.filename_review.choice = FilenameChoice {
         encoding: Some(FilenameEncoding::Cp437),
         ..FilenameChoice::default()
@@ -647,13 +713,7 @@ fn unresolved_placement_requires_an_explicit_choice_before_native_destination() 
     workspace.pump_filename_review(&context);
     finish_job(&mut workspace);
     workspace.pump_filename_review(&context);
-    assert_eq!(
-        workspace.native_picker_request,
-        Some(NativePickerPurpose::ExtractionParent {
-            scope: ExtractionScope::Selected,
-            keep_name: false
-        })
-    );
+    assert!(chooser(&workspace));
     assert!(!workspace.filename_review.open);
     assert_eq!(
         workspace
@@ -6391,6 +6451,7 @@ pub(crate) fn extraction_report(status: ExtractionStatus) -> ExtractionReport {
         replaced: Vec::new(),
         kept_both: Vec::new(),
         changed_names: Vec::new(),
+        guessed_names: Vec::new(),
         relative_paths: 0,
         relative_links: 0,
         outputs: Vec::new(),

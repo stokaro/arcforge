@@ -613,7 +613,7 @@ impl ArchiveWorkspace {
             values.on_off(
                 key::METADATA,
                 PresetSetting::PreserveMetadata,
-                "Off gives every file the time of the extraction.",
+                "Files get the times and permissions of the archive anyway. On restores the exact permissions and reports what the disk cannot store.",
                 |values| &mut values.preserve_metadata,
             ),
             values

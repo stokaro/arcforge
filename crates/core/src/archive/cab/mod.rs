@@ -78,7 +78,7 @@ const SHARED: MetadataRuleGroup = MetadataRuleGroup {
 
 const EXTRACT_POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extraction uses filesystem times and default output permissions. The time of each file, an MS-DOS local time, is restored only when selected.",
+    "Files get their time, an MS-DOS local time, and the permissions of any new file.",
     &[EXTRACT_DEFAULT, SHARED],
 );
 

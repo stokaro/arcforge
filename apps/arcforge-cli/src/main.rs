@@ -35,7 +35,7 @@ use arcforge_core::archive::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot,
     CancellationToken, ChangedInputs, ChangedName, ChecksumCheckError, ChecksumList,
     ChecksumListFile, EntryId, ExtractionLimits, ExtractionOptions, ExtractionPreview,
-    ExtractionReport, ExtractionSelection, ExtractionStatus, FilenamePolicy,
+    ExtractionReport, ExtractionSelection, ExtractionStatus, FilenamePolicy, GuessedName,
     InputAction, InputFilter, InputLimits, InputPlan, InputRequest, IntegrityMode, InventoryError,
     ItemNote, ListingLimits, ListingRequest, ListingScope, MemoryLimit, MetadataAction,
     MetadataPolicy, MetadataScope, NameChoice, NameProblem, NameState, NewFolders, NoteKind,
@@ -44,7 +44,7 @@ use arcforge_core::archive::{
     StreamLimits, StreamedExtraction, TraversalBudget, archive_properties, builtin_registry,
     check_apple_double, container_listing, diagnose_open, entry_properties, escape_display,
     escape_message, export_entry, export_listing_with_progress, extract_archive_streaming,
-    extract_archive_with, plan_copy, plan_inputs, plan_move, plan_new_folder,
+    extract_archive_with, guessed_names_text, plan_copy, plan_inputs, plan_move, plan_new_folder,
     plan_rename, preview_archive_rewrite, preview_entry, preview_extraction_with_progress,
     scan_entries_with_progress, supports_zip_removal, write_archive_inventory,
 };
@@ -1715,12 +1715,6 @@ fn streamed_extraction(options: &ArchiveOptions, cancel: &CancellationToken) -> 
     let Ok(StreamedExtraction::Extracted(streamed)) = streamed else {
         return None;
     };
-    if matches!(
-        streamed.report.error,
-        Some(ArchiveError::FilenameEncodingRequired(_))
-    ) {
-        return Some(streamed_names_required(options, cancel, streamed.report));
-    }
     if style::verbose() {
         envelope::note(&format!(
             "Extracted {} as it was read, without opening it first.",
@@ -1734,71 +1728,6 @@ fn streamed_extraction(options: &ArchiveOptions, cancel: &CancellationToken) -> 
         options.json,
         options.preset.as_ref(),
     ))
-}
-
-/// A streamed extraction stopped at a name whose encoding needs a choice.
-/// What it wrote stays, as after any refusal on the way. The refusal is the
-/// one an extraction from the opened archive gives before writing: every
-/// such entry, with the revision a choice binds to, from an open. It names
-/// the folder that holds what was written: the command with a choice needs
-/// a new folder, so that one is removed or another `--output` chosen.
-fn streamed_names_required(
-    options: &ArchiveOptions,
-    cancel: &CancellationToken,
-    report: ExtractionReport,
-) -> Output {
-    let snapshot =
-        match open_with_password(ArchiveOperation::Extract, options, &options.policy, cancel) {
-            Ok(snapshot) => snapshot,
-            Err(_) => {
-                return extraction_report_output(
-                    "",
-                    "",
-                    report,
-                    options.json,
-                    options.preset.as_ref(),
-                );
-            }
-        };
-    let unresolved = snapshot
-        .entries
-        .iter()
-        .filter(|entry| entry.name.state != NameState::Resolved)
-        .map(|entry| entry.id)
-        .collect();
-    let refusal = filename_commands::operation_error(
-        &snapshot,
-        ArchiveError::FilenameEncodingRequired(unresolved),
-        options.json,
-    );
-    if options.json {
-        let mut document: serde_json::Value =
-            serde_json::from_str(&refusal.text).unwrap_or_default();
-        if let Some(data) = document
-            .get_mut("data")
-            .and_then(serde_json::Value::as_object_mut)
-        {
-            data.insert(
-                "retained_output".into(),
-                serde_json::json!(report.destination),
-            );
-            data.insert("extraction".into(), serde_json::json!(report));
-        }
-        return Output {
-            code: refusal.code,
-            text: format!("{document}\n"),
-        };
-    }
-    let destination = escape_display(&report.destination);
-    Output {
-        code: refusal.code,
-        text: format!(
-            "{}The entries before that name were extracted into {destination}, which stays. Remove that folder or choose another --output, then run the command again with the choice.\nRetained output: {destination}\nCompleted entries: {}\nFiles written: {}\n",
-            refusal.text,
-            report.finished().0,
-            report.files_written,
-        ),
-    }
 }
 
 /// The entries to extract: what a filter took, those given by ID, or all.
@@ -1930,6 +1859,7 @@ fn preview_text(preview: &ExtractionPreview) -> String {
         text.push_str(&changed_name_line(name));
     }
     text.push_str(&relative_line(preview.relative_paths, "destination"));
+    text.push_str(&guessed_line(&preview.guessed_names));
     for item in &preview.apple_double {
         use arcforge_core::archive::AppleDoubleAction;
         let action = match &item.action {
@@ -1966,7 +1896,7 @@ fn preview_text(preview: &ExtractionPreview) -> String {
                     source_mode,
                     safe_mode,
                 } if source_mode != safe_mode => {
-                    format!("use safe permissions {safe_mode:04o} from {source_mode:04o}")
+                    format!("restore permissions {safe_mode:04o} of {source_mode:04o}")
                 }
                 ExtractionPermissionsAction::Restore { safe_mode, .. } => {
                     format!("restore permissions {safe_mode:04o}")
@@ -2005,6 +1935,23 @@ fn relative_line(paths: u64, place: &str) -> String {
             "Paths made relative to the {place}: {count} (without the first /, a drive, or empty, . and .. parts)\n"
         ),
     }
+}
+
+/// Names that ArcForge had to guess, with one of them and the way to another
+/// choice.
+fn guessed_line(names: &[GuessedName]) -> String {
+    let (Some(text), Some(first)) = (guessed_names_text(names), names.first()) else {
+        return String::new();
+    };
+    let choice = if names.iter().all(|name| name.two_names) {
+        "'afc names preview' shows both, and --entry-name chooses one."
+    } else {
+        "To read them in another encoding, extract again with --filename-encoding."
+    };
+    format!(
+        "{text} The first is {}. {choice}\n",
+        escape_display(&first.path)
+    )
 }
 
 /// The path in the archive, the new path, and why the first cannot be used.
@@ -2298,6 +2245,7 @@ fn placement_lines(report: &ExtractionReport) -> String {
         text.push_str(&changed_name_line(name));
     }
     text.push_str(&relative_line(report.relative_paths, "destination"));
+    text.push_str(&guessed_line(&report.guessed_names));
     if report.relative_links > 0 {
         let _ = writeln!(
             text,
@@ -3677,6 +3625,7 @@ mod tests {
                 replaced: Vec::new(),
                 kept_both: Vec::new(),
                 changed_names: Vec::new(),
+                guessed_names: Vec::new(),
                 relative_paths: 0,
                 relative_links: 0,
                 outputs: Vec::new(),
@@ -3734,6 +3683,7 @@ mod tests {
             replaced: Vec::new(),
             kept_both: Vec::new(),
             changed_names: Vec::new(),
+            guessed_names: Vec::new(),
             relative_paths: 0,
             relative_links: 0,
             outputs: Vec::new(),
@@ -3785,6 +3735,7 @@ mod tests {
             replaced: Vec::new(),
             kept_both: Vec::new(),
             changed_names: Vec::new(),
+            guessed_names: Vec::new(),
             relative_paths: 0,
             relative_links: 0,
             outputs: Vec::new(),

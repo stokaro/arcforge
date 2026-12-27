@@ -39,15 +39,13 @@ same revision. Normal fallback choices preserve reliable Unicode declarations.
 `--recover-entry ID=ENCODING` and archive
 `--filename-encoding-mode force` deliberately decode the original raw bytes
 instead of following those declarations. Recovery requires an explicit codec.
-`auto` restores Automatic; it does not authorize provisional or conflicting
-paths for extraction. Explicit CP437 accepts the current provisional CP437
-interpretation. A concrete valid representation is still required for conflicts.
+`auto` restores Automatic. An extraction
+[uses the names as they are shown](zip-browser.md#names-in-an-unknown-encoding)
+and lists the guessed ones in `guessed_names`. Explicit CP437 accepts the current
+provisional CP437 interpretation, so nothing is guessed any more.
 
-Unresolved headless extraction or conversion fails with exit code 4 before
-creating output. A whole TAR extracted into a new folder as it is read
-stops at the first such name instead, with the entries before it written,
-and adds `retained_output`, the folder that holds them
-([TAR](tar.md#extract-all-into-a-new-folder)). JSON stderr retains the typed archive error and adds
+A conversion or a rename with an unresolved name fails with exit code 4 before
+creating output, and so does an extraction with `--names stop`. JSON stderr retains the typed archive error and adds
 `filename_resolution`: affected entry IDs, the metadata revision, valid codec
 names, candidate evidence and the relevant option forms. The CLI never reads
 stdin or opens a prompt. Listing, metadata inspection and safe ID-addressed

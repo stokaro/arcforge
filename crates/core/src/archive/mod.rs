@@ -71,6 +71,7 @@ pub mod memory;
 mod message_export;
 mod metadata_policy;
 mod names;
+mod native_names;
 pub mod nesting;
 #[cfg(test)]
 mod nesting_tests;

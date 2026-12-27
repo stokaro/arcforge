@@ -36,7 +36,7 @@ pub(super) const METHODS: [&str; 5] = ["stored", "arj1", "arj2", "arj3", "arj4"]
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extract files with filesystem defaults. Times, and safe permissions from a Unix program, are restored only when selected.",
+    "Extract files with their times and, from a Unix program, their permissions, less the umask.",
     &[EXTRACT_DEFAULT],
 );
 

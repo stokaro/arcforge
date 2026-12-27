@@ -137,7 +137,10 @@ fn a_new_file_waits_under_a_hidden_name_beside_its_own() {
         {
             use std::os::unix::fs::PermissionsExt as _;
             let mode = fs::symlink_metadata(&staged).unwrap().permissions().mode();
-            assert_eq!(mode & 0o777, 0o600);
+            let new = folder.with_file_name("any-new-file");
+            fs::write(&new, b"").unwrap();
+            let new = fs::metadata(new).unwrap().permissions().mode();
+            assert_eq!(mode, new);
         }
         let _ = staged;
         looked.set(looked.get() + 1);

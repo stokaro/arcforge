@@ -28,8 +28,8 @@ each data-block checksum that the cabinet stores and marks files whose blocks
 lack a checksum as unverified. CAB has no checksum over decoded bytes.
 Authenticode signature presence is displayed when recognized. ArcForge
 does not authenticate the signer. File attributes are displayed and not
-applied to extracted files. A time has no time zone, and `--preserve-metadata`
-restores it as [local time of this computer](zip-browser.md#restoring-times).
+applied to extracted files. A time has no time zone and is restored
+as [local time of this computer](zip-browser.md#restoring-times).
 
 ## Create a standalone CAB
 

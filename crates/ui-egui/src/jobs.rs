@@ -4032,6 +4032,7 @@ fn prepare_transfer(
             let options = ExtractionOptions {
                 placement: arcforge_core::archive::Placement::NewDirectory,
                 preserve_metadata: true,
+                access: arcforge_core::archive::OutputAccess::Held,
                 files: arcforge_core::archive::ConflictChoice::KeepBoth,
                 folders: arcforge_core::archive::ConflictChoice::Merge,
                 selected_by_rule,

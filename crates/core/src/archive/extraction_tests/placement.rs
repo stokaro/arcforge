@@ -23,7 +23,10 @@ impl Fixture {
         output
     }
 
-    fn extract_with(&self, options: &ExtractionOptions) -> Result<ExtractionReport, ArchiveError> {
+    pub(super) fn extract_with(
+        &self,
+        options: &ExtractionOptions,
+    ) -> Result<ExtractionReport, ArchiveError> {
         let destination = match options.placement {
             Placement::ExistingDirectory => self.existing_root(),
             Placement::NewDirectory => self.output(),
@@ -198,7 +201,7 @@ pub(super) fn extended_time(seconds: u32) -> Vec<u8> {
 }
 
 #[test]
-fn preserve_metadata_restores_known_times_after_descendants_and_limits_permissions() {
+fn preserve_metadata_restores_known_times_after_descendants_and_exact_permissions() {
     let date = 1_600_000_000;
     let fixture = Fixture::new(&[
         Entry {
@@ -211,7 +214,7 @@ fn preserve_metadata_restores_known_times_after_descendants_and_limits_permissio
             ..Entry::directory("new/")
         },
         Entry {
-            mode: 0o040000,
+            mode: 0o041751,
             extra: extended_time(date + 4),
             ..Entry::directory("new/deep/")
         },
@@ -353,7 +356,7 @@ fn preserve_metadata_restores_known_times_after_descendants_and_limits_permissio
                 .permissions()
                 .mode()
                 & 0o7777,
-            0o755
+            0o777
         );
         assert_eq!(
             fs::metadata(root.join("new/deep"))
@@ -361,7 +364,7 @@ fn preserve_metadata_restores_known_times_after_descendants_and_limits_permissio
                 .permissions()
                 .mode()
                 & 0o7777,
-            0o700
+            0o751
         );
     }
 }
@@ -613,7 +616,7 @@ fn a_new_tree_reuses_one_locked_stage_and_still_refuses_a_name_collision() {
     if !homes.new_tree(&root) {
         assert!(
             homes
-                .try_shared_directory(&root, ("", "standalone"))
+                .try_shared_directory(&root, ("", "standalone"), 0o700)
                 .unwrap()
                 .is_none()
         );
@@ -630,7 +633,7 @@ fn a_new_tree_reuses_one_locked_stage_and_still_refuses_a_name_collision() {
     };
     assert!(stages().is_empty());
     let place = |parent: &Dir, path, leaf, warnings: &mut Vec<String>| {
-        create_output_directory(parent, (path, leaf), (true, false), &homes, warnings)
+        create_output_directory(parent, (path, leaf), (true, false, 0o700), &homes, warnings)
     };
     let Ok(CreatedDirectory::Pinned(first)) = place(&root, "", "first", &mut warnings) else {
         panic!("missing folder handle");
@@ -678,11 +681,16 @@ fn preserve_metadata_publishes_folders_exclusively_and_preserves_keep_both_metad
     let root = Dir::open_ambient_dir(fixture.output(), ambient_authority()).unwrap();
     let mut warnings = Vec::new();
     let homes = StageHomes::new(&fixture.output());
-    let error =
-        match create_output_directory(&root, ("", "docs"), (true, false), &homes, &mut warnings) {
-            Ok(_) => panic!("an existing folder was overwritten"),
-            Err(error) => error,
-        };
+    let error = match create_output_directory(
+        &root,
+        ("", "docs"),
+        (true, false, 0o700),
+        &homes,
+        &mut warnings,
+    ) {
+        Ok(_) => panic!("an existing folder was overwritten"),
+        Err(error) => error,
+    };
     assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
     assert!(warnings.is_empty());
     assert_eq!(fs::read_dir(fixture.output()).unwrap().count(), 1);
@@ -733,10 +741,15 @@ fn metadata_directory_creation_refuses_existing_files_and_junctions() {
     let mut warnings = Vec::new();
     let homes = StageHomes::new(&output);
     for name in ["file", "junction", "dangling"] {
-        let error =
-            create_output_directory(&root, ("", name), (true, false), &homes, &mut warnings)
-                .map(|_| ())
-                .unwrap_err();
+        let error = create_output_directory(
+            &root,
+            ("", name),
+            (true, false, 0o700),
+            &homes,
+            &mut warnings,
+        )
+        .map(|_| ())
+        .unwrap_err();
         assert_eq!(
             error.kind(),
             io::ErrorKind::AlreadyExists,
@@ -1278,7 +1291,7 @@ fn a_new_tree_rejects_a_replaced_stage_and_leaves_the_replacement_untouched() {
     if !homes.new_tree(&root) {
         assert!(
             homes
-                .try_shared_directory(&root, ("", "standalone"))
+                .try_shared_directory(&root, ("", "standalone"), 0o700)
                 .unwrap()
                 .is_none()
         );
@@ -1287,7 +1300,7 @@ fn a_new_tree_rejects_a_replaced_stage_and_leaves_the_replacement_untouched() {
     }
     assert!(
         homes
-            .try_shared_directory(&root, ("", "first"))
+            .try_shared_directory(&root, ("", "first"), 0o700)
             .unwrap()
             .is_some()
     );
@@ -1304,7 +1317,11 @@ fn a_new_tree_rejects_a_replaced_stage_and_leaves_the_replacement_untouched() {
     fs::rename(&stage, output.join("moved")).unwrap();
     std::os::unix::fs::symlink("first", &stage).unwrap();
     fs::write(output.join("first/proof"), b"keep").unwrap();
-    assert!(homes.try_shared_directory(&root, ("", "second")).is_err());
+    assert!(
+        homes
+            .try_shared_directory(&root, ("", "second"), 0o700)
+            .is_err()
+    );
     let warnings = homes.take_warnings();
     assert!(
         warnings
@@ -1326,22 +1343,23 @@ fn a_new_tree_keeps_a_local_stage_for_different_group_or_acl_inheritance() {
     let homes = StageHomes::new(&output);
     assert!(
         homes
-            .try_shared_directory(&root, ("", "old"))
+            .try_shared_directory(&root, ("", "old"), 0o700)
             .unwrap()
             .is_none()
     );
     if !homes.new_tree(&root) {
         assert!(
             homes
-                .try_shared_directory(&root, ("", "standalone"))
+                .try_shared_directory(&root, ("", "standalone"), 0o700)
                 .unwrap()
                 .is_none()
         );
         assert_eq!(fs::read_dir(&output).unwrap().count(), 0);
         return;
     }
-    let Some(CreatedDirectory::Pinned(parent)) =
-        homes.try_shared_directory(&root, ("", "parent")).unwrap()
+    let Some(CreatedDirectory::Pinned(parent)) = homes
+        .try_shared_directory(&root, ("", "parent"), 0o700)
+        .unwrap()
     else {
         panic!("missing folder handle");
     };
@@ -1350,7 +1368,7 @@ fn a_new_tree_keeps_a_local_stage_for_different_group_or_acl_inheritance() {
     fs::set_permissions(&path, fs::Permissions::from_mode(mode ^ 0o2000)).unwrap();
     assert!(
         homes
-            .try_shared_directory(&parent, ("parent", "sgid"))
+            .try_shared_directory(&parent, ("parent", "sgid"), 0o700)
             .unwrap()
             .is_none()
     );
@@ -1365,7 +1383,7 @@ fn a_new_tree_keeps_a_local_stage_for_different_group_or_acl_inheritance() {
     .unwrap();
     assert!(
         homes
-            .try_shared_directory(&parent, ("parent", "child"))
+            .try_shared_directory(&parent, ("parent", "child"), 0o700)
             .unwrap()
             .is_none()
     );
@@ -1373,7 +1391,7 @@ fn a_new_tree_keeps_a_local_stage_for_different_group_or_acl_inheritance() {
     let CreatedDirectory::Pinned(child) = create_output_directory(
         &parent,
         ("parent", "child"),
-        (true, false),
+        (true, false, 0o700),
         &homes,
         &mut warnings,
     )
@@ -2617,7 +2635,8 @@ fn a_mark_set_by_path_gets_the_staged_copy_below_the_destination() {
         WriteKind::New.marked_path("sub", "a.txt").as_deref(),
         Some("sub/a.txt")
     );
-    let (stage, file) = ReplacementStage::new(&dir, &homes.absolute("sub"), &homes, false).unwrap();
+    let (stage, file) =
+        ReplacementStage::new(&dir, &homes.absolute("sub"), &homes, (false, 0o600)).unwrap();
     let how = WriteKind::Replace {
         stage,
         choice: ConflictChoice::Replace,

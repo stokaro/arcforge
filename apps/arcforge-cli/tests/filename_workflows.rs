@@ -201,7 +201,13 @@ fn unresolved_placement_returns_revision_bound_resolution_options_without_output
     let result = failure(cli(
         "extract",
         &fixture.source(),
-        &["--json", "--output", destination.to_str().unwrap()],
+        &[
+            "--json",
+            "--names",
+            "stop",
+            "--output",
+            destination.to_str().unwrap(),
+        ],
     ));
     assert_eq!(
         result["data"]["error"]["kind"],
@@ -224,6 +230,20 @@ fn unresolved_placement_returns_revision_bound_resolution_options_without_output
     );
     assert!(!destination.exists());
     assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 1);
+
+    // Without that option it is extracted, and the report has the guess.
+    let options = ["--json", "--output", destination.to_str().unwrap()];
+    let result = success(cli("extract", &fixture.source(), &options));
+    let guessed = &result["data"]["report"]["guessed_names"];
+    if cfg!(target_os = "linux") {
+        // The file has the bytes of the archive, which nobody had to guess.
+        assert!(guessed.is_null(), "{result}");
+    } else {
+        assert_eq!(guessed.as_array().unwrap().len(), 1, "{result}");
+        assert_eq!(guessed[0]["entry_id"], 0);
+        assert_eq!(guessed[0]["encoding"], "cp437");
+    }
+    assert_eq!(fs::read_dir(&destination).unwrap().count(), 2);
 }
 
 /// The name is read in Windows-1251, so accepting it as CP437 would change it.
@@ -235,7 +255,8 @@ fn a_provisional_name_in_another_code_page_is_not_offered_as_cp437() {
     fs::write(&source, installer).unwrap();
     let destination = fixture.0.join("output");
     let output = destination.to_str().unwrap();
-    let result = failure(cli("extract", &source, &["--json", "--output", output]));
+    let strict = ["--json", "--names", "stop", "--output", output];
+    let result = failure(cli("extract", &source, &strict));
     let entry = &result["data"]["filename_resolution"]["entries"][0];
     assert_eq!(entry["display"], "Привет.txt");
     assert_eq!(entry["accept_current_cp437"], Value::Null);

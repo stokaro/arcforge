@@ -57,7 +57,7 @@ const MAX_NAME: usize = 0x1_0000;
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extract files with filesystem defaults. The format records no times or attributes.",
+    "Extract files as any new files. The format records no times or attributes.",
     &[EXTRACT_DEFAULT],
 );
 

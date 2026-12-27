@@ -493,9 +493,20 @@ pub(crate) struct Extract {
     /// Leave out folders that would stay empty
     #[arg(long)]
     pub skip_empty_folders: bool,
-    /// Restore the times and safe permissions the archive has
-    #[arg(long)]
+    /// Restore the exact permissions, and report what could not be restored
+    ///
+    /// Files and folders get the times and permissions of the archive anyway,
+    /// as from tar and unzip, and the umask takes some permissions away. With
+    /// this option it does not. The report counts the restored times and
+    /// permissions, and names those that the disk cannot store.
+    #[arg(long, conflicts_with = "private")]
     pub preserve_metadata: bool,
+    /// Give only yourself access to the extracted files and folders
+    ///
+    /// Files get the mode 0600 and folders 0700, whatever the archive and the
+    /// umask say. On Windows the folder decides, as always.
+    #[arg(long)]
+    pub private: bool,
     /// Do not mark the files as downloaded
     ///
     /// The system then does not check them before they run. By default the mark

@@ -1225,16 +1225,17 @@ fn save_planned(
         existing.as_ref(),
         (source.as_file(), &session.path),
     )?;
-    // A new file starts private to its owner. A self-extracting archive
-    // saved as one stays a program its owner can run, as its source was; a
-    // replaced file keeps its own permissions.
+    // A self-extracting archive that is saved as a new file stays a program
+    // that can be run by those who can read it, as its source was. A replaced
+    // file keeps its own permissions.
     #[cfg(unix)]
     if existing.is_none() && session.start != 0 {
         use std::os::unix::fs::PermissionsExt;
         if source.as_file().metadata()?.permissions().mode() & 0o100 != 0 {
-            file.try_clone()?
-                .into_std()
-                .set_permissions(std::fs::Permissions::from_mode(0o700))?;
+            let file = file.try_clone()?.into_std();
+            let mode = file.metadata()?.permissions().mode() & 0o777;
+            let run = (mode & 0o444) >> 2;
+            file.set_permissions(std::fs::Permissions::from_mode(mode | run))?;
         }
     }
     crate::durable::sync_all(&file)?;

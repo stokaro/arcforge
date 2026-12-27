@@ -127,11 +127,12 @@ Without attributes, bsdtar gives a folder the mode 0644, and nobody can enter
 it. bsdtar is the `tar` of macOS and Windows. Archives of earlier builds have no
 attributes, and a save leaves the entries that it keeps as they are.
 
-**Extract with Metadata** (`--preserve-metadata`) restores the permissions with
-the [rules of ZIP](zip-browser.md#restoring-extraction-metadata): no privileged bits and no
-write access for others ([#1151](https://github.com/stokaro/arcforge/issues/1151)).
+Extraction restores the permissions with the
+[rules of all formats](zip-browser.md#times-and-permissions-of-what-is-extracted):
+less the umask and without the privileged bits
+([#1151](https://github.com/stokaro/arcforge/issues/1151)).
 An archive that Windows made has no Unix permissions. A read-only file gets 0444
-from it, and everything else has the default of the destination. On Windows the
+from it, and everything else has those of any new file or folder. On Windows the
 destination supplies permissions, and attributes such as Hidden are not applied.
 
 A save that would put new bytes into an existing plaintext block of an

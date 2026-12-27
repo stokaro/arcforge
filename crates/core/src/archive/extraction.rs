@@ -28,14 +28,15 @@ use super::apple_double_index::{
 };
 #[cfg(unix)]
 use super::destination::path_is;
+#[cfg(unix)]
+use super::destination::private_directory_builder;
 #[cfg(any(not(unix), test))]
 use super::destination::same_directory;
-use super::destination::{
-    DestinationParent, directory_identity, is_directory, private_directory_builder,
-};
+use super::destination::{DestinationParent, directory_builder, directory_identity, is_directory};
 use super::free_space::{self, SpaceGuard};
 use super::inventory::verify_view_revision;
 use super::names::Quoted;
+use super::native_names::{native, native_length, planned_name};
 use super::network_flush::{self, Volume};
 use super::placement::{
     BlockReason, ConflictChoice, Decision, ExistingKind, MAX_KEEP_BOTH, SkipReason, decide,
@@ -49,7 +50,8 @@ use super::{
     AppleDoubleAction, AppleDoubleChoice, AppleDoubleContent, AppleDoubleItem, AppleDoubleOf,
     AppleDoubleOutcome, AppleDoubleSkip, AppleDoubleTarget, ArchiveCapability, ArchiveEntry,
     ArchiveError, ArchiveSnapshot, CancellationToken, DownloadMark, EntryAccess, EntryId,
-    EntryKind, EntryLink, EntryStream, MetadataOperation, MetadataPolicy, ModifiedTime, NameState,
+    EntryKind, EntryLink, EntryStream, FilenameChoice, FilenameEncoding, MetadataOperation,
+    MetadataPolicy, ModifiedTime, NameCandidate, NameCandidateId, NameResolution, NameState,
     SEQUESTERED_FOLDER, StreamLimits, StreamProgress, StreamedEntry, begin_stream,
 };
 
@@ -113,7 +115,7 @@ pub use streaming::{StreamedExtraction, StreamedReport, extract_archive_streamin
 #[cfg(target_os = "macos")]
 #[path = "extraction_promise_replace.rs"]
 mod promise_replace;
-use metadata::{AppliedMetadata, Restored};
+use metadata::{AppliedMetadata, Restored, Usual};
 pub use metadata::{
     ExtractionEntryMetadata, ExtractionMetadataItem, ExtractionMetadataReport,
     ExtractionPermissionsAction, ExtractionTimeAction,
@@ -317,6 +319,11 @@ pub struct ExtractionReport {
     /// the one in the archive.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub changed_names: Vec<ChangedName>,
+    /// Entries whose names the archive has in an unknown encoding. On Linux a
+    /// file gets the bytes that a TAR or a ZIP from Unix has, and is not one
+    /// of these.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub guessed_names: Vec<GuessedName>,
     /// How many entries were written below the destination although their path
     /// in the archive starts at the root of a disk, or without its empty, `.`
     /// and `..` parts.
@@ -474,12 +481,34 @@ pub enum Placement {
     ExistingDirectory,
 }
 
+/// Who gets access to what an extraction writes (#1159). On Windows the
+/// destination decides.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum OutputAccess {
+    /// The permissions of the archive, less the umask, and those of any new
+    /// file where the archive has none, as other programs give them.
+    #[default]
+    Usual,
+    /// Only the owner: files get the mode 0600 and folders 0700.
+    Private,
+    /// As `Usual`, in a folder that is private itself: the owner can always
+    /// read the files and remove the folders, because they are copied from
+    /// there.
+    Held,
+}
+
 /// How extraction lays out its output and treats paths that already exist.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ExtractionOptions {
     pub placement: Placement,
-    /// Restore representable modification times and safe permissions on output.
+    /// Restore the exact permissions, whatever the umask is, and check and
+    /// count them and the times on every output.
     pub preserve_metadata: bool,
+    /// Who has access to the files and folders on Unix.
+    pub access: OutputAccess,
+    /// Leave the files the time of the extraction. Without it they get the
+    /// time that the archive has, as from other programs.
+    pub new_times: bool,
     /// Write every file directly into the destination, without the archive's
     /// folders.
     pub flatten: bool,
@@ -525,6 +554,8 @@ impl Default for ExtractionOptions {
         Self {
             placement: Placement::NewDirectory,
             preserve_metadata: false,
+            access: OutputAccess::Usual,
+            new_times: false,
             flatten: false,
             skip_empty_folders: false,
             files: ConflictChoice::Stop,
@@ -654,6 +685,9 @@ pub struct ExtractionPreview {
     /// Outputs that get another name than in the archive.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub changed_names: Vec<ChangedName>,
+    /// See [`ExtractionReport::guessed_names`].
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub guessed_names: Vec<GuessedName>,
     /// See [`ExtractionReport::relative_paths`].
     #[serde(skip_serializing_if = "is_zero")]
     pub relative_paths: u64,
@@ -736,7 +770,7 @@ pub(super) fn plan_conversion_paths(
     cancel: &CancellationToken,
 ) -> Result<ExtractionPlan, ArchiveError> {
     prepare_plan(
-        &Below::of(snapshot, &ExtractionSelection::All, NameChoice::Change).snapshot,
+        &Below::in_archive(snapshot).snapshot,
         &ExtractionSelection::All,
         limits,
         cancel,
@@ -991,7 +1025,7 @@ fn export_entry_to(
         &target.parent,
         &target.parent_path,
         &homes,
-        true,
+        (true, super::destination::NEW_FILE),
     )
     .map_err(|error| match error {
         StageError::Unavailable(reason) => ArchiveError::Unsupported(format!(
@@ -1415,11 +1449,83 @@ impl From<&ExtractionOptions> for Layout<'_> {
     }
 }
 
+/// An entry that was written under a name that ArcForge had to guess, because
+/// the archive does not say the encoding or has two names (#1156).
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct GuessedName {
+    pub entry_id: EntryId,
+    /// The name as it was read.
+    pub path: String,
+    /// The encoding it was read in. `None` for a name that is shown with the
+    /// numbers of its bytes.
+    pub encoding: Option<FilenameEncoding>,
+    /// The two headers of a ZIP entry have different names. This is the one of
+    /// the central directory, which other programs take.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub two_names: bool,
+}
+
+impl GuessedName {
+    fn of(entry: &ArchiveEntry) -> Option<Self> {
+        (entry.name.state != NameState::Resolved).then(|| Self {
+            entry_id: entry.id,
+            path: entry.name.display.clone(),
+            encoding: entry.name.encoding,
+            two_names: entry.name.state == NameState::Conflict,
+        })
+    }
+}
+
+/// Which of the names of a ZIP entry is the one that the list shows.
+fn shown_representation(name: &NameResolution) -> NameCandidateId {
+    let shown = |candidate: &&NameCandidate| candidate.display == name.display;
+    name.candidates.iter().find(shown).map_or_else(
+        || NameCandidateId::CentralRaw(name.encoding.unwrap_or(FilenameEncoding::Cp437)),
+        |candidate| candidate.id,
+    )
+}
+
+/// What to say about names that were guessed: how many there are, why, and how
+/// they were read.
+pub fn guessed_names_text(names: &[GuessedName]) -> Option<String> {
+    let (two_names, unknown): (Vec<_>, Vec<_>) = names.iter().partition(|name| name.two_names);
+    let mut text = Vec::new();
+    if let Some(first) = unknown.first() {
+        let (names_are, they) = match unknown.len() {
+            1 => ("1 name is".to_owned(), "It was"),
+            count => (format!("{count} names are"), "They were"),
+        };
+        let how = match first.encoding {
+            Some(encoding) if unknown.iter().all(|name| name.encoding == first.encoding) => {
+                format!("read as {}", encoding.codec().label)
+            }
+            _ => "written as the list shows them".to_owned(),
+        };
+        text.push(format!(
+            "{names_are} in an encoding that the archive does not say. {they} {how}."
+        ));
+    }
+    match two_names.len() {
+        0 => {}
+        1 => text.push(
+            "1 entry has two different names in the archive. The one that the list shows was used."
+                .to_owned(),
+        ),
+        count => text.push(format!(
+            "{count} entries have two different names in the archive. The ones that the list shows were used."
+        )),
+    }
+    (!text.is_empty()).then(|| text.join(" "))
+}
+
 /// An archive with the paths its entries have below a destination.
 struct Below<'a> {
     snapshot: Cow<'a, ArchiveSnapshot>,
     /// The entries whose path in the archive is another one.
     changed: HashSet<EntryId>,
+    /// The entries whose name the archive has in an encoding that it does not
+    /// say, and that is taken as it is shown.
+    guessed: Vec<GuessedName>,
 }
 
 impl<'a> Below<'a> {
@@ -1435,10 +1541,50 @@ impl<'a> Below<'a> {
         selection: &ExtractionSelection,
         names: NameChoice,
     ) -> Self {
+        Self::new(snapshot, selection, names, true)
+    }
+
+    /// The paths that all entries get in another archive. There a name has to
+    /// be text, and one that is not known stops the work.
+    fn in_archive(snapshot: &'a ArchiveSnapshot) -> Self {
+        let all = &ExtractionSelection::All;
+        Self::new(snapshot, all, NameChoice::Change, false)
+    }
+
+    fn new(
+        snapshot: &'a ArchiveSnapshot,
+        selection: &ExtractionSelection,
+        names: NameChoice,
+        on_disk: bool,
+    ) -> Self {
         let mut changed = HashMap::new();
+        let mut ids = HashSet::new();
+        let mut guessed = Vec::new();
+        let provider = &*snapshot.capabilities().provider;
         if names == NameChoice::Change {
             let mut look = |entry: &ArchiveEntry| {
-                changed.extend(relative_name(entry).map(|name| (entry.id, name)));
+                // A representation that the user chose and that is not there
+                // is no guess. The plan refuses it.
+                let chosen = snapshot.policy.choice_for(entry.id).representation;
+                let on_disk =
+                    on_disk && (chosen.is_none() || entry.name.state == NameState::Resolved);
+                let native = if on_disk {
+                    planned_name(entry, provider)
+                } else {
+                    None
+                };
+                if on_disk && native.is_none() {
+                    guessed.extend(GuessedName::of(entry));
+                }
+                let shown = native.as_deref().unwrap_or(&entry.name.display);
+                if let Some(below) = relative_path(shown, entry.kind) {
+                    ids.insert(entry.id);
+                    changed.insert(entry.id, below);
+                } else if let Some(name) = native {
+                    changed.insert(entry.id, name);
+                } else if on_disk && entry.name.state != NameState::Resolved {
+                    changed.insert(entry.id, entry.name.display.clone());
+                }
             };
             match selection {
                 // One item of many, as a drag asks for.
@@ -1452,28 +1598,47 @@ impl<'a> Below<'a> {
         if changed.is_empty() {
             return Self {
                 snapshot: Cow::Borrowed(snapshot),
-                changed: HashSet::new(),
+                changed: ids,
+                guessed,
             };
         }
-        let mut ids = HashSet::with_capacity(changed.len());
         let entries = (snapshot.entries.iter())
             .map(|entry| {
                 let name = changed.remove(&entry.id);
-                if name.is_some() {
-                    ids.insert(entry.id);
+                let chosen = snapshot.policy.choice_for(entry.id).representation;
+                let known = on_disk && name.is_some() && chosen.is_none();
+                let mut entry =
+                    entry.for_extraction(name.unwrap_or_else(|| entry.name.display.clone()));
+                if known {
+                    entry.name.state = NameState::Resolved;
                 }
-                entry.for_extraction(name.unwrap_or_else(|| entry.name.display.clone()))
+                entry
             })
             .collect();
+        let mut named = snapshot.with_entries(entries);
+        // The reader refuses an entry with two names until one is chosen. The
+        // extraction takes the one that the list shows.
+        for id in guessed.iter().filter(|name| name.two_names) {
+            if let Some(entry) = snapshot.entry(id.entry_id) {
+                let choice = FilenameChoice {
+                    representation: Some(shown_representation(&entry.name)),
+                    ..FilenameChoice::default()
+                };
+                named.policy.entries.insert(id.entry_id, choice);
+            }
+        }
         Self {
-            snapshot: Cow::Owned(snapshot.with_entries(entries)),
+            snapshot: Cow::Owned(named),
             changed: ids,
+            guessed,
         }
     }
 
-    /// `report` with the number of its entries that have a changed path.
+    /// `report` with the number of its entries that have a changed path, and
+    /// with the names that were guessed.
     fn counted(&self, mut report: ExtractionReport) -> ExtractionReport {
         report.relative_paths = written_below(&self.changed, &report);
+        report.guessed_names.clone_from(&self.guessed);
         report
     }
 
@@ -1514,8 +1679,11 @@ pub(super) fn has_relative_name(entry: &ArchiveEntry) -> bool {
 
 /// The name of `entry` below a destination, when it is not that of the archive.
 fn relative_name(entry: &ArchiveEntry) -> Option<String> {
-    let name = &*entry.name.display;
-    let directory = entry.kind == EntryKind::Directory;
+    relative_path(&entry.name.display, entry.kind)
+}
+
+fn relative_path(name: &str, kind: EntryKind) -> Option<String> {
+    let directory = kind == EntryKind::Directory;
     let path = if directory {
         name.strip_suffix('/').unwrap_or(name)
     } else {
@@ -2911,8 +3079,9 @@ pub(super) fn validate_unix_path(
     let Err(refused) = validate_portable_path(entry_id, path, limits) else {
         return Ok(());
     };
-    let held =
-        |component: &str| !matches!(component, "" | "." | ".." | "._.") && component.len() <= 255;
+    let held = |component: &str| {
+        !matches!(component, "" | "." | ".." | "._.") && native_length(component) <= 255
+    };
     let drive = matches!(path.as_bytes(), [b'a'..=b'z' | b'A'..=b'Z', b':', b'/', ..]);
     if !drive
         && path.len() <= limits.max_path_bytes
@@ -3778,10 +3947,10 @@ fn preview_selected(
                 entries.push(ExtractionMetadataItem {
                     entry_id: entry.entry_id,
                     path: entry.path.clone(),
-                    metadata: ExtractionEntryMetadata::from_entry(entry_by_id(
-                        snapshot,
-                        entry.entry_id,
-                    )?),
+                    metadata: ExtractionEntryMetadata::from_entry(
+                        entry_by_id(snapshot, entry.entry_id)?,
+                        options.access,
+                    ),
                 });
             }
         }
@@ -3802,6 +3971,7 @@ fn preview_selected(
         blocked: walk.blocked,
         changed_names: plan.changed_names,
         relative_paths,
+        guessed_names: below.guessed.clone(),
         total_bytes: plan.total_bytes,
         metadata,
         metadata_policy: options.metadata_policy(snapshot),
@@ -3976,7 +4146,7 @@ fn guard_source(
     }
     let mut options = OpenOptions::new();
     options.read(true).follow(FollowSymlinks::No);
-    let is_source = match directory.open_with(name, &options) {
+    let is_source = match directory.open_with(native(name), &options) {
         Ok(file) => source.contains(&Handle::from_file(file.into_std())?)?,
         // A file this process cannot open is not the archive it is reading.
         Err(_) => false,
@@ -4028,17 +4198,19 @@ fn open_beneath(root: &Dir, path: &str) -> Option<Dir> {
         .map(Dir::from_std_file)
 }
 
-fn create_beneath(root: &Dir, path: &str) -> io::Result<Option<File>> {
-    Ok(beneath(root, path, Beneath::Create)?.map(File::from_std))
+fn create_beneath(root: &Dir, path: &str, mode: u32) -> io::Result<Option<File>> {
+    Ok(beneath(root, path, Beneath::Create(mode))?.map(File::from_std))
 }
 
 #[derive(Clone, Copy)]
 enum Beneath {
     Search,
-    Create,
+    /// With these permissions, less the umask.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    Create(u32),
 }
 
-/// Open an existing directory or create an exclusive, private file in one
+/// Open an existing directory or create an exclusive file in one
 /// lookup. Only fall back for unsupported calls and paths that need a walk.
 /// In particular, never retry a creation that found a conflicting name.
 fn beneath(root: &Dir, path: &str, intent: Beneath) -> io::Result<Option<std::fs::File>> {
@@ -4060,9 +4232,9 @@ fn beneath(root: &Dir, path: &str, intent: Beneath) -> io::Result<Option<std::fs
         let search = OFlags::RDONLY | OFlags::DIRECTORY;
         let (flags, mode) = match intent {
             Beneath::Search => (search, Mode::empty()),
-            Beneath::Create => (
+            Beneath::Create(mode) => (
                 OFlags::RDWR | OFlags::CREATE | OFlags::EXCL,
-                Mode::RUSR | Mode::WUSR,
+                Mode::from_bits_truncate(mode as _),
             ),
         };
         let flags = flags | OFlags::CLOEXEC;
@@ -4076,7 +4248,13 @@ fn beneath(root: &Dir, path: &str, intent: Beneath) -> io::Result<Option<std::fs
             }
             let resolve =
                 ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS;
-            match openat2(root, path, flags | OFlags::NOFOLLOW, mode, resolve) {
+            match openat2(
+                root,
+                &*native(path),
+                flags | OFlags::NOFOLLOW,
+                mode,
+                resolve,
+            ) {
                 Err(Errno::NOSYS) => {
                     MISSING.store(true, Ordering::Relaxed);
                     return Ok(None);
@@ -4092,7 +4270,7 @@ fn beneath(root: &Dir, path: &str, intent: Beneath) -> io::Result<Option<std::fs
                 return Ok(None);
             }
             // NOFOLLOW_ANY also covers the leaf. Adding NOFOLLOW is invalid.
-            rustix::fs::openat(root, path, flags | OFlags::NOFOLLOW_ANY, mode)
+            rustix::fs::openat(root, &*native(path), flags | OFlags::NOFOLLOW_ANY, mode)
         };
         match result {
             Ok(fd) => Ok(Some(fd.into())),
@@ -4166,7 +4344,9 @@ fn directory_needs_staging(
     options.preserve_metadata
         && entry
             .and_then(|id| snapshot.entry(id))
-            .is_some_and(|entry| ExtractionEntryMetadata::from_entry(entry).has_restorable_fields())
+            .is_some_and(|entry| {
+                ExtractionEntryMetadata::from_entry(entry, options.access).has_restorable_fields()
+            })
 }
 
 /// The folders with metadata of a new destination below `parent` that
@@ -4701,7 +4881,7 @@ fn extract_selected<'s>(
         )?;
         target
             .parent
-            .create_dir_with(&target.leaf, &private_directory_builder())
+            .create_dir_with(&target.leaf, &root_builder(options))
             .map_err(|error| {
                 if error.kind() == io::ErrorKind::AlreadyExists {
                     target.exists_error()
@@ -4776,6 +4956,7 @@ fn extract_selected<'s>(
         kept_both: Vec::new(),
         changed_names: Vec::new(),
         relative_paths: 0,
+        guessed_names: Vec::new(),
         relative_links: 0,
         outputs: Vec::new(),
         skipped: plan.skipped.clone(),
@@ -4946,6 +5127,12 @@ fn extract_selected<'s>(
         finish_directory_metadata(&mut waiting, &root_dir, None, &mut report, || {
             check_job(started, limits, cancel)
         })?;
+        // A folder comes before those in it, which need the access to it.
+        #[cfg(unix)]
+        while let Some(folder) = placer.unfinished.pop() {
+            check_job(started, limits, cancel)?;
+            folder.finish(&root_dir);
+        }
         report.crc32_verified = crc32_verified;
         Ok(())
     })();
@@ -4989,6 +5176,11 @@ fn extract_selected<'s>(
         report.error = Some(error);
     }
     Ok(report)
+}
+
+/// Makes the new folder that an extraction writes into.
+fn root_builder(options: &ExtractionOptions) -> cap_std::fs::DirBuilder {
+    directory_builder(Usual::of(None, true, options).to_create())
 }
 
 /// The paths where the outputs of an extraction went that did not get those
@@ -5135,7 +5327,7 @@ impl<'p> Output<'_, 'p> {
         let restore = self
             .options
             .preserve_metadata
-            .then(|| ExtractionEntryMetadata::from_entry(archived))
+            .then(|| ExtractionEntryMetadata::from_entry(archived, self.options.access))
             .filter(|metadata| metadata.has_restorable_fields());
         let placed =
             self.placer
@@ -5186,7 +5378,8 @@ impl<'p> Output<'_, 'p> {
         let restore = self
             .options
             .preserve_metadata
-            .then(|| ExtractionEntryMetadata::from_entry(archived));
+            .then(|| ExtractionEntryMetadata::from_entry(archived, self.options.access));
+        let usual = Usual::of(Some(archived), false, self.options);
         // A hard link or copy may name this file: keep its identity.
         let track = self.links.is_source(entry.entry_id);
         let (parent, name) = split_path(&entry.path);
@@ -5216,7 +5409,7 @@ impl<'p> Output<'_, 'p> {
                 (&staging, staged),
                 &directory,
                 (&parent_actual, name),
-                restore,
+                (restore, usual),
                 track,
             )?
         {
@@ -5228,7 +5421,7 @@ impl<'p> Output<'_, 'p> {
             &directory,
             (&parent_actual, name, &entry.path),
             time,
-            track,
+            (track, usual.to_create()),
         )? {
             FileTarget::Skip(reason) => {
                 self.report.skipped.push(SkippedOutput {
@@ -5253,6 +5446,7 @@ impl<'p> Output<'_, 'p> {
             replacing: matches!(how, WriteKind::Replace { .. }),
         });
         let mut applied_metadata: Option<AppliedMetadata> = None;
+        let mut restored = Restored::default();
         let mut applied_apple_double = Vec::new();
         let before = stream.totals().bytes_written;
         let copied = (|| -> Result<bool, ArchiveError> {
@@ -5363,6 +5557,8 @@ impl<'p> Output<'_, 'p> {
             applied_apple_double = self.apple.apply_to_file(&entry.path, &file);
             if let Some(metadata) = restore {
                 applied_metadata = Some(metadata.restore_file(&file, &output_path));
+            } else {
+                restored = usual.finish_file(&file);
             }
             // A replacement is flushed before it is renamed over the
             // existing file, so a crash cannot leave an empty file in
@@ -5508,7 +5704,6 @@ impl<'p> Output<'_, 'p> {
             WriteKind::New => copied?,
         };
         self.crc32_verified &= verified;
-        let mut restored = Restored::default();
         if let Some(applied) = applied_metadata {
             restored = applied.restored();
             applied.report(self.report);
@@ -5556,12 +5751,13 @@ impl Output<'_, '_> {
         (staging, staged): (&spool::Staging, spool::Staged),
         directory: &Dir,
         (parent_actual, name): (&str, &str),
-        restore: Option<ExtractionEntryMetadata>,
+        (restore, usual): (Option<ExtractionEntryMetadata>, Usual),
         track: bool,
     ) -> Result<Option<bool>, ArchiveError> {
         let time = entry_by_id(self.snapshot, entry.entry_id)?.modified_time;
         let verified = staged.verified;
         let mut applied_metadata = None;
+        let mut restored = Restored::default();
         let mut applied_apple_double = Vec::new();
         let mut taken_apple_double = Vec::new();
         let moved = (|| -> Result<Moved, ArchiveError> {
@@ -5579,8 +5775,13 @@ impl Output<'_, '_> {
             }
             (applied_apple_double, taken_apple_double) =
                 self.apple.apply_to_staged(&entry.path, file);
+            // It was made in a private folder, with access for its owner.
+            #[cfg(unix)]
+            usual.open_up(file)?;
             if let Some(metadata) = restore {
                 applied_metadata = Some(metadata.restore_file(file, &planned_path));
+            } else {
+                restored = usual.finish_file(file);
             }
             #[cfg(target_os = "macos")]
             if let Some(acl) = arcforge_platform_fs::inherited_acl(directory, false)? {
@@ -5615,7 +5816,6 @@ impl Output<'_, '_> {
         self.placer.made_file(&staged.file);
         let output_path = join(parent_actual, &written);
         self.crc32_verified &= verified;
-        let mut restored = Restored::default();
         if let Some(applied) = applied_metadata {
             restored = applied.restored();
             applied.report(self.report);
@@ -5937,6 +6137,10 @@ struct Placer<'a> {
     created: HashSet<String>,
     /// The handle obtained when the current explicit folder was created.
     new_explicit_directory: Option<(EntryId, Dir)>,
+    /// The folders of this extraction that get their time, or lose the access
+    /// that the archive does not give, after everything in them.
+    #[cfg(unix)]
+    unfinished: Vec<UnfinishedFolder>,
     /// Live handles for a native promise's current directory and its parents.
     promised_directories: Option<HashMap<String, Handle>>,
     /// The one existing file explicitly approved for a Finder replacement.
@@ -5944,6 +6148,27 @@ struct Placer<'a> {
     reviewed_replacement: Option<promise_replace::ReviewedFile>,
     /// Where stages go when a destination folder cannot hold them.
     homes: std::rc::Rc<StageHomes>,
+}
+
+/// A folder that this extraction made and that waits for its contents.
+#[cfg(unix)]
+struct UnfinishedFolder {
+    path: String,
+    identity: links::Identity,
+    usual: Usual,
+}
+
+#[cfg(unix)]
+impl UnfinishedFolder {
+    /// Leave alone what has its name if that is another folder now.
+    fn finish(&self, root: &Dir) {
+        if let Ok(directory) = open_path(root, &self.path)
+            && let Ok(metadata) = directory.dir_metadata()
+            && links::Identity::from_metadata(&metadata) == self.identity
+        {
+            self.usual.finish_directory(&directory);
+        }
+    }
 }
 
 enum FileTarget {
@@ -6029,6 +6254,8 @@ impl<'a> Placer<'a> {
             folders: HashMap::new(),
             created: HashSet::new(),
             new_explicit_directory: None,
+            #[cfg(unix)]
+            unfinished: Vec::new(),
             promised_directories: pin_promised_directories.then(HashMap::new),
             #[cfg(target_os = "macos")]
             reviewed_replacement: None,
@@ -6206,6 +6433,9 @@ impl<'a> Placer<'a> {
         marker: &mut Marker<'_>,
     ) -> Result<Option<String>, ArchiveError> {
         let restore = directory_needs_staging(self.options, self.snapshot, entry_id);
+        let entry = entry_id.and_then(|id| self.snapshot.entry(id));
+        let usual = Usual::of(entry, true, self.options);
+        let mode = usual.to_create();
         let require_pin = self.promised_directories.is_some();
         let homes = std::rc::Rc::clone(&self.homes);
         for _ in 0..3 {
@@ -6213,7 +6443,7 @@ impl<'a> Placer<'a> {
                 match create_output_directory(
                     directory,
                     (parent_actual, name),
-                    (restore, require_pin),
+                    (restore, require_pin, mode),
                     &homes,
                     &mut report.warnings,
                 ) {
@@ -6224,7 +6454,7 @@ impl<'a> Placer<'a> {
                         self.mark_created_directory(
                             directory,
                             (parent_actual, name),
-                            entry_id.filter(|_| restore),
+                            (entry_id.filter(|_| restore), usual),
                             marker,
                             created,
                         )?;
@@ -6252,7 +6482,7 @@ impl<'a> Placer<'a> {
                         create_output_directory(
                             directory,
                             (parent_actual, candidate),
-                            (restore, require_pin),
+                            (restore, require_pin, mode),
                             &homes,
                             &mut report.warnings,
                         )
@@ -6274,7 +6504,7 @@ impl<'a> Placer<'a> {
                     self.mark_created_directory(
                         directory,
                         (parent_actual, &written.0),
-                        entry_id.filter(|_| restore),
+                        (entry_id.filter(|_| restore), usual),
                         marker,
                         written.1,
                     )?;
@@ -6300,12 +6530,25 @@ impl<'a> Placer<'a> {
         &mut self,
         parent: &Dir,
         (_parent_path, name): (&str, &str),
-        _entry: Option<EntryId>,
+        (_entry, usual): (Option<EntryId>, Usual),
         marker: &mut Marker<'_>,
         created: CreatedDirectory,
     ) -> Result<(), ArchiveError> {
+        #[cfg(not(unix))]
+        let _ = usual;
         match created {
-            CreatedDirectory::Direct => marker.directory(&open_search_directory(parent, name)?)?,
+            CreatedDirectory::Direct => {
+                let directory = open_search_directory(parent, name)?;
+                marker.directory(&directory)?;
+                #[cfg(unix)]
+                if usual.waits() && !self.options.preserve_metadata {
+                    self.unfinished.push(UnfinishedFolder {
+                        path: join(_parent_path, name),
+                        identity: links::Identity::from_metadata(&directory.dir_metadata()?),
+                        usual,
+                    });
+                }
+            }
             #[cfg(any(
                 target_os = "macos",
                 target_os = "linux",
@@ -6314,6 +6557,14 @@ impl<'a> Placer<'a> {
             ))]
             CreatedDirectory::Pinned(directory) => {
                 marker.directory(&directory)?;
+                #[cfg(unix)]
+                if usual.waits() && !self.options.preserve_metadata {
+                    self.unfinished.push(UnfinishedFolder {
+                        path: join(_parent_path, name),
+                        identity: links::Identity::from_metadata(&directory.dir_metadata()?),
+                        usual,
+                    });
+                }
                 if let Some(promised) = &mut self.promised_directories {
                     promised.insert(join(_parent_path, name), directory_identity(&directory)?);
                 }
@@ -6333,16 +6584,16 @@ impl<'a> Placer<'a> {
         Ok(())
     }
 
-    /// Open the file to write at `name`. `readable` also allows reading
-    /// its identity on Windows.
+    /// Open the file to write at `name`, a new one with the permissions
+    /// `mode`. `readable` also allows reading its identity on Windows.
     fn open_file(
         &mut self,
         directory: &Dir,
         place: (&str, &str, &str),
         time: ModifiedTime,
-        readable: bool,
+        (readable, mode): (bool, u32),
     ) -> Result<FileTarget, ArchiveError> {
-        let target = self.open_target(directory, place, time, readable)?;
+        let target = self.open_target(directory, place, time, (readable, mode))?;
         if let FileTarget::Write { file, .. } = &target {
             self.made_file(file);
         }
@@ -6354,11 +6605,11 @@ impl<'a> Placer<'a> {
         directory: &Dir,
         (parent_actual, name, planned): (&str, &str, &str),
         time: ModifiedTime,
-        readable: bool,
+        (readable, mode): (bool, u32),
     ) -> Result<FileTarget, ArchiveError> {
         #[cfg(any(unix, windows))]
         if self.options.whole_files {
-            let (hidden, file) = create_hidden_file(directory)?;
+            let (hidden, file) = create_hidden_file(directory, mode)?;
             return Ok(FileTarget::Write {
                 file,
                 name: name.to_owned(),
@@ -6382,7 +6633,7 @@ impl<'a> Placer<'a> {
         let create_first = true;
         #[cfg(unix)]
         if create_first {
-            match create_file_with_read(directory, name, readable) {
+            match create_file_with_read(directory, name, readable, mode) {
                 Ok(file) => {
                     return Ok(FileTarget::Write {
                         file,
@@ -6400,7 +6651,7 @@ impl<'a> Placer<'a> {
                 if self.reviewed_replacement.is_some() {
                     return Err(ArchiveError::DestinationChanged);
                 }
-                match create_file_with_read(directory, name, readable) {
+                match create_file_with_read(directory, name, readable, mode) {
                     Ok(file) => {
                         return Ok(FileTarget::Write {
                             file,
@@ -6425,12 +6676,13 @@ impl<'a> Placer<'a> {
                     let folder = self.homes.absolute(parent_actual);
                     #[cfg(target_os = "macos")]
                     let staged = if self.reviewed_replacement.is_some() {
-                        ReplacementStage::new_reviewed(directory, &folder)
+                        ReplacementStage::new_reviewed(directory, &folder, mode)
                     } else {
-                        ReplacementStage::new(directory, &folder, &self.homes, false)
+                        ReplacementStage::new(directory, &folder, &self.homes, (false, mode))
                     };
                     #[cfg(not(target_os = "macos"))]
-                    let staged = ReplacementStage::new(directory, &folder, &self.homes, false);
+                    let staged =
+                        ReplacementStage::new(directory, &folder, &self.homes, (false, mode));
                     match staged {
                         Ok((stage, file)) => Ok(FileTarget::Write {
                             file,
@@ -6450,7 +6702,7 @@ impl<'a> Placer<'a> {
                 Decision::KeepBoth => {
                     let place = (parent_actual, name, planned);
                     let (written, file) = self.keep_both(place, false, |candidate| {
-                        create_file_with_read(directory, candidate, readable)
+                        create_file_with_read(directory, candidate, readable, mode)
                     })?;
                     Ok(FileTarget::Write {
                         file,
@@ -6544,10 +6796,10 @@ impl<'a> Placer<'a> {
                     let expected = Handle::from_file(file.try_clone()?.into_std())?;
                     #[cfg(unix)]
                     let renamed = verify_named_file(stage, staged, &expected)
-                        .and_then(|()| stage.rename(staged, directory, name));
+                        .and_then(|()| stage.rename(staged, directory, native(name)));
                     #[cfg(windows)]
                     let renamed = arcforge_platform_fs::replace_open_file(file, directory, name);
-                    if verify_named_file(directory, name, &expected).is_ok() {
+                    if verify_named_file(directory, &*native(name), &expected).is_ok() {
                         return Ok(Moved::Replaced);
                     }
                     if matches!(&renamed, Err(error) if error.kind() == io::ErrorKind::CrossesDevices)
@@ -6643,13 +6895,15 @@ fn rename_exclusive(stage: &Dir, staged: &str, directory: &Dir, name: &str) -> i
     {
         use crate::archive::post_action::lacks_exclusive_rename;
         let flags = rustix::fs::RenameFlags::NOREPLACE;
-        rustix::fs::renameat_with(stage, staged, directory, name, flags).map_err(|error| {
-            if lacks_exclusive_rename(error) {
-                io::ErrorKind::Unsupported.into()
-            } else {
-                error.into()
-            }
-        })
+        rustix::fs::renameat_with(stage, staged, directory, &*native(name), flags).map_err(
+            |error| {
+                if lacks_exclusive_rename(error) {
+                    io::ErrorKind::Unsupported.into()
+                } else {
+                    error.into()
+                }
+            },
+        )
     }
 }
 
@@ -6658,12 +6912,14 @@ fn rename_exclusive(stage: &Dir, staged: &str, directory: &Dir, name: &str) -> i
 /// one.
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
 fn rename_over_empty(stage: &Dir, staged: &str, directory: &Dir, name: &str) -> io::Result<()> {
-    let empty = create_file_with_read(directory, name, false)?;
-    stage.rename(staged, directory, name).inspect_err(|_| {
-        if empty.metadata().is_ok_and(|empty| empty.len() == 0) {
-            let _ = remove_temporary(directory, name, &empty);
-        }
-    })
+    let empty = create_file_with_read(directory, name, false, 0o600)?;
+    stage
+        .rename(staged, directory, native(name))
+        .inspect_err(|_| {
+            if empty.metadata().is_ok_and(|empty| empty.len() == 0) {
+                let _ = remove_temporary(directory, name, &empty);
+            }
+        })
 }
 
 /// [`rename_over_empty`] for a folder. A folder replaces only an empty one, so
@@ -6675,20 +6931,22 @@ fn rename_over_empty_folder(
     directory: &Dir,
     name: &str,
 ) -> io::Result<()> {
-    directory.create_dir_with(name, &private_directory_builder())?;
-    stage.rename(staged, directory, name).inspect_err(|_| {
-        // This removes only an empty folder.
-        let _ = directory.remove_dir(name);
-    })
+    directory.create_dir_with(native(name), &private_directory_builder())?;
+    stage
+        .rename(staged, directory, native(name))
+        .inspect_err(|_| {
+            // This removes only an empty folder.
+            let _ = directory.remove_dir(native(name));
+        })
 }
 
 /// A new file under a hidden name in `directory`, which gets its own name by
 /// a rename.
 #[cfg(any(unix, windows))]
-fn create_hidden_file(directory: &Dir) -> io::Result<(String, File)> {
+fn create_hidden_file(directory: &Dir, mode: u32) -> io::Result<(String, File)> {
     for _ in 0..100 {
         let name = random_stage_name(".arcforge-extract-", ".part")?;
-        match create_movable_file(directory, &name) {
+        match create_movable_file(directory, &name, mode) {
             Ok(file) => return Ok((name, file)),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(error) => return Err(error),
@@ -6699,14 +6957,14 @@ fn create_hidden_file(directory: &Dir) -> io::Result<(String, File)> {
 
 /// A new file that is renamed when it is complete.
 #[cfg(unix)]
-fn create_movable_file(directory: &Dir, name: &str) -> io::Result<File> {
-    create_file_with_read(directory, name, true)
+fn create_movable_file(directory: &Dir, name: &str, mode: u32) -> io::Result<File> {
+    create_file_with_read(directory, name, true, mode)
 }
 
 /// A new file open for exclusive writing and renaming, as a replacement's
 /// copy is.
 #[cfg(windows)]
-fn create_movable_file(directory: &Dir, name: &str) -> io::Result<File> {
+fn create_movable_file(directory: &Dir, name: &str, _mode: u32) -> io::Result<File> {
     use cap_std::fs::OpenOptionsExt as _;
     let mut options = OpenOptions::new();
     options
@@ -6716,18 +6974,25 @@ fn create_movable_file(directory: &Dir, name: &str) -> io::Result<File> {
         .follow(FollowSymlinks::No)
         .access_mode(arcforge_platform_fs::STAGED_ACCESS)
         .share_mode(arcforge_platform_fs::REPLACEMENT_SHARING);
-    directory.open_with(name, &options)
+    directory.open_with(native(name), &options)
 }
 
-fn create_file_with_read(directory: &Dir, name: &str, readable: bool) -> io::Result<File> {
+/// Create the file `name` with the permissions `mode`, from which the system
+/// takes the umask.
+fn create_file_with_read(
+    directory: &Dir,
+    name: &str,
+    readable: bool,
+    #[cfg_attr(not(unix), allow(unused_variables))] mode: u32,
+) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options.read(readable).write(true).create_new(true);
     #[cfg(unix)]
     {
         use cap_std::fs::OpenOptionsExt;
-        options.mode(0o600);
+        options.mode(mode);
     }
-    directory.open_with(name, &options)
+    directory.open_with(native(name), &options)
 }
 
 enum CreatedDirectory {
@@ -6743,11 +7008,12 @@ enum CreatedDirectory {
     PublishedAclFailure(Dir, io::Error),
 }
 
-/// Create folder `name` in `parent`, the output folder at `parent_path`.
+/// Create folder `name` in `parent`, the output folder at `parent_path`, with
+/// the permissions `mode`, from which the system takes the umask.
 fn create_output_directory(
     parent: &Dir,
     (_parent_path, name): (&str, &str),
-    (restore, require_pin): (bool, bool),
+    (restore, require_pin, mode): (bool, bool, u32),
     _homes: &StageHomes,
     _warnings: &mut Vec<String>,
 ) -> io::Result<CreatedDirectory> {
@@ -6758,7 +7024,7 @@ fn create_output_directory(
             (_parent_path, name),
             _homes,
             _warnings,
-            require_pin,
+            (require_pin, mode),
         );
     }
     #[cfg(windows)]
@@ -6781,7 +7047,7 @@ fn create_output_directory(
         }
         debug_assert!(!restore);
     }
-    parent.create_dir_with(name, &private_directory_builder())?;
+    parent.create_dir_with(native(name), &directory_builder(mode))?;
     Ok(CreatedDirectory::Direct)
 }
 
@@ -6791,10 +7057,10 @@ fn create_pinned_directory(
     (parent_path, name): (&str, &str),
     homes: &StageHomes,
     warnings: &mut Vec<String>,
-    require_pin: bool,
+    (require_pin, mode): (bool, u32),
 ) -> io::Result<CreatedDirectory> {
     if !require_pin
-        && let Some(created) = homes.try_shared_directory(parent, (parent_path, name))?
+        && let Some(created) = homes.try_shared_directory(parent, (parent_path, name), mode)?
     {
         return Ok(created);
     }
@@ -6809,12 +7075,12 @@ fn create_pinned_directory(
             // extracted, but its time and permissions are not restored,
             // because another account could swap it before they are set.
             homes.note_unavailable(parent, &folder, &message);
-            parent.create_dir_with(name, &private_directory_builder())?;
+            parent.create_dir_with(native(name), &directory_builder(mode))?;
             return Ok(CreatedDirectory::Direct);
         }
         Err(StageError::Io(error)) => return Err(error),
     };
-    let result = publish_directory(&stage.directory, parent, (parent_path, name));
+    let result = publish_directory(&stage.directory, parent, (parent_path, name), mode);
     stage.finish_cleanup(parent, warnings);
     result
 }
@@ -6824,13 +7090,14 @@ fn publish_directory(
     scratch: &Dir,
     parent: &Dir,
     (_parent_path, name): (&str, &str),
+    mode: u32,
 ) -> io::Result<CreatedDirectory> {
     use cap_std::fs::MetadataExt;
 
     // Acquire the directory handle before anyone can reach it at its final
     // name. Nothing already at that name can be overwritten by this rename.
     const OUTPUT: &str = stage::OUTPUT;
-    scratch.create_dir_with(OUTPUT, &private_directory_builder())?;
+    scratch.create_dir_with(OUTPUT, &directory_builder(mode))?;
     let pinned = scratch.open_dir_nofollow(OUTPUT)?;
     let rename = || match rename_exclusive(scratch, OUTPUT, parent, name) {
         Err(error) if error.kind() == io::ErrorKind::Unsupported => {
@@ -7370,7 +7637,7 @@ fn linux_stage_permissions(filesystem: u32) -> bool {
 
 /// Open a directory for identity checks and named child lookups.
 fn open_search_directory(parent: &Dir, leaf: &str) -> io::Result<Dir> {
-    let opened = parent.open_dir_nofollow(leaf);
+    let opened = parent.open_dir_nofollow(native(leaf));
     // cap-std refuses a name that leaves `parent` with the same error kind,
     // so only a plain name is opened again without it.
     #[cfg(target_os = "macos")]
@@ -7385,7 +7652,7 @@ fn open_search_directory(parent: &Dir, leaf: &str) -> io::Result<Dir> {
         // A mode or ACL can deny listing while allowing named child access.
         const O_EXEC: OFlags = OFlags::from_bits_retain(0x4000_0000);
         let flags = O_EXEC | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-        let fd = openat(parent, leaf, flags, Mode::empty())?;
+        let fd = openat(parent, &*native(leaf), flags, Mode::empty())?;
         return Ok(Dir::from_std_file(fd.into()));
     }
     opened
@@ -7406,7 +7673,7 @@ fn set_stage_mode(
         // cap-std pins directories with O_PATH on Linux. Use a readable
         // handle to the same inode where the filesystem permits it.
         let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-        match openat(_parent, _leaf, flags, Mode::empty()) {
+        match openat(_parent, &*native(_leaf), flags, Mode::empty()) {
             Ok(readable) => {
                 let open = fstat(directory)?;
                 let named = fstat(&readable)?;
@@ -7463,21 +7730,22 @@ impl ReplacementStage {
         destination: &Dir,
         destination_path: &Path,
         _homes: &StageHomes,
-        _private: bool,
+        (_private, mode): (bool, u32),
     ) -> Result<(Self, File), StageError> {
         #[cfg(unix)]
         {
             if private_stage_volume(destination)? {
                 let scratch =
                     PrivateStage::new(destination, destination_path, ".arcforge-extract-", _homes)?;
-                return Self::open_payload(scratch, destination, stage::PAYLOAD);
+                return Self::open_payload(scratch, destination, stage::PAYLOAD, mode);
             }
-            let (leaf, file) = create_hidden_file(destination)?;
+            let (leaf, file) = create_hidden_file(destination, mode)?;
             let path = destination_path.join(&leaf);
             Ok((Self::Beside { leaf, path }, file))
         }
         #[cfg(not(unix))]
         {
+            let _ = mode;
             for _ in 0..100 {
                 let leaf = random_stage_name(".arcforge-extract-", ".part")?;
                 let mut options = OpenOptions::new();
@@ -7514,8 +7782,9 @@ impl ReplacementStage {
         scratch: PrivateStage,
         destination: &Dir,
         payload: &'static str,
+        mode: u32,
     ) -> Result<(Self, File), StageError> {
-        match create_file_with_read(&scratch.directory, payload, true) {
+        match create_file_with_read(&scratch.directory, payload, true, mode) {
             Ok(file) => Ok((Self::Private { scratch, payload }, file)),
             Err(error) => Err(scratch.setup_error(destination, error).into()),
         }
@@ -7524,7 +7793,7 @@ impl ReplacementStage {
     /// Keep a potentially displaced original out of temporary session
     /// folders, whose contents are removed after the process ends.
     #[cfg(target_os = "macos")]
-    fn new_reviewed(destination: &Dir, path: &Path) -> Result<(Self, File), StageError> {
+    fn new_reviewed(destination: &Dir, path: &Path, mode: u32) -> Result<(Self, File), StageError> {
         if stage::exposure(destination)?.is_some() {
             return Err(io::Error::other(ArchiveError::DestinationChanged).into());
         }
@@ -7533,7 +7802,7 @@ impl ReplacementStage {
             destination,
             ".arcforge-extract-",
         )?;
-        Self::open_payload(scratch, destination, stage::REVIEWED_PAYLOAD)
+        Self::open_payload(scratch, destination, stage::REVIEWED_PAYLOAD, mode)
     }
 
     /// The staged copy's path below the extraction root, where `parent` is
@@ -7652,8 +7921,8 @@ fn finish_replace(
     #[cfg(windows)]
     let renamed = arcforge_platform_fs::replace_open_file(file, directory, name);
     #[cfg(not(windows))]
-    let renamed = stage_directory.rename(temp, directory, name);
-    if verify_named_file(directory, name, &expected).is_ok() {
+    let renamed = stage_directory.rename(temp, directory, native(name));
+    if verify_named_file(directory, &*native(name), &expected).is_ok() {
         return Ok(ReplacementOutcome::Published);
     }
     renamed?;
@@ -7670,12 +7939,12 @@ fn remove_temporary(_directory: &Dir, _temp: &str, file: &File) -> io::Result<()
     #[cfg(not(windows))]
     {
         let ours = Handle::from_file(file.try_clone()?.into_std())?;
-        verify_named_file(_directory, _temp, &ours)?;
+        verify_named_file(_directory, &*native(_temp), &ours)?;
         // A rejected rename may have left an inherited deny-delete rule
         // on our temporary file. Remove it through the verified handle.
         #[cfg(target_os = "macos")]
         arcforge_platform_fs::clear_staging_acl(file)?;
-        _directory.remove_file(_temp)
+        _directory.remove_file(native(_temp))
     }
 }
 

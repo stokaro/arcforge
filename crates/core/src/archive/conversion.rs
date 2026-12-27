@@ -390,7 +390,7 @@ fn conversion_effects(
             effect(
                 Feature::Permissions,
                 Action::Drop,
-                "Omit permissions, ownership and ACLs. Extraction of the output uses destination defaults.",
+                "Omit permissions, ownership and ACLs. Files extracted from the output get the permissions of any new file.",
             )
         },
         effect(

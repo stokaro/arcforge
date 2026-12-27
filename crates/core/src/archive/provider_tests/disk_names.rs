@@ -317,7 +317,7 @@ mod bytes {
     }
 
     #[test]
-    fn a_zip_and_a_tar_have_the_bytes_and_other_formats_a_readable_name() {
+    fn a_zip_and_a_tar_have_the_bytes_and_give_them_back() {
         let place = TempArchive::new(b"");
         let root = place.directory.join("in");
         raw_tree(&root);
@@ -327,10 +327,27 @@ mod bytes {
             let report = create(&root, &archive, format, false)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             assert_eq!(report.files, 5, "{name}");
+            assert!(report.is_complete(), "{name}");
             let renamed = (report.notes.iter())
                 .filter(|item| item.note == NoteKind::NameReadable)
-                .count();
-            assert_eq!(renamed, if holds_bytes { 0 } else { 4 }, "{name}");
+                .map(|item| item.path.as_str())
+                .collect::<BTreeSet<_>>();
+            let out = place.directory.join(format!("{name}-out"));
+            extract(&archive, &out);
+            if holds_bytes {
+                assert!(renamed.is_empty(), "{name}: {renamed:?}");
+                assert_eq!(files(&out.join("in")), files(&root), "{name}");
+                continue;
+            }
+            assert!(renamed.contains("in/caf\u{e9}.txt_"), "{name}: {renamed:?}");
+            let found = files(&out.join("in"));
+            assert_eq!(found["caf\u{e9}.txt".as_bytes()], b"utf-8", "{name}");
+            assert_eq!(found["caf\u{e9}.txt_".as_bytes()], b"latin", "{name}");
+            assert_eq!(
+                found["d\u{e9}partement/caf\u{e9}.txt".as_bytes()],
+                b"both",
+                "{name}"
+            );
         }
     }
 

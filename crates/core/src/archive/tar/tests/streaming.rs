@@ -147,19 +147,17 @@ fn items(root: &Path, metadata: bool) -> Vec<String> {
             };
             if metadata && !kind.is_symlink() {
                 let stat = fs::metadata(&full).unwrap();
-                // A folder without an entry, or whose entry has no time,
-                // has the time it was made, and its mode stays private.
                 #[cfg(unix)]
-                let restored = {
+                {
                     use std::os::unix::fs::PermissionsExt as _;
                     let mode = stat.permissions().mode() & 0o7777;
                     line.push_str(&format!(" mode {mode:o}"));
-                    !kind.is_dir() || mode != 0o700
-                };
-                #[cfg(not(unix))]
-                let restored = !kind.is_dir();
-                if restored {
-                    line.push_str(&format!(" time {:?}", stat.modified().unwrap()));
+                }
+                // What has no time in the archive has the time it was made.
+                let time = stat.modified().unwrap();
+                let made = time.elapsed().is_ok_and(|age| age.as_secs() < 3600);
+                if !made && (cfg!(unix) || !kind.is_dir()) {
+                    line.push_str(&format!(" time {time:?}"));
                 }
                 #[cfg(target_os = "macos")]
                 line.push_str(&format!(" attributes {:?}", attributes(&full)));
@@ -205,8 +203,8 @@ fn same_tree(
     let indexed = indexed(&path, &index, options).unwrap();
     let streamed = streamed(&path, &stream, options).unwrap();
     assert_eq!(
-        items(&stream, options.preserve_metadata),
-        items(&index, options.preserve_metadata),
+        items(&stream, true),
+        items(&index, true),
         "{name}: {streamed:?}"
     );
     assert_eq!(streamed.report.status, indexed.status, "{name}");
@@ -218,8 +216,8 @@ fn same_tree(
         self::streamed(&path, &second, options).unwrap();
     }
     assert_eq!(
-        items(&second, options.preserve_metadata),
-        items(&index, options.preserve_metadata),
+        items(&second, true),
+        items(&index, true),
         "{name} on a disk with second names"
     );
     // The revision is the one an open of the same file has.
@@ -874,17 +872,31 @@ fn damage_inside_the_first_member_leaves_the_file_to_the_open() {
 
 #[test]
 fn a_refusal_before_anything_is_written_leaves_no_folder() {
-    let folder = Folder::new();
-    // A name that needs an encoding choice, in a folder made for it.
+    // The first member is larger than the limit, in a folder made for it.
+    let small = ExtractionLimits {
+        stream: super::super::super::StreamLimits {
+            max_entry_bytes: 16,
+            ..ExtractionLimits::default().stream
+        },
+        ..ExtractionLimits::default()
+    };
     let mut raw = Raw::default();
-    raw.header(&super::fixtures::Header::new(
-        Magic::Ustar,
-        b"dir/caf\xe9.txt",
-        b'0',
-        0,
-    ));
-    let path = folder.write("latin.tar", &raw.end());
-    not_written(&path, &folder.path("latin-out"));
+    raw.file(Magic::Ustar, "dir/large.txt", &[b'x'; 32]);
+    let folder = Folder::new();
+    let path = folder.write("large.tar", &raw.end());
+    let output = folder.path("large-out");
+    let refused = streamed_within(
+        &path,
+        &output,
+        &ExtractionOptions::default(),
+        &small,
+        (&CancellationToken::new(), &mut |_| {}),
+    );
+    assert!(
+        matches!(refused, Err(_) | Ok(StreamedExtraction::NotStreamed(_))),
+        "{refused:?}"
+    );
+    assert!(!output.exists());
 }
 
 #[test]
