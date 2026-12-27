@@ -1,0 +1,148 @@
+name: Usual permissions of extracted files and new archives
+
+# For #1149 and #1159: what the Finder, tar and Explorer make of ArcForge's
+# archives, and ArcForge of theirs, on real macOS and Windows.
+on:
+  push:
+    branches: [probe/usual-permissions-1159]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: probe-usual-permissions-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  programs:
+    name: Programs (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target: aarch64-apple-darwin
+          - runner: macos-26
+            target: aarch64-apple-darwin
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target }}
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+      PYTHONUTF8: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: probe-usual-permissions-${{ matrix.runner }}
+      - name: Build the command line
+        run: cargo build --locked --target "$TARGET" -p arcforge-cli --all-features
+      - name: Compare with the programs of the system
+        run: |
+          python=python3; extension=
+          if [[ "$RUNNER_OS" == Windows ]]; then python=python; extension=.exe; fi
+          "$python" -B scripts/probe_usual_permissions.py "target/$TARGET/debug/afc$extension" "$RUNNER_TEMP/usual-permissions" 2>&1 | tee "$RUNNER_TEMP/usual-permissions.txt"
+          test "${PIPESTATUS[0]}" -eq 0
+      - name: Check metadata as CI does
+        if: ${{ !cancelled() }}
+        run: |
+          python=python3; extension=
+          if [[ "$RUNNER_OS" == Windows ]]; then python=python; extension=.exe; fi
+          "$python" -B scripts/verify_extraction_metadata.py --cli "target/$TARGET/debug/afc$extension"
+      - name: Run the tests of this branch
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test --locked --target "$TARGET" -p arcforge-core --all-features --lib --no-fail-fast -- \
+            usual_permissions sevenz_permissions changing_inputs disk_names names_not_text left_out converted_links naming native_names created_links extraction
+          cargo test --locked --target "$TARGET" -p arcforge-cli --all-features --no-fail-fast
+          cargo test --locked --target "$TARGET" -p arcforge-ui-egui --all-features --lib --no-fail-fast -- extraction new_archive conversion filename
+          if [[ "$RUNNER_OS" == macOS ]]; then cargo test --locked --target "$TARGET" -p arcforge-shortcuts-macos; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: usual-permissions-${{ matrix.runner }}
+          path: |
+            ${{ runner.temp }}/usual-permissions.txt
+            ${{ runner.temp }}/usual-permissions/report.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  services:
+    name: Services of the Finder (${{ matrix.variant }})
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [full, app-store]
+    runs-on: macos-15
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+      VARIANT: ${{ matrix.variant }}
+      PACKAGE_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - name: Select the AppKit toolbar SDK for macOS packages
+        run: |
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          printf 'DEVELOPER_DIR=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.variant == 'full' && 'macos-full' || 'macos-app-store' }}
+          save-if: false
+      - name: Package the application
+        run: |
+          options=()
+          if [[ "$VARIANT" == app-store ]]; then options=(--variant app-store); fi
+          cargo xtask package --target "$TARGET" "${options[@]}"
+          bundles=(dist*/*.zip)
+          printf '%s\n' "${bundles[@]}"
+          for bundle in "${bundles[@]}"; do ditto -x -k "$bundle" "$RUNNER_TEMP/unpacked"; done
+          apps=("$RUNNER_TEMP"/unpacked/*/ArcForge.app)
+          test "${#apps[@]}" -eq 1
+          test -d "${apps[0]}"
+          codesign --display --entitlements - --xml "${apps[0]}" | plutil -convert json -o - - || true
+          printf 'PROBE_APP=%s\n' "${apps[0]}" >> "$GITHUB_ENV"
+      - name: Extract and compress through the services of Finder
+        run: |
+          swiftc -warnings-as-errors scripts/probe_finder_services.swift -o "$RUNNER_TEMP/finder-services"
+          options=()
+          if [[ "$VARIANT" == app-store ]]; then options=(sandboxed); fi
+          "$RUNNER_TEMP/finder-services" "$PROBE_APP" "$RUNNER_TEMP/services" "${options[@]}"
+      - name: Extract in the sandbox, with and without a review of the metadata
+        if: ${{ !cancelled() && matrix.variant == 'app-store' }}
+        run: |
+          xcrun swift scripts/capture_macos_settings_activity.swift "$PROBE_APP" "$RUNNER_TEMP/services/sandbox" app-store-extraction
+          jq '{default_mode, reviewed_mode, failures}' "$RUNNER_TEMP/services/sandbox/report.json"
+          jq -e '.default_mode == "755" and .reviewed_mode == "777" and .failures == []' "$RUNNER_TEMP/services/sandbox/report.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: finder-services-${{ matrix.variant }}
+          path: ${{ runner.temp }}/services/
+          if-no-files-found: warn
+          retention-days: 7
