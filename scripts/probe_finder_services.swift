@@ -61,9 +61,10 @@ func click(_ element: AXUIElement) throws {
     for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] { mouse(type, target) }
 }
 
-func run(_ tool: String, _ arguments: [String]) throws {
+func run(_ tool: String, _ arguments: [String], in directory: URL? = nil) throws {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: tool)
+    if let directory { process.currentDirectoryURL = directory }
     process.arguments = arguments
     try process.run()
     process.waitUntilExit()
@@ -90,7 +91,14 @@ try Data("Finder service fixture\n".utf8).write(to: first)
 try Data("A second selected file\n".utf8).write(to: second)
 // The first file can be run, so that the service has a mode to give back.
 try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: first.path)
-try run("/usr/bin/zip", ["-q", "-j", archive.path, first.path])
+// Finder extracts directly into the chosen directory. Give the fixture
+// its own top-level folder, separate from the files used for compression.
+let input = output.appendingPathComponent("Input", isDirectory: true)
+let payload = input.appendingPathComponent("Finder payload", isDirectory: true)
+try manager.createDirectory(at: payload, withIntermediateDirectories: true)
+try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: payload.path)
+try manager.copyItem(at: first, to: payload.appendingPathComponent(first.lastPathComponent))
+try run("/usr/bin/zip", ["-qr", archive.path, payload.lastPathComponent], in: input)
 func mode(_ url: URL) throws -> String {
     let attributes = try manager.attributesOfItem(atPath: url.path)
     return String((attributes[.posixPermissions] as? NSNumber)?.intValue ?? 0, radix: 8)
@@ -233,10 +241,13 @@ do {
     let places = [files, output, home] + ["Documents", "Desktop", "Downloads"].map { home.appendingPathComponent($0) }
     let extracted = try wait("The extracted folder was not found in \(places.map(\.path))") { () -> URL? in
         places.lazy.flatMap { (try? manager.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? [] }
-            .first { $0.lastPathComponent.hasPrefix("-Finder") && $0.lastPathComponent.hasSuffix("-extracted") }
+            .first { $0.lastPathComponent == payload.lastPathComponent }
     }
     print("Extracted to", extracted.path)
     let script = extracted.appendingPathComponent(first.lastPathComponent)
+    guard try Data(contentsOf: script) == Data(contentsOf: first) else {
+        throw Failure("The extracted script differs from the original")
+    }
     let extractedModes = [try mode(extracted), try mode(script)]
     print("Extract with ArcForge: folder \(extractedModes[0]), file \(extractedModes[1])")
     guard extractedModes == ["755", "755"] else { throw Failure("Expected 755 for both") }
