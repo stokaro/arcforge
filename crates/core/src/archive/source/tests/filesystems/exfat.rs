@@ -139,6 +139,31 @@ fn a_damaged_folder_does_not_hide_the_others() {
     }
 }
 
+/// The records of exFAT have checksums, so other data in a folder gives no
+/// names, and none of it needs an encoding.
+#[test]
+fn other_data_in_an_exfat_folder_gives_no_names() {
+    let noise = super::fat::noise(512);
+    let text = b"A text that was written over the folder. ".repeat(13);
+    let mut hidden = noise.clone();
+    hidden[0] = 0;
+    for other in [&noise, &text[..512].to_vec(), &hidden] {
+        let (_f, doc, found) = changed(|data| {
+            data[cluster(8)..cluster(8) + 512].copy_from_slice(other);
+        });
+        assert_eq!(names(&doc), NAMES[..3]);
+        assert!(found.is_empty(), "{found:?}");
+        assert!(doc.session.damage().unwrap().contains("“Cards”"));
+    }
+    // Behind a sound set, the set stays.
+    let (_f, doc, found) = changed(|data| {
+        data[cluster(8) + 96..cluster(8) + 512].copy_from_slice(&noise[..416]);
+    });
+    assert_eq!(names(&doc), NAMES);
+    assert!(found.is_empty(), "{found:?}");
+    assert!(doc.session.damage().unwrap().contains("“Cards”"));
+}
+
 #[test]
 fn records_that_a_reader_can_skip_say_nothing_about_damage() {
     let (_f, doc, found) = changed(|data| {

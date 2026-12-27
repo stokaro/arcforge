@@ -57,50 +57,59 @@ impl Items {
         let mut hidden = 0;
         // Records after a kind that ArcForge does not know belong to it.
         let mut skipped = false;
-        tree.records(ix, folder, |tree, ix, at, record| {
-            // The bits say "in use" and "belongs to the record before".
-            if record[0] & 0xc0 == 0xc0 {
-                match &mut set {
-                    Some(found) => {
-                        found.data.extend_from_slice(record);
-                        if found.is_complete()
-                            && let Some(found) = set.take()
-                        {
-                            if !found.has_layout() {
-                                wrong = Some(INCOMPLETE);
-                            } else if !self.item(ix, tree, folder, &found)? {
-                                hidden += 1;
+        tree.records(ix, folder, |tree, ix, start, records| {
+            for (i, record) in records.iter().enumerate() {
+                let at = start + 32 * i as u64;
+                // The bits say "in use" and "belongs to the record before".
+                if record[0] & 0xc0 == 0xc0 {
+                    match &mut set {
+                        Some(found) => {
+                            found.data.extend_from_slice(record);
+                            if found.is_complete()
+                                && let Some(found) = set.take()
+                            {
+                                if !found.has_layout() {
+                                    wrong = Some(INCOMPLETE);
+                                } else if !self.item(ix, tree, folder, &found)? {
+                                    hidden += 1;
+                                }
                             }
                         }
+                        None if !skipped => wrong = Some(INCOMPLETE),
+                        None => {}
                     }
-                    None if !skipped => wrong = Some(INCOMPLETE),
-                    None => {}
+                    continue;
                 }
-                return Ok(true);
-            }
-            if set.take().is_some() {
-                wrong = Some(INCOMPLETE);
-            }
-            skipped = false;
-            match record[0] {
-                0 => return Ok(false),
-                // Deleted or otherwise unused.
-                1..=0x7f => {}
-                0x85 if (2..=18).contains(&record[1]) => {
-                    set = Some(Set {
-                        at,
-                        count: record[1].into(),
-                        data: record.to_vec(),
-                    });
+                if set.take().is_some() {
+                    wrong = Some(INCOMPLETE);
                 }
-                0x85 => wrong = Some(INCOMPLETE),
-                // The label, the bitmap and the table of capital letters.
-                0x81..=0x83 if folder.id.is_none() => self.system(ix, tree, record)?,
-                // A kind that a reader may skip.
-                kind if kind & 0x20 != 0 => skipped = true,
-                _ => {
-                    skipped = true;
-                    wrong = Some("it has a record of a kind that ArcForge does not know");
+                skipped = false;
+                match record[0] {
+                    0 => {
+                        // Nothing in use can follow the end.
+                        if records[i..].iter().any(|record| record[0] & 0x80 != 0) {
+                            wrong = Some("it has records behind its end");
+                        }
+                        return Ok(false);
+                    }
+                    // Deleted: a known kind without the bit "in use".
+                    1..=5 | 0x20..=0x23 | 0x40..=0x43 | 0x60..=0x63 => {}
+                    0x85 if (2..=18).contains(&record[1]) => {
+                        set = Some(Set {
+                            at,
+                            count: record[1].into(),
+                            data: record.to_vec(),
+                        });
+                    }
+                    0x85 => wrong = Some(INCOMPLETE),
+                    // The label, the bitmap and the table of capital letters.
+                    0x81..=0x83 if folder.id.is_none() => self.system(ix, tree, record)?,
+                    // A kind that a reader may skip.
+                    kind if kind & 0xa0 == 0xa0 => skipped = true,
+                    _ => {
+                        skipped = true;
+                        wrong = Some("it has a record of a kind that ArcForge does not know");
+                    }
                 }
             }
             Ok(true)

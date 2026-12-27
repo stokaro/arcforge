@@ -93,36 +93,8 @@ impl Volume {
 /// data track of a CD image: descriptor tags and extents count sectors
 /// from the start of the disc.
 pub(super) fn read(ix: &mut Index<'_>, disk: Span, base: u64) -> Result<(), ArchiveError> {
-    let (block, anchor) = anchor(ix, disk, base)?;
-    let base = base * 2048 / block;
-    let sequence = match descriptors(ix, disk, block, base, le32(&anchor, 16), le32(&anchor, 20)) {
-        Ok(found) => found,
-        Err(_) => descriptors(ix, disk, block, base, le32(&anchor, 24), le32(&anchor, 28))?,
-    };
-    let lvd = sequence
-        .logical
-        .ok_or_else(|| bad("missing UDF logical volume descriptor"))?;
-    if le32(&lvd, 212) != block {
-        return Err(bad("UDF logical block size differs from the sector size"));
-    }
+    let (volume, lvd, root) = open(ix, disk, base)?;
     let revision = le16(&lvd, 216 + 24);
-    let mut volume = Volume {
-        disk,
-        block,
-        partitions: sequence.partitions,
-        maps: Vec::new(),
-    };
-    maps(ix, &mut volume, &lvd)?;
-    let fsd_at = Address {
-        lbn: le32(&lvd, 252),
-        map: le16(&lvd, 256),
-    };
-    let fsd = volume.descriptor(ix, fsd_at)?;
-    entry::tag(&fsd, 256, Some(fsd_at.lbn))?;
-    let root = Address {
-        lbn: le32(&fsd, 404),
-        map: le16(&fsd, 408),
-    };
     list(ix, &volume, root)?;
     ix.fact(
         "File system",
@@ -133,7 +105,7 @@ pub(super) fn read(ix: &mut Index<'_>, disk: Span, base: u64) -> Result<(), Arch
     {
         ix.fact("Volume name", name);
     }
-    ix.fact("Block size", block.to_string());
+    ix.fact("Block size", volume.block.to_string());
     if let Some(part) = volume.partitions.first() {
         let access = match part.access {
             1 => "Read-only",
@@ -152,6 +124,51 @@ pub(super) fn read(ix: &mut Index<'_>, disk: Span, base: u64) -> Result<(), Arch
         ix.fact("Metadata partition", "Yes");
     }
     Ok(())
+}
+
+/// Whether the volume has a top folder.
+pub(super) fn is_sound(ix: &mut Index<'_>, disk: Span, base: u64) -> Result<bool, ArchiveError> {
+    let (volume, _, root) = open(ix, disk, base)?;
+    Entry::read(ix, &volume, root).map(|entry| entry.kind == 4)
+}
+
+/// Read the descriptors of the volume: itself, the one of the logical volume
+/// and the place of the top folder.
+fn open(
+    ix: &mut Index<'_>,
+    disk: Span,
+    base: u64,
+) -> Result<(Volume, Vec<u8>, Address), ArchiveError> {
+    let (block, anchor) = anchor(ix, disk, base)?;
+    let base = base * 2048 / block;
+    let sequence = match descriptors(ix, disk, block, base, le32(&anchor, 16), le32(&anchor, 20)) {
+        Ok(found) => found,
+        Err(_) => descriptors(ix, disk, block, base, le32(&anchor, 24), le32(&anchor, 28))?,
+    };
+    let lvd = sequence
+        .logical
+        .ok_or_else(|| bad("missing UDF logical volume descriptor"))?;
+    if le32(&lvd, 212) != block {
+        return Err(bad("UDF logical block size differs from the sector size"));
+    }
+    let mut volume = Volume {
+        disk,
+        block,
+        partitions: sequence.partitions,
+        maps: Vec::new(),
+    };
+    maps(ix, &mut volume, &lvd)?;
+    let fsd_at = Address {
+        lbn: le32(&lvd, 252),
+        map: le16(&lvd, 256),
+    };
+    let fsd = volume.descriptor(ix, fsd_at)?;
+    entry::tag(&fsd, 256, Some(fsd_at.lbn))?;
+    let root = Address {
+        lbn: le32(&fsd, 404),
+        map: le16(&fsd, 408),
+    };
+    Ok((volume, lvd, root))
 }
 
 /// The Anchor Volume Descriptor Pointer at sector 256 or at the end.
@@ -436,14 +453,17 @@ fn list(ix: &mut Index<'_>, volume: &Volume, root: Address) -> Result<(), Archiv
                 )?,
                 _ => Ok(Vec::new()),
             };
+            let mut at = e.at;
             let parts = parts.unwrap_or_else(|problem| {
                 lost += 1;
+                // The ISO tree of the same disc finds the file by this place.
+                at = e.start(volume).unwrap_or(at);
                 vec![problem.piece(Some(e.size()))]
             });
             let item = Item {
                 path: path.clone(),
                 original: fid.name,
-                at: e.at,
+                at,
                 kind,
                 mode: Some(e.mode(kind)),
                 uid: (e.uid != u64::from(u32::MAX)).then_some(e.uid as u32),

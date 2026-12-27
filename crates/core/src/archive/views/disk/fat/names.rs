@@ -73,6 +73,13 @@ impl LongName {
     }
 }
 
+/// Whether the eleven bytes can be a short name. Small letters and some signs
+/// are not allowed there, and programs write them all the same.
+pub(super) fn is_possible(name: &[u8]) -> bool {
+    let sound = |byte: &u8| !matches!(byte, 0..=0x1f | 0x7f) && !b"\"*./:<>?\\|".contains(byte);
+    matches!(name, [first, rest @ ..] if (*first == 5 || sound(first)) && rest.iter().all(sound))
+}
+
 /// The short name of a record as one name, and what Windows makes of its text:
 /// two flags say that the name or its extension is in small letters.
 pub(super) fn short(entry: &[u8; 32]) -> (Vec<u8>, Shape) {

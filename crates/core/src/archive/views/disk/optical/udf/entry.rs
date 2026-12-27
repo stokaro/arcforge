@@ -145,6 +145,19 @@ impl Entry {
         Ok(out)
     }
 
+    /// Where the data starts in the image, also when its end is missing.
+    pub fn start(&self, volume: &Volume) -> Option<u64> {
+        let (width, map) = match self.flags & 7 {
+            0 => (8, self.map),
+            1 => (16, le16(self.area.get(..16)?, 8)),
+            _ => return None,
+        };
+        let first = self.area.get(..width)?;
+        let recorded = le32(first, 0) >> 30 == 0;
+        let place = volume.spans(map, le32(first, 4), 1).ok()?;
+        place.first().filter(|_| recorded).map(|span| span.at)
+    }
+
     /// Physical extents of a metadata file: byte length and block.
     pub fn extents(
         &self,

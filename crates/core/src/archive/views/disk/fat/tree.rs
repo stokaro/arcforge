@@ -200,13 +200,14 @@ impl Tree {
         Some(folder)
     }
 
-    /// Give the 32-byte records of a folder to `take` with their places, until
-    /// it returns `false`. What cannot be read of the folder is said there.
+    /// Give the 32-byte records of a folder to `take`, some at a time with the
+    /// place of the first one, until it returns `false`. What cannot be read of
+    /// the folder is said there.
     pub fn records(
         &mut self,
         ix: &mut Index<'_>,
         folder: &Folder,
-        mut take: impl FnMut(&mut Self, &mut Index<'_>, u64, &[u8; 32]) -> Result<bool, ArchiveError>,
+        mut take: impl FnMut(&mut Self, &mut Index<'_>, u64, &[[u8; 32]]) -> Result<bool, ArchiveError>,
     ) -> Result<(), ArchiveError> {
         for span in &folder.areas {
             let mut start = 0;
@@ -227,10 +228,8 @@ impl Tree {
                         return Ok(());
                     }
                 };
-                for (i, record) in data.as_chunks::<32>().0.iter().enumerate() {
-                    if !take(self, ix, run.at + 32 * i as u64, record)? {
-                        return Ok(());
-                    }
+                if !take(self, ix, run.at, data.as_chunks::<32>().0)? {
+                    return Ok(());
                 }
             }
         }

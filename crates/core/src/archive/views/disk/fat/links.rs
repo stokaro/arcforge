@@ -121,8 +121,13 @@ impl Links {
         n & self.max()
     }
 
+    /// Whether the volume has a cluster with this number.
+    pub fn has(&self, id: u64) -> bool {
+        id >= 2 && id - 2 < self.count
+    }
+
     fn check(&self, id: u64) -> Result<(), ArchiveError> {
-        if id < 2 || id - 2 >= self.count {
+        if !self.has(id) {
             return Err(bad("its chain of clusters is broken"));
         }
         Ok(())
