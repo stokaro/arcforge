@@ -294,7 +294,14 @@ def start_images(work):
     zeros = "head -c 1536 /dev/zero"
     work.run("initrd.img", f"({early}; {second}; {zeros}; {late} | gzip -n) > $A")
     work.run("initrd-late.img", f"({late} | gzip -n; {zeros}; {early}; {second} | xz --check=crc32) > $A")
-    for folder in ("early", "early2", "main"):
+    # A later archive has a file below a link of the first one, and no folder.
+    os.symlink("../usr", os.path.join(work.tree, "main/etc/up"))
+    work.write("more/bin/new", b"new\n")
+    work.write("more/etc/up/more", b"more\n")
+    work.settle()
+    pack = "cpio --quiet -o -H newc --reproducible -R 0:0"
+    work.run("initrd-links.img", f"({late}; (cd more; printf 'bin/new\\netc/up/more\\n' | {pack})) > $A")
+    for folder in ("early", "early2", "main", "more"):
         shutil.rmtree(os.path.join(work.tree, folder))
 
 
