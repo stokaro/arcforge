@@ -52,4 +52,21 @@ GSK_RENDERER=cairo bash scripts/run_linux_gui_capture.sh \
 
 ## Windows
 
-The native Windows screenshot and its visual review are pending.
+![The native Windows dialog for the base WIM](aarch64-pc-windows-msvc/01-choose-base.png)
+
+- [Windows 11 ARM64 job](https://github.com/stokaro/arcforge/actions/runs/52153861599/job/161271863101)
+  on the clean PR merge commit `ee98cbf999b31028fcd0a3452ab6555767d932ff`.
+  Its tree matches head `2b185e973`. Light appearance, 96 dpi, 1× and 100% UI zoom.
+- On the isolated CI desktop, build with
+  `cargo build --locked --target aarch64-pc-windows-msvc -p arcforge --features native-capture`,
+  prepare the CI driver and run
+  `./scripts/run_windows_native_desktop.ps1 -Check Capture -Output "$env:RUNNER_TEMP/Reports"`
+  with `TARGET=aarch64-pc-windows-msvc`.
+- The observer copied the complete 352 × 194 task dialog from the
+  screen, including the native title bar. The heading names the WIM
+  document and the two files. The explanation wraps above the
+  buttons. **Choose file…** has keyboard focus and both labels fit. This
+  frame excludes the workspace toolbar, file rows and inspector.
+- The capture step passed. The observer verified that the application
+  owned the dialog, checked button IDs 100 and 2, pressed **Cancel** and
+  confirmed dismissal. Choosing a file in the next panel is outside this scene.
