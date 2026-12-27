@@ -1165,12 +1165,6 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         false
     }
 
-    /// Whether a time without a zone is restored as the local time of this
-    /// computer. That is what every ZIP program does.
-    fn restores_local_times(&self) -> bool {
-        false
-    }
-
     /// The path below the top folder that the link target `target` names when
     /// it starts at the top of a file system, in an archive whose top folder is
     /// that top: a package, or the image of a disk with Linux.

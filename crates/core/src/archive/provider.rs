@@ -1159,10 +1159,6 @@ fn room_before_next(starts: &[u64], start: u64, directory_offset: u64) -> u64 {
 }
 
 impl ArchiveSession for SourceState {
-    fn restores_local_times(&self) -> bool {
-        true
-    }
-
     fn matches_host_file(&self, file: &super::source::HostFile) -> bool {
         self.identity
             .as_ref()

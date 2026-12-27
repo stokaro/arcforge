@@ -19,7 +19,7 @@ pub(in crate::archive::views) use transfer::Transfer;
 use super::index::{Index, Piece, Span, bad};
 use crate::archive::registry::{ArchiveProvider, OpenedArchive, ProviderSource};
 use crate::archive::source::{HostFile, ReadSource};
-use crate::archive::zip_metadata::policy::EXTRACT_DEFAULT;
+use crate::archive::zip_metadata::policy::{EXTRACT_DEFAULT, RESTORE_TIMES};
 use crate::archive::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken,
     FilenamePolicy, FormatCapabilities, FormatDetail, MetadataOperation, MetadataPolicy,
@@ -39,7 +39,7 @@ pub(in crate::archive) const TBB: &str = "tbb";
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Export parts and attachments with filesystem defaults. Do not copy the message date or any permission.",
+    "Export parts and attachments with filesystem defaults. The date of a message is restored only when selected. No permission is copied.",
     &[EXTRACT_DEFAULT],
 );
 
@@ -70,7 +70,7 @@ impl MailProvider {
             encrypted_headers: false,
             multi_disk: false,
             solid_streams: false,
-            metadata_policies: vec![POLICY],
+            metadata_policies: vec![POLICY, RESTORE_TIMES],
             write: false,
         };
         let mime = ["stored", "base64", "quoted-printable", "x-uuencode"];

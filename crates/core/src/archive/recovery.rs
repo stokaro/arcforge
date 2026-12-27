@@ -1015,10 +1015,6 @@ impl RecoveredSession {
 }
 
 impl ArchiveSession for RecoveredSession {
-    fn restores_local_times(&self) -> bool {
-        true
-    }
-
     fn bytes_read_opening(&self) -> Option<u64> {
         Some(self.opened_read)
     }

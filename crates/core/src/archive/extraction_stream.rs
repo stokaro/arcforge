@@ -1529,7 +1529,7 @@ impl Writer<'_, '_> {
             && let Some(metadata) = self
                 .options
                 .preserve_metadata
-                .then(|| ExtractionEntryMetadata::from_entry(entry, false))
+                .then(|| ExtractionEntryMetadata::from_entry(entry))
                 .filter(|metadata| metadata.has_restorable_fields())
         {
             self.folders.insert(
@@ -1750,7 +1750,7 @@ impl Writer<'_, '_> {
         if let Some(metadata) = self
             .options
             .preserve_metadata
-            .then(|| ExtractionEntryMetadata::from_entry(entry, false))
+            .then(|| ExtractionEntryMetadata::from_entry(entry))
             .filter(|metadata| metadata.has_restorable_fields())
         {
             let (parent, name) = split_path(path);
@@ -1929,7 +1929,7 @@ impl Writer<'_, '_> {
         let (restored, identity) = if let Some(metadata) = self
             .options
             .preserve_metadata
-            .then(|| ExtractionEntryMetadata::from_entry(entry, false))
+            .then(|| ExtractionEntryMetadata::from_entry(entry))
             .filter(|metadata| metadata.has_restorable_fields())
         {
             let applied = metadata.restore_file(&file, path);

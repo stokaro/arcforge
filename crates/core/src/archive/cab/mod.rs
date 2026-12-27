@@ -21,7 +21,7 @@ use super::registry::{
     ArchiveContents, ArchivePlacement, ArchiveProvider, OpenedArchive, ProviderSource,
 };
 use super::source::{HostFile, Parts, SidecarAccess};
-use super::zip_metadata::policy::EXTRACT_DEFAULT;
+use super::zip_metadata::policy::{EXTRACT_DEFAULT, RESTORE_TIMES};
 use super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, CancellationToken, FilenamePolicy,
     FormatCapabilities, FormatDetail, MetadataAction, MetadataField, MetadataOperation,
@@ -77,7 +77,7 @@ const SHARED: MetadataRuleGroup = MetadataRuleGroup {
 
 const EXTRACT_POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extraction uses filesystem times and default output permissions. A cabinet records each file's time as an MS-DOS local time, whose time zone it does not record, so the time is shown and not restored.",
+    "Extraction uses filesystem times and default output permissions. The time of each file, an MS-DOS local time, is restored only when selected.",
     &[EXTRACT_DEFAULT, SHARED],
 );
 
@@ -105,7 +105,7 @@ fn variant() -> FormatCapabilities {
         encrypted_headers: false,
         multi_disk: true,
         solid_streams: true,
-        metadata_policies: vec![EXTRACT_POLICY, CAB_CREATE_POLICY],
+        metadata_policies: vec![EXTRACT_POLICY, RESTORE_TIMES, CAB_CREATE_POLICY],
         write: true,
     }
 }

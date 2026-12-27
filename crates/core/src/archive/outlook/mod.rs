@@ -8,7 +8,7 @@ use super::members::{MemberSession, entries};
 use super::provider::BudgetReader;
 use super::registry::{ArchiveContents, ArchiveProvider, OpenedArchive, ProviderSource};
 use super::source::{HostFile, ReadMeter, ReadSource, SourceSlice, SourceWindow};
-use super::zip_metadata::policy::EXTRACT_DEFAULT;
+use super::zip_metadata::policy::{EXTRACT_DEFAULT, RESTORE_TIMES};
 use super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken,
     FilenamePolicy, FormatCapabilities, MetadataOperation, MetadataPolicy, OpenPhase, OpenProgress,
@@ -44,7 +44,7 @@ const LZFU: &str = "LZFu";
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Export parts and attachments with filesystem defaults. Do not copy the message date.",
+    "Export parts and attachments with filesystem defaults. The date of a message is restored only when selected.",
     &[EXTRACT_DEFAULT],
 );
 
@@ -111,7 +111,7 @@ fn variant(id: &str, label: &str, extension: &str, codecs: &[&str]) -> FormatCap
         encrypted_headers: false,
         multi_disk: false,
         solid_streams: false,
-        metadata_policies: vec![POLICY],
+        metadata_policies: vec![POLICY, RESTORE_TIMES],
         write: false,
     }
 }

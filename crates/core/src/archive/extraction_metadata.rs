@@ -31,7 +31,6 @@ pub enum ExtractionTimeAction {
         utc_seconds: i64,
     },
     Unknown,
-    TimeZoneUnknown,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -64,15 +63,10 @@ pub struct ExtractionMetadataReport {
 }
 
 impl ExtractionEntryMetadata {
-    /// `local` says that a time without a zone counts as the local time of this
-    /// computer ([`ArchiveSession::restores_local_times`]).
-    ///
-    /// [`ArchiveSession::restores_local_times`]: super::super::registry::ArchiveSession::restores_local_times
-    pub(super) fn from_entry(entry: &ArchiveEntry, local: bool) -> Self {
+    pub(super) fn from_entry(entry: &ArchiveEntry) -> Self {
         let directory = entry.kind == EntryKind::Directory;
         let time = entry.modified_time;
-        let assumed = || time.dos_seconds.filter(|_| local).and_then(from_local);
-        let modification_time = match (time.utc_seconds, assumed()) {
+        let modification_time = match (time.utc_seconds, time.dos_seconds.and_then(from_local)) {
             (Some(utc_seconds), _) | (None, Some(utc_seconds))
                 if directory && !EXPLICIT_DIRECTORY_TIME =>
             {
@@ -80,7 +74,6 @@ impl ExtractionEntryMetadata {
             }
             (Some(utc_seconds), _) => ExtractionTimeAction::Restore { utc_seconds },
             (None, Some(utc_seconds)) => ExtractionTimeAction::RestoreLocal { utc_seconds },
-            (None, None) if time.dos_seconds.is_some() => ExtractionTimeAction::TimeZoneUnknown,
             (None, None) => ExtractionTimeAction::Unknown,
         };
         let permissions = match entry.posix_permissions {

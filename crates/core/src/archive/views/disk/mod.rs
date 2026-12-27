@@ -54,6 +54,7 @@ use super::super::source::{
     Beside, HostFile, ImageOrigin, ReadMeter, ReadSource, SetSource, Siblings, SidecarAccess,
     SourceWindow,
 };
+use super::super::zip_metadata::policy::{RESTORE_TIMES, RESTORE_TIMES_AND_PERMISSIONS};
 use super::super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken,
     FilenamePolicy, FormatCapabilities, FormatDetail, MetadataOperation, MetadataPolicy,
@@ -112,7 +113,7 @@ const APM: &str = "apm";
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Copy the selected data to regular files with filesystem defaults. Leave disk layout, permissions and device settings alone.",
+    "Copy the selected data to regular files with filesystem defaults. Times, and safe permissions of Unix file systems, are restored only when selected.",
     &[super::EXTRACT_DEFAULT],
 );
 
@@ -319,7 +320,13 @@ fn variant(id: &str, label: &str) -> FormatCapabilities {
         // Descriptors, split images and overlays can read neighboring files.
         multi_disk: disc::is_set(id) || id == ISZ || is_linked(id),
         solid_streams: false,
-        metadata_policies: vec![POLICY],
+        metadata_policies: match id {
+            SQUASHFS | CRAMFS | EXT2 | EXT3 | EXT4 | hfs::HFSPLUS | hfs::HFSX | apfs::APFS => {
+                vec![POLICY, RESTORE_TIMES_AND_PERMISSIONS]
+            }
+            FAT | EXFAT | NTFS | hfs::HFS | ISO | UDF | SNAPSHOTS => vec![POLICY, RESTORE_TIMES],
+            _ => vec![POLICY],
+        },
         write: false,
     }
 }

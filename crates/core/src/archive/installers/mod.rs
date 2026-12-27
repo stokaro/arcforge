@@ -20,7 +20,7 @@ use super::registry::{
 };
 use super::source::{HostFile, ReadMeter, ReadSource, SidecarAccess, SourceWindow};
 use super::tar::part;
-use super::zip_metadata::policy::EXTRACT_DEFAULT;
+use super::zip_metadata::policy::{EXTRACT_DEFAULT, RESTORE_TIMES};
 use super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword,
     CancellationToken, EntryChecksum, EntryId, FilenamePolicy, FormatCapabilities, FormatDetail,
@@ -55,7 +55,7 @@ const LZGE: &str = "lzge";
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extract files with filesystem defaults. A DOS time has no time zone, so it is shown and not restored. Attributes are shown.",
+    "Extract files with filesystem defaults. Times are restored only when selected. Attributes are shown.",
     &[EXTRACT_DEFAULT],
 );
 
@@ -449,7 +449,7 @@ fn variant(id: &str, label: &str, codecs: &[&str], solid: bool) -> FormatCapabil
         encrypted_headers: false,
         multi_disk: false,
         solid_streams: solid,
-        metadata_policies: vec![POLICY],
+        metadata_policies: vec![POLICY, RESTORE_TIMES],
         write: false,
     }
 }
