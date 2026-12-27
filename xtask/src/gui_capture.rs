@@ -439,6 +439,8 @@ const LINK_INPUT_LINKS: [(&str, &str, &str); 2] = [
     ("latest", "readme.txt", "readme.txt"),
     ("hosts", r"C:\Windows\win.ini", "C:/Windows/win.ini"),
 ];
+/// 1 January 1980, the date in the DOS fields of an older file.
+const EARLIEST_DOS_SECONDS: i64 = 315_532_800;
 const AGENDA_UTC_SECONDS: u64 = 1_000;
 #[cfg(unix)]
 const AGENDA_SOURCE_MODE: u32 = 0o1644;
@@ -5838,7 +5840,9 @@ for path in (created, cli_copy, updated):
         raw.seek(name_size, 1)
         local_extra = raw.read(extra_size)
         central_time = central_dos_time(raw, result, entry.filename)
-        assert header[10:14] == central_time == bytes(4), 'a UTC-only entry contains a DOS date'
+        # The first time that the DOS fields hold: 1 January 1980.
+        earliest = struct.pack('<HH', 0, 1 << 5 | 1)
+        assert header[10:14] == central_time == earliest, 'a time before 1980 has another DOS date'
         assert modification_times(local_extra) == [expected_utc], 'wrong local UTC timestamp'
         assert modification_times(entry.extra) == [expected_utc], 'wrong central UTC timestamp'
 "#)
@@ -5860,7 +5864,7 @@ for path in (created, cli_copy, updated):
                         && entry["modified"] == "1970-01-01 00:16:40 UTC"
                         && entry["modified_time"]
                             == json!({
-                                "dos_seconds": null,
+                                "dos_seconds": EARLIEST_DOS_SECONDS,
                                 "utc_seconds": AGENDA_UTC_SECONDS,
                             })
                 })
