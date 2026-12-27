@@ -23,6 +23,7 @@ SHA-256.
   ihex, uefi        7-Zip payloads and physical records from the data-only examples
   mbr, gpt, apm, raw-disk  fixed sector ranges reported by sfdisk and mmls
   el-torito        places that xorriso reported, with the lengths of the files
+  disc-sessions    sectors from which xorriso reads each session
   fat, exfat, ntfs, ext2/3/4  generator data checked by 7-Zip or icat
   vdi, vhd, vhdx, vmdk, qcow, qcow2  qemu-img round trip to a common raw disk
   dmg       hdiutil and diskutil round trips to the partitioned FAT disk
@@ -34,6 +35,7 @@ SHA-256.
   hfs             forks and Finder info that hfsutils and machfs both read
   iso9660, udf      generator trees checked by bsdtar, libudfread and the macOS UDF driver
   cue, nrg, mds, isz  generator tracks, each read back by libmirage
+  cd-sectors       the user bytes of the sectors, and CPython wave for the sound
   nsis             7-Zip payload files and Python lzma header bytes
   inno             innoextract (reference reader only)
   aar              CPython field lengths and file digests from the plain aa fixture
@@ -123,6 +125,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import wave
 import zipfile
 import zlib
 from xml.etree import ElementTree
@@ -131,7 +134,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "tests" / "fixtures" / "conformance-manifest.json"
 PACKAGES = {"ar", "cpio", "xar", "deb", "rpm", "pkg"}
 STREAMS = {"gzip", "zlib", "bzip2", "xz", "lzma-alone", "zstd", "brotli", "lzip", "lz4",
-           "compress", "deflate-raw", "lzma2-raw"}
+           "lzop", "compress", "szdd", "deflate-raw", "lzma2-raw"}
 
 
 def sha256(data):
@@ -678,6 +681,15 @@ def read_boot_images(data):
     return {"name": "xorriso", "version": "1.5.6"}, rows
 
 
+def read_sessions(data):
+    """xorriso reads a session from each of these sectors with -load sbsector.
+    The disc after a session goes up to the start of the next one."""
+    starts = [0, 192, 384]
+    return {"name": "xorriso", "version": "1.5.6"}, [
+        entry(f"Session {number}.iso", "file", data[:end * 2048])
+        for number, end in enumerate(starts[1:], 1)]
+
+
 def read_virtual_disk(fixture):
     """Rebuild the guest independently of the block allocation tables."""
     with gzip.open(ROOT / "tests/fixtures/disk/journal.img.gz", "rb") as source:
@@ -949,6 +961,24 @@ GAME_READERS = {
 }
 # Those that list folders as well.
 GAME_FOLDERS = {"freespace-vp", "relic-sga"}
+
+
+def read_sectors(data):
+    """The user bytes of the Mode 1 sectors, and the rest as a WAV file."""
+    sectors = [data[at:at + 2352] for at in range(0, len(data), 2352)]
+    is_data = [sector.startswith(b"\0" + b"\xff" * 10 + b"\0") for sector in sectors]
+    count = is_data.index(False)
+    iso = b"".join(sector[16:16 + 2048] for sector in sectors[:count])
+    sound = io.BytesIO()
+    with wave.open(sound, "wb") as track:
+        track.setnchannels(2)
+        track.setsampwidth(2)
+        track.setframerate(44100)
+        track.writeframes(b"".join(sectors[count:]))
+    return {"name": "CPython", "version": "3"}, [
+        entry("Track 01.iso", "file", iso),
+        entry("Track 02.wav", "file", sound.getvalue()),
+    ]
 
 
 def read_disc(fixture):
@@ -1364,6 +1394,9 @@ def stream_name(fixture, data):
     if fixture["format"] == "gzip" and data[3] & 0x08:
         at = 10 + (2 + int.from_bytes(data[10:12], "little") if data[3] & 0x04 else 0)
         return data[at : data.index(0, at)].decode("latin-1")
+    if fixture["format"] == "szdd":
+        # mscompress keeps no letter and adds the underscore to the whole name.
+        return fixture["name"].removesuffix("_") + data[9:10].decode().strip("\0")
     return fixture["name"].rsplit(".", 1)[0]
 
 
@@ -1425,10 +1458,14 @@ def expectations(fixture, manifest, scratch):
         reader, entries = read_optical(fixture)
     elif format_id in ("cue", "nrg", "mds", "isz"):
         reader, entries = read_disc(fixture)
+    elif format_id == "cd-sectors":
+        reader, entries = read_sectors(data)
     elif format_id in ("mbr", "gpt", "apm", "raw-disk"):
         reader, entries = read_partitions(fixture, data)
     elif format_id == "el-torito":
         reader, entries = read_boot_images(data)
+    elif format_id == "disc-sessions":
+        reader, entries = read_sessions(data)
     elif format_id in ("hfsplus", "hfsx", "apfs"):
         reader, entries = read_apple(fixture, data)
     elif format_id == "apfs-snapshots":

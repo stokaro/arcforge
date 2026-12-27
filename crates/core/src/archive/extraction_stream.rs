@@ -140,7 +140,7 @@ pub fn extract_archive_streaming(
     if let Some(reason) = options_refuse(options) {
         return Ok(StreamedExtraction::NotStreamed(reason));
     }
-    if SplitName::parse(path).is_some() {
+    if SplitName::of(path).is_some() {
         return Ok(StreamedExtraction::NotStreamed(
             "a numbered part may belong to a split archive",
         ));
@@ -995,6 +995,9 @@ impl Writer<'_, '_> {
             counts.modification_times_restored = counts
                 .modification_times_restored
                 .saturating_sub(u64::from(restored.time.is_some()));
+            counts.files_without_time = counts
+                .files_without_time
+                .saturating_sub(u64::from(restored.unknown_time));
         }
     }
 
@@ -1550,7 +1553,7 @@ impl Writer<'_, '_> {
             && let Some(metadata) = self
                 .options
                 .preserve_metadata
-                .then(|| ExtractionEntryMetadata::from_entry(entry, false))
+                .then(|| ExtractionEntryMetadata::from_entry(entry))
                 .filter(|metadata| metadata.has_restorable_fields())
         {
             self.folders.insert(
@@ -1771,8 +1774,7 @@ impl Writer<'_, '_> {
         if let Some(metadata) = self
             .options
             .preserve_metadata
-            .then(|| ExtractionEntryMetadata::from_entry(entry, false))
-            .filter(|metadata| metadata.has_restorable_fields())
+            .then(|| ExtractionEntryMetadata::from_entry(entry))
         {
             let (parent, name) = split_path(path);
             let directory = open_path(self.root_dir, parent)?;
@@ -1950,8 +1952,7 @@ impl Writer<'_, '_> {
         let (restored, identity) = if let Some(metadata) = self
             .options
             .preserve_metadata
-            .then(|| ExtractionEntryMetadata::from_entry(entry, false))
-            .filter(|metadata| metadata.has_restorable_fields())
+            .then(|| ExtractionEntryMetadata::from_entry(entry))
         {
             let applied = metadata.restore_file(&file, path);
             let state = (applied.restored(), applied.identity);

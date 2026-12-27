@@ -171,6 +171,35 @@ pub fn test_archive(
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(TestProgress),
 ) -> Result<TestReport, ArchiveError> {
+    test(snapshot, selected, mode, limits, cancel, progress, false)
+}
+
+/// [`test_archive`] for an archive that was opened only to test it. The list of a
+/// compressed TAR needs the whole stream, so the open has compared its check
+/// already, and the test does not decode it again. A digest needs the data.
+pub fn test_opened_archive(
+    snapshot: &ArchiveSnapshot,
+    selected: &BTreeSet<EntryId>,
+    mode: IntegrityMode,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(TestProgress),
+) -> Result<TestReport, ArchiveError> {
+    let after_open = mode == IntegrityMode::Test;
+    test(
+        snapshot, selected, mode, limits, cancel, progress, after_open,
+    )
+}
+
+fn test(
+    snapshot: &ArchiveSnapshot,
+    selected: &BTreeSet<EntryId>,
+    mode: IntegrityMode,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(TestProgress),
+    after_open: bool,
+) -> Result<TestReport, ArchiveError> {
     let started = Instant::now();
     cancel.check()?;
     // An archive inside another reads a copy, which stays intact when the
@@ -203,6 +232,7 @@ pub fn test_archive(
         cancel,
         started,
         stream: None,
+        after_open,
         ids: ids.clone(),
         read: 0,
         written: 0,
@@ -372,6 +402,8 @@ struct TestRun<'a> {
     cancel: &'a CancellationToken,
     started: Instant,
     stream: Option<ArchiveStream<'a>>,
+    /// What the open checked counts.
+    after_open: bool,
     /// The entries the test reads, in order, for each new stream's
     /// `will_read`.
     ids: Vec<EntryId>,
@@ -402,6 +434,9 @@ impl<'a> TestRun<'a> {
                 self.snapshot
                     .session
                     .begin_stream(&self.snapshot.policy, &limits, self.cancel)?;
+            if self.after_open {
+                stream.count_the_open();
+            }
             stream.will_read(&mut self.ids.iter().copied().skip_while(|&next| next != id));
             self.stream = Some(stream);
         }

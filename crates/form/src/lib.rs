@@ -21,10 +21,19 @@
 //! its first order, and each window asks [`Table::matching`] which rows to
 //! show and in which order.
 //!
-//! This crate has no dependencies: the platform crates know neither the
-//! archive core nor egui.
+//! A window with [`Form::assistant`] asks for something in steps, such as New
+//! Archive (#1124): each page has one question, the list of pages says what
+//! was chosen in each, and the buttons under them go back, on, and do the
+//! work.
+//!
+//! The platform crates that use this one know neither the archive core nor
+//! egui. Its only dependency wipes a password that was typed into a window.
 
 use std::cmp::Reverse;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use zeroize::Zeroizing;
 
 /// A window's contents.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -42,6 +51,8 @@ pub struct Form {
     /// The command of the button that Return presses, for a window that
     /// exists to choose something. Otherwise the default button closes it.
     pub accept: Option<Accept>,
+    /// The pages are the steps of an assistant.
+    pub assistant: Option<Assistant>,
     /// How many events with a typed text ([`FormEvent::is_text`]) the
     /// workspace had applied when it made this form. A window that has sent
     /// more since then shows texts that this form does not know, and keeps
@@ -57,11 +68,39 @@ pub struct Accept {
     pub button: u16,
 }
 
+/// The buttons under the steps of an assistant. Back and the button that
+/// goes on open another page ([`FormEvent::Page`]); the window knows from
+/// [`Form::page`] which of them it has.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Assistant {
+    /// Beside the buttons: why the work cannot start, or what goes on.
+    pub status: String,
+    /// The titles of the buttons.
+    pub back: String,
+    pub forward: String,
+    pub finish: String,
+    /// The work can start now, from any page ([`FormEvent::Finish`]). On the
+    /// last page this is the default button; on the others it is the one
+    /// that goes on.
+    pub can_finish: bool,
+    /// The work is about to start with the answers as they are. The window
+    /// keeps them: no page can be opened or changed, and only Cancel works.
+    pub locked: bool,
+    /// Return in the text field of the first row presses the button of the
+    /// second one. It neither goes on nor starts the work.
+    pub enter: Option<(u16, u16)>,
+}
+
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Page {
     pub title: String,
     /// An SF Symbols name, for the macOS list of pages.
     pub symbol: &'static str,
+    /// What was chosen on this page, in a few words, under its name in the
+    /// list. Only an assistant has it.
+    pub state: String,
+    /// The question of the page, over its rows. Only an assistant has it.
+    pub question: String,
     pub rows: Vec<Row>,
 }
 
@@ -113,6 +152,155 @@ pub enum Control {
         live: bool,
     },
     Table(Table),
+    /// One of a few choices, all of them on screen.
+    Radio {
+        options: Vec<RadioOption>,
+        selected: Option<usize>,
+    },
+    /// A slider with a stop for each of `stops`. The name of the selected
+    /// one is beside the row's label.
+    Scale {
+        stops: Vec<String>,
+        selected: usize,
+        /// What the first and the last stop mean, at the ends.
+        ends: [String; 2],
+    },
+    /// The title of rows that few people need. It shows or hides them:
+    /// [`FormEvent::Toggle`].
+    Disclosure(bool),
+    /// The row's label is a text to read. The button is a way out of what it
+    /// says.
+    Note {
+        warning: bool,
+        button: Option<String>,
+    },
+    NewPassword(NewPassword),
+}
+
+/// A choice with one line that says what it means.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct RadioOption {
+    pub title: String,
+    pub detail: String,
+    pub enabled: bool,
+}
+
+/// Two fields for a new password and its repetition. They belong to the
+/// system. The form never has what is in them, and the window tells only
+/// what [`PasswordEntry`] says. A window without such fields has a button in
+/// their place ([`FormEvent::Press`]), and the workspace asks in a prompt of
+/// the system.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct NewPassword {
+    /// The names of the two fields.
+    pub field: String,
+    pub repeat: String,
+    /// The check box that shows what is typed.
+    pub reveal: String,
+    /// The button that fills in a suggestion.
+    pub suggest: String,
+    /// The line under the fields, once both have a text.
+    pub matching: String,
+    pub differing: String,
+    /// The button in a window without fields.
+    pub button: String,
+    /// What makes a suggestion.
+    pub suggestion: Suggestion,
+    /// Gives the password that both fields had, for a window that opens
+    /// again. A field that is made new starts with it.
+    pub entered: Suggestion,
+}
+
+/// Makes a password to suggest.
+#[derive(Clone)]
+pub struct Suggestion(Arc<dyn Fn() -> Option<Secret> + Send + Sync>);
+
+impl Suggestion {
+    pub fn new(make: impl Fn() -> Option<Secret> + Send + Sync + 'static) -> Self {
+        Self(Arc::new(make))
+    }
+
+    /// None when the system has no random numbers.
+    pub fn make(&self) -> Option<Secret> {
+        (self.0)()
+    }
+}
+
+impl Default for Suggestion {
+    fn default() -> Self {
+        Self::new(|| None)
+    }
+}
+
+impl std::fmt::Debug for Suggestion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Suggestion")
+    }
+}
+
+/// One is as good as the other, so a form is not another form because of it.
+impl PartialEq for Suggestion {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Suggestion {}
+
+/// A typed password on its way to the workspace. It is wiped when it is
+/// dropped, and never printed.
+#[derive(Clone, Eq, PartialEq)]
+pub struct Secret(Zeroizing<String>);
+
+impl Secret {
+    pub fn new(text: String) -> Self {
+        Self(Zeroizing::new(text))
+    }
+
+    pub fn text(&self) -> &str {
+        &self.0
+    }
+
+    pub fn into_text(self) -> Zeroizing<String> {
+        self.0
+    }
+}
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
+/// What the two fields of a [`NewPassword`] have.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum PasswordEntry {
+    Empty,
+    /// The repetition is not the same, or not there yet.
+    Differs,
+    Same(Secret),
+}
+
+impl PasswordEntry {
+    pub fn of(password: String, repetition: String) -> Self {
+        let (password, repetition) = (Secret::new(password), Secret::new(repetition));
+        if password != repetition {
+            Self::Differs
+        } else if password.text().is_empty() {
+            Self::Empty
+        } else {
+            Self::Same(password)
+        }
+    }
+
+    /// The line under the fields.
+    pub fn line<'a>(&self, fields: &'a NewPassword) -> &'a str {
+        match self {
+            Self::Empty => "",
+            Self::Differs => &fields.differing,
+            Self::Same(_) => &fields.matching,
+        }
+    }
 }
 
 /// A list with columns, an optional filter, the selected row's full text and
@@ -147,6 +335,8 @@ pub struct Table {
     /// The list has few rows, so it takes less height than others where it
     /// shares its page. The last list of a page takes what is left.
     pub short: bool,
+    /// The button that the Delete key presses.
+    pub delete: Option<u16>,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -256,6 +446,15 @@ pub enum FormEvent {
         button: u16,
         item: Option<u32>,
     },
+    /// The user typed in the fields of a [`NewPassword`].
+    Password {
+        row: u16,
+        entry: PasswordEntry,
+    },
+    /// Files were dropped on an assistant.
+    Files(Vec<PathBuf>),
+    /// The button of an assistant that starts the work.
+    Finish,
     Closed,
 }
 
@@ -339,6 +538,7 @@ impl Form {
             title: "Search results".into(),
             symbol: "magnifyingglass",
             rows,
+            ..Page::default()
         }
     }
 
@@ -353,6 +553,12 @@ impl Form {
             .iter()
             .flat_map(|page| &page.rows)
             .find(|row| row.key == key)
+    }
+
+    /// The page that the button of an assistant goes on to. The last one has
+    /// none.
+    pub fn next_page(&self) -> Option<usize> {
+        Some(self.page + 1).filter(|next| *next < self.pages.len())
     }
 
     /// Whether the text of the row with `key` counts while it is typed.
@@ -405,7 +611,17 @@ impl Row {
                         || table.rows.iter().any(|row| row.matches(&[word.to_owned()]))
                 }
                 Control::Text { value, .. } => fold(value).contains(word),
-                Control::Heading | Control::Toggle(_) => false,
+                Control::Radio { options, .. } => options
+                    .iter()
+                    .any(|option| fold(&option.title).contains(word)),
+                Control::Note { button, .. } => button
+                    .as_ref()
+                    .is_some_and(|title| fold(title).contains(word)),
+                Control::Heading
+                | Control::Toggle(_)
+                | Control::Disclosure(_)
+                | Control::Scale { .. }
+                | Control::NewPassword(_) => false,
             }
     }
 }
@@ -417,15 +633,9 @@ impl Table {
     /// A word finds an extension with and without its dot: ".xz" and "xz"
     /// find the same rows.
     pub fn matching(&self, query: &str) -> Vec<usize> {
-        let words: Vec<String> = words(query)
-            .into_iter()
-            .map(|word| match word.strip_prefix('.') {
-                Some(rest) if !rest.is_empty() => rest.to_owned(),
-                _ => word,
-            })
-            .collect();
+        let query = TableQuery::new(query);
         let mut shown: Vec<usize> = (0..self.rows.len())
-            .filter(|&index| self.rows[index].matches(&words))
+            .filter(|&index| query.finds(&self.rows[index]))
             .collect();
         if let Some(order) = self.order {
             self.sort(&mut shown, order);
@@ -501,6 +711,29 @@ fn sort_key(text: &str) -> Vec<SortPart> {
     parts
 }
 
+/// The text of a search field of a table, for rows that it finds before a
+/// table has them.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct TableQuery(Vec<String>);
+
+impl TableQuery {
+    pub fn new(query: &str) -> Self {
+        let words = words(query).into_iter();
+        Self(
+            words
+                .map(|word| match word.strip_prefix('.') {
+                    Some(rest) if !rest.is_empty() => rest.to_owned(),
+                    _ => word,
+                })
+                .collect(),
+        )
+    }
+
+    pub fn finds(&self, row: &TableRow) -> bool {
+        row.matches(&self.0)
+    }
+}
+
 impl TableRow {
     fn matches(&self, words: &[String]) -> bool {
         words.iter().all(|word| {
@@ -559,11 +792,13 @@ mod tests {
                     title: "General".into(),
                     symbol: "gearshape",
                     rows: vec![row(0, "Files", Control::Heading), theme, hidden],
+                    ..Page::default()
                 },
                 Page {
                     title: "Extracting".into(),
                     symbol: "tray",
                     rows: vec![row(3, "Files with a download mark", Control::Toggle(true))],
+                    ..Page::default()
                 },
             ],
             ..Form::default()
@@ -771,7 +1006,65 @@ mod tests {
             title: "Activity".into(),
             symbol: "",
             rows: vec![row(9, "Activity", Control::Table(Table::default()))],
+            ..Page::default()
         }];
         assert!(window.is_table());
+    }
+
+    #[test]
+    fn an_assistant_goes_on_to_the_last_page_and_no_further() {
+        let mut form = form();
+        assert_eq!(form.next_page(), Some(1));
+        form.page = 1;
+        assert_eq!(form.next_page(), None);
+    }
+
+    #[test]
+    fn a_new_password_counts_only_when_it_was_typed_twice() {
+        let entry = |password: &str, repetition: &str| {
+            PasswordEntry::of(password.to_owned(), repetition.to_owned())
+        };
+        let fields = NewPassword {
+            matching: "same".into(),
+            differing: "other".into(),
+            ..NewPassword::default()
+        };
+        for (typed, repeated, line) in [
+            ("", "", ""),
+            ("a", "", "other"),
+            ("", "a", "other"),
+            ("abc", "abd", "other"),
+            ("abc", "abc ", "other"),
+            ("abc", "abc", "same"),
+            (" ", " ", "same"),
+        ] {
+            assert_eq!(entry(typed, repeated).line(&fields), line, "{typed:?}");
+        }
+        let PasswordEntry::Same(secret) = entry("tree frog", "tree frog") else {
+            panic!("both are the same");
+        };
+        assert_eq!(secret.text(), "tree frog");
+    }
+
+    #[test]
+    fn a_password_is_never_printed() {
+        let event = FormEvent::Password {
+            row: 7,
+            entry: PasswordEntry::of("tree frog".into(), "tree frog".into()),
+        };
+        let printed = format!("{event:?}");
+        assert!(!printed.contains("tree"), "{printed}");
+        assert!(!event.is_text(), "the form does not answer it");
+    }
+
+    #[test]
+    fn a_new_source_of_suggestions_is_no_new_form() {
+        let fields = |make: fn() -> Option<Secret>| NewPassword {
+            suggestion: Suggestion::new(make),
+            ..NewPassword::default()
+        };
+        let some = fields(|| Some(Secret::new("six words".into())));
+        assert_eq!(some, fields(|| None));
+        assert_eq!(some.suggestion.make().unwrap().text(), "six words");
     }
 }

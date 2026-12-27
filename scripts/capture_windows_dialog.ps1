@@ -47,8 +47,6 @@ param(
     [switch]$StageChanges,
     [switch]$UpdateArchive,
     [switch]$PasswordPrompt,
-    [ValidateSet('ChooseDestination', 'Store', 'StreamOtherLevels', 'StreamLevel0', 'ChooseStreamDestination', 'RarSolid')]
-    [string]$CreationAction,
     [ValidateSet('OpenAnyway', 'Continue')]
     [string]$MemoryAction,
     [switch]$WriteLimits,
@@ -107,42 +105,23 @@ try {
         throw 'Buttons must be 1 to 8 nonempty labels separated by |, ending with Cancel, OK, or Done.'
     }
     if ($PasswordPrompt -and ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or $Buttons -cne 'OK|Cancel' -or
-        $WaitForExpiry -or $StageChanges -or $OpenAgenda -or $CreationAction)) {
+        $WaitForExpiry -or $StageChanges -or $OpenAgenda)) {
         throw 'The password prompt requires an owned ArcForge dialog with OK and Cancel.'
     }
     $ActionLabel = if ($StageChanges) { 'Stage Changes' } else { '' }
     if ($UpdateArchive) {
         if ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or
             $Buttons -cne 'Update|Stop Watching|Not Now|Cancel' -or
-            $WaitForExpiry -or $StageChanges -or $CreationAction -or $WriteLimits -or
+            $WaitForExpiry -or $StageChanges -or $WriteLimits -or
             $ExtractWithMetadata -or $MacMetadata -or $PasswordPrompt) {
             throw 'The editor update requires an owned ArcForge alert with the exact editor buttons.'
         }
         $ActionLabel = 'Update'
     }
-    if ($CreationAction) {
-        if ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or $StageChanges -or $WaitForExpiry) {
-            throw 'New Archive actions require an owned ArcForge review.'
-        }
-        # New Archive's titles and buttons are in Windows sentence case (#502).
-        # Each review asks one question: its settings are behind Options….
-        $ReviewButtons = 'Choose destination…|Add more inputs…|Options…|Cancel'
-        $ExpectedButtons, $ActionLabel = switch ($CreationAction) {
-            'ChooseDestination' { $ReviewButtons, 'Choose destination…' }
-            'Store' { 'Deflate…|Store|Cancel', 'Store' }
-            'StreamOtherLevels' { 'Level 6|Other levels…|Cancel', 'Other levels…' }
-            'StreamLevel0' { 'Level 0|Level 1|Other levels…|Cancel', 'Level 0' }
-            'ChooseStreamDestination' { $ReviewButtons, 'Choose destination…' }
-            'RarSolid' { 'Not solid|Solid|Cancel', 'Solid' }
-        }
-        if ($Buttons -cne $ExpectedButtons) {
-            throw 'The native New Archive action requires the exact review buttons.'
-        }
-    }
     if ($MemoryAction) {
         if ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or
             $StageChanges -or $UpdateArchive -or $PasswordPrompt -or $WaitForExpiry -or
-            $CreationAction -or $WriteLimits -or $ExtractWithMetadata -or $MacMetadata -or
+            $WriteLimits -or $ExtractWithMetadata -or $MacMetadata -or
             $ConfirmExtraction -or $ContinueInBackground) {
             throw 'Memory consent requires an owned ArcForge alert and one action.'
         }
@@ -157,17 +136,16 @@ try {
     if ($ExtractWithMetadata) {
         if ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or
             $Buttons -cnotin @('Extract with Metadata|Cancel', 'Extract with Metadata|Next Page|Cancel') -or
-            $StageChanges -or $WaitForExpiry -or $PasswordPrompt -or $CreationAction -or $WriteLimits -or $MacMetadata) {
+            $StageChanges -or $WaitForExpiry -or $PasswordPrompt -or $WriteLimits -or $MacMetadata) {
             throw 'Extract with Metadata requires the owned ArcForge metadata review.'
         }
         $ActionLabel = 'Extract with Metadata'
     }
     if ($WriteLimits) {
-        # ZIP Write Limits is in Windows sentence case too, whether New
-        # Archive or the File menu opens it (#502).
+        # ZIP Write Limits is in Windows sentence case (#502).
         if ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or
             $Buttons -cne 'Use standard|Use large archives|Cancel' -or
-            $StageChanges -or $WaitForExpiry -or $PasswordPrompt -or $CreationAction) {
+            $StageChanges -or $WaitForExpiry -or $PasswordPrompt) {
             throw 'ZIP Write Limits requires the owned ArcForge alert with its sentence-case buttons.'
         }
     }
@@ -176,7 +154,7 @@ try {
         # in sentence case like every alert ArcForge asks (#494, #1108).
         if ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or $WriteLimits -or $ExtractWithMetadata -or
             $Buttons -cne 'Leave out|Ask|Keep as ._ files|Cancel' -or
-            $StageChanges -or $WaitForExpiry -or $PasswordPrompt -or $CreationAction) {
+            $StageChanges -or $WaitForExpiry -or $PasswordPrompt) {
             throw 'macOS Metadata in Archives requires the owned ArcForge alert with its three sentence-case choices.'
         }
     }
@@ -188,26 +166,26 @@ try {
     $ExtractionOptions = $Kind -eq 'extraction-options'
     if ($ExtractionOptions -and ($Title -cne 'Extract archive' -or $Buttons -cne 'Continue…|Cancel' -or
         $ExpectedWindow -eq 0 -or $ExpectedOwner -eq 0 -or $ExpectedWindow -eq $ExpectedOwner -or
-        $ConfirmExtraction -or $WaitForExpiry -or $StageChanges -or $PasswordPrompt -or $CreationAction)) {
+        $ConfirmExtraction -or $WaitForExpiry -or $StageChanges -or $PasswordPrompt)) {
         throw 'Extraction options require exact Continue and Cancel buttons and both native window identities.'
     }
     $ExtractionConflicts = $Kind -eq 'extraction-conflicts'
     if ($ExtractionConflicts -and ($Title -cne 'Items that need a choice' -or $Buttons -cne 'Extract|Cancel' -or
         $ExpectedOwner -eq 0 -or $ConfirmExtraction -or $WaitForExpiry -or $StageChanges -or
-        $PasswordPrompt -or $CreationAction -or $UpdateArchive)) {
+        $PasswordPrompt -or $UpdateArchive)) {
         throw 'Extraction conflicts require the owned review with Extract and Cancel.'
     }
     if ($ExtractionProgress) {
         $ProgressButtons = if ($ContinueInBackground) { 'Continue in background|Cancel extraction' } else { 'Cancel extraction' }
         if ($Title -cne 'Extract archive' -or $Buttons -cne $ProgressButtons -or
             $ExpectedWindow -eq 0 -or $ExpectedOwner -eq 0 -or $ExpectedWindow -eq $ExpectedOwner -or
-            $ConfirmExtraction -or $WaitForExpiry -or $StageChanges -or $PasswordPrompt -or $CreationAction) {
+            $ConfirmExtraction -or $WaitForExpiry -or $StageChanges -or $PasswordPrompt) {
             throw 'Extraction progress requires the exact buttons for the requested action and both native window identities.'
         }
     }
     if ($ConfirmExtraction) {
         if ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or $Buttons -cne 'Extract|Review Metadata…|Cancel' -or
-            $ExpectedOwner -eq 0 -or $WaitForExpiry -or $StageChanges -or $PasswordPrompt -or $CreationAction -or
+            $ExpectedOwner -eq 0 -or $WaitForExpiry -or $StageChanges -or $PasswordPrompt -or
             $WriteLimits -or $ExtractWithMetadata -or $MacMetadata -or $UpdateArchive) {
             throw 'Extract requires the owned ArcForge confirmation with its exact controls.'
         }
@@ -215,7 +193,7 @@ try {
     }
     if ($TurnOnDirectMode) {
         if ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or $Buttons -cne 'Turn On|Cancel' -or
-            $ActionLabel -or $WaitForExpiry -or $PasswordPrompt -or $CreationAction -or $MemoryAction -or
+            $ActionLabel -or $WaitForExpiry -or $PasswordPrompt -or $MemoryAction -or
             $WriteLimits -or $MacMetadata -or $ExtractionReport -or $ContinueInBackground) {
             throw 'Direct Mode requires the owned ArcForge alert with Turn On and Cancel.'
         }

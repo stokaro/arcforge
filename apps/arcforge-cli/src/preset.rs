@@ -185,6 +185,14 @@ impl Loaded {
         }
     }
 
+    /// The size of the volumes the preset gives a new archive.
+    pub fn volume_size(&self) -> Option<u64> {
+        match &self.preset {
+            Preset::Create(values) => values.volume_size,
+            Preset::Extract(_) => None,
+        }
+    }
+
     /// Resolve a create. `request` comes without its preset.
     pub fn create(
         &self,

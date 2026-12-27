@@ -96,6 +96,8 @@ fn format_of(name: &str) -> StreamFormat {
         "brotli" => StreamFormat::Brotli,
         "lzip" => StreamFormat::Lzip,
         "lz4" => StreamFormat::Lz4,
+        "lzop" => StreamFormat::Lzop,
+        "szdd" => StreamFormat::Szdd,
         "compress" => StreamFormat::Compress,
         "deflate-raw" => StreamFormat::DeflateRaw,
         "lzma2-raw" => StreamFormat::Lzma2Raw,
@@ -228,6 +230,7 @@ fn concatenated_members_and_frames_all_decode_and_are_counted() {
         "lzip/two-members.lz",
         "zstd/two-frames.zst",
         "lz4/two-frames.lz4",
+        "lzop/two-files.lzo",
     ] {
         let (decoded, _) = decode_all(format_of(name), &corpus.get(name).bytes).unwrap();
         assert_eq!(decoded.members, 2, "{name}");
@@ -259,6 +262,10 @@ fn checked_says_whether_a_format_check_covered_the_data() {
         ("lz4/block-checks.lz4", false),
         ("lz4/legacy.lz4", false),
         ("lz4/legacy-and-frame.lz4", false),
+        ("lzop/named.lzo", true),
+        ("lzop/crc32.lzo", true),
+        ("lzop/no-checks.lzo", false),
+        ("szdd/text.tx_", false),
         ("lzma/text.lzma", false),
         ("brotli/text.br", false),
         ("compress/text.Z", false),
@@ -310,6 +317,10 @@ fn payload_names_drop_the_suffix_and_never_take_a_path() {
     assert_eq!(name(StreamFormat::Compress, "/tmp/old.Z"), "old");
     assert_eq!(name(StreamFormat::Lz4, "/tmp/log.LZ4"), "log");
     assert_eq!(name(StreamFormat::Lz4, "/tmp/backup.tlz4"), "backup.tar");
+    assert_eq!(name(StreamFormat::Gzip, "/tmp/logo.svgz"), "logo.svg");
+    assert_eq!(name(StreamFormat::Gzip, "/tmp/logo.EMZ"), "logo.emf");
+    assert_eq!(name(StreamFormat::LzmaAlone, "/tmp/old.tlz"), "old.tar");
+    assert_eq!(name(StreamFormat::Lzip, "/tmp/old.tlz"), "old.tar");
     assert_eq!(name(StreamFormat::Gzip, "/tmp/download"), "download.out");
     assert_eq!(
         name(StreamFormat::Gzip, "/tmp/report.pdf"),
@@ -333,6 +344,30 @@ fn payload_names_drop_the_suffix_and_never_take_a_path() {
     let long = format!("/tmp/{}.gz", "é".repeat(200));
     let bounded = name(StreamFormat::Gzip, &long);
     assert!(bounded.len() <= 255 && bounded.chars().all(|character| character == 'é'));
+}
+
+/// COMPRESS.EXE keeps the letter that the underscore stands for, and
+/// mscompress puts the underscore behind the whole name.
+#[test]
+fn an_szdd_file_gets_its_last_letter_back() {
+    let corpus = corpus();
+    let packed = &corpus.get("szdd/text.tx_").bytes;
+    let folder = Folder::new();
+    for (name, letter, wanted) in [
+        ("README.TX_", b'T', "README.TXT"),
+        ("readme.tx_", b'T', "readme.txt"),
+        ("setup.ex_", b'e', "setup.exe"),
+        ("notes.txt_", 0, "notes.txt"),
+        ("odd.tx_", b'/', "odd.tx_"),
+        ("notes.txt", b'T', "notes.txt.out"),
+    ] {
+        let mut packed = packed.clone();
+        packed[9] = letter;
+        let doc = open(&folder.write(name, &packed)).unwrap();
+        assert_eq!(doc.capabilities().format.id, "szdd");
+        assert_eq!(doc.entries[0].name.display, wanted);
+        assert_eq!(doc.entries[0].container.size, Some(10_440));
+    }
 }
 
 /// Flip one byte at `offset` from the end.
@@ -368,6 +403,18 @@ fn damaged_checks_name_the_check_that_failed() {
         check("lz4/checksums.lz4", 9),
         mismatch("LZ4 block checksum")
     );
+    for name in ["lzop/crc32.lzo", "lzop/stored.lzo"] {
+        assert_eq!(check(name, 6), mismatch("lzop block checksum"), "{name}");
+    }
+    // The header has 46 bytes, and the block its size twice before the check.
+    for (at, check) in [(30, "lzop header checksum"), (54, "lzop block checksum")] {
+        let mut changed = corpus.get("lzop/named.lzo").bytes.clone();
+        changed[at] ^= 1;
+        assert_eq!(
+            decode_all(StreamFormat::Lzop, &changed).unwrap_err(),
+            mismatch(check)
+        );
+    }
     // libbzip2 reports a bad stream CRC like bad data.
     assert!(matches!(
         check("bzip2/text.bz2", 3),
@@ -389,6 +436,9 @@ fn a_cut_short_stream_is_truncated() {
         "lz4/checksums.lz4",
         "lz4/linked.lz4",
         "lz4/legacy.lz4",
+        "lzop/named.lzo",
+        "lzop/crc32.lzo",
+        "szdd/text.tx_",
         "brotli/text.br",
     ] {
         let bytes = &corpus.get(name).bytes;
@@ -418,6 +468,8 @@ fn bytes_after_the_last_member_are_trailing_data() {
         "zstd/checksum.zst",
         "lz4/checksums.lz4",
         "lz4/legacy.lz4",
+        "lzop/named.lzo",
+        "szdd/text.tx_",
         "brotli/text.br",
     ] {
         let mut bytes = corpus.get(name).bytes.clone();
@@ -453,6 +505,80 @@ fn bytes_after_the_last_member_are_trailing_data() {
             decode_all(StreamFormat::Xz, &xz).unwrap_err(),
             StreamFailure::TrailingData { offset: Some(end) },
             "{zeros} zero bytes"
+        );
+    }
+}
+
+/// An XZ stream with one block of `arcforge`, whose header has `fields` after the
+/// flags `flags`, and zeros for padding.
+fn xz_with_header(flags: u8, fields: &[u8]) -> Vec<u8> {
+    let with_crc = |bytes: &[u8]| [bytes, &crc32fast::hash(bytes).to_le_bytes()].concat();
+    let mut header = vec![0, flags];
+    header.extend_from_slice(fields);
+    header.resize(header.len().next_multiple_of(4), 0);
+    header[0] = (header.len() / 4) as u8;
+    let mut block = with_crc(&header);
+    // One chunk of LZMA2 that is stored, and its end.
+    let data = [&[1, 0, 7][..], b"arcforge", &[0]].concat();
+    block.extend_from_slice(&data);
+    let unpadded = block.len() + 4;
+    block.resize(block.len().next_multiple_of(4), 0);
+    block.extend_from_slice(&crc32fast::hash(b"arcforge").to_le_bytes());
+    let index = with_crc(&[0, 1, unpadded as u8, 8]);
+    let mut footer = (index.len() as u32 / 4 - 1).to_le_bytes().to_vec();
+    footer.extend_from_slice(&[0, 1]);
+    let mut stream = b"\xfd7zXZ\0".to_vec();
+    stream.extend_from_slice(&with_crc(&[0, 1]));
+    for part in [
+        &block,
+        &index,
+        &crc32fast::hash(&footer).to_le_bytes().to_vec(),
+        &footer,
+    ] {
+        stream.extend_from_slice(part);
+    }
+    stream.extend_from_slice(b"YZ");
+    stream
+}
+
+/// Headers that xz refuses, although the data behind them is good (#1116).
+#[test]
+fn an_xz_block_with_an_invalid_header_is_refused() {
+    // LZMA2 with a dictionary of 4 KiB.
+    const LZMA2: [u8; 3] = [0x21, 1, 0];
+    let read = |flags, sizes: &[u8], rest: &[u8]| {
+        let fields = [sizes, &LZMA2, rest].concat();
+        decode_all(StreamFormat::Xz, &xz_with_header(flags, &fields))
+            .map(|(decoded, _)| decoded.bytes)
+    };
+    for (flags, sizes) in [(0, &[][..]), (0x40, &[12]), (0x80, &[8]), (0xc0, &[12, 8])] {
+        assert_eq!(read(flags, sizes, &[]), Ok(8), "{flags:x} {sizes:?}");
+    }
+    let huge = [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f];
+    let ten = [0x88, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0];
+    for (flags, sizes) in [
+        // The packed size: zero, too large, and another one.
+        (0x40, &[0][..]),
+        (0x40, &huge),
+        (0x40, &[13]),
+        // The size of the data: another one, and numbers with too many bytes.
+        (0x80, &[9]),
+        (0x80, &[0x88, 0]),
+        (0x80, &ten),
+    ] {
+        let failure = read(flags, sizes, &[]).unwrap_err();
+        assert!(
+            matches!(failure, StreamFailure::Damaged { .. }),
+            "{sizes:?}: {failure:?}"
+        );
+    }
+    // A field and a filter that a later xz can add are no damage.
+    let field = read(0, &[], &[1]).unwrap_err();
+    let filter = xz_with_header(0, &[0x7f, 0, 0]);
+    for failure in [field, decode_all(StreamFormat::Xz, &filter).unwrap_err()] {
+        assert!(
+            matches!(failure, StreamFailure::Unsupported { .. }),
+            "{failure:?}"
         );
     }
 }
@@ -645,6 +771,35 @@ const MIB: u64 = 1024 * KIB;
 const GIB: u64 = 1024 * MIB;
 
 /// What the stream's headers and trailers record, as an open reads them.
+/// `lzop one two` marks each header, and `cat` does not.
+#[test]
+fn several_files_in_one_of_lzop_are_mentioned() {
+    let folder = Folder::new();
+    let file = |flags: u32| {
+        let writer = super::lzop_tests::Writer {
+            block: 1000,
+            flags,
+            ..Default::default()
+        };
+        writer.file(&[b'a'; 2500])
+    };
+    let warnings = |bytes: &[u8]| {
+        let snapshot = open(&folder.write("a.lzo", bytes)).unwrap();
+        assert_eq!(snapshot.entries.len(), 1);
+        snapshot.warnings.clone()
+    };
+    for flags in [0x400, 0x401, 0x703] {
+        let three = file(flags).repeat(3);
+        let facts = facts_of(StreamFormat::Lzop, &three);
+        assert_eq!(facts.members, Some(3), "{flags:#x}");
+        assert!(warnings(&three)[0].contains("lzop put 3 files"));
+        // One that is cut has no number.
+        assert!(warnings(&three[..three.len() - 5])[0].contains("several files"));
+    }
+    assert!(warnings(&file(1)).is_empty());
+    assert!(warnings(&file(1).repeat(2)).is_empty());
+}
+
 fn facts_of(format: StreamFormat, bytes: &[u8]) -> super::StreamFacts {
     let cancel = CancellationToken::new();
     read_facts(
@@ -1342,6 +1497,20 @@ fn info_shows_the_facts_each_format_records() {
             "Block size: 900000 bytes"
         ]
     );
+    let stored = [
+        "Stored name: text.txt",
+        "Stored time: 2023-11-14 22:13:20 UTC",
+    ];
+    for (name, check) in [
+        ("lzop/named.lzo", "Adler-32 of each block"),
+        ("lzop/crc32.lzo", "CRC-32 of each block"),
+        ("lzop/no-checks.lzo", "None"),
+    ] {
+        let check = format!("Check: {check}");
+        // The one block has all of the data.
+        let wanted = [stored[0], stored[1], &check, "Block size: 10440 bytes"];
+        assert_eq!(details(name, "l.lzo"), wanted, "{name}");
+    }
     // The frame after the skippable one is what Info describes.
     for (name, file, check, block) in [
         (
@@ -1926,6 +2095,43 @@ fn xz_checks_every_stream_and_every_index_record() {
     assert_eq!(report.outcome, TestOutcome::Damaged);
 }
 
+/// The footer says how long the index is (#1137). One of 4 bytes has no room for any of
+/// its fields and ended the program. `xz -t` refuses all of these.
+#[test]
+fn xz_footers_with_a_wrong_size_of_the_index_are_damage() {
+    let corpus = corpus();
+    let healthy = &corpus.get("xz/crc64.xz").bytes;
+    let with_size = |backward: u32| {
+        let mut bytes = healthy.clone();
+        let footer = bytes.len() - 12;
+        bytes[footer + 4..footer + 8].copy_from_slice(&backward.to_le_bytes());
+        let crc = crc32fast::hash(&bytes[footer + 4..footer + 10]);
+        bytes[footer..footer + 4].copy_from_slice(&crc.to_le_bytes());
+        bytes
+    };
+    let right = (xz_index(healthy).1 / 4 - 1) as u32;
+    assert_eq!(&with_size(right), healthy);
+    let short = b"\xfd7zXZ\0\0\x04\xe6\xd6\xb4\x46\0\0\0\0\xba\x65\xaf\xb6\0\0\0\0\0\x04YZ";
+    let mut files = vec![short.to_vec(), [&healthy[..], short].concat()];
+    files.extend([right + 1, right - 1, 0, 1, u32::MAX].map(with_size));
+    let folder = Folder::new();
+    for (at, bytes) in files.iter().enumerate() {
+        assert_eq!(facts_of(StreamFormat::Xz, bytes).size, None, "{at}");
+        assert!(decode_all(StreamFormat::Xz, bytes).is_err(), "{at}");
+        let snapshot = open(&folder.write(&format!("{at}.xz"), bytes)).unwrap();
+        let report = test_archive(
+            &snapshot,
+            &BTreeSet::new(),
+            IntegrityMode::Test,
+            &StreamLimits::user_started(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(report.outcome, TestOutcome::Damaged, "{at}");
+    }
+}
+
 #[test]
 fn xz_sizes_come_from_a_bounded_walk_back_through_the_indexes() {
     let corpus = corpus();
@@ -2108,6 +2314,13 @@ fn detection_and_headers_match_what_the_records_say() {
         decode_all(StreamFormat::Lzip, &lzip).unwrap_err(),
         StreamFailure::Unsupported { .. }
     ));
+    // LZMA has no signature, so the name has to say it, also for a TAR.
+    let lzma = &corpus.get("lzma/text.lzma").bytes;
+    for file in ["text.lzma", "backup.TLZ"] {
+        let found = StreamFormat::detect(file, lzma);
+        assert_eq!(found, Some(StreamFormat::LzmaAlone), "{file}");
+    }
+    assert_eq!(StreamFormat::detect("backup.dat", lzma), None);
     // Brotli: the large-window code is the one invalid first byte.
     assert_eq!(StreamFormat::from_name("page.br", &[0x11]), None);
     assert_eq!(StreamFormat::from_name("page.br", &[0x91]), None);

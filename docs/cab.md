@@ -27,12 +27,29 @@ ArcForge checks cabinet counts and ranges against file lengths. It compares
 each data-block checksum that the cabinet stores and marks files whose blocks
 lack a checksum as unverified. CAB has no checksum over decoded bytes.
 Authenticode signature presence is displayed when recognized. ArcForge
-does not authenticate the signer. File attributes and local MS-DOS timestamps
-are displayed and not applied to extracted files.
+does not authenticate the signer. File attributes are displayed and not
+applied to extracted files. A time has no time zone, and `--preserve-metadata`
+restores it as [local time of this computer](zip-browser.md#restoring-times).
+
+## Cabinets behind a program
+
+A cabinet behind a program opens as the cabinet, and so does the one that IExpress
+puts in the resources of a setup program
+([#1119](https://github.com/stokaro/arcforge/issues/1119)). Nothing in the program is
+run. Info shows **Self-extracting** and **Archive starts at**, and the resources of
+the program stay under **Open As**. The cabinet is read alone when it is one of a
+set. It cannot be changed in the program.
+
+A program can have several cabinets, one behind the other. The setup programs of WiX
+have their own files in the first one and what they install in the next ones, with the
+signature of the program in between. The first one opens. A warning gives the number of
+cabinets, and each one is under **Open As** (`--open-as cab@OFFSET`). A cabinet that
+starts more than 64 KiB behind the end of the one before is not found. See
+[archives after a program](zip-browser.md#archives-after-a-program).
 
 ## Create a standalone CAB
 
-Choose **CAB archive** in the New Archive save panel. The same format is available from the command line.
+Choose **CAB** in the list of formats in New Archive. The same format is available from the command line.
 
 ```sh
 afc create Documents.cab Documents/

@@ -60,6 +60,18 @@ pub struct OpenRequest {
 
 /// Whether the desktop application is hidden. Query on the main thread
 /// before creating native document windows for background open requests.
+/// The user logs out, restarts or shuts down, and ArcForge quits for that.
+#[cfg(target_os = "macos")]
+pub fn session_ends() -> bool {
+    macos::quit_event::session_ends()
+}
+
+/// The user kept ArcForge open, so the session goes on.
+#[cfg(target_os = "macos")]
+pub fn session_goes_on() {
+    macos::quit_event::session_goes_on();
+}
+
 #[cfg(target_os = "macos")]
 pub fn application_is_hidden() -> bool {
     macos::open_documents::application_is_hidden()

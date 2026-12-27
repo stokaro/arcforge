@@ -4,10 +4,10 @@ use windows_sys::Win32::Foundation::RECT;
 use windows_sys::Win32::UI::Controls::{
     HIMAGELIST, ILC_COLOR, ImageList_Create, ImageList_Destroy, ImageList_GetIconSize, LVCOLUMNW,
     LVIF_TEXT, LVIS_FOCUSED, LVIS_SELECTED, LVITEMW, LVM_DELETEALLITEMS, LVM_GETIMAGELIST,
-    LVM_GETNEXTITEM, LVM_INSERTCOLUMNW, LVM_INSERTITEMW, LVM_SETCOLUMNWIDTH,
-    LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETIMAGELIST, LVM_SETITEMSTATE, LVNI_SELECTED,
-    LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT, LVS_EX_LABELTIP, LVS_NOCOLUMNHEADER, LVS_REPORT,
-    LVS_SHOWSELALWAYS, LVS_SINGLESEL, LVSIL_SMALL,
+    LVM_GETITEMCOUNT, LVM_GETNEXTITEM, LVM_INSERTCOLUMNW, LVM_INSERTITEMW, LVM_SETCOLUMNWIDTH,
+    LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETIMAGELIST, LVM_SETITEMSTATE, LVM_SETITEMTEXTW,
+    LVNI_SELECTED, LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT, LVS_EX_LABELTIP, LVS_NOCOLUMNHEADER,
+    LVS_REPORT, LVS_SHOWSELALWAYS, LVS_SINGLESEL, LVSIL_SMALL,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AdjustWindowRectEx, GWL_EXSTYLE, GetClientRect, GetWindowLongPtrW, WS_EX_CLIENTEDGE, WS_GROUP,
@@ -46,6 +46,15 @@ impl Control {
             ..LVITEMW::default()
         };
         self.send_struct(LVM_INSERTITEMW, 0, &mut item);
+    }
+
+    fn set_item_text(self, at: usize, text: &str) {
+        let mut text = wide(text);
+        let mut item = LVITEMW {
+            pszText: text.as_mut_ptr(),
+            ..LVITEMW::default()
+        };
+        self.send_struct(LVM_SETITEMTEXTW, at, &mut item);
     }
 
     /// The first item with `state`.
@@ -111,6 +120,14 @@ impl Pages {
     }
 
     pub(super) fn fill(self, titles: &[String]) {
+        if self.0.send(LVM_GETITEMCOUNT, 0, 0) == titles.len() as isize && !titles.is_empty() {
+            // The same steps with another state keep the selection.
+            for (at, title) in titles.iter().enumerate() {
+                self.0.set_item_text(at, title);
+            }
+            self.0.repaint();
+            return;
+        }
         self.0.hold(true);
         self.0.send(LVM_DELETEALLITEMS, 0, 0);
         for (at, title) in titles.iter().enumerate() {
@@ -132,12 +149,17 @@ impl Pages {
 
     /// Give the titles the width of the list and more height than that of
     /// their text: these few rows are places to click, not lines to read.
-    pub(super) fn fit(self, ruler: &Ruler) {
+    /// The steps of an assistant have two lines each.
+    pub(super) fn fit(self, ruler: &Ruler, steps: bool) {
         let width = self.0.client_width();
         self.0.send(LVM_SETCOLUMNWIDTH, 0, width.max(0) as isize);
         // Rows are as tall as the small icons. This list has none, and an
         // image list without images draws nothing.
-        let height = ruler.line() + ruler.y(4);
+        let height = if steps {
+            2 * ruler.line() + ruler.y(6)
+        } else {
+            ruler.line() + ruler.y(4)
+        };
         let small = LVSIL_SMALL as usize;
         let before = self.0.send(LVM_GETIMAGELIST, small, 0) as HIMAGELIST;
         let mut now = [0; 2];

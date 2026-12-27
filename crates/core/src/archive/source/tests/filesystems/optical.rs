@@ -350,6 +350,14 @@ fn a_file_that_iso_9660_has_a_part_of_gets_its_data_from_udf() {
     let doc = open(&large(&data), &budget(), None).unwrap();
     let row = doc.entry(entry(&doc, "README.txc")).unwrap();
     assert!(row.warnings[0].contains("is empty"), "{:?}", row.warnings);
+    // The files that UDF has without data as well are really empty.
+    let empty = doc
+        .entries
+        .iter()
+        .filter(|row| row.size == 0 && row.kind == EntryKind::File);
+    assert!(empty.count() > 1);
+    let marked = doc.entries.iter().filter(|row| !row.warnings.is_empty());
+    assert_eq!(marked.count(), 1);
     // The compressed files of a bridge disc are read as before.
     let doc = opened(&f, "both", BOTH);
     assert_eq!(doc.capabilities().format.id, "iso9660");
@@ -537,6 +545,17 @@ fn files_that_can_be_cut_are_named_when_udf_cannot_be_read() {
     let marked = doc.entries.iter().filter(|row| !row.warnings.is_empty());
     assert_eq!(marked.count(), 1);
     assert!(doc.session.contents_in_doubt());
+
+    // A size of exactly 4 GiB is zero, and the file in front of it is whole.
+    iso_record(&mut data, b"README.TXT;1", Some(last), 0);
+    iso_record(&mut data, b"SAMPLES.BIN;1", Some(last - 1), 1);
+    let path = f.write("exact", &data);
+    let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+    file.set_len(u64::from(sectors) * 2048).unwrap();
+    let doc = open(&path, &budget(), None).unwrap();
+    let marked = doc.entries.iter().filter(|row| !row.warnings.is_empty());
+    let marked: Vec<_> = marked.map(|row| &*row.name.display).collect();
+    assert_eq!(marked, ["README.txt"]);
 }
 
 #[test]
@@ -605,19 +624,19 @@ fn a_damaged_mark_of_rock_ridge_costs_no_names_and_no_contents() {
 }
 
 #[test]
-fn a_later_session_in_the_same_image_is_mentioned() {
+fn a_later_session_in_the_same_image_opens() {
     let f = Folder::new();
     let mut data = image(ROCK);
     data.resize(1000 * 2048, 0);
     data.extend(image(SESSION));
     let doc = open(&f.write("disc", &data), &budget(), None).unwrap();
     check("disc", &doc, true);
-    assert_eq!(doc.warnings.len(), 1);
-    assert!(
-        doc.warnings[0].contains("sector 1000"),
-        "{:?}",
-        doc.warnings
-    );
+    assert!(fact(&doc, "Sessions").unwrap().starts_with("2. "));
+    // It has no file of the first session.
+    let [warning] = &doc.warnings[..] else {
+        panic!("{:?}", doc.warnings);
+    };
+    assert!(warning.contains("--open-as disc-sessions"), "{warning}");
 }
 
 /// An extended attribute record is in front of the data, and the place of the
@@ -645,7 +664,7 @@ fn an_image_that_was_cut_lists_its_files_and_marks_the_missing_ones() {
         let names: Vec<_> = doc.entries.iter().map(|e| e.name.display.clone()).collect();
         let samples = b"LakeLake";
         let at = whole.windows(8).position(|w| w == samples).unwrap();
-        let path = f.write(name, &whole[..at + 5000]);
+        let path = f.write(&format!("{name}-cut"), &whole[..at + 5000]);
         let doc = open(&path, &budget(), Some(view)).unwrap_or_else(|e| panic!("{name}: {e}"));
         let found: Vec<_> = doc.entries.iter().map(|e| e.name.display.clone()).collect();
         assert_eq!(found, names, "{name}");
@@ -1011,4 +1030,180 @@ fn udf_refuses_bad_tags_and_partitions_it_cannot_read() {
     refused(&data, "unreadable udf metadata file", false);
     data.truncate(200 * 2048);
     refused(&data, "anchor", false);
+}
+
+/// Three sessions, each of which adds a file and changes another one, by
+/// `research/optical-fixtures/sessions.py`.
+const SESSIONS: [(&str, &[u8]); 2] = [
+    ("genisoimage", optical!("sessions-genisoimage.iso")),
+    ("xorriso", optical!("sessions-xorriso.iso")),
+];
+/// The sector where each one starts.
+const STARTS: [usize; 3] = [0, 192, 384];
+
+fn after_session(doc: &ArchiveSnapshot, session: usize) {
+    let mut wanted = vec!["Folder", "Folder/deep.txt", "old.txt", "same.txt"];
+    wanted.extend(["new.txt", "last.txt"].iter().take(session - 1));
+    wanted.sort_unstable();
+    let mut names: Vec<_> = doc.entries.iter().map(|row| &*row.name.display).collect();
+    names.sort_unstable();
+    assert_eq!(names, wanted, "session {session}");
+    let read = |name| String::from_utf8(read_entry(doc, entry(doc, name)).unwrap()).unwrap();
+    let version = ["First", "Second", "Third"][session - 1];
+    assert_eq!(read("same.txt"), format!("{version} version.\n"));
+    assert_eq!(read("old.txt"), "From the first session.\n");
+    assert_eq!(read("Folder/deep.txt"), "In a folder.\n");
+}
+
+/// An operating system mounts the last session, which has all of the files.
+#[test]
+fn the_last_session_of_a_disc_opens_and_the_others_are_a_choice() {
+    let f = Folder::new();
+    for (tool, packed) in SESSIONS {
+        let doc = opened(&f, tool, packed);
+        after_session(&doc, 3);
+        assert!(doc.warnings.is_empty(), "{tool}: {:?}", doc.warnings);
+        assert!(fact(&doc, "Sessions").unwrap().starts_with("3. "));
+        let choices = &doc.location.as_ref().unwrap().layers[0].alternatives;
+        assert!(choices.iter().any(|choice| choice.id == "disc-sessions@0"));
+        let path = f.0.join(tool);
+        let all = open(&path, &budget(), Some("disc-sessions")).unwrap();
+        let names: Vec<_> = all.entries.iter().map(|row| &*row.name.display).collect();
+        assert_eq!(names, ["Session 1.iso", "Session 2.iso"]);
+        for session in 1..=2 {
+            let doc = nested(&all, session as u64 - 1, &budget(), None).unwrap();
+            after_session(&doc, session);
+            assert!(doc.warnings.is_empty(), "{tool}: {:?}", doc.warnings);
+        }
+    }
+    let doc = opened(&f, "one", PLAIN);
+    let choices = &doc.location.as_ref().unwrap().layers[0].alternatives;
+    assert!(!choices.iter().any(|choice| choice.id.contains("sessions")));
+}
+
+#[test]
+fn a_session_without_its_list_of_files_is_mentioned() {
+    let f = Folder::new();
+    for (tool, packed) in SESSIONS {
+        // The descriptors of the third session are there, and its folders are
+        // not.
+        let data = image(packed);
+        let path = f.write(tool, &data[..(STARTS[2] + 18) * 2048]);
+        let doc = open(&path, &budget(), None).unwrap();
+        after_session(&doc, 2);
+        let follows = |w: &String| w.contains("follows at sector 384");
+        assert!(doc.warnings.iter().any(follows), "{:?}", doc.warnings);
+        // One session alone does not have the data of the earlier ones.
+        let path = f.write(&format!("{tool}-last"), &data[STARTS[2] * 2048..]);
+        let doc = open(&path, &budget(), None).unwrap();
+        assert_eq!(
+            read_entry(&doc, entry(&doc, "same.txt")).unwrap(),
+            b"Third version.\n"
+        );
+        assert!(read_entry(&doc, entry(&doc, "old.txt")).is_err());
+        assert!(doc.session.damage().unwrap().contains("earlier session"));
+    }
+    // An image behind another one is no session: its places count from its own
+    // start.
+    let one = image(PLAIN);
+    let path = f.write("two", &[&one[..], &one].concat());
+    let doc = open(&path, &budget(), None).unwrap();
+    assert_eq!(doc.entries.len(), opened(&f, "one", PLAIN).entries.len());
+    assert!(fact(&doc, "Sessions").is_none());
+    let other = fact(&doc, "Other volume").unwrap();
+    let start = format!("sector {}.", one.len() / 2048);
+    assert!(other.contains(&start), "{other}");
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+}
+
+/// A sector of a CD with its place on the disc.
+fn raw_sector(place: usize, data: &[u8]) -> Vec<u8> {
+    let bcd = |n: usize| (n / 10 * 16 + n % 10) as u8;
+    let frame = place + 150;
+    let mut sector = vec![0; 2352];
+    sector[1..11].fill(0xff);
+    sector[12..16].copy_from_slice(&[bcd(frame / 4500), bcd(frame / 75 % 60), bcd(frame % 75), 1]);
+    sector[16..2064].copy_from_slice(data);
+    let mut check = 0u32;
+    for byte in &sector[..2064] {
+        check ^= u32::from(*byte);
+        for _ in 0..8 {
+            check = check >> 1 ^ if check & 1 == 1 { 0xd801_8001 } else { 0 };
+        }
+    }
+    sector[2064..2068].copy_from_slice(&check.to_le_bytes());
+    sector
+}
+
+/// A copy of a disc can have all sessions in one track, and it can leave out
+/// what is between them.
+#[test]
+fn the_sessions_in_raw_sectors_and_behind_a_sheet_are_found() {
+    let f = Folder::new();
+    for (tool, packed) in SESSIONS {
+        let data = image(packed);
+        let raw = |from: usize, end: usize| -> Vec<u8> {
+            let sectors = data[from * 2048..end * 2048].chunks(2048);
+            (from..)
+                .zip(sectors)
+                .flat_map(|(place, data)| raw_sector(place, data))
+                .collect()
+        };
+        let count = data.len() / 2048;
+        let last = |path: &Path, session: usize| {
+            let disc = open(path, &budget(), None).unwrap();
+            let doc = nested(&disc, disc.entries.last().unwrap().id, &budget(), None).unwrap();
+            after_session(&doc, session);
+            assert!(doc.warnings.is_empty(), "{tool}: {:?}", doc.warnings);
+        };
+        last(&f.write("alone.bin", &raw(0, count)), 3);
+        f.write("disc.iso", &data);
+        for (file, mode) in [("alone.bin", "MODE1/2352"), ("disc.iso", "MODE1/2048")] {
+            let sheet =
+                format!("FILE \"{file}\" BINARY\n  TRACK 01 {mode}\n    INDEX 01 00:00:00\n");
+            last(&f.write("disc.cue", sheet.as_bytes()), 3);
+        }
+        // An image that was written to another place than it was made for counts
+        // from its own start.
+        let moved: Vec<u8> = (100..)
+            .zip(data.chunks(2048))
+            .flat_map(|(place, data)| raw_sector(place, data))
+            .collect();
+        last(&f.write("moved.bin", &moved), 3);
+        // The first session ends before the next one starts.
+        let size = 16 * 2048 + 80;
+        let end = u32::from_le_bytes(data[size..size + 4].try_into().unwrap()) as usize;
+        assert!(end < STARTS[1]);
+        let short = [raw(0, end), raw(STARTS[1], STARTS[2])].concat();
+        last(&f.write("short.bin", &short), 2);
+        let sheet = format!(
+            "FILE \"short.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n  TRACK 02 MODE1/2352\n    INDEX 01 00:{:02}:{:02}\n",
+            end / 75,
+            end % 75
+        );
+        last(&f.write("short.cue", sheet.as_bytes()), 2);
+    }
+}
+
+/// The tracks of a CUE sheet have the sessions in files of their own.
+#[test]
+fn the_last_track_of_a_sheet_has_the_files_of_all_sessions() {
+    let f = Folder::new();
+    for (tool, packed) in SESSIONS {
+        let data = image(packed);
+        let mut sheet = String::new();
+        for (n, start) in STARTS.iter().enumerate() {
+            let end = STARTS.get(n + 1).map_or(data.len(), |next| next * 2048);
+            f.write(&format!("{tool}{n}.bin"), &data[start * 2048..end]);
+            sheet.push_str(&format!(
+                "REM SESSION {0:02}\nFILE \"{tool}{n}.bin\" BINARY\n  TRACK {0:02} MODE1/2048\n    INDEX 01 00:00:00\n",
+                n + 1
+            ));
+        }
+        let disc = open(&f.write("disc.cue", sheet.as_bytes()), &budget(), None).unwrap();
+        for session in 1..=3 {
+            let doc = nested(&disc, session as u64 - 1, &budget(), None).unwrap();
+            after_session(&doc, session);
+        }
+    }
 }

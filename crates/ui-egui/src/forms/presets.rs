@@ -246,7 +246,7 @@ impl ArchiveWorkspace {
     }
 
     /// Change the presets in this window and in the file.
-    pub(super) fn change_presets(&mut self, change: PresetChange, context: &egui::Context) {
+    pub(crate) fn change_presets(&mut self, change: PresetChange, context: &egui::Context) {
         self.save_setting(Change::Preset(change), context);
         self.presets = self.stored.presets();
     }

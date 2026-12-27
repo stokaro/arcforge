@@ -8,6 +8,7 @@
 //! icon.
 
 use std::collections::{HashMap, VecDeque};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::Duration;
 
@@ -315,7 +316,9 @@ fn run(shared: &Shared, replies: &mpsc::Sender<Reply>, context: &egui::Context) 
                     .unwrap_or_else(PoisonError::into_inner);
             }
         };
-        let image = read(&source, &wanted, pixels, &cancel);
+        // A picture that cannot be read by a defect has none, and the others go on.
+        let image = catch_unwind(AssertUnwindSafe(|| read(&source, &wanted, pixels, &cancel)))
+            .unwrap_or_default();
         shared.lock().running = None;
         // A canceled image that is back on screen is asked for again.
         if cancel.is_cancelled() {

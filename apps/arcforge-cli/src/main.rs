@@ -31,6 +31,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use arcforge_core::archive::post_action::{PostActionOperation, PreparedPostActions};
+use arcforge_core::archive::source::NestedOpenFailure;
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot,
     CancellationToken, ChangedName, ChecksumCheckError, ChecksumList, ChecksumListFile, EntryId,
@@ -38,14 +39,15 @@ use arcforge_core::archive::{
     ExtractionStatus, FilenamePolicy, InputAction, InputFilter, InputLimits, InputPlan,
     InputRequest, IntegrityMode, InventoryError, ListingLimits, ListingRequest, ListingScope,
     MemoryLimit, MetadataAction, MetadataPolicy, MetadataScope, NameChoice, NameProblem, NameState,
-    NewFolders, OpenRequest, OutputAction, PasswordChange, PlanSummary, Publication, RenameTarget,
-    RewriteMetadataPreview, SaveTarget, SidecarPolicy, SidecarReference, StagedFiles, StreamLimits,
-    StreamedExtraction, TraversalBudget, archive_properties, builtin_registry, check_apple_double,
-    container_listing, diagnose_open, entry_properties, escape_display, escape_message,
-    export_entry, export_listing_with_progress, extract_archive_streaming, extract_archive_with,
-    plan_copy, plan_inputs, plan_move, plan_new_folder, plan_rename, preview_archive_rewrite,
-    preview_entry, preview_extraction_with_progress, scan_entries_with_progress,
-    supports_zip_removal, write_archive_inventory,
+    NewFolders, OpenDiagnosis, OpenFailure, OpenRequest, OutputAction, PasswordChange, PlanSummary,
+    Publication, RenameTarget, RewriteMetadataPreview, SaveTarget, SidecarPolicy, SidecarReference,
+    StagedFiles, StreamLimits, StreamedExtraction, TraversalBudget, archive_properties,
+    builtin_registry, check_apple_double, container_listing, diagnose_open, entry_properties,
+    escape_display, escape_message, export_entry, export_listing_with_progress,
+    extract_archive_streaming, extract_archive_with, plan_copy, plan_inputs, plan_move,
+    plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry,
+    preview_extraction_with_progress, scan_entries_with_progress, supports_zip_removal,
+    write_archive_inventory,
 };
 use arcforge_core::{
     ArchiveOperation, Command as CoreCommand, CommandResult, diagnostics, execute,
@@ -1862,9 +1864,6 @@ fn preview_text(preview: &ExtractionPreview) -> String {
                     "directory modification time unsupported on this platform".to_owned()
                 }
                 ExtractionTimeAction::Unknown => "modification time unknown".to_owned(),
-                ExtractionTimeAction::TimeZoneUnknown => {
-                    "keep filesystem time (archive time zone unknown)".to_owned()
-                }
             };
             let permissions = match entry.metadata.permissions {
                 ExtractionPermissionsAction::Restore {
@@ -2230,6 +2229,13 @@ fn placement_lines(report: &ExtractionReport) -> String {
             "Permission modes restored: {}",
             metadata.permissions_restored
         );
+        if metadata.files_without_time > 0 {
+            let _ = writeln!(
+                text,
+                "Files without a usable time in the archive: {} (they have the time of the extraction)",
+                metadata.files_without_time
+            );
+        }
     }
     if let Some(policy) = report.metadata_policy {
         let _ = writeln!(text, "{}", policy.summary);
@@ -2768,7 +2774,11 @@ fn open_inner(
             let error = ArchiveError::Unsupported(
                 "--max-inner-decoded-bytes requires a ZIP or 7z containing the inner entry".into(),
             );
-            return Err(inner_failure(&snapshot, index, layer, error, options));
+            let failure = NestedOpenFailure {
+                error,
+                diagnosis: None,
+            };
+            return Err(inner_failure(&snapshot, index, layer, failure, options));
         }
         let label = layer_label(&snapshot, layer);
         let prompt = format!("Password for {label}: ");
@@ -2781,17 +2791,20 @@ fn open_inner(
             request.spool_limit = options.max_spool_bytes;
             let progress = open_progress::TerminalProgress::new();
             request.progress = progress.sink().clone();
-            let opened = builtin_registry().open_nested(&snapshot, layer.entry, &request);
+            let opened = builtin_registry().open_nested_diagnosed(&snapshot, layer.entry, &request);
             progress.clear();
-            match opened {
+            let failure = match opened {
                 Ok(child) => break child,
-                Err(
-                    error @ (ArchiveError::PasswordRequired { .. }
-                    | ArchiveError::WrongPassword { .. }),
-                ) if terminal && attempts < password::TERMINAL_ATTEMPTS => {
+                Err(failure) => *failure,
+            };
+            match &failure.error {
+                error @ (ArchiveError::PasswordRequired { .. }
+                | ArchiveError::WrongPassword { .. })
+                    if terminal && attempts < password::TERMINAL_ATTEMPTS =>
+                {
                     // The password the layer before took is tried without
                     // a word; only one typed for this layer is called wrong.
-                    if typed && let ArchiveError::WrongPassword { evidence, .. } = &error {
+                    if typed && let ArchiveError::WrongPassword { evidence, .. } = error {
                         password::say(&wrong_password_line(&label, *evidence))
                             .map_err(|error| usage_error(&error))?;
                     }
@@ -2802,12 +2815,12 @@ fn open_inner(
                             typed = true;
                         }
                         password::Typed::Nothing => {
-                            return Err(inner_failure(&snapshot, index, layer, error, options));
+                            return Err(inner_failure(&snapshot, index, layer, failure, options));
                         }
                     }
                 }
-                Err(error) => {
-                    return Err(inner_failure(&snapshot, index, layer, error, options));
+                _ => {
+                    return Err(inner_failure(&snapshot, index, layer, failure, options));
                 }
             }
         };
@@ -2986,6 +2999,11 @@ fn location_lines(snapshot: &ArchiveSnapshot) -> String {
                     .join(", ")
             ));
         }
+        if let Some(count) = layer.neighbors {
+            text.push_str(&format!(
+                "Similar names: {count} files are named like the parts of one file, and this one is an archive by itself. --open-as split joins them.\n"
+            ));
+        }
     }
     text
 }
@@ -2995,27 +3013,37 @@ fn inner_failure(
     parent: &ArchiveSnapshot,
     index: usize,
     layer: &InnerLayer,
-    error: ArchiveError,
+    failure: NestedOpenFailure,
     options: &ArchiveOptions,
 ) -> Output {
+    let NestedOpenFailure { error, diagnosis } = failure;
     let code = operation_exit_code(&error);
     let inside = parent.nesting_path(" › ");
     let name = parent
         .entry(layer.entry)
         .map(|entry| entry.name.display.clone());
     if options.json {
-        return error_output(
-            code,
-            serde_json::json!({
-                "error": error,
-                "inner": {"index": index, "entry_id": layer.entry, "name": name, "inside": inside},
-            }),
-        );
+        let mut data = serde_json::json!({
+            "error": error,
+            "inner": {"index": index, "entry_id": layer.entry, "name": name, "inside": inside},
+        });
+        if let Some(diagnosis) = diagnosis {
+            data["open_failure"] = serde_json::json!(diagnosis);
+        }
+        return error_output(code, data);
     }
+    // What is known by name and not read says more than that no reader took it.
+    let reason = match &diagnosis {
+        Some(OpenDiagnosis {
+            failure: failure @ OpenFailure::UnsupportedFormat { .. },
+            ..
+        }) => failure.summary(name.as_deref().unwrap_or_default()),
+        _ => error.to_string(),
+    };
     let mut text = format!(
         "error: {} did not open as an archive: {}\n",
         layer_label(parent, layer),
-        escape_message(&error.to_string())
+        escape_message(&reason)
     );
     if let ArchiveError::InterpretationRequired {
         interpretations, ..
@@ -3097,7 +3125,7 @@ fn open_failure(path: &Path, error: ArchiveError, json: bool) -> Output {
     let mut text = format!(
         "error: {}\n{}\n",
         escape_display(&diagnosis.failure.summary(&name)),
-        escape_display(&diagnosis.failure.explanation())
+        escape_display(&diagnosis.explanation())
     );
     if diagnosis.failure.can_scan() {
         text.push_str("Use --scan-entries to list and extract the entries that are there.\n");
@@ -3166,6 +3194,9 @@ fn error_hint(error: &ArchiveError) -> Option<String> {
             "Run the command with --dry-run to see why each item is blocked, and choose another action with --if-exists, --folders or --choice PATH=ACTION.\n".into(),
         ),
         ArchiveError::VolumeTooSmall { .. } => Some("Give a larger --volume-size.\n".into()),
+        ArchiveError::EncoderMemoryNeeded { needed, .. } => Some(format!(
+            "Give a lower --level, or {MAX_MEMORY_BYTES} {needed} or more.\n"
+        )),
         _ => memory_hint(error).map(|hint| format!("{hint}\n")),
     }
 }

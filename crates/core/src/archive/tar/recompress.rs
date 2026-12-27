@@ -209,7 +209,9 @@ pub(super) fn written_header(format: StreamFormat, level: u32, kept: &KeptHeader
         StreamFormat::Brotli
         | StreamFormat::LzmaAlone
         | StreamFormat::Lz4
+        | StreamFormat::Lzop
         | StreamFormat::Compress
+        | StreamFormat::Szdd
         | StreamFormat::DeflateRaw
         | StreamFormat::Lzma2Raw => StreamHeader::default(),
     }

@@ -2,7 +2,7 @@ use std::io::Write as _;
 use std::num::NonZeroU64;
 
 use super::super::super::super::{CancellationToken, DecoderMemory};
-use super::super::codecs::{Lz4Block, lz4_tests};
+use super::super::codecs::{Lz4Block, lz4_tests, lzop_tests};
 use super::super::{DecodeBudget, Decoded, StreamFailure, StreamFormat, decode_part};
 use super::*;
 
@@ -183,6 +183,16 @@ fn streams(data: &[u8]) -> Vec<(StreamFormat, Vec<u8>, &'static str)> {
             StreamFormat::Lz4,
             parts(&|part| lz4(part, true), 500 * kb),
             "many frames",
+        ),
+        (
+            StreamFormat::Lzop,
+            lzop_tests::Writer::default().file(data),
+            "blocks",
+        ),
+        (
+            StreamFormat::Lzop,
+            parts(&|part| lzop_tests::Writer::default().file(part), 500 * kb),
+            "files",
         ),
         (
             StreamFormat::Zstd,

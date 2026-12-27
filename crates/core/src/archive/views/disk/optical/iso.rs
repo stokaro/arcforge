@@ -7,6 +7,7 @@ use super::super::super::index::{Index, Piece, Span, bad, le16, le32, le64};
 use super::super::filesystem::{self, Problem, apart};
 use super::super::packed::Block;
 use super::rock::{self, Rock};
+use super::sessions::{Sessions, track_start};
 use super::twins::{LOST, MOST, Twins};
 use super::{Item, Kind, LINK_LIMIT, SECTOR};
 use crate::archive::views::names::{Shape, first_guess};
@@ -47,10 +48,13 @@ struct Descriptors {
     revised: Option<Vec<u8>>,
     torito: bool,
     terminated: bool,
+    sessions: Sessions,
 }
 
 impl Descriptors {
+    /// The ones of the last session, which has the files of the others as well.
     fn read(ix: &mut Index<'_>, whole: Span) -> Result<Self, ArchiveError> {
+        let sessions = Sessions::find(ix, whole)?;
         let mut primary = None;
         let mut found = Self {
             primary: Vec::new(),
@@ -58,9 +62,11 @@ impl Descriptors {
             revised: None,
             torito: false,
             terminated: false,
+            sessions,
         };
+        let start = found.sessions.last() + super::FIRST;
         for i in 0..DESCRIPTORS {
-            let Ok(place) = whole.part((super::FIRST + i) * SECTOR, SECTOR) else {
+            let Ok(place) = whole.part((start + i) * SECTOR, SECTOR) else {
                 break;
             };
             let d = ix.read(place)?;
@@ -88,18 +94,10 @@ impl Descriptors {
     }
 }
 
-/// `base` is the disc sector of the image's first 2048-byte sector, for a
-/// data track of a CD image.
-///
 /// `twins` are the files of the UDF tree. It learns which of them are here.
-pub(super) fn read(
-    ix: &mut Index<'_>,
-    whole: Span,
-    base: u64,
-    twins: &mut Twins,
-) -> Result<(), ArchiveError> {
+pub(super) fn read(ix: &mut Index<'_>, whole: Span, twins: &mut Twins) -> Result<(), ArchiveError> {
     let set = Descriptors::read(ix, whole)?;
-    let (mut walk, tree) = Walk::open(ix, whole, base, &set)?;
+    let (mut walk, tree) = Walk::open(ix, whole, &set)?;
     std::mem::swap(&mut walk.twins, twins);
     let done = walk.list(&tree.root).and_then(|()| walk.doubts(&set));
     walk.mark_empty();
@@ -107,12 +105,36 @@ pub(super) fn read(
     done?;
     facts(walk.ix, &set, &tree);
     walk.report();
-    let is_first = !walk.on_disc && !walk.session;
-    let end = le32(&set.primary, 80).saturating_mul(le16(&set.primary, 128));
-    if is_first && let Some(sector) = next_session(ix, whole, end)? {
+    let is_session = walk.session;
+    let start = walk.track + set.sessions.last();
+    let stands_alone = walk.earliest >= walk.volume.at + start * SECTOR;
+    if set.sessions.are_several() {
+        let count = set.sessions.starts.len();
+        ix.fact(
+            "Sessions",
+            format!(
+                "{count}. This is the last one. Open As shows the disc after each earlier one."
+            ),
+        );
+        if stands_alone {
+            ix.note(
+                "The disc has several sessions, and no file of the last one is from an earlier one. Those can have other files. Open As shows them (--open-as disc-sessions)."
+                    .into(),
+            );
+        }
+    }
+    if let Some(sector) = set.sessions.lost.filter(|_| !is_session) {
         ix.note(format!(
-            "Another session of the disc follows at sector {sector}. ArcForge shows the first one, so files that were added or changed later are missing or old."
+            "Another session of the disc follows at sector {sector}, and its list of files is not in the image. ArcForge shows the one before, so files that were added or changed later are missing or old."
         ));
+    }
+    if let Some(sector) = set.sessions.other {
+        ix.fact(
+            "Other volume",
+            format!(
+                "Another ISO 9660 image starts at sector {sector}. Its files are not in this list."
+            ),
+        );
     }
     if !set.terminated {
         ix.warnings
@@ -121,38 +143,18 @@ pub(super) fn read(
     Ok(())
 }
 
-/// The sector where another session starts behind the `end` of the volume. An
-/// image of a whole disc has the sessions one after the other.
-fn next_session(ix: &mut Index<'_>, whole: Span, end: u64) -> Result<Option<u64>, ArchiveError> {
-    // Between two sessions of a CD are 11,400 sectors.
-    const SEARCHED: u64 = 16_384;
-    let first = end.div_ceil(SECTOR);
-    let last = (whole.len / SECTOR).min(first.saturating_add(SEARCHED));
-    for sector in first..last {
-        let mark = ix.read(whole.part(sector * SECTOR, 7)?)?;
-        if mark == b"\x01CD001\x01" {
-            return Ok(sector.checked_sub(super::FIRST));
-        }
-    }
-    Ok(None)
-}
-
 /// Whether the main tree has Rock Ridge names, which are the most complete
 /// ones that a disc can have.
-pub(super) fn has_rock_ridge(
-    ix: &mut Index<'_>,
-    whole: Span,
-    base: u64,
-) -> Result<bool, ArchiveError> {
+pub(super) fn has_rock_ridge(ix: &mut Index<'_>, whole: Span) -> Result<bool, ArchiveError> {
     let set = Descriptors::read(ix, whole)?;
-    let (_, tree) = Walk::open(ix, whole, base, &set)?;
+    let (_, tree) = Walk::open(ix, whole, &set)?;
     Ok(tree.names == Names::RockRidge)
 }
 
 /// Whether the volume has a top folder.
-pub(super) fn is_sound(ix: &mut Index<'_>, whole: Span, base: u64) -> Result<bool, ArchiveError> {
+pub(super) fn is_sound(ix: &mut Index<'_>, whole: Span) -> Result<bool, ArchiveError> {
     let set = Descriptors::read(ix, whole)?;
-    Walk::open(ix, whole, base, &set).map(|_| true)
+    Walk::open(ix, whole, &set).map(|_| true)
 }
 
 fn facts(ix: &mut Index<'_>, set: &Descriptors, tree: &Tree) {
@@ -215,6 +217,8 @@ struct Walk<'a, 'b> {
     /// Whether the volume is one track of a disc image, so files may lie
     /// in its other tracks.
     on_disc: bool,
+    /// The sector of `volume` where the selected track starts.
+    track: u64,
     /// The image is a later session, whose folders can name files of the
     /// earlier ones.
     session: bool,
@@ -234,6 +238,8 @@ struct Walk<'a, 'b> {
     completed: u64,
     /// Empty files that UDF does not have under the same path.
     empty: Vec<EntryId>,
+    /// Where the data of a file starts that is the first one on the disc.
+    earliest: u64,
     /// Where data starts and ends, with the entry when its size can be wrong.
     extents: Vec<(u64, u64, Option<EntryId>)>,
 }
@@ -355,16 +361,20 @@ impl<'a, 'b> Walk<'a, 'b> {
     fn open(
         ix: &'a mut Index<'b>,
         whole: Span,
-        base: u64,
         set: &Descriptors,
     ) -> Result<(Self, Tree), ArchiveError> {
-        let on_disc = ix.disc_sector().is_some();
+        let base = track_start(ix, whole)?;
+        let on_disc = base.is_some();
+        let base = base.unwrap_or(0);
         let block = le16(&set.primary, 128);
         if !matches!(block, 512 | 1024 | 2048) {
             return Err(bad("invalid ISO 9660 logical block size"));
         }
-        let disc = Disc::open(ix)?;
-        let (volume, base) = disc.as_ref().map_or((whole, base), |view| (view.iso, 0));
+        let disc = if on_disc { Disc::open(ix)? } else { None };
+        let (volume, track, base) = match &disc {
+            Some(view) => (view.iso, base, 0),
+            None => (whole, 0, base),
+        };
         let mut walk = Self {
             ix,
             volume,
@@ -374,6 +384,7 @@ impl<'a, 'b> Walk<'a, 'b> {
                 .checked_mul(SECTOR / block)
                 .ok_or_else(|| bad("ISO 9660 track position overflow"))?,
             on_disc,
+            track,
             session: false,
             skip: None,
             names: Names::Plain,
@@ -387,6 +398,7 @@ impl<'a, 'b> Walk<'a, 'b> {
             twins: Twins::default(),
             completed: 0,
             empty: Vec::new(),
+            earliest: u64::MAX,
             extents: Vec::new(),
         };
         let root = |volume: &[u8]| volume[156..190].to_vec();
@@ -668,7 +680,11 @@ impl<'a, 'b> Walk<'a, 'b> {
         if len < 34 {
             return Err(bad("invalid ISO 9660 directory size"));
         }
-        let head = self.ix.read(Span { at: start.at, len })?;
+        let place = Span { at: start.at, len };
+        if let Some(disc) = &self.disc {
+            disc.checked(place)?;
+        }
+        let head = self.ix.read(place)?;
         let len = usize::from(head[0]);
         if len < 34 || len > head.len() || head[32] != 1 || head[33] != 0 {
             return Err(bad("invalid ISO 9660 directory start"));
@@ -944,6 +960,7 @@ impl<'a, 'b> Walk<'a, 'b> {
             Some(Piece::Source(span)) => Some(span.at),
             _ => None,
         };
+        self.earliest = self.earliest.min(start.unwrap_or(u64::MAX));
         let mut item = self.item(record, &rock, &folder.path, file.name, kind)?;
         if kind == Kind::File
             && let Some(done) = self.complete(&mut item, &file.parts, size, rock.zisofs.is_some())
@@ -1002,6 +1019,15 @@ impl<'a, 'b> Walk<'a, 'b> {
             self.ix.retain(size_of::<EntryId>() as u64)?;
             self.empty.push(id);
         }
+        // An empty file has a place, too, and genisoimage says that a file of
+        // exactly 4 GiB is empty.
+        let start = match start {
+            None if kind == Kind::File && size == 0 => {
+                let place = self.locate(file.first.extent(), 0).ok();
+                place.map(|span| span.at)
+            }
+            _ => start,
+        };
         if let Some(start) = start.filter(|_| self.can_be_short()) {
             self.ix
                 .retain(size_of::<(u64, u64, Option<EntryId>)>() as u64)?;
@@ -1053,16 +1079,20 @@ impl<'a, 'b> Walk<'a, 'b> {
         // From the last one on, to know where the next data starts. Files can
         // have the same data.
         let (mut here, mut next) = (end, end);
+        let mut has_data = false;
         for (start, until, id) in extents.iter().rev() {
             self.ix.check()?;
             if *start != here {
                 (here, next) = (*start, here);
+                has_data = false;
             }
+            // The data belongs to the file with a size, which comes first.
+            has_data |= until > start;
             let is_most = until - start == MOST;
-            if let Some(id) = id
+            if let Some(id) = id.filter(|_| !has_data || until > start)
                 && (is_most || until.next_multiple_of(SECTOR).saturating_add(LOST) <= next)
             {
-                let row = self.ix.row_mut(*id);
+                let row = self.ix.row_mut(id);
                 row.warnings.push(if is_most {
                     "This file can be cut: it has the largest size that ISO 9660 can say.".into()
                 } else {

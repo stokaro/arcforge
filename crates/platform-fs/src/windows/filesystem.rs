@@ -11,9 +11,10 @@ use std::{fs, io};
 
 use windows_sys::Wdk::Foundation::OBJECT_ATTRIBUTES;
 use windows_sys::Wdk::Storage::FileSystem::{
-    FILE_CREATE, FILE_DIRECTORY_FILE, FILE_NON_DIRECTORY_FILE, FILE_OPEN, FILE_OPEN_REPARSE_POINT,
-    FILE_RENAME_INFORMATION, FILE_SYNCHRONOUS_IO_NONALERT, FileFsDeviceInformation,
-    FileFsFullSizeInformation, FileRenameInformation, NtCreateFile, NtQueryVolumeInformationFile,
+    FILE_ACCESS_INFORMATION, FILE_CREATE, FILE_DIRECTORY_FILE, FILE_NON_DIRECTORY_FILE, FILE_OPEN,
+    FILE_OPEN_REPARSE_POINT, FILE_RENAME_INFORMATION, FILE_SYNCHRONOUS_IO_NONALERT,
+    FileAccessInformation, FileFsDeviceInformation, FileFsFullSizeInformation,
+    FileRenameInformation, NtCreateFile, NtQueryInformationFile, NtQueryVolumeInformationFile,
     NtSetInformationFile,
 };
 use windows_sys::Wdk::System::SystemServices::{
@@ -39,15 +40,16 @@ use windows_sys::Win32::Security::{
     TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER, TokenOwner, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    DELETE, FILE_ALL_ACCESS, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_READONLY,
-    FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_TAG_INFO, FILE_BASIC_INFO,
-    FILE_DISPOSITION_FLAG_DELETE, FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE,
+    DELETE, FILE_ALL_ACCESS, FILE_APPEND_DATA, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL,
+    FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_TAG_INFO,
+    FILE_BASIC_INFO, FILE_DISPOSITION_FLAG_DELETE, FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE,
     FILE_DISPOSITION_FLAG_POSIX_SEMANTICS, FILE_DISPOSITION_INFO, FILE_DISPOSITION_INFO_EX,
     FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ,
     FILE_GENERIC_WRITE, FILE_ID_INFO, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
-    FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TRAVERSE, FILE_WRITE_ATTRIBUTES, FileAttributeTagInfo,
-    FileBasicInfo, FileDispositionInfo, FileDispositionInfoEx, FileIdInfo,
-    GetFileInformationByHandleEx, READ_CONTROL, SYNCHRONIZE, SetFileInformationByHandle, WRITE_DAC,
+    FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TRAVERSE, FILE_WRITE_ATTRIBUTES, FILE_WRITE_DATA,
+    FileAttributeTagInfo, FileBasicInfo, FileDispositionInfo, FileDispositionInfoEx, FileIdInfo,
+    GetFileInformationByHandleEx, GetVolumeInformationByHandleW, READ_CONTROL, SYNCHRONIZE,
+    SetFileInformationByHandle, WRITE_DAC,
 };
 use windows_sys::Win32::System::IO::{DeviceIoControl, IO_STATUS_BLOCK};
 use windows_sys::Win32::System::Memory::LocalSize;
@@ -106,6 +108,28 @@ pub fn file_change_time(file: &fs::File) -> io::Result<i64> {
         return Err(io::Error::last_os_error());
     }
     Ok(info.ChangeTime)
+}
+
+/// Whether the open file can be written, and whether each write goes to its
+/// end wherever it is meant for: its handle has the right to append and not
+/// the one to write.
+pub fn write_access(file: &impl AsHandle) -> io::Result<(bool, bool)> {
+    let mut status = IO_STATUS_BLOCK::default();
+    let mut info = FILE_ACCESS_INFORMATION { AccessFlags: 0 };
+    // SAFETY: The open handle is borrowed, and both buffers are of the types
+    // that FileAccessInformation asks for. The query needs no access right.
+    let result = unsafe {
+        NtQueryInformationFile(
+            file.as_handle().as_raw_handle(),
+            &raw mut status,
+            (&raw mut info).cast(),
+            size_of::<FILE_ACCESS_INFORMATION>() as u32,
+            FileAccessInformation,
+        )
+    };
+    nt_status(result)?;
+    let writes = info.AccessFlags & (FILE_APPEND_DATA | FILE_WRITE_DATA);
+    Ok((writes != 0, writes == FILE_APPEND_DATA))
 }
 
 /// The attributes of the open file or directory, such as
@@ -633,6 +657,34 @@ pub fn volume_space(file: &impl AsHandle) -> io::Result<Option<VolumeSpace>> {
         available: bytes(info.CallerAvailableAllocationUnits),
         total,
     }))
+}
+
+/// The name of the file system that holds `file`, such as `NTFS` or `FAT32`.
+pub fn file_system_name(file: &impl AsHandle) -> io::Result<String> {
+    let mut name = [0_u16; 64];
+    // SAFETY: The handle is borrowed for the synchronous call. The API
+    // writes at most the given length into `name`, and the null pointers
+    // stand for what is not asked for.
+    let done = unsafe {
+        GetVolumeInformationByHandleW(
+            file.as_handle().as_raw_handle(),
+            ptr::null_mut(),
+            0,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            name.as_mut_ptr(),
+            name.len() as u32,
+        )
+    };
+    if done == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let end = name
+        .iter()
+        .position(|&unit| unit == 0)
+        .unwrap_or(name.len());
+    Ok(String::from_utf16_lossy(&name[..end]))
 }
 
 /// Whether the volume that holds `file` is remote: a share reached through a

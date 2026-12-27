@@ -15,13 +15,15 @@
 //! tools do.
 
 use std::fs::File;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use super::registry::{
     ArchiveContents, ArchivePlacement, ArchiveProvider, OpenedArchive, ProviderSource,
 };
-use super::source::{HostFile, Parts, SidecarAccess};
-use super::zip_metadata::policy::EXTRACT_DEFAULT;
+use super::self_extracting::{self, Format};
+use super::source::{HostFile, Parts, ReadMeter, ReadSource, SidecarAccess, SourceSlice};
+use super::zip_metadata::policy::{EXTRACT_DEFAULT, RESTORE_TIMES};
 use super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, CancellationToken, FilenamePolicy,
     FormatCapabilities, FormatDetail, MetadataAction, MetadataField, MetadataOperation,
@@ -38,13 +40,14 @@ mod policy;
 mod session;
 mod write;
 pub use policy::CAB_CREATE_POLICY;
-pub(super) use write::{check_creation, create_cabinet, new_destination};
+pub(super) use write::{check_creation, create_cabinet, create_parts, new_destination};
 pub(in crate::archive) mod set;
 #[cfg(test)]
 mod tests;
 
 use bytes::{host_cabinet, part_cabinet};
 use format::Cabinet;
+pub(super) use format::length_behind_program;
 use session::CabSession;
 use set::{CabinetSet, SetOpening};
 
@@ -77,7 +80,7 @@ const SHARED: MetadataRuleGroup = MetadataRuleGroup {
 
 const EXTRACT_POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extraction uses filesystem times and default output permissions. A cabinet records each file's time as an MS-DOS local time, whose time zone it does not record, so the time is shown and not restored.",
+    "Extraction uses filesystem times and default output permissions. The time of each file, an MS-DOS local time, is restored only when selected.",
     &[EXTRACT_DEFAULT, SHARED],
 );
 
@@ -105,10 +108,12 @@ fn variant() -> FormatCapabilities {
         encrypted_headers: false,
         multi_disk: true,
         solid_streams: true,
-        metadata_policies: vec![EXTRACT_POLICY, CAB_CREATE_POLICY],
+        metadata_policies: vec![EXTRACT_POLICY, RESTORE_TIMES, CAB_CREATE_POLICY],
         write: true,
     }
 }
+
+pub(super) const FORMAT: &str = "cab";
 
 pub(super) struct CabProvider;
 
@@ -145,7 +150,7 @@ impl ArchiveProvider for CabProvider {
         _password: Option<&super::ArchivePassword>,
     ) -> Result<OpenedArchive, ArchiveError> {
         open(
-            source,
+            Place::File(source),
             None,
             policy,
             limits,
@@ -162,7 +167,13 @@ impl ArchiveProvider for CabProvider {
         _password: Option<&super::ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
-        open(source, None, policy, limits, (cancel, progress))
+        open(
+            Place::File(source),
+            None,
+            policy,
+            limits,
+            (cancel, progress),
+        )
     }
 
     fn open_with_sidecars(
@@ -178,12 +189,71 @@ impl ArchiveProvider for CabProvider {
     ) -> Result<Option<OpenedArchive>, ArchiveError> {
         match placement {
             ArchivePlacement::Whole => {
-                open(source, sidecars, policy, limits, (cancel, progress)).map(Some)
+                let place = Place::File(source);
+                open(place, sidecars, policy, limits, (cancel, progress)).map(Some)
             }
-            // A cabinet after a program is a self-extracting cabinet,
-            // which is not read yet.
-            ArchivePlacement::AfterProgram { .. } => Ok(None),
+            ArchivePlacement::AfterProgram { start } => {
+                let ProviderSource { path, file, meter } = source;
+                let handle = file.try_clone()?;
+                let host = HostFile::from_open(path.clone(), file, None, true)?;
+                let host: Arc<dyn ReadSource> = Arc::new(host);
+                let format = Format::Cab;
+                let found = self_extracting::archive(
+                    Arc::clone(&host),
+                    format,
+                    start,
+                    &meter,
+                    limits,
+                    cancel,
+                )?;
+                let Some((behind, start)) = found else {
+                    return Ok(None);
+                };
+                // The rest of the program can be behind it.
+                let mut header = [0; format::HEADER];
+                let room = behind.len();
+                host_cabinet(behind, meter.counter(), "").read_exact_at(0, &mut header)?;
+                let length =
+                    length_behind_program(&header, room).ok_or(ArchiveError::SourceChanged)?;
+                let cabinet = Arc::new(SourceSlice::new(host, start, length)?);
+                let place = Place::Behind {
+                    path,
+                    file: handle,
+                    meter,
+                    cabinet,
+                    start,
+                };
+                open(place, None, policy, limits, (cancel, progress)).map(Some)
+            }
         }
+    }
+
+    fn reads_sets(&self) -> bool {
+        true
+    }
+
+    /// The volumes of one cabinet that was cut. Cabinets that name each
+    /// other are found by [`Self::open_with_sidecars`].
+    fn open_set(
+        &self,
+        mut selected: ProviderSource,
+        set: Arc<dyn ReadSource>,
+        meter: &ReadMeter,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _password: Option<&super::ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        selected.meter = meter.clone();
+        opened(read_cabinet_of(
+            Place::File(selected),
+            Some(set),
+            None,
+            policy,
+            limits,
+            (cancel, progress),
+        )?)
     }
 }
 
@@ -225,15 +295,32 @@ impl Charges<'_> {
     }
 }
 
+/// Where the bytes of the cabinet are.
+enum Place {
+    File(ProviderSource),
+    /// Behind the program in the file at `path`, or in it.
+    Behind {
+        path: PathBuf,
+        file: File,
+        meter: ReadMeter,
+        cabinet: Arc<dyn ReadSource>,
+        start: u64,
+    },
+}
+
 fn open(
-    source: ProviderSource,
+    source: Place,
     sidecars: Option<&SidecarAccess>,
     policy: &FilenamePolicy,
     limits: &ArchiveLimits,
     control: (&CancellationToken, &OpenProgressSink),
 ) -> Result<OpenedArchive, ArchiveError> {
-    let (contents, metadata_revision, session) =
-        read_cabinet(source, sidecars, policy, limits, control)?;
+    opened(read_cabinet(source, sidecars, policy, limits, control)?)
+}
+
+fn opened(
+    (contents, metadata_revision, session): (ArchiveContents, String, CabSession),
+) -> Result<OpenedArchive, ArchiveError> {
     Ok(OpenedArchive {
         format: "cab".into(),
         metadata_revision,
@@ -244,13 +331,36 @@ fn open(
 }
 
 fn read_cabinet(
-    source: ProviderSource,
+    place: Place,
+    sidecars: Option<&SidecarAccess>,
+    policy: &FilenamePolicy,
+    limits: &ArchiveLimits,
+    control: (&CancellationToken, &OpenProgressSink),
+) -> Result<(ArchiveContents, String, CabSession), ArchiveError> {
+    read_cabinet_of(place, None, sidecars, policy, limits, control)
+}
+
+/// [`read_cabinet`], with its bytes from `whole` where it is in parts, whose
+/// first one is the file of `place`.
+fn read_cabinet_of(
+    place: Place,
+    whole: Option<Arc<dyn ReadSource>>,
     sidecars: Option<&SidecarAccess>,
     policy: &FilenamePolicy,
     limits: &ArchiveLimits,
     (cancel, progress): (&CancellationToken, &OpenProgressSink),
 ) -> Result<(ArchiveContents, String, CabSession), ArchiveError> {
-    let ProviderSource { path, file, meter } = source;
+    let (ProviderSource { path, file, meter }, behind) = match place {
+        Place::File(source) => (source, None),
+        Place::Behind {
+            path,
+            file,
+            meter,
+            cabinet,
+            start,
+        } => (ProviderSource { path, file, meter }, Some((cabinet, start))),
+    };
+    let start = behind.as_ref().map_or(0, |(_, start)| *start);
     let before = meter.total();
     let read = meter.counter();
     let marked: File = file.try_clone()?;
@@ -264,8 +374,9 @@ fn read_cabinet(
         files: std::cell::Cell::new(0),
     };
     let cancelled = || cancel.check();
-    let (selected, parts) = match sidecars {
-        Some(access) => {
+    let (selected, parts) = match (sidecars, behind) {
+        (_, Some((cabinet, _))) => (host_cabinet(cabinet, Arc::clone(&read), &name), None),
+        (Some(access), None) => {
             let parts = Parts::new(
                 Arc::clone(&access.resolver),
                 Arc::clone(&read),
@@ -274,9 +385,12 @@ fn read_cabinet(
             let selected = parts.push_selected(&path, file)?;
             (part_cabinet(selected, &name), Some((parts, access)))
         }
-        None => {
-            let host = HostFile::from_open(path.clone(), file, None, true)?;
-            (host_cabinet(Arc::new(host), Arc::clone(&read), &name), None)
+        (None, None) => {
+            let host = match whole {
+                Some(whole) => whole,
+                None => Arc::new(HostFile::from_open(path.clone(), file, None, true)?),
+            };
+            (host_cabinet(host, Arc::clone(&read), &name), None)
         }
     };
     let selected = Cabinet::read(selected, &cancelled)?;
@@ -325,7 +439,8 @@ fn read_cabinet(
     }
     warnings.extend(damage.iter().cloned());
     warnings.extend(unlisted.iter().map(|text| format!("{text}.")));
-    let facts = facts(&set);
+    let mut facts = facts(&set);
+    facts.extend(self_extracting::details(start));
     let checks = checks(&set);
     let revision = revision(&set, &entries);
     let uncompressed_size = entries

@@ -68,3 +68,17 @@ pub(super) fn create_guarded(
 ) -> Result<CreatedArchive, ArchiveError> {
     absent()
 }
+
+#[allow(clippy::too_many_arguments)] // The same call as the full provider.
+pub(super) fn create_parts(
+    _inputs: &NewArchiveInputs,
+    _place: &super::creation::parts::PartsTarget,
+    _options: &SevenZipWriteOptions,
+    _encryption: Option<&NewArchiveEncryption>,
+    _skip_problems: bool,
+    _limits: &StreamLimits,
+    _cancel: &CancellationToken,
+    _progress: &mut dyn FnMut(CreateProgress),
+) -> Result<super::CreateReport, ArchiveError> {
+    absent()
+}

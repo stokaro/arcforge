@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::super::{ArchiveWorkspace, WorkspaceCommand, direct_mode};
-use super::{ReadyInputAlert, ReadyScene, Scene};
+use super::{ReadyAssistant, ReadyInputAlert, ReadyScene, Scene};
 
 /// The copy of the demo archive that Direct Mode saves over, so the demo
 /// archive itself stays as it was.
@@ -41,8 +41,8 @@ pub struct ReadyDirectMode {
     pub alert: Option<ReadyInputAlert>,
 }
 
-/// A window without an archive that collects copied files, and the New
-/// Archive alert New Archive from Collection opens.
+/// A window without an archive that collects copied files, and the page
+/// that New Archive from Collection opens.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadyCollect {
     /// The collected items, relative to the capture directory, with `/`.
@@ -50,7 +50,7 @@ pub struct ReadyCollect {
     pub indicator: Option<String>,
     pub status: String,
     pub error: Option<String>,
-    pub alert: Option<ReadyInputAlert>,
+    pub assistant: Option<ReadyAssistant>,
 }
 
 impl ArchiveWorkspace {
@@ -208,7 +208,7 @@ impl ArchiveWorkspace {
     /// window and puts two files of the capture directory on the system
     /// clipboard, as a file manager's Copy does; the mode's own look at
     /// the clipboard takes them. Scene 154 chooses New Archive from
-    /// Collection, whose alert the observer cancels.
+    /// Collection, whose window the next scene closes.
     pub(super) fn prepare_collect_capture(
         &mut self,
         scene: Scene,
@@ -218,7 +218,8 @@ impl ArchiveWorkspace {
         if let Some(error) = &self.error {
             return Err(format!("{}: {error}", scene.name()));
         }
-        if self.current.is_some() || self.close_every_form() {
+        // Scene 154 shows the window of New Archive.
+        if self.current.is_some() || self.new_archive.is_none() && self.close_every_form() {
             return Ok(None);
         }
         let folder = saved_copy.parent().ok_or("the capture has no directory")?;
@@ -230,7 +231,7 @@ impl ArchiveWorkspace {
                     .fold(folder.to_owned(), |path, part| path.join(part))
             })
             .collect();
-        let alert = match scene {
+        let assistant = match scene {
             Scene::CollectMode => {
                 if self.document.is_some() || self.initial_path.is_some() {
                     if self.transition.is_some() {
@@ -278,17 +279,15 @@ impl ArchiveWorkspace {
                     }
                     self.dispatch_command(WorkspaceCommand::NewArchiveFromCollection, context);
                     if self.new_archive.is_none() {
-                        return Err(
-                            "New Archive from Collection did not start the New Archive alert"
-                                .into(),
-                        );
+                        return Err("New Archive from Collection did not open its window".into());
                     }
                     return Ok(None);
                 }
-                let Some(alert) = self.capture_creation_alert() else {
+                let assistant = self.capture_assistant(context)?;
+                if assistant.is_none() {
                     return Ok(None);
-                };
-                Some(alert.into())
+                }
+                assistant
             }
             _ => unreachable!("only the Collect Mode scenes prepare this capture"),
         };
@@ -313,7 +312,7 @@ impl ArchiveWorkspace {
             indicator: self.collect_indicator(),
             status: self.status.clone(),
             error: self.error.clone(),
-            alert,
+            assistant,
         })))
     }
 }

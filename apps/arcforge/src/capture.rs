@@ -437,19 +437,14 @@ impl Session {
         &mut self,
         workspace: &mut arcforge_ui_egui::ArchiveWorkspace,
         context: &egui::Context,
-    ) -> bool {
-        let Some(&scene) = Scene::ALL.get(self.scene_index) else {
-            return true;
-        };
-        let preparing = matches!(self.phase, Phase::Preparing);
-        if preparing
-            && scene == Scene::ListingExported
+    ) {
+        if matches!(self.phase, Phase::Preparing)
+            && Scene::ALL.get(self.scene_index) == Some(&Scene::ListingExported)
             && let Err(error) = workspace
                 .capture_listing_destination(&self.saved_copy.with_extension("csv"), context)
         {
             self.finish(Err(error), context);
         }
-        workspace.capture_creation_destination(scene, preparing, &self.saved_copy, context)
     }
 
     fn resize_for_workspace_capture(
@@ -563,16 +558,21 @@ impl Session {
         Scene::ALL.get(self.scene_index) == Some(&Scene::ExtractNewNames)
     }
 
-    /// Which system window shows Settings or Activity in this frame. No
-    /// scene has both.
+    /// Which system window shows New Archive, Settings or Activity in this
+    /// frame. No scene has two of them.
     #[cfg(any(target_os = "macos", windows))]
     pub(crate) fn observe_form(
         &mut self,
         window_id: impl Fn(arcforge_ui_egui::FormWindow) -> Option<u64>,
     ) {
         use arcforge_ui_egui::FormWindow;
-        self.form_window_id =
-            window_id(FormWindow::Settings).or_else(|| window_id(FormWindow::Activity));
+        self.form_window_id = [
+            FormWindow::NewArchive,
+            FormWindow::Settings,
+            FormWindow::Activity,
+        ]
+        .into_iter()
+        .find_map(window_id);
     }
 
     pub(crate) fn after_frame(
@@ -644,7 +644,7 @@ impl Session {
                 );
                 return;
             }
-            match workspace.finish_native_capture() {
+            match workspace.finish_native_capture(context) {
                 Ok(true) => self.finish(Ok(()), context),
                 Ok(false) => context.request_repaint_after(Duration::from_millis(25)),
                 Err(error) => self.finish(Err(error), context),
@@ -1103,9 +1103,18 @@ impl Session {
                     context.request_repaint_after(Duration::from_millis(25));
                     return;
                 };
+                // A question of New Archive belongs to its window.
+                #[cfg(target_os = "macos")]
+                let alert_parent = if scene == Scene::NewArchiveNameTaken {
+                    self.form_window_id
+                } else {
+                    native_window_id.map(u64::from)
+                };
+                #[cfg(not(target_os = "macos"))]
+                let alert_parent = native_window_id.map(u64::from);
                 if alert.window_id == 0
                     || alert.window_id == alert.parent_window_id
-                    || Some(alert.parent_window_id) != native_window_id
+                    || Some(u64::from(alert.parent_window_id)) != alert_parent
                 {
                     self.finish(
                         Err("native alert sheet identifiers are invalid".into()),
@@ -1114,18 +1123,7 @@ impl Session {
                     return;
                 }
                 self.alert_answer = match scene {
-                    // AppKit inserts Cancel after the first action: index 2
-                    // is the second action (Store, Other Levels…, Solid),
-                    // index 0 the first (Choose Destination…, Level 0).
-                    Scene::NewArchiveMethod | Scene::NewStreamDefaultLevel | Scene::NewRarSolid => {
-                        AlertAnswer::Button(2)
-                    }
-                    Scene::NewArchiveReview
-                    | Scene::NewArchiveDestination
-                    | Scene::NewArchiveError
-                    | Scene::NewStreamLevel
-                    | Scene::NewStreamReview
-                    | Scene::AppleDoubleReview
+                    Scene::AppleDoubleReview
                     | Scene::AppleDoubleReport
                     | Scene::EditorUpdate
                     | Scene::EditorAddReview
@@ -1153,19 +1151,11 @@ impl Session {
                     // Keep…, Cancel, Delete and Recover…, Cancel, Discard:
                     // Cancel keeps the copies.
                     Scene::ChangedCopyQuestion | Scene::RecoveryAlert => AlertAnswer::Button(1),
-                    // No Recovery Record, Cancel, 3%…; No Recovery Volumes,
-                    // Cancel…; Compression…, Cancel, Password…, More
-                    // Options…; Rebuild, Cancel, Rebuild into Folder…; Use
-                    // Eligible Items…, Cancel, Add More Inputs…, Options…;
-                    // Choose Destination…, Cancel, Add More Inputs…,
-                    // Options… of scene 155's ZIP review: Cancel goes back
-                    // to the review or writes nothing.
-                    Scene::NewRarOptions
-                    | Scene::SeparateStreamsReview
-                    | Scene::CreatedLinksReview
-                    | Scene::NewRarRecoveryRecord
-                    | Scene::NewRarRecoveryVolumes
-                    | Scene::RebuildVolumesCheck => AlertAnswer::Button(1),
+                    // Rebuild, Cancel, Rebuild into Folder…; Save as “…”,
+                    // Cancel, Change Name…: Cancel writes nothing.
+                    Scene::NewArchiveNameTaken | Scene::RebuildVolumesCheck => {
+                        AlertAnswer::Button(1)
+                    }
                     // Apply to Files, Cancel and the other choices: Cancel
                     // keeps the setting, and writes nothing.
                     Scene::MacMetadata | Scene::MacMetadataQuestion => AlertAnswer::Button(1),
@@ -1175,6 +1165,9 @@ impl Session {
                 };
                 metadata["capture_api"] =
                     json!("AppKit sheet observation; external native window capture required");
+                if scene == Scene::NewArchiveNameTaken {
+                    metadata["form_window_id"] = json!(alert_parent);
+                }
                 metadata["native_alert"] = json!({
                     "window_id": alert.window_id,
                     "parent_window_id": alert.parent_window_id,
@@ -1339,11 +1332,7 @@ impl Session {
             return;
         }
         #[cfg(any(target_os = "macos", windows))]
-        if matches!(
-            scene,
-            Scene::SortedFormats | Scene::ExtractNewNames | Scene::MacMetadataSetting
-        ) && self.form_window_id.is_none()
-        {
+        if shows_form(scene) && self.form_window_id.is_none() {
             context.request_repaint_after(Duration::from_millis(25));
             return;
         }
@@ -1423,10 +1412,7 @@ impl Session {
                     });
                 }
                 #[cfg(any(target_os = "macos", windows))]
-                if matches!(
-                    scene,
-                    Scene::SortedFormats | Scene::ExtractNewNames | Scene::MacMetadataSetting
-                ) {
+                if shows_form(scene) {
                     metadata["form_window_id"] = json!(self.form_window_id);
                 }
                 #[cfg(target_os = "linux")]
@@ -1620,6 +1606,29 @@ fn type_metrics() -> Value {
         "sidebar_row": metrics.sidebar_row,
         "sidebar_icon": metrics.sidebar_icon,
         "indent": metrics.indent,
+    })
+}
+
+/// The scene is about a window of its own beside the archive window.
+#[cfg(any(target_os = "macos", windows))]
+fn shows_form(scene: Scene) -> bool {
+    matches!(
+        scene,
+        Scene::SortedFormats | Scene::ExtractNewNames | Scene::MacMetadataSetting
+    ) || scene.shows_assistant() && !scene.is_alert()
+}
+
+fn assistant_page(page: &arcforge_ui_egui::native_capture::ReadyAssistant) -> serde_json::Value {
+    json!({
+        "window_title": page.window_title,
+        "step": page.step,
+        "question": page.question,
+        "steps": page.steps,
+        "texts": page.texts,
+        "chosen": page.chosen,
+        "status": page.status,
+        "finish": page.finish,
+        "can_finish": page.can_finish,
     })
 }
 
@@ -2014,28 +2023,17 @@ fn scene_metadata(
                 value["inspector_visible"] = json!(stream.inspector_visible);
                 value["format_details"] = json!(stream.format_details);
             }
-            if let Some(panel) = &creation.panel {
-                value["native_picker_pending"] = json!(true);
-                value["native_picker_title"] = json!(panel.title);
-                value["new_archive_panel"] = json!({
-                    "name": panel.name,
-                    "formats": panel
-                        .formats
-                        .iter()
-                        .map(|(name, extension)| json!({"name": name, "extension": extension}))
-                        .collect::<Vec<_>>(),
-                    "selected": panel.selected,
-                });
+            if let Some(assistant) = &creation.assistant {
+                value["new_archive_page"] = assistant_page(assistant);
             }
             if let Some(alert) = &creation.alert {
-                value["new_archive_review"] = json!({
+                value["new_archive_question"] = json!({
                     "question": alert.question,
                     "detail": alert.detail,
                     "details": alert.details,
                     "actions": alert.actions,
                     "default_button": alert.default_button,
                     "kind": alert.kind,
-                    "options": creation.options,
                 });
             }
         }
@@ -2166,15 +2164,8 @@ fn scene_metadata(
             value["collect_clipboard_source"] = json!("capture-controller");
             value["workspace_status"] = json!(collect.status);
             value["workspace_error"] = json!(collect.error);
-            if let Some(alert) = &collect.alert {
-                value["new_archive_review"] = json!({
-                    "question": alert.question,
-                    "detail": alert.detail,
-                    "details": alert.details,
-                    "actions": alert.actions,
-                    "default_button": alert.default_button,
-                    "kind": alert.kind,
-                });
+            if let Some(assistant) = &collect.assistant {
+                value["new_archive_page"] = assistant_page(assistant);
             }
         }
         ReadyScene::Nested(nested) => {

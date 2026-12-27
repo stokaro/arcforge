@@ -183,7 +183,9 @@ pub use file_transfer::{FileClipboard, FileClipboardSupport};
 pub use filename_review::native::{
     FilenameReviewAction, FilenameReviewPreview, FilenameReviewView,
 };
-pub use forms::{FilterStart, FormHost, FormUpdate, FormWindow, SettingsPage};
+pub use forms::{
+    FilterStart, FormHost, FormUpdate, FormWindow, ParentWindow, SettingsPage, ViewportWindows,
+};
 pub use help::{Desktop, HelpItem, TrashFile};
 pub use keys::shortcut_text;
 pub use open_path::{
@@ -600,9 +602,8 @@ enum NativePickerPurpose {
     CreateSources {
         folders: bool,
     },
-    CreateDestination {
-        separate: bool,
-    },
+    /// The folder of the new archive, or of several.
+    CreateFolder,
     /// macOS Open With > Other…: an application to open the entry with.
     Application(EntryId),
     SaveAs,
@@ -871,6 +872,13 @@ pub struct ArchiveWorkspace {
     quit_requested: bool,
     window_open_request: Option<WindowOpenRequest>,
     window_close_canceled: bool,
+    /// The window closes while an archive is written.
+    stop_writing: Option<new_archive::StopWriting>,
+    /// The system ends the session and does not wait for a question.
+    session_ending: bool,
+    /// What the files of the last new archive have that it does not keep, when
+    /// Create did not wait for the answer.
+    left_behind: Option<new_archive::LeftBehind>,
     /// Closing this window ends the program.
     #[cfg(target_os = "macos")]
     quits_with_window: bool,
@@ -1496,6 +1504,9 @@ impl ArchiveWorkspace {
             quit_requested: false,
             window_open_request: None,
             window_close_canceled: false,
+            stop_writing: None,
+            session_ending: false,
+            left_behind: None,
             #[cfg(target_os = "macos")]
             quits_with_window: false,
             #[cfg(target_os = "macos")]
@@ -1936,6 +1947,9 @@ impl ArchiveWorkspace {
     /// staged. macOS shows the archive name and the close button's edited dot
     /// through AppKit instead.
     pub fn portable_window_title(&self) -> String {
+        if self.new_archive_is_alone() {
+            return new_archive::platform_case("New Archive");
+        }
         let separator = if cfg!(windows) { " - " } else { " — " };
         match &self.document {
             None => "ArcForge".into(),
@@ -3478,7 +3492,8 @@ impl ArchiveWorkspace {
         self.service_message_export(parent, context);
         self.service_add_alert(parent, context);
         self.service_cleanup_review(parent, context);
-        self.service_creation_alert(parent, context);
+        self.service_creation(parent, context);
+        self.service_stop_writing(parent, context);
         self.service_conversion_review(parent, context);
         self.service_write_limits(parent, context);
         self.service_mac_metadata(parent, context);
@@ -3525,13 +3540,6 @@ impl ArchiveWorkspace {
                 if purpose == NativePickerPurpose::ExportMessages {
                     self.message_export.forget();
                 }
-                if matches!(
-                    purpose,
-                    NativePickerPurpose::CreateSources { .. }
-                        | NativePickerPurpose::CreateDestination { .. }
-                ) {
-                    self.cancel_new_archive();
-                }
                 return;
             }
             if let Err(error) = parent
@@ -3544,13 +3552,6 @@ impl ArchiveWorkspace {
                 }
                 if purpose == NativePickerPurpose::ExportMessages {
                     self.message_export.forget();
-                }
-                if matches!(
-                    purpose,
-                    NativePickerPurpose::CreateSources { .. }
-                        | NativePickerPurpose::CreateDestination { .. }
-                ) {
-                    self.cancel_new_archive();
                 }
                 self.report_native_picker_failure(&error.to_string());
                 return;
@@ -3574,18 +3575,7 @@ impl ArchiveWorkspace {
                 NativePickerPurpose::CreateSources { folders: true } => {
                     "Choose Folders for New Archive".into()
                 }
-                NativePickerPurpose::CreateDestination { separate: false } => {
-                    self.new_archive.as_ref().map_or_else(
-                        || "Create Archive".into(),
-                        |creation| creation.destination_request().0,
-                    )
-                }
-                NativePickerPurpose::CreateDestination { separate: true } => {
-                    self.new_archive.as_ref().map_or_else(
-                        || "Choose Folder for New ZIP Archives".into(),
-                        new_archive::NewArchive::folder_panel_title,
-                    )
-                }
+                NativePickerPurpose::CreateFolder => "Choose Folder for New Archive".into(),
                 NativePickerPurpose::Add(ref target) => match (target.mode, target.folder_picker) {
                     (UpdateMode::AddReplace, false) => "Add Files",
                     (UpdateMode::AddReplace, true) => "Add Folder",
@@ -3669,7 +3659,6 @@ impl ArchiveWorkspace {
             use FilePickerMode::{Files, Folders, Save};
             let mut filter = None;
             let mut formats = None;
-            let mut panel_folder = None;
             let mode = match &purpose {
                 NativePickerPurpose::OpenArchive | NativePickerPurpose::Sidecar => {
                     Files { multiple: false }
@@ -3678,9 +3667,7 @@ impl ArchiveWorkspace {
                 | NativePickerPurpose::ExtractionParent { .. }
                 | NativePickerPurpose::MoveFolder
                 | NativePickerPurpose::RebuildFolder
-                | NativePickerPurpose::CreateDestination { separate: true } => {
-                    Folders { multiple: false }
-                }
+                | NativePickerPurpose::CreateFolder => Folders { multiple: false },
                 NativePickerPurpose::ExportMessages => match self.message_export.requested() {
                     None => return,
                     Some((1, name)) => {
@@ -3709,19 +3696,6 @@ impl ArchiveWorkspace {
                 NativePickerPurpose::Application(_) => {
                     filter = Some(("Applications".into(), "app".into()));
                     Files { multiple: false }
-                }
-                // The panel chooses the new archive's type (#502).
-                NativePickerPurpose::CreateDestination { separate: false } => {
-                    let Some((_, name, folder, types)) = self
-                        .new_archive
-                        .as_ref()
-                        .map(new_archive::NewArchive::destination_request)
-                    else {
-                        return;
-                    };
-                    panel_folder = folder;
-                    formats = Some(types);
-                    Save { name }
                 }
                 NativePickerPurpose::SaveAs => {
                     let (Some(document), Some(format)) = (&self.document, save_format) else {
@@ -3814,7 +3788,7 @@ impl ArchiveWorkspace {
             };
             let request = FilePickerRequest {
                 title,
-                directory: panel_folder.or_else(|| directory.map(Path::to_path_buf)),
+                directory: directory.map(Path::to_path_buf),
                 mode,
                 filter,
                 formats,
@@ -3877,13 +3851,6 @@ impl ArchiveWorkspace {
                         if purpose == NativePickerPurpose::ExportMessages {
                             self.message_export.forget();
                         }
-                        if matches!(
-                            purpose,
-                            NativePickerPurpose::CreateSources { .. }
-                                | NativePickerPurpose::CreateDestination { .. }
-                        ) {
-                            self.cancel_new_archive();
-                        }
                         self.report_native_picker_failure(&error);
                         return;
                     }
@@ -3902,9 +3869,7 @@ impl ArchiveWorkspace {
                 match (purpose, path) {
                     (NativePickerPurpose::OpenArchive, Some(path)) => self.open(path, context),
                     (NativePickerPurpose::Favorite, Some(path)) => self.add_favorite(path, context),
-                    (NativePickerPurpose::CreateDestination { .. }, path) => {
-                        self.creation_destination_picked(path, format, context)
-                    }
+                    (NativePickerPurpose::CreateFolder, path) => self.creation_folder_picked(path),
                     (NativePickerPurpose::Application(entry), Some(path)) => {
                         self.open_with_picked(entry, &path, context)
                     }
@@ -4059,6 +4024,9 @@ impl ArchiveWorkspace {
             self.open_routed_from_outside(path, ui.ctx());
         }
         self.service_system_open(ui.ctx());
+        if self.show_new_archive_alone(ui) {
+            return;
+        }
         self.track_drop_bar_pointer(ui.ctx());
         let dropped = ui.input_mut(|input| std::mem::take(&mut input.raw.dropped_files));
         if !dropped.is_empty() {
@@ -4776,10 +4744,10 @@ impl ArchiveWorkspace {
             self.ask_memory(needed, limit, resume);
         }
         match result {
-            Ok(Completed::CreationPlanned(inputs, summary, preset)) => {
-                self.creation_plan_ready(inputs, summary, preset)
+            Ok(Completed::CreationPlanned(inputs, summary, contents)) => {
+                self.creation_plan_ready(inputs, summary, *contents)
             }
-            Ok(Completed::CreationChecked) => self.creation_checked(),
+            Ok(Completed::CreationChecked(found)) => self.creation_checked(found),
             // Creations run as queued operations (#46).
             Ok(Completed::CreatedBatch(_) | Completed::Created { .. }) => {}
             Ok(Completed::Conversion(completed)) => self.finish_conversion(*completed, conversion),
@@ -7261,25 +7229,15 @@ impl ArchiveWorkspace {
     }
 
     /// Take the clicks, the wheel and the keys out of `input` while a native
-    /// dialog is over the window. For the X11 desktops, where only the
+    /// dialog or New Archive is over the window. For the X11 desktops, where only the
     /// toolkit of a window keeps input from it under a modal dialog.
     pub fn hold_input_under_a_dialog(&self, input: &mut egui::RawInput) {
         if self.modal_archive_alert_pending()
             || (self.native_extraction_progress_attached && self.extraction_active())
+            || self.new_archive_window_open()
+                && (!self.new_archive_is_alone() || self.new_archive_asks())
         {
-            input.events.retain(|event| {
-                !matches!(
-                    event,
-                    egui::Event::PointerButton { pressed: true, .. }
-                        | egui::Event::MouseWheel { .. }
-                        | egui::Event::Zoom(_)
-                        | egui::Event::Key { pressed: true, .. }
-                        | egui::Event::Text(_)
-                        | egui::Event::Cut
-                        | egui::Event::Copy
-                        | egui::Event::Paste(_)
-                )
-            });
+            input.events.retain(|event| !is_held(event));
         }
     }
 
@@ -7300,6 +7258,7 @@ impl ArchiveWorkspace {
             return true;
         }
         self.alert_pending()
+            || self.asks_to_stop_writing()
             || self.pending_change.is_some()
             || self.write_limits_dialog.is_some()
             || self.mac_metadata_dialog.is_some()
@@ -16719,6 +16678,14 @@ fn location_rows(
                     .join(", "),
             ));
         }
+        if let Some(count) = layer.neighbors {
+            rows.push((
+                "Similar names",
+                format!(
+                    "{count} files are named like the parts of one file, and this one is an archive by itself. Open As joins them."
+                ),
+            ));
+        }
     }
     rows
 }
@@ -17029,6 +16996,21 @@ fn unavailable_reasons(capabilities: &arcforge_core::archive::ArchiveCapabilitie
         reasons.push(reason.clone());
     }
     reasons
+}
+
+/// An event that a window under a dialog must not get.
+fn is_held(event: &egui::Event) -> bool {
+    matches!(
+        event,
+        egui::Event::PointerButton { pressed: true, .. }
+            | egui::Event::MouseWheel { .. }
+            | egui::Event::Zoom(_)
+            | egui::Event::Key { pressed: true, .. }
+            | egui::Event::Text(_)
+            | egui::Event::Cut
+            | egui::Event::Copy
+            | egui::Event::Paste(_)
+    )
 }
 
 fn disabled_action(ui: &mut egui::Ui, label: &str) {

@@ -9,7 +9,7 @@ use super::manifest::{
 use super::mutate::{Mutation, apply};
 use super::readers::{self, Attempt, ReadEntry};
 use super::report::{self, Outcome};
-use super::run::{Run, compare_tree};
+use super::run::{Run, compare_tree, read_changed, restored_times};
 use crate::archive::builtin_registry;
 use crate::archive::support::{PROVIDERS, RECORDS, SupportOperation};
 
@@ -540,6 +540,116 @@ fn providers_conform_on_reference_fixtures() {
         failed.len(),
         failed.join("\n")
     );
+}
+
+/// With the option for it, an extraction sets the time that the list shows, in
+/// every format that has one (#1130).
+#[test]
+fn an_extraction_restores_the_time_that_the_list_shows() {
+    let manifest = load();
+    let mut formats = BTreeSet::new();
+    let mut problems = Vec::new();
+    for fixture in &manifest.fixtures {
+        match restored_times(&manifest, fixture) {
+            Ok(0) => {}
+            Ok(_) => {
+                formats.insert(fixture.format.as_str());
+            }
+            Err(problem) => problems.push(format!("{}: {problem}", fixture.id)),
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+    for format in [
+        "squashfs",
+        "ext2",
+        "ext3",
+        "ext4",
+        "ntfs",
+        "fat",
+        "exfat",
+        "hfs",
+        "hfsplus",
+        "hfsx",
+        "apfs",
+        "iso9660",
+        "udf",
+        "cab",
+        "arj",
+        "ace",
+        "arc",
+        "lha",
+        "installshield-z",
+        "stuffit",
+        "tnef",
+        "zip",
+        "wim",
+    ] {
+        assert!(
+            formats.contains(format),
+            "{format} is not among {formats:?}"
+        );
+    }
+}
+
+/// Search for a panic: read many copies of each sample with changed bytes, in as many
+/// rounds as `ARCFORGE_ROUNDS` says, 5 at a time. The hook sees the threads of the
+/// decoders too, whose panic is only an error to the caller, and says where they were.
+/// `ARCFORGE_FORMAT` is for one format alone.
+#[test]
+#[ignore = "search: ARCFORGE_ROUNDS=100 cargo test -p arcforge-core --lib search_for_a_panic -- --ignored"]
+fn search_for_a_panic() {
+    let number = |name: &str| std::env::var(name).ok()?.parse::<u64>().ok();
+    let (first, rounds) = (
+        number("ARCFORGE_SEED").unwrap_or(1),
+        number("ARCFORGE_ROUNDS").unwrap_or(10),
+    );
+    let format = std::env::var("ARCFORGE_FORMAT").ok();
+    let manifest = load();
+    let found = std::sync::Arc::new(std::sync::Mutex::new(BTreeMap::<String, u64>::new()));
+    let seen = std::sync::Arc::clone(&found);
+    std::panic::set_hook(Box::new(move |panic| {
+        let place = panic
+            .location()
+            .map_or_else(String::new, ToString::to_string);
+        // A sample that cannot get its checksums again is read without them.
+        if place.contains("conformance") {
+            return;
+        }
+        *seen.lock().unwrap().entry(place).or_default() += 1;
+    }));
+    let work: Vec<_> = (manifest.fixtures.iter())
+        .filter(|fixture| {
+            format
+                .as_ref()
+                .is_none_or(|format| fixture.format == *format)
+        })
+        .flat_map(|fixture| (first..first + rounds).map(move |seed| (fixture, seed)))
+        .collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let lost = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..5 {
+            scope.spawn(|| {
+                while let Some((fixture, seed)) =
+                    work.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                {
+                    let read =
+                        std::panic::AssertUnwindSafe(|| read_changed(&manifest, fixture, *seed));
+                    if std::panic::catch_unwind(read).is_err() {
+                        lost.lock().unwrap().push(format!("{} {seed}", fixture.id));
+                    }
+                }
+            });
+        }
+    });
+    let _ = std::panic::take_hook();
+    eprintln!(
+        "{} copies; places: {:#?}",
+        work.len(),
+        found.lock().unwrap()
+    );
+    let lost = lost.into_inner().unwrap();
+    assert!(lost.is_empty(), "{lost:#?}");
 }
 
 /// The harness fails a fixture whose bytes do not match, so a pass means

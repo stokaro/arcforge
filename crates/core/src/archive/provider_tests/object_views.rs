@@ -227,9 +227,8 @@ fn rejected(b: &[u8]) {
 }
 
 #[test]
-fn section_directory_and_leaf_ranges_must_fit_without_recursion_or_overlap() {
+fn section_directory_and_leaf_ranges_must_fit_without_recursion() {
     for (field, invalid) in [
-        (384 + 20, 256), // A section covers the PE header.
         (384 + 16, u32::MAX),
         (532, 0x80000000), // The type directory points to itself.
         (532, 0x80000078), // Overlapping subdirectories.
@@ -242,7 +241,10 @@ fn section_directory_and_leaf_ranges_must_fit_without_recursion_or_overlap() {
     ] {
         let mut b = reference!("library64.bin").to_vec();
         number(&mut b, field, invalid);
-        rejected(&b);
+        let file = TempArchive::new(&b);
+        let doc = read(&file, &Default::default()).unwrap();
+        assert!(doc.session.damage().is_some(), "{field}");
+        assert!(doc.entries[0].name.display.starts_with("Sections/1 "));
     }
     let mut fat = reference!("universal.bin").to_vec();
     let first = fat[16..20].to_vec();
@@ -253,10 +255,9 @@ fn section_directory_and_leaf_ranges_must_fit_without_recursion_or_overlap() {
     rejected(&linux);
     let mut te = reference!("te.bin").to_vec();
     number(&mut te, 40 + 20, 0);
-    rejected(&te);
-    let mut win = reference!("windows.bin").to_vec();
-    number(&mut win, 20 + 40 + 20, 10);
-    rejected(&win);
+    let file = TempArchive::new(&te);
+    let doc = read(&file, &Default::default()).unwrap();
+    assert!(doc.session.damage().unwrap().contains("Sections/1 "));
     let mut thin = reference!("silicon.bin").to_vec();
     number(&mut thin, 36, 0);
     rejected(&thin);
@@ -370,7 +371,116 @@ fn a_certificate_range_is_preserved_in_the_overlay_and_does_not_authorize_edits(
     assert_eq!(bytes(&doc, "Overlay.bin"), record);
     assert!(!doc.capabilities().format.write);
     number(&mut b, table, at + 8);
-    rejected(&b);
+    let file = TempArchive::new(&b);
+    let doc = read(&file, &Default::default()).unwrap();
+    assert!(doc.session.damage().unwrap().contains("certificates"));
+}
+
+/// Compilers of C++ make names of any length, and binutils made these files.
+#[test]
+fn section_names_of_any_length_are_read() {
+    let name = format!("_ZN8ArcForge7Section{}4nameEv", "ILi1ELi2ELi3EE".repeat(24));
+    for (sample, prefix) in [
+        (reference!("long-names.o"), ".text."),
+        (reference!("long-names.obj"), ".rdata$"),
+        (reference!("many-sections.obj"), ".rdata$"),
+    ] {
+        let file = TempArchive::new(sample);
+        let doc = read(&file, &Default::default()).unwrap();
+        assert_eq!(doc.capabilities().format.id, "object-files");
+        let raw = format!("{prefix}{name}");
+        let hex: String = raw.bytes().map(|b| format!("{b:02x}")).collect();
+        let row = doc
+            .entries
+            .iter()
+            .find(|row| row.raw_name_hex == hex)
+            .unwrap_or_else(|| panic!("no {raw}"));
+        // COFF fills the rest of 16 bytes with zeros.
+        assert!(bytes(&doc, &row.name.display).starts_with(b"A line of blue text.\n"));
+        assert!(doc.session.damage().is_none());
+    }
+}
+
+/// An ELF file with `count` sections of one byte and a table of names, whose
+/// number does not fit into the header.
+fn many(count: u32) -> Vec<u8> {
+    let names = b"\0.many\0";
+    let mut data = vec![0; 64];
+    data[..8].copy_from_slice(b"\x7fELF\x02\x01\x01\0");
+    data[16..20].copy_from_slice(&[1, 0, 0x3e, 0]);
+    data[20] = 1;
+    data.extend((0..count).map(|i| i as u8));
+    let strings = data.len();
+    data.extend(names);
+    data.resize(data.len().next_multiple_of(8), 0);
+    let table = data.len() as u64;
+    data[40..48].copy_from_slice(&table.to_le_bytes());
+    data[52..54].copy_from_slice(&64u16.to_le_bytes());
+    data[58..60].copy_from_slice(&64u16.to_le_bytes());
+    data[62..64].copy_from_slice(&[0xff, 0xff]);
+    let mut section = |name: u32, kind: u32, at: u64, size: u64, link: u32| {
+        data.extend(name.to_le_bytes());
+        data.extend(kind.to_le_bytes());
+        data.extend([0; 16]);
+        data.extend(at.to_le_bytes());
+        data.extend(size.to_le_bytes());
+        data.extend(link.to_le_bytes());
+        data.extend([0; 20]);
+    };
+    section(0, 0, 0, u64::from(count) + 2, count + 1);
+    for i in 0..u64::from(count) {
+        section(1, 1, 64 + i, 1, 0);
+    }
+    section(1, 3, strings as u64, names.len() as u64, 0);
+    data
+}
+
+#[test]
+fn more_sections_than_the_elf_header_can_count_are_read() {
+    let sample = many(66_000);
+    let file = TempArchive::new(&sample);
+    let doc = read(&file, &Default::default()).unwrap();
+    assert_eq!(doc.entries.len(), 66_001);
+    assert!(doc.session.damage().is_none());
+    assert_eq!(bytes(&doc, "Sections/65999 .many"), [(65_998 % 256) as u8]);
+    // A limit is no damage.
+    let limits = ArchiveLimits {
+        max_entries: 1000,
+        ..Default::default()
+    };
+    assert!(matches!(
+        read(&file, &limits),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+}
+
+/// EFI programs of iPXE have sections whose memory overlaps, and some tools
+/// store one piece of data for two sections.
+#[test]
+fn sections_can_share_their_bytes_and_their_memory() {
+    let mut b = reference!("windows.bin").to_vec();
+    let first = b[20 + 16..20 + 24].to_vec();
+    b[20 + 40 + 16..20 + 40 + 24].copy_from_slice(&first);
+    let file = TempArchive::new(&b);
+    let doc = read(&file, &Default::default()).unwrap();
+    assert!(doc.session.damage().is_none(), "{:?}", doc.warnings);
+}
+
+#[test]
+fn a_cut_program_lists_its_sections_and_marks_the_missing_ones() {
+    let whole = reference!("library64.bin");
+    let file = TempArchive::new(&whole[..600]);
+    let doc = read(&file, &Default::default()).unwrap();
+    let row = &doc.entries[0];
+    assert!(row.name.display.starts_with("Sections/1 "));
+    assert!(
+        row.warnings[0].contains("ends before"),
+        "{:?}",
+        row.warnings
+    );
+    assert!(doc.session.damage().is_some());
+    // The table of an ELF file is at its end.
+    rejected(&reference!("linux.bin")[..100]);
 }
 
 fn budget() -> TraversalBudget {
@@ -731,8 +841,15 @@ fn coff_resolves_long_section_names_only_inside_its_string_table() {
     );
     let mut bad = b.to_vec();
     bad[140..148].copy_from_slice(b"/9999999");
-    rejected(&bad);
-    rejected(&b[..b.len() - 1]);
+    for sample in [&bad[..], &b[..b.len() - 1]] {
+        let file = TempArchive::new(sample);
+        let doc = read(&file, &Default::default()).unwrap();
+        let damage = doc.session.damage().unwrap();
+        assert!(damage.contains("name of one section"), "{damage}");
+        let row = &doc.entries[3];
+        assert!(row.name.display.starts_with("Sections/4 %2F"));
+        assert_eq!(bytes(&doc, &row.name.display), b"ArcForge archive sample\n");
+    }
 }
 
 fn exported_row<'a>(doc: &'a ArchiveSnapshot, path: &str) -> &'a ArchiveEntry {
@@ -927,6 +1044,101 @@ fn game_exports_preserve_the_stored_resources_and_never_advertise_conversions() 
         for row in &doc.entries {
             assert_eq!(exported_row(&reopened, &row.name.display).id, row.id);
         }
+    }
+}
+
+/// A WAD of Doom with these lumps, one after the other.
+fn doom(kind: &[u8; 4], lumps: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut data = vec![0; 12];
+    let mut rows = Vec::new();
+    for (name, body) in lumps {
+        rows.extend((data.len() as u32).to_le_bytes());
+        rows.extend((body.len() as u32).to_le_bytes());
+        let mut field = [0; 8];
+        field[..name.len()].copy_from_slice(name.as_bytes());
+        rows.extend(field);
+        data.extend(*body);
+    }
+    data[..4].copy_from_slice(kind);
+    number(&mut data, 4, lumps.len() as u32);
+    let table = data.len() as u32;
+    number(&mut data, 8, table);
+    data.extend(rows);
+    data
+}
+
+#[test]
+fn doom_wads_show_each_map_as_a_folder() {
+    let lumps: [(&str, &[u8]); 14] = [
+        ("PLAYPAL", b"colors"),
+        ("E1M1", b""),
+        ("THINGS", b"things of the first map"),
+        ("LINEDEFS", b"lines"),
+        ("E1M2", b""),
+        ("THINGS", b"things of the second map"),
+        ("BLOCKMAP", b""),
+        ("MAP01", b""),
+        ("TEXTMAP", b"namespace"),
+        ("MORE", b"of a port"),
+        ("ENDMAP", b""),
+        ("S_START", b""),
+        ("VILE\\1", b"sprite"),
+        ("S_END", b""),
+    ];
+    let wanted = [
+        "PLAYPAL.lmp",
+        "E1M1.lmp",
+        "E1M1/THINGS.lmp",
+        "E1M1/LINEDEFS.lmp",
+        "E1M2.lmp",
+        "E1M2/THINGS.lmp",
+        "E1M2/BLOCKMAP.lmp",
+        "MAP01.lmp",
+        "MAP01/TEXTMAP.lmp",
+        "MAP01/MORE.lmp",
+        "MAP01/ENDMAP.lmp",
+        "S_START.lmp",
+        "VILE%5C1.lmp",
+        "S_END.lmp",
+    ];
+    for kind in [b"IWAD", b"PWAD"] {
+        let sample = doom(kind, &lumps);
+        let file = TempArchive::new(&sample);
+        let doc = read(&file, &Default::default()).unwrap();
+        assert_eq!(doc.capabilities().format.id, "quake-pak");
+        let paths: Vec<_> = doc.entries.iter().map(|e| &*e.name.display).collect();
+        assert_eq!(paths, wanted);
+        for (path, (_, body)) in wanted.iter().zip(lumps) {
+            assert_eq!(bytes(&doc, path), body, "{path}");
+        }
+        assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+        assert!(doc.session.damage().is_none());
+    }
+    // A cut list, and a lump behind the end of the file.
+    let sample = doom(b"PWAD", &lumps);
+    let file = TempArchive::new(&sample[..sample.len() - 20]);
+    let doc = read(&file, &Default::default()).unwrap();
+    assert_eq!(doc.entries.len(), 12);
+    assert!(doc.session.damage().is_some());
+    let mut sample = doom(b"PWAD", &lumps);
+    let table = sample.len() - 14 * 16;
+    number(&mut sample, table + 4, 1 << 20);
+    let file = TempArchive::new(&sample);
+    let doc = read(&file, &Default::default()).unwrap();
+    assert!(doc.session.damage().unwrap().contains("PLAYPAL"));
+    assert_eq!(bytes(&doc, "E1M1/LINEDEFS.lmp"), b"lines");
+}
+
+/// A text or a program can begin with the four letters.
+#[test]
+fn four_letters_are_no_wad() {
+    for data in [
+        &b"IWAD is a file of the game Doom."[..],
+        b"PWAD\xff\xff\xff\xff\x0c\0\0\0 ",
+        b"PWAD\x01\0\0\0\x01\0\0\0  ",
+    ] {
+        let file = TempArchive::new(data);
+        assert!(read(&file, &Default::default()).is_err());
     }
 }
 

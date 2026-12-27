@@ -8,6 +8,7 @@ use std::sync::Arc;
 use same_file::Handle;
 use sha2::{Digest, Sha256};
 
+use super::super::creation::parts::{PartsTarget, PartsWriter, check_room, joined, publish};
 use super::super::destination::DestinationParent;
 use super::super::free_space::SpaceChecked;
 use super::super::provider::{
@@ -17,14 +18,14 @@ use super::super::registry::{ArchiveProvider, ArchiveSession, ProviderSource, sn
 use super::super::source::HostFile;
 use super::super::write_budget::{WriteBudget, check_entries};
 use super::super::{
-    ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken,
-    CreatePhase, CreateProgress, CreateReport, CreatedArchive, FilenamePolicy, InputAction,
-    NewArchiveInputs, OpenProgressSink, StagedInput, StreamLimits,
+    ArchiveCapabilities, ArchiveContents, ArchiveError, ArchiveLimits, ArchiveSnapshot,
+    CancellationToken, CreatePhase, CreateProgress, CreateReport, CreatedArchive, FilenamePolicy,
+    InputAction, NewArchiveInputs, OpenProgressSink, StagedInput, StreamLimits,
 };
 use super::checksum::block_checksum;
 use super::format::{BLOCK_SIZE, NAME_IS_UTF8, SIGNATURE};
 use super::policy::CAB_CREATE_POLICY;
-use super::{CabProvider, bytes, read_cabinet};
+use super::{CabProvider, CabSession, Place, bytes, read_cabinet, read_cabinet_of};
 
 /// CFHEADER and a single CFFOLDER.
 const FILE_TABLE_AT: u32 = 44;
@@ -227,6 +228,187 @@ pub(in crate::archive) fn create_cabinet(
     })
 }
 
+type Checksum = sha2::digest::Output<Sha256>;
+
+impl Plan<'_> {
+    fn progress(&self) -> CreateProgress {
+        CreateProgress {
+            phase: CreatePhase::Writing,
+            entries_done: 0,
+            entries_total: self.files.len() as u64,
+            bytes_done: 0,
+            bytes_total: self.bytes,
+        }
+    }
+
+    /// Write the cabinet, from its start to its end. Returns the SHA-256 of
+    /// each file as it was read.
+    fn write(
+        &self,
+        out: &mut impl Write,
+        sample: &mut CreateProgress,
+        cancel: &CancellationToken,
+        progress: &mut dyn FnMut(CreateProgress),
+    ) -> Result<Vec<Checksum>, ArchiveError> {
+        self.header(out)?;
+        let mut block = Vec::with_capacity(BLOCK_SIZE);
+        let mut expected = Vec::with_capacity(self.files.len());
+        for member in &self.files {
+            let mut hash = Sha256::new();
+            copy_verified(member.input, cancel, |mut data| {
+                hash.update(data);
+                sample.bytes_done += data.len() as u64;
+                while !data.is_empty() {
+                    let take = data.len().min(BLOCK_SIZE - block.len());
+                    block.extend_from_slice(&data[..take]);
+                    data = &data[take..];
+                    if block.len() == BLOCK_SIZE {
+                        stored_block(out, &block)?;
+                        block.clear();
+                    }
+                }
+                progress(*sample);
+                Ok(())
+            })?;
+            expected.push(hash.finalize());
+            sample.entries_done += 1;
+            progress(*sample);
+        }
+        if !block.is_empty() {
+            stored_block(out, &block)?;
+        }
+        Ok(expected)
+    }
+
+    /// Compare the written cabinet with the plan and with the files as they
+    /// were read.
+    #[allow(clippy::too_many_arguments)] // The cabinet, and the creation's terms.
+    fn check(
+        &self,
+        contents: &ArchiveContents,
+        session: &CabSession,
+        expected: Vec<Checksum>,
+        limits: &StreamLimits,
+        budget: &WriteBudget,
+        cancel: &CancellationToken,
+        sample: &mut CreateProgress,
+        progress: &mut dyn FnMut(CreateProgress),
+    ) -> Result<(), ArchiveError> {
+        if contents.entries.len() != expected.len()
+            || contents.compressed_size != u64::from(self.cabinet_size)
+            || !contents.warnings.is_empty()
+        {
+            return Err(verification_error("cabinet records"));
+        }
+
+        sample.phase = CreatePhase::Verifying;
+        sample.entries_done = 0;
+        sample.bytes_done = 0;
+        progress(*sample);
+        let verification_limits = StreamLimits {
+            max_read_bytes: limits.max_read_bytes.saturating_sub(budget.reads()),
+            ..limits.clone()
+        };
+        let policy = FilenamePolicy::default();
+        let mut reader = session.begin_stream(&policy, &verification_limits, cancel)?;
+        reader.preflight_entries(&mut contents.entries.iter().map(|entry| entry.id))?;
+        for ((entry, member), checksum) in contents.entries.iter().zip(&self.files).zip(expected) {
+            let record = &session.set.files[entry.id as usize].record;
+            if entry.name.display != member.name
+                || entry.size != member.input.size
+                || record.offset != member.offset
+                || record.date != member.date
+                || record.time != member.time
+            {
+                return Err(verification_error("file name, size, offset or time"));
+            }
+            let mut hash = Sha256::new();
+            let output = reader.copy_entry(entry.id, &mut hash, &mut |at| {
+                sample.bytes_done = at.total_bytes_written;
+                progress(*sample);
+            })?;
+            if output.bytes_written != member.input.size || hash.finalize() != checksum {
+                return Err(verification_error("file contents"));
+            }
+            sample.entries_done += 1;
+            progress(*sample);
+        }
+        reader.finish()?;
+        Ok(())
+    }
+}
+
+/// Create the cabinet in the numbered parts of `place`. The parts are read
+/// back where they are, as one cabinet, and are not opened again.
+#[allow(clippy::too_many_arguments)] // The creation's call for one file.
+pub(in crate::archive) fn create_parts(
+    inputs: &NewArchiveInputs,
+    place: &PartsTarget,
+    skip_problems: bool,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(CreateProgress),
+) -> Result<CreateReport, ArchiveError> {
+    let budget = WriteBudget::new("CAB creation", limits);
+    budget.run(cancel, |cancel| {
+        let plan = Plan::new(inputs, skip_problems, limits, cancel)?;
+        check_room(&place.target, plan.cabinet_size.into())?;
+        for folder in &plan.folders {
+            cancel.check()?;
+            verify_directory(folder)?;
+        }
+        let stage = StagingZip::new(&place.target)?;
+        let mut out = PartsWriter::new(&stage, &place.set, place.size);
+        let mut sample = plan.progress();
+        progress(sample);
+        let expected = plan.write(&mut out, &mut sample, cancel, progress)?;
+        let parts = out.finish(cancel)?;
+        let source = joined(&stage, &parts, &place.set, cancel)?;
+        let first = &parts[0].name;
+        let (contents, _, session) = read_cabinet_of(
+            Place::File(ProviderSource {
+                meter: budget.meter().clone(),
+                ..ProviderSource::new(stage.named_path(first), stage.open_named(first)?)
+            }),
+            Some(Arc::clone(&source)),
+            None,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::user_started(),
+            (cancel, &OpenProgressSink::default()),
+        )?;
+        plan.check(
+            &contents,
+            &session,
+            expected,
+            limits,
+            &budget,
+            cancel,
+            &mut sample,
+            progress,
+        )?;
+        drop(session);
+        source.check_unchanged()?;
+        drop(source);
+        sample.phase = CreatePhase::Publishing;
+        progress(sample);
+        budget.check()?;
+        let published = publish(place, stage, &parts, cancel)?;
+        Ok(CreateReport {
+            destination: published.paths[0].to_string_lossy().into_owned(),
+            format: "cab".into(),
+            files: plan.files.len(),
+            links: 0,
+            folders: plan.folders.len(),
+            skipped: inputs.preview().summary().skipped,
+            bytes_written: plan.cabinet_size.into(),
+            post_commit_warnings: published.warnings,
+            volumes: published.paths,
+            recovery_volumes: Vec::new(),
+            self_extracting: None,
+        })
+    })
+}
+
 fn write_cabinet(
     inputs: &NewArchiveInputs,
     plan: &Plan<'_>,
@@ -244,41 +426,9 @@ fn write_cabinet(
     let stage = StagingZip::new(&target)?;
     let file = stage.create_file()?;
     let mut out = BufWriter::new(SpaceChecked::new(file.into_std()));
-    plan.header(&mut out)?;
-    let mut block = Vec::with_capacity(BLOCK_SIZE);
-    let mut expected = Vec::with_capacity(plan.files.len());
-    let mut sample = CreateProgress {
-        phase: CreatePhase::Writing,
-        entries_done: 0,
-        entries_total: plan.files.len() as u64,
-        bytes_done: 0,
-        bytes_total: plan.bytes,
-    };
+    let mut sample = plan.progress();
     progress(sample);
-    for member in &plan.files {
-        let mut hash = Sha256::new();
-        copy_verified(member.input, cancel, |mut data| {
-            hash.update(data);
-            sample.bytes_done += data.len() as u64;
-            while !data.is_empty() {
-                let take = data.len().min(BLOCK_SIZE - block.len());
-                block.extend_from_slice(&data[..take]);
-                data = &data[take..];
-                if block.len() == BLOCK_SIZE {
-                    stored_block(&mut out, &block)?;
-                    block.clear();
-                }
-            }
-            progress(sample);
-            Ok(())
-        })?;
-        expected.push(hash.finalize());
-        sample.entries_done += 1;
-        progress(sample);
-    }
-    if !block.is_empty() {
-        stored_block(&mut out, &block)?;
-    }
+    let expected = plan.write(&mut out, &mut sample, cancel, progress)?;
     let file = out
         .into_inner()
         .map_err(|error| error.into_error())?
@@ -297,54 +447,25 @@ fn write_cabinet(
     let stamp = SourceStamp::of(&staged)?;
     let policy = FilenamePolicy::default();
     let (contents, revision, mut session) = read_cabinet(
-        ProviderSource {
+        Place::File(ProviderSource {
             meter: budget.meter().clone(),
             ..ProviderSource::new(stage.path(), staged)
-        },
+        }),
         None,
         &policy,
         &ArchiveLimits::user_started(),
         (cancel, &OpenProgressSink::default()),
     )?;
-    if contents.entries.len() != expected.len()
-        || contents.compressed_size != u64::from(plan.cabinet_size)
-        || !contents.warnings.is_empty()
-    {
-        return Err(verification_error("cabinet records"));
-    }
-
-    sample.phase = CreatePhase::Verifying;
-    sample.entries_done = 0;
-    sample.bytes_done = 0;
-    progress(sample);
-    let verification_limits = StreamLimits {
-        max_read_bytes: limits.max_read_bytes.saturating_sub(budget.reads()),
-        ..limits.clone()
-    };
-    let mut reader = session.begin_stream(&policy, &verification_limits, cancel)?;
-    reader.preflight_entries(&mut contents.entries.iter().map(|entry| entry.id))?;
-    for ((entry, member), checksum) in contents.entries.iter().zip(&plan.files).zip(expected) {
-        let record = &session.set.files[entry.id as usize].record;
-        if entry.name.display != member.name
-            || entry.size != member.input.size
-            || record.offset != member.offset
-            || record.date != member.date
-            || record.time != member.time
-        {
-            return Err(verification_error("file name, size, offset or time"));
-        }
-        let mut hash = Sha256::new();
-        let output = reader.copy_entry(entry.id, &mut hash, &mut |at| {
-            sample.bytes_done = at.total_bytes_written;
-            progress(sample);
-        })?;
-        if output.bytes_written != member.input.size || hash.finalize() != checksum {
-            return Err(verification_error("file contents"));
-        }
-        sample.entries_done += 1;
-        progress(sample);
-    }
-    reader.finish()?;
+    plan.check(
+        &contents,
+        &session,
+        expected,
+        limits,
+        budget,
+        cancel,
+        &mut sample,
+        progress,
+    )?;
     let id = snapshot_id()?;
     sample.phase = CreatePhase::Publishing;
     progress(sample);

@@ -38,7 +38,7 @@ use cap_std::fs::{Dir, OpenOptions};
 use serde::Serialize;
 
 use super::super::ArchiveError;
-use super::super::stamp::{Evidence, SourceStamp};
+use super::super::stamp::{self, Evidence, SourceStamp};
 use super::{HostFile, ReadSource, TraversalBudget};
 
 /// What a sidecar file is to the archive that needs it.
@@ -133,9 +133,10 @@ impl SidecarReference {
     }
 }
 
-/// A file's identity, kept without holding it open, to recognize the same
-/// file again and to refuse cycles: its device and inode, or its Windows
-/// volume serial number and file ID.
+/// A file's identity: its device and inode, or its Windows volume serial
+/// number and file ID. Compare two of them only while both files are open,
+/// or to refuse cycles. To know a file again that was closed, use a
+/// [`FileMark`](stamp::FileMark) or [`Facts`](stamp::Facts).
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct FileKey {
     #[cfg(unix)]
@@ -150,7 +151,42 @@ impl FileKey {
     /// The identity of a file or folder with this device and inode.
     #[cfg(unix)]
     pub(in crate::archive) fn from_parts(device: u64, inode: u64) -> Self {
-        Self { device, inode }
+        Self {
+            device,
+            inode: stamp::inode(inode),
+        }
+    }
+
+    /// Whether the file can have another identity after it was closed. Then
+    /// [`Facts`](stamp::Facts) and what goes with them tell more.
+    pub(in crate::archive) fn can_change(self) -> bool {
+        self.identities() != stamp::Identities::Last
+    }
+
+    /// Whether this identity lasts.
+    pub(in crate::archive) fn identities(self) -> stamp::Identities {
+        #[cfg(unix)]
+        return stamp::identities(self.device);
+        #[cfg(not(unix))]
+        stamp::Identities::Last
+    }
+
+    /// What else tells a file with this identity from another one, `None`
+    /// when the identity is enough.
+    pub(in crate::archive) fn facts(
+        self,
+        len: u64,
+        modified: Option<std::time::SystemTime>,
+    ) -> Option<stamp::Facts> {
+        #[cfg(unix)]
+        return self
+            .can_change()
+            .then(|| stamp::Facts::new(self.device, false, len, modified));
+        #[cfg(not(unix))]
+        {
+            let _ = (len, modified);
+            None
+        }
     }
 
     /// Identify the regular file at a native path, following the selected
@@ -165,10 +201,7 @@ impl FileKey {
         {
             use std::os::unix::fs::MetadataExt as _;
             let metadata = file.metadata()?;
-            Ok(Self {
-                device: metadata.dev(),
-                inode: metadata.ino(),
-            })
+            Ok(Self::from_parts(metadata.dev(), metadata.ino()))
         }
         #[cfg(windows)]
         {
@@ -284,7 +317,12 @@ impl SidecarSeal {
     /// Whether `found`, the seal of the open `file`, is this file with the
     /// same data ([`Evidence::admits`]).
     fn admits(&self, found: &Self, file: &std::fs::File) -> bool {
-        self.key == found.key && self.evidence.admits(file, found.evidence.stamp())
+        let current = found.evidence.stamp();
+        if self.key == found.key {
+            self.evidence.admits(file, current)
+        } else {
+            self.evidence.recognizes(file, current)
+        }
     }
 }
 
@@ -377,10 +415,10 @@ pub struct SidecarResolver {
 #[derive(Debug)]
 struct Root {
     path: PathBuf,
-    /// The folder's device and inode when the resolver was made, or why
-    /// they could not be read.
+    /// The folder as it was when the resolver was made, or why it could not
+    /// be read.
     #[cfg(unix)]
-    key: Result<(u64, u64), io::ErrorKind>,
+    seen: Result<(FileKey, stamp::Facts), io::ErrorKind>,
     dir: OnceLock<Result<Dir, RootError>>,
 }
 
@@ -393,16 +431,23 @@ enum RootError {
     Replaced,
 }
 
+/// The identity of a folder, and what else tells it from another one.
+#[cfg(unix)]
+fn seen(metadata: &cap_std::fs::Metadata) -> (FileKey, stamp::Facts) {
+    use cap_std::fs::MetadataExt as _;
+    (
+        FileKey::from_parts(metadata.dev(), metadata.ino()),
+        stamp::Facts::of(metadata),
+    )
+}
+
 impl Root {
     fn new(path: &Path) -> Self {
         let root = Self {
             path: path.to_owned(),
             #[cfg(unix)]
-            key: std::fs::metadata(path)
-                .map(|metadata| {
-                    use std::os::unix::fs::MetadataExt as _;
-                    (metadata.dev(), metadata.ino())
-                })
+            seen: std::fs::metadata(path)
+                .map(|metadata| seen(&cap_std::fs::Metadata::from_just_metadata(metadata)))
                 .map_err(|error| error.kind()),
             dir: OnceLock::new(),
         };
@@ -418,16 +463,17 @@ impl Root {
                 #[cfg(test)]
                 note_root_opened(&self.path);
                 #[cfg(unix)]
-                let key = self.key.map_err(RootError::Io)?;
+                let (key, facts) = self.seen.map_err(RootError::Io)?;
                 let dir = Dir::open_ambient_dir(&self.path, ambient_authority())
                     .map_err(|error| RootError::Io(error.kind()))?;
                 #[cfg(unix)]
                 {
-                    use cap_std::fs::MetadataExt as _;
                     let found = dir
                         .dir_metadata()
                         .map_err(|error| RootError::Io(error.kind()))?;
-                    if (found.dev(), found.ino()) != key {
+                    let (now, now_facts) = seen(&found);
+                    // Any program may have put a file into it.
+                    if now != key && !facts.may_be_touched(&now_facts) {
                         return Err(RootError::Replaced);
                     }
                 }
@@ -747,10 +793,12 @@ impl SidecarResolver {
                 false,
             ));
         }
-        let seal = SidecarSeal {
-            key,
-            evidence: Evidence::of(&file, SourceStamp::of(&file)?),
+        let stamp = SourceStamp::of(&file)?;
+        let evidence = match &request.expect {
+            Some(expected) if expected.key == key => expected.evidence.again(&file, stamp),
+            _ => Evidence::of(&file, stamp),
         };
+        let seal = SidecarSeal { key, evidence };
         if request
             .expect
             .as_ref()
@@ -760,7 +808,8 @@ impl SidecarResolver {
         }
         let slot = budget.take_file_handle(self.policy.max_open_handles)?;
         let follow = found == SidecarFound::Chosen;
-        let source = HostFile::from_open(path.clone(), file, Some(slot), follow)?;
+        let evidence = seal.evidence.clone();
+        let source = HostFile::with_evidence(path.clone(), file, Some(slot), follow, evidence)?;
         Ok(ResolvedSidecar {
             path,
             key,

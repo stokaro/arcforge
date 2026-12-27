@@ -1,14 +1,10 @@
-//! Scenes 89 to 92 (#83): the Recovery Record and Recovery Volumes steps
-//! of New Archive for a RAR 5 set, the check of a set that lacks a volume,
-//! and the alert after Archive > Repair Archive….
+//! Scenes 91 and 92 (#83): the check of a set that lacks a volume, and the
+//! alert after Archive > Repair Archive….
 
 use std::path::Path;
 
-use crate::new_archive::platform_case;
-
 use super::{
-    ArchiveWorkspace, NativePickerPurpose, ReadyNewArchive, ReadyScene, Scene, WorkspaceCommand,
-    alert_kind,
+    ArchiveWorkspace, NativePickerPurpose, ReadyScene, Scene, WorkspaceCommand, alert_kind,
 };
 
 /// The first volume of the RAR 5 set in
@@ -51,78 +47,6 @@ pub struct ReadyRecovery {
 }
 
 impl ArchiveWorkspace {
-    /// Scenes 89 and 90, from the clean TAR of scenes 87 and 88: plan the
-    /// Station Log folder; the walk in `capture_creation_destination`
-    /// reaches each step before the review is presented.
-    pub(super) fn prepare_new_rar_recovery_capture(
-        &mut self,
-        scene: Scene,
-        context: &egui::Context,
-        saved_copy: &Path,
-    ) -> Result<Option<ReadyScene>, String> {
-        if self.current.is_some() || self.native_picker_pending() {
-            return Ok(None);
-        }
-        if let Some(error) = &self.error {
-            return Err(format!("{}: {error}", scene.name()));
-        }
-        let Some(document) = self.document.clone() else {
-            return Err(format!("{} has no open document", scene.name()));
-        };
-        if document.snapshot.path() != saved_copy.with_file_name(super::rar::TAR_FIXTURE)
-            || self.has_unsaved_changes()
-        {
-            return Err(format!(
-                "{} expected the clean {}",
-                scene.name(),
-                super::rar::TAR_FIXTURE
-            ));
-        }
-        if self.new_archive.is_none() {
-            if scene != Scene::NewRarRecoveryRecord
-                || self.recovery.capture_started.contains(&scene)
-            {
-                return Err(format!(
-                    "New Archive ended before {}: {}",
-                    scene.name(),
-                    self.status
-                ));
-            }
-            self.recovery.capture_started.push(scene);
-            self.dispatch_command(WorkspaceCommand::NewArchive, context);
-            if self.new_archive.is_none() {
-                return Err("the New Archive command did not start the wizard".into());
-            }
-            self.capture_plan_creation(
-                saved_copy.with_file_name(super::new_archive::RAR_INPUT),
-                context,
-            );
-            return Ok(None);
-        }
-        let Some(alert) = self.capture_creation_alert() else {
-            return Ok(None);
-        };
-        let shown = match scene {
-            Scene::NewRarRecoveryRecord => alert.question == platform_case("Recovery Record"),
-            _ => alert.question == platform_case("Recovery Volumes"),
-        };
-        if !shown {
-            return Ok(None);
-        }
-        Ok(Some(ReadyScene::NewArchive(ReadyNewArchive {
-            archive_name: super::super::archive_label(document.snapshot.path()),
-            snapshot_id: document.snapshot.id.clone(),
-            document_dirty: false,
-            staged_path: None,
-            alert: Some(alert.into()),
-            error: self.error.clone(),
-            status: self.status.clone(),
-            stream: None,
-            panel: None,
-            options: self.capture_creation_options(),
-        })))
-    }
-
     /// Scene 91 closes the TAR and checks the set from its first volume,
     /// as Rebuild Volumes… in the alert about its missing volume does.
     /// Scene 92 opens the damaged RAR, chooses Archive > Repair Archive… and

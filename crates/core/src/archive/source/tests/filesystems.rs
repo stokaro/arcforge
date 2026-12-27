@@ -3,6 +3,7 @@ mod apfs_snapshots;
 mod apple;
 mod compressed;
 mod discs;
+mod exfat;
 mod ext;
 mod fat;
 mod hfs;
@@ -192,6 +193,42 @@ fn mapped_partition_reads_stay_inside_the_volume_even_with_an_extra_physical_sec
     }
 }
 
+/// A partition with a file system that ArcForge does not read has its name,
+/// as a file has.
+#[test]
+fn an_unread_file_system_has_its_name_as_a_file_and_as_a_partition() {
+    use crate::archive::{OpenFailure, diagnose_open, diagnose_source};
+    let volume = image(include_bytes!(
+        "../../../../../../tests/fixtures/disk/unread/btrfs.gz"
+    ));
+    let dir = Folder::new();
+    let alone = dir.write("volume.img", &volume);
+    let mut disk = image(JOURNAL);
+    disk[1 << 20..][..volume.len()].copy_from_slice(&volume);
+    let path = dir.write("disk.img", &disk);
+    let named = |failure: &OpenFailure, name: &str| {
+        assert!(
+            matches!(failure, OpenFailure::UnsupportedFormat { format } if *format == "Btrfs file system"),
+            "{failure:?}"
+        );
+        assert_eq!(
+            failure.summary(name),
+            format!("“{name}” is a Btrfs file system, which ArcForge cannot open yet.")
+        );
+    };
+    let error = open(&alone, &budget(), None).unwrap_err();
+    named(&diagnose_open(&alone, &error).failure, "volume.img");
+    let doc = open(&path, &budget(), None).unwrap();
+    let error = nested(&doc, 0, &budget(), None).unwrap_err();
+    let part = SourceSlice::new(
+        Arc::new(HostFile::open_selected(&path).unwrap()) as Arc<dyn ReadSource>,
+        1 << 20,
+        2880 * 512,
+    )
+    .unwrap();
+    named(&diagnose_source(&part, &error).failure, "Partition 1");
+}
+
 fn invalid(data: &[u8], reason: &str) {
     let f = Folder::new();
     let path = f.write("unknown", data);
@@ -273,35 +310,6 @@ fn exfat_valid_data_length_never_exposes_unwritten_bytes() {
 }
 
 #[test]
-fn exfat_checks_both_boot_regions_allocation_names_and_directory_lengths() {
-    let source = image(XF);
-    for (at, bit, reason) in [
-        (100, 1, "boot checksum"),
-        (12 * 512 + 100, 1, "boot checksum"),
-        (NOTE + 66, 1, "set checksum"),
-        (2 << 20, 16, "unallocated"),
-        ((2 << 20) + 4096, 1, "up-case"),
-        ((1 << 20) + 7 * 4, 14, "leads back"),
-    ] {
-        let mut b = source.clone();
-        b[at] ^= bit;
-        invalid(&b, reason);
-    }
-    for (off, value, reason) in [
-        (36, 1, "name hash"),
-        (40, 18, "valid data"),
-        (52, 5, "overlap"),
-    ] {
-        let mut b = source.clone();
-        xf_change(&mut b, NOTE, |x| x[off] = value);
-        invalid(&b, reason);
-    }
-    let mut b = source;
-    xf_change(&mut b, BLOCKS + 96, |x| x[40] = 1);
-    invalid(&b, "valid data");
-}
-
-#[test]
 fn the_fat_type_text_is_informational() {
     for (sample, at) in [(FAT12, 54), (FAT16, 54), (FAT32, 82)] {
         let f = Folder::new();
@@ -346,20 +354,7 @@ fn a_tar_member_name_does_not_identify_a_volume() {
 }
 
 #[test]
-fn an_exfat_volume_that_was_not_unmounted_opens_with_a_warning() {
-    let f = Folder::new();
-    let mut b = image(XF);
-    b[106] = 2;
-    let doc = open(&f.write("volume", &b), &budget(), None).unwrap();
-    assert_eq!(doc.warnings.len(), 1);
-    assert!(doc.warnings[0].contains("Not unmounted cleanly"));
-    for row in doc.entries.iter().filter(|row| !row.is_directory) {
-        read_entry(&doc, row.id).unwrap();
-    }
-}
-
-#[test]
-fn exfat_directory_scratch_space_is_reused_between_siblings() {
+fn exfat_folders_need_no_memory_of_their_own() {
     let mut b = image(XF);
     let base = BLOCKS + 96;
     for i in 1..=24u8 {
@@ -393,10 +388,10 @@ fn exfat_directory_scratch_space_is_reused_between_siblings() {
         )
     };
     assert!(matches!(
-        check(128 << 10),
+        check(16 << 10),
         Err(ArchiveError::MemoryNeeded { .. })
     ));
-    assert_eq!(check(208 << 10).unwrap().entries.len(), 28);
+    assert_eq!(check(64 << 10).unwrap().entries.len(), 28);
 }
 
 #[test]

@@ -10,8 +10,8 @@
 //
 // Then ArcForge starts again with Full Keyboard Access, and Tab must reach
 // each enabled control of every page of Settings, the filename review, Open by
-// Path, the extraction options, conflicts and progress, New Archive and its
-// password sheet. Open by Path has no shortcut, so that one command is chosen
+// Path, the extraction options, conflicts and progress, and every page of New
+// Archive. Open by Path has no shortcut, so that one command is chosen
 // with AXPress.
 //
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
@@ -1816,7 +1816,7 @@ if application.isRunning {
     application.waitUntilExit()
 }
 
-// The filename review sheet and the Save panel of New Archive have pop-up
+// The filename review sheet and the pages of New Archive have pop-up
 // buttons, and a keyboard reaches the buttons that lead there only with Full
 // Keyboard Access. An application reads that setting at launch, so ArcForge
 // starts anew with it, and the runner's value returns at the end.
@@ -1988,70 +1988,48 @@ do {
         return ["tab_order": order.visited, "pop_up_buttons": popUps]
     }
 
-    try step("Save panel of New Archive", recover: escapeSheets) {
+    try step("Tab through every page of New Archive", recover: escapeSheets) {
         try key(45, .maskCommand, name: "Command-N")
-        let sources = try awaitState("Command-N did not ask for the inputs") { sheet(withButton: ["Review Contents…"]) }
-        pause(0.4)
-        let sourceOrder = try tabOrder(in: sources)
-        _ = try tabTo(["Review Contents…"], maximum: 12)
-        try key(Key.space, name: "Space (Review Contents…)")
-        let review = try awaitState("Review Contents… did not show the review") { sheet(withButton: ["Choose Destination…"]) }
-        let reviewButtons = buttons(review)
-        pause(0.4)
-        try key(Key.returnKey, name: "Return (Choose Destination…)")
-        let panel = try awaitState("Choose Destination… did not show the Save panel") { sheet(withButton: ["Save"]) }
-        pause(0.6)
-        let popUps = popUpButtons(panel)
-        let panelButtons = buttons(panel)
-        let focus = describe(focused())
-        audit("new-archive-save-panel")
-        capture("23-new-archive-save-panel")
-        let order = try tabOrder(in: panel)
-        // Where belongs to the panel of the system; Format is ArcForge's.
-        let formats = popUps.filter { $0["value"]?.hasPrefix("ZIP") == true }
-        try require(formats.count == 1, "The Save panel does not have one Format pop-up button: \(popUps)")
-        try requireNames(formats, in: "The Save panel of New Archive")
-        try require(sourceOrder.missed.isEmpty,
-                    "Tab does not reach \(sourceOrder.missed) in New Archive; it visits \(sourceOrder.visited)")
-        try require(order.visited.contains("AXPopUpButton: Format"),
-                    "Tab does not reach Format in the Save panel; it visits \(order.visited)")
-        return ["tab_order_of_the_first_alert": sourceOrder.visited, "review_buttons": reviewButtons,
-                "panel_buttons": panelButtons, "pop_up_buttons": popUps, "focus": focus, "tab_order": order.visited]
-    }
-
-    // A name with the suffix of RAR makes it a RAR archive, whose options
-    // have a password. Nothing is written.
-    try step("Tab through the password sheet of a new RAR archive", recover: escapeSheets) {
-        _ = try tabTo(["Save As:"], maximum: 20)
-        try key(Key.right, .maskCommand, name: "Command-Right")
-        try key(Key.left, [.maskCommand, .maskShift], name: "Command-Shift-Left")
-        try type("Locked.rar", name: "Locked.rar")
-        try key(Key.returnKey, name: "Return (Save)")
-        for _ in 0..<6 where sheet(withButton: ["Choose Destination…"]) == nil {
-            pause(1)
-            if sheet(withButton: ["Choose Destination…"]) == nil, !sheets().isEmpty {
-                try key(Key.returnKey, name: "Return (default)")
+        let sheet = try awaitState("Command-N did not open New Archive") { sheet(withButton: ["Continue"]) }
+        var pages: [String: Any] = [:]
+        for page in ["Files", "Purpose", "Compression", "Protection", "Parts", "Save"] {
+            pause(0.5)
+            audit("new-archive-\(page.lowercased())")
+            capture("23-new-archive-\(page.lowercased())")
+            let popUps = popUpButtons(sheet)
+            try requireNames(popUps, in: "The page \(page) of New Archive")
+            let order = try tabOrder(in: sheet, maximum: 40)
+            try require(order.missed.isEmpty,
+                        "Tab does not reach \(order.missed) on \(page) of New Archive; it visits \(order.visited)")
+            pages[page] = ["tab_order": order.visited, "pop_up_buttons": popUps]
+            if page != "Save" {
+                _ = try tabTo(["Continue"], maximum: 40)
+                try key(Key.space, name: "Space (Continue)")
             }
         }
-        _ = try awaitState("The review of the RAR archive did not appear") { sheet(withButton: ["Choose Destination…"]) }
-        for (button, next) in [("Options…", "Password…"), ("Password…", "Encrypt Files…"), ("Encrypt Files…", "OK")] {
-            pause(0.4)
-            _ = try tabTo([button], maximum: 12)
-            try key(Key.space, name: "Space (\(button))")
-            _ = try awaitState("\(button) did not show \(next)") { sheet(withButton: [next]) }
-        }
-        pause(0.4)
-        let form = try awaitState("The password sheet did not appear") { sheet(withButton: ["OK"]) }
-        capture("25-new-archive-password")
-        audit("new-archive-password")
-        let order = try tabOrder(in: form)
-        for _ in 0..<6 where !sheets().isEmpty {
-            try key(Key.escape, name: "Escape (leave New Archive)")
+        return pages
+    }
+
+    // The fields for a new password. Nothing is written.
+    try step("Tab through the password fields of New Archive", recover: escapeSheets) {
+        let sheet = try awaitState("New Archive closed") { sheet(withButton: ["Continue"]) }
+        for _ in 0..<2 {
+            _ = try tabTo(["Back"], maximum: 40)
+            try key(Key.space, name: "Space (Back)")
             pause(0.5)
         }
+        _ = try tabTo(["No password"], maximum: 40)
+        try key(Key.down, name: "Down (A password for the files)")
+        _ = try awaitState("The page has no password fields") {
+            descendants(sheet, limit: 1500).first { text($0, "AXSubrole") == "AXSecureTextField" }
+        }
+        capture("25-new-archive-password")
+        audit("new-archive-password")
+        let order = try tabOrder(in: sheet, maximum: 40)
+        try key(Key.escape, name: "Escape (leave New Archive)")
         _ = try awaitState("Escape did not leave New Archive") { sheets().isEmpty && archiveHasKeyboard() ? true : nil }
         try require(order.missed.isEmpty,
-                    "Tab does not reach \(order.missed) in the password sheet; it visits \(order.visited)")
+                    "Tab does not reach \(order.missed) beside the password; it visits \(order.visited)")
         return ["tab_order": order.visited]
     }
     var conflictsShown = false

@@ -52,7 +52,7 @@ impl Pin {
         match (&self.file, &now.file) {
             (None, None) => true,
             (Some((path, stamp)), Some((path_now, stamp_now))) => {
-                path == path_now && stamp == stamp_now
+                path == path_now && stamp == stamp_now && stamp.same_file(*stamp_now)
             }
             _ => false,
         }

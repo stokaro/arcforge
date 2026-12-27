@@ -28,8 +28,8 @@ use crate::archive::{ArchiveSnapshot, CancellationToken, ExtractionReport, Extra
 pub struct PreparedPostActions {
     plan: PostActionPlan,
     operation: PostActionOperation,
-    /// The archive the operation writes or extracts; the first file of a
-    /// set. Several for separate outputs.
+    /// The archive the operation writes or extracts; of a set, the file that
+    /// opens it. Several for separate outputs.
     archives: Vec<PathBuf>,
     result: PathBuf,
     /// The folder an extraction writes to.
@@ -237,8 +237,16 @@ impl PreparedPostActions {
     }
 
     /// The operation wrote `archives`, in the order of the paths this was
-    /// prepared with. Nothing is read or run yet.
-    pub fn after_writing(self, archives: Vec<WrittenArchive>) -> PostActions {
+    /// prepared with. One in several files is from now on the file that a
+    /// program opens. Nothing is read or run yet.
+    pub fn after_writing(mut self, archives: Vec<WrittenArchive>) -> PostActions {
+        for (planned, written) in self.archives.iter_mut().zip(&archives) {
+            let path = full_path(written.path()).unwrap_or_else(|_| written.path().to_owned());
+            if self.result == *planned {
+                self.result.clone_from(&path);
+            }
+            *planned = path;
+        }
         let files = self
             .archives
             .iter()
@@ -257,8 +265,12 @@ impl PreparedPostActions {
             })
             .collect();
         let hides_names = archives.iter().any(WrittenArchive::hides_names);
+        let canceled = archives.iter().any(WrittenArchive::canceled);
         let mut actions = PostActions::new(self, files, Evidence::Written(archives));
         actions.hides_names = hides_names;
+        if canceled {
+            actions.cancel();
+        }
         actions
     }
 
@@ -420,8 +432,8 @@ impl PostActions {
         self.prepared.operation
     }
 
-    /// The archives the operation wrote or extracted, the first file of a
-    /// set for each.
+    /// The archives the operation wrote or extracted, the file that opens
+    /// it for each.
     pub fn archives(&self) -> &[PathBuf] {
         &self.prepared.archives
     }
@@ -548,7 +560,7 @@ impl PostActions {
                     _ => self
                         .archives
                         .iter()
-                        .map(|archive| archive.files[0].clone())
+                        .map(|archive| archive.path.clone())
                         .collect(),
                 };
                 self.report.steps[at].outcome = outcome_of(host.reveal(&shown));

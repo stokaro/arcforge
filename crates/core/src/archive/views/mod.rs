@@ -16,8 +16,8 @@ mod session;
 
 use super::program::{PE_PROBE, pe_header, pe_offset};
 use super::registry::{ArchiveProvider, OpenedArchive, ProviderSource, SignatureProbe};
-use super::source::{HostFile, ReadSource};
-use super::zip_metadata::policy::EXTRACT_DEFAULT;
+use super::source::{HostFile, ReadMeter, ReadSource};
+use super::zip_metadata::policy::{EXTRACT_DEFAULT, RESTORE_TIMES};
 use super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken,
     FilenamePolicy, FormatCapabilities, MetadataOperation, MetadataPolicy, OpenProgressSink,
@@ -75,7 +75,7 @@ impl ObjectProvider {
         };
         let quake = FormatCapabilities {
             id: QUAKE.into(),
-            label: "Quake PAK and WAD".into(),
+            label: "PAK and WAD of Quake and Doom".into(),
             ..objects.clone()
         };
         let codecs = [
@@ -93,6 +93,8 @@ impl ObjectProvider {
             extraction_compression: codecs.map(String::from).to_vec(),
             encrypted_content: true,
             encrypted_headers: true,
+            // The dates of attachments.
+            metadata_policies: vec![POLICY, RESTORE_TIMES],
             ..objects.clone()
         };
         pe.operations.push(ArchiveCapability::TransformedExport);
@@ -104,8 +106,8 @@ impl ObjectProvider {
         let uefi = FormatCapabilities {
             id: UEFI.into(),
             label: "UEFI firmware files".into(),
-            preview_compression: vec!["stored".into(), "lzma".into()],
-            extraction_compression: vec!["stored".into(), "lzma".into()],
+            preview_compression: firmware::CODECS.map(String::from).to_vec(),
+            extraction_compression: firmware::CODECS.map(String::from).to_vec(),
             ..pe.clone()
         };
         ProviderDescriptor {
@@ -161,7 +163,10 @@ impl ArchiveProvider for ObjectProvider {
                 .and_then(|i| prefix.get(i..))
                 .is_some_and(pe_header);
         }
-        objects::recognizes(prefix) || image::is_coff(prefix) || image::is_te(prefix)
+        objects::recognizes(prefix)
+            || image::is_coff(prefix)
+            || image::is_big_coff(prefix)
+            || image::is_te(prefix)
     }
     fn prefer_embedded_archive(&self, prefix: &[u8]) -> bool {
         objects::sectionless(prefix)
@@ -176,6 +181,32 @@ impl ArchiveProvider for ObjectProvider {
                     identify: |header| pe_header(header).then_some(PE),
                 })
         })
+    }
+    /// A firmware image can start with a jump or with empty space. A volume of
+    /// firmware can be in any disk image as well, so its places count only when
+    /// nothing else is recognized.
+    fn recognizes_index(
+        &self,
+        _name: &str,
+        prefix: &[u8],
+        source: &Arc<dyn ReadSource>,
+        meter: &ReadMeter,
+        _limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<Option<&'static str>, ArchiveError> {
+        if !firmware::begins_empty(prefix) {
+            return Ok(None);
+        }
+        for offset in firmware::probes() {
+            cancel.check()?;
+            let mut header = [0; firmware::HEADER];
+            let count = source.read_at(offset, &mut header)?;
+            meter.add(count as u64);
+            if firmware::probe(&header[..count]) {
+                return Ok(Some(UEFI));
+            }
+        }
+        Ok(None)
     }
     fn recognized_format(&self, _name: &str, prefix: &[u8]) -> Option<String> {
         Some(
@@ -250,24 +281,25 @@ fn open_source(
     let host = Arc::new(HostFile::from_open(source.path, source.file, None, true)?);
     let whole = Span::whole(host.len());
     let mut index = Index::new(host, source.meter, limits, cancel, progress);
-    let bytes = index.read(whole.part(0, whole.len.min(64))?)?;
-    let format = if let Some(label) = game::container(&bytes) {
-        game::read(&mut index, whole, &bytes, label)?;
+    let sector = index.read(whole.part(0, whole.len.min(512))?)?;
+    let bytes = &sector[..sector.len().min(64)];
+    let format = if let Some(label) = game::container(bytes) {
+        game::read(&mut index, whole, bytes, label)?;
         QUAKE
-    } else if ihex::recognizes(&bytes) {
+    } else if ihex::recognizes(bytes) {
         ihex::read(&mut index, whole)?;
         IHEX
-    } else if firmware::recognizes(&bytes) {
-        firmware::read(&mut index, whole, &bytes)?;
+    } else if firmware::recognizes(&sector) || firmware::begins_empty(&sector) {
+        firmware::read(&mut index, whole, &sector)?;
         UEFI
-    } else if let Some(at) = pe_offset(&bytes) {
+    } else if let Some(at) = pe_offset(bytes) {
         image::pe(&mut index, whole, at)?;
         PE
     } else {
-        if image::is_te(&bytes) || image::is_coff(&bytes) {
-            image::object(&mut index, whole, &bytes)?;
+        if image::is_te(bytes) || image::is_big_coff(bytes) || image::is_coff(bytes) {
+            image::object(&mut index, whole, bytes)?;
         } else {
-            objects::read(&mut index, whole, &bytes)?;
+            objects::read(&mut index, whole, bytes)?;
         }
         OBJECT
     };

@@ -20,7 +20,15 @@ record has a name and a type byte. For example, `bricks.43.lmp` contains
 the complete stored texture with its levels and palette. Extracting it
 does not create a bitmap. There is no checksum for an individual member.
 
-The reader checks the directory, each data range, overlap with other
+A WAD of Doom (`IWAD` for a game, `PWAD` for an addition) has rows of 16 bytes: a
+place, a size and a name of up to eight bytes
+([description](https://doomwiki.org/wiki/WAD)). There is no type byte. The lumps of a
+map follow a marker without data and have the same names in each map, so they are
+listed in a folder with the name of the marker. Programs that make WAD files let
+several lumps share data, so an overlap is no damage here, and a lump that ends
+behind the file is Not read while the others are listed.
+
+For the other two, the reader checks the directory, each data range, overlap with other
 records, the entry count and the read and metadata budgets. It refuses
 compressed lumps and unsafe paths. The original directory order gives
 each entry its ID. Filenames use the [object export rules](../object-files.md).

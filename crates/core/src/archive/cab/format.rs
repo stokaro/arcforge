@@ -6,7 +6,7 @@ use super::super::ArchiveError;
 use super::bytes::{Ahead, CabinetFile};
 
 pub(in crate::archive) const SIGNATURE: &[u8; 4] = b"MSCF";
-const HEADER: usize = 36;
+pub(super) const HEADER: usize = 36;
 const PREVIOUS: u16 = 0x0001;
 const NEXT: u16 = 0x0002;
 const RESERVE: u16 = 0x0004;
@@ -246,6 +246,19 @@ fn u32_at(bytes: &[u8], at: usize) -> u32 {
 /// Whether a file starting with `prefix` is a cabinet.
 pub(in crate::archive) fn is_cabinet(prefix: &[u8]) -> bool {
     prefix.len() >= 8 && &prefix[..4] == SIGNATURE && prefix[4..8] == [0; 4]
+}
+
+/// The length of the cabinet that starts with `bytes`, which are behind a
+/// program, when its header holds together in the `room` that is there.
+pub(in crate::archive) fn length_behind_program(bytes: &[u8], room: u64) -> Option<u64> {
+    if bytes.len() < HEADER || !is_cabinet(bytes) || bytes[24..26] != [3, 1] {
+        return None;
+    }
+    let length = u32_at(bytes, 8);
+    let files_at = u32_at(bytes, 16);
+    let has_files = u16_at(bytes, 26) != 0 && u16_at(bytes, 28) != 0;
+    (has_files && (HEADER as u32..length).contains(&files_at) && u64::from(length) <= room)
+        .then_some(length.into())
 }
 
 impl Cabinet {

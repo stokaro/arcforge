@@ -603,6 +603,9 @@ jobs:
           bash scripts/run_linux_desktop_replay.sh x11 "$GITHUB_WORKSPACE/target/$TARGET/debug/arcforge" \
             "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET/document-windows" \
             "$GITHUB_SHA" check_x11_document_windows.py
+          bash scripts/run_linux_desktop_replay.sh x11 "$GITHUB_WORKSPACE/target/$TARGET/debug/arcforge" \
+            "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET/new-archive" \
+            "$GITHUB_SHA" check_x11_new_archive.py
       # The native input and MSI checks below start the window with this
       # driver too, so it is prepared without the captures as well.
       - name: Prepare pinned Windows software OpenGL for native capture
@@ -1582,7 +1585,7 @@ jobs:
       - name: Install the reference compressors and installer readers
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends gzip bzip2 xz-utils lzip zstd lz4 brotli ncompress msitools cabextract innoextract
+          sudo apt-get install -y -qq --no-install-recommends gzip bzip2 xz-utils lzip zstd lz4 lzop brotli ncompress msitools cabextract innoextract
       - name: Build the headless CLI
         run: cargo build --locked -p arcforge-cli
       - name: Decode ArcForge streams with the reference tools and read theirs back

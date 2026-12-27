@@ -7,8 +7,8 @@
 //! file the save replaced. For Collect Mode the capture controller puts two
 //! files of the capture directory on the system clipboard through
 //! ArcForge's file clipboard, as a file manager's Copy does, and the mode's
-//! own look at the clipboard takes them. The New Archive alert is canceled,
-//! so nothing is written.
+//! own look at the clipboard takes them. New Archive lists them and is
+//! canceled, so nothing is written.
 
 use std::fs;
 use std::path::Path;
@@ -16,7 +16,7 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 
-use super::{case_of, cased, file_sha256, reject_save_staging};
+use super::{file_sha256, new_archive, reject_save_staging};
 use crate::Result;
 
 pub(super) const MARKDOWN_SCENE: &str = "150-rendered-markdown";
@@ -116,34 +116,35 @@ pub(super) fn validate_direct_mode(value: &Value, saved: bool) -> Result<()> {
 }
 
 /// Scene 153 collects the two copied files in a window without an
-/// archive; scene 154 has New Archive's alert for them in front of it.
-pub(super) fn validate_collect(value: &Value, review: bool) -> Result<()> {
-    let alert = &value["new_archive_review"];
+/// archive; scene 154 has the files page of New Archive for them.
+pub(super) fn validate_collect(value: &Value, creating: bool) -> Result<()> {
+    let page = &value["new_archive_page"];
     if value["archive_open"] != false
         || value["collected_items"] != json!(COLLECTED)
         || value["collect_indicator"] != "Collecting copied files: 2 items"
         || value["collect_clipboard_source"] != "capture-controller"
         || !value["workspace_error"].is_null()
-        || alert.is_null() == review
+        || page.is_null() == creating
     {
         return Err("Collect Mode did not gather the two copied files".into());
     }
-    if !review {
+    if !creating {
         if value["workspace_status"] != "Collected 2 items." {
             return Err("Collect Mode did not report the two copied files".into());
         }
         return Ok(());
     }
-    let actions = cased(value, &["Add Files…", "Add Folders…", "Review Contents…"]);
-    if alert["question"] != case_of(value, "New Archive")
-        || !alert["detail"]
-            .as_str()
-            .is_some_and(|detail| detail.starts_with("2 items selected."))
-        || alert["actions"] != actions
-        || alert["default_button"] != actions[0]
-        || alert["kind"] != "question"
+    let texts = page["texts"].as_array().into_iter().flatten();
+    let texts: Vec<&str> = texts.filter_map(Value::as_str).collect();
+    if !new_archive::has_window(value)
+        || !new_archive::has_steps(value)
+        || page["step"] != "Files"
+        || !["Agenda.txt", ITINERARY]
+            .iter()
+            .all(|name| texts.contains(name))
+        || page["can_finish"] != true
     {
-        return Err("New Archive from Collection did not ask about the two items".into());
+        return Err("New Archive from Collection does not list the two items".into());
     }
     Ok(())
 }
@@ -289,45 +290,47 @@ mod tests {
         }
     }
 
-    fn collect(os: &str, review: bool) -> Value {
-        let case = |text: &str| super::super::os_case(os, text);
+    fn collect(os: &str, creating: bool) -> Value {
         let mut value = json!({
             "os": os,
             "archive_open": false,
+            "native_window_id": 7,
+            "form_window_id": 9,
             "collected_items": COLLECTED,
             "collect_indicator": "Collecting copied files: 2 items",
             "collect_clipboard_source": "capture-controller",
             "workspace_status": "Collected 2 items.",
             "workspace_error": null,
-            "new_archive_review": null,
         });
-        if review {
-            value["new_archive_review"] = json!({
-                "question": case("New Archive"),
-                "detail": "2 items selected. Add files or folders, then review the archive contents.\nZIP write limits · No Limits",
-                "actions": [case("Add Files…"), case("Add Folders…"), case("Review Contents…")],
-                "default_button": case("Add Files…"),
-                "kind": "question",
+        if creating {
+            let steps = [
+                "Files",
+                "Purpose",
+                "Compression",
+                "Protection",
+                "Parts",
+                "Save",
+            ];
+            value["new_archive_page"] = json!({
+                "window_title": super::super::os_case(os, "New Archive"),
+                "step": "Files",
+                "steps": steps.map(|step| [step, "ZIP"]),
+                "texts": ["Name", "Agenda.txt", "Itinerary.txt"],
+                "can_finish": true,
             });
         }
         value
     }
 
     #[test]
-    fn collect_mode_shows_the_copied_files_then_new_archive_asks_about_them() {
+    fn collect_mode_shows_the_copied_files_then_new_archive_lists_them() {
         for os in ["windows", "linux"] {
             validate_collect(&collect(os, false), false).unwrap();
             validate_collect(&collect(os, true), true).unwrap();
             assert!(validate_collect(&collect(os, true), false).is_err());
             assert!(validate_collect(&collect(os, false), true).is_err());
         }
-        // Windows writes the alert in sentence case.
-        let windows = collect("windows", true);
-        assert_eq!(windows["new_archive_review"]["question"], "New archive");
-        let mut title_case = windows.clone();
-        title_case["new_archive_review"]["question"] = json!("New Archive");
-        assert!(validate_collect(&title_case, true).is_err());
-        for (review, pointer, wrong) in [
+        for (creating, pointer, wrong) in [
             (false, "/collected_items", json!(["Agenda.txt"])),
             (
                 false,
@@ -337,16 +340,13 @@ mod tests {
             (false, "/workspace_status", json!("Collect Mode is on.")),
             (false, "/archive_open", json!(true)),
             (false, "/collect_clipboard_source", json!(null)),
-            (
-                true,
-                "/new_archive_review/detail",
-                json!("1 item selected."),
-            ),
-            (true, "/new_archive_review/default_button", json!("Cancel")),
+            (true, "/new_archive_page/texts", json!(["Agenda.txt"])),
+            (true, "/new_archive_page/step", json!("Purpose")),
+            (true, "/new_archive_page/can_finish", json!(false)),
         ] {
-            let mut invalid = collect("linux", review);
+            let mut invalid = collect("linux", creating);
             *invalid.pointer_mut(pointer).unwrap() = wrong;
-            assert!(validate_collect(&invalid, review).is_err(), "{pointer}");
+            assert!(validate_collect(&invalid, creating).is_err(), "{pointer}");
         }
     }
 

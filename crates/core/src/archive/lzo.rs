@@ -1,4 +1,4 @@
-//! LZO1X blocks, as SquashFS stores them. Written from the description of the
+//! LZO1X blocks, as SquashFS and lzop store them. Written from the description of the
 //! stream format in the Linux kernel documentation
 //! (<https://docs.kernel.org/staging/lzo.html>), without the code of a decoder.
 

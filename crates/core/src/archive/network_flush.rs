@@ -16,6 +16,9 @@ use std::path::Path;
 
 use cap_std::fs::{Dir, File};
 
+#[cfg(any(all(unix, test), target_os = "linux"))]
+use super::stamp::Identities;
+
 /// Whether extraction flushes each file it writes before counting it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Volume {
@@ -140,6 +143,111 @@ const fn fat_volume(kind: u32) -> bool {
 #[cfg(target_os = "linux")]
 pub(super) fn is_smb(file: &std::fs::File) -> bool {
     rustix::fs::fstatfs(file).is_ok_and(|volume| smb_volume(volume.f_type as u32))
+}
+
+/// Whether the inode numbers of the volume with this device number last. For
+/// some volumes Linux makes them up when it opens a file, and forgets them
+/// with files that are closed. A volume that the mount table does not have
+/// keeps its numbers.
+#[cfg(target_os = "linux")]
+pub(super) fn inode_numbers(device: u64) -> Identities {
+    use std::cell::Cell;
+    use std::os::unix::fs::MetadataExt as _;
+    use std::time::{Duration, Instant};
+
+    /// Another volume can get the number of one that is gone.
+    const KNOWN_FOR: Duration = Duration::from_secs(1);
+    thread_local! {
+        static LAST: Cell<Option<(u64, Identities, Instant)>> = const { Cell::new(None) };
+    }
+    if let Some((known, answer, at)) = LAST.get()
+        && known == device
+        && at.elapsed() < KNOWN_FOR
+    {
+        return answer;
+    }
+    let number = format!(
+        "{}:{}",
+        rustix::fs::major(device),
+        rustix::fs::minor(device)
+    );
+    let root = |path: &Path| {
+        let root = std::fs::metadata(path).ok()?;
+        (root.dev() == device).then(|| root.ino())
+    };
+    let answer = std::fs::read("/proc/self/mountinfo").map_or(Identities::Last, |table| {
+        mounted_identities(&table, number.as_bytes(), root)
+    });
+    LAST.set(Some((device, answer, Instant::now())));
+    answer
+}
+
+/// What the mount table `table` says of the volume with the device `number`.
+/// `root` gives the inode number of the root folder of the volume, which is
+/// mounted at a path.
+#[cfg(any(all(unix, test), target_os = "linux"))]
+fn mounted_identities(
+    table: &[u8],
+    number: &[u8],
+    root: impl Fn(&Path) -> Option<u64>,
+) -> Identities {
+    /// The number libfuse gives the root folder. It numbers all files then,
+    /// as for sshfs and exfat-fuse, until the system forgets them. A program
+    /// with numbers of its own, such as ntfs-3g, has another one there.
+    const NUMBERED_BY_FUSE: u64 = 1;
+
+    let mut found = Identities::Last;
+    for line in table.split(|&byte| byte == b'\n') {
+        let mut fields = line.split(|&byte| byte == b' ');
+        if fields.nth(2) != Some(number) {
+            continue;
+        }
+        let (folder, mounted) = (fields.next(), fields.next());
+        // The file system comes after the optional fields and a dash.
+        fields.find(|&field| field == b"-");
+        match fields.next() {
+            Some(b"vfat" | b"msdos" | b"exfat") => return Identities::MadeUp,
+            Some(b"vboxsf") => return Identities::Unsure,
+            // The numbers of an SMB server last, if it has any.
+            Some(b"cifs" | b"smb3") => {
+                let options = fields.nth(1).unwrap_or_default();
+                let mut options = options.split(|&byte| byte == b',');
+                if options.any(|option| option == b"noserverino") {
+                    return Identities::Unsure;
+                }
+            }
+            Some(name) if name.starts_with(b"fuse") => {
+                // Only the root folder tells, and this can be another one.
+                let mounted = mounted.filter(|_| folder == Some(b"/"));
+                match mounted.and_then(|path| root(&mount_point(path))) {
+                    Some(NUMBERED_BY_FUSE) => return Identities::Unsure,
+                    Some(_) => return Identities::Last,
+                    None => found = Identities::Unsure,
+                }
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+/// The path of a mount point. The table has some characters in octal, such as
+/// `\040` for a space.
+#[cfg(any(all(unix, test), target_os = "linux"))]
+fn mount_point(text: &[u8]) -> std::path::PathBuf {
+    use std::os::unix::ffi::OsStringExt as _;
+    let mut path = Vec::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((&byte, after)) = rest.split_first() {
+        let octal = after
+            .get(..3)
+            .filter(|_| byte == b'\\')
+            .and_then(|digits| std::str::from_utf8(digits).ok())
+            .and_then(|digits| u8::from_str_radix(digits, 8).ok());
+        path.push(octal.unwrap_or(byte));
+        rest = if octal.is_some() { &after[3..] } else { after };
+    }
+    std::ffi::OsString::from_vec(path).into()
 }
 
 #[cfg(any(target_os = "linux", test))]
@@ -290,6 +398,62 @@ mod tests {
 
     /// ntfs3 and a FUSE file system take the names that Linux allows, or
     /// refuse them by their own options.
+    /// The numbers of the root folders are those that the programs gave.
+    #[cfg(unix)]
+    #[test]
+    fn the_mount_table_says_which_volume_keeps_its_inode_numbers() {
+        use Identities::{Last, MadeUp, Unsure};
+        let table = b"\
+753 387 7:2 / /mnt/a\\040stick rw,relatime - vfat /dev/loop2 rw,utf8
+754 387 8:17 / /mnt/card rw shared:9 master:3 - exfat /dev/sdb1 rw
+755 387 0:71 / /mnt/my\\040ssh rw - fuse.sshfs host:/ rw,user_id=0,group_id=0
+756 387 0:72 / /mnt/share rw shared:1 - cifs //server/share rw,vers=3.1.1,noserverino,soft
+757 387 0:73 / /mnt/other rw shared:1 - cifs //server/other rw,vers=3.1.1,serverino,soft
+603 387 0:127 / /mnt/windows rw,relatime - fuse /img rw,user_id=0,group_id=0,allow_other
+604 387 8:33 / /mnt/disk rw,relatime - fuseblk /dev/sdc1 rw,user_id=0,group_id=0
+605 387 8:34 / /mnt/camera rw,relatime - fuseblk /dev/sdc2 rw,user_id=0,group_id=0
+606 387 0:80 / /mnt/bound rw - fuse.bindfs /under rw,user_id=0,group_id=0
+607 387 0:81 /a\\040part /mnt/part rw - fuse.mergerfs a:b rw,user_id=0,group_id=0
+608 387 0:82 /part /mnt/one rw - fuse.mergerfs a:b rw,user_id=0,group_id=0
+609 387 0:82 / /mnt/all rw - fuse.mergerfs a:b rw,user_id=0,group_id=0
+610 387 0:83 / /mnt/box rw - vboxsf shared rw
+22 1 254:0 / / rw,relatime shared:1 - ext4 /dev/vda rw
+23 1 0:5 /vfat /exfat rw - tmpfs vfat rw
+";
+        let root = |path: &Path| match path.to_str().unwrap() {
+            "/mnt/my ssh" | "/mnt/camera" => Some(1),
+            "/mnt/windows" | "/mnt/disk" => Some(5),
+            "/mnt/bound" => Some(452_586_686),
+            "/mnt/all" => Some(17_748_131_105_330_902_656),
+            other => panic!("{other} is not asked for"),
+        };
+        for (number, expected) in [
+            ("7:2", MadeUp),
+            ("8:17", MadeUp),
+            ("0:71", Unsure),
+            ("0:72", Unsure),
+            ("0:73", Last),
+            ("0:127", Last),
+            ("8:33", Last),
+            ("8:34", Unsure),
+            ("0:80", Last),
+            // Only a part of the volume is mounted, once without the rest.
+            ("0:81", Unsure),
+            ("0:82", Last),
+            ("0:83", Unsure),
+            ("254:0", Last),
+            ("0:5", Last),
+            ("7:20", Last),
+            ("7", Last),
+            ("", Last),
+        ] {
+            let found = mounted_identities(table, number.as_bytes(), root);
+            assert_eq!(found, expected, "{number}");
+        }
+        // One that does not answer, or is another volume by now.
+        assert_eq!(mounted_identities(table, b"0:127", |_| None), Unsure);
+    }
+
     #[test]
     fn only_fat_and_exfat_have_fat_names() {
         assert!(fat_volume(0x4d44) && fat_volume(0x2011_bab0));

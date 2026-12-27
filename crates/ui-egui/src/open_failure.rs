@@ -179,7 +179,11 @@ impl OpenFailed {
                     reason: technical.clone(),
                 },
             };
-            OpenDiagnosis { failure, technical }
+            OpenDiagnosis {
+                failure,
+                technical,
+                hint: None,
+            }
         });
         Self {
             path: parent.snapshot.path().to_owned(),
@@ -220,6 +224,7 @@ impl OpenFailed {
                     content: None,
                 },
                 technical: format!("opened as {}", layer.interpretation.id),
+                hint: None,
             },
             generation,
             open_as: None,
@@ -376,7 +381,7 @@ impl OpenFailed {
                 super::recovery::rebuild_title()
             );
         }
-        let mut explanation = self.diagnosis.failure.explanation();
+        let mut explanation = self.diagnosis.explanation();
         if self.recovery_volumes_beside {
             let _ = write!(
                 explanation,

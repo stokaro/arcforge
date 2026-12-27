@@ -29,6 +29,8 @@ use std::io::{self, Read as _};
 
 use cap_std::fs::{Dir, File};
 
+#[cfg(unix)]
+use super::super::stamp::Facts;
 use super::{
     ArchiveEntry, ArchiveError, ArchiveSnapshot, EntryId, EntryKind, EntryLink, EntryStream,
     ExtractionPlan, FileData, ModifiedTime, NameRules, Output, PendingDirectory,
@@ -301,16 +303,29 @@ pub(super) fn link_is_folder(
         .unwrap_or(junction)
 }
 
-/// The identity of a file this extraction wrote, kept without an open
-/// handle.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// A file or folder this extraction wrote, to know it again although it was
+/// closed: see [`Facts`].
+#[derive(Clone, Copy, Debug)]
 pub(super) struct Identity {
     #[cfg(unix)]
-    device: u64,
-    #[cfg(unix)]
     inode: u64,
+    #[cfg(unix)]
+    facts: Facts,
     #[cfg(windows)]
     id: arcforge_platform_fs::FileIdentity,
+}
+
+impl PartialEq for Identity {
+    fn eq(&self, other: &Self) -> bool {
+        #[cfg(unix)]
+        return self.inode == other.inode && self.facts.volume() == other.facts.volume()
+            // A link to it and its metadata came after it was written.
+            || self.facts.may_be_touched(&other.facts);
+        #[cfg(windows)]
+        return self.id == other.id;
+        #[cfg(not(any(unix, windows)))]
+        return false;
+    }
 }
 
 impl Identity {
@@ -318,8 +333,8 @@ impl Identity {
     pub(super) fn from_metadata(metadata: &cap_std::fs::Metadata) -> Self {
         use cap_std::fs::MetadataExt as _;
         Self {
-            device: metadata.dev(),
-            inode: metadata.ino(),
+            inode: super::super::stamp::inode(metadata.ino()),
+            facts: Facts::of(metadata),
         }
     }
 
@@ -351,9 +366,8 @@ impl Identity {
     pub(super) fn check_named(self, directory: &Dir, name: &str) -> io::Result<()> {
         #[cfg(unix)]
         let matches = {
-            use cap_std::fs::MetadataExt as _;
             let named = directory.symlink_metadata(name)?;
-            named.is_file() && named.dev() == self.device && named.ino() == self.inode
+            named.is_file() && Self::from_metadata(&named) == self
         };
         #[cfg(not(unix))]
         let matches = {

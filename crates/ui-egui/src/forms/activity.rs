@@ -330,6 +330,7 @@ impl ArchiveWorkspace {
                         ..Table::default()
                     }),
                 }],
+                ..Page::default()
             }],
             page: 0,
             search_hint: "Search".into(),

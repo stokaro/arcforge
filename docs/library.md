@@ -26,6 +26,7 @@ new one by mistake.
 | Delete entries into a copy | `Archive::delete` | `arcforge_archive_delete` |
 | Rename an entry into a copy | `Archive::rename` | `arcforge_archive_rename` |
 | Create ZIP, 7z, TAR, TAR in gzip or XZ | `create` | `arcforge_create` |
+| Write a ZIP from readers to a file or a stream | `ZipWriter` | |
 | What this build supports | `capabilities` | `arcforge_capabilities` |
 
 Every format the app reads, the library reads, with the same providers. What a
@@ -152,7 +153,8 @@ the next call with the job. In Rust they are `CreateSummary::warnings` and
 
 The numbers are stable within the ABI version, and a later version may add new
 ones: treat an unknown status as `OTHER`. The Rust `ErrorCode` has the same
-numbers.
+numbers. Its codes 17 to 19 (`ReaderFailed`, `InvalidName`, `DuplicateName`) come
+only from `ZipWriter`, which the C library does not have.
 
 ### Ownership
 
@@ -223,6 +225,84 @@ as in the app hold through both interfaces:
   place. A failed or canceled call leaves the source archive and the destination
   as they were.
 
+## Writing a ZIP from readers
+
+`create` is for files on a disk. `ZipWriter` is for a program that has its data
+elsewhere, such as a server that makes a download of files from a database or an
+object store ([#1120](https://github.com/stokaro/arcforge/issues/1120)). It takes
+one entry after another from a `Read` and writes the ZIP to an open file, which
+needs no name, or to a stream.
+
+```rust,no_run
+use std::fs::File;
+use std::io::Read;
+use arcforge_sdk::{EntryOptions, ErrorCode, Job, ZipMethod, ZipOptions, ZipWriter};
+
+fn download(names: &[&str], file: File) -> arcforge_sdk::Result<File> {
+    let job = Job::new();
+    let mut zip = ZipWriter::new(file, &ZipOptions::default(), &job)?;
+    for name in names {
+        // JPEG files do not get smaller.
+        let options = match name.ends_with(".jpg") {
+            true => EntryOptions::default().with_method(ZipMethod::Stored),
+            false => EntryOptions::default(),
+        };
+        match zip.add(name, fetch(name), &options) {
+            Ok(_) => {}
+            // The object is gone: the ZIP goes on without it.
+            Err(error) if error.code() == ErrorCode::ReaderFailed => eprintln!("{error}"),
+            Err(error) => return Err(error),
+        }
+    }
+    let (file, summary) = zip.finish()?;
+    println!("{} entries, {} bytes", summary.entries, summary.bytes_written);
+    Ok(file)
+}
+# fn fetch(_: &str) -> impl Read { std::io::empty() }
+```
+
+- **Failures.** The code of an error says who failed: the reader
+  (`ReaderFailed`, with its own error as the source), the target (`Io`,
+  `InsufficientSpace`), the name (`InvalidName`, `DuplicateName`), a limit, or the
+  stop (`Canceled`). In a file, a failed entry is cut off again and the next one
+  can follow. A stream cannot take anything back, so the ZIP has to be written
+  again when a part of the entry was sent.
+- **Limits.** `Limits::max_output_bytes` counts what the entries of the archive
+  have together. An entry that failed does not count.
+- **Memory.** It does not grow with an entry. The list of the entries takes
+  about 100 bytes and the name for each.
+- **Records.** In a file, the local header of each entry has its sizes and its
+  checksum, and no data descriptor follows. A stream has them there for entries
+  of up to 64 KiB compressed, and `ZipInputStream` of Java refuses a longer one
+  that is stored, so use Deflate in a stream for such programs, at level 0 for data
+  that is compressed already: the blocks inside hold it as it is, and the reader
+  finds their end. File Explorer (Windows 11 and Windows Server 2025) and the
+  Archive Utility (macOS 15 and 26) extract a ZIP from a stream with entries of
+  200,000 bytes in each of these forms, stored ones too. ZIP64 is used where it is needed.
+- **Names.** UTF-8, with `/` between folders. An absolute path, `..`, a
+  backslash and an empty part are refused on every system. Names that differ in
+  case are two entries. The documentation of `ZipWriter` has all rules.
+- **Methods.** Store, Deflate, bzip2 and LZMA
+  ([#1121](https://github.com/stokaro/arcforge/issues/1121)). Few programs read
+  the last two: 7-Zip and Python read both, Info-ZIP reads bzip2. The memory of
+  LZMA is known before an entry starts, and `Limits::max_memory_bytes` holds for
+  it.
+- **Equal output.** The same calls give the same bytes, unless there is a
+  password. An entry without a time gets 1 January 1980. The local time that a ZIP
+  records depends on the time zone of the computer.
+- **Times.** The local time of a ZIP is from 1980 to 2107. An earlier time becomes
+  the first one and a later time the last one. The UTC time beside it is exact from
+  1970 to January 2038, and not written outside of that.
+- **The file.** It has to be empty and open for writing, and one that was opened to
+  append is refused. `finish` gives it back.
+  The writer does not use the position of the file, so a clone can read from it
+  meanwhile, but nothing else may write to it.
+- **The end.** `finish` writes the list of the entries. It neither reads the ZIP
+  back nor syncs it: `Archive::test` and `File::sync_all` do. When the file is open
+  for reading too, `finish` looks at the header and the last bytes of each entry
+  again, which finds a program that wrote over them. A file is a ZIP only after
+  `finish` succeeded.
+
 ## Read-only folder index
 
 An archive can list `photos/2026/map.png` without listing either directory.
@@ -240,7 +320,7 @@ read-only volume.
 On Linux, use [Open as Folder or `afc mount`](automation.md#read-an-archive-as-a-folder-on-linux)
 to browse a saved archive in a file manager.
 
-```rust
+```rust,no_run
 use arcforge_sdk::{Archive, FolderId, FolderPlatform, Job, OpenOptions};
 
 let job = Job::new();

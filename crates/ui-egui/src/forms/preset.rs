@@ -17,11 +17,14 @@ use arcforge_core::archive::preset::{
     ResolvedValue, UsedPreset, ZipCompression, resolve_create, resolve_extract,
 };
 use arcforge_core::archive::rar::{
-    RAR_RECOVERY_RECORDS, RAR_RECOVERY_VOLUMES, RAR_VOLUME_SIZES, RarRecoveryVolumes, RarVersion,
+    RAR_RECOVERY_RECORDS, RAR_RECOVERY_VOLUMES, RarRecoveryVolumes, RarVersion,
 };
 use arcforge_core::archive::sevenz::{SEVENZ_DICTIONARIES, SEVENZ_THREADS, SOLID_BLOCK_BYTES};
 use arcforge_core::archive::tar::TarVariant;
-use arcforge_core::archive::{FilterRules, Placement, escape_display, password_formats};
+use arcforge_core::archive::{
+    FilterRules, MAX_SPLIT_ZIP_VOLUME_SIZE, Placement, VOLUME_SIZES, VolumeKind, escape_display,
+    password_formats,
+};
 use arcforge_core::settings::AppleDoublePolicy;
 use arcforge_core::settings::saved::Saved;
 use arcforge_form::{Control, Form, FormEvent, Page, Row, Table, TableRow};
@@ -55,6 +58,7 @@ mod key {
     pub const VOLUME_SIZE: u16 = 16;
     pub const RECOVERY_RECORD: u16 = 17;
     pub const RECOVERY_VOLUMES: u16 = 18;
+    pub const VOLUME_KIND: u16 = 19;
     pub const FILTER: u16 = 20;
     pub const GITIGNORE: u16 = 21;
     pub const FLAT: u16 = 22;
@@ -327,6 +331,9 @@ fn set_format(values: &mut CreatePreset, format: Option<PresetFormat>) {
     if !takes(PresetSetting::VolumeSize) {
         values.volume_size = None;
     }
+    if !takes(PresetSetting::VolumeKind) {
+        values.volume_kind = None;
+    }
     if !takes(PresetSetting::RecoveryRecord) {
         values.recovery_record = None;
     }
@@ -425,6 +432,7 @@ impl ArchiveWorkspace {
                     title: platform_case(section.title),
                     symbol: section.symbol,
                     rows: section.lines.into_iter().map(|line| line.row).collect(),
+                    ..Page::default()
                 })
                 .collect(),
             search_hint: if cfg!(windows) {
@@ -1404,7 +1412,7 @@ fn extraction_lines(values: &Values<'_, ExtractPreset>) -> Vec<Line> {
 
 /// Binary choices must stay exact even with decimal display units. Keep any
 /// byte count from an imported profile unrounded.
-fn binary_size(bytes: u64) -> String {
+pub(crate) fn binary_size(bytes: u64) -> String {
     if bytes.is_multiple_of(1 << 20) {
         format!("{} MiB", bytes >> 20)
     } else if bytes.is_multiple_of(1 << 10) {
@@ -1435,6 +1443,13 @@ pub(super) fn summary_label(preset: &Preset, value: ResolvedValue) -> Option<Str
         S::SolidBlockSize => format!("{} blocks", binary_size(options.solid_block_size?)),
         _ => value.text,
     })
+}
+
+fn volume_names(kind: VolumeKind) -> &'static str {
+    match kind {
+        VolumeKind::Native => "Split ZIP (.z01, .zip)",
+        VolumeKind::Numbered => "Numbered (.zip.001)",
+    }
 }
 
 fn seven_zip_lines(values: &Values<'_, CreatePreset>) -> [Line; 3] {
@@ -1593,6 +1608,8 @@ fn format_lines(values: &Values<'_, CreatePreset>) -> Vec<Line> {
         lines.extend(seven_zip_lines(values));
     }
     if shown(S::VolumeSize, chosen.volume_size.is_some()) {
+        let native =
+            format == PresetFormat::Zip && chosen.volume_kind != Some(VolumeKind::Numbered);
         lines.push(
             values
                 .choice(
@@ -1600,13 +1617,30 @@ fn format_lines(values: &Values<'_, CreatePreset>) -> Vec<Line> {
                     S::VolumeSize,
                     "Splits the archive into files of at most this size.",
                     |values| &mut values.volume_size,
-                    RAR_VOLUME_SIZES
+                    VOLUME_SIZES
                         .iter()
+                        .filter(|(size, _)| !native || *size <= MAX_SPLIT_ZIP_VOLUME_SIZE)
                         .map(|(size, label)| (*size, (*label).to_owned()))
                         .collect(),
                     |size| display::format_bytes(*size),
                 )
                 .words(&["split", "parts", "multi-volume"]),
+        );
+    }
+    if shown(S::VolumeKind, chosen.volume_kind.is_some()) {
+        lines.push(
+            values
+                .choice(
+                    key::VOLUME_KIND,
+                    S::VolumeKind,
+                    "A split ZIP is the format's own. Numbered files are the ZIP cut into pieces, as 7-Zip does.",
+                    |values| &mut values.volume_kind,
+                    VolumeKind::ALL
+                        .map(|kind| (kind, volume_names(kind).to_owned()))
+                        .to_vec(),
+                    |kind| volume_names(*kind).to_owned(),
+                )
+                .words(&["split", "parts"]),
         );
     }
     if shown(S::RecoveryRecord, chosen.recovery_record.is_some()) {

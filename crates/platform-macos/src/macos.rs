@@ -66,7 +66,7 @@ mod spotlight;
 pub use image_io::decode_preview_thumbnail;
 mod quick_look;
 pub use quick_look::{EmbeddedQuickLook, permits_pdf_preview};
-mod quit_event;
+pub(crate) mod quit_event;
 mod save_panel;
 mod sidebar_surface;
 pub use access_panel::ask_access;
@@ -5632,7 +5632,13 @@ impl NativeShell {
     /// `ask_password` presents with `beginSheetModalForWindow:`.
     #[cfg(feature = "native-capture")]
     fn owned_alert_sheet(&self) -> Option<Retained<NSWindow>> {
-        let sheet = self.window.attachedSheet()?;
+        let mut owner = self.window.clone();
+        let mut sheet = owner.attachedSheet()?;
+        if form::is_form(&sheet) {
+            // The questions of a form are sheets on it.
+            owner = sheet;
+            sheet = owner.attachedSheet()?;
+        }
         if sheet.downcast_ref::<NSSavePanel>().is_some()
             || self
                 .target
@@ -5656,7 +5662,7 @@ impl NativeShell {
             return None;
         }
         let parent = sheet.sheetParent()?;
-        std::ptr::eq(&*parent, &*self.window).then_some(sheet)
+        std::ptr::eq(&*parent, &*owner).then_some(sheet)
     }
 
     #[cfg(feature = "native-capture")]
@@ -5667,7 +5673,7 @@ impl NativeShell {
             .filter(|id| *id != 0)?;
         Some(AlertSheetInfo {
             window_id,
-            parent_window_id: self.window_id()?,
+            parent_window_id: u32::try_from(sheet.sheetParent()?.windowNumber()).ok()?,
             // The button AppKit draws with the accent fill and Return
             // chooses.
             default_button: sheet
@@ -5692,8 +5698,10 @@ impl NativeShell {
         {
             return false;
         }
-        self.window
-            .endSheet_returnCode(&sheet, FIRST_BUTTON + index);
+        let Some(owner) = sheet.sheetParent() else {
+            return false;
+        };
+        owner.endSheet_returnCode(&sheet, FIRST_BUTTON + index);
         true
     }
 

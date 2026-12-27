@@ -1,7 +1,7 @@
 //! Single-file compressed streams (#80).
 //!
-//! A gzip, zlib, bzip2, XZ, LZMA, lzip, Zstandard, LZ4, Brotli or Unix compress
-//! file holds one payload and no directory. [`StreamProvider`] opens it as a
+//! A gzip, zlib, bzip2, XZ, LZMA, lzip, Zstandard, LZ4, lzop, Brotli, Unix
+//! compress or SZDD file holds one payload and no directory. [`StreamProvider`] opens it as a
 //! document with one file entry. The entry's name comes from the file's own
 //! name without the format's suffix, as `gzip -d` names its output; a name
 //! stored inside the stream is shown as metadata and never chooses an output
@@ -41,8 +41,6 @@ mod provider;
 #[cfg(test)]
 mod tests;
 
-#[cfg(all(test, not(arcforge_variant = "unpacker-free")))]
-pub(super) use decode::lz4_tests;
 pub use decode::{DecodeBudget, Decoded, StreamFacts, decode, read_facts};
 pub(super) use decode::{
     GzipFields, Point, Points, StreamHeader, XzWindows, declared_memory, decode_part, decode_with,
@@ -53,15 +51,23 @@ pub(super) use decode::{
     ZstdFrame, lzma_lc_lp, lzma_memory, lzma_memory_for, lzma2_memory_for, lzma2_window,
     zstd_memory,
 };
+#[cfg(all(test, not(arcforge_variant = "unpacker-free")))]
+pub(super) use decode::{lz4_tests, lzop_tests};
 pub(super) use encode::deflate::{
-    Backend as DeflateBackend, zip_way as zip_deflate_way, zlib_flevel,
+    Backend as DeflateBackend, MinizWriter, zip_way as zip_deflate_way, zlib_flevel,
 };
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+pub(super) use encode::zip_lzma_dictionary;
 pub(super) use encode::{
-    CompressWriter, KeptHeader, MAX_KEPT_DICTIONARY, check_write_options, create_stream_at,
-    gzip_extra_flags, new_stream_destination, write_gzip_header, writes_xz_check,
+    CompressWriter, KeptHeader, MAX_KEPT_DICTIONARY, ZipEncoder, check_write_options,
+    create_stream_at, create_stream_parts, gzip_extra_flags, new_stream_destination,
+    write_gzip_header, writes_xz_check, zip_encoder_memory,
 };
 pub use encode::{STREAM_CREATE_POLICY, StreamWriteOptions, check_stream_creation, create_stream};
 pub(super) use provider::StreamProvider;
+
+/// Pictures that have a suffix of their own when they are packed with gzip.
+const PICTURES: [(&str, &str); 3] = [("svgz", "svg"), ("emz", "emf"), ("wmz", "wmf")];
 
 /// The provider ID in descriptors and support records.
 pub const STREAM_PROVIDER: &str = "stream-rs";
@@ -80,7 +86,9 @@ pub enum StreamFormat {
     Brotli,
     Lzip,
     Lz4,
+    Lzop,
     Compress,
+    Szdd,
     DeflateRaw,
     Lzma2Raw,
 }
@@ -88,7 +96,7 @@ pub enum StreamFormat {
 impl StreamFormat {
     /// The formats this build decodes.
     #[cfg(not(arcforge_variant = "unpacker-free"))]
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
         Self::Gzip,
         Self::Zlib,
         Self::Bzip2,
@@ -98,7 +106,9 @@ impl StreamFormat {
         Self::Brotli,
         Self::Lzip,
         Self::Lz4,
+        Self::Lzop,
         Self::Compress,
+        Self::Szdd,
         Self::DeflateRaw,
         Self::Lzma2Raw,
     ];
@@ -116,7 +126,9 @@ impl StreamFormat {
             Self::Brotli => "brotli",
             Self::Lzip => "lzip",
             Self::Lz4 => "lz4",
+            Self::Lzop => "lzop",
             Self::Compress => "compress",
+            Self::Szdd => "szdd",
             Self::DeflateRaw => "deflate-raw",
             Self::Lzma2Raw => "lzma2-raw",
         }
@@ -133,7 +145,9 @@ impl StreamFormat {
             Self::Brotli => "Brotli stream",
             Self::Lzip => "LZIP stream",
             Self::Lz4 => "LZ4 stream",
+            Self::Lzop => "lzop file",
             Self::Compress => "Unix compress (.Z) stream",
+            Self::Szdd => "SZDD file",
             Self::DeflateRaw => "Raw Deflate stream",
             Self::Lzma2Raw => "Raw LZMA2 stream",
         }
@@ -151,7 +165,9 @@ impl StreamFormat {
             Self::Brotli => "Brotli",
             Self::Lzip => "lzip",
             Self::Lz4 => "LZ4",
+            Self::Lzop => "lzop",
             Self::Compress => "compress",
+            Self::Szdd => "SZDD",
             Self::DeflateRaw => "Raw Deflate",
             Self::Lzma2Raw => "Raw LZMA2",
         }
@@ -169,7 +185,9 @@ impl StreamFormat {
             Self::Brotli => "br",
             Self::Lzip => "lz",
             Self::Lz4 => "lz4",
+            Self::Lzop => "lzo",
             Self::Compress => "Z",
+            Self::Szdd => "_",
             Self::DeflateRaw => "deflate",
             Self::Lzma2Raw => "lzma2",
         }
@@ -188,7 +206,10 @@ impl StreamFormat {
             Self::Brotli => &["br"],
             Self::Lzip => &["lz"],
             Self::Lz4 => &["lz4"],
+            Self::Lzop => &["lzo"],
             Self::Compress => &["z"],
+            // The suffix loses its last letter: see `szdd_name`.
+            Self::Szdd => &[],
             Self::DeflateRaw => &["deflate"],
             Self::Lzma2Raw => &["lzma2"],
         }
@@ -202,13 +223,11 @@ impl StreamFormat {
             Self::Xz => &["txz"],
             Self::Zstd => &["tzst"],
             Self::Lz4 => &["tlz4"],
+            Self::Lzop => &["tzo"],
             Self::Compress => &["taz"],
-            Self::Zlib
-            | Self::LzmaAlone
-            | Self::Brotli
-            | Self::Lzip
-            | Self::DeflateRaw
-            | Self::Lzma2Raw => &[],
+            // GNU tar gives the name to LZMA, and lzip to its own format.
+            Self::LzmaAlone | Self::Lzip => &["tlz"],
+            Self::Zlib | Self::Brotli | Self::Szdd | Self::DeflateRaw | Self::Lzma2Raw => &[],
         }
     }
 
@@ -231,13 +250,19 @@ impl StreamFormat {
             Self::Zstd => "zstd",
             Self::Brotli => "brotli",
             Self::Lz4 => "lz4",
+            Self::Lzop => "lzo",
             Self::Compress => "lzw",
+            Self::Szdd => "lzss",
         }
     }
 
     /// Whether this build writes the format.
     pub const fn writes(self) -> bool {
-        !self.explicit_only() && !matches!(self, Self::LzmaAlone | Self::Lz4 | Self::Compress)
+        !self.explicit_only()
+            && !matches!(
+                self,
+                Self::LzmaAlone | Self::Lz4 | Self::Lzop | Self::Compress | Self::Szdd
+            )
     }
 
     /// The suffix can name a decoded payload, but cannot select a raw decoder.
@@ -273,6 +298,8 @@ impl StreamFormat {
                 .filter(|format| *format == Self::Lz4)
                 .or(Some(Self::Zstd)),
             [0x1f, 0x9d, ..] => Some(Self::Compress),
+            _ if prefix.starts_with(&decode::LZOP_MAGIC) => Some(Self::Lzop),
+            _ if prefix.starts_with(&decode::SZDD_MAGIC) => Some(Self::Szdd),
             _ => None,
         };
         format.filter(|format| Self::ALL.contains(format))
@@ -311,17 +338,28 @@ impl StreamFormat {
         let format = [Self::Brotli, Self::Zlib, Self::LzmaAlone]
             .into_iter()
             .filter(|format| Self::ALL.contains(format))
-            .find(|format| format.suffixes().contains(&suffix.as_str()))?;
+            .find(|format| {
+                let mut own = format.suffixes().iter().chain(format.tar_suffixes());
+                own.any(|own| *own == suffix)
+            })?;
         decode::plausible_start(format, prefix).then_some(format)
     }
 
     /// The payload's name: the file's name without the format's suffix, with
-    /// `.tar` for a short TAR suffix, or with `.out` added when the file has
-    /// neither. Bounded to 255 bytes.
+    /// `.tar` for a short TAR suffix or the one of a packed picture, or with
+    /// `.out` added when the file has none of them. A number of a part, as in
+    /// `name.gz.001`, is no suffix. Bounded to 255 bytes.
     pub fn payload_name(self, source: &Path) -> String {
-        let file = source
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
+        let file = super::source::SplitName::parse(source)
+            .map(|part| part.joined())
+            .filter(|joined| {
+                joined.rsplit_once('.').is_some_and(|(_, suffix)| {
+                    let suffix = suffix.to_ascii_lowercase();
+                    self.suffixes().contains(&suffix.as_str())
+                        || self.tar_suffixes().contains(&suffix.as_str())
+                })
+            })
+            .or_else(|| Some(source.file_name()?.to_string_lossy().into_owned()))
             .unwrap_or_default();
         let name = match file.rsplit_once('.') {
             Some((stem, suffix)) if !stem.is_empty() => {
@@ -330,6 +368,10 @@ impl StreamFormat {
                     stem.to_owned()
                 } else if self.tar_suffixes().contains(&suffix.as_str()) {
                     format!("{stem}.tar")
+                } else if self == Self::Gzip
+                    && let Some((_, inner)) = PICTURES.iter().find(|(own, _)| *own == suffix)
+                {
+                    format!("{stem}.{inner}")
                 } else {
                     format!("{file}.out")
                 }
@@ -339,6 +381,23 @@ impl StreamFormat {
         };
         bounded_name(name)
     }
+}
+
+/// The name of the file in the SZDD file `name`, which starts with `head`.
+/// COMPRESS.EXE puts an underscore in the place of the last letter and keeps
+/// that letter in the header, and `mscompress` adds an underscore.
+pub(super) fn szdd_name(name: &str, head: &[u8]) -> Option<String> {
+    let stem = name.strip_suffix('_').filter(|stem| !stem.is_empty())?;
+    let letter = head.get(9).copied().filter(u8::is_ascii_graphic);
+    let lower = stem.ends_with(|last: char| last.is_ascii_lowercase());
+    let letter = letter.map(|letter| match lower {
+        true => letter.to_ascii_lowercase(),
+        false => letter,
+    });
+    Some(bounded_name(match letter {
+        Some(letter) => format!("{stem}{}", char::from(letter)),
+        None => stem.to_owned(),
+    }))
 }
 
 /// The name of a file that the archive at `source` has no name for: that of

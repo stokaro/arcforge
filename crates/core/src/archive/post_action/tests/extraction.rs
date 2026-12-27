@@ -491,6 +491,35 @@ fn an_archive_replaced_after_its_extraction_is_kept() {
     assert_eq!(actions.retryable(), [PostActionStep::Sources]);
 }
 
+/// On FAT under Linux the archive has another inode number after the system
+/// forgot it. It still goes to the Trash, and another file with its length
+/// and time does not.
+#[cfg(unix)]
+#[test]
+fn an_archive_that_got_another_identity_goes_unless_it_changed() {
+    use crate::archive::stamp::Forgetting;
+    let _volume = Forgetting::start();
+    for change in [false, true] {
+        let folder = Folder::new();
+        let host = FakeHost::new(&folder);
+        let path = archive(&folder);
+        let mut actions = extracted(&folder, &host, &trash_plan(), &open(&path));
+        if change {
+            change_silently(&path);
+        }
+        let before = census(&folder.at("in"));
+        Forgetting::forget();
+        let report = run(&mut actions, &host);
+        if change {
+            assert_eq!(kept(&report, &path).0, KeptReason::Changed);
+            assert_eq!(census(&folder.at("in")), before);
+        } else {
+            assert!(report.succeeded(), "{report:?}");
+            assert_eq!(census(&folder.at("trash")), before);
+        }
+    }
+}
+
 /// The file at the archive's path is another one, or none, before the
 /// extraction starts. What is extracted is not what would be moved.
 #[test]

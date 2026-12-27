@@ -53,6 +53,7 @@ mod mail;
 mod outlook;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod source_files;
+mod split_files;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod stuffit;
 #[cfg(not(arcforge_variant = "unpacker-free"))]

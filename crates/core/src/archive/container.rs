@@ -48,6 +48,7 @@ pub fn codec_label(id: &str) -> Cow<'_, str> {
         "lzma2" => "LZMA2",
         "xz" => "XZ",
         "lz4" => "LZ4",
+        "lzo" => "LZO",
         "zstd" => "Zstandard",
         "brotli" => "Brotli",
         "lzw" => "LZW",

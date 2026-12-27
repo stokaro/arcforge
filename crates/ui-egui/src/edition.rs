@@ -256,20 +256,22 @@ pub(super) fn check(edition: BuildVariant, task: &Task) -> Result<(), ArchiveErr
         }
         Task::Unlock { .. } => edition.has(Passwords),
         Task::Filter { select, .. } => select.is_none() || edition.has(Automation),
-        Task::PlanCreation { filter, preset, .. } => {
-            (filter.is_none() && preset.is_none()) || edition.has(Automation)
-        }
+        Task::PlanCreation { filter, .. } => filter.is_none() || edition.has(Automation),
         Task::CheckCreation {
             options, encrypted, ..
-        } => edition.creates(options.format) && (!encrypted || edition.has(ProtectedArchives)),
+        } => {
+            edition.creates(options.format)
+                && ((!encrypted && options.volumes().is_none()) || edition.has(ProtectedArchives))
+        }
         Task::Create {
             options,
-            encryption,
+            protection,
             after,
             ..
         } => {
             edition.creates(options.format)
-                && (encryption.is_none() || edition.has(ProtectedArchives))
+                && ((!protection.is_asked() && options.volumes().is_none())
+                    || edition.has(ProtectedArchives))
                 && (after.is_none() || edition.has(Automation))
         }
         Task::Extract { filter, after, .. } | Task::PreviewExtraction { filter, after, .. } => {

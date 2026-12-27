@@ -4,23 +4,24 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use arcforge_form::{Form, Page};
+use arcforge_form::{Assistant, Form, Page};
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::ProtocolObject;
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSAutoresizingMaskOptions, NSBorderType, NSImage, NSImageView,
-    NSLineBreakMode, NSScrollView, NSSearchField, NSSplitViewController, NSSplitViewItem,
-    NSTableCellView, NSTableColumn, NSTableView, NSTableViewRowSizeStyle, NSTableViewStyle,
-    NSTextField, NSToolbar, NSToolbarDisplayMode, NSToolbarItemIdentifier,
-    NSToolbarSidebarTrackingSeparatorItemIdentifier, NSView, NSViewController, NSWindowStyleMask,
-    NSWindowToolbarStyle,
+    NSAccessibility, NSAutoresizingMaskOptions, NSBorderType, NSBox, NSBoxType, NSButton, NSColor,
+    NSFont, NSImage, NSImageView, NSLineBreakMode, NSScrollView, NSSearchField,
+    NSSplitViewController, NSSplitViewItem, NSTableCellView, NSTableColumn, NSTableView,
+    NSTableViewRowSizeStyle, NSTableViewStyle, NSTextField, NSToolbar, NSToolbarDisplayMode,
+    NSToolbarItemIdentifier, NSToolbarSidebarTrackingSeparatorItemIdentifier, NSView,
+    NSViewController, NSWindowStyleMask, NSWindowToolbarStyle,
 };
 use objc2_foundation::{MainThreadMarker, NSArray, NSPoint, NSRect, NSSize};
 
 use super::host::FormHost;
+use super::page::{place, text_size};
 use super::parts::{FormTable, add_scroller};
-use super::{PAGES_TAG, rect, select_row, text};
+use super::{PAGES_TAG, rect, select_row, text, view};
 
 const SIDEBAR_WIDTH: f64 = 208.0;
 const SIDEBAR_MARGIN: f64 = 10.0;
@@ -35,6 +36,19 @@ pub(super) enum Area {
     /// The page itself. The content area lays it out.
     Document,
 }
+
+/// The tags of the buttons under an assistant.
+pub(super) const CANCEL: isize = 1;
+pub(super) const BACK: isize = 2;
+pub(super) const FORWARD: isize = 3;
+pub(super) const FINISH: isize = 4;
+
+/// The space around the buttons under an assistant and between them.
+const FOOTER_MARGIN: f64 = 20.0;
+const BETWEEN_BUTTONS: f64 = 12.0;
+const LEAST_BUTTON: f64 = 80.0;
+/// A row of the list of steps has two lines.
+const STEP_HEIGHT: f64 = 42.0;
 
 define_class!(
     // SAFETY: NSView allows subclasses. This one is initialized with
@@ -93,11 +107,15 @@ pub(super) enum Kind {
     Pages,
     Page,
     Table,
+    /// Steps with buttons under them.
+    Assistant,
 }
 
 impl Kind {
     pub(super) fn of(form: &Form) -> Self {
-        if form.pages.len() > 1 {
+        if form.assistant.is_some() {
+            Self::Assistant
+        } else if form.pages.len() > 1 {
             Self::Pages
         } else if form.is_table() {
             Self::Table
@@ -112,6 +130,7 @@ impl Kind {
             Self::Pages => (NSSize::new(800.0, 540.0), NSSize::new(680.0, 400.0)),
             Self::Page => (NSSize::new(640.0, 740.0), NSSize::new(480.0, 400.0)),
             Self::Table => (NSSize::new(720.0, 480.0), NSSize::new(480.0, 320.0)),
+            Self::Assistant => (NSSize::new(840.0, 640.0), NSSize::new(720.0, 440.0)),
         }
     }
 }
@@ -124,6 +143,7 @@ pub(super) struct Root {
     pub(super) content: Retained<AreaView>,
     pub(super) scroll: Retained<NSScrollView>,
     pub(super) document: Retained<AreaView>,
+    footer: Option<Footer>,
     /// Keeps the two view controllers of a window with pages.
     _split: Option<Retained<NSSplitViewController>>,
 }
@@ -132,8 +152,133 @@ pub(super) struct Sidebar {
     pub(super) view: Retained<AreaView>,
     pub(super) scroll: Retained<NSScrollView>,
     pub(super) table: Retained<FormTable>,
-    /// The titles and symbols in the list.
-    pub(super) pages: RefCell<Vec<(String, &'static str)>>,
+    /// The titles, states and symbols in the list.
+    pub(super) pages: RefCell<Vec<(String, String, &'static str)>>,
+}
+
+/// The buttons under an assistant, and the line beside them.
+struct Footer {
+    line: Retained<NSBox>,
+    status: Retained<NSTextField>,
+    cancel: Retained<NSButton>,
+    back: Retained<NSButton>,
+    forward: Retained<NSButton>,
+    finish: Retained<NSButton>,
+}
+
+impl Footer {
+    fn new(host: &FormHost, content: &NSView) -> Self {
+        let mtm = host.mtm();
+        let button = |title: &str, tag: isize, name: &str| {
+            // SAFETY: The host outlives the window's use of the button, which
+            // holds it weakly, and the action takes one NSButton sender.
+            let button = unsafe {
+                NSButton::buttonWithTitle_target_action(
+                    &text(title),
+                    Some(host),
+                    Some(sel!(formStep:)),
+                    mtm,
+                )
+            };
+            button.setTag(tag);
+            button.setAccessibilityIdentifier(Some(&text(name)));
+            button
+        };
+        let status = NSTextField::wrappingLabelWithString(&text(""), mtm);
+        status.setSelectable(false);
+        status.setMaximumNumberOfLines(2);
+        status.setFont(Some(&NSFont::systemFontOfSize(
+            NSFont::smallSystemFontSize(),
+        )));
+        status.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        status.setAccessibilityIdentifier(Some(&text("status")));
+        let line = NSBox::new(mtm);
+        line.setBoxType(NSBoxType::Separator);
+        line.setAccessibilityElement(false);
+        let footer = Self {
+            line,
+            status,
+            cancel: button("Cancel", CANCEL, "cancel"),
+            back: button("", BACK, "back"),
+            forward: button("", FORWARD, "forward"),
+            finish: button("", FINISH, "finish"),
+        };
+        content.addSubview(&footer.line);
+        content.addSubview(&footer.status);
+        for button in [
+            &footer.cancel,
+            &footer.back,
+            &footer.forward,
+            &footer.finish,
+        ] {
+            content.addSubview(button);
+        }
+        footer
+    }
+
+    /// True when a button needs another width.
+    fn apply(&self, form: &Form, assistant: &Assistant) {
+        let next = form.next_page();
+        for (button, title, enabled) in [
+            (
+                &self.back,
+                &assistant.back,
+                form.page > 0 && !assistant.locked,
+            ),
+            (
+                &self.forward,
+                &assistant.forward,
+                next.is_some() && !assistant.locked,
+            ),
+            (&self.finish, &assistant.finish, assistant.can_finish),
+        ] {
+            if button.title().to_string() != *title {
+                button.setTitle(&text(title));
+            }
+            if button.isEnabled() != enabled {
+                button.setEnabled(enabled);
+            }
+        }
+        // Return presses the button that goes on, and on the last page the
+        // one that does the work.
+        let (default, other) = if next.is_some() {
+            (&self.forward, &self.finish)
+        } else {
+            (&self.finish, &self.forward)
+        };
+        if default.keyEquivalent().to_string() != "\r" {
+            other.setKeyEquivalent(&text(""));
+            default.setKeyEquivalent(&text("\r"));
+        }
+        if self.status.stringValue().to_string() != assistant.status {
+            self.status.setStringValue(&text(&assistant.status));
+            // The line is cut after two lines.
+            self.status.setToolTip(Some(&text(&assistant.status)));
+        }
+    }
+
+    /// Lay the buttons out over the bottom of `width` by `height`. Returns
+    /// the height that is left for the page.
+    fn lay_out(&self, width: f64, height: f64) -> f64 {
+        let tall = self.finish.intrinsicContentSize().height;
+        let top = height - FOOTER_MARGIN - tall;
+        let edge = top - FOOTER_MARGIN + 4.0;
+        self.line.setFrame(rect(0.0, edge, width, 1.0));
+        let mut right = width - FOOTER_MARGIN;
+        for button in [&self.finish, &self.forward, &self.back] {
+            let wide = button.intrinsicContentSize().width.max(LEAST_BUTTON).ceil();
+            place(button, rect(right - wide, top, wide, tall));
+            right -= wide + BETWEEN_BUTTONS;
+        }
+        let cancel = self.cancel.intrinsicContentSize().width.max(LEAST_BUTTON);
+        place(&self.cancel, rect(FOOTER_MARGIN, top, cancel, tall));
+        let left = FOOTER_MARGIN + cancel + BETWEEN_BUTTONS;
+        let room = (right - left).max(0.0);
+        let text = text_size(&self.status, room).height.min(30.0);
+        let middle = top + ((tall - text) / 2.0).round();
+        place(&self.status, rect(left, middle, room, text));
+        edge
+    }
 }
 
 impl FormHost {
@@ -143,7 +288,7 @@ impl FormHost {
         // A window with pages is named after its page, as System Settings is.
         let title = match root.kind {
             Kind::Pages => &page.title,
-            Kind::Page | Kind::Table => &form.title,
+            Kind::Page | Kind::Table | Kind::Assistant => &form.title,
         };
         if window.title().to_string() != *title {
             window.setTitle(&text(title));
@@ -160,17 +305,25 @@ impl FormHost {
             field.setPlaceholderString(Some(&hint));
             field.setAccessibilityLabel(Some(&hint));
         }
+        if let (Some(footer), Some(assistant)) = (&root.footer, &form.assistant) {
+            footer.apply(form, assistant);
+            root.content.setNeedsLayout(true);
+        }
         let Some(sidebar) = &root.sidebar else {
             return;
         };
         let pages: Vec<_> = form
             .pages
             .iter()
-            .map(|page| (page.title.clone(), page.symbol))
+            .map(|page| (page.title.clone(), page.state.clone(), page.symbol))
             .collect();
         if *sidebar.pages.borrow() != pages {
             sidebar.pages.replace(pages);
             sidebar.table.reloadData();
+        }
+        let open = form.assistant.as_ref().is_none_or(|it| !it.locked);
+        if sidebar.table.isEnabled() != open {
+            sidebar.table.setEnabled(open);
         }
         // No page is selected beside the results, so a click on any page
         // goes there.
@@ -189,8 +342,11 @@ impl FormHost {
         let (Some(root), Some(shown)) = (self.root(), self.shown()) else {
             return;
         };
-        let bounds = root.content.bounds();
+        let mut bounds = root.content.bounds();
         let top = root.content.safeAreaInsets().top;
+        if let Some(footer) = &root.footer {
+            bounds.size.height = footer.lay_out(bounds.size.width, bounds.size.height);
+        }
         if root.scroll.frame() != bounds {
             root.scroll.setFrame(bounds);
         }
@@ -199,7 +355,7 @@ impl FormHost {
         // the page, which follows its width.
         for _ in 0..2 {
             let width = root.scroll.contentSize().width;
-            let used = shown.lay_out(width, height, root.kind == Kind::Pages);
+            let used = shown.lay_out(width, height, top > 0.0 && root.sidebar.is_some());
             let size = NSSize::new(width, used.max(height));
             if root.document.frame().size != size {
                 root.document.setFrameSize(size);
@@ -214,11 +370,21 @@ impl FormHost {
         let Some(root) = self.root() else {
             return;
         };
-        let (Some(sidebar), Some(search)) = (&root.sidebar, &root.search) else {
+        let Some(sidebar) = &root.sidebar else {
             return;
         };
         let bounds = sidebar.view.bounds();
         let top = sidebar.view.safeAreaInsets().top;
+        let Some(search) = &root.search else {
+            // The steps have no search field over them.
+            let top = top.max(SIDEBAR_MARGIN);
+            let height = (bounds.size.height - top).max(0.0);
+            sidebar
+                .scroll
+                .setFrame(rect(0.0, top, bounds.size.width, height));
+            sidebar.table.sizeLastColumnToFit();
+            return;
+        };
         let height = search.intrinsicContentSize().height;
         let width = (bounds.size.width - 2.0 * SIDEBAR_MARGIN).max(0.0);
         search.setFrame(rect(SIDEBAR_MARGIN, top, width, height));
@@ -256,9 +422,10 @@ impl FormHost {
         scroll.setDocumentView(Some(&document));
         content.addSubview(&scroll);
 
-        let search = (kind != Kind::Page).then(|| self.search_field("search"));
-        let (sidebar, split) = if kind == Kind::Pages {
-            let sidebar = self.sidebar(search.as_deref());
+        let search = matches!(kind, Kind::Pages | Kind::Table).then(|| self.search_field("search"));
+        let footer = (kind == Kind::Assistant).then(|| Footer::new(self, &content));
+        let (sidebar, split) = if matches!(kind, Kind::Pages | Kind::Assistant) {
+            let sidebar = self.sidebar(search.as_deref(), kind == Kind::Assistant);
             let split = split_controller(mtm, &sidebar.view, &content, size);
             window.setStyleMask(window.styleMask() | NSWindowStyleMask::FullSizeContentView);
             window.setContentViewController(Some(&split));
@@ -279,7 +446,7 @@ impl FormHost {
             window.setContentView(Some(&content));
             (None, None)
         };
-        window.setExcludedFromWindowsMenu(kind == Kind::Pages);
+        window.setExcludedFromWindowsMenu(matches!(kind, Kind::Pages | Kind::Assistant));
         window.setContentMinSize(least);
         window.setContentSize(size);
         self.ivars().root.replace(Some(Rc::new(Root {
@@ -289,6 +456,7 @@ impl FormHost {
             content,
             scroll,
             document,
+            footer,
             _split: split,
         })));
     }
@@ -308,7 +476,7 @@ impl FormHost {
     }
 
     /// The list of pages, as a source list.
-    fn sidebar(&self, search: Option<&NSSearchField>) -> Sidebar {
+    fn sidebar(&self, search: Option<&NSSearchField>, steps: bool) -> Sidebar {
         let mtm = self.mtm();
         let view = AreaView::new(self, Area::Sidebar);
         let frame = rect(0.0, 0.0, SIDEBAR_WIDTH, 300.0);
@@ -318,7 +486,11 @@ impl FormHost {
         table.setStyle(NSTableViewStyle::SourceList);
         table.setRowSizeStyle(NSTableViewRowSizeStyle::Default);
         table.setAllowsMultipleSelection(false);
-        table.setAccessibilityLabel(Some(&text("Pages")));
+        if steps {
+            table.setRowSizeStyle(NSTableViewRowSizeStyle::Custom);
+            table.setRowHeight(STEP_HEIGHT);
+        }
+        table.setAccessibilityLabel(Some(&text(if steps { "Steps" } else { "Pages" })));
         table.setAccessibilityIdentifier(Some(&text("pages")));
         let column = NSTableColumn::initWithIdentifier(NSTableColumn::alloc(mtm), &text("page"));
         table.addTableColumn(&column);
@@ -360,6 +532,9 @@ impl FormHost {
         let image =
             NSImage::imageWithSystemSymbolName_accessibilityDescription(&text(page.symbol), None)
                 .map(|image| NSImageView::imageViewWithImage(&image, mtm));
+        if form.assistant.is_some() {
+            return Some(step_cell(&cell, &title, image.as_deref(), &page.state));
+        }
         // SAFETY: The cell retains both views as its subviews and lays them
         // out for the list's row size.
         unsafe {
@@ -374,6 +549,37 @@ impl FormHost {
         }
         Some(Retained::into_super(cell))
     }
+}
+
+/// The name of a step, and under it what was chosen there.
+fn step_cell(
+    cell: &NSTableCellView,
+    title: &NSTextField,
+    image: Option<&NSImageView>,
+    state: &str,
+) -> Retained<NSView> {
+    let detail = NSTextField::labelWithString(&text(state), cell.mtm());
+    detail.setFont(Some(&NSFont::systemFontOfSize(
+        NSFont::smallSystemFontSize(),
+    )));
+    detail.setTextColor(Some(&NSColor::secondaryLabelColor()));
+    detail.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+    detail.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
+    let wide = SIDEBAR_WIDTH - 36.0;
+    detail.setFrame(rect(30.0, 5.0, wide, 14.0));
+    title.setFrame(rect(30.0, 20.0, wide, 17.0));
+    // SAFETY: The cell retains these views as its subviews.
+    unsafe {
+        if let Some(image) = image {
+            image.setFrame(rect(2.0, 11.0, 20.0, 20.0));
+            cell.addSubview(image);
+            cell.setImageView(Some(image));
+        }
+        cell.addSubview(title);
+        cell.addSubview(&detail);
+        cell.setTextField(Some(title));
+    }
+    view(cell)
 }
 
 /// A split view with the source list at its fixed width beside the page.

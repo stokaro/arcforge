@@ -80,7 +80,7 @@ fn label_field(field: &NSTextField, label: &str) {
 
 /// A single-line secure field labeled `label` for VoiceOver and as its
 /// placeholder.
-fn secure_field(mtm: MainThreadMarker, label: &str) -> Retained<NSSecureTextField> {
+pub(super) fn secure_field(mtm: MainThreadMarker, label: &str) -> Retained<NSSecureTextField> {
     let field = NSSecureTextField::initWithFrame(
         NSSecureTextField::alloc(mtm),
         NSRect::new(NSPoint::ZERO, FIELD_SIZE),
@@ -91,7 +91,7 @@ fn secure_field(mtm: MainThreadMarker, label: &str) -> Retained<NSSecureTextFiel
 
 /// The plain field shown in a secure field's place while Show Password is
 /// checked. AppKit's secure field has no reveal mode of its own.
-fn plain_field(mtm: MainThreadMarker, label: &str) -> Retained<NSTextField> {
+pub(super) fn plain_field(mtm: MainThreadMarker, label: &str) -> Retained<NSTextField> {
     let field = NSTextField::initWithFrame(
         NSTextField::alloc(mtm),
         NSRect::new(NSPoint::ZERO, FIELD_SIZE),
@@ -102,7 +102,7 @@ fn plain_field(mtm: MainThreadMarker, label: &str) -> Retained<NSTextField> {
 }
 
 /// What `field` holds now, including text still in its field editor.
-fn current_text(field: &NSTextField) -> Retained<NSString> {
+pub(super) fn current_text(field: &NSTextField) -> Retained<NSString> {
     field
         .currentEditor()
         .map_or_else(|| field.stringValue(), |editor| editor.string())
@@ -110,7 +110,7 @@ fn current_text(field: &NSTextField) -> Retained<NSString> {
 
 /// What `field` holds; then discard the edit and empty the field, so the
 /// control keeps no copy once the alert is released.
-fn take_text(field: &NSTextField) -> String {
+pub(super) fn take_text(field: &NSTextField) -> String {
     let text = current_text(field).to_string();
     field.abortEditing();
     field.setStringValue(&NSString::from_str(""));
@@ -181,9 +181,7 @@ define_class!(
                 }
                 self.update();
             } else {
-                // SAFETY: NSBeep takes no arguments and plays the alert
-                // sound.
-                unsafe { NSBeep() };
+                beep();
             }
         }
 
@@ -199,6 +197,12 @@ define_class!(
 #[link(name = "AppKit", kind = "framework")]
 unsafe extern "C" {
     fn NSBeep();
+}
+
+/// Play the alert sound.
+pub(super) fn beep() {
+    // SAFETY: NSBeep takes no arguments and plays the alert sound.
+    unsafe { NSBeep() };
 }
 
 /// `control` as the view it is, retained.

@@ -2,9 +2,9 @@
 //! leaves those formats out has `absent.rs` in place of this file, and none
 //! of their libraries.
 
-use std::io::{self, Read, Write};
+use std::io::{self, BufWriter, Read, Write};
 
-use super::super::super::ArchiveError;
+use super::super::super::{ArchiveError, CreateCompression};
 use super::super::StreamFormat;
 use super::KeptHeader;
 
@@ -125,4 +125,103 @@ impl<W: Write> Encoder<W> {
 /// save writes again with the same header.
 pub(super) fn zstd(source: &mut impl Read, target: &mut impl Write) {
     ruzstd::encoding::compress(source, target, ruzstd::encoding::CompressionLevel::Fastest);
+}
+
+/// An entry of a ZIP that is compressed with bzip2 or LZMA.
+pub(in crate::archive) enum ZipEncoder<W: Write> {
+    Bzip2(bzip2::write::BzEncoder<W>),
+    /// The range coder writes single bytes.
+    Lzma(Box<lzma_rust2::LzmaWriter<BufWriter<W>>>),
+}
+
+/// The LZMA settings of `level` for an entry of `size` bytes, where it is
+/// known. A dictionary larger than the entry only takes memory, here and
+/// where the entry is read.
+fn zip_lzma_options(level: u8, size: Option<u64>) -> lzma_rust2::LzmaOptions {
+    let mut options = lzma_rust2::LzmaOptions::with_preset(u32::from(level));
+    if let Some(size) = size.and_then(|size| u32::try_from(size).ok()) {
+        let whole = size
+            .checked_next_power_of_two()
+            .unwrap_or(u32::MAX)
+            .max(lzma_rust2::DICT_SIZE_MIN);
+        options.dict_size = options.dict_size.min(whole);
+    }
+    options
+}
+
+/// The longest dictionary of LZMA `level` in a ZIP.
+pub(in crate::archive) fn zip_lzma_dictionary(level: u8) -> u64 {
+    zip_lzma_options(level, None).dict_size.into()
+}
+
+/// The memory that compressing an entry of `size` bytes takes, or one of any
+/// size. `None` for a method that takes little.
+pub(in crate::archive) fn zip_encoder_memory(
+    compression: CreateCompression,
+    size: Option<u64>,
+) -> Option<u64> {
+    match compression {
+        CreateCompression::Lzma { level } => {
+            Some(u64::from(zip_lzma_options(level, size).get_memory_usage()) * 1024)
+        }
+        // libbzip2 names 400 kB and eight times the block, of 100 kB for
+        // each level.
+        CreateCompression::Bzip2 { level } => Some(400_000 + 800_000 * u64::from(level)),
+        CreateCompression::Stored | CreateCompression::Deflate { .. } => None,
+    }
+}
+
+impl<W: Write> ZipEncoder<W> {
+    pub(in crate::archive) fn new(
+        compression: CreateCompression,
+        size: Option<u64>,
+        mut inner: W,
+    ) -> Result<Self, ArchiveError> {
+        match compression {
+            CreateCompression::Bzip2 { level } => Ok(Self::Bzip2(bzip2::write::BzEncoder::new(
+                inner,
+                bzip2::Compression::new(u32::from(level)),
+            ))),
+            CreateCompression::Lzma { level } => {
+                let options = zip_lzma_options(level, size);
+                // The version of the LZMA SDK, the length of the properties
+                // and the properties (APPNOTE 5.8.8). The end marker says
+                // where the data ends, and a flag of the entry that it is
+                // there.
+                let mut header = [9, 20, 5, 0, options.get_props(), 0, 0, 0, 0];
+                header[5..].copy_from_slice(&options.dict_size.to_le_bytes());
+                inner.write_all(&header)?;
+                Ok(Self::Lzma(Box::new(
+                    lzma_rust2::LzmaWriter::new_no_header(BufWriter::new(inner), &options, true)
+                        .map_err(ArchiveError::from)?,
+                )))
+            }
+            CreateCompression::Stored | CreateCompression::Deflate { .. } => Err(
+                ArchiveError::Unsupported("no other encoder for this ZIP method".into()),
+            ),
+        }
+    }
+
+    pub(in crate::archive) fn finish(self) -> io::Result<W> {
+        match self {
+            Self::Bzip2(encoder) => encoder.finish(),
+            Self::Lzma(encoder) => (*encoder)
+                .finish()?
+                .into_inner()
+                .map_err(|error| error.into_error()),
+        }
+    }
+}
+
+impl<W: Write> Write for ZipEncoder<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        match self {
+            Self::Bzip2(encoder) => encoder.write(bytes),
+            Self::Lzma(encoder) => encoder.write(bytes),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }

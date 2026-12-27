@@ -31,6 +31,7 @@ pub(in crate::archive) struct Record {
     len: u64,
     modified: Option<(bool, Duration)>,
     identity: InputIdentity,
+    created: Option<super::super::stamp::Created>,
     change_time: Option<(i64, i64)>,
 }
 
@@ -64,6 +65,7 @@ impl Record {
             len: stamp.len,
             modified,
             identity: stamp.identity,
+            created: stamp.created,
             change_time: stamp.change_time,
         })
     }
@@ -121,6 +123,8 @@ impl Record {
                     len: self.len,
                     modified,
                     identity: self.identity,
+                    folder: self.directory,
+                    created: self.created,
                     change_time: self.change_time,
                     written: None,
                 },

@@ -1,6 +1,6 @@
 # Single-file compressed streams
 
-ArcForge opens a file compressed on its own as a document with one file. The formats are gzip, zlib, bzip2, XZ, LZMA (`.lzma`), Zstandard, LZ4, Brotli, lzip and Unix compress (`.Z`). The core and CLI also read raw Deflate and raw LZMA2 when the caller specifies the format. ArcForge writes gzip, zlib, bzip2, XZ, Zstandard, Brotli and lzip from one selected file. The built-in provider is `stream-rs` (`crates/core/src/archive/stream`). Its codecs are pure Rust crates pinned in `Cargo.lock`, and no C library is linked. The [format support page](formats.md) lists the status of each operation, generated from the same records the code is checked against.
+ArcForge opens a file compressed on its own as a document with one file. The formats are gzip, zlib, bzip2, XZ, LZMA (`.lzma`), Zstandard, LZ4, lzop (`.lzo`), Brotli, lzip, Unix compress (`.Z`) and SZDD (`.ex_`). The core and CLI also read raw Deflate and raw LZMA2 when the caller specifies the format. ArcForge writes gzip, zlib, bzip2, XZ, Zstandard, Brotli and lzip from one selected file. The built-in provider is `stream-rs` (`crates/core/src/archive/stream`). Its codecs are pure Rust crates pinned in `Cargo.lock`, and no C library is linked. The [format support page](formats.md) lists the status of each operation, generated from the same records the code is checked against.
 
 | Format | Codec crate | Recognized by | Check | Writes |
 | --- | --- | --- | --- | --- |
@@ -16,6 +16,8 @@ ArcForge opens a file compressed on its own as a document with one file. The for
 | Raw Deflate | flate2 1.1.11 | explicit `deflate-raw` | none | read only |
 | Raw LZMA2 | lzma-rust2 0.27.0 | explicit `lzma2-raw` | none | read only |
 | compress | ArcForge's own LZW decoder | `1F 9D` | none | read only |
+| lzop | ArcForge's own LZO1X decoder | `89 4C 5A 4F 00 0D 0A 1A 0A` | header checksum; Adler-32 or CRC-32 of each block, when present | read only |
+| SZDD | ArcForge's own decoder | `53 5A 44 44 88 F0 27 33` | none | read only |
 
 lzma-rust2 is built without its `optimization` feature, so it contains no unsafe code. The LZW decoder follows the classic `compress` 4.2 decoder that ncompress keeps.
 
@@ -43,6 +45,31 @@ ArcForge reads version 1.6.4 of the [frame format](https://github.com/lz4/lz4/bl
 - **Dictionaries.** A frame that names a dictionary is refused with the ID, and the CLI has no `--sidecar` for it. This differs from Zstandard. An LZ4 dictionary is any file, with no magic number and no ID in it, so nothing can show that a chosen file is the right one, and without a content checksum a wrong one gives wrong data without an error. `lz4 -D` does not even record that it used a dictionary. Such a frame ends with an error at the first block that refers to data before its start, which says that the frame needs a dictionary if the block has a checksum, and names that possibility otherwise.
 - **Legacy frames.** They have a magic number and blocks of 8 MiB of data, and no checksum, size or end mark. The magic number is accepted when the file ends there or a possible block size or another LZ4 frame follows. Test says unverified. `lz4` also reads blocks behind one that holds less than 8 MiB, and so does ArcForge when they are whole; anything else there is other data. A file that is cut inside a block is truncated. One that is cut exactly behind a block of 8 MiB, or behind the magic number, looks like a shorter file, and nothing in it can tell. The four bytes with the size of the data that a kernel build adds at the end are compared and left out.
 
+## lzop files
+
+lzop writes a header with the name and the time of a file, and then blocks of up to
+256 KiB in LZO1X ([#1119](https://github.com/stokaro/arcforge/issues/1119)). No description
+of the header was found, so it is read as lzop 1.04 wrote it with each of its options, and
+the generator of the corpus has those options. The LZO1X data follows the
+[description](https://docs.kernel.org/staging/lzo.html) in the Linux documentation.
+
+- **Several files.** `lzop a b -o x.lzo` puts them one behind the other, as gzip does with
+  its members. They decode to one file, as `lzop -dc` gives them.
+- **Checks.** The header checksum is always compared. The blocks have an Adler-32 by
+  default, a CRC-32 with `--crc32`, one of the packed form as well with `-CC`, and none with
+  `-F`. Then Test says unverified.
+- **Not read:** files of lzop before 0.94, headers with an extra field, and methods other than
+  LZO1X. They are refused by name.
+
+## SZDD files
+
+COMPRESS.EXE of MS-DOS and the setups of old Windows programs have files such as
+`SETUP.EX_`. The header keeps the letter that the underscore stands for, so the entry is
+`SETUP.EXE`. `mscompress` keeps no letter and adds the underscore to the whole name. A file
+that ends early is truncated, because the header has the size. The format has no check. It is
+read from this [description](https://www.cabextract.org.uk/libmspack/doc/szdd_kwaj_format.html).
+Its relative KWAJ is named and not read.
+
 ## Detection
 
 Signatures are checked first. Zstandard and LZ4 share the magic numbers of skippable frames, so the first frame behind them decides. When a skippable frame is longer than the 512 bytes that are read, a `.lz4` or `.tlz4` name chooses LZ4 and any other name Zstandard. Opening the file then finds the first frame and uses its format. Brotli, zlib and `.lzma` have no reliable signature, so the registry consults a provider's `recognizes_name` only when no provider recognizes the first 512 bytes. A suffix therefore never overrides a signature, and these three formats are never chosen from content alone. A `.zz` file must also start with a valid zlib header and a `.lzma` file with valid properties. A `.br` file may start with any byte except the one window code RFC 7932 leaves invalid (low bits `0010001`, used by large-window Brotli), so the suffix is what chooses Brotli.
@@ -62,7 +89,7 @@ Both decoders require one complete stream and reject any bytes after its end. De
 
 ## The one entry
 
-The entry is named after the compressed file without the format's suffix, compared without case: `notes.txt.gz` holds `notes.txt`. A short TAR suffix gives a TAR name: `backup.tgz`, `.tbz`, `.tbz2`, `.tb2`, `.txz`, `.tzst`, `.tlz4` and `.taz` hold `backup.tar`. The files that the games of Egosoft pack with gzip get the name that the games look for: `.pbd` holds a `.bod`, `.pbb` a `.bob`, and a `.pck` holds a `.xml`, `.txt` or `.dds` by its first bytes ([#1032](https://github.com/stokaro/arcforge/issues/1032)). A file without a known suffix gets `.out` appended, as `gzip -d` refuses such a name. The name is ArcForge's own, so it is made one that extraction accepts on every system, rather than refusing the extraction: control characters, path separators and the characters Windows reserves (`< > : " | ? *`) become `_`, trailing dots and spaces are dropped, a Windows device name such as `con.txt` gets a leading `_`, the result is limited to 255 bytes, and an empty result becomes `payload`. `backup-10:15.sql.gz` therefore holds `backup-10_15.sql`. The name has provenance `source_name`. A name, time or comment stored in a gzip header is shown in Info and never decides where output goes.
+The entry is named after the compressed file without the format's suffix, compared without case: `notes.txt.gz` holds `notes.txt`. A short TAR suffix gives a TAR name: `backup.tgz`, `.tbz`, `.tbz2`, `.tb2`, `.txz`, `.tzst`, `.tlz4`, `.tlz` and `.taz` hold `backup.tar`. An `.svgz`, `.emz` or `.wmz` picture holds an `.svg`, `.emf` or `.wmf`. The files that the games of Egosoft pack with gzip get the name that the games look for: `.pbd` holds a `.bod`, `.pbb` a `.bob`, and a `.pck` holds a `.xml`, `.txt` or `.dds` by its first bytes ([#1032](https://github.com/stokaro/arcforge/issues/1032)). A file without a known suffix gets `.out` appended, as `gzip -d` refuses such a name. The name is ArcForge's own, so it is made one that extraction accepts on every system, rather than refusing the extraction: control characters, path separators and the characters Windows reserves (`< > : " | ? *`) become `_`, trailing dots and spaces are dropped, a Windows device name such as `con.txt` gets a leading `_`, the result is limited to 255 bytes, and an empty result becomes `payload`. `backup-10:15.sql.gz` therefore holds `backup-10_15.sql`. The name has provenance `source_name`. A name, time or comment stored in a gzip header is shown in Info and never decides where output goes.
 
 The size is recorded only by XZ (every stream's index), lzip (every member's trailer) and an `.lzma` header that declares it. For the other formats the size is unknown until the stream is read, so it is shown as Unknown, `?` or an empty field, never 0; `info` prints `Uncompressed bytes: Unknown` and `info --json` has `uncompressed_size: null`. In `list --json` an entry's ZIP-shaped fields (`size`, `crc32`, `compression_method` and the raw fields) are zero or empty for a stream, which has no ZIP record; its `container` object holds what the stream records, with `null` for an unknown size ([container entry model](architecture.md#container-entry-model)). gzip's ISIZE is not used as the size: it holds the last member's size modulo 4 GiB. The packed size is the file's length. A CRC-32 is listed only for a single-member lzip file, where it covers the whole payload. The entry's codec (`deflate`, `bzip2`, `lzma2`, `lzma`, `zstd`, `lz4`, `brotli` or `lzw`) is what the Method column and `list` show.
 
@@ -77,7 +104,7 @@ Preview, Hash, Test and Extract decode the whole stream from its start. Concaten
 | Check mismatch | A named check failed: gzip CRC-32 or ISIZE, zlib Adler-32, lzip CRC-32, data size or member size, a Zstandard content checksum or frame content size, an LZ4 header, block or content checksum or content size, an XZ check, or an XZ index record that does not match its block. libbzip2 reports a CRC mismatch like other damage. | invalid archive |
 | Damaged | The data does not decode. | invalid archive |
 | Needs dictionary | A zlib stream with a preset dictionary (its Adler-32 is named), or a Zstandard frame whose dictionary was not chosen ([#380](https://github.com/stokaro/arcforge/issues/380)), with its ID. An LZ4 frame that [needs a dictionary](#lz4-frames). | unsupported |
-| Unsupported | A valid feature the decoder does not handle, such as compress codes wider than 16 bits, an XZ filter lzma-rust2 does not implement, an lzip version other than 1, or an LZ4 frame of another version or with a reserved bit. | unsupported |
+| Unsupported | A valid feature the decoder does not handle, such as compress codes wider than 16 bits, an XZ filter with an unknown number, an lzip version other than 1, or an LZ4 frame of another version or with a reserved bit. | unsupported |
 | Limit | A budget below was reached. | limit exceeded |
 | Canceled, source changed, I/O | As for every provider. | the matching error |
 
@@ -114,9 +141,9 @@ Compressing one file has no time limit and no size limit. The ZIP write limits d
 
 ### Separate Outputs
 
-Separate Outputs (`create --each DIR --format FORMAT` in the CLI, **One ZIP per Input…** then **Format…** in the desktop) writes one stream per selected file, named after the file with the format's suffix: `notes.txt` becomes `notes.txt.gz` ([#379](https://github.com/stokaro/arcforge/issues/379)). Each output goes through the same path as a single stream: the same input checks, its own private stage beside the destination, the decode check against the input's size and SHA-256, and exclusive publication. Names follow the rules of One ZIP per Input: two inputs with the same file name get `notes.txt.gz` and `notes.txt (2).gz`, and a name that already exists in the destination folder refuses the whole batch before anything is written.
+Separate Outputs (`create --each DIR --format FORMAT` in the CLI, **One archive for each item** with a single-file format in the desktop) writes one stream per selected file, named after the file with the format's suffix: `notes.txt` becomes `notes.txt.gz` ([#379](https://github.com/stokaro/arcforge/issues/379)). Each output goes through the same path as a single stream: the same input checks, its own private stage beside the destination, the decode check against the input's size and SHA-256, and exclusive publication. Names follow the rules of one ZIP for each item: two inputs with the same file name get `notes.txt.gz` and `notes.txt (2).gz`, and a name that already exists in the destination folder refuses the whole batch before anything is written.
 
-A stream holds one file, so a selected folder cannot become one. The plan lists it as skipped with the reason `is a folder, and a compressed file holds one file` (`folder_in_stream` in JSON), and does not read it. As with any input problem, the batch is refused until the user accepts the eligible items (**Use Eligible Items…**, `--skip-problems`). Choosing ZIP archives as the type includes the folder again.
+A stream holds one file, so a selected folder cannot become one. The plan lists it as skipped with the reason `is a folder, and a compressed file holds one file` (`folder_in_stream` in JSON), and does not read it. As with any input problem, the batch is refused until the user accepts what is left (**Create Anyway**, `--skip-problems`). Choosing ZIP archives as the type includes the folder again.
 
 The outputs are written one after another. A cancel, an input that changes while it is read, or a failed write stops the batch: the outputs already published stay, the one being written leaves no stage, and the inputs are never changed. The error (`create_batch_incomplete`) names the outputs that exist, for example `saved 1 gzip file before stopping`. Like a single stream, the batch has no time or size limit, keeps the free-space reserve on the destination volume, and shows which file of how many it is compressing.
 
@@ -126,11 +153,11 @@ gzip is compressed on several threads, as pigz does, whether it holds one file o
 
 ## Metadata
 
-The create policy drops modification time, permissions, ownership, ACLs, extended attributes and resource forks, because a stream stores only data, and refuses links and special files. The extract policy gives the decompressed file the current time and default permissions. A gzip header's time and comment are shown, never applied. Both policies appear in plans, reports and `doctor --json`; `create --dry-run --format` shows the stream policy, not the ZIP metadata mapping of the plan's rows.
+The create policy drops modification time, permissions, ownership, ACLs, extended attributes and resource forks, because a stream stores only data, and refuses links and special files. The extract policy gives the decompressed file the current time and default permissions. The time in a gzip header is restored with `--preserve-metadata`. Its comment is only shown. Both policies appear in plans, reports and `doctor --json`; `create --dry-run --format` shows the stream policy, not the ZIP metadata mapping of the plan's rows.
 
 ## Desktop and CLI
 
-In the desktop, New Archive with exactly one file lists the single-file formats, such as **XZ file**, in the save panel's file types (#502). Choosing one changes the name to the file's name with the format's suffix and, where the format has more than one level, asks for the level, the default first and at most three levels to a page. The review then says **One file, without a ZIP**, and its **Options…** asks for the level again. Adding more inputs returns the plan to ZIP and says why. While the file is compressed the status line shows, for example, `Compressing Agenda.txt as XZ · 37% · 3.0 MiB of 8.0 MiB`, with **Stop** beside it. For several files, **One ZIP per Input…** behind the review's **Options…** makes each input its own output, and **Format…**, first among its options, chooses ZIP archives or one of the single-file formats, two to a page; a format with levels then asks for the level. The review is titled **Review New Compressed Files**, names each output, and says that a selected folder is skipped and why. Choosing a destination opens the platform's folder panel, titled **Choose Folder for New Compressed Files**, and the status line counts the files: `Compressing notes.txt as gzip, 2 of 5 · 25% · 1.0 MiB of 4.0 MiB`. The result alert, **New Compressed Files**, lists the saved paths. An opened stream shows one row, the codec in the Method column and Unknown where the size is not recorded; Extract, Test, Hash, Preview and exporting the entry work as for a ZIP entry. `info` reports a stream as read only, because it takes no edits. Info lists what the headers record: a gzip header's stored name, time and comment, the check, the dictionary, window or block size, and the member count for lzip. `info` prints the same lines, and `info --json` has them in `properties.format_details`.
+In the desktop, **I choose the format myself** on the page Purpose of [New Archive](zip-browser.md#creating-an-archive) lists the single-file formats, such as **XZ file**. They take one file. With several, the page says so and offers the TAR with the same compression, and **One archive for each item** on the page Save makes a compressed file of each. A selected folder is left out then, and the view **Left Out** says why. While the file is compressed the status line shows, for example, `Compressing Agenda.txt as XZ · 37% · 3.0 MiB of 8.0 MiB`, with **Stop** beside it. For several files it counts them: `Compressing notes.txt as gzip, 2 of 5 · 25% · 1.0 MiB of 4.0 MiB`. The result alert, **New Compressed Files**, lists the saved paths. An opened stream shows one row, the codec in the Method column and Unknown where the size is not recorded; Extract, Test, Hash, Preview and exporting the entry work as for a ZIP entry. `info` reports a stream as read only, because it takes no edits. Info lists what the headers record: a gzip header's stored name, time and comment, the check, the dictionary, window or block size, and the member count for lzip. `info` prints the same lines, and `info --json` has them in `properties.format_details`.
 
 The CLI uses the same commands for streams as for ZIP:
 
@@ -154,7 +181,7 @@ afc extract --output out -- notes.txt.xz
 
 ```sh
 docker run --rm -i debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 bash -c \
-  'apt-get update -qq && apt-get install -y -qq --no-install-recommends gzip bzip2 xz-utils lzip zstd lz4 brotli ncompress python3 >/dev/null && cat > /tmp/gen.py && python3 -I /tmp/gen.py' \
+  'apt-get update -qq && apt-get install -y -qq --no-install-recommends gzip bzip2 xz-utils lzip zstd lz4 lzop brotli ncompress mscompress python3 >/dev/null && cat > /tmp/gen.py && python3 -I /tmp/gen.py' \
   < scripts/generate_stream_fixtures.py > tests/fixtures/stream-corpus.txt
 ```
 

@@ -17,16 +17,6 @@ import argparse
 import json
 import os
 from pathlib import Path
-
-
-CREATION_ACTIONS = {
-    "ChooseDestination": ("Review New ZIP Archive", "action-0:suggested:Choose _Destination…", "d", "Choose Destination…"),
-    "Store": ("Compression Method", "action-1:default:_Store", "s", "Store"),
-    "StreamOtherLevels": ("XZ Level", "action-1:default:_Other Levels…", "o", "Other Levels…"),
-    "StreamLevel0": ("XZ Level", "action-0:suggested:Level _0", "0", "Level 0"),
-    "ChooseStreamDestination": ("Review New Compressed File", "action-0:suggested:Choose _Destination…", "d", "Choose Destination…"),
-    "RarSolid": ("Solid Compression", "action-1:default:_Solid", "s", "Solid"),
-}
 import re
 import subprocess
 import sys
@@ -519,7 +509,7 @@ def capture(arguments):
     if sys.platform != "linux" or not os.environ.get("DISPLAY"):
         raise CaptureError("native capture requires Linux X11")
     if ((arguments.open_agenda or arguments.stage_changes or arguments.update_archive
-         or arguments.creation_action or arguments.extract_with_metadata or arguments.extraction_report
+         or arguments.extract_with_metadata or arguments.extraction_report
          or arguments.extraction_progress or arguments.memory_action
          or arguments.turn_on_direct_mode)
             and os.environ.get("ARCFORGE_CAPTURE_ISOLATED_X11") != "1"):
@@ -588,9 +578,6 @@ def capture(arguments):
             heading, response, label = MEMORY_ACTIONS[arguments.memory_action]
             cancellation = session.activate_alert_action(
                 window, observed, heading, response, None, f"GTK {label}", default="action-0")
-        elif arguments.creation_action:
-            heading, response, key, label = CREATION_ACTIONS[arguments.creation_action]
-            cancellation = session.activate_alert_action(window, observed, heading, response, key, f"GTK {label}")
         else:
             cancellation = session.cancel(window, observed)
         if process_identity(arguments.app_pid) != session.app:
@@ -634,7 +621,6 @@ def main():
     completion.add_argument("--update-archive", action="store_true")
     completion.add_argument("--extract-with-metadata", action="store_true")
     completion.add_argument("--extraction-report", choices=EXTRACTION_REPORTS)
-    completion.add_argument("--creation-action", choices=CREATION_ACTIONS)
     completion.add_argument("--memory-action", choices=MEMORY_ACTIONS)
     completion.add_argument("--turn-on-direct-mode", action="store_true")
     completion.add_argument("--extraction-progress", choices=("cancel", "background"))
@@ -648,7 +634,7 @@ def main():
             parser.error("extraction progress requires the owned GTK window and its exact PID")
     elif arguments.expected_helper_pid is not None:
         parser.error("the helper PID applies only to extraction progress")
-    if (arguments.wait_for_expiry or arguments.stage_changes or arguments.creation_action
+    if (arguments.wait_for_expiry or arguments.stage_changes
             or arguments.update_archive
             or arguments.extract_with_metadata or arguments.extraction_report) and arguments.kind != "message-box":
         parser.error("expiry observation and native review actions require a native alert")
@@ -656,7 +642,7 @@ def main():
         parser.error("the Open action is reserved for the native Add Files picker")
     if arguments.open_agenda and arguments.title != "Add Files":
         parser.error("the Add Files picker title must match exactly")
-    if (arguments.stage_changes or arguments.creation_action or arguments.update_archive
+    if (arguments.stage_changes or arguments.update_archive
             or arguments.extract_with_metadata or arguments.extraction_report) and arguments.title != "ArcForge":
         parser.error("native mnemonics require the shipped ArcForge alert")
     if arguments.memory_action and (arguments.kind != "message-box" or arguments.title != "ArcForge"):

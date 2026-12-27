@@ -69,6 +69,13 @@ impl Claims {
         Ok(true)
     }
 
+    /// The ranges by their start, with their end and their owner.
+    pub fn ranges(&self) -> impl Iterator<Item = (u64, u64, u64)> {
+        self.ranges
+            .iter()
+            .map(|(&start, &(end, owner))| (start, end, owner))
+    }
+
     fn note(&mut self, ix: &mut Index<'_>, owner: u64) -> Result<(), ArchiveError> {
         if !matches!(owner, SYSTEM | SEVERAL) && self.shared.insert(owner) {
             ix.retain(32)?;

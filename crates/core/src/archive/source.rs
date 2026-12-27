@@ -27,7 +27,9 @@
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod beside;
 mod budget;
+mod cut;
 mod detect;
+mod file;
 mod host_stream;
 pub(in crate::archive) mod layout;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
@@ -52,6 +54,7 @@ pub(in crate::archive) use detect::Route;
 pub(in crate::archive) use detect::detect_with_progress;
 pub(in crate::archive) use detect::group_digits;
 pub use detect::{Confidence, Detection, Interpretation, detect};
+pub(in crate::archive) use file::{SourceFile, read_at};
 pub use host_stream::{HostReader, HostStamp, HostStream};
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 pub(in crate::archive) use named::{Named, named_file};
@@ -71,7 +74,7 @@ pub use sidecar::{
     SidecarRequest, SidecarResolver, SidecarSeal, validate_sidecar_name,
 };
 pub use split::SplitName;
-pub(in crate::archive) use split::os_string_from_bytes;
+pub(in crate::archive) use split::{missing_part, os_string_from_bytes};
 
 use std::fmt;
 use std::fs::File;
@@ -153,6 +156,14 @@ pub trait ReadSource: fmt::Debug + Send + Sync {
     /// Fail with `SourceChanged` when this source, or a source it was read
     /// from, is no longer the one that was opened.
     fn check_unchanged(&self) -> Result<(), ArchiveError>;
+
+    /// [`Self::check_unchanged`] for the files that hold `length` bytes from
+    /// `offset`, between the entries of one pass: a set of many files is not
+    /// checked whole for each entry. The pass checks all of them where it
+    /// starts and where it ends.
+    fn check_unchanged_in(&self, _offset: u64, _length: u64) -> Result<(), ArchiveError> {
+        self.check_unchanged()
+    }
 
     /// Check only a private, already materialized copy. Saving it as a new
     /// file can recover edits even when its enclosing file was replaced.
@@ -247,6 +258,10 @@ pub struct SourceWindow {
     /// the start of this window, which has a script or a program in front.
     #[serde(skip)]
     pub(in crate::archive) first_entry: u64,
+    /// What is before the first entry is only the mark of a split ZIP, on
+    /// one that has one volume. A save does without it.
+    #[serde(skip)]
+    pub(in crate::archive) split_mark: bool,
 }
 
 impl SourceWindow {
@@ -261,6 +276,7 @@ impl SourceWindow {
             end,
             end_record: None,
             first_entry: 0,
+            split_mark: false,
         })
     }
 
@@ -272,6 +288,7 @@ impl SourceWindow {
             end: len,
             end_record: None,
             first_entry: 0,
+            split_mark: false,
         }
     }
 
@@ -285,6 +302,11 @@ impl SourceWindow {
 
     pub fn is_empty(self) -> bool {
         self.len == 0
+    }
+
+    /// The bytes before the first entry of a ZIP that a save would lose.
+    pub(in crate::archive) fn data_before(self) -> u64 {
+        if self.split_mark { 0 } else { self.first_entry }
     }
 
     /// The offset after the last byte.
@@ -444,6 +466,18 @@ impl HostFile {
         slot: Option<sidecar::HandleSlot>,
         follow: bool,
     ) -> Result<Self, ArchiveError> {
+        let evidence = Evidence::of(&file, SourceStamp::of(&file)?);
+        Self::with_evidence(path, file, slot, follow, evidence)
+    }
+
+    /// [`Self::from_open`] with the evidence just taken of `file`.
+    fn with_evidence(
+        path: PathBuf,
+        file: File,
+        slot: Option<sidecar::HandleSlot>,
+        follow: bool,
+        evidence: Evidence,
+    ) -> Result<Self, ArchiveError> {
         let metadata = file.metadata()?;
         if !metadata.is_file() {
             return Err(ArchiveError::Unsupported(
@@ -451,7 +485,6 @@ impl HostFile {
             ));
         }
         let length = metadata.len();
-        let evidence = Evidence::of(&file, SourceStamp::of(&file)?);
         #[cfg(test)]
         nested::opened_host_file(&path);
         let handle = Handle::from_file(file.try_clone()?)?;

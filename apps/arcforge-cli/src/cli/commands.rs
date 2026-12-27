@@ -9,7 +9,7 @@ use arcforge_core::archive::rar::RarRecoveryVolumes;
 use arcforge_core::archive::tar::TarVariant;
 use arcforge_core::archive::{
     AppleDoubleChoice, ConflictChoice, ConversionFormat, EntryId, ListingFormat, NameChoice,
-    UpdateMode, ZipSizeMode,
+    UpdateMode, VolumeKind, ZipSizeMode,
 };
 use clap::{Args, Parser, Subcommand, ValueHint};
 
@@ -297,6 +297,9 @@ pub(crate) struct Create {
     #[arg(long, value_name = "level", value_parser = values::level())]
     pub level: Option<PresetLevel>,
     /// How files in a ZIP or a WIM are stored
+    ///
+    /// Every program reads a ZIP with deflate. With bzip2 or lzma it is often
+    /// smaller, and few programs besides 7-Zip and Python open it.
     #[arg(long, value_name = "method", value_parser = values::compression())]
     pub compression: Option<Compression>,
     /// Whether a ZIP may use ZIP64
@@ -331,12 +334,21 @@ pub(crate) struct Create {
     /// --self-extracting=x64 for x64 PCs and Windows 11 on Arm.
     #[arg(long, value_enum, num_args=0..=1, require_equals=true, default_missing_value="native", value_name="cpu", conflicts_with_all = ["ask_password", "password_stdin", "preset", "preset_file"])]
     pub self_extracting: Option<SfxTarget>,
-    /// Split a RAR into volumes of at most this size
+    /// Write the archive in volumes of at most this size
     ///
-    /// Bytes, or a number with k, m, g, KiB, MiB or GiB. RAR 5 names them
-    /// name.part01.rar and on, RAR 4 name.rar, name.r00 and on.
+    /// Bytes, or a number with k, m, g, KiB, MiB or GiB, from 64 KiB on. A ZIP
+    /// becomes name.z01, name.z02 and name.zip, a RAR 5 name.part01.rar and
+    /// on, a RAR 4 name.rar, name.r00 and on, and any other format
+    /// name.7z.001, name.7z.002 and on. RAR takes a smaller size too.
     #[arg(long, value_name = "size", value_parser = values::size())]
     pub volume_size: Option<u64>,
+    /// Names and layout of the volumes of a ZIP
+    ///
+    /// native is a split ZIP (name.z01, name.zip), the default. numbered cuts
+    /// the ZIP into name.zip.001, name.zip.002 and on, as 7-Zip does. Needs
+    /// --volume-size.
+    #[arg(long, value_name = "kind", value_parser = values::volume_kind())]
+    pub volume_kind: Option<VolumeKind>,
     /// Add a recovery record to a RAR, in percent of its size
     ///
     /// From 1 to 100. It repairs damage of about that size.
@@ -1142,7 +1154,7 @@ pub(crate) struct Split {
 
 #[derive(Args, Debug)]
 pub(crate) struct Join {
-    /// Any part of the set, such as photos.zip.001
+    /// Any part of the set, such as photos.zip.001 or photos.zip.aa
     #[arg(value_name = "part", value_hint = ValueHint::FilePath, value_parser = values::path())]
     pub part: PathBuf,
     /// Write the joined file here. It must not exist

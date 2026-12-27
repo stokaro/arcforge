@@ -349,8 +349,12 @@ pub(in crate::archive) fn file_identity(file: &File) -> io::Result<String> {
 /// The birth time tells them apart (statx on Linux, `st_birthtime` on
 /// macOS and the BSDs).
 #[cfg(unix)]
-fn unix_identity(inode: u64, born: Option<std::time::SystemTime>) -> String {
+fn unix_identity((device, inode): (u64, u64), born: Option<std::time::SystemTime>) -> String {
     match born.and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok()) {
+        // The number is made up anew for the next one that looks.
+        Some(born) if crate::archive::stamp::makes_up_identities(device) => {
+            format!("born:{}.{:09}", born.as_secs(), born.subsec_nanos())
+        }
         Some(born) => format!(
             "ino:{inode}:born:{}.{:09}",
             born.as_secs(),
@@ -363,7 +367,7 @@ fn unix_identity(inode: u64, born: Option<std::time::SystemTime>) -> String {
 #[cfg(unix)]
 fn std_identity(metadata: &std::fs::Metadata) -> String {
     use std::os::unix::fs::MetadataExt as _;
-    unix_identity(metadata.ino(), metadata.created().ok())
+    unix_identity((metadata.dev(), metadata.ino()), metadata.created().ok())
 }
 
 /// A folder's identity, as [`file_identity`].
@@ -538,9 +542,12 @@ fn file_beside(folder: &Dir, name: &OsStr) -> Option<(String, u64)> {
             .created()
             .ok()
             .map(cap_std::time::SystemTime::into_std);
-        metadata
-            .is_file()
-            .then(|| (unix_identity(metadata.ino(), born), metadata.len()))
+        metadata.is_file().then(|| {
+            (
+                unix_identity((metadata.dev(), metadata.ino()), born),
+                metadata.len(),
+            )
+        })
     }
     #[cfg(not(unix))]
     {

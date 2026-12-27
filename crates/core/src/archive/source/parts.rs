@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
-use super::super::stamp::{KeptStamp, SourceStamp};
+use super::super::stamp::{Facts, KeptStamp, SourceStamp};
 use super::super::{ArchiveError, CancellationToken};
 use super::{
     FileKey, HostFile, HostWindow, ReadSource, SidecarFound, SidecarKind, SidecarPolicy,
@@ -303,6 +303,11 @@ impl PartFile {
         self.key
     }
 
+    /// What tells this part from another file besides its identity.
+    pub(in crate::archive) fn facts(&self) -> Option<Facts> {
+        self.key.facts(self.length, self.modified())
+    }
+
     /// Modification time recorded when this part was selected.
     pub fn modified(&self) -> Option<std::time::SystemTime> {
         self.stamp.get().modified()
@@ -390,7 +395,7 @@ impl PartFile {
             Origin::Selected => {
                 let host =
                     HostFile::open_selected(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
-                if host.key()? != self.key {
+                if host.key()? != self.key && !self.stamp.recognizes(&host.file, &host.stamp()) {
                     return Err(ArchiveError::SourceChanged);
                 }
                 Arc::new(host)
@@ -595,6 +600,10 @@ pub struct JoinedSource {
     skips: Vec<u64>,
     length: u64,
     identity: SourceIdentity,
+    /// The provider reads the parts where they are, without a private copy.
+    in_place: Option<super::InPlaceSet>,
+    /// The error for the part after the last one, which is not there.
+    next: Option<ArchiveError>,
 }
 
 impl JoinedSource {
@@ -634,7 +643,46 @@ impl JoinedSource {
             skips: skips.to_vec(),
             length,
             identity,
+            in_place: None,
+            next: None,
         })
+    }
+
+    pub(super) fn followed_by(mut self, missing: ArchiveError) -> Self {
+        self.next = Some(missing);
+        self
+    }
+
+    /// The error for the part that is missing after the last one, when the
+    /// archive in the parts goes on there. The last part of a set may be
+    /// shorter than the others, and then nothing follows it.
+    pub(in crate::archive) fn missing_end(&self) -> Result<Option<ArchiveError>, ArchiveError> {
+        let cut = match self.files.as_slice() {
+            [first, .., last] => first.len() == last.len(),
+            _ => true,
+        };
+        Ok(match &self.next {
+            Some(missing) if cut && super::cut::goes_on(self)? => Some(missing.clone()),
+            _ => None,
+        })
+    }
+
+    /// Have a provider that can read the parts where they are do so. The
+    /// archive is read only then.
+    pub(in crate::archive) fn read_in_place(mut self) -> Self {
+        if self.files.len() > 1 {
+            let files = self.files.iter().map(|file| {
+                let name = file.path().file_name().unwrap_or_default();
+                (name.to_string_lossy().into_owned(), file.length)
+            });
+            self.in_place = Some(super::InPlaceSet {
+                volumes: self.files.len(),
+                total: self.files.iter().map(|file| file.length).sum(),
+                details: super::split_zip::set_details(files.collect(), 0),
+                selected: Arc::clone(&self.files[0]),
+            });
+        }
+        self
     }
 
     pub fn parts(&self) -> &Arc<Parts> {
@@ -677,6 +725,16 @@ impl ReadSource for JoinedSource {
         self.parts.check_unchanged()
     }
 
+    fn check_unchanged_in(&self, offset: u64, length: u64) -> Result<(), ArchiveError> {
+        let end = offset.saturating_add(length.max(1));
+        let first = self.starts.partition_point(|&start| start <= offset);
+        self.files[first.saturating_sub(1)..]
+            .iter()
+            .zip(&self.starts[first.saturating_sub(1)..])
+            .take_while(|&(_, &start)| start < end)
+            .try_for_each(|(file, _)| file.check_unchanged())
+    }
+
     /// A split of one part is that file, which a provider can read itself.
     fn host_window(&self) -> Option<Result<super::HostWindow, ArchiveError>> {
         match self.files.as_slice() {
@@ -687,6 +745,10 @@ impl ReadSource for JoinedSource {
 
     fn joined_parts(&self) -> usize {
         self.files.len()
+    }
+
+    fn in_place_set(&self) -> Option<&super::InPlaceSet> {
+        self.in_place.as_ref()
     }
 
     fn set_files(&self) -> Vec<PathBuf> {

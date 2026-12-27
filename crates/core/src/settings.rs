@@ -58,6 +58,7 @@ pub const MIN_ARCHIVE_COLUMN_WIDTH: u16 = 40;
 pub const MAX_ARCHIVE_COLUMN_WIDTH: u16 = 16_384;
 const ZIP_WRITE_PROFILE: &str = "zip_write_profile";
 const APPLE_DOUBLE: &str = "apple_double";
+const LAST_NEW_ARCHIVE: &str = "last_new_archive";
 /// The key before the choice covered every format (#553). A file that has
 /// it and not [`APPLE_DOUBLE`] is migrated when it is loaded.
 const LEGACY_TAR_APPLE_DOUBLE: &str = "tar_apple_double";
@@ -1078,6 +1079,7 @@ impl Settings {
             ARCHIVE_COLUMN_ORDER,
             FOLDERS_FIRST,
             ZIP_WRITE_PROFILE,
+            LAST_NEW_ARCHIVE,
             APPLE_DOUBLE,
             LEGACY_TAR_APPLE_DOUBLE,
             WINDOW,

@@ -18,7 +18,7 @@ use arcforge_core::archive::{
     ExtractionPhase, ExtractionPreview, ExtractionProgress, ExtractionReport, ExtractionSelection,
     ExtractionStatus, FilenamePolicy, InputLimits, InputNames, InputPlan, InputRequest,
     IntegrityMode, ListingFormat, ListingLimits, ListingReport, ListingRequest, ModifiedTime,
-    NameProvenance, NameResolution, NameState, NewFolders, OpenPhase, OpenProgress,
+    NameProvenance, NameResolution, NameState, NewFolders, NotOpened, OpenPhase, OpenProgress,
     OpenProgressSink, PasswordChange, PlanSummary, RenameTarget, ReviewPoint, Reviewed, SaveTarget,
     StagedFiles, StoredNames, StreamLimits, WorkPhase, WorkProgress, WorkProgressSink,
     WrittenNames, archive_properties, check_create_batch_options, check_creation_options,
@@ -36,7 +36,7 @@ use super::RowKey;
 use super::columns::{AUTO_SIZE_SAMPLE_ROWS, MetadataSamples};
 use super::edits::{EditAction, EditHistory, FolderRelocation};
 use super::folder_list::{FolderList, FolderListBuilder};
-use super::new_archive::CreationPlan;
+use super::new_archive::{Contents, CreationPlan};
 use super::preset_use::FollowUp;
 
 pub(super) const DESKTOP_PREVIEW_BYTES: u64 = 25 * 1024 * 1024;
@@ -1239,21 +1239,27 @@ pub(super) enum Task {
         /// Which of the files go in, with what Git ignores left out or not.
         filter: Option<arcforge_core::archive::FilterRules>,
         gitignore: bool,
-        /// What to look up for the preset it uses.
-        preset: Option<Box<super::preset_use::CreationCheck>>,
+        /// Decorates the names of separate outputs.
+        name_pattern: Option<arcforge_core::archive::preset::NamePattern>,
+        /// Files that an archive could not read. Each is tried again.
+        unread: Vec<PathBuf>,
     },
     CheckCreation {
         inputs: CreationPlan,
         options: CreateOptions,
         /// Whether the archive will be written with a password.
         encrypted: bool,
+        /// Where it goes.
+        place: Option<Box<super::new_archive::PlaceCheck>>,
     },
     Create {
         inputs: CreationPlan,
         destination: PathBuf,
         options: CreateOptions,
         /// The password for a new RAR archive, shared with New Archive.
-        encryption: Option<Arc<arcforge_core::archive::NewArchiveEncryption>>,
+        /// The answers and the password together: the job refuses when one
+        /// asks for more than the other has.
+        protection: super::new_archive::Protection,
         mode: ViewMode,
         /// What follows once it is written (#64).
         after: Option<FollowUp>,
@@ -1603,18 +1609,16 @@ pub(super) enum OpenAs {
 pub(super) enum Completed {
     Conversion(Box<super::conversion::Completed>),
     CleanupPlanned(arcforge_core::archive::PortableCleanupPlan),
-    CreationPlanned(
-        CreationPlan,
-        PlanSummary,
-        super::preset_use::CreationFindings,
-    ),
-    CreationChecked,
+    CreationPlanned(CreationPlan, PlanSummary, Box<Contents>),
+    CreationChecked(super::new_archive::PlaceFindings),
     CreatedBatch(CreatedArchiveBatch),
     Created {
         report: CreateReport,
+        /// The file that opens the archive.
         path: PathBuf,
         mode: ViewMode,
-        view: Result<(Arc<PreparedDocument>, Vec<ViewRow>), ArchiveError>,
+        /// Or why the archive, which is there, is not open.
+        view: Result<(Arc<PreparedDocument>, Vec<ViewRow>), NotOpened>,
     },
     /// The file did not open; why, found from its content.
     OpenFailed(Box<super::open_failure::OpenFailed>),
@@ -2075,6 +2079,19 @@ pub(super) const SAVE_ACTION: &str = "Saving the archive";
 const MAX_OPEN_READS: usize = 3;
 const MAX_PREVIEW_READS: usize = 2;
 
+/// A test opens this name to see what a panic in a job does.
+#[cfg(test)]
+const PANICS: &str = "panics.test";
+
+#[cfg(test)]
+fn asked_to_panic(request: &Request) -> bool {
+    request
+        .task
+        .paths()
+        .iter()
+        .any(|path| path.ends_with(PANICS))
+}
+
 /// These reads have no user-visible output until their reply is accepted.
 /// Each can keep a decoder and a private copy if a system call stalls.
 struct ReadJobs {
@@ -2134,9 +2151,11 @@ impl ReadJobs {
                 let ticket = request.ticket;
                 // The window waits for the reply, so a panic sends one too.
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    #[cfg(test)]
+                    assert!(!asked_to_panic(&request), "a test asked for it");
                     complete(&request, &report, &access)
                 }))
-                .unwrap_or_else(|_| Err(ArchiveError::Io("archive worker stopped".into())));
+                .unwrap_or_else(|_| Err(ArchiveError::Io(super::queue::LOST.into())));
                 drop(request);
                 // A worker waiting to deliver a result still uses a slot.
                 let _ = outcome.send(Reply { ticket, result });
@@ -2341,6 +2360,10 @@ impl Worker {
             .spawn(move || {
                 while let Ok(request) = incoming.recv() {
                     let report = reporter(&request, &worker_progress, &context);
+                    // A panic ends this thread. The window sees that the channel
+                    // is closed, says it, and starts another worker.
+                    #[cfg(test)]
+                    assert!(!asked_to_panic(&request), "a test asked for it");
                     let result = complete(&request, &report, &access);
                     if outgoing
                         .send(Reply {
@@ -2666,18 +2689,9 @@ pub(super) fn execute(
             names,
             filter,
             gitignore,
-            preset,
+            name_pattern,
+            unread,
         } => {
-            // A rule that expands to an invalid name must never fall back
-            // to a different file in the save panel.
-            let resolved = preset.as_ref().map(|preset| &preset.resolved);
-            if let Some(problem) = resolved.and_then(|plan| {
-                plan.static_problems().iter().find(|problem| {
-                    problem.setting == arcforge_core::archive::preset::PresetSetting::NamePattern
-                })
-            }) {
-                return Err(ArchiveError::InvalidDestination(problem.to_string()));
-            }
             let filter = super::preset_use::input_filter(filter.as_ref(), *gitignore)?;
             let filter = filter.as_ref();
             let input_limits = if *unlimited {
@@ -2685,15 +2699,22 @@ pub(super) fn execute(
             } else {
                 InputLimits::from(&write_limits)
             };
+            let unread: BTreeMap<_, _> = unread
+                .iter()
+                .filter_map(|path| {
+                    Some((path.clone(), std::fs::File::open(path).err()?.to_string()))
+                })
+                .collect();
             let (plan, summary) = if let Some(output) = *separate {
                 let batch = plan_create_batch_with_names(
                     sources,
                     output,
-                    resolved.and_then(|plan| plan.name_pattern.as_ref()),
+                    name_pattern.as_ref(),
                     filter,
                     &input_limits,
                     &request.cancel,
-                )?;
+                )?
+                .leaving_out(&unread);
                 let mut summary = PlanSummary::default();
                 for archive in batch.archives() {
                     summary.added += archive.summary.added;
@@ -2705,21 +2726,24 @@ pub(super) fn execute(
             } else {
                 let inputs =
                     plan_filtered_archive_inputs(sources, filter, &input_limits, &request.cancel)?
-                        .for_formats_with(*links, *names);
+                        .for_formats_with(*links, *names)
+                        .leaving_out(&unread);
                 let summary = inputs.preview().summary();
                 (CreationPlan::Combined(Arc::new(inputs)), summary)
             };
-            let found = preset.as_ref().map(|preset| preset.run());
+            // Only a ZIP has write limits.
+            let contents = Contents::of(&plan, sources, !*unlimited, &request.cancel)?;
             Ok(Completed::CreationPlanned(
                 plan,
                 summary,
-                found.unwrap_or_default(),
+                Box::new(contents),
             ))
         }
         Task::CheckCreation {
             inputs,
             options,
             encrypted,
+            place,
         } => {
             // The ZIP write profile covers a ZIP only: another format has no
             // limits here.
@@ -2743,16 +2767,20 @@ pub(super) fn execute(
                     &request.cancel,
                 ),
             }?;
-            Ok(Completed::CreationChecked)
+            let found = place.as_ref().map(|place| place.run(&request.cancel));
+            Ok(Completed::CreationChecked(
+                found.transpose()?.unwrap_or_default(),
+            ))
         }
         Task::Create {
             inputs,
             destination,
             options,
-            encryption,
+            protection,
             mode,
             after,
         } => {
+            let encryption = protection.encryption()?;
             // The ZIP write profile covers a ZIP only: another format has no
             // limits here.
             let creation_limits = match options.format {
@@ -2770,13 +2798,13 @@ pub(super) fn execute(
                         batch,
                         destination,
                         options,
-                        encryption.as_deref(),
+                        encryption,
                         creation_limits,
                         &request.cancel,
                         &mut |sample| progress(JobProgress::CreationBatch(sample)),
                     )?;
                     if let Some(after) = after {
-                        after.wrote_each(&request.cancel);
+                        after.wrote_each(&created.archives, encryption, &request.cancel);
                     }
                     return Ok(Completed::CreatedBatch(created));
                 }
@@ -2785,22 +2813,28 @@ pub(super) fn execute(
                 .as_ref()
                 .map(|after| after.before_one(inputs, destination))
                 .transpose()?;
-            let created = arcforge_core::archive::create_archive_encrypted(
+            let created = arcforge_core::archive::create_and_open_archive(
                 inputs,
                 destination,
                 options,
-                encryption.as_deref(),
+                encryption,
                 creation_limits,
                 &request.cancel,
                 &mut |sample| progress(JobProgress::Creation(sample)),
             )?;
-            let path = created.snapshot.path().to_path_buf();
-            if let Some(after) = after {
-                after.wrote(&created.snapshot);
-            }
+            let path = created.report.file_to_open(destination).to_path_buf();
             // A published archive stays published even if a late cancel
             // arrives while preparing its first view.
-            let view = prepare_clean_view(created.snapshot.for_edition(request.edition()), *mode);
+            let view = match &created.snapshot {
+                Ok(snapshot) => {
+                    prepare_clean_view(snapshot.clone().for_edition(request.edition()), *mode)
+                        .map_err(NotOpened::from)
+                }
+                Err(reason) => Err(reason.clone()),
+            };
+            if let Some(after) = after {
+                after.wrote(&created.report, created.snapshot, destination, encryption);
+            }
             return Ok(Completed::Created {
                 report: created.report,
                 path,
@@ -4261,6 +4295,62 @@ mod tests {
                 memory: None,
             },
         }
+    }
+
+    fn reply_of(worker: &mut Worker, request: Request) -> Result<Reply, ArchiveError> {
+        let ticket = request.ticket;
+        worker.submit(request)?;
+        for _ in 0..6000 {
+            if let Some(reply) = (worker.poll()?.into_iter()).find(|reply| reply.ticket == ticket) {
+                return Ok(reply);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("the worker gave no answer");
+    }
+
+    fn lost<T>(result: &Result<T, ArchiveError>) -> bool {
+        matches!(result, Err(ArchiveError::Io(reason)) if reason == super::super::queue::LOST)
+    }
+
+    fn open_of(number: u64, file: PathBuf) -> Request {
+        let mut request = request(number);
+        if let Task::Open { path, .. } = &mut request.task {
+            *path = file;
+        }
+        request
+    }
+
+    /// A defect in the reader of one format ends the open of that file, and nothing
+    /// else.
+    #[test]
+    fn a_panic_ends_only_its_own_job() {
+        let new = || Worker::new(egui::Context::default(), Access::default()).unwrap();
+        let mut worker = new();
+        let broken = open_of(1, PANICS.into());
+        assert!(lost(&reply_of(&mut worker, broken).unwrap().result));
+        // The next one is answered as ever.
+        assert!(!lost(&reply_of(&mut worker, request(2)).unwrap().result));
+        // The worker for the other jobs is gone after a panic. The window is told, and
+        // starts a new one.
+        let mut broken = request(3);
+        broken.task = Task::TestFile {
+            path: PANICS.into(),
+        };
+        assert!(reply_of(&mut worker, broken).is_err());
+        assert!(!lost(&reply_of(&mut new(), request(4)).unwrap().result));
+    }
+
+    /// The index of these XZ streams has 4 bytes by their footers (#1137).
+    #[test]
+    fn an_xz_file_with_a_wrong_footer_opens() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("footer.xz");
+        let stream = b"\xfd7zXZ\0\0\x04\xe6\xd6\xb4\x46\0\0\0\0\xba\x65\xaf\xb6\0\0\0\0\0\x04YZ";
+        std::fs::write(&file, stream.repeat(2)).unwrap();
+        let mut worker = Worker::new(egui::Context::default(), Access::default()).unwrap();
+        let result = reply_of(&mut worker, open_of(1, file)).unwrap().result;
+        assert!(result.is_ok(), "{:?}", result.err());
     }
 
     #[test]

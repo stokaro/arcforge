@@ -149,6 +149,30 @@ fn inner_opens_an_entry_read_only_and_reports_its_nesting_path() {
     assert_eq!(fs::read(&outer).unwrap(), original);
 }
 
+/// A file system that ArcForge does not read has its name there as well
+/// (#1106).
+#[test]
+fn an_unread_image_inside_an_archive_has_its_name() {
+    let fixture = Fixture::new();
+    let mut swap = vec![0; 8192];
+    swap[1024] = 1;
+    swap[1028] = 9;
+    swap[4086..4096].copy_from_slice(b"SWAPSPACE2");
+    let outer = create_zip(&fixture.0, "outer.zip", &[("swap.img", &swap)]);
+    let output = cli("list", &outer, &["--inner", "0"]);
+    assert_eq!(output.status.code(), Some(4));
+    let message = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        message.contains("“swap.img” is a Linux swap space, which ArcForge cannot open yet."),
+        "{message}"
+    );
+    let output = cli("list", &outer, &["--json", "--inner", "0"]);
+    let value: Value = serde_json::from_slice(&output.stderr).unwrap();
+    let failure = &value["data"]["open_failure"];
+    assert_eq!(failure["kind"], "unsupported_format", "{value}");
+    assert_eq!(failure["format"], "Linux swap space");
+}
+
 /// An XAPK is a ZIP file with APK files, which are ZIP files too (#1053).
 #[test]
 fn a_package_inside_an_android_package_opens_tests_and_extracts() {

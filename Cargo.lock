@@ -405,10 +405,13 @@ dependencies = [
 [[package]]
 name = "arcforge-form"
 version = "0.4.0-dev"
+dependencies = [
+ "zeroize",
+]
 
 [[package]]
 name = "arcforge-lzma-rust2"
-version = "0.27.0+arcforge"
+version = "0.27.1+arcforge"
 dependencies = [
  "sha2 0.11.3",
 ]

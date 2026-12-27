@@ -8,8 +8,8 @@ use super::super::super::extraction::one_file;
 use super::super::super::{
     ArchiveError, ArchiveLimits, CancellationToken, EntryKind, EntryLink, ExtractionLimits,
     ExtractionSelection, ExtractionStatus, FilenamePolicy, IntegrityMode, NameProvenance,
-    SkipReason, StreamLimits, TestOutcome, extract_archive, open_archive, preview_entry,
-    test_archive,
+    SkipReason, StreamLimits, TestOutcome, TestReport, extract_archive, open_archive,
+    preview_entry, test_archive, test_opened_archive,
 };
 use super::super::pax::PaxRecord;
 use super::fixtures::{Folder, Header, Magic, Raw, open};
@@ -914,7 +914,7 @@ fn hash_gives_the_sha256_of_a_tar_that_records_no_checksum() {
 #[test]
 fn every_compressed_tar_suffix_opens_in_one_step() {
     use super::super::super::stream::{
-        CompressWriter, StreamFormat, StreamWriteOptions, lz4_tests,
+        CompressWriter, StreamFormat, StreamWriteOptions, lz4_tests, lzop_tests,
     };
 
     let tar = sample();
@@ -972,6 +972,16 @@ fn every_compressed_tar_suffix_opens_in_one_step() {
         ("a.tar.lz4", lz4.frame(&tar), "LZ4 stream"),
         ("a.tlz4", lz4.frame(&tar), "LZ4 stream"),
         ("b.tar.lz4", lz4_tests::legacy(&tar), "LZ4 stream"),
+        (
+            "a.tar.lzo",
+            lzop_tests::Writer::default().file(&tar),
+            "lzop file",
+        ),
+        (
+            "a.tzo",
+            lzop_tests::Writer::default().file(&tar),
+            "lzop file",
+        ),
         ("c.tar.zst", skippable(lz4.frame(&tar)), "LZ4 stream"),
         (
             "c.tar.lz4",
@@ -1134,4 +1144,61 @@ fn the_open_counts_what_it_read_and_a_preview_says_what_it_costs() {
             .bytes,
         b"last\n"
     );
+}
+
+/// The list of a compressed TAR needs the whole stream, so a test right after the
+/// open has nothing left to decode.
+#[test]
+fn a_test_right_after_the_open_decodes_a_compressed_tar_once() {
+    let folder = Folder::new();
+    let run = |bytes: &[u8], again: bool, mode| {
+        let snapshot = open(&folder.write("case.tar.gz", bytes)).unwrap();
+        let test = if again {
+            test_archive
+        } else {
+            test_opened_archive
+        };
+        let (limits, cancel) = (StreamLimits::default(), CancellationToken::new());
+        test(
+            &snapshot,
+            &BTreeSet::new(),
+            mode,
+            &limits,
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap()
+    };
+    let verdicts = |report: &TestReport| -> Vec<_> {
+        (report.entries.iter())
+            .map(|entry| (entry.entry_id, entry.verdict.clone()))
+            .collect()
+    };
+    let whole = gzip(&sample());
+    let (once, twice) = (
+        run(&whole, false, IntegrityMode::Test),
+        run(&whole, true, IntegrityMode::Test),
+    );
+    assert_eq!(once.outcome, TestOutcome::Verified);
+    assert_eq!((once.bytes_read, twice.bytes_read), (0, whole.len() as u64));
+    assert_eq!(verdicts(&once), verdicts(&twice));
+    assert_eq!(once.bytes_verified, twice.bytes_verified);
+    // A digest needs the data, and a TAR without compression has no check.
+    assert!(run(&whole, false, IntegrityMode::Sha256).bytes_read > 0);
+    let raw = run(&sample(), false, IntegrityMode::Test);
+    assert_eq!(raw.outcome, TestOutcome::Unverified);
+    assert!(raw.bytes_read > 0);
+    // Damage is found as before: a wrong check, and an end that is missing.
+    let mut wrong = whole.clone();
+    let at = wrong.len() - 6;
+    wrong[at] ^= 1;
+    for bytes in [&wrong[..], &whole[..whole.len() - 20]] {
+        let (once, twice) = (
+            run(bytes, false, IntegrityMode::Test),
+            run(bytes, true, IntegrityMode::Test),
+        );
+        assert_eq!(once.outcome, TestOutcome::Damaged);
+        assert_eq!(verdicts(&once), verdicts(&twice));
+        assert_eq!(once.archive_damage, twice.archive_damage);
+    }
 }

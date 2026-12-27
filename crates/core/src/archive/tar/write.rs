@@ -38,6 +38,9 @@ use super::super::inputs::tape::Tape;
 
 use super::super::clock::local_zone;
 use super::super::creation::CreationGuard;
+use super::super::creation::parts::{
+    PartsTarget, PublishedParts, check_room, joined, publish, write_through,
+};
 use super::super::destination::DestinationParent;
 pub(super) use super::super::free_space::SpaceChecked;
 use super::super::metadata_policy::{
@@ -46,7 +49,7 @@ use super::super::metadata_policy::{
 };
 use super::super::provider::{InputFolders, SourceStamp, StagingZip, check_zip_destination};
 use super::super::registry::{ArchiveProvider, ProviderSource, hold_published, snapshot_id};
-use super::super::source::ReadMeter;
+use super::super::source::{ReadMeter, ReadSource, SourceFile};
 use super::super::stream::{
     CompressWriter, KeptHeader, StreamFormat, StreamWriteOptions, check_write_options,
 };
@@ -101,7 +104,9 @@ impl TarWriteOptions {
                 StreamFormat::Brotli => "tar.br",
                 StreamFormat::Lzip => "tar.lz",
                 StreamFormat::Lz4 => "tar.lz4",
+                StreamFormat::Lzop => "tar.lzo",
                 StreamFormat::Compress => "tar.Z",
+                StreamFormat::Szdd => "tar.sz",
                 StreamFormat::DeflateRaw => "tar.deflate",
                 StreamFormat::Lzma2Raw => "tar.lzma2",
             },
@@ -979,85 +984,14 @@ fn write_tar<T>(
         bytes_total,
     };
     progress(sample);
-    let mut output = Output::new(
+    let (writer, expected) = write_members(
+        entries,
         BufWriter::with_capacity(128 * 1024, SpaceChecked::new(file.into_std())),
-        options.compression.as_ref(),
-        None,
+        options,
+        cancel,
+        &mut sample,
+        progress,
     )?;
-    let mut expected = if matches!(&entries, Items::Report(tape, _) if tape.can_spill()) {
-        Tape::new()
-    } else {
-        Tape::in_memory(count)
-    };
-    let mut input_folders = InputFolders::default();
-    entries.visit(cancel, |entry| {
-        cancel.check()?;
-        let spec = MemberSpec {
-            extended: sample.entries_done == 0,
-            ..spec(&entry, options.variant)
-        };
-        let headers = member_headers(options.variant, &spec).map_err(ArchiveError::Unsupported)?;
-        let row = if entry.input.directory {
-            input_folders.enter_directory(entry.input)?;
-            output.writer().write_all(&headers)?;
-            Expected {
-                name: entry.name,
-                kind: MemberKind::Directory,
-                size: 0,
-                crc32: None,
-                link: String::new(),
-            }
-        } else if entry.input.link.is_some() {
-            // The headers hold the planned target; the link must still have it.
-            let target = input_folders.verify_link(entry.input)?;
-            output.writer().write_all(&headers)?;
-            Expected {
-                name: entry.name,
-                kind: MemberKind::Symlink,
-                size: 0,
-                crc32: None,
-                link: target.to_owned(),
-            }
-        } else {
-            output.writer().write_all(&headers)?;
-            let mut copied = 0_u64;
-            let writer = output.writer();
-            let crc32 = input_folders.copy_verified(entry.input, cancel, |chunk| {
-                copied += chunk.len() as u64;
-                if copied > entry.input.size {
-                    return Err(io::Error::other("the file grew while it was read"));
-                }
-                writer.write_all(chunk)?;
-                sample.bytes_done += chunk.len() as u64;
-                progress(sample);
-                Ok(())
-            })?;
-            if copied != entry.input.size {
-                return Err(ArchiveError::InputUnavailable {
-                    path: entry.input.source.to_string_lossy().into_owned(),
-                    reason: "changed after it was added; add it again to save its current content"
-                        .into(),
-                });
-            }
-            output
-                .writer()
-                .write_all(&[0; BLOCK_BYTES][..data_padding(copied)])?;
-            Expected {
-                name: entry.name,
-                kind: MemberKind::File,
-                size: copied,
-                crc32: Some(crc32),
-                link: String::new(),
-            }
-        };
-        let heap = row.name.capacity() + row.link.capacity();
-        expected.push(row, heap)?;
-        sample.entries_done += 1;
-        progress(sample);
-        Ok(())
-    })?;
-    input_folders.finish()?;
-    let writer = output.finish()?;
     let file = writer
         .into_inner()
         .map_err(|error| ArchiveError::from(error.into_error()))?
@@ -1085,7 +1019,7 @@ fn write_tar<T>(
     }
     let stamp = SourceStamp::of(&staged)?;
     verify_stage(
-        &mut staged,
+        Staged::File(&mut staged),
         bytes_written,
         options.compression.map(|options| options.format),
         report_only.then_some(target.path.as_path()),
@@ -1136,6 +1070,170 @@ fn write_tar<T>(
     ))
 }
 
+/// Write the members of `entries` and the end of the archive into `sink`.
+/// Returns it with what each member must read back as.
+fn write_members<W: Write + Send + 'static>(
+    entries: Items<'_>,
+    sink: W,
+    options: &TarWriteOptions,
+    cancel: &CancellationToken,
+    sample: &mut CreateProgress,
+    progress: &mut dyn FnMut(CreateProgress),
+) -> Result<(W, Tape<Expected>), ArchiveError> {
+    let mut output = Output::new(sink, options.compression.as_ref(), None)?;
+    let mut expected = if matches!(&entries, Items::Report(tape, _) if tape.can_spill()) {
+        Tape::new()
+    } else {
+        Tape::in_memory(sample.entries_total as usize)
+    };
+    let mut input_folders = InputFolders::default();
+    entries.visit(cancel, |entry| {
+        cancel.check()?;
+        let spec = MemberSpec {
+            extended: sample.entries_done == 0,
+            ..spec(&entry, options.variant)
+        };
+        let headers = member_headers(options.variant, &spec).map_err(ArchiveError::Unsupported)?;
+        let row = if entry.input.directory {
+            input_folders.enter_directory(entry.input)?;
+            output.writer().write_all(&headers)?;
+            Expected {
+                name: entry.name,
+                kind: MemberKind::Directory,
+                size: 0,
+                crc32: None,
+                link: String::new(),
+            }
+        } else if entry.input.link.is_some() {
+            // The headers hold the planned target; the link must still have it.
+            let target = input_folders.verify_link(entry.input)?;
+            output.writer().write_all(&headers)?;
+            Expected {
+                name: entry.name,
+                kind: MemberKind::Symlink,
+                size: 0,
+                crc32: None,
+                link: target.to_owned(),
+            }
+        } else {
+            output.writer().write_all(&headers)?;
+            let mut copied = 0_u64;
+            let writer = output.writer();
+            let crc32 = input_folders.copy_verified(entry.input, cancel, |chunk| {
+                copied += chunk.len() as u64;
+                if copied > entry.input.size {
+                    return Err(io::Error::other("the file grew while it was read"));
+                }
+                writer.write_all(chunk)?;
+                sample.bytes_done += chunk.len() as u64;
+                progress(*sample);
+                Ok(())
+            })?;
+            if copied != entry.input.size {
+                return Err(ArchiveError::InputUnavailable {
+                    path: entry.input.source.to_string_lossy().into_owned(),
+                    reason: "changed after it was added; add it again to save its current content"
+                        .into(),
+                });
+            }
+            output
+                .writer()
+                .write_all(&[0; BLOCK_BYTES][..data_padding(copied)])?;
+            Expected {
+                name: entry.name,
+                kind: MemberKind::File,
+                size: copied,
+                crc32: Some(crc32),
+                link: String::new(),
+            }
+        };
+        let heap = row.name.capacity() + row.link.capacity();
+        expected.push(row, heap)?;
+        sample.entries_done += 1;
+        progress(*sample);
+        Ok(())
+    })?;
+    input_folders.finish()?;
+    Ok((output.finish()?, expected))
+}
+
+/// Write the planned inputs as a new TAR in the numbered parts of `place`.
+/// The parts are read back where they are, as one file, and are not opened
+/// again.
+#[allow(clippy::too_many_arguments)] // TAR configuration, as for one file.
+pub(in crate::archive) fn create_parts(
+    inputs: &NewArchiveInputs,
+    place: &PartsTarget,
+    options: &TarWriteOptions,
+    skip_problems: bool,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(CreateProgress),
+) -> Result<CreateReport, ArchiveError> {
+    let budget = WriteBudget::new("TAR creation", limits);
+    budget.run(cancel, |cancel| {
+        let entries = planned(inputs, options, skip_problems, cancel)?;
+        let plan = WritePlan::from_review(inputs, entries);
+        if options.compression.is_none() {
+            check_room(&place.target, plan.bytes)?;
+        }
+        let staging = StagingZip::new(&place.target)?;
+        let mut sample = CreateProgress {
+            phase: CreatePhase::Writing,
+            entries_done: 0,
+            entries_total: plan.count as u64,
+            bytes_done: 0,
+            bytes_total: plan.bytes,
+        };
+        progress(sample);
+        let (parts, expected) = write_through(&staging, place, cancel, |sink| {
+            write_members(plan.entries, sink, options, cancel, &mut sample, progress)
+        })?;
+        let bytes_written = PublishedParts::bytes(&parts);
+
+        sample.phase = CreatePhase::Verifying;
+        sample.entries_done = 0;
+        sample.bytes_done = 0;
+        progress(sample);
+        let source = joined(&staging, &parts, &place.set, cancel)?;
+        verify_stage(
+            Staged::Parts(&source),
+            bytes_written,
+            options.compression.map(|options| options.format),
+            None,
+            expected,
+            budget.meter(),
+            cancel,
+            &mut |done, bytes| {
+                sample.entries_done = done;
+                sample.bytes_done = bytes;
+                progress(sample);
+            },
+        )?;
+        source.check_unchanged()?;
+        drop(source);
+
+        sample.phase = CreatePhase::Publishing;
+        sample.entries_done = plan.count as u64;
+        progress(sample);
+        budget.check()?;
+        let published = publish(place, staging, &parts, cancel)?;
+        Ok(CreateReport {
+            destination: published.paths[0].to_string_lossy().into_owned(),
+            format: options.variant.id().into(),
+            files: plan.count - plan.folders - plan.links,
+            links: plan.links,
+            folders: plan.folders,
+            skipped: plan.skipped,
+            bytes_written,
+            volumes: published.paths,
+            recovery_volumes: Vec::new(),
+            self_extracting: None,
+            post_commit_warnings: published.warnings,
+        })
+    })
+}
+
 #[cfg(test)]
 type StageHook = Box<dyn FnOnce(&std::fs::File)>;
 
@@ -1170,7 +1268,7 @@ fn mismatch(what: impl std::fmt::Display) -> ArchiveError {
 /// the file does.
 #[allow(clippy::too_many_arguments)] // The exact stage, expected sequence and caller budget.
 fn verify_stage(
-    staged: &mut std::fs::File,
+    staged: Staged<'_>,
     bytes_written: u64,
     compression: Option<StreamFormat>,
     recognize: Option<&Path>,
@@ -1183,7 +1281,8 @@ fn verify_stage(
     // building the listing. For a report collect those facts here, so the
     // same decoder can validate the payload and walk the entire TAR once.
     let mut facts = None;
-    if let Some(path) = recognize {
+    let mut staged = staged;
+    if let (Some(path), Staged::File(staged)) = (recognize, &mut staged) {
         cancel.check()?;
         let (_, detected) = super::container(staged, path, meter)?;
         if detected != compression {
@@ -1218,20 +1317,34 @@ fn verify_stage(
     // Each read also counts against the write's own read limit, if any.
     let mut source = match compression {
         None => {
-            let mut input =
-                FileInput::new(staged.try_clone()?, bytes_written, budget)?.metered(meter);
+            let mut input = match staged {
+                Staged::File(file) => FileInput::new(file.try_clone()?, bytes_written, budget)?,
+                Staged::Parts(source) => {
+                    FileInput::new(SourceFile::set(source), bytes_written, budget)?
+                }
+            }
+            .metered(meter);
             // Every byte is read in order: in large reads, not a header
             // block at a time.
             input.read_through(bytes_written);
             Source::Raw(input)
         }
-        Some(format) => Source::Pipe(PipeInput::spawn_metered(
-            staged.try_clone()?,
-            format,
-            &budget,
-            facts.and_then(|facts| facts.dictionary_window),
-            Some(meter),
-        )?),
+        Some(format) => Source::Pipe(match staged {
+            Staged::File(file) => PipeInput::spawn_metered(
+                file.try_clone()?,
+                format,
+                &budget,
+                facts.and_then(|facts| facts.dictionary_window),
+                Some(meter),
+            )?,
+            Staged::Parts(source) => PipeInput::spawn_metered(
+                SourceFile::set(source),
+                format,
+                &budget,
+                facts.and_then(|facts| facts.dictionary_window),
+                Some(meter),
+            )?,
+        }),
     };
     let input: &mut dyn TarInput = match &mut source {
         Source::Raw(raw) => raw,
@@ -1306,6 +1419,12 @@ fn verify_stage(
         }
     }
     Ok(())
+}
+
+/// A written stage: one file, or the parts read as one.
+enum Staged<'a> {
+    File(&'a mut std::fs::File),
+    Parts(&'a Arc<dyn ReadSource>),
 }
 
 /// The input a verification reads.

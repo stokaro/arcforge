@@ -14,8 +14,10 @@ use super::super::registry::{
     ProviderSource,
 };
 use super::super::source::{
-    ReadMeter, SidecarAccess, SidecarKind, SidecarReference, SidecarRequest, open_regular,
+    ReadMeter, ReadSource, SidecarAccess, SidecarKind, SidecarReference, SidecarRequest,
+    SourceFile, open_regular, split,
 };
+use super::super::zip_metadata::policy::RESTORE_TIMES;
 use super::super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken,
     DownloadMark, EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind, EntryStream,
@@ -26,7 +28,8 @@ use super::super::{
 use super::decode::{ZstdDictionary, ZstdFrame, decode_with};
 use super::encode::{STREAM_CREATE_POLICY, STREAM_EXTRACT_POLICY};
 use super::{
-    DecodeBudget, Decoded, STREAM_PROVIDER, StreamFacts, StreamFormat, packed_game_name, read_facts,
+    DecodeBudget, Decoded, STREAM_PROVIDER, StreamFacts, StreamFormat, packed_game_name,
+    read_facts, szdd_name,
 };
 
 /// The bytes read to recognize a format and to fingerprint the source.
@@ -48,6 +51,9 @@ fn variant(format: StreamFormat) -> FormatCapabilities {
     ];
     let codec = vec![format.codec().to_owned()];
     let mut metadata_policies = vec![STREAM_EXTRACT_POLICY];
+    if format == StreamFormat::Gzip {
+        metadata_policies.push(RESTORE_TIMES);
+    }
     if format.writes() {
         operations.push(ArchiveCapability::Create);
         metadata_policies.insert(0, STREAM_CREATE_POLICY);
@@ -185,7 +191,26 @@ impl ArchiveProvider for StreamProvider {
         _password: Option<&super::super::ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
-        self.open_stream(source, limits, cancel, progress, None)
+        self.open_stream(source, None, limits, cancel, progress, None)
+    }
+
+    fn reads_sets(&self) -> bool {
+        true
+    }
+
+    fn open_set(
+        &self,
+        mut selected: ProviderSource,
+        set: Arc<dyn ReadSource>,
+        meter: &ReadMeter,
+        _policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _password: Option<&super::super::ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        selected.meter = meter.clone();
+        self.open_stream(selected, Some(set), limits, cancel, progress, None)
     }
 
     /// The file the user selected may name a Zstandard dictionary, which
@@ -207,16 +232,19 @@ impl ArchiveProvider for StreamProvider {
                 source, policy, limits, cancel, password, progress,
             ),
             ArchivePlacement::Whole => self
-                .open_stream(source, limits, cancel, progress, sidecars)
+                .open_stream(source, None, limits, cancel, progress, sidecars)
                 .map(Some),
         }
     }
 }
 
 impl StreamProvider {
+    /// Open the stream in the file of `source`, or in `set`, whose first
+    /// file that is.
     fn open_stream(
         &self,
         source: ProviderSource,
+        set: Option<Arc<dyn ReadSource>>,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
         progress: &OpenProgressSink,
@@ -224,11 +252,14 @@ impl StreamProvider {
     ) -> Result<OpenedArchive, ArchiveError> {
         let ProviderSource {
             path,
-            mut file,
+            file: pinned,
             meter,
         } = source;
-        let stamp = Stamp::of(&file)?;
-        let identity = Handle::from_file(file.try_clone()?)?;
+        let identity = Handle::from_file(pinned.try_clone()?)?;
+        let (mut file, stamp) = match &set {
+            Some(set) => (SourceFile::set(set), Stamp::of_set(set)),
+            None => (pinned.try_clone()?.into(), Stamp::of(&pinned)?),
+        };
         let mut head = Vec::new();
         if self.explicit.is_none() {
             (&mut file).take(HEAD_BYTES).read_to_end(&mut head)?;
@@ -240,7 +271,7 @@ impl StreamProvider {
             count: head.len() as u64,
             meter: &meter,
         };
-        let name = path
+        let name = split::joined_name(&path)
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
@@ -285,10 +316,12 @@ impl StreamProvider {
             }
             _ => None,
         };
-        let display = (format == StreamFormat::Gzip)
-            .then(|| packed_game_name(&name, &head[..]))
-            .flatten()
-            .unwrap_or_else(|| format.payload_name(&path));
+        let display = match format {
+            StreamFormat::Gzip => packed_game_name(&name, &head[..]),
+            StreamFormat::Szdd => szdd_name(&name, &head),
+            _ => None,
+        };
+        let display = display.unwrap_or_else(|| format.payload_name(&path));
         let name_hex = hex(display.as_bytes());
         let entry = ArchiveEntry {
             id: 0,
@@ -353,12 +386,13 @@ impl StreamProvider {
                 compressed_size: stamp.length,
                 uncompressed_size: facts.size.unwrap_or(0),
                 comment_hex: String::new(),
-                warnings: Vec::new(),
+                warnings: facts.warning.iter().cloned().collect(),
             },
             disabled: Vec::new(),
             session: Arc::new(StreamSession {
                 path,
-                pinned: file,
+                pinned,
+                set,
                 identity,
                 stamp,
                 facts,
@@ -482,11 +516,18 @@ impl Stamp {
             modified: metadata.modified().ok(),
         })
     }
+
+    fn of_set(set: &Arc<dyn ReadSource>) -> Self {
+        Self {
+            length: set.len(),
+            modified: set.joined_modified(),
+        }
+    }
 }
 
 /// Counts what a decode read, so a failed decode still spends its budget.
 struct Counted<'a> {
-    inner: &'a mut File,
+    inner: &'a mut SourceFile,
     count: u64,
     /// The source's meter, which gets each read as it is made.
     meter: &'a ReadMeter,
@@ -512,6 +553,9 @@ struct StreamSession {
     path: PathBuf,
     /// Keeps the opened source available for stamp checks and metadata.
     pinned: File,
+    /// The files that hold the stream, read where they are. `pinned` is the
+    /// one of them that was opened.
+    set: Option<Arc<dyn ReadSource>>,
     identity: Handle,
     stamp: Stamp,
     facts: StreamFacts,
@@ -582,7 +626,11 @@ impl StreamSession {
     /// Each operation needs its own cursor. Duplicating the pinned handle
     /// would share its seek position, so reopen and check identity before
     /// the operation reads any bytes.
-    fn open_checked_reader(&self) -> Result<File, ArchiveError> {
+    fn open_checked_reader(&self) -> Result<SourceFile, ArchiveError> {
+        if let Some(set) = &self.set {
+            set.check_unchanged()?;
+            return Ok(SourceFile::set(set));
+        }
         let file = open_regular(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
         let identity = file
             .try_clone()
@@ -591,13 +639,21 @@ impl StreamSession {
         if Stamp::of(&file)? != self.stamp || identity != self.identity {
             return Err(ArchiveError::SourceChanged);
         }
-        Ok(file)
+        Ok(file.into())
     }
 
     /// The file the operation read is unchanged, and the path still names
     /// the source this document opened.
-    fn check_unchanged(&self, held: &File) -> Result<(), ArchiveError> {
-        if Stamp::of(held)? != self.stamp {
+    fn check_unchanged(&self, held: &SourceFile) -> Result<(), ArchiveError> {
+        if let SourceFile::One(file) = held {
+            self.check_pinned(file)
+        } else {
+            self.open_checked_reader().map(drop)
+        }
+    }
+
+    fn check_pinned(&self, held: &File) -> Result<(), ArchiveError> {
+        if self.set.is_none() && Stamp::of(held)? != self.stamp {
             return Err(ArchiveError::SourceChanged);
         }
         self.open_checked_reader().map(drop)
@@ -704,7 +760,9 @@ impl StreamSession {
                     push("Largest code", format!("{} bits", window.trailing_zeros()));
                 }
                 StreamFormat::Bzip2 => push("Block size", format!("{window} bytes")),
-                StreamFormat::Lz4 => push("Block size", size_text(window)),
+                StreamFormat::Lz4 | StreamFormat::Lzop => {
+                    push("Block size", size_text(window));
+                }
                 StreamFormat::LzmaAlone | StreamFormat::Lzip | StreamFormat::Lzma2Raw => {
                     push("Dictionary", size_text(window));
                 }
@@ -809,14 +867,17 @@ impl ArchiveSession for StreamSession {
     }
 
     fn found_while_reading(&self) -> Vec<String> {
-        self.trailing()
-            .map(|at| {
-                format!(
-                    "Data that is not part of the {} follows it at byte {at}. It was left out.",
-                    self.facts.format.label()
-                )
-            })
+        let trailing = self.trailing().map(|at| {
+            format!(
+                "Data that is not part of the {} follows it at byte {at}. It was left out.",
+                self.facts.format.label()
+            )
+        });
+        self.facts
+            .warning
+            .clone()
             .into_iter()
+            .chain(trailing)
             .collect()
     }
 
@@ -882,7 +943,7 @@ impl ArchiveSession for StreamSession {
         cancel: &CancellationToken,
     ) -> Result<ArchiveStream<'a>, ArchiveError> {
         cancel.check()?;
-        self.check_unchanged(&self.pinned)?;
+        self.check_pinned(&self.pinned)?;
         Ok(Box::new(StreamEntries {
             session: self,
             limits: limits.clone(),
@@ -1099,7 +1160,7 @@ impl EntryStream for StreamEntries<'_> {
 
     fn finish(self: Box<Self>) -> Result<StreamTotals, ArchiveError> {
         self.check()?;
-        self.session.check_unchanged(&self.session.pinned)?;
+        self.session.check_pinned(&self.session.pinned)?;
         Ok(self.totals)
     }
 }

@@ -14,7 +14,7 @@ use super::provider::BudgetReader;
 use super::registry::{ArchivePlacement, ArchiveProvider, OpenedArchive, ProviderSource};
 use super::self_extracting::{self, Format};
 use super::source::{HostFile, ReadMeter, ReadSource, SidecarAccess, SourceSlice, SourceWindow};
-use super::zip_metadata::policy::EXTRACT_DEFAULT;
+use super::zip_metadata::policy::{EXTRACT_DEFAULT, RESTORE_TIMES_AND_PERMISSIONS};
 use super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken,
     FilenamePolicy, OpenProgressSink, ProviderDescriptor,
@@ -211,7 +211,7 @@ impl ArchiveProvider for LhaProvider {
                 encrypted_headers: false,
                 multi_disk: false,
                 solid_streams: false,
-                metadata_policies: vec![POLICY],
+                metadata_policies: vec![POLICY, RESTORE_TIMES_AND_PERMISSIONS],
                 write: false,
             }],
         }

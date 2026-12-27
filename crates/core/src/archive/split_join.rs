@@ -25,6 +25,7 @@ use super::free_space::{self, SpaceChecked};
 use super::provider::{SourceStamp, StagingZip};
 use super::source::split::{SplitName, open_split};
 use super::source::{FileKey, ReadSource, SidecarPolicy, TraversalBudget, TraversalLimits};
+use super::stamp::FileMark;
 use super::{ArchiveError, CancellationToken, WorkPhase, WorkProgressSink};
 
 const CHUNK: usize = 1 << 20;
@@ -54,14 +55,14 @@ fn hex(digest: &[u8]) -> String {
 fn read_back(
     staging: &StagingZip<'_>,
     name: &Path,
-    key: FileKey,
+    mark: &FileMark,
     length: u64,
     hasher: &mut Sha256,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(u64),
 ) -> Result<(), ArchiveError> {
     let mut file = staging.open_named(name)?;
-    if FileKey::of(&file)? != key {
+    if !mark.is(&file)? {
         return Err(ArchiveError::DestinationChanged);
     }
     let mut buffer = vec![0_u8; CHUNK];
@@ -166,8 +167,8 @@ pub fn split_file(
         // written through, and the handle closed: FAT on macOS numbers an
         // empty file provisionally, and a split of many parts must not
         // hold a handle for each.
-        let key = FileKey::of(&output.finish()?)?;
-        staged.push((leaf.clone(), key, length));
+        let mark = FileMark::of(&output.finish()?)?;
+        staged.push((leaf.clone(), mark, length));
     }
     // The input must have been one unchanged file throughout.
     if source.read(&mut buffer[..1])? != 0
@@ -180,10 +181,10 @@ pub fn split_file(
     // Every part reaches stable storage before any is published, flushed
     // once all are written rather than each as it is written: a full flush
     // per part costs a drive cache flush per part.
-    for (index, (leaf, key, _)) in staged.iter().enumerate() {
+    for (index, (leaf, mark, _)) in staged.iter().enumerate() {
         cancel.check()?;
         let file = staging.open_named_to_sync(leaf)?;
-        if FileKey::of(&file)? != *key {
+        if !mark.is(&file)? {
             return Err(ArchiveError::DestinationChanged);
         }
         crate::durable::sync_in_turn(&file, index + 1 == staged.len())?;
@@ -197,11 +198,11 @@ pub fn split_file(
     let digest = hasher.finalize();
     let mut check = Sha256::new();
     let mut verified = 0_u64;
-    for (index, (leaf, key, length)) in staged.iter().enumerate() {
+    for (index, (leaf, mark, length)) in staged.iter().enumerate() {
         read_back(
             &staging,
             leaf,
-            *key,
+            mark,
             *length,
             &mut check,
             cancel,
@@ -228,9 +229,9 @@ pub fn split_file(
         ));
     }
     cancel.check()?;
-    let files: Vec<(PathBuf, FileKey)> = staged
+    let files: Vec<(PathBuf, FileMark)> = staged
         .into_iter()
-        .map(|(leaf, key, _)| (leaf, key))
+        .map(|(leaf, mark, _)| (leaf, mark))
         .collect();
     staging.publish_all(&files)?;
     let _ = target.sync_parent();
@@ -265,9 +266,9 @@ pub fn join_parts(
     progress: &WorkProgressSink,
 ) -> Result<SplitReport, ArchiveError> {
     super::capabilities::require_creating()?;
-    let name = SplitName::parse(part).ok_or_else(|| {
+    let name = SplitName::of(part).ok_or_else(|| {
         ArchiveError::Unsupported(format!(
-            "“{}” is not named as a numbered part, such as name.zip.001",
+            "“{}” is not named as a numbered part, such as name.zip.001 or name.zip.aa",
             part.display()
         ))
     })?;
@@ -323,7 +324,7 @@ pub fn join_parts(
     // Taken once written, through the handle written: see split_file.
     let file = output.finish()?;
     crate::durable::sync_all(&file)?;
-    let key = FileKey::of(&file)?;
+    let mark = FileMark::of(&file)?;
     drop(file);
     joined.check_unchanged()?;
     let digest = hasher.finalize();
@@ -331,7 +332,7 @@ pub fn join_parts(
     read_back(
         &staging,
         &leaf,
-        key,
+        &mark,
         total,
         &mut check,
         cancel,
@@ -344,7 +345,7 @@ pub fn join_parts(
         ));
     }
     cancel.check()?;
-    staging.publish_all(&[(leaf, key)])?;
+    staging.publish_all(&[(leaf, mark)])?;
     let _ = target.sync_parent();
     Ok(SplitReport {
         written: vec![target.path.clone()],

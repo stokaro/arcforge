@@ -23,7 +23,7 @@ use crate::archive::registry::{
     ArchiveProvider, OpenedArchive, ProviderSource, SignatureProbe, SignatureRank,
 };
 use crate::archive::source::{HostFile, ReadSource};
-use crate::archive::zip_metadata::policy::EXTRACT_DEFAULT;
+use crate::archive::zip_metadata::policy::{EXTRACT_DEFAULT, RESTORE_TIMES};
 use crate::archive::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken, EntryId,
     EntryKind, FilenamePolicy, FormatCapabilities, FormatDetail, MetadataOperation, MetadataPolicy,
@@ -39,7 +39,7 @@ pub(in crate::archive) const APPLEDOUBLE: &str = "appledouble";
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Export the data fork with filesystem defaults. The resource fork and the Finder information follow the choice for macOS metadata.",
+    "Export the data fork with filesystem defaults. A date is restored only when selected. The resource fork and the Finder information follow the choice for macOS metadata.",
     &[EXTRACT_DEFAULT],
 );
 
@@ -71,7 +71,7 @@ impl MacFileProvider {
             encrypted_headers: false,
             multi_disk: false,
             solid_streams: false,
-            metadata_policies: vec![POLICY],
+            metadata_policies: vec![POLICY, RESTORE_TIMES],
             write: false,
         };
         ProviderDescriptor {

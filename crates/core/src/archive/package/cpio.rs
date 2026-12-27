@@ -1067,6 +1067,8 @@ const BEHIND_OTHER_DATA: &str = "has an archive behind other data, which is not 
 
 /// How much of data without a signature is searched for an archive.
 const SEARCHED: u64 = 16 * 1024 * 1024;
+/// How many streams in it are decoded for that.
+const LOOKED_AT: u32 = 100;
 
 /// What is at `start`, where the file has `head`. A whole archive can be lost here
 /// without a word, so only data that decodes well, or that looks like nothing that
@@ -1092,15 +1094,24 @@ fn rest_of(opening: &Opening<'_>, start: u64, head: &[u8]) -> Result<Rest, Archi
         // Linux does not unpack .Z, whose two bytes are in much other data.
         let format = stream_at(bytes).filter(|format| *format != StreamFormat::Compress);
         let Some(format) = format else {
-            // Other data has nine such bytes only by intent.
-            return Ok(bytes.starts_with(LZOP));
+            return Ok(false);
         };
         tried += 1;
-        // So many signatures are no accident either.
-        Ok(tried > 100 || starts_archive(opening, start + at, format)?)
+        if tried > LOOKED_AT {
+            return Ok(true);
+        }
+        // Other data can look like the signature of a stream, so damage says nothing.
+        match rest_of_stream(opening, start + at, format) {
+            Ok(rest) => Ok(matches!(rest, Rest::Archive(_) | Rest::Unread(..))),
+            Err(error) if told_at_end(&error) => Ok(false),
+            Err(error) => Err(error),
+        }
     })?;
     Ok(if found.header || found.last {
         unread("CPIO")
+    } else if tried > LOOKED_AT {
+        let many = "has many compressed streams that were not all looked at";
+        Rest::Unread(many.into(), None)
     } else if found.stream {
         Rest::Unread(BEHIND_OTHER_DATA.into(), None)
     } else {
@@ -1147,25 +1158,6 @@ fn stream_part(opening: &Opening<'_>, start: u64, format: StreamFormat) -> Part 
     Part::encoded(Window { start, length }, vec![Layer::Stream(format)])
 }
 
-/// Whether the stream at `start` begins with an archive. Other data can look like the
-/// signature of one.
-fn starts_archive(
-    opening: &Opening<'_>,
-    start: u64,
-    format: StreamFormat,
-) -> Result<bool, ArchiveError> {
-    let read = || {
-        let mut input = opening.open(&stream_part(opening, start, format))?;
-        let mut input = Returned::new(input.input());
-        input.skip_zeros(&mut |input| opening.report(input, true))?;
-        Ok(looks_like_header(input.peek(HEAD)?))
-    };
-    match read() {
-        Err(error) if told_at_end(&error) => Ok(false),
-        result => result,
-    }
-}
-
 /// The format of the stream that `head` starts.
 fn stream_at(head: &[u8]) -> Option<StreamFormat> {
     let name = if starts_lzma(head) { "next.lzma" } else { "" };
@@ -1187,14 +1179,10 @@ fn starts_lzma(head: &[u8]) -> bool {
     possible && dictionary >= 4096 && (size == u64::MAX || size < 1 << 38)
 }
 
-/// What the lzop program puts in front of its data.
-const LZOP: &[u8] = b"\x89LZO\x00\r\n\x1a\n";
-
-/// The format of a stream that Linux unpacks and this build does not read, or whose
-/// header is damaged.
+/// The format of a stream that Linux unpacks and whose header is damaged.
 fn unread_stream(head: &[u8]) -> Option<&'static str> {
     Some(match head {
-        [0x89, b'L', b'Z', b'O', ..] => "LZO",
+        [0x89, b'L', b'Z', b'O', ..] => "lzop",
         [0x1f, 0x8b, ..] => "gzip",
         [b'B', b'Z', b'h', b'1'..=b'9', ..] => "bzip2",
         [0xfd, b'7', b'z', b'X', b'Z', 0, ..] => "XZ",

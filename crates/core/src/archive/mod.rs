@@ -48,6 +48,7 @@ pub mod folder_volume;
 mod free_space;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod games;
+mod input_extras;
 mod inputs;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod installers;
@@ -62,6 +63,8 @@ mod lha;
 mod listing;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod lzfu;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod lzo;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod mc_tree;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
@@ -128,6 +131,7 @@ pub mod stream;
 pub mod support;
 pub mod tar;
 pub mod temporary;
+mod unread_images;
 mod utf8;
 #[cfg_attr(arcforge_variant = "unpacker-free", path = "wim/absent.rs")]
 pub mod wim;
@@ -184,6 +188,7 @@ pub use filter::*;
 #[cfg(target_os = "macos")]
 pub(crate) use folder::may_save;
 pub use free_space::{FREE_SPACE_RESERVE, check_room_in};
+pub use input_extras::InputExtras;
 pub use inputs::{
     ArchiveItem, InputAction, InputLimits, InputNames, InputPlan, InputRequest, InputSkip,
     KeepReason, LinkWarning, MAX_CLASSIC_FILE_BYTES, NO_STAGED_FILES, NewArchiveInputs,
@@ -192,6 +197,7 @@ pub use inputs::{
 };
 pub use integrity::{
     EntryVerdict, IntegrityMode, TestOutcome, TestProgress, TestReport, TestedEntry, test_archive,
+    test_opened_archive,
 };
 pub use inventory::{InventoryError, write_archive_inventory};
 pub use listing::*;
@@ -216,7 +222,9 @@ pub use positioned::{
 };
 pub use preview_host::*;
 pub use preview_model::*;
-pub use provider::DownloadMark;
+pub use provider::{
+    AddZipEntryError, DownloadMark, NewZipEntry, WrittenZipEntry, ZipEntries, ZipEntriesSummary,
+};
 pub use recovery::{RECOVERED, RECOVERED_FORMAT, scan_entries, scan_entries_with_progress};
 pub use registry::*;
 pub use registry::{
@@ -1213,6 +1221,12 @@ pub enum ArchiveError {
     /// The filter for an extraction takes none of the selected entries.
     FilterTakesNothing,
     DestinationExists(String),
+    /// Parts of an earlier archive with the same name are where the parts of
+    /// a new one go. Nothing replaces them, and one that stays would be read
+    /// as a part of the new archive.
+    EarlierVolumes {
+        paths: Vec<String>,
+    },
     DestinationChanged,
     /// Extraction into an existing folder stopped before writing because
     /// these outputs exist and their choice is Stop, or does not apply to
@@ -1250,6 +1264,12 @@ pub enum ArchiveError {
     /// Nothing was allocated for it. Work the user starts may go on once
     /// the user agrees ([`DecoderMemory::Agreed`]) or sets a larger bound.
     MemoryNeeded {
+        needed: u64,
+        limit: MemoryLimit,
+    },
+    /// The same for the method that compresses a new entry. A lower level or
+    /// another method needs less.
+    EncoderMemoryNeeded {
         needed: u64,
         limit: MemoryLimit,
     },
@@ -1322,6 +1342,9 @@ pub enum ArchiveError {
         native: Box<std::ffi::OsString>,
     },
 }
+
+/// The files that [`ArchiveError::EarlierVolumes`] names in its text.
+const EARLIER_VOLUMES_NAMED: usize = 3;
 
 impl fmt::Display for ArchiveError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -1432,6 +1455,16 @@ impl fmt::Display for ArchiveError {
             Self::DestinationExists(path) => {
                 write!(f, "destination already exists: {}", Quoted(path))
             }
+            Self::EarlierVolumes { paths } => {
+                f.write_str("the folder has parts of an earlier archive with this name: ")?;
+                for (index, path) in paths.iter().take(EARLIER_VOLUMES_NAMED).enumerate() {
+                    write!(f, "{}{}", if index == 0 { "" } else { ", " }, Quoted(path))?;
+                }
+                if paths.len() > EARLIER_VOLUMES_NAMED {
+                    write!(f, " and {} more", paths.len() - EARLIER_VOLUMES_NAMED)?;
+                }
+                f.write_str(". They would break the new archive. Move them away or choose another name")
+            }
             Self::DestinationChanged => f.write_str("destination changed during the operation"),
             Self::OutputConflicts { count, paths } => {
                 let named = paths
@@ -1473,6 +1506,22 @@ impl fmt::Display for ArchiveError {
                 free_space::size_label(*available),
                 free_space::size_label(*reserve),
             ),
+            Self::EncoderMemoryNeeded { needed, limit } => {
+                let (needed, bound) = memory::memory_labels(*needed, limit.bytes());
+                write!(f, "compressing needs {needed} of memory at this level, ")?;
+                match limit {
+                    MemoryLimit::Available { .. } => write!(f, "and {bound} is available now"),
+                    MemoryLimit::Unmeasured { .. } => write!(
+                        f,
+                        "and the memory available could not be measured; without that, work takes no more than {bound}"
+                    ),
+                    MemoryLimit::Allowed { .. }
+                    | MemoryLimit::Background { .. }
+                    | MemoryLimit::Unasked { .. } => {
+                        write!(f, "more than the {bound} allowed")
+                    }
+                }
+            }
             Self::MemoryNeeded { needed, limit } => {
                 let (needed, bound) = memory::memory_labels(*needed, limit.bytes());
                 match limit {
@@ -1626,6 +1675,10 @@ fn refused_by_decoder(error: &std::io::Error) -> bool {
     }
 }
 
+/// What a write says at the largest file that the file system, or a limit
+/// of the process, allows.
+const FILE_TOO_LARGE: &str = "the file is too large: its file system, or a limit set for this program, holds no more; FAT32 ends at 4 GiB";
+
 impl From<std::io::Error> for ArchiveError {
     fn from(error: std::io::Error) -> Self {
         if let Some(typed) = error
@@ -1638,6 +1691,7 @@ impl From<std::io::Error> for ArchiveError {
             std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::InvalidData => {
                 Self::InvalidArchive(error.to_string())
             }
+            std::io::ErrorKind::FileTooLarge => Self::Io(FILE_TOO_LARGE.into()),
             _ => Self::Io(error.to_string()),
         }
     }

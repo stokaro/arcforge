@@ -10,7 +10,7 @@ use super::provider::BudgetReader;
 use super::registry::{ArchivePlacement, ArchiveProvider, OpenedArchive, ProviderSource};
 use super::self_extracting::{self, Format};
 use super::source::{HostFile, ReadMeter, ReadSource, SidecarAccess, SourceSlice, SourceWindow};
-use super::zip_metadata::policy::EXTRACT_DEFAULT;
+use super::zip_metadata::policy::{EXTRACT_DEFAULT, RESTORE_TIMES};
 use super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken,
     FilenamePolicy, FormatCapabilities, MetadataOperation, MetadataPolicy, OpenProgressSink,
@@ -45,7 +45,7 @@ const EXTENSIONS: [&str; 3] = ["arc", "ark", "pak"];
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extract files with filesystem defaults. ARC times have no time zone, so they are shown and not restored.",
+    "Extract files with filesystem defaults. Times are restored only when selected.",
     &[EXTRACT_DEFAULT],
 );
 
@@ -120,7 +120,7 @@ impl ArchiveProvider for ArcProvider {
                 encrypted_headers: false,
                 multi_disk: false,
                 solid_streams: false,
-                metadata_policies: vec![POLICY],
+                metadata_policies: vec![POLICY, RESTORE_TIMES],
                 write: false,
             }],
         }

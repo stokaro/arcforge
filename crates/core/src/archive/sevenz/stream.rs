@@ -53,6 +53,12 @@ impl Session {
         cancel: &CancellationToken,
     ) -> Result<BudgetReader, ArchiveError> {
         cancel.check()?;
+        if let Binding::Parts(source) = binding {
+            let mut reader =
+                BudgetReader::over_source(std::sync::Arc::clone(source), meter, limits, cancel);
+            self.verify(&mut reader, binding, limits)?;
+            return Ok(reader);
+        }
         let file = binding.open()?;
         if SourceStamp::read(&file)? != self.stamp
             || same_file::Handle::from_file(file.try_clone()?)? != self.identity
@@ -294,7 +300,7 @@ impl ArchiveSession for Session {
         // document cannot pick it up before this check has passed.
         let key = Password::new(password)?;
         let mut entries = self.entries(
-            Binding::Archive(&self.path),
+            self.binding(),
             limits,
             &self.stream_read_limits(limits),
             limits.max_read_bytes,
@@ -493,7 +499,7 @@ impl ArchiveSession for Session {
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
     ) -> Result<(), ArchiveError> {
-        self.open_reader(Binding::Archive(&self.path), limits, None, cancel)
+        self.open_reader(self.binding(), limits, None, cancel)
             .map(drop)
     }
 
@@ -587,7 +593,7 @@ impl ArchiveSession for Session {
             decoder_memory: limits.decoder_memory,
         };
         let mut entries = self.entries(
-            Binding::Archive(&self.path),
+            self.binding(),
             &preview_limits,
             limits,
             limits.max_preview_compressed_bytes,
@@ -635,7 +641,7 @@ impl ArchiveSession for Session {
         limits: &StreamLimits,
         cancel: &CancellationToken,
     ) -> Result<ArchiveStream<'a>, ArchiveError> {
-        self.stream_for(Binding::Archive(&self.path), limits, None, cancel)
+        self.stream_for(self.binding(), limits, None, cancel)
     }
 }
 
@@ -1313,6 +1319,10 @@ impl EntryStream for Entries<'_> {
     }
 
     fn download_mark(&self) -> Result<Option<DownloadMark>, ArchiveError> {
+        if self.session.set.is_some() {
+            let file = self.session.identity.as_file();
+            return Ok(DownloadMark::read(file, &self.session.path)?);
+        }
         Ok(DownloadMark::read(
             self.input.reader.borrow().one_file()?,
             &self.session.path,

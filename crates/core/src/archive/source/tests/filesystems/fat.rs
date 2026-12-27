@@ -134,12 +134,12 @@ fn short_names_are_read_in_the_encoding_that_is_chosen() {
         .unwrap();
     for (bits, name) in [(8, "рак.TXT"), (16, "РАК.txt"), (24, "рак.txt")] {
         data[at + 12] = bits;
-        let doc = in_encoding(&f.write("volume", &data), "cp866");
+        let doc = in_encoding(&f.write("letters", &data), "cp866");
         assert!(names(&doc).contains(&name.to_owned()), "{name}");
     }
     // The first byte 0xE5 is the mark of a free record, so 5 stands for it.
     data[at] = 5;
-    let doc = in_encoding(&f.write("volume", &data), "cp866");
+    let doc = in_encoding(&f.write("mark", &data), "cp866");
     assert!(
         names(&doc).contains(&"хак.txt".to_owned()),
         "{:?}",
@@ -309,7 +309,7 @@ fn what_is_wrong_with_one_item_of_a_fat_volume_leaves_the_others_alone() {
 }
 
 /// Bytes without any order, the same in each run.
-fn noise(len: usize) -> Vec<u8> {
+pub(super) fn noise(len: usize) -> Vec<u8> {
     let mut state = 0x2545_f491u32;
     let mut next = || {
         state ^= state << 13;

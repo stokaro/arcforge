@@ -49,6 +49,7 @@ use super::super::source::{
     FileKey, PartFile, Parts, SidecarKind, SidecarPolicy, SidecarReference, SidecarResolver,
     TraversalBudget, TraversalLimits,
 };
+use super::super::stamp::FileMark;
 use super::super::{ArchiveError, ArchivePassword, CancellationToken, WorkPhase, WorkProgressSink};
 use super::map_error;
 use super::reports::{
@@ -175,13 +176,13 @@ fn pass_error(
 /// one opened again must be the file that was written.
 pub(super) struct StagedVolumes<'s, 'a> {
     staging: &'s StagingZip<'a>,
-    volumes: Vec<(PathBuf, FileKey)>,
+    volumes: Vec<(PathBuf, FileMark)>,
     open: Vec<(usize, File)>,
     failure: Option<ArchiveError>,
 }
 
 impl<'s, 'a> StagedVolumes<'s, 'a> {
-    pub(super) fn new(staging: &'s StagingZip<'a>, volumes: Vec<(PathBuf, FileKey)>) -> Self {
+    pub(super) fn new(staging: &'s StagingZip<'a>, volumes: Vec<(PathBuf, FileMark)>) -> Self {
         Self {
             staging,
             volumes,
@@ -195,12 +196,12 @@ impl<'s, 'a> StagedVolumes<'s, 'a> {
             let held = self.open.remove(at);
             self.open.push(held);
         } else {
-            let (name, key) = self
+            let (name, mark) = self
                 .volumes
                 .get(volume)
                 .ok_or_else(|| ArchiveError::Io("rars read a volume the set lacks".into()))?;
             let file = self.staging.open_named(name)?;
-            if FileKey::of(&file)? != *key {
+            if !mark.is(&file)? {
                 return Err(ArchiveError::DestinationChanged);
             }
             if self.open.len() >= super::super::source::MAX_OPEN_PARTS {
@@ -245,12 +246,12 @@ pub(super) fn recovery_volume_names(first: &Path, count: usize) -> Option<Vec<Pa
 /// and the bytes there are to read.
 pub(super) fn write_recovery_volumes(
     staging: &StagingZip<'_>,
-    volumes: &[(PathBuf, FileKey, u64)],
+    volumes: &[(PathBuf, FileMark, u64)],
     names: &[PathBuf],
     space: &SpaceWatch,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(u64, u64),
-) -> Result<Vec<(PathBuf, FileKey)>, ArchiveError> {
+) -> Result<Vec<(PathBuf, FileMark)>, ArchiveError> {
     if volumes.len() + names.len() > REV5_MAX_VOLUMES {
         return Err(ArchiveError::Unsupported(format!(
             "a set of {} volumes can have at most {} recovery volumes; choose fewer, or larger volumes",
@@ -263,7 +264,7 @@ pub(super) fn write_recovery_volumes(
         staging,
         volumes
             .iter()
-            .map(|(name, key, _)| (name.clone(), *key))
+            .map(|(name, mark, _)| (name.clone(), mark.clone()))
             .collect(),
     );
     let mut outputs = names
@@ -297,14 +298,14 @@ pub(super) fn write_recovery_volumes(
     for (index, (output, name)) in outputs.into_iter().zip(names).enumerate() {
         let file = output.file.finish()?;
         crate::durable::sync_in_turn(&file, index + 1 == count)?;
-        staged.push((name.clone(), FileKey::of(&file)?, file.metadata()?.len()));
+        staged.push((name.clone(), FileMark::of(&file)?, file.metadata()?.len()));
     }
     // Read back: each one's own checksum, and the set it records.
     let mut back = StagedVolumes::new(
         staging,
         staged
             .iter()
-            .map(|(name, key, _)| (name.clone(), *key))
+            .map(|(name, mark, _)| (name.clone(), mark.clone()))
             .collect(),
     );
     for (index, (name, _, length)) in staged.iter().enumerate() {
@@ -1009,16 +1010,16 @@ pub fn rebuild_rar_volume_set(
         if length != lengths[place] {
             return Err(ArchiveError::DestinationChanged);
         }
-        staged.push((PathBuf::from(name), FileKey::of(&file)?, length));
+        staged.push((PathBuf::from(name), FileMark::of(&file)?, length));
     }
     // Check the set again with the staged volumes in their places: each
     // must now be as the recovery volumes record it.
     let mut again: Vec<Option<StagedFile>> = (0..checked.set.data_count).map(|_| None).collect();
     let mut again_lengths = vec![None; checked.set.data_count];
-    for (&index, (name, key, length)) in rebuilt.iter().zip(&staged) {
+    for (&index, (name, mark, length)) in rebuilt.iter().zip(&staged) {
         again[index] = Some(StagedFile {
             path: staging.named_path(name),
-            key: *key,
+            mark: mark.clone(),
         });
         again_lengths[index] = Some(*length);
     }
@@ -1053,9 +1054,9 @@ pub fn rebuild_rar_volume_set(
     }
     checked.found.parts.check_unchanged()?;
     cancel.check()?;
-    let linked: Vec<(PathBuf, FileKey)> = staged
+    let linked: Vec<(PathBuf, FileMark)> = staged
         .iter()
-        .map(|(name, key, _)| (name.clone(), *key))
+        .map(|(name, mark, _)| (name.clone(), mark.clone()))
         .collect();
     staging.publish_all(&linked)?;
     let warning = target.sync_parent().err().map(|error| {
@@ -1077,7 +1078,7 @@ pub fn rebuild_rar_volume_set(
 
 struct StagedFile {
     path: PathBuf,
-    key: FileKey,
+    mark: FileMark,
 }
 
 /// Rebuilt volumes in the stage, read back by their place in the set.
@@ -1100,7 +1101,7 @@ impl VolumeReader for StagedFiles<'_, '_> {
                 .file_name()
                 .ok_or_else(|| ArchiveError::Io("a staged volume has no name".into()))?;
             let mut file = self.staging.open_named(Path::new(name))?;
-            if FileKey::of(&file)? != staged.key {
+            if !staged.mark.is(&file)? {
                 return Err(ArchiveError::DestinationChanged);
             }
             file.seek(SeekFrom::Start(offset))?;
@@ -1169,10 +1170,14 @@ fn watched<T: Send>(
     work: impl FnOnce(&ReadCancellation) -> rars::Result<T> + Send,
 ) -> rars::Result<T> {
     let token = ReadCancellation::new();
+    #[cfg(test)]
+    let forgotten = crate::archive::stamp::FORGOTTEN.get();
     std::thread::scope(|scope| {
         let (done, finished) = mpsc::channel::<()>();
         let token = &token;
         let worker = scope.spawn(move || {
+            #[cfg(test)]
+            crate::archive::stamp::FORGOTTEN.set(forgotten);
             let result = work(token);
             drop(done);
             result
@@ -1294,12 +1299,12 @@ pub fn repair_rar(
     let report = repaired.map_err(|error| repair_error(source, &error))?;
     let written = staging.open_named_to_sync(&leaf)?;
     crate::durable::sync_all(&written)?;
-    let key = FileKey::of(&written)?;
+    let mark = FileMark::of(&written)?;
     let bytes = written.metadata()?.len();
     drop(written);
     // Check the copy: its recovery record finds nothing to repair.
     let copy = staging.open_named(&leaf)?;
-    if FileKey::of(&copy)? != key {
+    if !mark.is(&copy)? {
         return Err(ArchiveError::DestinationChanged);
     }
     read.store(0, Ordering::Relaxed);
@@ -1353,7 +1358,7 @@ pub fn repair_rar(
         return Err(ArchiveError::SourceChanged);
     }
     cancel.check()?;
-    staging.publish_all(&[(leaf, key)])?;
+    staging.publish_all(&[(leaf, mark)])?;
     let warning = target.sync_parent().err().map(|error| {
         format!("the repaired copy is published, but flushing its folder entry failed: {error}")
     });

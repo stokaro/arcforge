@@ -6,6 +6,8 @@ use serde::Serialize;
 use super::CreateOptions;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 use super::{CreateCompression, CreateFormat};
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+use crate::archive::stream::{zip_encoder_memory, zip_lzma_dictionary};
 
 /// The active choice, a fixed property, or the reason there is no control.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -40,9 +42,7 @@ pub struct CompressionPlan {
     pub chunk_bytes: Option<u64>,
 }
 
-const NO_VOLUMES: WriterControl<u64> = WriterControl::Unavailable(
-    "This writer creates one file. Split parts are a separate operation.",
-);
+const ONE_FILE: &str = "The archive is one file. Choose a part size to write it in parts.";
 const STORED: &str = "Stored files do not use a compressor.";
 
 #[cfg(arcforge_variant = "unpacker-free")]
@@ -67,18 +67,30 @@ impl CreateOptions {
             threads: Fixed(1),
             thread_scope: "file",
             solid_block_bytes: Unavailable("ZIP stores each file independently."),
-            volume_bytes: NO_VOLUMES,
+            volume_bytes: match (self.format.volumes_problem(), self.volumes()) {
+                (Some(problem), _) => Unavailable(problem),
+                (None, Some(volumes)) => Selectable(volumes.size),
+                (None, None) => Unavailable(ONE_FILE),
+            },
             can_encrypt_names: false,
             encoder_memory_bytes: None,
             chunk_bytes: None,
         };
         match self.format {
             CreateFormat::Zip => {
-                if let CreateCompression::Deflate { level } = self.compression {
-                    plan.method = "Deflate";
-                    plan.level = Selectable(level);
-                    plan.dictionary_bytes = Fixed(32 * 1024);
-                }
+                (plan.method, plan.level) = match self.compression {
+                    CreateCompression::Stored => (plan.method, plan.level),
+                    CreateCompression::Deflate { level } => ("Deflate", Selectable(level)),
+                    CreateCompression::Bzip2 { level } => ("bzip2", Selectable(level)),
+                    CreateCompression::Lzma { level } => ("LZMA", Selectable(level)),
+                };
+                plan.dictionary_bytes = match self.compression {
+                    CreateCompression::Stored => plan.dictionary_bytes,
+                    CreateCompression::Deflate { .. } => Fixed(32 * 1024),
+                    CreateCompression::Bzip2 { level } => Fixed(u64::from(level) * 100_000),
+                    CreateCompression::Lzma { level } => Fixed(zip_lzma_dictionary(level)),
+                };
+                plan.encoder_memory_bytes = zip_encoder_memory(self.compression, None);
             }
             CreateFormat::SevenZip(options) => {
                 if options.tuning_problems().next().is_some() {
@@ -129,7 +141,7 @@ impl CompressionPlan {
             }
             WriterControl::Unavailable(_) => {}
         }
-        if self.thread_scope == "file" && matches!(self.dictionary_bytes, Fixed(_)) {
+        if self.method == "Deflate" {
             text.push_str(", one thread per file. Multiple files can compress in parallel");
         } else if let Fixed(1) | Selectable(1) = self.threads {
             text.push_str(", one thread");

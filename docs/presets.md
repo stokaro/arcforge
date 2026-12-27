@@ -27,8 +27,10 @@ Three rules follow from that:
 
 A preset fills in what the window would otherwise ask. Everything can still be changed there, and nothing is written before you start the operation:
 
-- **A new archive** asks for the files as always. Its review then names the preset, the filter, the place of the new archive and what follows. With a folder in the preset the review has **Create Archive** in place of **Choose Destination…**, which moves into **Options…**. If the name is taken, the save panel asks for another one. **Skip Actions Afterward** in **Options…** leaves the actions out this once. If the new format cannot use the preset’s password, the review pauses creation. Choose ZIP, 7z or RAR, or select **Options… → No Password**. ZIP protects the file contents and leaves names visible. To hide names, choose 7z or RAR. To keep ZIP and accept visible names, choose **Options… → Password… → Encrypt Files…**.
+- **A new archive** opens New Archive with every page filled in. The page **Purpose** names the preset, and another one or none can be chosen there. A preset with a folder saves there; if the name is taken, Create asks and offers a free one. The actions afterward are on the page **Save** and can be turned off for this archive. If the format cannot use the preset’s password, Create is off, and the page **Protection** offers a format that can, or no password. ZIP protects the file contents and leaves names visible. To hide names, choose 7z or RAR.
 - **An extraction** opens its window with the folder and the choices of the preset, and names the preset, the filter and what follows. The choices are gone with that extraction: the next one starts with what you chose before. A preset that says whether times and permissions are restored answers the question about metadata. Entries that stay out because the filter needs a value the archive does not have are counted in the result. **Extract…** in [Select by Filter](filters.md#in-the-window) leaves out the filter of the default preset and uses its other choices, so it extracts what you saw in the list.
+
+**Save as Preset…** at the end of the page **Save** in New Archive makes a preset from the choices in the window. It leaves out the password; the preset asks for one.
 
 One preset of each kind can be the default, on its page in Settings or with `afc preset default`. **New Archive…**, **Extract All…** and **Extract Selected…** start with it, and **No Preset** in the menus starts without it.
 
@@ -150,7 +152,7 @@ A newer ArcForge on the same computer may have saved presets this one cannot rea
 
 ## The JSON of a preset
 
-`version` and `kind` (`create` or `extract`) are required. ArcForge reads versions 1 to 3. A creation preset with a name pattern needs version 2, and an extraction preset that asks about macOS metadata needs version 3. Without them a preset has version 1. The transfer file around the presets stays at version 1. An older reader refuses to import a preset of a version that it does not know, and preserves an existing one in Settings without using it.
+`version` and `kind` (`create` or `extract`) are required. ArcForge reads versions 1 to 4. A creation preset with a name pattern needs version 2, an extraction preset that asks about macOS metadata version 3, and a creation preset with volumes for another format than RAR version 4. Without them a preset has version 1. The transfer file around the presets stays at version 1. An older reader refuses to import a preset of a version that it does not know, and preserves an existing one in Settings without using it.
 
 For both kinds:
 
@@ -176,7 +178,8 @@ For `create`:
 | `dictionary_size` | 7z LZMA2 dictionary ceiling in bytes, a power of two from 4,096 to 16,777,216 |
 | `threads` | Maximum LZMA2 workers for a 7z block, 1 through 4 |
 | `solid_block_size` | Group whole files up to this many bytes, 1 through 268,435,456. Requires 7z with `solid` set to `true`. |
-| `volume_size` | RAR: the most bytes of a volume |
+| `volume_size` | The most bytes of a volume, for [an archive in several files](zip-browser.md#archives-in-volumes). From 65,536 on, or any size for RAR. Another format than RAR makes the preset version 4 |
+| `volume_kind` | ZIP: `native` for a split ZIP (`.z01`, `.zip`), the default, or `numbered` (`.zip.001`). Version 4 |
 | `recovery_record` | RAR: percent of the archive |
 | `recovery_volumes` | RAR 5 volume sets: `{"count": N}` or `{"percent": N}` |
 | `outputs` | `one` archive, or one for `each` selected item |
@@ -202,7 +205,7 @@ For `extract`:
 
 ### Names in a folder the preset chose
 
-On the **General** page of a creation preset, leave **Name pattern** blank to keep the usual names. To add a prefix or suffix, include `{name}` exactly once. For a pattern, ArcForge uses the same Unicode spelling (NFC) for the source name in both output modes. It appends the extension for the chosen format. In the review, check the proposed name or the list of separate outputs. A filename entered in the Save panel or supplied to `afc create` takes precedence. For separate outputs, an explicit path chooses the destination folder and the pattern still names each file.
+On the **General** page of a creation preset, leave **Name pattern** blank to keep the usual names. To add a prefix or suffix, include `{name}` exactly once. For a pattern, ArcForge uses the same Unicode spelling (NFC) for the source name in both output modes. It appends the extension for the chosen format. The page **Save** shows the proposed name. A name entered there or supplied to `afc create` takes precedence. For separate outputs, an explicit path chooses the destination folder and the pattern still names each file.
 
 For example, save this transfer file as `weekly.json`.
 

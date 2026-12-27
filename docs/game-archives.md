@@ -17,8 +17,12 @@ without another program:
 
 The desktop and the CLI use the same read-only `game-archives-rs` provider. It
 works the same on macOS, Windows and Linux. The contents of a file decide its
-format, and the extension alone never does. Quake PAK and WAD files have a reader
-of their own, described in the [research](research/game-archives.md#stored-resources-in-arcforge).
+format, and the extension alone never does. PAK and WAD files of Quake and Doom have
+a reader of their own, described in the [research](research/game-archives.md#stored-resources-in-arcforge).
+
+The WAD files of Doom (`IWAD` and `PWAD`) and of the games on its engine list their
+lumps in one row, and each map repeats the same names. ArcForge shows a map as a
+folder with its lumps (#1106). A lump has the name `NAME.lmp` and is not converted.
 
 Other programs use the same extensions, so ArcForge does not register these file
 types with the system. Its own Files list shows `.vpk`, `.bsp`, `.vp`, `.sga` and
@@ -119,7 +123,7 @@ FreeSpace, FreeSpace 2 and FreeSpace Open keep their files in VP archives
 (`.vp`).
 
 - **Files** are listed in their folders with their dates, which are in UTC. The
-  dates are shown and not restored. Names have no recorded encoding. An empty
+  dates can be restored. Names have no recorded encoding. An empty
   file cannot be stored in this format: a row without data is a folder.
 - **Damage.** When a row of the list is damaged, the files before it are shown,
   with a warning.

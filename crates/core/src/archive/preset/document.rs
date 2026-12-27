@@ -15,17 +15,21 @@ use crate::archive::credentials::CredentialId;
 use crate::archive::post_action::{self, PostActionPlan};
 use crate::archive::rar::RarRecoveryVolumes;
 use crate::archive::tar::TarVariant;
-use crate::archive::{AppleDoubleChoice, ConflictChoice, FilterRules, Placement, escape_display};
+use crate::archive::{
+    AppleDoubleChoice, ConflictChoice, FilterRules, Placement, VolumeKind, escape_display,
+};
 use crate::settings::AppleDoublePolicy;
 
 /// The newest version this ArcForge reads. A preset has the lowest version
 /// that has all it uses. Older ArcForge versions preserve a newer one
 /// opaquely.
-pub const PRESET_VERSION: u32 = ASK_APPLE_DOUBLE_VERSION;
+pub const PRESET_VERSION: u32 = VOLUMES_VERSION;
 /// The first version with a naming rule.
 const NAME_PATTERN_VERSION: u32 = 2;
 /// The first version that can ask what to do with macOS metadata.
 const ASK_APPLE_DOUBLE_VERSION: u32 = 3;
+/// The first version with volumes for other formats than RAR.
+const VOLUMES_VERSION: u32 = 4;
 
 /// Why a preset cannot be read. Nothing was changed, and no text in it
 /// repeats what a password setting holds.
@@ -127,6 +131,11 @@ const APPLE_DOUBLE: Words<AppleDoublePolicy> = &[
     ("skip", AppleDoublePolicy::Always(AppleDoubleChoice::Skip)),
 ];
 
+const VOLUME_KINDS: Words<VolumeKind> = &[
+    (VolumeKind::Native.name(), VolumeKind::Native),
+    (VolumeKind::Numbered.name(), VolumeKind::Numbered),
+];
+
 fn word<T: PartialEq>(words: Words<T>, value: &T) -> String {
     words
         .iter()
@@ -211,6 +220,8 @@ struct StoredCreate {
     solid_block_size: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     volume_size: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    volume_kind: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     recovery_record: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -318,7 +329,12 @@ impl Preset {
 impl From<&CreatePreset> for StoredCreate {
     fn from(preset: &CreatePreset) -> Self {
         Self {
-            version: if preset.name_pattern.is_some() {
+            version: if preset.volume_kind.is_some()
+                || preset.volume_size.is_some()
+                    && !matches!(preset.format, Some(PresetFormat::Rar(_)))
+            {
+                VOLUMES_VERSION
+            } else if preset.name_pattern.is_some() {
                 NAME_PATTERN_VERSION
             } else {
                 1
@@ -337,6 +353,7 @@ impl From<&CreatePreset> for StoredCreate {
             threads: preset.threads,
             solid_block_size: preset.solid_block_size,
             volume_size: preset.volume_size,
+            volume_kind: preset.volume_kind.map(|value| word(VOLUME_KINDS, &value)),
             recovery_record: preset.recovery_record,
             recovery_volumes: preset.recovery_volumes.map(|volumes| match volumes {
                 RarRecoveryVolumes::Count(count) => StoredRecoveryVolumes::Count(count),
@@ -388,6 +405,12 @@ impl TryFrom<StoredCreate> for CreatePreset {
                 ));
             }
         };
+        if stored.volume_kind.is_some() && stored.version < VOLUMES_VERSION {
+            return Err(wrong(
+                S::VolumeKind,
+                "the names of volumes need preset version 4",
+            ));
+        }
         Ok(Self {
             format,
             level,
@@ -399,6 +422,7 @@ impl TryFrom<StoredCreate> for CreatePreset {
             threads: stored.threads,
             solid_block_size: stored.solid_block_size,
             volume_size: stored.volume_size,
+            volume_kind: value(VOLUME_KINDS, S::VolumeKind, stored.volume_kind)?,
             recovery_record: stored.recovery_record,
             recovery_volumes: stored.recovery_volumes.map(|volumes| match volumes {
                 StoredRecoveryVolumes::Count(count) => RarRecoveryVolumes::Count(count),

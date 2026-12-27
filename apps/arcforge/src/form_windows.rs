@@ -158,7 +158,7 @@ fn show<W: HasWindowHandle + ?Sized>(
     owner: &W,
     window: FormWindow,
     form: arcforge_form::Form,
-    _modal: bool,
+    modal: bool,
     notify: impl Fn(FormEvent) + 'static,
 ) -> Result<Native, String> {
     let owner = owner.window_handle().ok().map(|handle| handle.as_raw());
@@ -169,8 +169,9 @@ fn show<W: HasWindowHandle + ?Sized>(
         FormWindow::Commands => "ArcForgeCommands",
         FormWindow::Filter => "ArcForgeFilter",
         FormWindow::Preset => "ArcForgePreset",
+        FormWindow::NewArchive => "ArcForgeNewArchive",
     };
-    Native::open(owner, identifier, form, notify)
+    Native::open(owner, identifier, form, modal, notify)
 }
 
 #[cfg(windows)]

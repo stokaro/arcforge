@@ -216,7 +216,19 @@ impl PdfPreview {
         pane_scroller: Option<bool>,
         window: bool,
     ) {
-        while let Ok(reply) = self.replies.try_recv() {
+        loop {
+            let reply = match self.replies.try_recv() {
+                Ok(reply) => reply,
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    // The renderer owed an answer when a defect ended it.
+                    if self.layout.is_none() || self.pending {
+                        self.pending = false;
+                        self.layout = Some(Err(super::queue::LOST.into()));
+                    }
+                    break;
+                }
+            };
             match reply {
                 Reply::Document(result) => self.layout = Some(result),
                 Reply::Page(index, result) => {

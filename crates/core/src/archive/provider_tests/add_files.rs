@@ -197,13 +197,17 @@ fn saved_zip_uses_the_times_reviewed_for_added_and_replaced_files() {
             },
             ModifiedTime {
                 utc_seconds: Some(1_000),
-                dos_seconds: None,
+                // The first day of 1980, and the end of 2107 below.
+                dos_seconds: Some(315_532_800),
             },
         ),
         (
             "replace.txt",
             ZipInputTime::UnsupportedRange,
-            ModifiedTime::default(),
+            ModifiedTime {
+                utc_seconds: None,
+                dos_seconds: Some(4_354_819_198),
+            },
         ),
     ];
     let destination = original.directory.join("saved.zip");
@@ -223,7 +227,6 @@ fn saved_zip_uses_the_times_reviewed_for_added_and_replaced_files() {
             .unwrap();
         assert_eq!(entry.modified_time, written, "{name}");
     }
-    super::creation::assert_absent_dos_dates(&destination, &["early.txt", "replace.txt"]);
     let contents: BTreeMap<_, _> = independent_contents(&destination).into_iter().collect();
     assert_eq!(contents["early.txt"], b"early");
     assert_eq!(contents["replace.txt"], b"replacement");

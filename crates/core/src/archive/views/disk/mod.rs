@@ -9,7 +9,6 @@ mod stored;
 pub(super) const SQUASHFS: &str = "squashfs";
 mod ahead;
 mod decoder;
-mod lzo;
 mod packed;
 mod unix;
 pub(super) use ahead::{Blocks, Work};
@@ -35,7 +34,7 @@ mod exfat;
 mod ext;
 mod fat;
 mod filesystem;
-pub(super) use filesystem::text_component;
+pub(super) use filesystem::{Problem, apart, text_component};
 mod gpt;
 mod hfs;
 mod mac;
@@ -43,7 +42,7 @@ mod mbr;
 mod ntfs;
 pub(super) use ntfs::Packed as NtfsPacked;
 mod optical;
-pub(super) use optical::{BOOT, ISO, UDF};
+pub(super) use optical::{BOOT, ISO, SESSIONS, UDF};
 mod disc;
 pub(super) use disc::{CUE, ISZ, MDS, NRG, is_set as is_disc_set};
 
@@ -55,6 +54,7 @@ use super::super::source::{
     Beside, HostFile, ImageOrigin, ReadMeter, ReadSource, SetSource, Siblings, SidecarAccess,
     SourceWindow,
 };
+use super::super::zip_metadata::policy::{RESTORE_TIMES, RESTORE_TIMES_AND_PERMISSIONS};
 use super::super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken,
     FilenamePolicy, FormatCapabilities, FormatDetail, MetadataOperation, MetadataPolicy,
@@ -113,7 +113,7 @@ const APM: &str = "apm";
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Copy the selected data to regular files with filesystem defaults. Leave disk layout, permissions and device settings alone.",
+    "Copy the selected data to regular files with filesystem defaults. Times, and safe permissions of Unix file systems, are restored only when selected.",
     &[super::EXTRACT_DEFAULT],
 );
 
@@ -134,6 +134,8 @@ enum View {
     Table(&'static str),
     /// The images that a computer starts from an optical disc.
     Boot,
+    /// A disc after each of its earlier sessions.
+    Sessions,
     /// A file system of a disc that opens as another one.
     Tree(&'static str),
 }
@@ -155,6 +157,7 @@ pub(super) fn table_label(prefix: &[u8]) -> Option<&'static str> {
         NRG => Some("Nero image"),
         MDS => Some("Alcohol 120% image"),
         ISZ => Some("ISZ image"),
+        disc::SECTORS => Some("Raw CD sectors"),
         DMG => Some("DMG (UDIF)"),
         CRAMFS => Some("CramFS volume"),
         SQUASHFS => Some("SquashFS volume"),
@@ -218,6 +221,9 @@ fn signature(prefix: &[u8]) -> Option<&'static str> {
     }
     if vmdk::is_descriptor(prefix) {
         return Some(VMDK);
+    }
+    if disc::raw::recognizes(prefix) {
+        return Some(disc::SECTORS);
     }
     if prefix.len() < 512 {
         return None;
@@ -326,7 +332,13 @@ fn variant(id: &str, label: &str) -> FormatCapabilities {
         // Descriptors, split images and overlays can read neighboring files.
         multi_disk: disc::is_set(id) || id == ISZ || is_linked(id),
         solid_streams: false,
-        metadata_policies: vec![POLICY],
+        metadata_policies: match id {
+            SQUASHFS | CRAMFS | EXT2 | EXT3 | EXT4 | hfs::HFSPLUS | hfs::HFSX | apfs::APFS => {
+                vec![POLICY, RESTORE_TIMES_AND_PERMISSIONS]
+            }
+            FAT | EXFAT | NTFS | hfs::HFS | ISO | UDF | SNAPSHOTS => vec![POLICY, RESTORE_TIMES],
+            _ => vec![POLICY],
+        },
         write: false,
     }
 }
@@ -416,6 +428,9 @@ impl DiskProvider {
         } else if self.view == View::Boot {
             optical::read_boot(&mut ix, whole)?;
             optical::BOOT
+        } else if self.view == View::Sessions {
+            optical::read_sessions(&mut ix, whole)?;
+            SESSIONS
         } else if let View::Tree(format) = self.view {
             let note = optical::others(&mut ix, whole, format)?;
             let format = match format {
@@ -488,6 +503,7 @@ impl DiskProvider {
                 }
                 NRG => disc::nrg::read(&mut ix, whole)?,
                 ISZ => disc::isz::read(&mut ix, whole)?,
+                disc::SECTORS => disc::raw::read(&mut ix, whole, &head)?,
                 CUE | MDS => {
                     return Err(ArchiveError::Unsupported(
                         "This disc image keeps its tracks in files beside it. Open it from its own folder.".into(),
@@ -548,10 +564,12 @@ impl ArchiveProvider for DiskProvider {
                 variant(ISO, "ISO 9660 image"),
                 variant(UDF, "UDF image"),
                 variant(BOOT, "El Torito boot images"),
+                variant(SESSIONS, "Earlier disc sessions"),
                 variant(CUE, "CUE sheet"),
                 variant(NRG, "Nero image"),
                 variant(MDS, "Alcohol 120% image"),
                 variant(ISZ, "ISZ image"),
+                variant(disc::SECTORS, "Raw CD sectors"),
                 variant(VDI, "VirtualBox disk image"),
                 variant(VHD, "Virtual hard disk"),
                 variant(VHDX, "Hyper-V disk image"),
@@ -890,6 +908,18 @@ fn other_views(format: &str) -> Vec<SourceView> {
             reader: || Box::new(DiskProvider { view: View::Boot }),
             check: Some(|source, meter, limits, cancel| {
                 look(source, meter, limits, cancel, optical::has_boot)
+            }),
+        },
+        SourceView {
+            format: SESSIONS,
+            evidence: "The disc as it was after each session before the last one.",
+            reader: || {
+                Box::new(DiskProvider {
+                    view: View::Sessions,
+                })
+            },
+            check: Some(|source, meter, limits, cancel| {
+                look(source, meter, limits, cancel, optical::has_sessions)
             }),
         },
         SourceView {

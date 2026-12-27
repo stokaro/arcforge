@@ -16,11 +16,20 @@
 //! name, which the rename would replace; the window is one system call
 //! wide.
 //!
+//! The placeholder is the way for sshfs, too. It has hard links, but libfuse
+//! gives each name of a file an inode number of its own, so nothing would
+//! tell the new name from another file's (#1138). The server creates the
+//! placeholder only if nothing has the name, whichever computer put it there.
+//! But when another computer replaces the placeholder in that window, sshfs
+//! goes on to show the empty file for a while, and it is not noticed.
+//!
 //! A file's identity is compared only while the file is held: by the
 //! stage's own name for a hard link, by an open handle otherwise. A file
 //! system gives a freed inode number to the next new file at once, so a
 //! name that no longer holds the published file could otherwise pass for
 //! it, and undoing the publication would remove another program's file.
+//! Where more files are published than handles may be open, the others are
+//! recognized by their length, time and data ([`Likeness`]).
 
 use std::fs::File;
 use std::io;
@@ -33,6 +42,7 @@ use super::super::super::ArchiveError;
 use super::super::super::destination::DestinationParent;
 use super::super::super::folder;
 use super::super::super::source::FileKey;
+use super::super::super::stamp::{FileMark, Identities, Likeness};
 #[cfg(test)]
 use super::super::super::temporary::crash;
 use super::super::file_metadata::CarriedMark;
@@ -44,7 +54,7 @@ pub(in crate::archive) enum Placement {
     /// An exclusive hard link to the staged file.
     Linked,
     /// An exclusive rename of the staged file, where hard links are not
-    /// supported.
+    /// supported or cannot be told from another file.
     Renamed,
     /// A rename over an empty placeholder created exclusively under the
     /// name, where neither is.
@@ -70,7 +80,11 @@ enum Pin {
     Staged(PathBuf),
     /// An open handle to a file moved out of the stage.
     Open(File),
-    /// Nothing holds the file, so it is never removed again.
+    /// Nothing holds the file. It is removed again only if it is still the
+    /// one that was published, by its data.
+    Known(Likeness),
+    /// Nothing holds the file and nothing tells it from another one, so it
+    /// is never removed again.
     Released,
 }
 
@@ -80,31 +94,39 @@ impl Published {
         matches!(self.pin, Pin::Open(_))
     }
 
-    /// Close the handle, if any: the file is then left where it is should
+    /// Close the handle, if any, and keep what recognizes the file should
     /// the publication be undone.
     pub(in crate::archive) fn release(&mut self) {
-        if self.holds_handle() {
-            self.pin = Pin::Released;
+        if let Pin::Open(file) = &self.pin {
+            self.pin = Likeness::of(file).map_or(Pin::Released, Pin::Known);
         }
     }
 }
 
 impl StagingZip<'_> {
-    /// Give the staged file `name`, whose identity is `staged`, the name
+    /// Give the staged file `name`, which `staged` recognizes, the name
     /// `leaf` in the destination folder, never replacing a file there.
     pub(super) fn place(
         &self,
         name: &Path,
         leaf: &Path,
-        staged: FileKey,
+        staged: &FileMark,
     ) -> Result<Published, ArchiveError> {
+        #[cfg(test)]
+        BEFORE_PLACE.with_borrow_mut(|hook| {
+            if let Some(hook) = hook {
+                hook(&self.cleanup.target.parent_path.join(leaf));
+            }
+        });
         // Held while the name is checked against it.
         let source = open_regular_nofollow(&self.directory, name)?;
-        if FileKey::of(&source)? != staged {
+        if !staged.is(&source)? {
             return Err(ArchiveError::DestinationChanged);
         }
+        // It keeps this one while `source` is open.
+        let staged = FileKey::of(&source)?;
         let mark = CarriedMark::of(&source)?;
-        match self.link(name, leaf) {
+        match self.link(name, leaf, staged) {
             Ok(()) if self.names(leaf, &source) => {
                 self.linked_as(name, leaf);
                 #[cfg(test)]
@@ -172,16 +194,27 @@ impl StagingZip<'_> {
     /// Remove a file [`Self::publish_named`] published, while `leaf` still
     /// names it. Returns whether it was removed.
     pub(in crate::archive) fn unpublish_named(&self, leaf: &Path, published: &Published) -> bool {
-        let staged;
+        let opened;
         let held = match &published.pin {
             Pin::Open(file) => file,
             Pin::Staged(name) => match open_regular_nofollow(&self.directory, name) {
                 Ok(file) => {
-                    staged = file;
-                    &staged
+                    opened = file;
+                    &opened
                 }
                 Err(_) => return false,
             },
+            // Held from the comparison on, so that the name is checked to be
+            // that file's when it is removed.
+            Pin::Known(likeness) => {
+                match open_regular_nofollow(&self.cleanup.target.parent, leaf) {
+                    Ok(file) if likeness.is(&file) => {
+                        opened = file;
+                        &opened
+                    }
+                    _ => return false,
+                }
+            }
             Pin::Released => return false,
         };
         let removed =
@@ -198,13 +231,16 @@ impl StagingZip<'_> {
         names(&self.cleanup.target.parent, leaf, held)
     }
 
-    fn link(&self, name: &Path, leaf: &Path) -> io::Result<()> {
+    fn link(&self, name: &Path, leaf: &Path, staged: FileKey) -> io::Result<()> {
         #[cfg(test)]
-        if test_file_system::lacks() != test_file_system::Lacks::Nothing {
+        if test_file_system::refuses_links() {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
                 "test file system without hard links",
             ));
+        }
+        if !names_share_identity(staged) {
+            return Err(io::ErrorKind::Unsupported.into());
         }
         // A link would leave the file its place in the container, with the
         // attribute macOS puts on everything there.
@@ -281,10 +317,10 @@ pub(in crate::archive) fn place_new(
     target: &DestinationParent,
 ) -> Result<(), ArchiveError> {
     #[cfg(test)]
-    let lacking = test_file_system::lacks() != test_file_system::Lacks::Nothing;
+    let lacking = test_file_system::refuses_links();
     #[cfg(not(test))]
     let lacking = false;
-    let linked = if lacking {
+    let linked = if lacking || !names_share_identity(FileKey::of(source)?) {
         Err(io::ErrorKind::Unsupported.into())
     } else {
         stage.hard_link(name, &target.parent, &target.leaf)
@@ -345,7 +381,7 @@ fn rename_exclusive(
     staged: FileKey,
 ) -> Result<(), RenameError> {
     #[cfg(test)]
-    if test_file_system::lacks() == test_file_system::Lacks::HardLinksAndExclusiveRename {
+    if test_file_system::refuses_renames() {
         return Err(RenameError::Io(io::Error::new(
             io::ErrorKind::Unsupported,
             "test file system without an exclusive rename",
@@ -471,9 +507,20 @@ fn rename_over_placeholder(
     Ok(())
 }
 
+/// Whether all names of the file `key`, which is open, have its identity. On
+/// a volume that libfuse numbers, and on some others, each name has one of
+/// its own.
+fn names_share_identity(key: FileKey) -> bool {
+    key.identities() != Identities::Unsure
+}
+
 /// Whether `leaf` in `folder` names the open file `held`. An open file
 /// keeps its identity, so no other file can have it meanwhile.
 pub(in crate::archive) fn names(folder: &Dir, leaf: &Path, held: &File) -> bool {
+    #[cfg(all(test, unix))]
+    if test_file_system::numbers_each_name(held) {
+        return false;
+    }
     open_regular_nofollow(folder, leaf)
         .map_err(ArchiveError::from)
         .and_then(|by_name| Ok(FileKey::of(&by_name)? == FileKey::of(held)?))
@@ -481,7 +528,13 @@ pub(in crate::archive) fn names(folder: &Dir, leaf: &Path, held: &File) -> bool 
 }
 
 #[cfg(test)]
+type PlaceHook = Box<dyn FnMut(&Path)>;
+
+#[cfg(test)]
 thread_local! {
+    /// Run with the path of each file that this thread is about to publish.
+    pub(in crate::archive) static BEFORE_PLACE: std::cell::RefCell<Option<PlaceHook>> =
+        const { std::cell::RefCell::new(None) };
     /// Run once on the next placeholder, before its name is checked and
     /// renamed over, with the placeholder's path: a test puts another file
     /// there.
@@ -534,17 +587,27 @@ fn exclusive_rename_unsupported(error: &io::Error) -> bool {
 }
 
 /// Tests make the destination's file system lack hard links, or hard links
-/// and an exclusive rename, on one thread with [`test_file_system::lack`],
-/// or for a whole run with `ARCFORGE_TEST_PUBLICATION=rename` or `copy`.
+/// and an exclusive rename, or one number for all names of a file, on one
+/// thread with [`test_file_system::lack`], or for a whole run with
+/// `ARCFORGE_TEST_PUBLICATION=rename` or `copy`.
 #[cfg(test)]
 pub(in crate::archive) mod test_file_system {
     use std::cell::Cell;
+
+    use crate::archive::stamp::Forgetting;
+    #[cfg(unix)]
+    use crate::archive::stamp::Identities;
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
     pub(in crate::archive) enum Lacks {
         Nothing,
         HardLinks,
         HardLinksAndExclusiveRename,
+        /// Nothing says that two names are of one file: the volume has hard
+        /// links and gives each name an inode number of its own, as sshfs
+        /// does. It has no exclusive rename either.
+        #[cfg(unix)]
+        OneNumberForAFile,
     }
 
     thread_local! {
@@ -554,10 +617,14 @@ pub(in crate::archive) mod test_file_system {
     /// What this thread's publications lack until the guard is dropped.
     pub(in crate::archive) fn lack(lacks: Lacks) -> Guard {
         LACKS.with(|slot| slot.set(Some(lacks)));
-        Guard
+        #[cfg(unix)]
+        if lacks == Lacks::OneNumberForAFile {
+            return Guard(Some(Forgetting::on(Identities::Unsure)));
+        }
+        Guard(None)
     }
 
-    pub(in crate::archive) struct Guard;
+    pub(in crate::archive) struct Guard(#[expect(dead_code)] Option<Forgetting>);
 
     impl Drop for Guard {
         fn drop(&mut self) {
@@ -583,9 +650,19 @@ pub(in crate::archive) mod test_file_system {
 
     /// Whether an extraction on this thread makes no hard link either.
     pub(in crate::archive) fn refuses_hard_links() -> bool {
-        LACKS
-            .with(Cell::get)
-            .is_some_and(|lacks| lacks != Lacks::Nothing)
+        matches!(
+            LACKS.with(Cell::get),
+            Some(Lacks::HardLinks | Lacks::HardLinksAndExclusiveRename)
+        )
+    }
+
+    /// Whether the open `file` has several names, each of which has an inode
+    /// number of its own.
+    #[cfg(unix)]
+    pub(super) fn numbers_each_name(file: &std::fs::File) -> bool {
+        use std::os::unix::fs::MetadataExt as _;
+        lacks() == Lacks::OneNumberForAFile
+            && file.metadata().is_ok_and(|metadata| metadata.nlink() > 1)
     }
 
     /// Whether an extraction on this thread has no exclusive rename either.
@@ -593,10 +670,23 @@ pub(in crate::archive) mod test_file_system {
     pub(in crate::archive) fn refuses_exclusive_rename() -> bool {
         LACKS
             .with(Cell::get)
-            .is_some_and(|lacks| lacks == Lacks::HardLinksAndExclusiveRename)
+            .is_some_and(|lacks| lacks != Lacks::Nothing && lacks != Lacks::HardLinks)
     }
 
-    pub(super) fn lacks() -> Lacks {
+    /// Whether a new file on this thread cannot be linked to its name.
+    pub(super) fn refuses_links() -> bool {
+        matches!(
+            lacks(),
+            Lacks::HardLinks | Lacks::HardLinksAndExclusiveRename
+        )
+    }
+
+    /// Whether a new file on this thread cannot be renamed exclusively.
+    pub(super) fn refuses_renames() -> bool {
+        !matches!(lacks(), Lacks::Nothing | Lacks::HardLinks)
+    }
+
+    fn lacks() -> Lacks {
         LACKS.with(Cell::get).unwrap_or_else(|| {
             match std::env::var("ARCFORGE_TEST_PUBLICATION").as_deref() {
                 Ok("rename") => Lacks::HardLinks,

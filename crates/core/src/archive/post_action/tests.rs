@@ -20,13 +20,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use sha2::{Digest, Sha256};
 
 use super::*;
+use crate::archive::sevenz::SevenZipWriteOptions;
 use crate::archive::stream::StreamFormat;
 use crate::archive::tar::TarWriteOptions;
 use crate::archive::{
-    ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken, CreateFormat,
-    CreateOptions, CreatedArchive, ExtractionLimits, FilenamePolicy, InputLimits,
-    NewArchiveEncryption, NewArchiveInputs, StreamLimits, create_archive_encrypted, open_archive,
-    plan_new_archive_inputs,
+    ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken, CreateFormat,
+    CreateOptions, CreatedArchive, ExtractionLimits, FilenamePolicy, InputLimits, MIN_VOLUME_SIZE,
+    NewArchiveEncryption, NewArchiveInputs, NotOpened, StreamLimits, VolumeKind, VolumeOptions,
+    create_archive_encrypted, create_archive_files, open_archive, plan_new_archive_inputs,
 };
 
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -416,4 +417,87 @@ fn replace(path: &Path) {
         .set_modified(modified)
         .unwrap();
     fs::rename(&other, path).unwrap();
+}
+
+/// The archive is there, so what needs only its files happens, and the
+/// sources stay where they are, as nothing was compared with them. After a
+/// cancel nothing happens. The report never says that there is no archive.
+#[test]
+fn an_archive_that_did_not_open_again_keeps_its_sources() {
+    let folder = Folder::new();
+    let sources = folder.inputs();
+    let archive = folder.at("out").join("new.7z");
+    let options = CreateOptions {
+        format: CreateFormat::SevenZip(SevenZipWriteOptions::level(0)),
+        volumes: Some(VolumeOptions {
+            size: MIN_VOLUME_SIZE,
+            kind: VolumeKind::Numbered,
+        }),
+        ..CreateOptions::default()
+    };
+    let inputs = plan_inputs(&sources);
+    let created = create_archive_files(
+        &inputs,
+        &archive,
+        &options,
+        None,
+        &StreamLimits::user_started(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    let plan = PostActionPlan {
+        reveal: true,
+        ..trash_plan()
+    };
+    let after = |reason: NotOpened, host: &FakeHost| {
+        let prepared = PreparedPostActions::for_inputs(
+            &plan,
+            PostActionOperation::Create,
+            &sources,
+            std::slice::from_ref(&archive),
+            &archive,
+            host,
+        )
+        .unwrap();
+        let written = WrittenArchive::created(
+            &created.report,
+            Err(reason),
+            &archive,
+            None,
+            ArchivedInputs::new(inputs.preview()).unwrap(),
+        );
+        prepared.after_writing(vec![written])
+    };
+    let host = FakeHost::new(&folder);
+    let mut actions = after(NotOpened::Failed(ArchiveError::SourceChanged), &host);
+    let report = run(&mut actions, &host);
+    let first = &created.report.volumes[0];
+    assert!(first.to_string_lossy().ends_with("new.7z.001"));
+    assert_eq!(actions.archives(), std::slice::from_ref(first));
+    for step in &report.steps {
+        match step.step {
+            PostActionStep::Reveal => assert_eq!(step.outcome, StepOutcome::Succeeded),
+            _ => {
+                let (reason, detail) = kept(&report, &sources[0]);
+                assert_eq!(reason, KeptReason::NotVerified);
+                assert!(
+                    detail.contains("the new archive was not read back"),
+                    "{detail}"
+                );
+            }
+        }
+    }
+    assert!(sources.iter().all(|path| path.exists()));
+
+    let mut actions = after(NotOpened::Canceled, &host);
+    assert!(actions.is_refused());
+    let report = run(&mut actions, &host);
+    for step in &report.steps {
+        let StepOutcome::NotRun { reason } = &step.outcome else {
+            panic!("{step:?}");
+        };
+        assert_eq!(reason, "you stopped the work before it");
+    }
+    assert!(sources.iter().all(|path| path.exists()));
 }

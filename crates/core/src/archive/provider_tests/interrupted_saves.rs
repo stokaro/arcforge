@@ -429,7 +429,7 @@ fn an_interrupted_zip_save_as_never_loses_the_new_file() {
                 Lacks::HardLinks => {
                     !test_file_system::system_renames_exclusively(&place.archives())
                 }
-                Lacks::HardLinksAndExclusiveRename => true,
+                _ => true,
             };
             assert_eq!(crashed, step != Step::Placeholder || placeholder, "{case}");
             check_after(

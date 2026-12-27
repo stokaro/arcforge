@@ -15,9 +15,10 @@ mod crypt;
 pub(in crate::archive) mod embedded;
 mod entry_data;
 
+pub use create::{AddZipEntryError, NewZipEntry, WrittenZipEntry, ZipEntries, ZipEntriesSummary};
 pub(super) use create::{
     check_zip_creation, check_zip_destination, create_guarded as create_zip_guarded, create_zip,
-    create_zip_at, new_zip_destination,
+    create_zip_at, create_zip_parts, new_zip_destination,
 };
 mod file_metadata;
 mod headers;
@@ -35,13 +36,13 @@ pub(in crate::archive) use file_metadata::{CarriedMark, copy_download_mark};
 pub(in crate::archive) use file_metadata::{list_attributes, read_attribute};
 #[cfg(not(windows))]
 pub(in crate::archive) use rewrite::move_new;
+#[cfg(test)]
+pub(in crate::archive) use rewrite::{
+    BEFORE_PLACE, INTRUDE_AFTER_LINK, INTRUDE_BEFORE_RENAME, Placement, test_file_system,
+};
 pub(in crate::archive) use rewrite::{
     ExistingTarget, FileReview, ReviewBinding, StagingZip, carry_file_metadata, names, place_new,
     review_id, verify_reviewed_stage,
-};
-#[cfg(test)]
-pub(in crate::archive) use rewrite::{
-    INTRUDE_AFTER_LINK, INTRUDE_BEFORE_RENAME, Placement, test_file_system,
 };
 mod stream;
 pub(in crate::archive) use super::stamp::SourceStamp;
@@ -119,9 +120,10 @@ const CODECS: &[(u16, &str)] = &[
     (95, "xz"),
     (98, "ppmd"),
 ];
-/// The methods ArcForge compresses with: the two that every program reads,
-/// Windows Explorer and macOS Archive Utility among them.
-const WRITE_CODECS: &[&str] = &["stored", "deflate"];
+/// The methods ArcForge compresses with. Every program reads the first two,
+/// Windows Explorer and macOS Archive Utility among them, and few read the
+/// others, so the app does not offer those.
+const WRITE_CODECS: &[&str] = &["stored", "deflate", "bzip2", "lzma"];
 
 /// The codec identity of a ZIP method, as in the support records.
 pub(super) fn codec_name(method: u16) -> String {
@@ -201,7 +203,7 @@ impl super::ArchiveProvider for ZipProvider {
     fn recognizes(&self, prefix: &[u8]) -> bool {
         matches!(
             prefix.get(..4),
-            Some(b"PK\x03\x04" | b"PK\x05\x06" | b"PK\x06\x06" | b"PK\x07\x08")
+            Some(b"PK\x03\x04" | b"PK\x05\x06" | b"PK\x06\x06" | b"PK\x07\x08" | b"PK00")
         )
     }
 
@@ -571,8 +573,8 @@ impl SourceState {
                 signatures.push(kind.label());
             }
         }
-        if self.window.first_entry != 0 {
-            push("Data before the archive", bytes(self.window.first_entry));
+        if self.window.data_before() != 0 {
+            push("Data before the archive", bytes(self.window.data_before()));
         }
         if self.behind.bytes != 0 {
             let zeros = if self.behind.only_zeros {
@@ -621,7 +623,7 @@ impl SourceState {
         if self.footer.has_zip64_extension
             || self.apk_signed
             || self.set.is_some()
-            || self.window.first_entry != 0
+            || self.window.data_before() != 0
             || self.window.start() != 0
             || self.window.len() != self.stamp.get().len
         {
@@ -879,6 +881,35 @@ struct ZipOrigin {
     set: Option<Arc<dyn ReadSource>>,
 }
 
+/// Read the new ZIP in the stage whose parts are `set`, the first of them
+/// `first` at `path`.
+fn read_zip_set(
+    path: PathBuf,
+    first: std::fs::File,
+    set: &Arc<dyn ReadSource>,
+    policy: &FilenamePolicy,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+) -> Result<OpenedZip, ArchiveError> {
+    let origin = ZipOrigin {
+        path,
+        stamp: KeptStamp::bare(SourceStamp::of(&first)?),
+        identity: Some(Handle::from_file(first)?),
+        window: super::source::SourceWindow::whole(set.len()),
+        set: Some(Arc::clone(set)),
+    };
+    read_zip_from(
+        origin,
+        BudgetReader::over_source(Arc::clone(set), None, limits, cancel),
+        policy,
+        limits,
+        cancel,
+        &OpenProgressSink::default(),
+        #[cfg(test)]
+        None,
+    )
+}
+
 /// Read the ZIP that `reader` reads, from `origin`.
 /// Whether the space between the last entry and the directory ends as the
 /// signing block of an Android package does.
@@ -913,13 +944,13 @@ fn read_zip_from(
         set,
     } = origin;
     let mut behind = Behind::default();
-    let mut footer = preflight(&mut reader, window, limits);
+    let mut footer = preflight(&mut reader, &mut window, limits);
     if footer == Err(no_end_record())
         && let Some((part, rest)) = before_other_data(&mut reader, window, limits)?
     {
         (window, behind) = (part, rest);
         reader.show_only(window.len());
-        footer = preflight(&mut reader, window, limits);
+        footer = preflight(&mut reader, &mut window, limits);
     }
     let footer = footer?;
     validate_policy(policy, Some(footer.count))?;
@@ -955,7 +986,7 @@ fn read_zip_from(
     // Checking the live file once is insufficient: it may change between that
     // check and a dependency allocation. Validate exactly the immutable bytes
     // that the dependency will see, then reject any changed directory layout.
-    if preflight(&mut reader, window, limits)? != footer {
+    if preflight(&mut reader, &mut window, limits)? != footer {
         return Err(ArchiveError::SourceChanged);
     }
     check_source_identity(&reader, &path, identity.as_ref(), &stamp)?;
@@ -1159,10 +1190,6 @@ fn room_before_next(starts: &[u64], start: u64, directory_offset: u64) -> u64 {
 }
 
 impl ArchiveSession for SourceState {
-    fn restores_local_times(&self) -> bool {
-        true
-    }
-
     fn matches_host_file(&self, file: &super::source::HostFile) -> bool {
         self.identity
             .as_ref()
@@ -1224,7 +1251,7 @@ impl ArchiveSession for SourceState {
         if self.apk_signed {
             return Some(APK_SIGNED.to_owned());
         }
-        let what = match (self.window.first_entry, self.behind.bytes) {
+        let what = match (self.window.data_before(), self.behind.bytes) {
             (0, 0) => return None,
             (first, 0) => format!("{} before its first entry", bytes(first)),
             (0, behind) => format!("{} behind its end", bytes(behind)),
@@ -1873,6 +1900,11 @@ fn build_entries(
         let modified_time = modified_time(record);
         let modified = record
             .last_modified
+            .filter(|_| {
+                !modified_time
+                    .utc_seconds
+                    .is_some_and(super::zip_metadata::is_outside_dos)
+            })
             .map(|date| date.to_string())
             .or_else(|| {
                 let timestamp = jiff::Timestamp::from_second(modified_time.utc_seconds?).ok()?;
@@ -2276,7 +2308,8 @@ fn check_session_source(
 /// and each entry's local header, read again after its data, and CRC cover
 /// what is read. A stamp that differs takes the full check, which can tell a
 /// change of the file's status alone; a split ZIP's set checks each of its
-/// files, as the full check does.
+/// files, as the full check does, and for an entry only the files that hold
+/// it ([`super::source::ReadSource::check_unchanged_in`]).
 fn check_session_handle(
     reader: &mut BudgetReader,
     source: &SourceState,

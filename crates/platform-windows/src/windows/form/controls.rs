@@ -5,8 +5,9 @@ use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     DRAW_TEXT_FORMAT, DT_CALCRECT, DT_EDITCONTROL, DT_EXPANDTABS, DT_NOPREFIX, DT_WORDBREAK,
-    DrawTextW, GetDC, HDC, HFONT, HGDIOBJ, InvalidateRect, MapWindowPoints, RDW_ALLCHILDREN,
-    RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RedrawWindow, ReleaseDC, SelectObject,
+    DrawTextW, GetDC, GetStockObject, HDC, HFONT, HGDIOBJ, InvalidateRect, MapWindowPoints,
+    RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RedrawWindow, ReleaseDC, SYSTEM_FONT,
+    SelectObject,
 };
 use windows_sys::Win32::UI::Controls::{EM_GETSEL, EM_SETSEL};
 use windows_sys::Win32::UI::Input::Ime::{
@@ -29,6 +30,7 @@ pub(super) const EDIT: &str = "EDIT";
 pub(super) const BUTTON: &str = "BUTTON";
 pub(super) const COMBO: &str = "COMBOBOX";
 pub(super) const LIST_VIEW: &str = "SysListView32";
+pub(super) const SLIDER: &str = "msctls_trackbar32";
 
 pub(super) fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
@@ -86,6 +88,17 @@ impl Control {
         // SAFETY: The control copies the terminated string before it returns.
         unsafe { SetWindowTextW(self.0, wide(text).as_ptr()) };
         true
+    }
+
+    /// Change the text to a password, and wipe the copy that the call needs.
+    pub(super) fn set_secret(self, text: &str) {
+        // Room for the terminator from the start, so nothing is moved.
+        let mut units = Vec::with_capacity(text.len() + 1);
+        units.extend(text.encode_utf16());
+        units.push(0);
+        // SAFETY: The control copies the terminated string before it returns.
+        unsafe { SetWindowTextW(self.0, units.as_ptr()) };
+        super::super::password::wipe(&mut units);
     }
 
     pub(super) fn set_checked(self, checked: bool) {
@@ -416,6 +429,21 @@ impl Ruler {
     /// The height of `text` wrapped to `width`, as a label draws it.
     pub(super) fn height(&self, text: &str, width: i32, bold: bool) -> i32 {
         self.measure(text, Some(width), bold)[1]
+    }
+
+    /// The height of `text` in another font, wrapped to `width`.
+    pub(super) fn large_height(&self, text: &str, width: i32, font: HFONT) -> i32 {
+        let large = Self {
+            window: self.window,
+            // SAFETY: Goes back when this ruler drops, in its first state.
+            dc: unsafe { GetDC(self.window) },
+            // SAFETY: Reads the font that a new DC has.
+            before: unsafe { GetStockObject(SYSTEM_FONT) },
+            font,
+            bold: font,
+            base: self.base,
+        };
+        large.height(text, width, false)
     }
 
     /// The height of one line.

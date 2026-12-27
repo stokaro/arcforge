@@ -20,7 +20,7 @@ mod runs;
 pub(in crate::archive::views) use fork::Fork;
 
 use super::super::index::{Index, Span, bad};
-use super::{MacFile, POLICY, local_time, usable};
+use super::{MacFile, POLICY, RESTORE_TIMES, local_time, usable};
 use crate::archive::container::{ChecksumAlgorithm, EntryChecksum};
 use crate::archive::registry::{ArchiveProvider, OpenedArchive, ProviderSource};
 use crate::archive::source::{HostFile, ImageOrigin, ReadMeter, ReadSource, SourceWindow};
@@ -169,7 +169,7 @@ impl StuffItProvider {
                 encrypted_headers: false,
                 multi_disk: false,
                 solid_streams: false,
-                metadata_policies: vec![POLICY],
+                metadata_policies: vec![POLICY, RESTORE_TIMES],
                 write: false,
             }],
         }

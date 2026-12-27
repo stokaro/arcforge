@@ -161,6 +161,39 @@ impl ArchiveProvider for WimProvider {
         true
     }
 
+    fn reads_sets(&self) -> bool {
+        true
+    }
+
+    /// The volumes of one image that was cut. The parts of a split image
+    /// are found by [`Self::open_with_sidecars`].
+    fn open_set(
+        &self,
+        selected: ProviderSource,
+        set: Arc<dyn ReadSource>,
+        meter: &ReadMeter,
+        _policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _password: Option<&super::ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        let ProviderSource { path, file, .. } = selected;
+        let bytes = host_cabinet(set, meter.counter(), &file_name(&path));
+        read(
+            Selected {
+                bytes,
+                path,
+                file,
+                whole: false,
+            },
+            None,
+            meter,
+            limits,
+            (cancel, progress),
+        )
+    }
+
     fn open(
         &self,
         source: ProviderSource,
@@ -479,6 +512,9 @@ fn read_session(
         }
     }
     let (listing, entries) = Listing::new(images, &set, &mut decoding, (cancel, progress))?;
+    if !set.is_partial() {
+        warnings.extend(without_base(&listing, &set, entries.len()));
+    }
     warnings.extend(damage.iter().cloned());
     let revision = revision(&set);
     let uncompressed_size = entries
@@ -514,6 +550,23 @@ fn read_session(
         warnings,
     };
     Ok((contents, revision, session))
+}
+
+/// What to do about files whose data is not in the WIM.
+fn without_base(listing: &Listing, set: &WimSet, entries: usize) -> Option<String> {
+    let missing = (0..entries as super::EntryId)
+        .filter_map(|id| listing.dentry(listing.node(id).ok()?)?.data())
+        .filter(|hash| set.find(hash).is_none())
+        .count();
+    let files = match missing {
+        0 => return None,
+        1 => "1 file".into(),
+        count => format!("{count} files"),
+    };
+    Some(format!(
+        "The data of {files} is not in this file. A WIM that was made with `--delta-from` has only what is new, and does not name the WIM that has the rest. Choose that one with `--sidecar {}=FILE` of `afc`.",
+        set::BASE
+    ))
 }
 
 /// The XML of part 1, or what is wrong with it. A limit or a cancellation
@@ -628,11 +681,25 @@ fn facts(set: &WimSet, listing: &Listing, xml: &ImageXml) -> Vec<FormatDetail> {
     let header = &set.first().header;
     let solid = set.solids.first();
     let mut facts = Vec::new();
+    if let Some(bases) = set
+        .parts
+        .get(set.total.into()..)
+        .filter(|bases| !bases.is_empty())
+    {
+        facts.push(FormatDetail::list(
+            "Based on",
+            bases
+                .iter()
+                .map(|part| part.file.name().to_owned())
+                .collect(),
+        ));
+    }
     if set.total > 1 {
         facts.push(FormatDetail::list(
             "Parts",
             set.parts
                 .iter()
+                .take(set.total.into())
                 .map(|part| format!("{}: {}", part.header.part, part.file.name()))
                 .collect(),
         ));

@@ -2,9 +2,8 @@
 //! known, so no codec needs a window of its own, and one decoder serves all
 //! blocks of a reader.
 use super::super::index::bad;
-use super::lzo;
 use super::packed::Codec;
-use crate::archive::{ArchiveError, backends, stream::StreamFormat};
+use crate::archive::{ArchiveError, backends, lzo, stream::StreamFormat};
 use flate2::{Decompress, FlushDecompress, Status};
 use std::io::Read as _;
 

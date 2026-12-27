@@ -5,6 +5,7 @@ use objc2::{MainThreadMarker, msg_send};
 use objc2_app_kit::NSApplication;
 
 mod alerts;
+mod assistant;
 mod drive;
 mod forms;
 mod menus;
@@ -39,6 +40,7 @@ pub(crate) fn main() {
         .chain(alerts::TESTS)
         .chain(popups::TESTS)
         .chain(quick_look::TESTS)
+        .chain(assistant::TESTS)
     {
         if filter.as_ref().is_some_and(|filter| !name.contains(filter)) {
             continue;

@@ -7,18 +7,21 @@ use windows_sys::Win32::Graphics::Gdi::{
     COLOR_3DFACE, COLOR_BTNTEXT, COLOR_GRAYTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT, GetSysColor,
     GetSysColorBrush, HDC, SetBkColor, SetTextColor,
 };
+use windows_sys::Win32::UI::Shell::HDROP;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetClientRect, GetWindowLongPtrW, GetWindowRect, IsWindow, MINMAXINFO, PostMessageW,
     SetWindowLongPtrW, WM_CLOSE, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLORDLG, WM_CTLCOLOREDIT,
-    WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_GETMINMAXINFO,
-    WM_INITDIALOG, WM_MOUSEWHEEL, WM_NCDESTROY, WM_NOTIFY, WM_SIZE, WM_SYSCOLORCHANGE, WM_TIMER,
-    WM_VSCROLL,
+    WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES,
+    WM_GETMINMAXINFO, WM_HSCROLL, WM_INITDIALOG, WM_MOUSEWHEEL, WM_NCDESTROY, WM_NOTIFY, WM_SIZE,
+    WM_SYSCOLORCHANGE, WM_TIMER, WM_VSCROLL,
 };
 
 use super::WM_MAIL;
 use super::controls::Control;
 use super::dark;
+use super::rows::Kind;
 use super::session::{OWNER_TIMER, ROWS, Session, WM_SELECTION};
+use super::steps::dropped_files;
 use crate::system_contrast_colors;
 
 const DWLP_MSGRESULT: i32 = 0;
@@ -30,6 +33,7 @@ const WM_FONTS: u32 = WM_MAIL + 2;
 /// The least window sizes in dialog units, without the frame.
 const MIN_PAGES: [i32; 2] = [290, 170];
 const MIN_ONE: [i32; 2] = [220, 160];
+const MIN_STEPS: [i32; 2] = [400, 230];
 
 impl Session<'_> {
     fn least_size(&self, info: &mut MINMAXINFO) {
@@ -38,8 +42,15 @@ impl Session<'_> {
             return;
         }
         let ruler = self.ruler();
-        let pages = self.form.borrow().pages.len() > 1;
-        let [width, height] = if pages { MIN_PAGES } else { MIN_ONE };
+        let (steps, pages) = {
+            let form = self.form.borrow();
+            (form.assistant.is_some(), form.pages.len() > 1)
+        };
+        let [width, height] = match (steps, pages) {
+            (true, _) => MIN_STEPS,
+            (false, true) => MIN_PAGES,
+            (false, false) => MIN_ONE,
+        };
         let mut window = RECT::default();
         let mut client = RECT::default();
         // SAFETY: Reads two rectangles of this thread's window.
@@ -56,13 +67,23 @@ impl Session<'_> {
     /// or zero for the usual colors.
     fn colors(&self, message: u32, dc: HDC, control: Control) -> isize {
         let rows = self.rows();
-        let explains = rows.controls.iter().any(|row| row.detail == control);
+        let explains = control == self.steps.status.get()
+            || rows
+                .controls
+                .iter()
+                .any(|row| row.detail == control || explains(&row.kind, control));
+        let is_wrong = rows.controls.iter().any(|row| match &row.kind {
+            Kind::Password(password) => password.line == control && password.differs(),
+            _ => false,
+        });
         let empty = rows.tables().any(|(_, table)| table.empty == control);
         if self.dark.get() {
             let field = empty || matches!(message, WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX);
             return dark::paint(
                 dc,
-                if explains || empty {
+                if is_wrong {
+                    dark::WRONG
+                } else if explains || empty {
                     dark::MUTED
                 } else {
                     dark::TEXT
@@ -83,12 +104,23 @@ impl Session<'_> {
         } else {
             COLOR_GRAYTEXT
         };
+        let wrong = (is_wrong && system_contrast_colors().is_none()).then_some(dark::WRONG_LIGHT);
         // SAFETY: The DC belongs to this paint. System brushes are shared.
         unsafe {
-            SetTextColor(dc, GetSysColor(text));
+            SetTextColor(dc, wrong.unwrap_or(GetSysColor(text)));
             SetBkColor(dc, GetSysColor(back));
             GetSysColorBrush(back) as isize
         }
+    }
+}
+
+/// Whether `control` is a line that explains a part of the row.
+fn explains(kind: &Kind, control: Control) -> bool {
+    match kind {
+        Kind::Radio { options, .. } => options.iter().any(|(_, detail)| *detail == control),
+        Kind::Scale { value, ends, .. } => *value == control || ends.contains(&control),
+        Kind::Password(password) => password.line == control,
+        _ => false,
     }
 }
 
@@ -192,6 +224,10 @@ pub(super) unsafe extern "system" fn frame_proc(
             session.follow_colors();
             return 0;
         }
+        WM_DROPFILES => {
+            // SAFETY: This message comes with the files, which this ends.
+            session.files_dropped(unsafe { dropped_files(wparam as HDROP) });
+        }
         WM_CLOSE => session.close(),
         WM_DESTROY => {
             session.gone();
@@ -231,6 +267,8 @@ pub(super) unsafe extern "system" fn pane_proc(
             return unsafe { answer(session, pane, lparam) };
         }
         WM_VSCROLL => session.scroll_by_bar((wparam & 0xffff) as i32),
+        // A slider reports to its parent as a scroll bar does.
+        WM_HSCROLL => session.slide(Control(lparam as HWND)),
         WM_MOUSEWHEEL => {
             let delta = ((wparam >> 16) & 0xffff) as u16;
             session.scroll_by_wheel(i32::from(delta.cast_signed()));

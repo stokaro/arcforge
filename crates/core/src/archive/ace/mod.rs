@@ -14,7 +14,7 @@ use super::source::{
     Beside, HostFile, ReadMeter, ReadSource, Siblings, SidecarAccess, SourceSlice, SourceWindow,
     name_of,
 };
-use super::zip_metadata::policy::EXTRACT_DEFAULT;
+use super::zip_metadata::policy::{EXTRACT_DEFAULT, RESTORE_TIMES};
 use super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken,
     FilenamePolicy, FormatCapabilities, MetadataOperation, MetadataPolicy, OpenProgressSink,
@@ -42,7 +42,7 @@ pub(super) const METHODS: [&str; 3] = ["stored", "ace1", "ace2"];
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extract files with filesystem defaults. ACE times have no time zone, so they are shown and not restored.",
+    "Extract files with filesystem defaults. Times are restored only when selected.",
     &[EXTRACT_DEFAULT],
 );
 
@@ -88,7 +88,7 @@ impl ArchiveProvider for AceProvider {
                 encrypted_headers: false,
                 multi_disk: true,
                 solid_streams: true,
-                metadata_policies: vec![POLICY],
+                metadata_policies: vec![POLICY, RESTORE_TIMES],
                 write: false,
             }],
         }

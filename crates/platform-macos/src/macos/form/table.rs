@@ -833,10 +833,10 @@ impl TablePane {
     pub(super) fn height(&self, list: f64, width: f64) -> f64 {
         let over = self.over(width).height;
         let buttons = self.buttons_height();
-        let detail = if self.detail.is_some() {
-            110.0 + GAP
-        } else {
-            0.0
+        let detail = match (&self.detail, self.short) {
+            (Some(_), false) => 110.0 + GAP,
+            (Some(_), true) => DETAIL_LEAST + GAP,
+            (None, _) => 0.0,
         };
         list + detail
             + if over > 0.0 { over + GAP } else { 0.0 }
@@ -1011,7 +1011,13 @@ impl TablePane {
         }
 
         if let Some((scroll, view)) = &self.detail {
-            let height = ((bottom - top) * DETAIL_SHARE).clamp(DETAIL_LEAST, DETAIL_MOST);
+            // A list with few rows has short texts too.
+            let most = if self.short {
+                DETAIL_LEAST
+            } else {
+                DETAIL_MOST
+            };
+            let height = ((bottom - top) * DETAIL_SHARE).clamp(DETAIL_LEAST, most);
             let height = whole_lines(scroll, view, height);
             place(scroll, rect(left, bottom - height, width, height));
             bottom -= height + GAP;

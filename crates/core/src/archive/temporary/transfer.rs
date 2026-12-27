@@ -726,7 +726,7 @@ fn copy_contents(
 ) -> Result<(), ArchiveError> {
     crate::archive::provider::copy_verified(input, cancel, sink)?;
     let (_, current) = InputStamp::read_path(&input.source)?;
-    if input.stamp != current || input.stamp.change_time != current.change_time {
+    if !current.untouched_since(input.stamp) {
         return Err(ArchiveError::InputUnavailable {
             path: input.source.to_string_lossy().into_owned(),
             reason: "changed during Paste".into(),

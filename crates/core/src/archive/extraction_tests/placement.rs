@@ -341,6 +341,7 @@ fn preserve_metadata_restores_known_times_after_descendants_and_limits_permissio
             } else {
                 0
             },
+            files_without_time: 1,
         }
     );
     #[cfg(unix)]

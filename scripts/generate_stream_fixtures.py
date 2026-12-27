@@ -2,7 +2,8 @@
 """Generate the independent single-file stream corpus (#80).
 
 Run inside the pinned Debian image named in docs/streams.md, with gzip,
-bzip2, xz-utils, lzip, zstd, lz4, brotli and ncompress installed. Every fixture
+bzip2, xz-utils, lzip, zstd, lz4, lzop, brotli, ncompress and mscompress
+installed. Every fixture
 comes from the reference command-line tool, or from CPython's zlib for zlib
 streams, never from ArcForge's own writers. The manifest goes to standard
 output:
@@ -56,6 +57,17 @@ def noise_payload(size: int) -> bytes:
     return out[:size]
 
 
+def branch_payload(size: int) -> bytes:
+    """Calls for x86 and ARM64 between words, for the filters of XZ."""
+    out = bytearray()
+    while len(out) < size:
+        at = len(out)
+        out += b"\x90" * (at // 40 % 5) + b"\xe8" + ((9000 - at) & 0xFFFFFFFF).to_bytes(4, "little")
+        out += b"word" * (at // 24 % 3) + bytes(-len(out) % 4)
+        out += (0x94000000 | (len(out) // 4 * 7) & 0x3FFFFFF).to_bytes(4, "little")
+    return bytes(out[:size])
+
+
 PAYLOADS = {
     "text": text_payload(),
     "text2": text_payload() * 2,
@@ -64,6 +76,7 @@ PAYLOADS = {
     "varied": varied_payload(24 * 1024),
     "noise": noise_payload(1500),
     "long": text_payload() * 30,
+    "branches": branch_payload(20_001),
 }
 
 FIXED_TIME = 1_700_000_000
@@ -128,6 +141,46 @@ def lz4_streams(add, work):
     add("lz4/dictionary.lz4", "text", lz4("-BX", "-D", dictionary), "needs_dictionary:none")
 
 
+def lzop_streams(add, work):
+    # lzop (#1119). It writes the time of a file, and that of the clock for
+    # data from a pipe, so every payload is a file here.
+    def lzop(*options, payload="text"):
+        path = os.path.join(work, f"{payload}.txt")
+        with open(path, "wb") as handle:
+            handle.write(PAYLOADS[payload])
+        os.chmod(path, 0o644)
+        os.utime(path, (FIXED_TIME, FIXED_TIME))
+        return run(["lzop", "-q", *options, "-c", f"{payload}.txt"], cwd=work)
+
+    fast = lzop()
+    add("lzop/named.lzo", "text", fast)
+    add("lzop/best.lzo", "text", lzop("-9"))
+    add("lzop/fastest.lzo", "text", lzop("-1"))
+    add("lzop/all-checks.lzo", "text", lzop("-CC"))
+    add("lzop/crc32.lzo", "text", lzop("--crc32", "-CC", "-9"))
+    add("lzop/no-checks.lzo", "text", lzop("-F"))
+    add("lzop/filter.lzo", "varied", lzop("--filter=4", "-9", payload="varied"))
+    add("lzop/blocks.lzo", "long", lzop("-9", payload="long"))
+    add("lzop/stored.lzo", "noise", lzop("-CC", payload="noise"))
+    add("lzop/empty.lzo", "empty", lzop(payload="empty"))
+    add("lzop/two-files.lzo", "text2", fast + lzop("--crc32", "-7"))
+
+
+def szdd_streams(add, work):
+    # SZDD (#1119), as mscompress writes it.
+    def szdd(payload):
+        path = os.path.join(work, f"{payload}.old")
+        with open(path, "wb") as handle:
+            handle.write(PAYLOADS[payload])
+        run(["mscompress", f"{payload}.old"], cwd=work)
+        with open(path + "_", "rb") as handle:
+            return handle.read()
+
+    add("szdd/text.tx_", "text", szdd("text"))
+    add("szdd/varied.tx_", "varied", szdd("varied"))
+    add("szdd/noise.bi_", "noise", szdd("noise"))
+
+
 def main():
     fixtures = []
 
@@ -175,6 +228,10 @@ def main():
     add("xz/padded.xz", "text", stream + bytes(4))
     add("xz/empty.xz", "empty", run(["xz", "-c"], b""))
     add("xz/zeros.xz", "zeros", run(["xz", "-c"], PAYLOADS["zeros"]))
+    # Up to three filters before LZMA2.
+    for name, filters in (("one-filter", ["--x86"]), ("two-filters", ["--arm64", "--x86"]),
+                          ("three-filters", ["--x86", "--delta=dist=4", "--riscv"])):
+        add(f"xz/{name}.xz", "branches", run(["xz", *filters, "--lzma2=preset=6", "-c"], PAYLOADS["branches"]))
 
     # LZMA alone, as xz writes it: unknown size and an end marker.
     add("lzma/text.lzma", "text", run(["xz", "--format=lzma", "-c"], PAYLOADS["text"]))
@@ -214,6 +271,8 @@ def main():
         f"needs_dictionary:{dictionary_id}")
 
     lz4_streams(add, work)
+    lzop_streams(add, work)
+    szdd_streams(add, work)
 
     # Brotli has no signature; tests open these by their suffix.
     add("brotli/text.br", "text", run(["brotli", "-c"], PAYLOADS["text"]))
@@ -235,6 +294,7 @@ def main():
     out.write("# Regenerate with scripts/generate_stream_fixtures.py; see docs/streams.md.\n")
     for command in (["gzip", "--version"], ["bzip2", "--help"], ["xz", "--version"],
                     ["lzip", "--version"], ["zstd", "--version"], ["lz4", "--version"],
+                    ["lzop", "--version"], ["mscompress", "-V"],
                     ["brotli", "--version"],
                     ["compress", "-V"], ["python3", "--version"]):
         out.write(f"# tool {command[0]}: {version(command)}\n")

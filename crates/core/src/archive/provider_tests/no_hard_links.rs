@@ -1,6 +1,7 @@
 //! New files on a file system without hard links, such as FAT and exFAT
 //! (#84): they are published with an exclusive rename or, where there is
-//! none, a verified copy, and a file that has the name is never replaced.
+//! none, over an empty file, and a file that has the name is never replaced.
+//! So are those on sshfs, where a hard link cannot be told from another file.
 //! The tests make the file system lack them; `fat_volume_publication`
 //! runs the same operations on a real FAT or exFAT volume.
 
@@ -9,14 +10,16 @@ use super::super::free_space::{FREE_SPACE_RESERVE, test_space};
 use super::super::provider::test_file_system::{self, Lacks};
 use super::super::provider::{INTRUDE_BEFORE_RENAME, Placement, StagingZip};
 use super::super::rar::{RarVersion, RarWriteOptions};
-use super::super::source::FileKey;
+use super::super::stamp::FileMark;
 use super::super::stream::StreamFormat;
 use super::*;
 
-const MODES: [Lacks; 3] = [
+const MODES: &[Lacks] = &[
     Lacks::Nothing,
     Lacks::HardLinks,
     Lacks::HardLinksAndExclusiveRename,
+    #[cfg(unix)]
+    Lacks::OneNumberForAFile,
 ];
 
 /// A folder with a few files to archive.
@@ -200,7 +203,7 @@ fn every_publication(folder: &Path, case: &str) {
 /// it was published.
 #[test]
 fn new_files_are_published_where_the_file_system_has_no_hard_links() {
-    for lacks in MODES {
+    for &lacks in MODES {
         let _lacking = test_file_system::lack(lacks);
         let file = TempArchive::new(b"");
         every_publication(&file.directory, &format!("{lacks:?}"));
@@ -208,15 +211,15 @@ fn new_files_are_published_where_the_file_system_has_no_hard_links() {
 }
 
 /// A file staged as `name` in a new stage beside `destination`.
-fn staged(staging: &StagingZip<'_>, name: &str, bytes: &[u8]) -> FileKey {
+fn staged(staging: &StagingZip<'_>, name: &str, bytes: &[u8]) -> FileMark {
     let mut file = staging.create_named(Path::new(name)).unwrap();
     file.write_all(bytes).unwrap();
-    FileKey::of(&file).unwrap()
+    FileMark::of(&file).unwrap()
 }
 
 #[test]
 fn a_file_that_has_the_name_is_never_replaced_whatever_the_file_system_lacks() {
-    for lacks in MODES {
+    for &lacks in MODES {
         let _lacking = test_file_system::lack(lacks);
         let file = TempArchive::new(b"");
         let taken = file.directory.join("taken.bin");
@@ -224,7 +227,7 @@ fn a_file_that_has_the_name_is_never_replaced_whatever_the_file_system_lacks() {
         let target = DestinationParent::open_file(&taken, "test").unwrap();
         let staging = StagingZip::new(&target).unwrap();
         let key = staged(&staging, "new.bin", b"new bytes");
-        let refused = staging.publish_named(Path::new("new.bin"), Path::new("taken.bin"), key);
+        let refused = staging.publish_named(Path::new("new.bin"), Path::new("taken.bin"), &key);
         assert!(
             matches!(refused, Err(ArchiveError::DestinationExists(_))),
             "{lacks:?}: {refused:?}"
@@ -236,7 +239,7 @@ fn a_file_that_has_the_name_is_never_replaced_whatever_the_file_system_lacks() {
         );
         // The staged file is still there to publish under another name.
         let published = staging
-            .publish_named(Path::new("new.bin"), Path::new("free.bin"), key)
+            .publish_named(Path::new("new.bin"), Path::new("free.bin"), &key)
             .unwrap();
         assert_eq!(
             published.placement,
@@ -247,9 +250,7 @@ fn a_file_that_has_the_name_is_never_replaced_whatever_the_file_system_lacks() {
                 {
                     Placement::Renamed
                 }
-                Lacks::HardLinks | Lacks::HardLinksAndExclusiveRename => {
-                    Placement::OverPlaceholder
-                }
+                _ => Placement::OverPlaceholder,
             }
         );
         assert_eq!(
@@ -268,20 +269,20 @@ fn a_file_that_has_the_name_is_never_replaced_whatever_the_file_system_lacks() {
 }
 
 /// When one file of several cannot be published, the ones already
-/// published are removed again through what holds each: the stage's link,
-/// or an open handle for a file moved out of the stage. A publication
-/// holds at most 32 handles, so a file published past them is left where
-/// it is and named, never removed by a name that might no longer be its
-/// own (#84).
+/// published are removed again: through the stage's link, or for a file
+/// moved out of the stage through an open handle. A publication holds at
+/// most 32 handles, and past them a file is recognized by its length, time
+/// and ends. `many_parts_leave_again_where_there_are_no_hard_links` has the
+/// files that something else replaced.
 #[test]
-fn a_failed_publication_of_several_removes_only_the_files_it_holds() {
-    for lacks in MODES {
+fn a_failed_publication_of_several_leaves_none_of_them() {
+    for &lacks in MODES {
         let _lacking = test_file_system::lack(lacks);
         let file = TempArchive::new(b"");
         let target =
             DestinationParent::open_file(&file.directory.join("part.001"), "test").unwrap();
         let staging = StagingZip::new(&target).unwrap();
-        let mut files: Vec<(PathBuf, FileKey)> = (1..=34)
+        let mut files: Vec<(PathBuf, FileMark)> = (1..=34)
             .map(|index| {
                 let name = format!("part.{index:03}");
                 let key = staged(&staging, &name, name.as_bytes());
@@ -289,25 +290,11 @@ fn a_failed_publication_of_several_removes_only_the_files_it_holds() {
             })
             .collect();
         // The last name's staged file is not the one the caller checked.
-        files[33].1 = files[0].1;
+        files[33].1 = files[0].1.clone();
         let failed = staging.publish_all(&files);
         drop(staging);
-        if lacks == Lacks::Nothing {
-            assert_eq!(failed.unwrap_err(), ArchiveError::DestinationChanged);
-            holds_only(&file.directory, &["fixture.zip"], "linked");
-        } else {
-            let error = failed.unwrap_err().to_string();
-            assert!(
-                error.contains("could not be removed again") && error.contains("part.033"),
-                "{lacks:?}: {error}"
-            );
-            assert!(!error.contains("part.032"), "{lacks:?}: {error}");
-            holds_only(
-                &file.directory,
-                &["fixture.zip", "part.033"],
-                &format!("{lacks:?}"),
-            );
-        }
+        assert_eq!(failed.unwrap_err(), ArchiveError::DestinationChanged);
+        holds_only(&file.directory, &["fixture.zip"], &format!("{lacks:?}"));
     }
 }
 
@@ -360,7 +347,13 @@ fn a_placeholder_takes_the_name_and_the_files_need_no_room_twice() {
 /// name; a rename that fails leaves no placeholder behind.
 #[test]
 fn a_file_put_in_place_of_the_placeholder_is_kept() {
-    let _lacking = test_file_system::lack(Lacks::HardLinksAndExclusiveRename);
+    for &lacks in &MODES[2..] {
+        keeps_a_file_put_in_place_of_the_placeholder(lacks);
+    }
+}
+
+fn keeps_a_file_put_in_place_of_the_placeholder(lacks: Lacks) {
+    let _lacking = test_file_system::lack(lacks);
     let file = TempArchive::new(b"");
     let target = DestinationParent::open_file(&file.directory.join("taken.bin"), "test").unwrap();
     let staging = StagingZip::new(&target).unwrap();
@@ -371,7 +364,7 @@ fn a_file_put_in_place_of_the_placeholder_is_kept() {
             fs::write(path, b"someone else's file").unwrap();
         }));
     });
-    let refused = staging.publish_named(Path::new("new.bin"), Path::new("taken.bin"), key);
+    let refused = staging.publish_named(Path::new("new.bin"), Path::new("taken.bin"), &key);
     assert!(
         matches!(refused, Err(ArchiveError::DestinationChanged)),
         "{refused:?}"
@@ -381,7 +374,7 @@ fn a_file_put_in_place_of_the_placeholder_is_kept() {
         b"someone else's file"
     );
     let published = staging
-        .publish_named(Path::new("new.bin"), Path::new("free.bin"), key)
+        .publish_named(Path::new("new.bin"), Path::new("free.bin"), &key)
         .unwrap();
     assert_eq!(published.placement, Placement::OverPlaceholder);
     assert_eq!(
@@ -402,7 +395,7 @@ fn a_file_put_in_place_of_the_placeholder_is_kept() {
             }
         }));
     });
-    let failed = staging.publish_named(Path::new("gone.bin"), Path::new("gone.bin"), key);
+    let failed = staging.publish_named(Path::new("gone.bin"), Path::new("gone.bin"), &key);
     assert!(failed.is_err(), "{failed:?}");
     assert!(!file.directory.join("gone.bin").exists());
 }
@@ -415,7 +408,7 @@ fn a_listing_is_published_where_the_file_system_has_no_hard_links() {
     };
 
     let bytes = zip_fixture(&[EntryFixture::stored(b"file.txt", b"payload")], b"").bytes;
-    for lacks in MODES {
+    for &lacks in MODES {
         let _lacking = test_file_system::lack(lacks);
         let file = TempArchive::new(&bytes);
         let snapshot = file.open();
@@ -455,7 +448,7 @@ fn a_listing_is_published_where_the_file_system_has_no_hard_links() {
 }
 
 /// Run the operations on a real volume: set `ARCFORGE_FAT_TEST_DIR` to an
-/// empty folder on FAT or exFAT, or on NFS, SMB or FUSE, where a file that
+/// empty folder on FAT or exFAT, or on NFS, SMB or FUSE (`sshfs` too), where a file that
 /// is open keeps its folder, and run the ignored tests. FAT on macOS:
 /// `hdiutil create -size 200m -fs MS-DOS -volname T t.dmg` (or `-fs ExFAT`),
 /// `hdiutil attach t.dmg`. On Linux: `mkfs.vfat` on an image mounted with

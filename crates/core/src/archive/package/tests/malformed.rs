@@ -14,6 +14,7 @@ use super::build::{
 };
 use super::fixtures::{Folder, fixture, fixtures, open_bytes};
 use crate::archive::members::test_support::extract_refusal;
+use crate::archive::tar::input::THREADS;
 
 fn test(snapshot: &ArchiveSnapshot) -> Result<TestReport, ArchiveError> {
     test_archive(
@@ -736,6 +737,28 @@ fn xar_tables_are_checked() {
     let mut bytes = xar(&file(0, 4, 4), b"text");
     bytes[8] = 0xff;
     assert!(refused(&folder, &bytes).contains("ends inside its table"));
+}
+
+/// A thread for each member took ten times as long as the data.
+#[test]
+fn short_xar_members_are_decoded_without_a_thread_for_each() {
+    let folder = Folder::new();
+    let long = vec![7; 300 * 1024];
+    let texts: [&[u8]; 4] = [b"one", b"", b"three", &long];
+    let (mut table, mut heap) = (String::new(), Vec::new());
+    for (name, text) in ["one", "two", "three", "long"].into_iter().zip(texts) {
+        let (at, data, size) = (heap.len() as u64, zlib(text), text.len() as u64);
+        table += &xar_file(name, at, data.len() as u64, size, "application/x-gzip");
+        heap.extend(data);
+    }
+    let snapshot = open_bytes(&folder, "short.xar", &xar(&table, &heap)).unwrap();
+    let before = THREADS.get();
+    let report = test(&snapshot).unwrap();
+    assert_eq!(report.outcome, TestOutcome::Verified, "{report:?}");
+    assert_eq!(report.bytes_verified, 8 + long.len() as u64);
+    assert!(report.bytes_read >= heap.len() as u64);
+    // Only for the long one, which is written while more of it is decoded.
+    assert_eq!(THREADS.get() - before, 1);
 }
 
 #[test]

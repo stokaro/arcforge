@@ -14,18 +14,32 @@ use crate::archive::members::test_support::{
 use crate::archive::provider::BudgetReader;
 use crate::archive::registry::builtin_registry;
 use crate::archive::source::{
-    HostFile, SourceWindow, TraversalBudget, TraversalLimits, group_digits,
+    HostFile, OpenRequest, SourceWindow, TraversalBudget, TraversalLimits, group_digits,
 };
-use crate::archive::{ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken};
+use crate::archive::{
+    ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, FilenamePolicy,
+};
 
+/// A file, or the row of a corpus behind `#`.
 fn fixture(name: &str) -> Vec<u8> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
-    fs::read(folder.join(name)).unwrap()
+    let Some((corpus, row)) = name.split_once('#') else {
+        return fs::read(folder.join(name)).unwrap();
+    };
+    let corpus = fs::read_to_string(folder.join(corpus)).unwrap();
+    let row = corpus.lines().find(|line| line.starts_with(row)).unwrap();
+    let hex = row.split(' ').nth(1).unwrap().as_bytes();
+    hex.chunks(2)
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+        .collect()
 }
+
+const CABINET: &str = "cab-corpus.txt#gcab-mszip.cab";
 
 /// The archives that are put after a program: the fixture, its format, and
 /// its provider.
-const ARCHIVES: [(&str, &str, &str); 8] = [
+const ARCHIVES: [(&str, &str, &str); 9] = [
+    (CABINET, "cab", "cab-rs"),
     ("ace/solid.ace", "ace", "ace-rs"),
     ("arj/method1.arj", "arj", "arj-rs"),
     ("arc/method5.arc", "arc", "arc-rs"),
@@ -109,6 +123,57 @@ fn linux(class: u8) -> Vec<u8> {
     bytes
 }
 
+/// A Windows program whose only resource is `data`, as RCDATA under `name`.
+fn with_resource(name: &str, data: &[u8]) -> Vec<u8> {
+    const RVA: u32 = 0x1000;
+    let mut rsrc = Vec::new();
+    // The types, the names of RCDATA and the languages, one row in each: how
+    // many have a name, the name or number, and the place of the next.
+    for (named, key, next) in [
+        (0_u16, 10, 0x8000_0018),
+        (1, 0x8000_0058, 0x8000_0030),
+        (0, 1033, 0x48_u32),
+    ] {
+        rsrc.extend([0; 12]);
+        rsrc.extend(named.to_le_bytes());
+        rsrc.extend((1 - named).to_le_bytes());
+        rsrc.extend(u32::to_le_bytes(key));
+        rsrc.extend(next.to_le_bytes());
+    }
+    let text: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let start = (0x5a + text.len()).next_multiple_of(8);
+    rsrc.extend((RVA + start as u32).to_le_bytes());
+    rsrc.extend((data.len() as u32).to_le_bytes());
+    rsrc.extend([0; 8]);
+    rsrc.extend((name.len() as u16).to_le_bytes());
+    rsrc.extend(text);
+    rsrc.resize(start, 0);
+    rsrc.extend(data);
+    rsrc.resize(rsrc.len().next_multiple_of(512), 0);
+    let size = (rsrc.len() as u32).to_le_bytes();
+    let mut file = vec![0; 0x200];
+    let mut put = |at: usize, value: &[u8]| file[at..at + value.len()].copy_from_slice(value);
+    put(0, b"MZ");
+    put(0x3c, &[0x80]);
+    put(0x80, b"PE\0\0\x4c\x01\x01\0");
+    // The size of the header that follows, and what kind it is.
+    put(0x94, &[0xe0, 0, 0x02, 0x01, 0x0b, 0x01]);
+    // The alignment in memory and in the file, and both sizes.
+    put(0xb8, &[0, 0x10, 0, 0, 0, 2]);
+    put(0xd0, &[0, 0x20, 0, 0, 0, 2]);
+    // Sixteen directories, the third of which is for the resources.
+    put(0xf4, &[16]);
+    put(0x108, &RVA.to_le_bytes());
+    put(0x10c, &size);
+    put(0x178, b".rsrc\0\0\0");
+    put(0x180, &size);
+    put(0x184, &RVA.to_le_bytes());
+    put(0x188, &size);
+    put(0x18c, &[0, 2]);
+    file.extend(rsrc);
+    file
+}
+
 /// A program that starts with `start` and has nothing else to tell it.
 fn bare(start: &[u8]) -> Vec<u8> {
     let mut bytes = start.to_vec();
@@ -154,6 +219,14 @@ fn choices(path: &Path) -> Vec<(String, String)> {
 
 fn open(path: &Path) -> Result<ArchiveSnapshot, ArchiveError> {
     open_with(path, &ArchiveLimits::default())
+}
+
+fn open_as(path: &Path, id: &str) -> Result<ArchiveSnapshot, ArchiveError> {
+    let (policy, limits) = (FilenamePolicy::default(), ArchiveLimits::default());
+    let budget = TraversalBudget::new(TraversalLimits::default(), &CancellationToken::new());
+    let mut request = OpenRequest::new(&policy, &limits, &budget);
+    request.open_as = Some(id);
+    builtin_registry().open_request(path, &request)
 }
 
 fn contents(snapshot: &ArchiveSnapshot) -> Vec<(String, Vec<u8>)> {
@@ -228,6 +301,7 @@ fn a_program_with_similar_bytes_is_no_archive() {
     let arj = fixture("arj/method1.arj");
     let arc = fixture("arc/method5.arc");
     let ace = fixture("ace/solid.ace");
+    let cab = fixture(CABINET);
     let changed = |bytes: &[u8], at: usize| {
         let mut bytes = bytes.to_vec();
         bytes[at] ^= 1;
@@ -239,6 +313,11 @@ fn a_program_with_similar_bytes_is_no_archive() {
         // A header that does not match its checksum.
         changed(&arj, 20),
         changed(&ace, 20),
+        // Another version, no files, and a list of them behind the end.
+        changed(&cab, 25),
+        [&cab[..28], &[0; 2], &cab[30..]].concat(),
+        [&cab[..19], &cab[18..]].concat(),
+        cab[..cab.len() / 2].to_vec(),
         b"\0\0\x31\0\0\0\x90**ACE**\x14\x14\x02".to_vec(),
         // A header that is right, and nothing where the next one must be.
         lzh[..lzh.len() / 2].to_vec(),
@@ -253,9 +332,11 @@ fn a_program_with_similar_bytes_is_no_archive() {
             let path = folder.write(name, &[&stub[..], bytes, &[0x90; 90]].concat());
             let found = choices(&path);
             assert!(
-                !found.iter().any(|(id, _)| ["ace@", "arj@", "lha@", "arc@"]
+                !found
                     .iter()
-                    .any(|own| id.starts_with(own))),
+                    .any(|(id, _)| ["ace@", "arj@", "lha@", "arc@", "cab@"]
+                        .iter()
+                        .any(|own| id.starts_with(own))),
                 "{name} {number}: {found:?}"
             );
         }
@@ -298,7 +379,7 @@ fn an_archive_inside_the_archive_after_a_program_is_not_taken() {
             let path = folder.write(name, &[&stub[..], &zip].concat());
             let found = choices(&path);
             assert!(found.iter().any(|(id, _)| id.starts_with("zip@")), "{name}");
-            let own = ["ace@", "arj@", "lha@", "arc@"];
+            let own = ["ace@", "arj@", "lha@", "arc@", "cab@"];
             assert!(
                 !found
                     .iter()
@@ -445,7 +526,8 @@ fn a_damaged_header_of_a_linear_program_gives_no_end() {
 }
 
 /// A checked header is needed wherever a program without a known end is
-/// searched, so no other file has one in it by chance.
+/// searched, so no other file has one in it by chance. Setup programs and
+/// installer databases have real cabinets.
 #[test]
 fn no_fixture_holds_one_of_these_archives_by_chance() {
     let own = [
@@ -462,7 +544,9 @@ fn no_fixture_holds_one_of_these_archives_by_chance() {
         let file = fs::File::open(&path).unwrap();
         let window = SourceWindow::whole(file.metadata().unwrap().len());
         let mut reader = BudgetReader::windowed(file, window, None, &limits, &cancel);
-        if let Some(place) = search(&mut reader, (0, SEARCHED, None)).unwrap() {
+        if let Some(place) = search(&mut reader, (0, SEARCHED, None)).unwrap()
+            && place.0 != Format::Cab
+        {
             found.push((path, place));
         }
         others += 1;
@@ -501,5 +585,155 @@ fn a_canceled_search_stops() {
             &CancellationToken::new(),
         );
         assert_eq!(found.unwrap().map(|(_, start)| start), expected);
+    }
+}
+
+/// The signature of the program is behind the cabinet.
+#[test]
+fn a_cabinet_ends_where_its_header_says() {
+    let folder = Folder::new();
+    let cabinet = fixture(CABINET);
+    let alone = open(&folder.write("alone.cab", &cabinet)).unwrap();
+    let sfx = [&program(b"")[..], &cabinet, b"signature"].concat();
+    let snapshot = open(&folder.write("setup.exe", &sfx)).unwrap();
+    assert_eq!(contents(&snapshot), contents(&alone));
+    assert!(snapshot.warnings.is_empty(), "{:?}", snapshot.warnings);
+}
+
+/// A setup program of WiX has its own files in the first cabinet, then its
+/// signature, and the files that it installs in the next cabinets.
+#[test]
+fn each_cabinet_behind_a_program_can_be_opened() {
+    let folder = Folder::new();
+    let cabinet = fixture(CABINET);
+    let alone = open(&folder.write("alone.cab", &cabinet)).unwrap();
+    let program = program(b"");
+    let between = vec![b'M'; 40_000];
+    let setup = [&program[..], &cabinet, &between, &cabinet, &cabinet, b"end"].concat();
+    let path = folder.write("setup.exe", &setup);
+    let first = program.len();
+    let second = first + cabinet.len() + between.len();
+    let starts = [first, second, second + cabinet.len()];
+    let ids: Vec<String> = choices(&path).into_iter().map(|(id, _)| id).collect();
+    for (number, start) in (1..).zip(starts) {
+        let id = format!("cab@{start}");
+        assert!(ids.contains(&id), "{ids:?}");
+        let doc = open_as(&path, &id).unwrap();
+        assert_eq!(contents(&doc), contents(&alone));
+        let line = format!("The program has 3 cabinets, and this is number {number}.");
+        assert!(doc.warnings[0].starts_with(&line), "{:?}", doc.warnings);
+    }
+    assert!(open(&path).unwrap().warnings[0].contains("number 1."));
+    // A header that is cut, and a cabinet that is too far away.
+    for rest in [&cabinet[..60], &[&vec![0; 80_000][..], &cabinet].concat()] {
+        let path = folder.write("setup.exe", &[&program[..], &cabinet, rest].concat());
+        assert!(open(&path).unwrap().warnings.is_empty());
+    }
+}
+
+/// IExpress puts the cabinet in a resource of its setup program.
+#[test]
+fn the_cabinet_of_a_setup_program_opens_from_its_resources() {
+    let folder = Folder::new();
+    let cabinet = fixture(CABINET);
+    let alone = open(&folder.write("alone.cab", &cabinet)).unwrap();
+    let path = folder.write("setup.exe", &with_resource("CABINET", &cabinet));
+    let ids: Vec<String> = choices(&path).into_iter().map(|(id, _)| id).collect();
+    assert_eq!(ids, ["cab@616", "pe@0"]);
+    assert_eq!(contents(&open(&path).unwrap()), contents(&alone));
+    for (name, data) in [
+        ("CABINEX", &cabinet[..]),
+        ("CAB", &cabinet),
+        ("CABINET", &cabinet[..cabinet.len() - 1]),
+        ("CABINET", b"MSCF"),
+    ] {
+        let path = folder.write("setup.exe", &with_resource(name, data));
+        assert_eq!(choices(&path).len(), 1, "{name}");
+    }
+}
+
+/// A resource directory with any wrong number ends the search.
+#[test]
+fn changed_resources_do_not_stop_the_program_from_opening() {
+    let folder = Folder::new();
+    let setup = with_resource("CABINET", &fixture(CABINET));
+    for at in (0x178..0x260).step_by(3) {
+        for value in [0, 0x7f, 0xff] {
+            let mut setup = setup.clone();
+            setup[at] = value;
+            choices(&folder.write("setup.exe", &setup));
+        }
+    }
+}
+
+fn tar_gz() -> Vec<u8> {
+    use std::io::Write as _;
+    let mut tar = vec![0; 512];
+    tar[..5].copy_from_slice(b"a.txt");
+    tar[100..107].copy_from_slice(b"0000644");
+    tar[124..135].copy_from_slice(b"00000000005");
+    tar[136..147].copy_from_slice(b"07000000000");
+    tar[156] = b'0';
+    tar[257..265].copy_from_slice(b"ustar\x0000");
+    tar[148..156].fill(b' ');
+    let sum: u32 = tar.iter().copied().map(u32::from).sum();
+    tar[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+    tar.extend(b"hello");
+    tar.resize(4 * 512, 0);
+    let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    gzip.write_all(&tar).unwrap();
+    gzip.finish().unwrap()
+}
+
+/// A script of five lines, one of which is `line`.
+fn script(line: &str) -> String {
+    format!(
+        "#!/bin/sh\n# This script was generated using Makeself 2.5.0\n{line}\necho \"Never run\"\nexit 0\n"
+    )
+}
+
+/// The script of makeself has the number of its lines.
+#[test]
+fn the_archive_behind_a_makeself_script_opens() {
+    let folder = Folder::new();
+    let packed = tar_gz();
+    for line in [
+        "skip=\"5\"",
+        "offset=`head -n 5 \"$0\" | wc -c | tr -d \" \"`",
+    ] {
+        let script = script(line);
+        let path = folder.write("setup.run", &[script.as_bytes(), &packed].concat());
+        let found = choices(&path);
+        let ids: Vec<_> = found.iter().map(|(id, _)| &**id).collect();
+        let start = script.len();
+        assert_eq!(ids, [format!("tar-ustar@{start}"), format!("gzip@{start}")]);
+        assert!(found[0].1.contains("makeself"), "{}", found[0].1);
+        let snapshot = open(&path).unwrap();
+        assert_eq!(contents(&snapshot), [("a.txt".into(), b"hello".to_vec())]);
+        assert!(snapshot.warnings.is_empty(), "{:?}", snapshot.warnings);
+    }
+    // A license with lines that look the same.
+    for license in ["skip=\"3\"", "skip=\"5\"\nskip=\"7\"\nskip=\"99\""] {
+        let count = 5 + license.lines().count();
+        let script = script(&format!("{license}\nskip=\"{count}\""));
+        let path = folder.write("setup.run", &[script.as_bytes(), &packed].concat());
+        let snapshot = open(&path).unwrap();
+        assert_eq!(contents(&snapshot), [("a.txt".into(), b"hello".to_vec())]);
+    }
+    let five = script("skip=\"5\"");
+    for (script, rest) in [
+        // A number that leads elsewhere, or none.
+        (script("skip=\"4\""), &packed[..]),
+        (script("skip=\"900\""), &packed),
+        (script("skip=\"1\""), &packed),
+        (script("exit 1"), &packed),
+        (five.replace("Makeself", "another program"), &packed),
+        // Scripts in scripts, and nothing behind one.
+        (five.clone(), [five.as_bytes(), &packed].concat().as_slice()),
+        (five.clone(), b""),
+        (five.clone(), b"text"),
+    ] {
+        let path = folder.write("setup.run", &[script.as_bytes(), rest].concat());
+        assert_eq!(choices(&path), [], "{script}");
     }
 }

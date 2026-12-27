@@ -787,7 +787,7 @@ function Wait-Question([int]$AppId, [IntPtr]$Main, [string]$Text) {
 }
 
 # File > New archive with preset > New archive, Add folders…, the folder,
-# Review contents…, Create archive. Returns when the archive is being made.
+# Create. Returns when the archive is being made.
 function Start-Creation($App, [string]$Folder) {
     $id = $App.id
     Wait-NoToast
@@ -813,7 +813,7 @@ function Start-Creation($App, [string]$Folder) {
         }
     }
     $window = Wait-Question $id $App.window 'Add folders'
-    $null = Move-FocusTo $id @('Add folders') -Maximum 10
+    $null = Move-FocusTo $id @('Add folders') -Maximum 25
     Press $id 'Enter'
     $dialog = Wait-For 'the folder panel' {
         $panel = [ArcForgeDesktop]::Find($id, 'Choose Folders for New Archive', $true)
@@ -838,12 +838,12 @@ function Start-Creation($App, [string]$Folder) {
     # Enter in the Folder box can open the folder instead of choosing it.
     $dialog = [ArcForgeDesktop]::Find($id, 'Choose Folders for New Archive', $true)
     if ($dialog -ne [IntPtr]::Zero) { Note 'the panel opened the folder; Enter again'; Press $id 'Enter' }
-    $window = Wait-Question $id $App.window 'Review contents'
-    $null = Move-FocusTo $id @('Review contents') -Maximum 10
-    Press $id 'Enter'
-    $null = Wait-For 'the review' { [ArcForgeDesktop]::GetForegroundWindow() -ne $window } 20
-    $window = Wait-Question $id $App.window 'Create archive'
-    $null = Move-FocusTo $id @('Create archive') -Maximum 10
+    $null = Wait-For 'the four files in New archive' {
+        if ([ArcForgeDesktop]::GetForegroundWindow() -ne $window) { return }
+        $texts = @([AlertDesktop]::Texts($window)) + @(Get-Descendants (Get-Root $window) | ForEach-Object { Get-Name $_ })
+        ($texts -join ' ').Contains('4 files', [StringComparison]::Ordinal)
+    } 30
+    $null = Move-FocusTo $id @('Create') -Maximum 25
     Press $id 'Enter'
 }
 

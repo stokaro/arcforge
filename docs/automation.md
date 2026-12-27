@@ -48,7 +48,7 @@ what a script needs next:
 | --- | --- |
 | `outcome` | A save: `unchanged` (the source and any destination are as they were) or `recoverable` (the verified copy is kept at the `recovery_path` the error names) |
 | `extraction` | An extraction that started: what was written and kept, and the entry it did not finish |
-| `open_failure` | The archive did not open: why, with what to choose next ([CLI use](zip-browser.md#cli-use)) |
+| `open_failure` | The archive, or one that `--inner` names, did not open: why, with what to choose next ([CLI use](zip-browser.md#cli-use)) |
 | `inner` | An `--inner` archive did not open: which entry, inside what |
 | `warnings`, `plan`, `summary` | What the command found before it stopped |
 
@@ -115,7 +115,7 @@ uses the new command names from the same table. Exit codes kept their meaning.
 | 4 | The archive work failed |
 | 5 to 9, 13 to 18 | The archive did not open, each status for its own reason ([CLI use](zip-browser.md#cli-use)) |
 | 10, 11, 12 | `test`, `hash` and `volumes check` found damage, could not check everything, or met a limit; the report is on standard output. 11 also comes from `extract`: it finished, but left out entries that are damaged or that ArcForge cannot read, or could not read the archive to its end. `report.skipped` names the entries with the reason `damaged` or `not_read`, `report.completed_entries` has every planned entry that is done, also one that was left out, `report.archive_damage` says where the archive ends too early, `report.contents_in_doubt` that the checksum of the whole is wrong, so any extracted file can have wrong bytes, and `report.warnings` has all reasons. `test` has `warnings` for what it found and does not count as damage, such as other data behind a compressed stream |
-| 19 | The archive work succeeded and an `--after-*` action was not done ([post-actions](post-actions.md)) |
+| 19 | The archive work succeeded and an `--after-*` action was not done ([post-actions](post-actions.md)), or a new archive in several files is there and could not be [opened again](zip-browser.md#archives-in-volumes) |
 | 130, 143, 129 | Ctrl+C, SIGTERM or SIGHUP stopped the command; on Windows Ctrl+C, Ctrl+Break and closing the console give 130 |
 
 A reader that closes standard output early, as `head` does, does not change
@@ -524,7 +524,7 @@ GUI and headless clients use the same outcomes.
 | Open, list, inspect, reinterpret | `open_archive`, snapshot metadata, `reinterpret` and the explicit profile model |
 | Preview one entry | `preview_entry`, with the selected view and preview limits |
 | Plan or run selected or whole-archive extraction | `preview_extraction`, `extract_archive_with`; explicit selection scope and options |
-| Test or hash content | `test_archive`, `checksum_list` and `verify_checksums`; use the actual provider capability and structured integrity result |
+| Test or hash content | `test_archive`, `test_opened_archive` right after the open, `checksum_list` and `verify_checksums`; use the actual provider capability and structured integrity result |
 | Publish an archive edit or filename conversion | Current staged edits, verified save transaction and UTF-8-copy APIs; publish only a supported variant |
 | Create a new archive | `plan_new_archive_inputs` and `create_archive` stream confirmed disk inputs and publish a verified ZIP |
 | Preset management | Implemented as the `preset` command, with `--preset` and `--preset-file` for `create` and `extract`. See [presets](presets.md) |

@@ -1,4 +1,5 @@
-//! Archives of old formats after the program that unpacks them (#1051).
+//! Archives of old formats after the program that unpacks them (#1051), and
+//! cabinets behind or in one (#1119).
 //!
 //! The headers of a DOS, Windows, OS/2 or Linux program say where it ends,
 //! and the archive starts there or a few bytes later. Old programs without
@@ -15,7 +16,8 @@ use super::provider::BudgetReader;
 use super::registry::{ProgramArchive, ProgramSearch};
 use super::source::{ReadMeter, ReadSource, SourceSlice, SourceWindow, group_digits};
 use super::{
-    ArchiveError, ArchiveLimits, CancellationToken, FormatDetail, ace, arc, arj, lha, program, tar,
+    ArchiveError, ArchiveLimits, CancellationToken, FormatDetail, ace, arc, arj, cab, lha, program,
+    tar,
 };
 
 /// How far after a program its archive can start. ARJ puts 2 or 8 bytes of
@@ -29,8 +31,10 @@ const PADDING: u64 = 512;
 /// The longest header that a check of a start needs in memory.
 const HEADER: usize = 4 * 1024;
 
+mod script;
 #[cfg(test)]
 mod tests;
+pub(super) use script::archive_starts;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Format {
@@ -38,6 +42,7 @@ pub(super) enum Format {
     Arj,
     Lha,
     Arc,
+    Cab,
 }
 
 /// Programs that say what they are and have no place for an archive in their
@@ -112,6 +117,9 @@ fn format(
 ) -> Result<Option<(Format, u64)>, ArchiveError> {
     if arj::starts(bytes) {
         return Ok(Some((Format::Arj, reader.len())));
+    }
+    if let Some(length) = cab::length_behind_program(bytes, reader.len() - at) {
+        return Ok(Some((Format::Cab, at + length)));
     }
     if ace::starts(reader, at, bytes)? {
         return Ok(Some((Format::Ace, reader.len())));
@@ -301,7 +309,58 @@ fn find(reader: &mut BudgetReader) -> Result<Option<(Format, u64)>, ArchiveError
             return Ok(found);
         }
     }
-    Ok(None)
+    cabinet_in_resources(reader)
+}
+
+/// The cabinet that a setup program of IExpress has among its resources.
+fn cabinet_in_resources(reader: &mut BudgetReader) -> Result<Option<(Format, u64)>, ArchiveError> {
+    let Some((at, size)) = program::data_resource(reader, "CABINET")? else {
+        return Ok(None);
+    };
+    let mut header = vec![0; HEADER.min(size as usize)];
+    reader.read_at(at, &mut header)?;
+    let cabinet = cab::length_behind_program(&header, size);
+    Ok(cabinet.map(|_| (Format::Cab, at)))
+}
+
+/// The cabinets behind the one at `start`, and the bytes that were read for
+/// them. The setup programs of WiX have their own files in the first one, and
+/// what they install in the next ones.
+pub(super) fn next_cabinets(
+    source: &Arc<dyn ReadSource>,
+    start: u64,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+) -> Result<(Vec<u64>, u64), ArchiveError> {
+    /// The signature of the program can be between two of them.
+    const APART: u64 = 64 * 1024;
+    const STEP: u64 = 4 * 1024;
+    const MOST: usize = 1000;
+    let mut reader = BudgetReader::over_source(Arc::clone(source), None, limits, cancel);
+    let mut found = Vec::new();
+    let mut bytes = Vec::new();
+    let (mut at, mut searched) = (start, 0);
+    while found.len() < MOST && at < reader.len() && searched <= APART {
+        let room = reader.len() - at;
+        bytes.resize(usize::try_from(room).unwrap_or(HEADER).min(HEADER), 0);
+        reader.read_at(at, &mut bytes)?;
+        let places = bytes.windows(4).enumerate();
+        let next = places
+            .filter(|(_, signature)| signature == b"MSCF")
+            .find_map(|(place, _)| {
+                let length = cab::length_behind_program(&bytes[place..], room - place as u64)?;
+                Some((at + place as u64, length))
+            });
+        match next {
+            Some((place, length)) => {
+                found.extend((place != start).then_some(place));
+                (at, searched) = (place + length, 0);
+            }
+            // A header can be cut here.
+            None => (at, searched) = (at + STEP - 64, searched + STEP),
+        }
+    }
+    Ok((found, reader.bytes_read()))
 }
 
 /// The search for detection, which serves all the formats at once.
@@ -321,6 +380,7 @@ pub(super) fn locate(
                 Format::Arj => arj::FORMAT,
                 Format::Lha => lha::FORMAT,
                 Format::Arc => arc::FORMAT,
+                Format::Cab => cab::FORMAT,
             };
             ProgramArchive::Contents { format, start }
         }),

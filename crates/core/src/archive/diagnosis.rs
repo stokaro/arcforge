@@ -11,14 +11,14 @@ use super::{ArchiveError, Interpretation, MemoryLimit, PasswordEvidence, Unsuppo
 use crate::{BuildVariant, EditionFeature};
 
 /// Bytes read from the start of the file to recognize its kind. An ISO 9660
-/// image has its signature at 32 KiB.
-const HEAD: usize = 0x8006;
+/// image has its signature at 32 KiB, and Btrfs at 64 KiB.
+const HEAD: usize = super::unread_images::HEAD;
 /// The end record of a ZIP is in its last 64 KiB and 22 bytes.
 const TAIL: u64 = 22 + u16::MAX as u64;
 /// What ArcForge opens, for a file it does not: a family for every format
 /// record that offers to list.
 const OPENED: &str = if EVERY_FORMAT {
-    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, StuffIt archives, ARJ, ARC and ACE archives, CHM help files, InstallShield cabinets, InstallShield 3 archives, OLE compound files, MSI and MSM databases, NSIS, Inno Setup, InstallShield, install4j, Wise and CreateInstall installers, PE resources, object files, Intel HEX records, UEFI firmware files, Quake PAK and WAD files, Valve VPK, FreeSpace VP, Homeworld BIG, Relic SGA and Zanzarah PAK archives, Egosoft X catalogs and packed files, maps of Quake and Source games, MPQ archives, Unity bundles, Godot PCK files, Ren'Py archives, RPG Maker archives, ASAR archives of Electron apps, files inside PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, Outlook PST and OST files, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
+    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, StuffIt archives, ARJ, ARC and ACE archives, CHM help files, InstallShield cabinets, InstallShield 3 archives, OLE compound files, MSI and MSM databases, NSIS, Inno Setup, InstallShield, install4j, Wise and CreateInstall installers, PE resources, object files, Intel HEX records, UEFI firmware files, PAK and WAD files of Quake and Doom, Valve VPK, FreeSpace VP, Homeworld BIG, Relic SGA and Zanzarah PAK archives, Egosoft X catalogs and packed files, maps of Quake and Source games, MPQ archives, Unity bundles, Godot PCK files, Ren'Py archives, RPG Maker archives, ASAR archives of Electron apps, files inside PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, Outlook PST and OST files, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
 } else {
     "ArcForge Unpacker Free opens ZIP archives and TAR archives compressed with gzip (.tar.gz and .tgz)."
 };
@@ -123,6 +123,21 @@ pub struct OpenDiagnosis {
     pub failure: OpenFailure,
     /// The provider's own message.
     pub technical: String,
+    /// What the names of the files beside it say, as a sentence.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+}
+
+impl OpenDiagnosis {
+    /// What the failure means and what can be done, with the hint.
+    pub fn explanation(&self) -> String {
+        let hint = self.hint.iter().map(String::as_str);
+        let text = self.failure.explanation();
+        std::iter::once(&*text)
+            .chain(hint)
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
 }
 
 impl OpenFailure {
@@ -166,13 +181,18 @@ impl OpenFailure {
                 )
             }
             Self::UnsupportedFormat { format } => {
-                // "an ISO disk image archive", "a StuffIt X archive".
-                let article = if format.starts_with(['A', 'E', 'I', 'O', 'a', 'e', 'i', 'o']) {
-                    "an"
+                // "an XFS file system", "a StuffIt X archive".
+                let vowel = format.starts_with(['A', 'E', 'I', 'O', 'a', 'e', 'i', 'o']);
+                let spelled = ["XFS", "F2FS", "LVM"]
+                    .iter()
+                    .any(|name| format.starts_with(name));
+                let article = if vowel || spelled { "an" } else { "a" };
+                let thing = if super::unread_images::is_kind(format) {
+                    ""
                 } else {
-                    "a"
+                    " archive"
                 };
-                format!("“{name}” is {article} {format} archive, which ArcForge cannot open yet.")
+                format!("“{name}” is {article} {format}{thing}, which ArcForge cannot open yet.")
             }
             Self::UnsupportedLayout {
                 layout: UnsupportedLayout::SplitZip,
@@ -430,6 +450,7 @@ impl OpenFailure {
                 "ACE" => Some("archive.ace"),
                 "lzip" => Some("archive.lz"),
                 "LZ4" => Some("archive.lz4"),
+                "lzop" => Some("archive.lzo"),
                 "tar" => Some("archive.tar"),
                 "LHA" => Some("archive.lzh"),
                 // XAR is also the macOS installer package, RPM a Linux
@@ -466,13 +487,28 @@ impl OpenFailure {
 }
 
 /// Say why `path` failed to open with `error`, from the file's content.
-/// Reads at most the first 32 KiB and the last 64 KiB of the file.
+/// Reads at most the first 68 KiB and the last 64 KiB of the file.
 pub fn diagnose_open(path: &Path, error: &ArchiveError) -> OpenDiagnosis {
-    diagnose(
+    let mut diagnosis = diagnose(
         error,
         &|| sniff(path),
         super::source::split_zip::recognized(path),
-    )
+    );
+    if matches!(
+        diagnosis.failure,
+        OpenFailure::NotArchive { .. }
+            | OpenFailure::BrokenArchive { .. }
+            | OpenFailure::Damaged { .. }
+            | OpenFailure::Incomplete
+    ) {
+        diagnosis.hint = super::source::missing_part(path);
+    }
+    diagnosis
+}
+
+/// Whether the file at `path` starts an archive.
+pub(super) fn is_archive(path: &Path) -> bool {
+    sniff(path).is_ok_and(|found| matches!(found.content, Content::Zip | Content::Archive(_)))
 }
 
 /// Say why `source` failed to open with `error`, as [`diagnose_open`]
@@ -569,7 +605,11 @@ fn diagnose(
             },
         },
     };
-    OpenDiagnosis { failure, technical }
+    OpenDiagnosis {
+        failure,
+        technical,
+        hint: None,
+    }
 }
 
 /// The support record for a format `recognize` names.
@@ -588,7 +628,7 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "object file" => "object-files",
         "Intel HEX" => "ihex",
         "UEFI firmware" => "uefi",
-        "Quake PAK" | "Quake WAD2" | "GoldSrc WAD3" => "quake-pak",
+        "Quake PAK" | "Quake WAD2" | "GoldSrc WAD3" | "Doom WAD" => "quake-pak",
         "Valve VPK" => "vpk",
         "Source map" => "bsp",
         "FreeSpace VP" => "freespace-vp",
@@ -634,6 +674,8 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "LHA" => "lha",
         "lzip" => "lzip",
         "LZ4" => "lz4",
+        "lzop" => "lzop",
+        "SZDD" => "szdd",
         "RPM" => "rpm",
         // TAR has a record per layout; one provider reads all three.
         "tar" => "tar-ustar",
@@ -643,6 +685,7 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "Nero image" => "nrg",
         "Alcohol 120% image" => "mds",
         "ISZ image" => "isz",
+        "Raw CD sectors" => "cd-sectors",
         "email message" => "eml",
         "MHTML web archive" => "mht",
         "mailbox" => "mbox",
@@ -943,6 +986,9 @@ fn recognize(head: &[u8]) -> Content {
         (b"LZIP", "lzip"),
         (b"\x04\x22\x4d\x18", "LZ4"),
         (b"\x02\x21\x4c\x18", "LZ4"),
+        (b"\x89LZO\0\r\n\x1a\n", "lzop"),
+        (b"SZDD\x88\xf0\x27\x33", "SZDD"),
+        (b"KWAJ\x88\xf0\x27\xd1", "KWAJ"),
         (b"\xed\xab\xee\xdb", "RPM"),
         (b"\x34\x12\xaa\x55", "Valve VPK"),
         (b"VBSP", "Source map"),
@@ -990,6 +1036,9 @@ fn recognize(head: &[u8]) -> Content {
     if let Some(kind) = super::views::signature(head) {
         return Content::Archive(kind);
     }
+    if let Some(kind) = super::unread_images::name(head) {
+        return Content::Archive(kind);
+    }
     if let Some(content) = program_kind(head) {
         return Content::Other(content);
     }
@@ -1008,7 +1057,9 @@ fn recognize(head: &[u8]) -> Content {
     if is_pdf(head) {
         return Content::Other("a PDF document");
     }
-    let text = head.strip_prefix(b"\xef\xbb\xbf").unwrap_or(head);
+    // A long text can end with a few bytes of something else.
+    let text = &head[..head.len().min(32 * 1024)];
+    let text = text.strip_prefix(b"\xef\xbb\xbf").unwrap_or(text);
     if !text.is_empty() && text_like(text) {
         let lower = text
             .iter()
@@ -1155,6 +1206,13 @@ mod tests {
         );
         assert_eq!(
             failure(b"plain notes\nsecond line\n", unrecognized()),
+            OpenFailure::NotArchive {
+                content: Some("a text file")
+            }
+        );
+        let long = [&b"dnl a macro\n".repeat(3000)[..], &[0; 8]].concat();
+        assert_eq!(
+            failure(&long, unrecognized()),
             OpenFailure::NotArchive {
                 content: Some("a text file")
             }
@@ -1405,7 +1463,7 @@ mod tests {
                 "object-files" => "object files",
                 "ihex" => "Intel HEX records",
                 "uefi" => "UEFI firmware files",
-                "quake-pak" => "Quake PAK and WAD files",
+                "quake-pak" => "PAK and WAD files of Quake and Doom",
                 "vpk" => "Valve VPK",
                 "freespace-vp" => "FreeSpace VP",
                 "homeworld-big" => "Homeworld BIG",
@@ -1424,7 +1482,8 @@ mod tests {
                 "mbr" | "gpt" | "apm" | "raw-disk" | "fat" | "exfat" | "ntfs" | "ext2" | "ext3"
                 | "ext4" | "hfs" | "hfsplus" | "hfsx" | "apfs" | "apfs-snapshots" | "vdi"
                 | "vhd" | "vhdx" | "vmdk" | "qcow" | "qcow2" | "dmg" | "cramfs" | "squashfs"
-                | "iso9660" | "udf" | "el-torito" | "cue" | "nrg" | "mds" | "isz" => "disk images",
+                | "iso9660" | "udf" | "el-torito" | "disc-sessions" | "cue" | "nrg" | "mds"
+                | "isz" | "cd-sectors" => "disk images",
                 "eml" | "mht" | "mbox" | "tnef" | "tbb" => "saved mail and mailboxes",
                 "pst" | "pst-ansi" | "ost" | "ost-2013" => "Outlook PST and OST files",
                 "binhex" | "macbinary" | "applesingle" | "appledouble" => "classic Mac files",

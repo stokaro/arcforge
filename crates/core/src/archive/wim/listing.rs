@@ -731,7 +731,7 @@ pub(super) fn missing(set: &WimSet, hash: &Sha1Hash) -> String {
             hex(hash)
         )
     } else {
-        format!("the file stores no data with its SHA-1, {}", hex(hash))
+        format!("its data is not in this file (SHA-1 {})", hex(hash))
     }
 }
 

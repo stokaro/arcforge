@@ -19,6 +19,7 @@ use same_file::Handle;
 
 use super::super::super::destination::DestinationParent;
 use super::super::super::source::FileKey;
+use super::super::super::stamp::FileMark;
 use super::super::super::tar::nameless_file;
 use super::super::super::{ArchiveError, folder};
 use super::{StagingZip, open_regular_nofollow};
@@ -79,8 +80,9 @@ impl StagingZip<'_> {
             if written.key != key {
                 return Err(ArchiveError::DestinationChanged);
             }
+            let mark = FileMark::of(&file)?;
             hold(file)?;
-            Ok(written)
+            Ok((written, mark))
         });
         drop(staged);
         if let Some(kept) = self.retained_output_warning() {
@@ -115,7 +117,12 @@ impl StagingZip<'_> {
 
     /// Close the published file until the client of its network volume has
     /// removed it from the private folder, and open it again.
-    fn let_go(&self, leaf: &Path, written: Written, hold: Hold<'_>) -> Result<(), ArchiveError> {
+    fn let_go(
+        &self,
+        leaf: &Path,
+        (written, mark): (Written, FileMark),
+        hold: Hold<'_>,
+    ) -> Result<(), ArchiveError> {
         let (_folder, nothing) = nameless_file("published")?;
         hold(nothing)?;
         folder::wait_until_empty(&self.directory);
@@ -124,7 +131,7 @@ impl StagingZip<'_> {
             intrude(&self.cleanup.target.parent_path.join(leaf));
         }
         let (file, now) = named(self.cleanup.target, leaf)?;
-        if now != written {
+        if now != written && !mark.is_like(&file) {
             return Err(ArchiveError::DestinationChanged);
         }
         hold(file)

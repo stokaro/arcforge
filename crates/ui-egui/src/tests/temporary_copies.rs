@@ -2337,7 +2337,7 @@ fn capture_scenes_83_and_84(recovery_answer: NativeAlertAnswer) {
     // cleanup before reporting a completed run.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while !workspace
-        .finish_native_capture()
+        .finish_native_capture(&context)
         .unwrap_or_else(|error| panic!("finishing the capture: {error}"))
     {
         native_workspace_frame(

@@ -242,7 +242,7 @@ enum Unit {
     /// A folder the user made, by its stored name.
     NewFolder(String),
     /// A file or folder from disk, by its stored name.
-    Added(String, StagedInput),
+    Added(String, Box<StagedInput>),
 }
 
 /// A checked save that has written nothing yet.
@@ -464,7 +464,7 @@ impl Plan {
                 continue;
             }
             codes_new |= !input.directory && input.size > 0;
-            units.push(Unit::Added(name.to_owned(), input.clone()));
+            units.push(Unit::Added(name.to_owned(), Box::new(input.clone())));
         }
         let verify_session_password = password_change.is_none() && encrypt_new && codes_new;
         if (decodes_encrypted || verify_session_password || session.metadata.encrypted)

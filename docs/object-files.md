@@ -50,9 +50,9 @@ It reports unverified data when the format supplies no payload checksum.
 | --- | --- | --- |
 | [PE32 and PE32+](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format) | EXE, DLL and SYS layouts, sections, overlay, certificate range and resources | Standard optional headers. No memory image, relocation processing or recreation of source files. |
 | [Windows resources](https://learn.microsoft.com/en-us/windows/win32/menurc/resource-file-formats) | Type, name or ID, language, code page, raw bytes and the conversions below | Three directory levels. A cycle, partial overlap or unmapped range fails the read. Two leaves can refer to the same complete payload. |
-| [ELF32 and ELF64](https://gabi.xinuos.com/elf/03-sheader.html) | Stored sections, including string and symbol tables as bytes | Ordinary section count and name index. No extended numbering, sectionless images, synthesized NOBITS contents or decompression. Names must end within 256 bytes. |
+| [ELF32 and ELF64](https://gabi.xinuos.com/elf/03-sheader.html) | Stored sections, including string and symbol tables as bytes | Any number of sections and names of any length, as compilers of C++ make them (#1107). No sectionless images, synthesized NOBITS contents or decompression. |
 | [Mach-O](https://developer.apple.com/documentation/kernel/segment_command_64) and [universal files](https://github.com/apple-oss-distributions/xnu/blob/main/EXTERNAL_HEADERS/mach-o/fat.h) | Sections of 32-bit and 64-bit segments, with each architecture's own offsets | Aligned, nonoverlapping Mach-O slices. No zero-fill data, relocations or archive slices. |
-| COFF | Standard section data, including long names referenced by decimal string table offsets | No bigobj or import header variants. Uninitialized data has no bytes. |
+| COFF | Section data of standard objects and of those with many sections (`/bigobj`), including long names in the string table | No import header variants. Uninitialized data has no bytes. |
 | [PI terse images](https://uefi.org/specs/PI/1.8A/V1_TE_Image.html) | Stored sections at the offsets adjusted for the stripped header | No expansion to PE or interpretation of firmware behavior. |
 
 The bitmap conversion adds a BMP header for uncompressed or supported
@@ -66,7 +66,10 @@ recover an author's resource script.
 ## Reader and limits
 
 The [reader](../crates/core/src/archive/views) checks each table against its
-enclosing span before reading records. It rejects overlapping section ranges,
+enclosing span before reading records. Sections can share their bytes, and their
+memory can overlap, as in EFI programs of iPXE. A section whose data is behind the
+end of a cut file is **Not read**, and the others are listed. Resources that cannot
+be read as a whole are damage that a test reports. The reader
 checks resource addresses against physical section bytes and counts retained
 metadata and generated data against the open budget. Preview and export share
 the same entries. Stored pieces refer to the open file by offset and length.
@@ -104,6 +107,9 @@ cargo test --locked --all-features -p arcforge-cli --test archive pe_resource_vi
 - The other objects contain a data string. LLVM reports the stored bytes and
   checks both architectures in the universal file. The tests compare the
   exported data with the corresponding ranges in each source.
+- [long_names.py](../research/object-fixtures/long_names.py) assembles the
+  objects with long names with binutils 2.44, for ELF and with MinGW for COFF, and
+  reads the names back with `objdump`.
 - 7-Zip 26.06 independently reads the ELF and BMP samples in the
   [conformance corpus](conformance.md#raw-and-transformed-exports).
   For the full DLLs, the reconstructed BMP matches the input image. The ICO

@@ -15,8 +15,10 @@ mod icon_previews;
 mod layout;
 mod list;
 mod messages;
+mod password;
 mod rows;
 mod session;
+mod steps;
 mod table;
 #[cfg(test)]
 pub(super) mod tests;
@@ -42,6 +44,7 @@ use session::Session;
 
 const SS_NOPREFIX: u32 = crate::password_dialog::SS_NOPREFIX;
 const SS_CENTER: u32 = 1;
+const SS_RIGHT: u32 = 2;
 const SS_CENTERIMAGE: u32 = 0x200;
 /// Break a word that is wider than the label, as an edit control does.
 const SS_EDITCONTROL: u32 = 0x2000;

@@ -43,10 +43,13 @@ use super::super::provider::BudgetReader;
 use super::super::registry::{
     ProgramArchive, ProgramSearch, ProviderRegistry, RegisteredProvider, SignatureRank,
 };
-use super::super::self_extracting::{self, old_program};
+use super::super::self_extracting::{self, archive_starts, old_program};
 use super::super::{ArchiveError, ArchiveLimits, OpenProgressSink};
-use super::{ReadMeter, ReadSource, SourceCursor, TraversalBudget};
+use super::{ReadMeter, ReadSource, SourceCursor, SourceSlice, TraversalBudget};
 use crate::{BuildVariant, EditionFeature};
+
+/// The format of the archives of which a program can have several.
+pub(super) const CABINET: &str = "cab";
 
 /// Bytes read from the start of a source to recognize it.
 pub(in crate::archive) const PROBE_BYTES: usize = 512;
@@ -475,6 +478,15 @@ pub(in crate::archive) fn detect_with_progress(
                 &mut interpretations,
             )?;
         }
+        if interpretations.is_empty() {
+            for start in archive_starts(&prefix, source.as_ref(), budget)? {
+                interpretations =
+                    behind_script(registry, (source, start), name, (budget, limits, progress))?;
+                if !interpretations.is_empty() {
+                    break;
+                }
+            }
+        }
     }
     let every_format = BuildVariant::CURRENT.has(EditionFeature::EveryFormat);
     if !every_format {
@@ -781,13 +793,13 @@ fn programs(
         let archive = search(&|file, limits| self_extracting::locate(file, limits, cancel))?;
         let kind = self_extracting::dos_or_os2(prefix, source.as_ref())?.unwrap_or(kind);
         // An installer or another archive that starts before it can hold it,
-        // or has it behind its own end.
+        // or has it behind its own end. One that starts here is the same.
         let starts_first = |start| {
             interpretations.iter().any(|item| {
                 matches!(
                     item.confidence,
                     Confidence::Contents | Confidence::Structure
-                ) && item.offset < start
+                ) && item.offset <= start
             })
         };
         if let ProgramArchive::Contents { format, start } = archive
@@ -797,9 +809,64 @@ fn programs(
                 .find(|provider| provider.descriptor.variants.iter().any(|v| v.id == format))
         {
             interpretations.extend(after_program(provider, archive, kind, length)?);
+            if format == CABINET {
+                let granted = budget.provider_limits(limits)?;
+                let (next, bytes_read) =
+                    self_extracting::next_cabinets(source, start, &granted, cancel)?;
+                budget.charge_read(bytes_read)?;
+                for start in next {
+                    let archive = ProgramArchive::Contents { format, start };
+                    let next = after_program(provider, archive, kind, length)?;
+                    interpretations.extend(next.map(|next| Interpretation {
+                        confidence: Confidence::Structure,
+                        ..next
+                    }));
+                }
+            }
         }
     }
     Ok(())
+}
+
+/// What the script of makeself has behind its last line, at `start`.
+fn behind_script(
+    registry: &ProviderRegistry,
+    (source, start): (&Arc<dyn ReadSource>, u64),
+    name: &str,
+    (budget, limits, progress): (&TraversalBudget, &ArchiveLimits, &OpenProgressSink),
+) -> Result<Vec<Interpretation>, ArchiveError> {
+    let rest = SourceSlice::new(Arc::clone(source), start, source.len() - start)?;
+    let rest: Arc<dyn ReadSource> = Arc::new(rest);
+    // One script in another one could go on for ever.
+    let mut first = [0; 2];
+    if rest.read_at(0, &mut first)? < 2 || first == *b"#!" {
+        return Ok(Vec::new());
+    }
+    let found = detect_with_progress(registry, &rest, name, budget, limits, progress)?;
+    let default = found.default;
+    let found = found.interpretations.into_iter().enumerate();
+    Ok(found
+        .filter(|(_, item)| {
+            item.offset == 0
+                && item.route == Route::Window
+                && item.confidence != Confidence::Explicit
+        })
+        .map(|(index, item)| Interpretation {
+            id: format!("{}@{start}", item.format),
+            offset: start,
+            confidence: if default == Some(index) {
+                Confidence::Contents
+            } else {
+                Confidence::Structure
+            },
+            evidence: format!(
+                "{} at byte {}, behind the script of a makeself installer.",
+                item.label,
+                group_digits(start)
+            ),
+            ..item
+        })
+        .collect())
 }
 
 /// How the archive that a search found after a program of `kind` opens.

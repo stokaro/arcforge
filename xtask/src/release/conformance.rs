@@ -405,7 +405,7 @@ fn tar_references() -> Result<Vec<Reference>> {
 }
 
 /// One reference-tool stream per stream format: the row and its format.
-const STREAM_READS: [(&str, &str, Check); 12] = [
+const STREAM_READS: [(&str, &str, Check); 14] = [
     ("gzip/no-name.gz", "gzip", Check::Verified),
     ("zlib/text.zz", "zlib", Check::Verified),
     ("bzip2/text.bz2", "bzip2", Check::Verified),
@@ -413,6 +413,8 @@ const STREAM_READS: [(&str, &str, Check); 12] = [
     ("lzma/text.lzma", "lzma-alone", Check::Unverified),
     ("lzip/text.lz", "lzip", Check::Verified),
     ("lz4/checksums.lz4", "lz4", Check::Verified),
+    ("lzop/named.lzo", "lzop", Check::Verified),
+    ("szdd/text.tx_", "szdd", Check::Unverified),
     ("zstd/checksum.zst", "zstd", Check::Verified),
     ("brotli/text.br", "brotli", Check::Unverified),
     ("compress/text.Z", "compress", Check::Unverified),
@@ -450,9 +452,12 @@ fn stream_references() -> Result<Vec<Reference>> {
                 .get(payload)
                 .ok_or_else(|| format!("{STREAM_CORPUS_PATH}: no payload {payload}"))?;
             let name = row.replace('/', "-");
+            // SZDD has an underscore for the last letter of the name, and
+            // mscompress adds one behind the whole name.
             let member = name
-                .rsplit_once('.')
-                .map(|(stem, _)| stem.to_owned())
+                .strip_suffix('_')
+                .or_else(|| name.rsplit_once('.').map(|(stem, _)| stem))
+                .map(str::to_owned)
                 .ok_or("stream fixture without an extension")?;
             Ok(Reference {
                 source: format!("{STREAM_CORPUS_PATH}#{row}"),
@@ -1263,6 +1268,12 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         }
         "tests/fixtures/disk/optical-isz-zlib.isz.gz#disk" => {
             include_bytes!("../../../tests/fixtures/disk/optical-isz-zlib.isz.gz")
+        }
+        "tests/fixtures/disk/optical-sessions-genisoimage.iso.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/optical-sessions-genisoimage.iso.gz")
+        }
+        "tests/fixtures/disk/optical-cue-mode1.bin.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/optical-cue-mode1.bin.gz")
         }
         "tests/fixtures/wim/none.wim.gz#disk" => {
             include_bytes!("../../../tests/fixtures/wim/none.wim.gz")

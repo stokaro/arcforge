@@ -40,6 +40,7 @@ FORMATS = {
     "zstd": ("zst", (1, 2, 3), ["zstd", "-d", "-q", "-c"], ["zstd", "-q", "-c"]),
     "brotli": ("br", (0, 9, 11), ["brotli", "-d", "-c"], ["brotli", "-c"]),
     "lz4": ("lz4", None, None, ["lz4", "-z", "-q", "-c", "-"]),
+    "lzop": ("lzo", None, None, ["lzop", "-q", "-c", "-"]),
     "lzma-alone": ("lzma", None, None, ["xz", "--format=lzma", "-c"]),
     "deflate-raw": ("deflate", None, None, None),
     "lzma2-raw": ("lzma2", None, None, ["xz", "--format=raw", "--lzma2=dict=8MiB", "-c"]),
@@ -55,6 +56,7 @@ VERSION = {
     "zstd": ["zstd", "--version"],
     "brotli": ["brotli", "--version"],
     "lz4": ["lz4", "--version"],
+    "lzop": ["lzop", "--version"],
     "compress": ["compress", "-V"],
 }
 
@@ -67,6 +69,15 @@ LZ4_OPTIONS = {
     "best": ["-9"],
     "no-checks": ["--no-frame-crc"],
     "legacy": ["-l"],
+}
+
+# More ways to write lzop files (#1119). The last one has no checksum.
+LZOP_OPTIONS = {
+    "best": ["-9"],
+    "all-checks": ["-CC"],
+    "crc32": ["--crc32", "-CC", "-7"],
+    "filter": ["--filter=4"],
+    "no-checks": ["-F"],
 }
 
 
@@ -174,11 +185,11 @@ def main():
             else:
                 once = tool(encoder, data)
                 cases = {"single": (once, data)}
-                if format_id in ("gzip", "bzip2", "xz", "lzip", "zstd", "lz4"):
+                if format_id in ("gzip", "bzip2", "xz", "lzip", "zstd", "lz4", "lzop"):
                     cases["concatenated"] = (once + once, data + data)
-                if format_id == "lz4":
-                    for case, options in LZ4_OPTIONS.items():
-                        cases[case] = (tool([*encoder[:-1], *options, "-"], data), data)
+                more = {"lz4": LZ4_OPTIONS, "lzop": LZOP_OPTIONS}.get(format_id, {})
+                for case, options in more.items():
+                    cases[case] = (tool([*encoder[:-1], *options, "-"], data), data)
             for case, (compressed, expected) in cases.items():
                 path = read / f"{name}.{case}.{suffix}"
                 path.write_bytes(compressed)

@@ -78,15 +78,16 @@ What follows an archive can be one of three things:
 - An archive, as it is or in a stream. When it is damaged further on, files are
   missing, and the extraction says so.
 - What looks like an archive and cannot be read: a stream of gzip, bzip2, XZ,
-  Zstandard, LZ4 or LZMA that is damaged, one of LZO, which ArcForge does not read,
-  or data with parts of a CPIO in its first 16 MiB. The list and the extraction
+  Zstandard, LZ4, lzop or LZMA that is damaged, or data with parts of a CPIO in its
+  first 16 MiB. The list and the extraction
   name the format and say that files can be missing, and the exit code is 11.
 - Anything else, such as the boot settings of Linux or a text in a stream that
   decodes well. The list and the extraction give a warning. When the end of such a
   stream is known, ArcForge goes on behind it, and an archive behind other data that
-  has no end of its own counts as missed. A stream that is empty or has only zeros
-  is passed over without a word. LZMA and the old form of LZ4 have no check, so such
-  a stream is also searched for parts of a CPIO.
+  has no end of its own counts as missed. In such data ArcForge looks at the first
+  100 streams, and says so when there are more. A stream that is empty or has only
+  zeros is passed over without a word. LZMA and the old form of LZ4 have no check, so
+  such a stream is also searched for parts of a CPIO.
 
 ### Links to absolute paths
 

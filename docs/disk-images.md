@@ -125,12 +125,11 @@ be read-only. Independent tools are needed only to make the fixtures.
 | Volume | Checked data and supported layout | Limit |
 | --- | --- | --- |
 | FAT12, FAT16, FAT32 | Sectors of 512 bytes to 4 KiB, 1 to 128 sectors in a cluster, any number of table copies. See [FAT](#fat-1105). | FAT32 version 0. |
-| exFAT | Version 1.0 with one allocation table. Verify both boot regions, the allocation bitmap, up-case table, name hash and file sets. Follow contiguous or fragmented streams. A recorded time zone offset permits a UTC timestamp. A volume that is marked as in use opens with a warning. | No TexFAT. Bytes after the valid data length read as zeros up to the logical length. |
+| exFAT | Version 1.0 with one allocation table, clusters of up to 32 MiB. A recorded time zone offset permits a UTC timestamp. See [exFAT](#exfat-1131). | No TexFAT. Bytes after the valid data length read as zeros up to the logical length. |
 | NTFS | Versions 1.2 to 3.1. See [NTFS](#ntfs-1098). | See there. |
 | ext2, ext3, ext4 | Revisions 0 and 1 with every block size from 1 to 64 KiB. See [ext2, ext3 and ext4](#ext2-ext3-and-ext4-1097). | See there. |
 
-No reader replays a journal or repairs an image. On exFAT, a
-structure that ArcForge does not support stops the reader. On FAT, NTFS and
+No reader replays a journal or repairs an image. On FAT, exFAT, NTFS and
 ext an item that cannot be read stays in the list with a **Not read**
 detail that says why, and the others open. The original bytes remain
 available through **Raw disk image** on a recognized image. **Test** checks
@@ -140,9 +139,14 @@ without a stored checksum.
 The entry ID belongs to one open listing. Directory records, file
 references and inode numbers are evidence for that entry, never host
 paths. The common extraction plan checks collisions and destinations
-and creates files, folders and links with host defaults. It does
-not apply volume ownership, special mode bits, device settings, ACLs,
-extended attributes or alternate streams. Reading a sparse file counts
+and creates files, folders and links with host defaults. With
+`--preserve-metadata` it sets the modification times of files and folders
+([#1130](https://github.com/stokaro/arcforge/issues/1130)). FAT and HFS have no
+time zone, and exFAT need not have one: such a time is taken for the
+[local time of this computer](zip-browser.md#restoring-times). ext, SquashFS, CramFS, HFS+
+and APFS also give their permissions, with the [rules of TAR](tar.md). The
+permissions of ISO, UDF and NTFS are not applied. Neither are ownership, special
+mode bits, device settings, ACLs, extended attributes or alternate streams. Reading a sparse file counts
 every zero against the output budget. A canceled operation or a replaced
 source stops the read.
 
@@ -182,6 +186,25 @@ name that has control characters. One odd field alone is not enough. Such a reco
 left out and the folder is marked. When
 most of the records in a sector make no sense, all of them are left out, because the
 others would be names that no one gave.
+
+### exFAT (#1131)
+
+A card that was pulled out of a camera can have damage in one place. ArcForge
+follows the same rules as for [FAT](#fat-1105): what is wrong with one item is
+said there, and the others are read. On exFAT it can also check more:
+
+- The records of a file have a checksum. A file whose checksum does not match is
+  **Not read**; a folder is marked and still listed, because each item in it has
+  its own checksum.
+- The volume has a list of the clusters that are in use. A file with clusters
+  that this list calls free is read, with a warning that other data can have
+  replaced its contents.
+- The volume begins with a description of itself and a copy. When the first one
+  does not match its checksum and the copy does, ArcForge reads the copy.
+
+Records of a kind that the specification lets a reader skip are skipped. The name
+hash and the table of capital letters only serve a search by name, so ArcForge
+does not use them.
 
 ### ext2, ext3 and ext4 (#1097)
 
@@ -801,6 +824,23 @@ bare and in a DMG, and one with two volumes.
 cargo test --locked -p arcforge-core --all-features --lib -- source::tests::filesystems::apfs_snapshots::
 ```
 
+## File systems and images that ArcForge names (#1106)
+
+ArcForge does not read these, and says what they are instead of "not an archive",
+for a file as well as for a partition of a disk:
+
+- Btrfs, XFS, EROFS, F2FS, ReiserFS, Reiser4, JFS, NILFS2, Minix, UFS, romfs, JFFS2,
+  UBIFS and UBI images
+- Linux swap space, LUKS volumes and physical volumes of LVM
+- Android sparse and boot images, U-Boot images and device trees
+- CHD, EnCase (E01), QED and Parallels disk images
+
+A magic number has two to eight bytes, and other data can have them by accident. So
+each name needs a second sign: a checksum, a size that fits, or a field that repeats
+what is known. The [generator](../research/disk-fixtures/unread.py) makes the samples
+with the program that usually writes each kind. A label of LVM is built in the test,
+and Reiser4 has no sample.
+
 ## Optical images (#106)
 
 Open an `.iso` file, or another file that holds an ISO 9660 or UDF
@@ -865,9 +905,6 @@ Rock Ridge data in front of a damaged entry is kept. A link whose target is dama
 is **Not read**, and so is a file whose data zisofs compressed when the disc does not
 say how any more.
 
-An image of a whole disc can have two sessions one after the other. ArcForge shows
-the first one and warns that another one follows.
-
 Opening checks the descriptor tags, their checksums and CRCs, the
 descriptor locations and every extent against the image length. A
 directory that leads back to one already listed is not read again. Listing is
@@ -882,6 +919,43 @@ ECMA-119 (ISO 9660), ECMA-167 and the OSTA
 [UDF 2.60 specification](http://www.osta.org/specs/pdf/udf260.pdf)
 describe the layouts. ISO creation stays unavailable until a writer has
 its own decision record.
+
+### Discs with several sessions (#1135)
+
+A disc can be written several times. Each session has a list of all files, also of the
+ones in the earlier sessions that are still there, and the image of the whole disc has
+the sessions one after the other. An operating system mounts the last one, and ArcForge
+opens it as well. Most programs that read images show the first one.
+
+**Open As > Earlier disc sessions** (`--open-as disc-sessions`) lists the disc as it was
+after each session before the last one. Each entry opens with its files:
+
+```sh
+afc list disc.iso --open-as disc-sessions
+afc extract disc.iso --inner 0 --open-as disc-sessions --output before
+```
+
+- A session is taken when its top folder is at the place that its descriptor names,
+  counted from the start of the disc. When it is not there, as in a cut image, the
+  session before it opens, with a warning.
+- A session can be written without the files of the earlier ones. When the last one has
+  no data in front of its own start, a warning says how to open the others.
+- An ISO image behind another one, as in a partition of its own, counts from its own
+  start and is no session. Info has its place.
+- UDF belongs to the first session, so a disc with several opens as ISO 9660.
+- In a CUE sheet, an NRG or an MDS image each session has a track of its own. The last
+  data track has the files of all of them. A track can also hold several sessions, as in
+  a sheet with one track.
+- A copy can leave out the sectors between two sessions. Raw sectors have their place on
+  the disc, and a track starts at the place that its first two sectors agree on. An ISO
+  image that was not made for that place counts from its own start.
+- xorriso can write sessions to a medium that is overwritten, such as a hard disk. It
+  puts the newest list at the start, which is the one that opens. The earlier sessions of
+  such an image are not offered.
+- An image of one later session alone names the files whose data is not in it.
+
+[sessions.py](../research/optical-fixtures/sessions.py) makes the samples with
+genisoimage and xorriso.
 
 ### Hybrid images and boot images (#1103)
 
@@ -978,6 +1052,11 @@ record](decisions/disc-tracks.md) explains this choice.
 | MDS | Version 1 descriptors with one or more MDFs, several sessions, CD tracks with 2048-, 2324-, 2336- and 2352-byte sectors and 96 interleaved subchannel bytes, and DVD tracks of 2048-byte sectors. | Version 2 descriptors (DAEMON Tools MDX, encrypted). |
 | ISZ | Version 1 with 2048-byte sectors: stored, zero, zlib and bzip2 chunks. Open the first segment of a split image. | Encrypted images. |
 
+A `.bin` or `.img` file with raw sectors opens without the file that describes it
+(#1106). The sectors themselves show where a track with data ends: by their address,
+mode and form. Nothing in the file says where the tracks with sound start, so all of
+the sound is one track, with a warning. Open the CUE sheet when you have it.
+
 For a `CDG` track, ArcForge separates each 2,448-byte frame into 2,352 bytes
 of audio and 96 bytes of raw P–W subchannel data. Extract `Track 01.wav`
 (or `.aiff`) for the sound and `Track 01.sub` for the subchannels. The
@@ -1037,7 +1116,9 @@ Opening checks the track layout: track numbers, modes and sector sizes,
 and that every track lies inside its file. Reading a raw data track checks
 each sector's sync pattern, address and mode, the two Mode 2 subheaders and
 its EDC; a Form 2 sector may leave its EDC zero. A damaged sector fails
-the read and names its number. Audio and 2048-byte sectors carry no
+the read and names its number. A file system is found by the first sectors of its
+track, so when the first one is damaged, the track is listed and does not open as a disc;
+in an image without a sheet, a wrong address there refuses the image. Audio and 2048-byte sectors carry no
 checks. Reading an ISZ image checks each zlib chunk's Adler-32 and each
 bzip2 chunk's CRCs. ECMA-130 describes the CD sector layouts.
 

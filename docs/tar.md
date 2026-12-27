@@ -49,8 +49,8 @@ A file opens as a TAR when its first 512 bytes are a TAR header with a valid
 checksum. A compressed file opens as a TAR in one step when the first 512
 bytes its stream decodes to are such a header: `.tar.gz`/`.tgz`,
 `.tar.bz2`/`.tbz2`, `.tar.xz`/`.txz`, `.tar.zst`/`.tzst`,
-`.tar.lz4`/`.tlz4`, `.tar.lz`, `.tar.lzma`, `.tar.br`, `.tar.zz` and
-`.tar.Z`. A `.gz` or other stream that
+`.tar.lz4`/`.tlz4`, `.tar.lzo`/`.tzo`, `.tar.lz`, `.tar.lzma`, `.tlz` for the
+last two, `.tar.br`, `.tar.zz` and `.tar.Z`. A `.gz` or other stream that
 holds anything else keeps opening as a stream with one file.
 
 Detection offers both readings of a compressed TAR
@@ -169,6 +169,7 @@ file at the end of a large archive then needs only the data near it.
 | lzip | each member |
 | Zstandard | each frame |
 | LZ4 | each block, with the 64 KiB before it if the blocks are linked; each frame |
+| lzop | each block |
 
 - Some files have no such place inside: XZ from `xz -T1`, which writes one
   block (`xz` 5.4 and older do that by default), Zstandard from `zstd`, which
@@ -187,7 +188,11 @@ file at the end of a large archive then needs only the data near it.
   listing also takes a CRC-32 of each member's data. A read that starts in
   the middle compares it and fails if the archive changed.
 - Test, and an extraction that has to verify the whole stream, decode it from
-  its start.
+  its start. `afc test` opens the archive only to test it, and the list needs
+  the whole stream already. So when that decode compared the check of the
+  stream, the test counts it and does not decode again
+  ([#1118](https://github.com/stokaro/arcforge/issues/1118)). Test in the app
+  reads the file again, because the archive can have been open for hours.
 - bzip2 blocks decode on several processors, for the listing too. A block of
   more than 4 MiB, which only repeated data makes, is checked for its end
   there and decodes in order. All decoders together use at most 16 threads.
@@ -585,10 +590,10 @@ archive reads, compressed bytes for a compressed TAR.
 The desktop opens, browses, previews, extracts and tests a TAR like a ZIP or
 RAR, and Save and Save As write edits. Save As suggests the source's own
 suffix (`.tar.gz`, `.tgz`) and filters the native save panel by its last
-part. New Archive lists TAR archive and TAR archive with each compression in
-the save panel's file types (#502), then asks for the TAR Format (PAX, GNU,
-USTAR) and, for a compressed TAR, the level in native alerts; **Options…**
-in the review asks for them again. The CLI's
+part. New Archive chooses a TAR with Zstandard or gzip for **For Linux and
+servers**, and lists TAR and TAR with each compression under **I choose the
+format myself**. The level is on its page Compression, and the TAR format
+(PAX, GNU, USTAR) under **Advanced** there. The CLI's
 `list`, `info`, `test`, `hash`, `extract`, `delete`, `rename` and `create --format tar...` (with `--tar-format` and `--level`)
 use the same operations.
 

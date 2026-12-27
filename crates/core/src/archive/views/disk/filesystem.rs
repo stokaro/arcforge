@@ -3,13 +3,6 @@
 use super::super::super::{ArchiveError, EntryId, EntryKind, FormatDetail, ModifiedTime};
 use super::super::index::{Index, Piece, bad};
 
-pub(super) fn path(parent: &str, name: &str) -> Result<String, ArchiveError> {
-    if name.contains(['\\', ':']) {
-        return Err(bad("invalid filesystem name component"));
-    }
-    unix_path(parent, name)
-}
-
 // Backslashes and colons are ordinary Unix filename bytes. Extraction
 // checks portability separately, after the user has chosen the files.
 pub(super) fn unix_path(parent: &str, name: &str) -> Result<String, ArchiveError> {
@@ -56,7 +49,7 @@ impl Node<'_> {
 
 /// Why one item of a volume cannot be read. The other items can.
 #[derive(Clone, Debug)]
-pub(super) struct Problem {
+pub(in crate::archive::views) struct Problem {
     pub reason: String,
     /// The data contradicts itself, rather than being of a kind that
     /// ArcForge does not read.
@@ -97,7 +90,7 @@ impl Problem {
 }
 
 /// Keep the problem of one item apart from what ends the operation.
-pub(super) fn apart<T>(
+pub(in crate::archive::views) fn apart<T>(
     result: Result<T, ArchiveError>,
 ) -> Result<Result<T, Problem>, ArchiveError> {
     match result {

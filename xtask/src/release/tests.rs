@@ -1642,7 +1642,9 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
         "brotli",
         "lzip",
         "lz4",
+        "lzop",
         "compress",
+        "szdd",
         "deflate-raw",
         "lzma2-raw",
         "rar",
@@ -1700,10 +1702,12 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
         "iso9660",
         "udf",
         "el-torito",
+        "disc-sessions",
         "cue",
         "nrg",
         "mds",
         "isz",
+        "cd-sectors",
         "vdi",
         "vhd",
         "vhdx",
@@ -2404,6 +2408,8 @@ fn packaged_reads_cover_the_package_and_cabinet_reference_fixtures() -> Result<(
         "nrg/track-at-once",
         "mds/two-sessions",
         "isz/zlib",
+        "cd-sectors/mode1",
+        "disc-sessions/genisoimage",
     ] {
         for operation in ["list", "test", "raw_extract"] {
             let id = format!("{fixture}/{operation}");

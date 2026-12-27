@@ -1,6 +1,6 @@
-# Install4j, Wise and CreateInstall installers
+# Install4j, Wise, CreateInstall and makeself installers
 
-Three more programs pack the files of an application behind a setup program.
+Four more programs pack the files of an application behind a setup program.
 ArcForge opens them without another program and without running anything from
 them:
 
@@ -9,7 +9,9 @@ them:
 - [Wise](#wise), from the 1990s and 2000s
   ([#1020](https://github.com/stokaro/arcforge/issues/1020)),
 - [CreateInstall](#createinstall), with the GEA archive of the Gentee language
-  ([#1021](https://github.com/stokaro/arcforge/issues/1021)).
+  ([#1021](https://github.com/stokaro/arcforge/issues/1021)),
+- [makeself](#makeself), a shell script with a TAR behind it
+  ([#1119](https://github.com/stokaro/arcforge/issues/1119)).
 
 The desktop and the CLI use the same read-only `installers-rs` provider. It
 works the same on macOS, Windows and Linux. ArcForge does not register file
@@ -33,8 +35,8 @@ program, and the one for Unix is a shell script with the data behind it.
 ArcForge reads two lengths from the script as text and never runs it.
 
 - **Files** are listed under the paths that they get when they are installed,
-  with sizes and dates. Dates have no time zone: they are shown and not
-  restored. A folder that several data files have is listed once.
+  with sizes and dates. Dates have no time zone: `--preserve-metadata` restores
+  them as [local time of this computer](zip-browser.md#restoring-times). A folder that several data files have is listed once.
 - **Data that is packed twice.** Newer installers compress the ZIP with the
   files again, with LZMA. ArcForge opens it in place. To list the files it
   decodes all of the data once, with progress, and Cancel stops it. Nothing is
@@ -63,6 +65,22 @@ ArcForge reads two lengths from the script as text and never runs it.
 | 5, 6, 8, 9, 11, 12 | Nothing. They are read when their tables fit. |
 | A password, pack200 | Test files only. No real sample was found. |
 
+## makeself
+
+A `.run` file of makeself is a shell script, and the archive starts behind its last
+line. The script says how many lines it has, and ArcForge reads that number as text.
+It never runs the script.
+
+- The archive opens as if it were a file of its own: a TAR without compression or in
+  gzip, bzip2, XZ, Zstandard, LZ4, lzop or compress. The compressed file is the other
+  choice under **File > Open As…**.
+- The line that makeself runs after it has unpacked the files is not shown. Open the
+  `.run` file in a text editor to read the script.
+- **Not read:** an archive in Base64 (`--base64`) or one that is encrypted
+  (`--gpg-encrypt`, `--ssl-encrypt`).
+- The MD5 and CRC sums in the script are not compared. Test compares the checks of
+  the compressed file.
+
 ## Wise
 
 Wise Installation System made many installers for Windows in the 1990s and
@@ -83,7 +101,8 @@ with a 16-bit program, which has no other view in ArcForge.
   archives.
 - **Names** have no recorded encoding, and the filename encoding can be chosen
   for the installer or one file.
-- **Dates** have no time zone: they are shown and not restored.
+- **Dates** have no time zone: `--preserve-metadata` restores them as
+  [local time of this computer](zip-browser.md#restoring-times).
 - **Checks.** Each file has a CRC-32 in the ZIP, which is compared when the file
   is read. The script has a CRC-32 for some files, too. ArcForge does not use
   it, because real installers have other values there.

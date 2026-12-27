@@ -187,7 +187,7 @@ reached.
 | --- | --- | --- | --- | --- | --- |
 | `arcforge-rars` 0.13.6+arcforge | Git, `arcforge` branch of stokaro/rars | rars 0.13.6 | Apache-2.0 | The fork's modifications ([inventory](reference/rars.md)) | core, CLI |
 | `arcforge-zip` 9.10.1+arcforge | `vendor/zip` | zip 9.10.1 | MIT | `deflate-miniz-oxide`, `write::miniz_oxide_level` and bounded `EntryDeflater` workers ([notices](../THIRD_PARTY_NOTICES.md#zip-writer-source)) | core, CLI |
-| `arcforge-lzma-rust2` 0.27.0+arcforge | `vendor/lzma-rust2` | lzma-rust2 0.27.0 | Apache-2.0 | `XzStream::set_dictionary_limit`, a start at a later block, and inline length decoding on ARM64 ([notices](../THIRD_PARTY_NOTICES.md#xz-decoder-source)) | core, CLI |
+| `arcforge-lzma-rust2` 0.27.1+arcforge | `vendor/lzma-rust2` | lzma-rust2 0.27.0 | Apache-2.0 | `XzStream::set_dictionary_limit`, a start at a later block, several filters in a block of `XzStream`, stricter block headers, and inline length decoding on ARM64 ([notices](../THIRD_PARTY_NOTICES.md#xz-decoder-source)) | core, CLI |
 
 The workspace dependency keeps its key and names the package, so the code
 still says `rars`, `zip` and `lzma_rust2`:
@@ -229,8 +229,11 @@ APIs.
 `set_stop_between_blocks` and `between_blocks`, which the core uses to start
 at a later block, and keeps enough history for an LZMA2 chunk when the
 dictionary is smaller than the chunk. 0.26.0+arcforge lacks these changes.
+0.27.1+arcforge reads several filters in one XZ block and checks the block
+headers as xz does. It is based on lzma-rust2 0.27.0 as well.
 
-All three were published on 2026-12-25, before the 0.2.0 crates. Until a new
+All three were published on 2026-12-25, before the 0.2.0 crates, and
+`arcforge-lzma-rust2` 0.27.1+arcforge is not published yet. Until a new
 fork version is on crates.io, `cargo xtask crates-io` says that the core and the
 CLI wait for it, so run it again after the forks are published and before the
 first crate of ArcForge.
@@ -533,8 +536,8 @@ and the [Linux file manager research](../research/linux-archive-folder/README.md
 Three ignored tests save files on a real volume. Pass an empty folder on it as `ARCFORGE_FAT_TEST_DIR`.
 
 - `volume_without_owners_takes_every_save` needs a volume that keeps no owners: FAT, exFAT, a network folder, an NTFS or FUSE mount on Linux, or on macOS an APFS image attached with `-owners off`.
-- `fat_volume_publication` creates, changes, converts, splits and joins archives, also with Cancel and with the name taken, and checks that no private folder stays. Run it on a volume without hard links (FAT or exFAT) and on NFS, SMB and FUSE.
-- `network_volume_inputs` adds files that were just written to a new archive, and checks that a file which changes meanwhile is reported. Run it on SMB and NFS.
+- `fat_volume_publication` creates, changes, converts, splits and joins archives, also with Cancel and with the name taken, and checks that no private folder stays. Run it on a volume without hard links (FAT or exFAT) and on NFS, SMB and FUSE, `sshfs` and `exfat-fuse` among them.
+- `network_volume_inputs` adds files that were just written to a new archive, and checks that a file which changes meanwhile is reported. Run it on SMB and NFS. `sshfs` and exFAT keep times of whole seconds, so there it cannot notice a file that was written again with the same length in the same second.
 
 ```sh
 ARCFORGE_FAT_TEST_DIR=/media/stick/test cargo test --locked -p arcforge-core --all-features --lib \
@@ -716,7 +719,7 @@ renames, saves, extracts, sorts and closes an archive with the keyboard alone,
 and reads the state after each step from the accessibility tree. Then it starts
 ArcForge again with **Keyboard navigation** on, and Tab must reach each enabled
 control of every page of Settings, of the filename review, of **Open by Path…**,
-of the extraction sheets and of New Archive with its password sheet. Settings
+of the extraction sheets and of New Archive. Settings
 is a native window of its own: the check opens it with Command-Comma, moves
 through its pages with the arrow keys, and expects the keyboard back in the
 archive list after Command-W.

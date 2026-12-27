@@ -19,6 +19,7 @@ macro_rules! disk {
     };
 }
 
+mod raw;
 mod sound;
 mod split_isz;
 mod split_mds;
@@ -28,6 +29,7 @@ const ISZ_ZLIB: &[u8] = disk!("isz-zlib.isz");
 const ISZ_BZIP2: &[u8] = disk!("isz-bzip2.isz");
 const MDS_CD: &[u8] = disk!("mds-cd.mds");
 const MDS_DVD: &[u8] = disk!("mds-dvd.mds");
+const CUE_MODE1: &[u8] = disk!("cue-mode1.bin");
 const MOTOROLA: &[u8] = disk!("cue-motorola.bin");
 const PLAIN: &[u8] = disk!("plain.iso");
 const HDIUTIL: &[u8] = disk!("hdiutil-joliet.iso");
@@ -42,7 +44,7 @@ const IMAGES: &[(&str, Files)] = &[
         "cue-mode1.cue",
         &[
             ("cue-mode1.cue", disk!("cue-mode1.cue")),
-            ("cue-mode1.bin", disk!("cue-mode1.bin")),
+            ("cue-mode1.bin", CUE_MODE1),
         ],
     ),
     (
@@ -393,6 +395,17 @@ fn a_raw_sector_that_fails_its_checks_fails_the_read_and_subchannel_bytes_are_sk
         }
         other => panic!("{other:?}"),
     }
+
+    // One at an end does not keep the disc from opening.
+    let (_f, path) = written("cue-mode1.cue", |file, bytes| {
+        if file.ends_with(".bin") {
+            bytes[14] ^= 0x80;
+            bytes[2352 + 100] ^= 1;
+        }
+    });
+    let doc = open(&path, &budget(), None).unwrap();
+    assert!(read_entry(&doc, entry(&doc, "Track 02.wav")).is_ok());
+    assert!(read_entry(&doc, entry(&doc, "Track 01.iso")).is_err());
 
     // Form 2 sectors may leave their EDC zero; the even ones carry one.
     let (_f, path) = written("cue-motorola.cue", |file, bytes| {

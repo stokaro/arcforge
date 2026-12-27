@@ -144,7 +144,7 @@ const ZIP_DEPENDENCIES: &[Dependency] = &[
     },
     Dependency {
         name: "arcforge-lzma-rust2",
-        version: "0.27.0+arcforge",
+        version: "0.27.1+arcforge",
         features: &["std", "xz"],
     },
     Dependency {
@@ -387,7 +387,7 @@ pub const PROVIDERS: &[ProviderRecord] = &[
             },
             Dependency {
                 name: "arcforge-lzma-rust2",
-                version: "0.27.0+arcforge",
+                version: "0.27.1+arcforge",
                 features: &["std", "encoder", "lzip", "xz"],
             },
             Dependency {
@@ -684,7 +684,7 @@ const RAR_DEPENDENCIES: &[Dependency] = &[
 const OBJECT_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "arcforge-lzma-rust2",
-        version: "0.27.0+arcforge",
+        version: "0.27.1+arcforge",
         features: &["std", "xz"],
     },
     Dependency {
@@ -735,7 +735,7 @@ const DISK_DEPENDENCIES: &[Dependency] = &[
     },
     Dependency {
         name: "arcforge-lzma-rust2",
-        version: "0.27.0+arcforge",
+        version: "0.27.1+arcforge",
         features: &["std", "xz"],
     },
     Dependency {
@@ -806,7 +806,7 @@ const INSTALLER_DEPENDENCIES: &[Dependency] = &[
     },
     Dependency {
         name: "arcforge-lzma-rust2",
-        version: "0.27.0+arcforge",
+        version: "0.27.1+arcforge",
         features: &["std", "xz"],
     },
     Dependency {
@@ -876,7 +876,7 @@ const ENGINE_DEPENDENCIES: &[Dependency] = &[
     },
     Dependency {
         name: "arcforge-lzma-rust2",
-        version: "0.27.0+arcforge",
+        version: "0.27.1+arcforge",
         features: &["std", "xz"],
     },
     Dependency {
@@ -951,7 +951,7 @@ const STREAM_DEPENDENCIES: &[Dependency] = &[
     },
     Dependency {
         name: "arcforge-lzma-rust2",
-        version: "0.27.0+arcforge",
+        version: "0.27.1+arcforge",
         features: &["std", "encoder", "lzip", "xz"],
     },
     Dependency {
@@ -1089,7 +1089,7 @@ const SPLIT_ZIP_EVIDENCE: Evidence = Evidence {
 };
 
 /// What the ZIP provider reads of a split ZIP (#491).
-const ZIP_VOLUMES: &str = "A split ZIP, name.z01, name.z02, … name.zip, as Info-ZIP's `zip -s` and zip4j write it, opens from any of its files (#491), ZIP64 sets and a central directory that runs from one file into the next included. The other files are found by name in the opened file's folder, in other capitals too, or chosen with Choose File… in the alert or `--sidecar NAME=PATH`; a missing file exits 17 and a refused one 18. The files are read where they are, as one archive, and never copied. Before an entry is listed, the end records must say how many files the set has, the directory must end where they say, and every local header must be where the directory places it; a file that is missing, out of order, a copy of another or cut short is named, and one replaced or changed during the open or an operation fails it as a changed file, at the latest at the operation's end or through the entry's CRC. Entries preview, test and extract; Info lists the files and their total size. A split ZIP is read only: editing and Save As are turned off, and ArcForge does not write one. Two files of one length that hold only the middle of one entry's data are not told apart when swapped: the entry's CRC-32 finds them when it is tested or extracted. A split ZIP's file inside another archive, or named otherwise than its set names it, is refused as a split ZIP (exit code 7), and its files joined end to end ask for the set's files by the joined file's name. A ZIP64 archive whose locator counts 0 or 1 disks is one file, and two ZIPs end to end, damaged disk fields and entry counts that disagree are refused as damaged with Scan for Entries offered, never taken for a split ZIP. A byte split of a ZIP (name.zip.001, …) is not a ZIP layout: the shared split reader opens it from any part as the joined ZIP (#84).";
+const ZIP_VOLUMES: &str = "A split ZIP, name.z01, name.z02, … name.zip, as Info-ZIP's `zip -s` and zip4j write it, opens from any of its files (#491), ZIP64 sets and a central directory that runs from one file into the next included. The other files are found by name in the opened file's folder, in other capitals too, or chosen with Choose File… in the alert or `--sidecar NAME=PATH`; a missing file exits 17 and a refused one 18. The files are read where they are, as one archive, and never copied. Before an entry is listed, the end records must say how many files the set has, the directory must end where they say, and every local header must be where the directory places it; a file that is missing, out of order, a copy of another or cut short is named, and one replaced or changed during the open or an operation fails it as a changed file, at the latest at the operation's end or through the entry's CRC. Entries preview, test and extract; Info lists the files and their total size. A split ZIP is read only: editing and Save As are turned off. New Archive and `create --volume-size` write one, or with `--volume-kind numbered` a ZIP cut into name.zip.001 and on (#1125). Two files of one length that hold only the middle of one entry's data are not told apart when swapped: the entry's CRC-32 finds them when it is tested or extracted. A split ZIP's file inside another archive, or named otherwise than its set names it, is refused as a split ZIP (exit code 7), and its files joined end to end ask for the set's files by the joined file's name. A ZIP64 archive whose locator counts 0 or 1 disks is one file, and two ZIPs end to end, damaged disk fields and entry counts that disagree are refused as damaged with Scan for Entries offered, never taken for a split ZIP. A byte split of a ZIP (name.zip.001, …) is not a ZIP layout: the shared split reader opens it from any part as the joined ZIP (#84).";
 
 /// What a save refuses in a kept or copied entry; see `check_streamable`.
 const SAVE_LIMITS: &str = "Save keeps every entry's data as it is, in any method this build reads, and needs the password of encrypted ones; a symbolic link keeps its target, renamed, moved or copied too. It refuses an archive that keeps an entry it cannot read, a special entry, a folder with data, or general-purpose flags other than encryption, UTF-8 names and Deflate options. A change that would break a digital signature is refused while the signature's files stay in the package (JAR, APK, Office Open XML, OpenDocument, EPUB, NuGet, MSIX); an APK with a signing block is read only.";
@@ -1186,11 +1186,20 @@ const ZIP_CODECS: &[CodecRecord] = &[
         "deflate64",
         "Method 9, which Windows Explorer writes for files past 2 GiB. Read only.",
     ),
-    read_codec("bzip2", "Method 12. Read only."),
-    read_codec(
-        "lzma",
-        "Method 14. Read only, with the memory its dictionary needs.",
-    ),
+    CodecRecord {
+        encode: S::Partial,
+        ..read_codec(
+            "bzip2",
+            "Method 12, levels 1 to 9. `create --compression bzip2` and the Rust library write it, and the app does not offer it: few programs besides 7-Zip, Info-ZIP and Python read it (#1121).",
+        )
+    },
+    CodecRecord {
+        encode: S::Partial,
+        ..read_codec(
+            "lzma",
+            "Method 14, levels 1 to 9, read with the memory its dictionary needs. `create --compression lzma` and the Rust library write it, and the app does not offer it: few programs besides 7-Zip and Python read it (#1121).",
+        )
+    },
     read_codec(
         "zstd",
         "Method 93. Read only, with the memory its window needs.",
@@ -1205,7 +1214,7 @@ const ZIP_CODECS: &[CodecRecord] = &[
     ),
 ];
 
-/// ArcForge writes the two methods that Windows Explorer, macOS Archive
+/// The app writes the two methods that Windows Explorer, macOS Archive
 /// Utility and Info-ZIP read, so that a new archive opens everywhere.
 const fn read_codec(id: &'static str, note: &'static str) -> CodecRecord {
     CodecRecord {
@@ -1358,7 +1367,7 @@ macro_rules! stream {
                 feature(F::ContentEncryption, S::Unsupported, &[], "The format has no encryption."),
                 feature(F::HeaderEncryption, S::Unsupported, &[], "The format has no encryption."),
                 feature(F::SolidStreams, S::Unsupported, &[], "A stream compresses one file."),
-                feature(F::Volumes, S::Unsupported, &[], "A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84)."),
+                feature(F::Volumes, S::Unsupported, &[], "A stream is one file. A byte split of one, such as name.gz.001 or name.gz.aa, opens from any part as the joined file (#84, #1119), and `create --volume-size` writes one where the format is written (#1125)."),
                 feature(F::Comments, S::Unsupported, &[], $comments),
                 feature(
                     F::MetadataPreservation,
@@ -1623,6 +1632,8 @@ macro_rules! tar {
                 tar_codec("zstd", S::Partial, "Zstandard around the TAR, at its stream levels. A save writes level 1, and its review names a window that changes."),
                 tar_codec("brotli", S::Partial, "Brotli around the TAR, at its stream levels."),
                 tar_codec("lz4", S::Unsupported, "LZ4 around the TAR is read only."),
+                tar_codec("lzo", S::Unsupported, "lzop around the TAR is read only."),
+                tar_codec("lzss", S::Unsupported, "SZDD around the TAR is read only."),
                 tar_codec("lzw", S::Unsupported, "Unix compress around the TAR is read only."),
             ],
             pending: &[],
@@ -2422,7 +2433,7 @@ const MAIL_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Extraction keeps the part names and data. The message date shows in the listing but is not written to the files.",
+        "Extraction keeps the part names and data. The date of the message can be restored as the time of the files.",
     ),
 ];
 
@@ -2501,7 +2512,7 @@ const OUTLOOK_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Extraction keeps the names of folders and parts and the data. The date of a message shows in the listing but is not written to the files.",
+        "Extraction keeps the names of folders and parts and the data. The date of a message can be restored as the time of its files.",
     ),
 ];
 
@@ -2588,7 +2599,7 @@ const MAC_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "On macOS, extraction gives the file its resource fork and Finder information. Elsewhere they can be kept as a ._name file. The dates are shown, not written.",
+        "On macOS, extraction gives the file its resource fork and Finder information. Elsewhere they can be kept as a ._name file. Modification times can be restored, and those without a time zone are taken for the local time of this computer.",
     ),
 ];
 
@@ -2714,7 +2725,7 @@ const ARJ_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Modification times and safe permissions from Unix programs can be restored, as for TAR. DOS times have no time zone and are shown. DOS attributes are shown.",
+        "Modification times and safe permissions from Unix programs can be restored, as for TAR. DOS times have no time zone and are taken for the local time of this computer. DOS attributes are shown.",
     ),
 ];
 
@@ -2753,7 +2764,7 @@ const ACE_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Extraction keeps the paths and the data. Times have no time zone and are shown. DOS attributes are shown.",
+        "Extraction keeps the paths and the data. Times can be restored. They have no time zone and are taken for the local time of this computer. DOS attributes are shown.",
     ),
 ];
 
@@ -2792,7 +2803,7 @@ const ARC_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Extraction keeps the paths and the data. DOS times have no time zone and are shown. The format has no attributes.",
+        "Extraction keeps the paths and the data. Times can be restored. They have no time zone and are taken for the local time of this computer. The format has no attributes.",
     ),
 ];
 
@@ -2831,7 +2842,7 @@ const INSTALLSHIELD_CAB_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Times have no time zone, so they are shown and not restored. DOS attributes are shown.",
+        "Times can be restored. They have no time zone and are taken for the local time of this computer. DOS attributes are shown.",
     ),
 ];
 
@@ -2870,7 +2881,7 @@ const INSTALLSHIELD_Z_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Times have no time zone, so they are shown and not restored. DOS attributes are shown.",
+        "Times can be restored. They have no time zone and are taken for the local time of this computer. DOS attributes are shown.",
     ),
 ];
 
@@ -2948,7 +2959,7 @@ const INSTALL4J_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Times have no time zone, so they are shown and not restored. The Unix modes that the ZIP can have are not restored.",
+        "Times can be restored. They have no time zone and are taken for the local time of this computer. The Unix modes that the ZIP can have are not restored.",
     ),
 ];
 
@@ -2987,7 +2998,7 @@ const WISE_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Times have no time zone, so they are shown and not restored.",
+        "Times can be restored. They have no time zone and are taken for the local time of this computer.",
     ),
 ];
 
@@ -3247,7 +3258,7 @@ const CREATEINSTALL_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Times and attributes are shown and not restored.",
+        "Times can be restored. Attributes are shown.",
     ),
 ];
 
@@ -3276,7 +3287,7 @@ const OBJECT_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps.",
+        "Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does.",
     ),
 ];
 
@@ -3305,7 +3316,7 @@ const PDF_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Shows the dates of attachments. Extracted files get names and data only.",
+        "Extracted files get names and data. The dates of attachments can be restored.",
     ),
 ];
 
@@ -3336,7 +3347,7 @@ const APPLE_VOLUME_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Preserve the relative view paths and file data. On macOS a `._name` AppleDouble member becomes the item's resource fork, Finder info and extended attributes; elsewhere it is written as a file. Do not copy execute permissions or timestamps.",
+        "Extraction keeps the paths and the data. On macOS a `._name` AppleDouble member becomes the item's resource fork, Finder info and extended attributes; elsewhere it is written as a file. Modification times can be restored, and so can the permissions of HFS+ and APFS, as for TAR.",
     ),
 ];
 
@@ -3634,7 +3645,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 F::Volumes,
                 S::Unsupported,
                 &[],
-                "The format has no volume layout of its own: 7-Zip writes volumes as numbered byte splits of one archive (name.7z.001, name.7z.002, …), which the shared split reader opens from any part as the joined 7z, naming a missing or short part, and which `afc split` writes from a 7z (#84). Swapped or repeated parts are refused by the 7z they make, its signature or checksums. New Archive does not offer 7z volumes.",
+                "The format has no volume layout of its own: 7-Zip writes volumes as numbered byte splits of one archive (name.7z.001, name.7z.002, …), which the shared split reader opens from any part as the joined 7z, naming a missing or short part, and which `afc split` writes from a 7z (#84). Swapped or repeated parts are refused by the 7z they make, its signature or checksums. New Archive and `create --volume-size` write them (#1125).",
             ),
             feature(
                 F::Comments,
@@ -3668,7 +3679,7 @@ pub const RECORDS: &[FormatRecord] = &[
         // CBT comics are TAR files.
         &["ustar", "v7 tar", "cbt"],
         &[
-            "tar", "tgz", "tbz", "tbz2", "tb2", "txz", "tzst", "tlz4", "taz"
+            "tar", "tgz", "tbz", "tbz2", "tb2", "txz", "tzst", "tlz4", "tlz", "taz"
         ],
         "A USTAR or Seventh Edition header with a valid checksum, raw or as the first 512 decoded bytes of a compressed stream.",
         TAR_CREATE_USTAR,
@@ -3778,12 +3789,31 @@ pub const RECORDS: &[FormatRecord] = &[
         NO_COMMENTS,
     ),
     stream!(
+        StreamFormat::Lzop,
+        // The system is not told of `.lzo`: see `SHARED_EXTENSIONS`.
+        &[],
+        "Signature 89 4C 5A 4F 00 0D 0A 1A 0A.",
+        "The name and the time in the first header, which are shown and never used, and the size and the check of its blocks. When lzop put several files into one, a warning gives their number. The size is unknown until the file is read.",
+        "Decodes every file in it, one behind the other, and compares the checksum of each header and the Adler-32 or CRC-32 of each block, of the packed form as well. Blocks without a checksum (lzop -F) are reported unverified. The filters of lzop --filter are read.",
+        READ_ONLY_LZOP,
+        NO_COMMENTS,
+    ),
+    stream!(
         StreamFormat::Compress,
         &["Z"],
         "Signature 1F 9D.",
         "Largest code width. The size is unknown until the stream is read.",
         "Decodes every code. The format has no size or check, so a successful test is reported unverified, and a cut-short file reads as a shorter one.",
         READ_ONLY_COMPRESS,
+        NO_COMMENTS,
+    ),
+    stream!(
+        StreamFormat::Szdd,
+        &[],
+        "Signature SZDD 88 F0 27 33, whatever the name is: SETUP.EX_, README.TX_.",
+        "The size, and the last letter of the name, which the header keeps.",
+        "Decodes as many bytes as the header says. The format has no check, so a successful test is reported unverified.",
+        READ_ONLY_SZDD,
         NO_COMMENTS,
     ),
     stream!(
@@ -3860,7 +3890,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Create,
                 S::Partial,
                 RAR_PROVIDER,
-                "New Archive and `create --format rar` write RAR 5 or RAR 4, stored or at RAR's levels Fastest to Best, solid or not; RAR 5 also offers Smallest (`--level smallest`), rars's own level 5, a few percent smaller than Best at several times its time. Each file is read with the ZIP writer's checks, and the archive is decoded and compared with what was read before it is published. Choosing solid RAR 4 warns that libarchive cannot open it (#404). A password, typed twice, encrypts the files and optionally the headers, and the read-back decrypts with it. Volumes… in the review's Options…, or `--volume-size`, writes a volume set instead (#84): RAR 5 names it name.part01.rar on, RAR 4 name.rar, name.r00 on; RAR 4 sets are not encrypted. The whole set is written into a private stage, opened from its first volume with the checks any set gets and decoded, and only then is each volume given its name with an exclusive hard link, or on FAT and exFAT an exclusive rename or a rename over an empty placeholder created under the name, never replacing a file; a volume that cannot be published removes the ones already published, and canceling leaves no volume. Recovery… in the review's Options…, or `--recovery-record PERCENT` and `--recovery-volumes COUNT|PERCENT%`, adds a recovery record of 1% to 100% (RAR's -rr; each volume of a set gets its own, a RAR 4 set none) and, beside a RAR 5 set, recovery volumes name.part01.rev on (RAR's -rv), written from the staged set and published with it (#83). Headers carry the flags RAR gives them, so RAR 7.23 repairs ArcForge's archives from their records byte for byte and rebuilds their volumes from ArcForge's recovery volumes.",
+                "New Archive and `create --format rar` write RAR 5 or RAR 4, stored or at RAR's levels Fastest to Best, solid or not; RAR 5 also offers Smallest (`--level smallest`), rars's own level 5, a few percent smaller than Best at several times its time. Each file is read with the ZIP writer's checks, and the archive is decoded and compared with what was read before it is published. Choosing solid RAR 4 warns that libarchive cannot open it (#404). A password, typed twice, encrypts the files and optionally the headers, and the read-back decrypts with it. Several parts in New Archive, or `--volume-size`, writes a volume set instead (#84): RAR 5 names it name.part01.rar on, RAR 4 name.rar, name.r00 on; RAR 4 sets are not encrypted. The whole set is written into a private stage, opened from its first volume with the checks any set gets and decoded, and only then is each volume given its name with an exclusive hard link, or on FAT and exFAT an exclusive rename or a rename over an empty placeholder created under the name, never replacing a file; a volume that cannot be published removes the ones already published, and canceling leaves no volume. Recovery data in New Archive, or `--recovery-record PERCENT` and `--recovery-volumes COUNT|PERCENT%`, adds a recovery record of 1% to 100% (RAR's -rr; each volume of a set gets its own, a RAR 4 set none) and, beside a RAR 5 set, recovery volumes name.part01.rev on (RAR's -rv), written from the staged set and published with it (#83). Headers carry the flags RAR gives them, so RAR 7.23 repairs ArcForge's archives from their records byte for byte and rebuilds their volumes from ArcForge's recovery volumes.",
             ),
             OperationRecord {
                 operation: O::Rewrite,
@@ -3955,7 +3985,9 @@ pub const RECORDS: &[FormatRecord] = &[
             package_codec("zstd", "Zstandard around the CPIO."),
             package_codec("brotli", "Brotli around the CPIO, with a .br name."),
             package_codec("lz4", "LZ4 around the CPIO, as in the images that start Linux."),
+            package_codec("lzo", "lzop around the CPIO, as in the images that start Linux."),
             package_codec("lzw", "Unix compress around the CPIO."),
+            package_codec("lzss", "SZDD around the CPIO."),
         ],
         boundary: "All archives of a file that has several, one after the other, as an image that starts Linux does, also when only some of them are compressed. The last file with a path is extracted, and data after the archives that is no CPIO gives a warning. See [Packages](packages.md#images-that-start-linux).",
     ),
@@ -4081,7 +4113,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Detect,
                 S::Partial,
                 CAB_PROVIDER,
-                "The MSCF signature followed by four zero bytes. An InstallShield cabinet, which starts with ISc(, is [another format](installshield.md).",
+                "The MSCF signature followed by four zero bytes, also behind a Windows, DOS or Linux program and in the CABINET resource of an IExpress setup (#1119). An InstallShield cabinet, which starts with ISc(, is [another format](installshield.md).",
             ),
             offered(
                 O::List,
@@ -4163,7 +4195,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 F::MetadataPreservation,
                 S::Partial,
                 &[],
-                "A file's time is an MS-DOS local time without a time zone: it is shown and not restored. Attributes are shown and not applied.",
+                "Times can be restored. They have no time zone and are taken for the local time of this computer. Attributes are shown and not applied.",
             ),
         ],
         codecs: &[
@@ -5391,6 +5423,13 @@ pub const RECORDS: &[FormatRecord] = &[
             "ISZ version 1 with 2048-byte sectors and stored, zero, zlib and bzip2 chunks. Split images start at .isz with .i01, .part01.isz or .part001.isz. No encrypted images. See [Disk images](disk-images.md#disc-images-with-tracks-106).",
         )
     },
+    disc(
+        "cd-sectors",
+        "Raw CD sectors",
+        // BIN and IMG are names for everything.
+        &[],
+        "Sectors of 2352 bytes, with or without 96 subchannel bytes, without a file that describes them. The data tracks are found by their sectors, and all sound is one track. See [Disk images](disk-images.md#disc-images-with-tracks-106).",
+    ),
     partition(
         "mbr",
         "MBR partition table",
@@ -5414,6 +5453,12 @@ pub const RECORDS: &[FormatRecord] = &[
         "El Torito boot images",
         &[],
         "Choose this view in Open As on an ISO image that a computer can start from. The length of a boot image comes from the file or partition at its place; without one, only the part that a computer loads is shown. See [Disk images](disk-images.md#optical-images-106).",
+    ),
+    partition(
+        "disc-sessions",
+        "Earlier disc sessions",
+        &[],
+        "Choose this view in Open As on an image of a disc that was written in several sessions. The last session opens by default. Each entry here is the disc as it was after an earlier one, and opens with its files. See [Disk images](disk-images.md#discs-with-several-sessions-1135).",
     ),
     partition(
         "raw-disk",
@@ -5681,7 +5726,7 @@ pub const RECORDS: &[FormatRecord] = &[
         "exFAT volume",
         30,
         &["exfat"],
-        "exFAT 1.0, single FAT, allocation bitmap, file sets, valid data length and contiguous or chained files. A volume that is marked as in use opens with a warning.",
+        "exFAT 1.0 with one allocation table, valid data length and contiguous or chained files. A volume that was not unmounted cleanly opens with a warning, and an item that cannot be read is marked. See [Disk images](disk-images.md#exfat-1131).",
     ),
     FormatRecord {
         id: "ihex",
@@ -5698,7 +5743,7 @@ pub const RECORDS: &[FormatRecord] = &[
             "Original lines and decoded contiguous address ranges.",
         )],
         pending: &[],
-        boundary: "Records 00–05 with matching lengths and checksums, one address mode and no overlaps. See [Firmware files](firmware-files.md).",
+        boundary: "Records 00–05 with segments, 32-bit addresses or both. A damaged record is marked and its data left out. The lines of a file over 1 MiB are not listed one by one. See [Firmware files](firmware-files.md#intel-hex).",
     },
     FormatRecord {
         id: "uefi",
@@ -5706,7 +5751,7 @@ pub const RECORDS: &[FormatRecord] = &[
         matrix_row: MATRIX_ROWS[31],
         further_matrix_rows: &[],
         aliases: &["ffs2", "ffs3", "firmware"],
-        extensions: &["fv", "ffs"],
+        extensions: &["fv", "ffs", "fd"],
         provider: Some(OBJECT_PROVIDER),
         operations: FIRMWARE_OPERATIONS,
         features: OBJECT_FEATURES,
@@ -5714,11 +5759,16 @@ pub const RECORDS: &[FormatRecord] = &[
             package_codec("stored", "Original file and section bytes."),
             package_codec(
                 "lzma",
-                "EDK II LZMA GUID-defined sections with a known size.",
+                "Sections in the LZMA of EDK II, also with the filter for x86 code.",
+            ),
+            package_codec("brotli", "Sections in the Brotli of EDK II."),
+            package_codec(
+                "tiano",
+                "The compression of the UEFI specification and its variant with five position bits.",
             ),
         ],
         pending: &[],
-        boundary: "Revision 2 FFS2 and FFS3 volumes and single small firmware files up to 64 MiB. No device access or execution. See [Firmware files](firmware-files.md).",
+        boundary: "Images with any number of volumes, single volumes with the file systems FFS2 and FFS3, and single files. The variables of EDK II are listed by name. Volumes with another file system stay as original bytes. An image that begins with other data than a volume or empty space is not recognized. See [Firmware files](firmware-files.md#uefi-volumes-and-files).",
     },
     FormatRecord {
         id: "ole-cfb",
@@ -6146,7 +6196,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 F::MetadataPreservation,
                 S::Partial,
                 &[],
-                "Dates are shown and not restored.",
+                "Dates can be restored.",
             ),
         ],
         codecs: &[package_codec(
@@ -6241,7 +6291,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 F::MetadataPreservation,
                 S::Partial,
                 &[],
-                "The date is shown and not restored.",
+                "The date can be restored.",
             ),
         ],
         codecs: &[package_codec(
@@ -6331,7 +6381,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 F::MetadataPreservation,
                 S::Partial,
                 &[],
-                "Dates are shown and not restored.",
+                "Dates can be restored.",
             ),
         ],
         codecs: &[package_codec("stored", "Files as they are.")],
@@ -6418,7 +6468,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 F::MetadataPreservation,
                 S::Partial,
                 &[],
-                "Dates are shown and not restored.",
+                "Dates can be restored.",
             ),
         ],
         codecs: &[
@@ -6508,7 +6558,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 F::MetadataPreservation,
                 S::Partial,
                 &[],
-                "Dates are shown and not restored.",
+                "Dates can be restored.",
             ),
         ],
         codecs: &[
@@ -6612,10 +6662,10 @@ pub const RECORDS: &[FormatRecord] = &[
     },
     FormatRecord {
         id: "quake-pak",
-        label: "Quake PAK and WAD",
+        label: "PAK and WAD of Quake and Doom",
         matrix_row: MATRIX_ROWS[40],
         further_matrix_rows: &[],
-        aliases: &["wad", "wad2", "wad3"],
+        aliases: &["wad", "wad2", "wad3", "iwad", "pwad"],
         extensions: &[],
         provider: Some(OBJECT_PROVIDER),
         operations: &[
@@ -6623,7 +6673,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Detect,
                 S::Partial,
                 OBJECT_PROVIDER,
-                "Quake PACK directories and WAD2 or WAD3 headers. A .pak filename alone is ambiguous.",
+                "Quake PACK directories and WAD2, WAD3, IWAD or PWAD headers. A .pak filename alone is ambiguous.",
             ),
             offered(
                 O::List,
@@ -6663,7 +6713,7 @@ pub const RECORDS: &[FormatRecord] = &[
         features: OBJECT_FEATURES,
         codecs: &[package_codec("stored", "Stored files and lumps.")],
         pending: &[],
-        boundary: "Read-only Quake PAK, WAD2 and GoldSrc WAD3. No compressed lumps or texture conversion. See [game engine archives](research/game-archives.md).",
+        boundary: "Read-only Quake PAK and WAD2, GoldSrc WAD3 and Doom IWAD and PWAD. No compressed lumps or texture conversion. See [game engine archives](research/game-archives.md).",
     },
     FormatRecord {
         id: "bsp",
@@ -7196,7 +7246,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 F::MetadataPreservation,
                 S::Partial,
                 &[],
-                "On macOS, extraction gives a file its resource fork and Finder information. Elsewhere they can be kept as a ._name file. The dates are shown, not written.",
+                "On macOS, extraction gives a file its resource fork and Finder information. Elsewhere they can be kept as a ._name file. Modification times can be restored, and those without a time zone are taken for the local time of this computer.",
             ),
         ],
         codecs: &[
@@ -7491,6 +7541,18 @@ const READ_ONLY_LZ4: OperationRecord = not_offered(
     &[],
     "Read only: writing LZ4 is not implemented. Zstandard, which ArcForge writes, makes smaller files.",
 );
+const READ_ONLY_LZOP: OperationRecord = not_offered(
+    O::Create,
+    S::Unsupported,
+    &[],
+    "Read only: writing lzop files is not implemented. Zstandard, which ArcForge writes, makes smaller files.",
+);
+const READ_ONLY_SZDD: OperationRecord = not_offered(
+    O::Create,
+    S::Unsupported,
+    &[],
+    "Read only: a format of old Windows setups, with no check value.",
+);
 const READ_ONLY_COMPRESS: OperationRecord = not_offered(
     O::Create,
     S::Unsupported,
@@ -7514,6 +7576,7 @@ pub(super) const SHARED_EXTENSIONS: &[SharedExtensions] = &[
     owned("rar", &["cbr"]),
     owned("7z", &["cb7"]),
     owned("tar-ustar", &["cbt"]),
+    not_owned("lzop", &["lzo", "tzo"]),
     not_owned("arc", &["arc", "ark"]),
     not_owned("ace", &["ace"]),
     not_owned("stuffit", &["sea"]),
