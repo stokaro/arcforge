@@ -622,19 +622,15 @@ fn a_damaged_mark_of_rock_ridge_costs_no_names_and_no_contents() {
 }
 
 #[test]
-fn a_later_session_in_the_same_image_is_mentioned() {
+fn a_later_session_in_the_same_image_opens() {
     let f = Folder::new();
     let mut data = image(ROCK);
     data.resize(1000 * 2048, 0);
     data.extend(image(SESSION));
     let doc = open(&f.write("disc", &data), &budget(), None).unwrap();
     check("disc", &doc, true);
-    assert_eq!(doc.warnings.len(), 1);
-    assert!(
-        doc.warnings[0].contains("sector 1000"),
-        "{:?}",
-        doc.warnings
-    );
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+    assert!(fact(&doc, "Sessions").unwrap().starts_with("2. "));
 }
 
 /// An extended attribute record is in front of the data, and the place of the
@@ -1028,4 +1024,112 @@ fn udf_refuses_bad_tags_and_partitions_it_cannot_read() {
     refused(&data, "unreadable udf metadata file", false);
     data.truncate(200 * 2048);
     refused(&data, "anchor", false);
+}
+
+/// Three sessions, each of which adds a file and changes another one, by
+/// `research/optical-fixtures/sessions.py`.
+const SESSIONS: [(&str, &[u8]); 2] = [
+    ("genisoimage", optical!("sessions-genisoimage.iso")),
+    ("xorriso", optical!("sessions-xorriso.iso")),
+];
+/// The sector where each one starts.
+const STARTS: [usize; 3] = [0, 192, 384];
+
+fn after_session(doc: &ArchiveSnapshot, session: usize) {
+    let mut wanted = vec!["Folder", "Folder/deep.txt", "old.txt", "same.txt"];
+    wanted.extend(["new.txt", "last.txt"].iter().take(session - 1));
+    wanted.sort_unstable();
+    let mut names: Vec<_> = doc.entries.iter().map(|row| &*row.name.display).collect();
+    names.sort_unstable();
+    assert_eq!(names, wanted, "session {session}");
+    let read = |name| String::from_utf8(read_entry(doc, entry(doc, name)).unwrap()).unwrap();
+    let version = ["First", "Second", "Third"][session - 1];
+    assert_eq!(read("same.txt"), format!("{version} version.\n"));
+    assert_eq!(read("old.txt"), "From the first session.\n");
+    assert_eq!(read("Folder/deep.txt"), "In a folder.\n");
+}
+
+/// An operating system mounts the last session, which has all of the files.
+#[test]
+fn the_last_session_of_a_disc_opens_and_the_others_are_a_choice() {
+    let f = Folder::new();
+    for (tool, packed) in SESSIONS {
+        let doc = opened(&f, tool, packed);
+        after_session(&doc, 3);
+        assert!(doc.warnings.is_empty(), "{tool}: {:?}", doc.warnings);
+        assert!(fact(&doc, "Sessions").unwrap().starts_with("3. "));
+        let choices = &doc.location.as_ref().unwrap().layers[0].alternatives;
+        assert!(choices.iter().any(|choice| choice.id == "disc-sessions@0"));
+        let path = f.0.join(tool);
+        let all = open(&path, &budget(), Some("disc-sessions")).unwrap();
+        let names: Vec<_> = all.entries.iter().map(|row| &*row.name.display).collect();
+        assert_eq!(names, ["Session 1.iso", "Session 2.iso"]);
+        for session in 1..=2 {
+            let doc = nested(&all, session as u64 - 1, &budget(), None).unwrap();
+            after_session(&doc, session);
+            assert!(doc.warnings.is_empty(), "{tool}: {:?}", doc.warnings);
+        }
+    }
+    let doc = opened(&f, "one", PLAIN);
+    let choices = &doc.location.as_ref().unwrap().layers[0].alternatives;
+    assert!(!choices.iter().any(|choice| choice.id.contains("sessions")));
+}
+
+#[test]
+fn a_session_without_its_list_of_files_is_mentioned() {
+    let f = Folder::new();
+    for (tool, packed) in SESSIONS {
+        // The descriptors of the third session are there, and its folders are
+        // not.
+        let data = image(packed);
+        let path = f.write(tool, &data[..(STARTS[2] + 18) * 2048]);
+        let doc = open(&path, &budget(), None).unwrap();
+        after_session(&doc, 2);
+        let follows = |w: &String| w.contains("follows at sector 384");
+        assert!(doc.warnings.iter().any(follows), "{:?}", doc.warnings);
+        // One session alone does not have the data of the earlier ones.
+        let path = f.write(tool, &data[STARTS[2] * 2048..]);
+        let doc = open(&path, &budget(), None).unwrap();
+        assert_eq!(
+            read_entry(&doc, entry(&doc, "same.txt")).unwrap(),
+            b"Third version.\n"
+        );
+        assert!(read_entry(&doc, entry(&doc, "old.txt")).is_err());
+        assert!(doc.session.damage().unwrap().contains("earlier session"));
+    }
+    // An image behind another one is no session: its places count from its own
+    // start.
+    let one = image(PLAIN);
+    let path = f.write("two", &[&one[..], &one].concat());
+    let doc = open(&path, &budget(), None).unwrap();
+    assert_eq!(doc.entries.len(), opened(&f, "one", PLAIN).entries.len());
+    assert!(fact(&doc, "Sessions").is_none());
+    assert!(
+        doc.warnings.iter().any(|w| w.contains("Another session")),
+        "{:?}",
+        doc.warnings
+    );
+}
+
+/// The tracks of a CUE sheet have the sessions in files of their own.
+#[test]
+fn the_last_track_of_a_sheet_has_the_files_of_all_sessions() {
+    let f = Folder::new();
+    for (tool, packed) in SESSIONS {
+        let data = image(packed);
+        let mut sheet = String::new();
+        for (n, start) in STARTS.iter().enumerate() {
+            let end = STARTS.get(n + 1).map_or(data.len(), |next| next * 2048);
+            f.write(&format!("{tool}{n}.bin"), &data[start * 2048..end]);
+            sheet.push_str(&format!(
+                "REM SESSION {0:02}\nFILE \"{tool}{n}.bin\" BINARY\n  TRACK {0:02} MODE1/2048\n    INDEX 01 00:00:00\n",
+                n + 1
+            ));
+        }
+        let disc = open(&f.write("disc.cue", sheet.as_bytes()), &budget(), None).unwrap();
+        for session in 1..=3 {
+            let doc = nested(&disc, session as u64 - 1, &budget(), None).unwrap();
+            after_session(&doc, session);
+        }
+    }
 }

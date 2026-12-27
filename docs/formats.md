@@ -1886,6 +1886,36 @@ Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. Choose thi
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Exact ranges in the table or disk view. |
 
+### Earlier disc sessions (`disc-sessions`)
+
+Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. Choose this view in Open As on an image of a disc that was written in several sessions. The last session opens by default. Each entry here is the disc as it was after an earlier one, and opens with its files. See [Disk images](disk-images.md#discs-with-several-sessions-1135).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Inspect supported table headers. Raw disk is an explicit choice on a recognized image. |
+| list | partial |  | List only the data partitions, or one complete disk in the raw view. |
+| metadata | partial |  | Record the original slot, sector size, type and byte range for each partition. |
+| read_stream | partial |  | Read and hash bytes inside the selected range. |
+| raw_extract | partial |  | Copy a range to a regular file. Do not mount or write the disk. |
+| transformed_export | unsupported |  | Each entry is an original byte range. |
+| test | partial |  | Check geometry and both GPT tables. No data checksums are implied. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Exact ranges in the table or disk view. |
+
 ### Raw disk image (`raw-disk`)
 
 Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. Choose the original disk explicitly to export its full byte range.
@@ -3657,7 +3687,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | IMP, AIN, UC2, RK, LIMIT and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #6 | The known decoders have terms or origins that ArcForge cannot take, or none was found. An old .j archive is not a Java JAR. See [old archives and classic Mac files](research/legacy-archives.md). |
 | Plugin formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-127 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+128 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 
 ## Other extensions
 

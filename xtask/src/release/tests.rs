@@ -1702,6 +1702,7 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
         "iso9660",
         "udf",
         "el-torito",
+        "disc-sessions",
         "cue",
         "nrg",
         "mds",

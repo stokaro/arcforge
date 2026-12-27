@@ -5,6 +5,7 @@
 mod boot;
 mod iso;
 mod rock;
+mod sessions;
 mod twins;
 mod udf;
 
@@ -18,7 +19,10 @@ pub(in crate::archive::views) const ISO: &str = "iso9660";
 pub(in crate::archive::views) const UDF: &str = "udf";
 /// The boot images of a disc, a view of its own.
 pub(in crate::archive::views) const BOOT: &str = "el-torito";
+/// The disc after each earlier session, a view of its own.
+pub(in crate::archive::views) const SESSIONS: &str = "disc-sessions";
 pub(super) use boot::{has_boot, read_boot};
+pub(super) use sessions::{has_sessions, read_sessions};
 
 /// Volume structure descriptors are 2048 bytes apart on any medium.
 const SECTOR: u64 = 2048;
@@ -80,7 +84,8 @@ pub(super) fn settle(
     if !has_iso || mac && !kept(ix, |ix| iso::is_sound(ix, whole, base))?.unwrap_or(false) {
         return Ok(format);
     }
-    if found != Some(UDF) {
+    // UDF of the first session does not have the files of the later ones.
+    if found != Some(UDF) || has_sessions(ix, whole)? {
         return Ok(ISO);
     }
     let names = kept(ix, |ix| iso::has_rock_ridge(ix, whole, base))?;
@@ -165,7 +170,12 @@ pub(super) fn read(ix: &mut Index<'_>, whole: Span, format: &str) -> Result<(), 
 /// List the ISO tree, with the data of UDF for files that it has only a part
 /// of.
 fn read_iso(ix: &mut Index<'_>, whole: Span, base: u64) -> Result<(), ArchiveError> {
-    let mut twins = Twins::read(ix, whole, base)?;
+    // UDF is from the first session.
+    let mut twins = if has_sessions(ix, whole)? {
+        Twins::default()
+    } else {
+        Twins::read(ix, whole, base)?
+    };
     iso::read(ix, whole, base, &mut twins)?;
     let mut missing = twins.missing();
     if let Some(first) = missing.next() {

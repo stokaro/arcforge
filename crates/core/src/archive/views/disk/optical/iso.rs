@@ -7,6 +7,7 @@ use super::super::super::index::{Index, Piece, Span, bad, le16, le32, le64};
 use super::super::filesystem::{self, Problem, apart};
 use super::super::packed::Block;
 use super::rock::{self, Rock};
+use super::sessions::Sessions;
 use super::twins::{LOST, MOST, Twins};
 use super::{Item, Kind, LINK_LIMIT, SECTOR};
 use crate::archive::views::names::{Shape, first_guess};
@@ -47,10 +48,13 @@ struct Descriptors {
     revised: Option<Vec<u8>>,
     torito: bool,
     terminated: bool,
+    sessions: Sessions,
 }
 
 impl Descriptors {
+    /// The ones of the last session, which has the files of the others as well.
     fn read(ix: &mut Index<'_>, whole: Span) -> Result<Self, ArchiveError> {
+        let sessions = Sessions::find(ix, whole)?;
         let mut primary = None;
         let mut found = Self {
             primary: Vec::new(),
@@ -58,9 +62,11 @@ impl Descriptors {
             revised: None,
             torito: false,
             terminated: false,
+            sessions,
         };
+        let start = found.sessions.last() + super::FIRST;
         for i in 0..DESCRIPTORS {
-            let Ok(place) = whole.part((super::FIRST + i) * SECTOR, SECTOR) else {
+            let Ok(place) = whole.part((start + i) * SECTOR, SECTOR) else {
                 break;
             };
             let d = ix.read(place)?;
@@ -107,11 +113,19 @@ pub(super) fn read(
     done?;
     facts(walk.ix, &set, &tree);
     walk.report();
-    let is_first = !walk.on_disc && !walk.session;
-    let end = le32(&set.primary, 80).saturating_mul(le16(&set.primary, 128));
-    if is_first && let Some(sector) = next_session(ix, whole, end)? {
+    let is_session = walk.session;
+    if set.sessions.are_several() {
+        let count = set.sessions.starts.len();
+        ix.fact(
+            "Sessions",
+            format!(
+                "{count}. This is the last one. Open As shows the disc after each earlier one."
+            ),
+        );
+    }
+    if let Some(sector) = set.sessions.lost.filter(|_| !is_session) {
         ix.note(format!(
-            "Another session of the disc follows at sector {sector}. ArcForge shows the first one, so files that were added or changed later are missing or old."
+            "Another session of the disc follows at sector {sector}, and its list of files is not at its place. ArcForge shows the one before, so files that were added or changed later are missing or old."
         ));
     }
     if !set.terminated {
@@ -119,22 +133,6 @@ pub(super) fn read(
             .push("The list of volume descriptors of the disc has no end.".into());
     }
     Ok(())
-}
-
-/// The sector where another session starts behind the `end` of the volume. An
-/// image of a whole disc has the sessions one after the other.
-fn next_session(ix: &mut Index<'_>, whole: Span, end: u64) -> Result<Option<u64>, ArchiveError> {
-    // Between two sessions of a CD are 11,400 sectors.
-    const SEARCHED: u64 = 16_384;
-    let first = end.div_ceil(SECTOR);
-    let last = (whole.len / SECTOR).min(first.saturating_add(SEARCHED));
-    for sector in first..last {
-        let mark = ix.read(whole.part(sector * SECTOR, 7)?)?;
-        if mark == b"\x01CD001\x01" {
-            return Ok(sector.checked_sub(super::FIRST));
-        }
-    }
-    Ok(None)
 }
 
 /// Whether the main tree has Rock Ridge names, which are the most complete

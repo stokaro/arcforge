@@ -42,7 +42,7 @@ mod mbr;
 mod ntfs;
 pub(super) use ntfs::Packed as NtfsPacked;
 mod optical;
-pub(super) use optical::{BOOT, ISO, UDF};
+pub(super) use optical::{BOOT, ISO, SESSIONS, UDF};
 mod disc;
 pub(super) use disc::{CUE, ISZ, MDS, NRG, is_set as is_disc_set};
 
@@ -120,6 +120,8 @@ enum View {
     Table(&'static str),
     /// The images that a computer starts from an optical disc.
     Boot,
+    /// A disc after each of its earlier sessions.
+    Sessions,
     /// A file system of a disc that opens as another one.
     Tree(&'static str),
 }
@@ -406,6 +408,9 @@ impl DiskProvider {
         } else if self.view == View::Boot {
             optical::read_boot(&mut ix, whole)?;
             optical::BOOT
+        } else if self.view == View::Sessions {
+            optical::read_sessions(&mut ix, whole)?;
+            SESSIONS
         } else if let View::Tree(format) = self.view {
             let note = optical::others(&mut ix, whole, format)?;
             let format = match format {
@@ -539,6 +544,7 @@ impl ArchiveProvider for DiskProvider {
                 variant(ISO, "ISO 9660 image"),
                 variant(UDF, "UDF image"),
                 variant(BOOT, "El Torito boot images"),
+                variant(SESSIONS, "Earlier disc sessions"),
                 variant(CUE, "CUE sheet"),
                 variant(NRG, "Nero image"),
                 variant(MDS, "Alcohol 120% image"),
@@ -882,6 +888,18 @@ fn other_views(format: &str) -> Vec<SourceView> {
             reader: || Box::new(DiskProvider { view: View::Boot }),
             check: Some(|source, meter, limits, cancel| {
                 look(source, meter, limits, cancel, optical::has_boot)
+            }),
+        },
+        SourceView {
+            format: SESSIONS,
+            evidence: "The disc as it was after each session before the last one.",
+            reader: || {
+                Box::new(DiskProvider {
+                    view: View::Sessions,
+                })
+            },
+            check: Some(|source, meter, limits, cancel| {
+                look(source, meter, limits, cancel, optical::has_sessions)
             }),
         },
         SourceView {

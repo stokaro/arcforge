@@ -5407,6 +5407,12 @@ pub const RECORDS: &[FormatRecord] = &[
         "Choose this view in Open As on an ISO image that a computer can start from. The length of a boot image comes from the file or partition at its place; without one, only the part that a computer loads is shown. See [Disk images](disk-images.md#optical-images-106).",
     ),
     partition(
+        "disc-sessions",
+        "Earlier disc sessions",
+        &[],
+        "Choose this view in Open As on an image of a disc that was written in several sessions. The last session opens by default. Each entry here is the disc as it was after an earlier one, and opens with its files. See [Disk images](disk-images.md#discs-with-several-sessions-1135).",
+    ),
+    partition(
         "raw-disk",
         "Raw disk image",
         &["img"],

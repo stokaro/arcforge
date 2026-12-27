@@ -158,7 +158,10 @@ impl ArchiveSession for Session {
     }
     fn entry_window(&self, id: EntryId) -> Result<Option<SourceWindow>, ArchiveError> {
         if super::disk::is_table(&self.format)
-            || self.format == super::disk::BOOT
+            || matches!(
+                self.format.as_str(),
+                super::disk::BOOT | super::disk::SESSIONS
+            )
             || super::mac::stores_forks(&self.format)
         {
             self.check()?;
@@ -171,7 +174,10 @@ impl ArchiveSession for Session {
     fn is_disk_part(&self, id: EntryId) -> bool {
         use super::disk;
         disk::is_table(&self.format)
-            || matches!(self.format.as_str(), disk::RAW | disk::BOOT)
+            || matches!(
+                self.format.as_str(),
+                disk::RAW | disk::BOOT | disk::SESSIONS
+            )
             || self.record(id).is_ok_and(|item| {
                 matches!(item.parts.as_slice(), [Piece::Disk(_) | Piece::Udif(_)])
             })
@@ -253,6 +259,9 @@ impl ArchiveSession for Session {
             }
             super::disk::BOOT => {
                 "The checksum of the boot catalog was checked. The boot images have no checksum."
+            }
+            super::disk::SESSIONS => {
+                "The place of each session was checked. Opening a session checks its files."
             }
             "hfs" => {
                 "Opening checks the B-tree nodes and counts, folder valences, the volume's file and folder counts and that every extent is in allocated blocks. HFS keeps no checksum for file contents."

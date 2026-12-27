@@ -899,9 +899,6 @@ Rock Ridge data in front of a damaged entry is kept. A link whose target is dama
 is **Not read**, and so is a file whose data zisofs compressed when the disc does not
 say how any more.
 
-An image of a whole disc can have two sessions one after the other. ArcForge shows
-the first one and warns that another one follows.
-
 Opening checks the descriptor tags, their checksums and CRCs, the
 descriptor locations and every extent against the image length. A
 directory that leads back to one already listed is not read again. Listing is
@@ -916,6 +913,32 @@ ECMA-119 (ISO 9660), ECMA-167 and the OSTA
 [UDF 2.60 specification](http://www.osta.org/specs/pdf/udf260.pdf)
 describe the layouts. ISO creation stays unavailable until a writer has
 its own decision record.
+
+### Discs with several sessions (#1135)
+
+A disc can be written several times. Each session has a list of all files, also of the
+ones in the earlier sessions that are still there, and the image of the whole disc has
+the sessions one after the other. An operating system mounts the last one, and ArcForge
+opens it as well. Most programs that read images show the first one.
+
+**Open As > Earlier disc sessions** (`--open-as disc-sessions`) lists the disc as it was
+after each session before the last one. Each entry opens with its files:
+
+```sh
+afc list disc.iso --open-as disc-sessions
+afc extract disc.iso --inner 0 --open-as disc-sessions --output before
+```
+
+- A session is taken when its top folder is at the place that its descriptor names,
+  counted from the start of the disc. When it is not there, as in a cut image or in
+  two images that were joined, the session before it opens, with a warning.
+- UDF belongs to the first session, so a disc with several opens as ISO 9660.
+- In a CUE sheet, an NRG or an MDS image each session has a track of its own. The last
+  data track has the files of all of them.
+- An image of one later session alone names the files whose data is not in it.
+
+[sessions.py](../research/optical-fixtures/sessions.py) makes the samples with
+genisoimage and xorriso.
 
 ### Hybrid images and boot images (#1103)
 
