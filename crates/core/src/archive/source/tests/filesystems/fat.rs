@@ -363,6 +363,55 @@ fn a_fat_folder_with_other_data_is_marked_and_not_listed() {
     }
 }
 
+/// One of the two records at the start of a folder is enough to know it, and
+/// without them its other records can be right.
+#[test]
+fn a_fat_folder_without_the_records_of_folders_is_marked_and_listed() {
+    let mut data = image(FAT12);
+    let all = names(&volume(&data).1);
+    let at = data.windows(11).position(|w| w == b".          ").unwrap();
+    data[at] = 0xe5;
+    let (_f, doc) = volume(&data);
+    assert_eq!(names(&doc), all);
+    assert_eq!(doc.session.damage(), None);
+    data[at + 32] = 0xe5;
+    let (_f, doc) = volume(&data);
+    assert_eq!(names(&doc), all);
+    let row = doc.entry(entry(&doc, "Documents")).unwrap();
+    assert!(row.warnings[0].contains("does not begin"), "{row:?}");
+}
+
+/// One flipped bit in a name leaves a record with a good place, size and date.
+#[test]
+fn a_fat_file_with_an_odd_character_in_its_name_is_listed() {
+    let original = image(FAT12);
+    let count = volume(&original).1.entries.len();
+    let blank = original
+        .windows(11)
+        .position(|w| w == b"BLANK   BIN")
+        .unwrap();
+    for odd in [1, 2, 0x7f, b'.', b':', b'"', b'*', b'/'] {
+        let mut data = original.clone();
+        data[blank + 1] = odd;
+        let (f, doc) = volume(&data);
+        assert_eq!(doc.entries.len(), count, "{odd:#x}");
+        assert_eq!(doc.session.damage(), None, "{odd:#x}");
+        let report = extracted(&f, &doc);
+        assert_eq!(report.status, crate::archive::ExtractionStatus::Completed);
+        // The name on the disk depends on what the system allows.
+        let mut written = fs::read_dir(f.0.join("out")).unwrap();
+        let is_there = written.any(|file| {
+            let name = file.unwrap().file_name();
+            name.to_string_lossy().ends_with("ANK.BIN")
+        });
+        assert!(is_there, "{odd:#x}");
+        // With a second odd field the record is no file.
+        data[blank + 11] |= 0xc0;
+        let (_f, doc) = volume(&data);
+        assert_eq!(doc.entries.len(), count - 1, "{odd:#x}");
+    }
+}
+
 #[test]
 fn a_fat_folder_with_a_damaged_sector_keeps_the_names_of_the_others() {
     let mut data = image(FAT12);
@@ -379,14 +428,22 @@ fn a_fat_folder_with_a_damaged_sector_keeps_the_names_of_the_others() {
     let mut last = data[blank..blank + 32].to_vec();
     last[..11].copy_from_slice(b"LAST    BIN");
     data[root + 1024..root + 1056].copy_from_slice(&last);
-    data[root + 512..root + 1024].copy_from_slice(&noise(512));
+    let other = noise(512);
+    data[root + 512..root + 1024].copy_from_slice(&other);
+    let used_there = other
+        .chunks(32)
+        .filter(|record| !matches!(record[0], 0 | 0xe5));
+    let count = used_there.count();
     let (f, doc) = volume(&data);
     let mut wanted = all.clone();
     wanted.push("LAST.BIN".into());
     wanted.sort();
     assert_eq!(names(&doc), wanted);
     let damage = doc.session.damage().unwrap();
-    assert!(damage.contains("16 of its records"), "{damage}");
+    assert!(
+        damage.contains(&format!("{count} of its records")),
+        "{damage}"
+    );
     assert!(
         doc.entries
             .iter()
