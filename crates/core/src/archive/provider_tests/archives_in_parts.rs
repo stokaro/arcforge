@@ -171,6 +171,10 @@ fn numbered_parts_join_into_the_one_file() {
         size_mode: ZipSizeMode::Classic,
         ..options(CreateFormat::Zip, VolumeKind::Numbered)
     };
+    let lzma = CreateOptions {
+        compression: CreateCompression::Lzma { level: 1 },
+        ..options(CreateFormat::Zip, VolumeKind::Numbered)
+    };
     let numbered = |format| options(format, VolumeKind::Numbered);
     let solid = SevenZipWriteOptions {
         solid: true,
@@ -180,6 +184,7 @@ fn numbered_parts_join_into_the_one_file() {
         ("a.zip", &tree, numbered(CreateFormat::Zip)),
         ("stored.zip", &tree, stored),
         ("classic.zip", &tree, classic),
+        ("lzma.zip", &tree, lzma),
         (
             "a.7z",
             &tree,
@@ -356,6 +361,22 @@ fn a_split_zip_places_every_record_whole_and_opens_from_any_part() {
             "classic",
             CreateOptions {
                 size_mode: ZipSizeMode::Classic,
+                ..native.clone()
+            },
+            None,
+        ),
+        (
+            "bzip2",
+            CreateOptions {
+                compression: CreateCompression::Bzip2 { level: 1 },
+                ..native.clone()
+            },
+            None,
+        ),
+        (
+            "lzma",
+            CreateOptions {
+                compression: CreateCompression::Lzma { level: 1 },
                 ..native.clone()
             },
             None,
