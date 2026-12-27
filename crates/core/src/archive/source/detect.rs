@@ -43,10 +43,13 @@ use super::super::provider::BudgetReader;
 use super::super::registry::{
     ProgramArchive, ProgramSearch, ProviderRegistry, RegisteredProvider, SignatureRank,
 };
-use super::super::self_extracting::{self, archive_start, old_program};
+use super::super::self_extracting::{self, archive_starts, old_program};
 use super::super::{ArchiveError, ArchiveLimits, OpenProgressSink};
 use super::{ReadMeter, ReadSource, SourceCursor, SourceSlice, TraversalBudget};
 use crate::{BuildVariant, EditionFeature};
+
+/// The format of the archives of which a program can have several.
+pub(super) const CABINET: &str = "cab";
 
 /// Bytes read from the start of a source to recognize it.
 pub(in crate::archive) const PROBE_BYTES: usize = 512;
@@ -475,11 +478,14 @@ pub(in crate::archive) fn detect_with_progress(
                 &mut interpretations,
             )?;
         }
-        if interpretations.is_empty()
-            && let Some(start) = archive_start(&prefix, source.as_ref(), budget)?
-        {
-            interpretations =
-                behind_script(registry, (source, start), name, (budget, limits, progress))?;
+        if interpretations.is_empty() {
+            for start in archive_starts(&prefix, source.as_ref(), budget)? {
+                interpretations =
+                    behind_script(registry, (source, start), name, (budget, limits, progress))?;
+                if !interpretations.is_empty() {
+                    break;
+                }
+            }
         }
     }
     let every_format = BuildVariant::CURRENT.has(EditionFeature::EveryFormat);
@@ -803,6 +809,20 @@ fn programs(
                 .find(|provider| provider.descriptor.variants.iter().any(|v| v.id == format))
         {
             interpretations.extend(after_program(provider, archive, kind, length)?);
+            if format == CABINET {
+                let granted = budget.provider_limits(limits)?;
+                let (next, bytes_read) =
+                    self_extracting::next_cabinets(source, start, &granted, cancel)?;
+                budget.charge_read(bytes_read)?;
+                for start in next {
+                    let archive = ProgramArchive::Contents { format, start };
+                    let next = after_program(provider, archive, kind, length)?;
+                    interpretations.extend(next.map(|next| Interpretation {
+                        confidence: Confidence::Structure,
+                        ..next
+                    }));
+                }
+            }
         }
     }
     Ok(())

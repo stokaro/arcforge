@@ -2,12 +2,16 @@
 //! last line. The script holds the number of its lines, for `head` and `tail`.
 //! Nothing is run.
 
+use std::collections::BTreeSet;
+
 use super::super::ArchiveError;
 use super::super::source::{ReadSource, TraversalBudget};
 
 /// The most of a file that is taken for its script. A license can be in it.
 const MOST: u64 = 16 << 20;
 const CHUNK: usize = 64 * 1024;
+/// How many of the numbers in a script are followed.
+const MOST_STARTS: usize = 16;
 
 /// The number of lines that `line` of the script gives: as `skip="717"` since
 /// version 2.4, and before as the count of the `head` that measures the offset.
@@ -30,16 +34,18 @@ fn lines(line: &[u8]) -> Option<u64> {
     number(head.trim_start_matches('-'))
 }
 
-/// Where the archive behind the script of makeself starts.
-pub(in crate::archive) fn archive_start(
+/// Where the archive behind the script of makeself can start. A license in the
+/// script can have a line like the one with the number.
+pub(in crate::archive) fn archive_starts(
     prefix: &[u8],
     source: &dyn ReadSource,
     budget: &TraversalBudget,
-) -> Result<Option<u64>, ArchiveError> {
+) -> Result<Vec<u64>, ArchiveError> {
+    let mut starts = Vec::new();
     if !prefix.starts_with(b"#!") || !prefix.windows(8).any(|text| text == b"Makeself") {
-        return Ok(None);
+        return Ok(starts);
     }
-    let mut wanted = None;
+    let mut wanted = BTreeSet::new();
     let (mut at, mut passed) = (0, 0);
     let mut line = Vec::new();
     let mut chunk = vec![0; CHUNK];
@@ -51,27 +57,26 @@ pub(in crate::archive) fn archive_start(
         }
         budget.charge_read(count as u64)?;
         for (place, byte) in (at..).zip(&chunk[..count]) {
+            // The script is text, and the archive is not.
+            if *byte == 0 || starts.len() == MOST_STARTS {
+                return Ok(starts);
+            }
             if *byte != b'\n' {
-                if wanted.is_none() && line.len() < 256 {
+                if line.len() < 256 {
                     line.push(*byte);
                 }
                 continue;
             }
             passed += 1;
-            if wanted.is_none() {
-                wanted = lines(&line);
-                line.clear();
-            }
-            match wanted {
-                Some(wanted) if passed == wanted => return Ok(Some(place + 1)),
-                // The number is too small, so it means something else.
-                Some(wanted) if passed > wanted => return Ok(None),
-                _ => {}
+            wanted.extend(lines(&line).filter(|count| *count >= passed));
+            line.clear();
+            if wanted.remove(&passed) {
+                starts.push(place + 1);
             }
         }
         at += count as u64;
     }
-    Ok(None)
+    Ok(starts)
 }
 
 #[cfg(test)]

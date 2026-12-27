@@ -37,7 +37,13 @@ puts in the resources of a setup program
 ([#1119](https://github.com/stokaro/arcforge/issues/1119)). Nothing in the program is
 run. Info shows **Self-extracting** and **Archive starts at**, and the resources of
 the program stay under **Open As**. The cabinet is read alone when it is one of a
-set. It cannot be changed in the program. See
+set. It cannot be changed in the program.
+
+A program can have several cabinets, one behind the other. The setup programs of WiX
+have their own files in the first one and what they install in the next ones, with the
+signature of the program in between. The first one opens. A warning gives the number of
+cabinets, and each one is under **Open As** (`--open-as cab@OFFSET`). A cabinet that
+starts more than 64 KiB behind the end of the one before is not found. See
 [archives after a program](zip-browser.md#archives-after-a-program).
 
 ## Create a standalone CAB

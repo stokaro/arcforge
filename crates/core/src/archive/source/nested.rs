@@ -29,7 +29,7 @@ use super::super::{
     OpenProgress, OpenProgressSink, StreamLimits, StreamProgress, UnsupportedLayout, tar,
     test_archive,
 };
-use super::detect::{Confidence, Route};
+use super::detect::{CABINET, Confidence, Route};
 use tar::volumes::Ending;
 
 use super::{
@@ -563,6 +563,22 @@ fn open_vague_part(
         Err(error) if not_an_archive(&error) => alone.map(|alone| offer(alone, Some(offered))),
         Err(error) => Err(error),
     }
+}
+
+/// What to say about a cabinet that is one of several in a program.
+fn other_cabinets(detection: &Detection, chosen: &Interpretation) -> Option<String> {
+    let is_like = |item: &&Interpretation| {
+        item.format == CABINET && matches!(item.route, Route::AfterProgram { .. })
+    };
+    is_like(&chosen).then_some(())?;
+    let found = || detection.interpretations.iter().filter(is_like);
+    let number = found().filter(|item| item.offset <= chosen.offset).count();
+    let count = found().count();
+    (count > 1).then(|| {
+        format!(
+            "The program has {count} cabinets, and this is number {number}. Open As shows the others."
+        )
+    })
 }
 
 /// `snapshot` with the number of files that are named like it.
@@ -1363,6 +1379,10 @@ fn open_interpretation(
     let location = SourceLocation { file, layers };
     let mut opened = opened;
     opened.contents.warnings.extend(warning);
+    opened
+        .contents
+        .warnings
+        .extend(other_cabinets(detection, chosen));
     let snapshot = ArchiveSnapshot::from_parts(
         snapshot_id()?,
         path,

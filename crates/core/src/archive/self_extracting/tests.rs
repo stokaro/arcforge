@@ -14,9 +14,11 @@ use crate::archive::members::test_support::{
 use crate::archive::provider::BudgetReader;
 use crate::archive::registry::builtin_registry;
 use crate::archive::source::{
-    HostFile, SourceWindow, TraversalBudget, TraversalLimits, group_digits,
+    HostFile, OpenRequest, SourceWindow, TraversalBudget, TraversalLimits, group_digits,
 };
-use crate::archive::{ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken};
+use crate::archive::{
+    ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, FilenamePolicy,
+};
 
 /// A file, or the row of a corpus behind `#`.
 fn fixture(name: &str) -> Vec<u8> {
@@ -217,6 +219,14 @@ fn choices(path: &Path) -> Vec<(String, String)> {
 
 fn open(path: &Path) -> Result<ArchiveSnapshot, ArchiveError> {
     open_with(path, &ArchiveLimits::default())
+}
+
+fn open_as(path: &Path, id: &str) -> Result<ArchiveSnapshot, ArchiveError> {
+    let (policy, limits) = (FilenamePolicy::default(), ArchiveLimits::default());
+    let budget = TraversalBudget::new(TraversalLimits::default(), &CancellationToken::new());
+    let mut request = OpenRequest::new(&policy, &limits, &budget);
+    request.open_as = Some(id);
+    builtin_registry().open_request(path, &request)
 }
 
 fn contents(snapshot: &ArchiveSnapshot) -> Vec<(String, Vec<u8>)> {
@@ -590,6 +600,37 @@ fn a_cabinet_ends_where_its_header_says() {
     assert!(snapshot.warnings.is_empty(), "{:?}", snapshot.warnings);
 }
 
+/// A setup program of WiX has its own files in the first cabinet, then its
+/// signature, and the files that it installs in the next cabinets.
+#[test]
+fn each_cabinet_behind_a_program_can_be_opened() {
+    let folder = Folder::new();
+    let cabinet = fixture(CABINET);
+    let alone = open(&folder.write("alone.cab", &cabinet)).unwrap();
+    let program = program(b"");
+    let between = vec![b'M'; 40_000];
+    let setup = [&program[..], &cabinet, &between, &cabinet, &cabinet, b"end"].concat();
+    let path = folder.write("setup.exe", &setup);
+    let first = program.len();
+    let second = first + cabinet.len() + between.len();
+    let starts = [first, second, second + cabinet.len()];
+    let ids: Vec<String> = choices(&path).into_iter().map(|(id, _)| id).collect();
+    for (number, start) in (1..).zip(starts) {
+        let id = format!("cab@{start}");
+        assert!(ids.contains(&id), "{ids:?}");
+        let doc = open_as(&path, &id).unwrap();
+        assert_eq!(contents(&doc), contents(&alone));
+        let line = format!("The program has 3 cabinets, and this is number {number}.");
+        assert!(doc.warnings[0].starts_with(&line), "{:?}", doc.warnings);
+    }
+    assert!(open(&path).unwrap().warnings[0].contains("number 1."));
+    // A header that is cut, and a cabinet that is too far away.
+    for rest in [&cabinet[..60], &[&vec![0; 80_000][..], &cabinet].concat()] {
+        let path = folder.write("setup.exe", &[&program[..], &cabinet, rest].concat());
+        assert!(open(&path).unwrap().warnings.is_empty());
+    }
+}
+
 /// IExpress puts the cabinet in a resource of its setup program.
 #[test]
 fn the_cabinet_of_a_setup_program_opens_from_its_resources() {
@@ -670,6 +711,14 @@ fn the_archive_behind_a_makeself_script_opens() {
         let snapshot = open(&path).unwrap();
         assert_eq!(contents(&snapshot), [("a.txt".into(), b"hello".to_vec())]);
         assert!(snapshot.warnings.is_empty(), "{:?}", snapshot.warnings);
+    }
+    // A license with lines that look the same.
+    for license in ["skip=\"3\"", "skip=\"5\"\nskip=\"7\"\nskip=\"99\""] {
+        let count = 5 + license.lines().count();
+        let script = script(&format!("{license}\nskip=\"{count}\""));
+        let path = folder.write("setup.run", &[script.as_bytes(), &packed].concat());
+        let snapshot = open(&path).unwrap();
+        assert_eq!(contents(&snapshot), [("a.txt".into(), b"hello".to_vec())]);
     }
     let five = script("skip=\"5\"");
     for (script, rest) in [

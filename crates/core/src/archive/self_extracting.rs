@@ -34,7 +34,7 @@ const HEADER: usize = 4 * 1024;
 mod script;
 #[cfg(test)]
 mod tests;
-pub(super) use script::archive_start;
+pub(super) use script::archive_starts;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Format {
@@ -321,6 +321,46 @@ fn cabinet_in_resources(reader: &mut BudgetReader) -> Result<Option<(Format, u64
     reader.read_at(at, &mut header)?;
     let cabinet = cab::length_behind_program(&header, size);
     Ok(cabinet.map(|_| (Format::Cab, at)))
+}
+
+/// The cabinets behind the one at `start`, and the bytes that were read for
+/// them. The setup programs of WiX have their own files in the first one, and
+/// what they install in the next ones.
+pub(super) fn next_cabinets(
+    source: &Arc<dyn ReadSource>,
+    start: u64,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+) -> Result<(Vec<u64>, u64), ArchiveError> {
+    /// The signature of the program can be between two of them.
+    const APART: u64 = 64 * 1024;
+    const STEP: u64 = 4 * 1024;
+    const MOST: usize = 1000;
+    let mut reader = BudgetReader::over_source(Arc::clone(source), None, limits, cancel);
+    let mut found = Vec::new();
+    let mut bytes = Vec::new();
+    let (mut at, mut searched) = (start, 0);
+    while found.len() < MOST && at < reader.len() && searched <= APART {
+        let room = reader.len() - at;
+        bytes.resize(usize::try_from(room).unwrap_or(HEADER).min(HEADER), 0);
+        reader.read_at(at, &mut bytes)?;
+        let places = bytes.windows(4).enumerate();
+        let next = places
+            .filter(|(_, signature)| signature == b"MSCF")
+            .find_map(|(place, _)| {
+                let length = cab::length_behind_program(&bytes[place..], room - place as u64)?;
+                Some((at + place as u64, length))
+            });
+        match next {
+            Some((place, length)) => {
+                found.extend((place != start).then_some(place));
+                (at, searched) = (place + length, 0);
+            }
+            // A header can be cut here.
+            None => (at, searched) = (at + STEP - 64, searched + STEP),
+        }
+    }
+    Ok((found, reader.bytes_read()))
 }
 
 /// The search for detection, which serves all the formats at once.
