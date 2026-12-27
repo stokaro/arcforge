@@ -1946,6 +1946,8 @@ fn no_answer_that_changes_after_create_reaches_the_archive() {
             .try_recv()
             .unwrap_or_else(|_| panic!("{when:?} {:?}: no job", change.map(|it| it.0)));
         let (what, encryption) = started(&request);
+        // The text has the paths as Debug writes them.
+        let root = root.escape_debug().to_string();
         (what.replace(&root, "ROOT"), encryption)
     };
     for when in [When::Checking, When::Checked, When::Asked] {

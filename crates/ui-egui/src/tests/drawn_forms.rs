@@ -1144,7 +1144,8 @@ fn the_keyboard_goes_over_the_page_the_buttons_and_the_steps() {
     let around = ["Cancel", "Next", "Create", "Steps"];
     let at = order.windows(4).position(|names| names == around);
     let at = at.unwrap_or_else(|| panic!("{order:?}"));
-    assert!(order[..at].iter().any(|name| name == "Add Files…"));
+    let add = platform_case("Add Files…");
+    assert!(order[..at].contains(&add), "{order:?}");
     assert_eq!(order[at + 4], "Chosen", "and the page again: {order:?}");
 
     // Return in the list goes on. On a radio button it does too, and
