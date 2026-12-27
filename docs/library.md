@@ -274,8 +274,11 @@ fn download(names: &[&str], file: File) -> arcforge_sdk::Result<File> {
 - **Records.** In a file, the local header of each entry has its sizes and its
   checksum, and no data descriptor follows. A stream has them there for entries
   of up to 64 KiB compressed, and `ZipInputStream` of Java refuses a longer one
-  that is stored, so use Deflate in a stream for such programs. ZIP64 is used where
-  it is needed.
+  that is stored, so use Deflate in a stream for such programs, at level 0 for data
+  that is compressed already: the blocks inside hold it as it is, and the reader
+  finds their end. File Explorer (Windows 11 and Windows Server 2025) and the
+  Archive Utility (macOS 15 and 26) extract a ZIP from a stream with entries of
+  200,000 bytes in each of these forms, stored ones too. ZIP64 is used where it is needed.
 - **Names.** UTF-8, with `/` between folders. An absolute path, `..`, a
   backslash and an empty part are refused on every system. Names that differ in
   case are two entries. The documentation of `ZipWriter` has all rules.

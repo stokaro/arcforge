@@ -42,6 +42,15 @@ pub(super) fn check_level(compression: CreateCompression) -> Result<(), ArchiveE
     )))
 }
 
+/// The same for an entry from a reader, which can have Deflate without
+/// compression, too: see [`Compressor::new`].
+pub(super) fn check_entry_level(compression: CreateCompression) -> Result<(), ArchiveError> {
+    match compression {
+        CreateCompression::Deflate { level: 0 } => Ok(()),
+        _ => check_level(compression),
+    }
+}
+
 /// Refuse a method that takes more memory than `memory` allows for an entry
 /// of `size` bytes, or of any size. Nothing is allocated for it.
 pub(super) fn check_memory(
@@ -77,6 +86,11 @@ impl<W: Write> Compressor<W> {
     ) -> Result<Self, ArchiveError> {
         Ok(match compression {
             CreateCompression::Stored => Self::Stored(sink),
+            // The levels below begin with 1. These are Deflate blocks that
+            // hold the data as it is.
+            CreateCompression::Deflate { level: 0 } => {
+                Self::ZlibRs(DeflateEncoder::new(sink, Compression::none()))
+            }
             CreateCompression::Deflate { level } => {
                 let way = zip_deflate_way(u32::from(level));
                 match way.backend {

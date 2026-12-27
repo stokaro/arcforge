@@ -116,6 +116,35 @@ fn parallel_deflate_preserves_serial_bytes_for_every_level_and_size_mode() {
     }
 }
 
+/// Deflate without compression is only for the entries of a writer from
+/// readers. A new archive of files has Stored for that, so the two do not get
+/// mixed up.
+#[test]
+fn a_new_archive_of_files_has_no_deflate_at_level_0() {
+    let (dir, inputs) = fixture(2, 100);
+    for compression in [
+        CreateCompression::Deflate { level: 0 },
+        CreateCompression::Deflate { level: 10 },
+    ] {
+        let refused = create_archive(
+            &inputs,
+            &dir.path().join("new.zip"),
+            &CreateOptions {
+                compression,
+                ..CreateOptions::default()
+            },
+            &StreamLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        );
+        assert!(
+            matches!(refused, Err(ArchiveError::Unsupported(_))),
+            "{compression:?}"
+        );
+        assert!(!dir.path().join("new.zip").exists());
+    }
+}
+
 #[test]
 fn stored_small_single_and_low_memory_creations_keep_streaming() {
     let (dir, inputs) = fixture(32, 8000);

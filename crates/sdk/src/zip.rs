@@ -16,8 +16,13 @@ use crate::job::{Job, Phase, Progress, Reporter};
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum ZipMethod {
     /// Not compressed, for data that is compressed already, such as a JPEG.
+    /// For such data in a [stream](ZipWriter::stream), use Deflate at level 0.
     Stored,
-    /// Deflate, which every program reads. Levels 1 to 9, 6 without one.
+    /// Deflate, which every program reads. Levels 0 to 9, 6 without one.
+    /// Level 0 does not compress. The data is in blocks that say how long
+    /// they are, 5 bytes for each 32 KiB or so. A program that takes a ZIP
+    /// from start to end, such as one for Android or with `ZipInputStream` of
+    /// Java, finds the end of an entry of any size by them.
     #[default]
     Deflate,
     /// bzip2. Levels 1 to 9, 9 without one. 7-Zip, Info-ZIP and Python read
@@ -108,7 +113,7 @@ impl EntryOptions {
     fn compression(&self) -> Result<CreateCompression> {
         let (levels, default) = match self.method {
             ZipMethod::Stored => return Ok(CreateCompression::Stored),
-            ZipMethod::Deflate => (ZIP_DEFLATE_LEVELS, 6),
+            ZipMethod::Deflate => (0..=*ZIP_DEFLATE_LEVELS.end(), 6),
             ZipMethod::Bzip2 => (ZIP_BZIP2_LEVELS, 9),
             ZipMethod::Lzma => (ZIP_LZMA_LEVELS, 6),
         };
@@ -285,7 +290,8 @@ impl<W: Write> ZipWriter<W> {
     /// Use [`ZipMethod::Deflate`] for the entries if the reader may be a
     /// program that takes a ZIP from start to end, too, such as one with
     /// `ZipInputStream` of Java. It refuses a [`Stored`](ZipMethod::Stored)
-    /// entry of more than 64 KiB, whose size comes only behind its data.
+    /// entry of more than 64 KiB, whose size comes only behind its data. For
+    /// data that is compressed already, Deflate has level 0.
     pub fn stream(stream: W, options: &ZipOptions, job: &Job) -> Result<Self> {
         Ok(Self {
             zip: ZipEntries::in_stream(
