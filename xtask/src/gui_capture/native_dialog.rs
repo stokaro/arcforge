@@ -327,9 +327,10 @@ fn capture_checked(
     let extract_metadata = matches!(scene, "98-appledouble-review" | "125-editor-extract-review");
     // What the report's heading must say, by the name the observers use.
     let extraction_report = match scene {
-        "99-appledouble-report" | "126-editor-extract-report" | "158-memory-extracted" => {
-            Some(("complete", EXTRACTION_COMPLETE))
-        }
+        "99-appledouble-report"
+        | "126-editor-extract-report"
+        | "158-memory-extracted"
+        | "191-extract-guessed-name" => Some(("complete", EXTRACTION_COMPLETE)),
         "163-extract-unread-report" | "168-extract-damaged-report" => {
             Some(("unread", EXTRACTION_UNREAD))
         }

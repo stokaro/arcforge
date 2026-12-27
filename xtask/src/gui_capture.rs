@@ -196,6 +196,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("161-mac-binhex", None),
     ("163-extract-unread-report", None),
     ("168-extract-damaged-report", None),
+    ("191-extract-guessed-name", None),
     // The next scene takes the change of this one back.
     ("164-app-archive-change", None),
     ("165-message-export-report", None),
@@ -314,6 +315,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "158-memory-extracted"
             | "163-extract-unread-report"
             | "168-extract-damaged-report"
+            | "191-extract-guessed-name"
             | "164-app-archive-change"
             | "165-message-export-report"
             | "98-appledouble-review"
@@ -1158,6 +1160,9 @@ fn capture(
             }
             if *scene == "163-extract-unread-report" {
                 recorded["unread_output"] = storage::verify_unread_output(&storage_directory)?;
+            }
+            if *scene == "191-extract-guessed-name" {
+                recorded["guessed_output"] = storage::verify_guessed_output(&storage_directory)?;
             }
             if *scene == "168-extract-damaged-report" {
                 recorded["damaged_output"] = storage::verify_damaged_output(&storage_directory)?;
@@ -3961,6 +3966,7 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
             | "158-memory-extracted"
             | "163-extract-unread-report"
             | "168-extract-damaged-report"
+            | "191-extract-guessed-name"
     ) && alert["default_button"] != "Done"
     {
         return Err("the extraction report sheet must default to Done".into());
@@ -4007,6 +4013,7 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         | "158-memory-extracted"
         | "163-extract-unread-report"
         | "168-extract-damaged-report"
+        | "191-extract-guessed-name"
         | "165-message-export-report" => "button 0",
         _ => return Ok(()),
     };
@@ -4048,6 +4055,9 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     }
     if scene == "163-extract-unread-report" {
         return storage::validate_unread_report(value);
+    }
+    if scene == "191-extract-guessed-name" {
+        return storage::validate_guessed_report(value);
     }
     if scene == "168-extract-damaged-report" {
         return storage::validate_damaged_report(value);
@@ -6654,6 +6664,7 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "158-memory-extracted"
             | "163-extract-unread-report"
             | "168-extract-damaged-report"
+            | "191-extract-guessed-name"
             | "164-app-archive-change"
     ) || scene == new_archive::NAME_SCENE
         || new_archive::is_page(scene)
@@ -7270,6 +7281,38 @@ mod tests {
     }
 
     #[test]
+    fn guessed_name_report_offers_the_encoding_after_extraction() {
+        let scene = "191-extract-guessed-name";
+        assert!(SCENES.contains(&(scene, None)));
+        assert!(alert_scene(scene));
+        assert_eq!(mac_sheet_flag(scene), Some("--sheet-region"));
+        let mut good = json!({
+            "os": "windows", "archive_open": true, "archive_name": "Postcards.zip",
+            "snapshot_id": "zip",
+            "unread_report": {
+                "question": "Extraction complete", "kind": "information",
+                "files_written": 2, "unread": 0, "default_button": "Done",
+                "actions": ["Copy destination", "Choose encoding…"],
+                "detail": "Postcards-extracted\n1 name is in an encoding that the archive does not say. It was read as CP437 (DOS)."
+            }
+        });
+        validate_alert_state(&good, scene).unwrap();
+        for (key, value) in [
+            ("detail", json!("Postcards-extracted")),
+            ("actions", json!(["Copy destination"])),
+            ("files_written", json!(1)),
+            ("unread", json!(1)),
+        ] {
+            let mut wrong = good.clone();
+            wrong["unread_report"][key] = value;
+            assert!(validate_alert_state(&wrong, scene).is_err(), "{key}");
+        }
+        good["os"] = json!("macos");
+        good["unread_report"]["actions"] = json!(["Copy Destination", "Choose Encoding…"]);
+        validate_alert_state(&good, scene).unwrap();
+    }
+
+    #[test]
     fn extraction_report_sheet_defaults_to_done() {
         let scene = "99-appledouble-report";
         let sheet =
@@ -7278,7 +7321,11 @@ mod tests {
         assert!(validate_sheet_buttons(&sheet("Copy Destination", "button 0"), scene).is_err());
         assert!(validate_sheet_buttons(&sheet("Done", "button 1"), scene).is_err());
 
-        for scene in ["163-extract-unread-report", "168-extract-damaged-report"] {
+        for scene in [
+            "163-extract-unread-report",
+            "168-extract-damaged-report",
+            "191-extract-guessed-name",
+        ] {
             assert!(SCENES.contains(&(scene, None)));
             assert!(alert_scene(scene));
             assert_eq!(mac_sheet_flag(scene), Some("--sheet-region"));
