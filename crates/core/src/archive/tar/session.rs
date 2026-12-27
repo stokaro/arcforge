@@ -159,9 +159,7 @@ impl TarSession {
         if let Some(set) = &self.set {
             return set.check_unchanged();
         }
-        if Stamp::of(file)? == self.stamp
-            && Handle::from_file(file.try_clone()?).map_err(|_| ArchiveError::SourceChanged)?
-                == self.identity
+        if Stamp::of(file)? == self.stamp && Handle::from_file(file.try_clone()?)? == self.identity
         {
             Ok(())
         } else {
@@ -245,7 +243,7 @@ impl TarSession {
             return Ok(SourceFile::set(set));
         }
         let file = super::super::source::open_regular(&self.path)
-            .map_err(|_| ArchiveError::SourceChanged)?;
+            .map_err(|error| super::super::source::look_failed(&self.path, true, error))?;
         self.check_unchanged(&file)?;
         Ok(file.into())
     }
@@ -1399,13 +1397,8 @@ impl EntryStream for TarEntries<'_> {
             }
         }
         self.totals.bytes_read = self.reader.bytes_read();
-        self.session.check_unchanged(
-            &self
-                .session
-                .file
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-        )?;
+        // The path has to name the file that was read, too.
+        self.session.reopen()?;
         Ok(self.totals)
     }
 }

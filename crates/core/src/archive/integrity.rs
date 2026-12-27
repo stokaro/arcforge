@@ -39,6 +39,18 @@ pub enum EntryVerdict {
     Skipped { reason: String },
     /// The file could not be read at this entry.
     Unreadable { reason: String },
+    /// Its data is in another file that is missing or was refused, such as a cabinet
+    /// beside an installer or the WIM that this one is based on.
+    MissingFile {
+        /// What it is to the archive, as in [`ArchiveError::MissingSidecar`].
+        needs: String,
+        /// Its name, for people.
+        file: String,
+        reason: String,
+        /// See [`ArchiveError::MissingSidecar`].
+        #[serde(skip)]
+        native: Box<std::ffi::OsString>,
+    },
     /// Not reached: a limit stopped the test first.
     NotTested,
 }
@@ -60,7 +72,7 @@ impl EntryVerdict {
             Self::Damaged { reason } | Self::Unsupported { reason } | Self::Skipped { reason } => {
                 Some(reason.clone())
             }
-            Self::Unreadable { reason } => Some(reason.clone()),
+            Self::Unreadable { reason } | Self::MissingFile { reason, .. } => Some(reason.clone()),
             Self::Encrypted => Some("encrypted, and no password was given".into()),
             Self::WrongPassword {
                 evidence: PasswordEvidence::CheckValue,
@@ -140,6 +152,28 @@ impl TestReport {
         self.entries
             .iter()
             .filter(|entry| !entry.verdict.verified())
+    }
+
+    /// The files that entries of the archive need and that are missing, each once.
+    pub fn missing_files(&self) -> Vec<(&str, &std::ffi::OsStr)> {
+        let mut files = Vec::new();
+        for entry in &self.entries {
+            if let EntryVerdict::MissingFile { file, native, .. } = &entry.verdict
+                && !files.iter().any(|(_, known)| *known == native.as_os_str())
+            {
+                files.push((file.as_str(), native.as_os_str()));
+            }
+        }
+        files
+    }
+
+    /// How many of the entries in `damaged` failed because the archive's file
+    /// could not be read, as opposed to what it holds.
+    pub fn unreadable(&self) -> usize {
+        self.entries
+            .iter()
+            .filter(|entry| matches!(entry.verdict, EntryVerdict::Unreadable { .. }))
+            .count()
     }
 }
 
@@ -667,11 +701,34 @@ fn verdict(error: ArchiveError) -> Result<EntryVerdict, Stop> {
     Ok(match error {
         // A decoder that needs more memory than the test may take stops
         // it with the amount, so the user can allow it and test again.
+        // So does a disk of the user that has no room for a private copy.
         ArchiveError::Cancelled
         | ArchiveError::SourceChanged
+        | ArchiveError::InsufficientSpace { .. }
+        | ArchiveError::SpoolSpace { .. }
         | ArchiveError::MemoryNeeded { .. } => {
             return Err(Stop::Fatal(error));
         }
+        ArchiveError::MissingSidecar {
+            ref kind,
+            ref reference,
+            ref native,
+            ..
+        }
+        | ArchiveError::SidecarDenied {
+            ref kind,
+            ref reference,
+            ref native,
+            ..
+        } => EntryVerdict::MissingFile {
+            needs: kind.clone(),
+            file: reference.clone(),
+            reason: error.to_string(),
+            native: native.clone(),
+        },
+        ArchiveError::ProviderUnavailable { .. } => EntryVerdict::Unsupported {
+            reason: error.to_string(),
+        },
         ArchiveError::LimitExceeded(limit) => return Err(Stop::Limit(limit)),
         ArchiveError::PasswordRequired { .. } => EntryVerdict::Encrypted,
         ArchiveError::WrongPassword { evidence, .. } => EntryVerdict::WrongPassword { evidence },

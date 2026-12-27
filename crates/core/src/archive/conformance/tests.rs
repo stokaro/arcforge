@@ -10,8 +10,9 @@ use super::mutate::{Mutation, apply};
 use super::readers::{self, Attempt, ReadEntry};
 use super::report::{self, Outcome};
 use super::run::{Run, compare_tree, read_changed, restored_times};
-use crate::archive::builtin_registry;
+use crate::archive::source::{TraversalBudget, TraversalLimits};
 use crate::archive::support::{PROVIDERS, RECORDS, SupportOperation};
+use crate::archive::{ArchiveError, ArchiveLimits, CancellationToken, builtin_registry};
 
 /// The operations a reference fixture runs through.
 const FIXTURE_OPERATIONS: [&str; 6] = [
@@ -650,6 +651,140 @@ fn search_for_a_panic() {
     );
     let lost = lost.into_inner().unwrap();
     assert!(lost.is_empty(), "{lost:#?}");
+}
+
+/// Another program changes the archive while it is read, or takes it away (#1141). That
+/// is what the user is told, and not that the archive is damaged.
+#[cfg(unix)]
+#[test]
+fn an_archive_that_changes_while_it_is_read_is_not_called_damaged() {
+    use super::run::{Change, During, read_while};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let manifest = load();
+    let mut cases = Vec::new();
+    for fixture in &manifest.fixtures {
+        for during in [
+            During::Open,
+            During::Test,
+            During::Extract,
+            During::Messages,
+            During::Preview,
+            During::PrivateCopy,
+            During::Save,
+            During::Convert,
+        ] {
+            for change in [
+                Change::Written,
+                Change::Cut,
+                Change::Removed,
+                Change::Replaced,
+            ] {
+                // These share their reads with the others.
+                let less = matches!(
+                    during,
+                    During::Messages | During::PrivateCopy | During::Convert
+                );
+                if less && matches!(change, Change::Cut | Change::Replaced) {
+                    continue;
+                }
+                cases.push((fixture, false, change, during));
+                // One that changes before its first read is another file.
+                if !fixture.sidecars.is_empty() && !matches!(during, During::Open) {
+                    cases.push((fixture, true, change, during));
+                }
+            }
+        }
+    }
+    let (next, wrong) = (AtomicUsize::new(0), std::sync::Mutex::new(Vec::new()));
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                while let Some(&(fixture, beside, change, during)) =
+                    cases.get(next.fetch_add(1, Ordering::Relaxed))
+                {
+                    if let Err(told) = read_while((&manifest, fixture), beside, change, during) {
+                        let case = format!("{} {during:?} {change:?} {beside}", fixture.id);
+                        wrong.lock().unwrap().push(format!("{case}: {told}"));
+                    }
+                }
+            });
+        }
+    });
+    let mut wrong = wrong.into_inner().unwrap();
+    wrong.sort();
+    assert!(wrong.is_empty(), "{}\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Bytes on a disk that fails from its read number `left` on.
+#[derive(Debug)]
+struct Failing {
+    bytes: Vec<u8>,
+    left: std::sync::atomic::AtomicUsize,
+    identity: crate::archive::source::SourceIdentity,
+}
+
+impl crate::archive::source::ReadSource for Failing {
+    fn len(&self) -> u64 {
+        self.bytes.len() as u64
+    }
+
+    fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
+        use std::sync::atomic::Ordering::Relaxed;
+        let left = self
+            .left
+            .try_update(Relaxed, Relaxed, |left| left.checked_sub(1));
+        if left.is_err() {
+            return Err(ArchiveError::Io("the disk failed".into()));
+        }
+        let rest = usize::try_from(offset)
+            .ok()
+            .and_then(|at| self.bytes.get(at..))
+            .unwrap_or_default();
+        let count = rest.len().min(buffer.len());
+        buffer[..count].copy_from_slice(&rest[..count]);
+        Ok(count)
+    }
+
+    fn identity(&self) -> &crate::archive::source::SourceIdentity {
+        &self.identity
+    }
+
+    fn check_unchanged(&self) -> Result<(), ArchiveError> {
+        Ok(())
+    }
+}
+
+/// What a file is depends on what it holds. One that cannot be read is not a file of
+/// another kind, whatever read fails.
+#[test]
+fn a_disk_that_fails_does_not_change_what_a_file_is() {
+    use crate::archive::source::{ReadSource, SourceIdentity, detect};
+    let (manifest, registry) = (load(), builtin_registry());
+    let mut wrong = Vec::new();
+    for fixture in &manifest.fixtures {
+        let bytes = manifest.bytes(fixture);
+        let look = |reads: usize| {
+            let source: std::sync::Arc<dyn ReadSource> = std::sync::Arc::new(Failing {
+                bytes: bytes.clone(),
+                left: reads.into(),
+                identity: SourceIdentity { layers: Vec::new() },
+            });
+            let budget =
+                TraversalBudget::new(TraversalLimits::default(), &CancellationToken::new());
+            let limits = ArchiveLimits::default();
+            detect(registry, &source, &fixture.name, &budget, &limits)
+                .map(|found| format!("{:?}", found.interpretations))
+        };
+        let healthy = look(usize::MAX).unwrap();
+        for reads in 0..200 {
+            match look(reads) {
+                Err(ArchiveError::Io(reason)) if reason.ends_with("the disk failed") => {}
+                Ok(found) if found == healthy => break,
+                found => wrong.push(format!("{} {reads}: {found:?}", fixture.id)),
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}\n{}", wrong.len(), wrong.join("\n"));
 }
 
 /// The harness fails a fixture whose bytes do not match, so a pass means

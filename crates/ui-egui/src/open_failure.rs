@@ -13,18 +13,19 @@
 //! memory than is available names the amount and offers Open Anyway,
 //! which lets decoders take it for the rest of the run.
 
+use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::task::{Context as TaskContext, Poll, Waker};
 
 use arcforge_core::access::{Access, Use};
-use arcforge_core::archive::source::Interpretation;
+use arcforge_core::archive::source::{Interpretation, SidecarKind};
 use arcforge_core::archive::{
     ArchiveError, ArchivePassword, ArchiveSnapshot, OpenDiagnosis, OpenFailure, RECOVERED_FORMAT,
-    UnsupportedLayout, diagnose_open,
+    UnsupportedLayout, diagnose_open, diagnose_opened,
 };
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
@@ -66,6 +67,17 @@ pub(super) struct OpenFailed {
     /// A previous choice for this reference was rejected. Show the
     /// specific reason when asking again.
     pub rejected_choice: bool,
+    /// The archive opened, and the data of this many files is in another file,
+    /// which the alert offers to choose (#1139).
+    pub without_data: Option<u64>,
+}
+
+/// The archives that the user wanted open without the file that has the rest of
+/// their data. They are not asked about it again in this run.
+static LEFT_WITHOUT: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
+
+fn left_without() -> MutexGuard<'static, HashSet<PathBuf>> {
+    LEFT_WITHOUT.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The entry a nested open was for, and the level it was opened from.
@@ -122,6 +134,7 @@ impl OpenFailed {
             nested: None,
             refused: None,
             rejected_choice: false,
+            without_data: None,
         }
     }
 
@@ -201,7 +214,32 @@ impl OpenFailed {
             }),
             refused: None,
             rejected_choice: false,
+            without_data: None,
         }
+    }
+
+    /// The file that has the data which files of the open `snapshot` lack. `refused`
+    /// says why the one that was chosen for it is not that file.
+    fn missing_source(
+        snapshot: &ArchiveSnapshot,
+        generation: u64,
+        refused: Option<&ArchiveError>,
+    ) -> Option<Self> {
+        let missing = snapshot.missing_source()?;
+        Some(Self {
+            path: snapshot.path().to_owned(),
+            diagnosis: diagnose_opened(refused.unwrap_or(&missing.error)),
+            generation,
+            open_as: None,
+            reopen: false,
+            recovery_volumes_beside: false,
+            password: None,
+            password_source: None,
+            nested: None,
+            refused: None,
+            rejected_choice: refused.is_some(),
+            without_data: Some(missing.files),
+        })
     }
 
     /// The other ways to read the open document `snapshot`, offered with the
@@ -235,6 +273,7 @@ impl OpenFailed {
             nested,
             refused: None,
             rejected_choice: false,
+            without_data: None,
         })
     }
 
@@ -249,6 +288,9 @@ impl OpenFailed {
     /// Open in Default App needs the platform's application lists, since it
     /// goes by what the file contains, not by its name.
     pub(super) fn actions(&self, can_reveal: bool, can_list: bool) -> Vec<FailureAction> {
+        if self.without_data.is_some() {
+            return vec![FailureAction::ChooseFile];
+        }
         let failure = &self.diagnosis.failure;
         let mut actions = Vec::new();
         if self.memory_needed().is_some() {
@@ -457,6 +499,36 @@ impl OpenFailed {
         ))
     }
 
+    /// The question, the explanation and the details of the alert about an open
+    /// archive whose data is partly in another file.
+    fn missing_data_text(&self, files: u64) -> (String, String, Option<String>) {
+        let name = self.name();
+        if self.rejected_choice {
+            let why = match &self.diagnosis.failure {
+                OpenFailure::SidecarDenied { reason, .. } => {
+                    super::sentences(std::slice::from_ref(reason))
+                }
+                _ => self.explanation(),
+            };
+            return (
+                format!("The chosen file is not the one that “{name}” is based on."),
+                format!("{why} Choose another file, or cancel to go on without it."),
+                Some(self.diagnosis.technical.clone()),
+            );
+        }
+        let (whose, them) = match files {
+            1 => ("1 file".into(), "it"),
+            files => (format!("{} files", group_digits(files)), "them"),
+        };
+        (
+            format!("The data of {whose} is not in “{name}”."),
+            format!(
+                "It was made against another WIM and has only what is new. It does not name that WIM. Choose it to preview and extract {them}. If you cancel, the archive stays open without {them}, and you can choose the WIM later in Info."
+            ),
+            None,
+        )
+    }
+
     pub(super) fn native_alert(
         &self,
         actions: &[FailureAction],
@@ -469,6 +541,8 @@ impl OpenFailed {
                 format!("Choose the file for {reference}. ArcForge uses only the file you select."),
                 None,
             )
+        } else if let Some(files) = self.without_data {
+            self.missing_data_text(files)
         } else if self.reopen {
             let others = match &self.diagnosis.failure {
                 OpenFailure::InterpretationRequired {
@@ -500,6 +574,7 @@ impl OpenFailed {
         // shows it without the error icon. So does a file that needs more
         // memory than is available.
         let kind = if dictionary.is_some()
+            || self.without_data.is_some() && !self.rejected_choice
             || self.diagnosis.failure.contents_format().is_some()
             || matches!(
                 self.diagnosis.failure,
@@ -678,12 +753,22 @@ pub(super) fn open_by_content(
     applications.open(path, example, chosen)
 }
 
+/// What a file is chosen for.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum ChosenFor {
+    /// An archive that did not open without it.
+    Open,
+    /// An entry in the document that is on screen.
+    Entry(super::EntryId),
+    /// All entries without data in that document.
+    Document,
+}
+
 /// The part of an archive the open panel chooses a file for, and how to
 /// open the archive again once it is chosen.
 #[derive(Clone, Debug)]
 pub(super) struct SidecarChoice {
-    /// A failed open, or an entry in the document still on screen.
-    pub entry: Option<super::EntryId>,
+    pub chosen_for: ChosenFor,
     pub path: PathBuf,
     /// What the part is to the archive, such as "volume 2".
     pub kind: String,
@@ -696,10 +781,10 @@ pub(super) struct SidecarChoice {
     pub open_as: Option<String>,
 }
 
-/// An explicit choice for one unavailable entry in a document that still
-/// has readable content. No approval is persisted outside this workspace.
+/// An explicit choice for one unavailable entry, or for all of them, in a document
+/// that still has readable content. No approval is persisted outside this workspace.
 pub(super) struct PickedSource {
-    pub entry: super::EntryId,
+    pub entry: Option<super::EntryId>,
     pub archive: PathBuf,
     pub files: Vec<(std::ffi::OsString, PathBuf)>,
     pub context: egui::Context,
@@ -727,6 +812,13 @@ pub(super) fn selectable_source(error: &ArchiveError) -> Option<(&str, &str, &st
 impl SidecarChoice {
     /// The open panel's title: what is chosen and for which archive.
     pub(super) fn panel_title(&self) -> String {
+        // The archive does not name its base, so the name stands for nothing.
+        if self.kind == SidecarKind::BASE_WIM {
+            return format!(
+                "Choose the WIM that “{}” is based on",
+                archive_label(&self.path)
+            );
+        }
         format!(
             "Choose “{}”, {} of “{}”",
             self.reference,
@@ -1010,6 +1102,14 @@ impl ArchiveWorkspace {
             self.answer_nested_failure(failed, nested, action, context);
             return;
         }
+        if failed.without_data.is_some() {
+            if action.is_none() {
+                left_without().insert(failed.path.clone());
+            } else if failed.generation == self.generation {
+                self.choose_missing_source();
+            }
+            return;
+        }
         match action {
             None => {}
             Some(FailureAction::OpenAs { index, .. }) if failed.reopen => {
@@ -1077,7 +1177,7 @@ impl ArchiveWorkspace {
                     return;
                 }
                 self.sidecar_choice = Some(SidecarChoice {
-                    entry: None,
+                    chosen_for: ChosenFor::Open,
                     path: failed.path.clone(),
                     kind: kind.to_owned(),
                     reference: reference.to_owned(),
@@ -1166,10 +1266,74 @@ impl ArchiveWorkspace {
             native: native.to_owned(),
             generation: self.generation,
             open_as: None,
-            entry: Some(entry),
+            chosen_for: ChosenFor::Entry(entry),
         });
         self.native_picker_request = Some(super::NativePickerPurpose::Sidecar);
         true
+    }
+
+    /// Ask for the file that has the rest of the data of the archive that just
+    /// opened, once for each archive.
+    pub(super) fn offer_missing_source(&mut self) {
+        if self.can_choose_missing_source()
+            && self.open_failure.is_none()
+            && let Some(document) = &self.document
+            && !left_without().contains(document.snapshot.path())
+        {
+            self.open_failure =
+                OpenFailed::missing_source(&document.snapshot, self.generation, None)
+                    .map(|offer| Pending::Ask(Box::new(offer)));
+        }
+    }
+
+    /// The chosen file is not the right one: say why, and offer the choice again.
+    pub(super) fn missing_source_refused(&mut self, error: &ArchiveError) -> bool {
+        if !matches!(error, ArchiveError::SidecarDenied { .. })
+            || matches!(self.open_failure, Some(Pending::Asking { .. }))
+        {
+            return false;
+        }
+        let offer = self.document.as_ref().and_then(|document| {
+            OpenFailed::missing_source(&document.snapshot, self.generation, Some(error))
+        });
+        let Some(offer) = offer else {
+            return false;
+        };
+        self.open_failure = Some(Pending::Ask(Box::new(offer)));
+        true
+    }
+
+    pub(super) fn can_choose_missing_source(&self) -> bool {
+        self.can_choose_entry_source()
+            && self
+                .document
+                .as_ref()
+                .is_some_and(|document| document.snapshot.missing_source().is_some())
+    }
+
+    /// Open the panel for the file that has the data which the open archive lacks.
+    pub(super) fn choose_missing_source(&mut self) {
+        if !self.can_choose_missing_source() {
+            return;
+        }
+        let missing = (self.document.as_ref())
+            .and_then(|document| Some((document, document.snapshot.missing_source()?)));
+        let Some((document, missing)) = missing else {
+            return;
+        };
+        let Some((kind, reference, native)) = selectable_source(&missing.error) else {
+            return;
+        };
+        self.sidecar_choice = Some(SidecarChoice {
+            chosen_for: ChosenFor::Document,
+            path: document.snapshot.path().to_owned(),
+            kind: kind.to_owned(),
+            reference: reference.to_owned(),
+            native: native.to_owned(),
+            generation: self.generation,
+            open_as: None,
+        });
+        self.native_picker_request = Some(super::NativePickerPurpose::Sidecar);
     }
 
     fn can_choose_entry_source(&self) -> bool {
@@ -1192,30 +1356,45 @@ impl ArchiveWorkspace {
         rows: Vec<super::jobs::ViewRow>,
         picked: PickedSource,
     ) {
-        let entry = picked.entry;
-        let old = self.document.as_ref().and_then(|d| d.entry(entry));
-        let current = document.entry(entry);
+        // The same rows are selected again, when they are still the same.
+        let entry = picked.entry.or(self.selected);
+        let old = (self.document.as_ref())
+            .zip(entry)
+            .and_then(|(old, id)| old.entry(id));
+        let current = entry.and_then(|id| document.entry(id));
         let matching = old.zip(current).is_some_and(|(a, b)| {
-            a.name.display == b.name.display && a.size == b.size && !b.is_directory
+            // Without the chosen file, a WIM does not know the size.
+            let same_size = a.recorded_size().is_none_or(|size| size == b.size);
+            a.name.display == b.name.display && same_size && !b.is_directory
         });
-        if !matching || document.snapshot.path() != picked.archive {
+        if !matching && picked.entry.is_some() || document.snapshot.path() != picked.archive {
             self.status = "The file list changed. Reopen the archive to continue.".into();
             self.restore_filter();
             return;
         }
-        if let Err(error) = document
-            .snapshot
-            .check_entry(super::EntryAccess::Preview, entry)
+        if let Some(entry) = picked.entry
+            && let Err(error) = document
+                .snapshot
+                .check_entry(super::EntryAccess::Preview, entry)
         {
             self.status = "The chosen file could not be used. Choose another file.".into();
             self.error = Some(super::native_path::archive_error(&error));
             self.restore_filter();
             return;
         }
+        let missing = document.snapshot.missing_source();
         self.sidecar_files = Some((picked.archive, picked.files));
         self.reset_document_view();
         self.install_document(document, rows, String::new(), self.view_mode);
-        self.reveal_entry(entry, &picked.context);
+        if let Some(entry) = entry.filter(|_| matching) {
+            self.reveal_entry(entry, &picked.context);
+        }
+        if let Some(missing) = missing {
+            self.status = format!(
+                "The data of {} is still missing. Choose another file in Info.",
+                super::counted(missing.files, "file", "files")
+            );
+        }
     }
 
     /// The open panel of Choose File… closed. A chosen file is used for the
@@ -1226,7 +1405,12 @@ impl ArchiveWorkspace {
             return;
         };
         let name = archive_label(&choice.path);
-        if let Some(entry) = choice.entry {
+        let entry = match choice.chosen_for {
+            ChosenFor::Open => None,
+            ChosenFor::Entry(entry) => Some(Some(entry)),
+            ChosenFor::Document => Some(None),
+        };
+        if let Some(entry) = entry {
             if choice.generation != self.generation
                 || !self.can_choose_entry_source()
                 || !self

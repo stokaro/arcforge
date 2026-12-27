@@ -2153,6 +2153,184 @@ fn a_file_that_changed_while_it_was_read_says_so_and_not_that_it_is_damaged() {
     );
 }
 
+/// The file `name` of the corpus of everyday archives.
+fn everyday(name: &str) -> Vec<u8> {
+    use std::io::Read as _;
+    let hex = include_str!("../../../../tests/fixtures/everyday-corpus.txt")
+        .lines()
+        .find_map(|line| line.strip_prefix(name)?.strip_prefix(' '))
+        .unwrap();
+    let packed: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
+        .collect();
+    let mut bytes = Vec::new();
+    flate2::read::ZlibDecoder::new(&packed[..])
+        .read_to_end(&mut bytes)
+        .unwrap();
+    bytes
+}
+
+/// A WIM that was made against another one: `name` in its own folder, and that
+/// other one elsewhere.
+fn delta_wim(fixture: &Fixture, name: &str) -> (PathBuf, PathBuf) {
+    let archive = fixture.directory.join(name);
+    fs::write(&archive, everyday("delta.wim")).unwrap();
+    let elsewhere = fixture.directory.join("elsewhere");
+    fs::create_dir_all(&elsewhere).unwrap();
+    let base = elsewhere.join("Last year.wim");
+    fs::write(&base, everyday("base.wim")).unwrap();
+    (archive, base)
+}
+
+fn opened_delta(archive: &Path, context: &egui::Context) -> ArchiveWorkspace {
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_desktop(Arc::new(Shown::default()));
+    workspace.open(archive.to_owned(), context);
+    finish_job(&mut workspace);
+    workspace.set_view(ViewMode::FlatList, context);
+    finish_job(&mut workspace);
+    assert!(workspace.document.is_some(), "{:?}", workspace.error);
+    workspace
+}
+
+fn take_offer(workspace: &mut ArchiveWorkspace) -> Box<crate::open_failure::OpenFailed> {
+    match workspace.open_failure.take() {
+        Some(Pending::Ask(offer)) => offer,
+        _ => panic!("the choice is offered"),
+    }
+}
+
+/// The WIM opens without the one that it is based on. The user is asked for that
+/// one, and what is chosen is read, whatever is wrong with the first choice (#1139).
+#[test]
+fn the_base_of_a_wim_is_offered_when_it_opens_and_a_wrong_one_is_named() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"entry.txt");
+    let (archive, base) = delta_wim(&fixture, "New.wim");
+    let mut workspace = opened_delta(&archive, &context);
+    let alert = workspace.open_failure_alert().expect("an alert");
+    assert_eq!(alert.question, "The data of 2 files is not in “New.wim”.");
+    assert_eq!(
+        alert.detail,
+        "It was made against another WIM and has only what is new. It does not name that WIM. Choose it to preview and extract them. If you cancel, the archive stays open without them, and you can choose the WIM later in Info."
+    );
+    assert_eq!(alert.kind, crate::AlertKind::Question);
+    assert_eq!(labels(&alert), [FailureAction::ChooseFile.label()]);
+    crate::alert_inventory::record(&alert);
+    select_entry(&mut workspace, "kept.txt");
+
+    let choose = |workspace: &mut ArchiveWorkspace, file: &Path| {
+        let offer = take_offer(workspace);
+        workspace.answer_open_failure(&offer, Some(FailureAction::ChooseFile), &context);
+        assert_eq!(
+            workspace.native_picker_request.take(),
+            Some(crate::NativePickerPurpose::Sidecar)
+        );
+        let choice = workspace.sidecar_choice.as_ref().unwrap();
+        assert_eq!(
+            choice.panel_title(),
+            "Choose the WIM that “New.wim” is based on"
+        );
+        workspace.sidecar_chosen(Some(file.to_owned()), &context);
+        finish_job(workspace);
+    };
+    let without = workspace.document.clone().unwrap();
+    // The archive itself has nothing that it lacks, and the other is no WIM.
+    for (wrong, reason) in [
+        (&fixture.path, "fixture.zip” is not a WIM file"),
+        (&archive, "It is a file the archive was already read from"),
+    ] {
+        choose(&mut workspace, wrong);
+        assert!(Arc::ptr_eq(&without, workspace.document.as_ref().unwrap()));
+        assert!(workspace.sidecar_files.is_none());
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        let alert = workspace.open_failure_alert().expect("the choice again");
+        assert_eq!(
+            alert.question,
+            "The chosen file is not the one that “New.wim” is based on."
+        );
+        assert!(alert.detail.contains(reason), "{}", alert.detail);
+        assert_eq!(alert.kind, crate::AlertKind::Error);
+        assert_eq!(labels(&alert), [FailureAction::ChooseFile.label()]);
+    }
+
+    choose(&mut workspace, &base);
+    assert!(workspace.open_failure.is_none());
+    let document = workspace.document.clone().unwrap();
+    assert!(document.snapshot.missing_source().is_none());
+    let facts = &document.properties.format_details;
+    let based_on = facts.iter().find(|fact| fact.label == "Based on").unwrap();
+    assert_eq!(based_on.items, [base.to_string_lossy()]);
+    let kept = workspace.selected.expect("the same file is selected");
+    assert_eq!(document.entry(kept).unwrap().name.display, "kept.txt");
+    workspace.preview_requested(&context);
+    finish_job(&mut workspace);
+    let preview = &workspace.preview.as_ref().expect("a preview").preview;
+    assert_eq!(*preview.bytes, b"kept\n".repeat(40));
+
+    // A change of the file that is read from is noticed like one of the archive.
+    fs::write(&base, b"something else").unwrap();
+    workspace.dispatch_command(crate::WorkspaceCommand::TestArchive, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.source_changed, "{}", workspace.status);
+}
+
+/// Who opens the archive without its base is not asked at the next open. Info and
+/// the preview still offer the choice.
+#[test]
+fn a_wim_that_is_left_without_its_base_does_not_ask_again() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"entry.txt");
+    let (archive, base) = delta_wim(&fixture, "Left.wim");
+    let mut workspace = opened_delta(&archive, &context);
+    let offer = take_offer(&mut workspace);
+    workspace.answer_open_failure(&offer, None, &context);
+    assert!(workspace.native_picker_request.is_none());
+    assert!(workspace.document.is_some());
+
+    let mut workspace = opened_delta(&archive, &context);
+    assert!(workspace.open_failure.is_none(), "asked once is enough");
+    assert!(workspace.can_choose_missing_source());
+    select_entry(&mut workspace, "new.txt");
+    let new = workspace.selected.unwrap();
+    assert!(!workspace.choose_entry_source(new));
+    select_entry(&mut workspace, "kept.txt");
+    let kept = workspace.selected.unwrap();
+    workspace.open_file_in(kept, crate::open_file::OpenTarget::DefaultApp, &context);
+    assert_eq!(
+        workspace.native_picker_request.take(),
+        Some(crate::NativePickerPurpose::Sidecar)
+    );
+    workspace.sidecar_chosen(None, &context);
+    assert!(workspace.document.is_some());
+    // As the button in Info does.
+    workspace.choose_missing_source();
+    assert!(workspace.native_picker_request.take().is_some());
+    workspace.sidecar_chosen(Some(base.clone()), &context);
+    finish_job(&mut workspace);
+    assert!(!workspace.can_choose_missing_source());
+
+    // For the preview of one file.
+    let mut workspace = opened_delta(&archive, &context);
+    select_entry(&mut workspace, "kept.txt");
+    workspace.preview_requested(&context);
+    assert!(workspace.native_picker_request.take().is_some());
+    workspace.sidecar_chosen(Some(base), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert!(!workspace.can_choose_missing_source());
+    assert_eq!(workspace.selected, Some(kept));
+    let document = workspace.document.as_ref().unwrap();
+    assert!(document.snapshot.warnings.is_empty());
+
+    // A WIM with all its data asks for nothing.
+    let whole = fixture.directory.join("Whole.wim");
+    fs::write(&whole, everyday("base.wim")).unwrap();
+    let workspace = opened_delta(&whole, &context);
+    assert!(workspace.open_failure.is_none());
+}
+
 /// A numbered byte split missing a part asks for it by name, as the CLI
 /// exits 17; Choose File… opens the platform's open panel for that part,
 /// and the file chosen there opens the joined archive (#84).
@@ -2250,6 +2428,7 @@ fn a_file_that_needs_more_memory_than_is_available_offers_open_anyway() {
         nested: None,
         refused: None,
         rejected_choice: false,
+        without_data: None,
     };
     let available = failed(MemoryLimit::Available { bytes: GIB });
     let actions = available.actions(true, false);
@@ -2312,6 +2491,7 @@ fn open_anyway_keeps_the_password_and_agrees_to_the_amount_for_that_open() {
         nested: None,
         refused: None,
         rejected_choice: false,
+        without_data: None,
     };
     workspace.answer_open_failure(&failed, Some(FailureAction::OpenAnyway), &context);
     let request = incoming.try_recv().expect("the open is repeated");

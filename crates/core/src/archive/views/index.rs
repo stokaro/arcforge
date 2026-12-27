@@ -120,6 +120,9 @@ pub(super) enum Piece {
     Packed(super::disk::Block),
     /// The data of a file that NTFS or Windows compressed on its volume.
     Ntfs(Box<super::disk::NtfsPacked>),
+    /// The data of a file on a Btrfs volume, whose checksums are checked as it
+    /// is read. Always the only piece.
+    Btrfs(Arc<super::disk::BtrfsData>),
     /// Text-encoded bytes of the source, decoded as they are read: a MIME
     /// part in base64 or quoted-printable.
     Transfer(super::mail::Transfer),
@@ -650,6 +653,13 @@ impl<'a> Index<'a> {
                     workspace = workspace.max(packed.memory());
                     packed.len()
                 }
+                Piece::Btrfs(data) => {
+                    input = input
+                        .checked_add(data.stored())
+                        .ok_or_else(|| bad("entry size overflow"))?;
+                    workspace = workspace.max(data.memory());
+                    data.len()
+                }
                 Piece::RichText(body) => {
                     let span = body.source;
                     Span::whole(self.source.len()).part(span.at, span.len)?;
@@ -751,6 +761,7 @@ impl<'a> Index<'a> {
             Piece::RichText(_) => Some("LZFu"),
             Piece::StuffIt(fork) => Some(fork.codec()),
             Piece::Ntfs(packed) => Some(packed.codec()),
+            Piece::Btrfs(data) => data.codec(),
             _ => None,
         }) {
             row.container.codec = Some(encoding.into());
@@ -895,6 +906,10 @@ impl<'a> Index<'a> {
         row.container.packed_size = None;
         row.compressed_size = 0;
         Ok(())
+    }
+
+    pub fn rows_mut(&mut self) -> &mut [ArchiveEntry] {
+        &mut self.entries
     }
 
     /// Only IDs returned by this index can refer to an entry being built.

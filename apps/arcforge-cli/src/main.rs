@@ -36,18 +36,17 @@ use arcforge_core::archive::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot,
     CancellationToken, ChangedName, ChecksumCheckError, ChecksumList, ChecksumListFile, EntryId,
     ExtractionLimits, ExtractionOptions, ExtractionPreview, ExtractionReport, ExtractionSelection,
-    ExtractionStatus, FilenamePolicy, InputAction, InputFilter, InputLimits, InputPlan,
+    ExtractionStatus, FileState, FilenamePolicy, InputAction, InputFilter, InputLimits, InputPlan,
     InputRequest, IntegrityMode, InventoryError, ListingLimits, ListingRequest, ListingScope,
     MemoryLimit, MetadataAction, MetadataPolicy, MetadataScope, NameChoice, NameProblem, NameState,
     NewFolders, OpenDiagnosis, OpenFailure, OpenRequest, OutputAction, PasswordChange, PlanSummary,
-    Publication, RenameTarget, RewriteMetadataPreview, SaveTarget, SidecarPolicy, SidecarReference,
-    StagedFiles, StreamLimits, StreamedExtraction, TraversalBudget, archive_properties,
-    builtin_registry, check_apple_double, container_listing, diagnose_open, entry_properties,
-    escape_display, escape_message, export_entry, export_listing_with_progress,
-    extract_archive_streaming, extract_archive_with, plan_copy, plan_inputs, plan_move,
-    plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry,
-    preview_extraction_with_progress, scan_entries_with_progress, supports_zip_removal,
-    write_archive_inventory,
+    Publication, RenameTarget, RewriteMetadataPreview, SaveTarget, StagedFiles, StreamLimits,
+    StreamedExtraction, TraversalBudget, archive_properties, builtin_registry, check_apple_double,
+    container_listing, diagnose_open, entry_properties, escape_display, escape_message,
+    export_entry, export_listing_with_progress, extract_archive_streaming, extract_archive_with,
+    plan_copy, plan_inputs, plan_move, plan_new_folder, plan_rename, preview_archive_rewrite,
+    preview_entry, preview_extraction_with_progress, scan_entries_with_progress,
+    supports_zip_removal, write_archive_inventory,
 };
 use arcforge_core::{
     ArchiveOperation, Command as CoreCommand, CommandResult, diagnostics, execute,
@@ -673,10 +672,14 @@ fn archive_operation(
         },
         None => None,
     };
-    if operation == ArchiveOperation::Extract
-        && let Some(output) = streamed_extraction(&options, &cancel)
-    {
-        return output;
+    if operation == ArchiveOperation::Extract {
+        match streamed_extraction(&options, &cancel) {
+            Ok(output) => {
+                archive_warnings::unused_files(archive_warnings::given_files(operation, &options));
+                return output;
+            }
+            Err(since) => options.since = since,
+        }
     }
     let automatic = FilenamePolicy::default();
     let opening_policy = if operation == ArchiveOperation::FilenamePreview {
@@ -774,6 +777,7 @@ fn archive_operation(
         affected = Some(found);
     }
     let warnings = archive_warnings::of(operation, &options, &snapshot);
+    let given = archive_warnings::given_files(operation, &options);
     let output = match operation {
         ArchiveOperation::FilenamePreview => {
             filename_commands::preview(snapshot, &options, &cancel)
@@ -1444,7 +1448,9 @@ fn archive_operation(
             unreachable!("{} has its own path", operation.name())
         }
     };
-    archive_warnings::after(output, &warnings, stdout)
+    let output = archive_warnings::after(output, &warnings, stdout);
+    archive_warnings::unused_files(given);
+    output
 }
 
 /// Save the archive with a new password for every file, or without one.
@@ -1574,9 +1580,13 @@ fn show_metadata_step(
 /// expected revision, a filename profile, a password, a script's read or
 /// time budget, or actions after the extraction. An archive that streaming
 /// does not take, or that fails before anything is written, is opened as
-/// usual, which also gives the open's own diagnosis.
-fn streamed_extraction(options: &ArchiveOptions, cancel: &CancellationToken) -> Option<Output> {
-    let destination = options.output.as_deref()?;
+/// usual, which also gives the open's own diagnosis. That open gets the state that
+/// the file had before the attempt: when it changed since, it is not damaged.
+fn streamed_extraction(
+    options: &ArchiveOptions,
+    cancel: &CancellationToken,
+) -> Result<Output, Option<FileState>> {
+    let destination = options.output.as_deref().ok_or(None)?;
     let needs_index = options.scan_entries
         || options.dry_run
         || !options.entries.is_empty()
@@ -1590,19 +1600,17 @@ fn streamed_extraction(options: &ArchiveOptions, cancel: &CancellationToken) -> 
         || options.budget.time.is_some()
         || options.budget.read_bytes.is_some();
     if needs_index {
-        return None;
+        return Err(None);
     }
+    let since = FileState::of(&options.path).ok();
     let budget =
         options
             .budget
             .traversal(&options.limits, options.traversal_limits.clone(), cancel);
-    let mut sidecars = SidecarPolicy::siblings_of(&options.path);
-    for (name, path) in &options.sidecars {
-        sidecars.approve(&SidecarReference::Derived(name.clone()), path.clone());
-    }
     let mut request = OpenRequest::new(&options.policy, &options.limits, &budget);
+    request.since = since;
     request.open_as = options.open_as.as_deref();
-    request.sidecars = Some(&sidecars);
+    request.sidecars = Some(options.beside());
     let limits = ExtractionLimits {
         stream: options.stream_limits.clone(),
         ..ExtractionLimits::default()
@@ -1617,13 +1625,13 @@ fn streamed_extraction(options: &ArchiveOptions, cancel: &CancellationToken) -> 
         &mut |_| {},
     );
     let Ok(StreamedExtraction::Extracted(streamed)) = streamed else {
-        return None;
+        return Err(request.since);
     };
     if matches!(
         streamed.report.error,
         Some(ArchiveError::FilenameEncodingRequired(_))
     ) {
-        return Some(streamed_names_required(options, cancel, streamed.report));
+        return Ok(streamed_names_required(options, cancel, streamed.report));
     }
     if style::verbose() {
         envelope::note(&format!(
@@ -1631,7 +1639,7 @@ fn streamed_extraction(options: &ArchiveOptions, cancel: &CancellationToken) -> 
             escape_display(&options.path.to_string_lossy())
         ));
     }
-    Some(extraction_report_output(
+    Ok(extraction_report_output(
         &streamed.snapshot_id,
         &streamed.metadata_revision,
         streamed.report,
@@ -2645,18 +2653,14 @@ fn open_with_password(
         options
             .budget
             .traversal(&options.limits, options.traversal_limits.clone(), cancel);
-    // Plain names beside the archive, and the files given for names.
-    let mut sidecars = SidecarPolicy::siblings_of(&options.path);
-    for (name, path) in &options.sidecars {
-        sidecars.approve(&SidecarReference::Derived(name.clone()), path.clone());
-    }
     let snapshot = loop {
         let progress = open_progress::TerminalProgress::new();
         let mut request = OpenRequest::new(policy, &options.limits, &budget);
         request.open_as = options.open_as.as_deref();
         request.password = given.as_ref();
         request.progress = progress.sink().clone();
-        request.sidecars = Some(&sidecars);
+        request.sidecars = Some(options.beside());
+        request.since.clone_from(&options.since);
         let opened = builtin_registry().open_request(&options.path, &request);
         progress.clear();
         match opened {
@@ -3136,28 +3140,6 @@ fn open_failure(path: &Path, error: ArchiveError, json: bool) -> Output {
     if let Some(hint) = error_hint(&error) {
         text.push_str(&hint);
     }
-    match &error {
-        ArchiveError::MissingSidecar {
-            reference, native, ..
-        } if !reference.is_empty() => {
-            text.push_str(&format!(
-                "If it is elsewhere or named differently, give it with --sidecar {}.\n",
-                sidecar_argument(native, reference)
-            ));
-        }
-        ArchiveError::SidecarDenied {
-            reference,
-            native,
-            selectable: true,
-            ..
-        } if !reference.is_empty() => {
-            text.push_str(&format!(
-                "To use the file itself, give it with --sidecar {}.\n",
-                sidecar_argument(native, reference)
-            ));
-        }
-        _ => {}
-    }
     if let ArchiveError::InterpretationRequired {
         interpretations, ..
     } = &error
@@ -3196,6 +3178,21 @@ fn error_hint(error: &ArchiveError) -> Option<String> {
         ArchiveError::VolumeTooSmall { .. } => Some("Give a larger --volume-size.\n".into()),
         ArchiveError::EncoderMemoryNeeded { needed, .. } => Some(format!(
             "Give a lower --level, or {MAX_MEMORY_BYTES} {needed} or more.\n"
+        )),
+        ArchiveError::MissingSidecar {
+            reference, native, ..
+        } if !reference.is_empty() => Some(format!(
+            "If it is elsewhere or named differently, give it with --sidecar {}.\n",
+            sidecar_argument(native, reference)
+        )),
+        ArchiveError::SidecarDenied {
+            reference,
+            native,
+            selectable: true,
+            ..
+        } if !reference.is_empty() => Some(format!(
+            "To use the file itself, give it with --sidecar {}.\n",
+            sidecar_argument(native, reference)
         )),
         _ => memory_hint(error).map(|hint| format!("{hint}\n")),
     }

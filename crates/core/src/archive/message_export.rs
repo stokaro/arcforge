@@ -174,7 +174,8 @@ pub fn message_files(
         name,
     } = snapshot
         .session
-        .message_files(selection, &snapshot.policy, cancel)?;
+        .message_files(selection, &snapshot.policy, cancel)
+        .map_err(|error| snapshot.or_changed(error))?;
     if entries.is_empty() {
         let reason = if parts > 0 { ONLY_PARTS } else { NO_MESSAGE };
         return Err(ArchiveError::Unsupported(reason.into()));

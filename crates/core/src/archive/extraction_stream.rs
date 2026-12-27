@@ -45,7 +45,7 @@ use super::super::apple_double::{self as format, NotAppliedMetadata};
 use super::super::apple_double_index::{apple_double_describes, classify};
 use super::super::registry::SparseSink as _;
 use super::super::registry::{builtin_registry, snapshot_id};
-use super::super::source::{HostFile, OpenRequest, Route, SplitName};
+use super::super::source::{FileState, HostFile, OpenRequest, Route, SplitName};
 use super::super::tar::Piece;
 use super::super::tar::streaming::{Next, StreamedMember, TarStream};
 use super::super::tar::{self, TAR_PROVIDER, damage_warning, extraction_metadata_policy};
@@ -149,6 +149,8 @@ pub fn extract_archive_streaming(
         .policy
         .validate()
         .map_err(ArchiveError::Unsupported)?;
+    // The file is opened more than once on the way.
+    let state = request.since.clone().or_else(|| FileState::of(path).ok());
     // The interpretation an open would take, found as an open finds it.
     let detection = builtin_registry().detect(path, request.budget, request.limits)?;
     let chosen = match request.open_as {
@@ -178,6 +180,7 @@ pub fn extract_archive_streaming(
     drop(file);
     stream_tar(
         path,
+        state.as_ref(),
         request,
         destination,
         options,
@@ -188,6 +191,7 @@ pub fn extract_archive_streaming(
 
 fn stream_tar(
     path: &Path,
+    state: Option<&FileState>,
     request: &OpenRequest<'_>,
     destination: &Path,
     options: &ExtractionOptions,
@@ -341,6 +345,9 @@ fn stream_tar(
             writer.check()?;
             writer.publish(ExtractionPhase::Finalizing, None);
             let pass = stream.finish()?;
+            // The pass checked the file since it opened it. What the file was before
+            // that decided how it is read, and a shorter one can end like a whole one.
+            state.map_or(Ok(()), FileState::check)?;
             root.verify(writer.identity)?;
             writer.finish_folders()?;
             ended = Some(pass);
@@ -348,7 +355,11 @@ fn stream_tar(
         })();
         writer.report.changed_names = writer.changed_names();
         written
-    })();
+    })()
+    .map_err(|error| match state {
+        Some(state) => state.or_changed(error),
+        None => error,
+    });
     // Release the locked stage before testing whether an unwritten
     // output tree is empty enough to remove.
     report.warnings.extend(homes.take_warnings());

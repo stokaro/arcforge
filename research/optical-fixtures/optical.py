@@ -12,6 +12,11 @@ a Mac and a PC with genisoimage, as the later session of a disc, with zisofs2,
 as a bridge disc with the zisofs files of zisofs-tools, and with names in
 KOI8-R, and reads each image back with xorriso or isoinfo.
 
+`modes OUT` writes the permissions of a small tree: in Debian with genisoimage as
+they are (`-R`), as `-r` records them for a disc, and as its UDF does, and on macOS
+with the UDF of hdiutil. It prints what bsdtar and 7z restore, and on macOS what a
+read-only mount shows.
+
 `pack DIR` compresses the images into tests/fixtures/disk.
 
 genisoimage records the current time in its volume descriptors, so its
@@ -344,6 +349,50 @@ def writers(out, work):
         print(image.name, image.stat().st_size, hashlib.sha256(image.read_bytes()).hexdigest())
 
 
+MODES = {"Plain.txt": 0o644, "Fixed.txt": 0o444, "Run.sh": 0o755, "Own.txt": 0o600,
+         "Special": 0o4755, "Shared": 0o2775}
+
+
+def modes(out, work):
+    src = work / "Modes"
+    for name, mode in MODES.items():
+        path = src / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if name == "Shared":
+            path.mkdir()
+        else:
+            path.write_text(f"{name}\n")
+        path.chmod(mode)
+        os.utime(path, (STAMP, STAMP))
+    src.chmod(0o755)
+    os.utime(src, (STAMP, STAMP))
+    if os.uname().sysname == "Darwin":
+        image = out / "modes-hdiutil-udf.iso"
+        run("hdiutil", "makehybrid", "-quiet", "-udf", "-udf-volume-name", "MODES", "-o", image, src)
+        mount = work / "mount"
+        mount.mkdir()
+        run("hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint",
+            mount, image)
+        try:
+            found = {path.name: oct(path.stat().st_mode & 0o7777) for path in mount.iterdir()}
+        finally:
+            run("hdiutil", "detach", "-quiet", mount)
+        print(image.name, "mounted", dict(sorted(found.items())))
+        return
+    for name, options in {"modes": ["-R"], "modes-disc": ["-r"], "modes-disc-udf": ["-r", "-udf"]}.items():
+        image = out / f"{name}.iso"
+        run("genisoimage", "-quiet", *options, "-V", "MODES", "-o", image, src)
+        for tool in ("bsdtar", "7z"):
+            target = work / f"{name}-{tool}"
+            target.mkdir()
+            if tool == "bsdtar":
+                run("bsdtar", "-xf", image, "-C", target)
+            else:
+                run("7z", "x", "-bd", "-y", f"-o{target}", image, stdout=subprocess.DEVNULL)
+            found = {path.name: oct(path.stat().st_mode & 0o7777) for path in target.iterdir()}
+            print(image.name, tool, dict(sorted(found.items())))
+
+
 def pack(folder):
     """Compress each image to tests/fixtures/disk/optical-NAME.gz."""
     target = HERE.parents[1] / "tests" / "fixtures" / "disk"
@@ -356,8 +405,8 @@ def pack(folder):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["linux", "macos", "hybrid", "writers", "check",
-                                           "mounted", "pack"])
+    parser.add_argument("action", choices=["linux", "macos", "hybrid", "writers", "modes",
+                                           "check", "mounted", "pack"])
     parser.add_argument("folder", type=Path)
     args = parser.parse_args()
     args.folder.mkdir(parents=True, exist_ok=True)
@@ -365,7 +414,8 @@ def main():
         {"check": check, "mounted": mounted, "pack": pack}[args.action](args.folder)
         return
     with tempfile.TemporaryDirectory() as work:
-        make = {"linux": linux, "macos": macos, "hybrid": hybrid, "writers": writers}
+        make = {"linux": linux, "macos": macos, "hybrid": hybrid, "writers": writers,
+                "modes": modes}
         make[args.action](args.folder, Path(work))
 
 

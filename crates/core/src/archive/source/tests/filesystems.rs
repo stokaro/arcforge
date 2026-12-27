@@ -7,6 +7,8 @@ mod exfat;
 mod ext;
 mod fat;
 mod hfs;
+mod linux_volumes;
+mod lvm;
 mod names;
 mod ntfs;
 mod optical;
@@ -199,7 +201,7 @@ fn mapped_partition_reads_stay_inside_the_volume_even_with_an_extra_physical_sec
 fn an_unread_file_system_has_its_name_as_a_file_and_as_a_partition() {
     use crate::archive::{OpenFailure, diagnose_open, diagnose_source};
     let volume = image(include_bytes!(
-        "../../../../../../tests/fixtures/disk/unread/btrfs.gz"
+        "../../../../../../tests/fixtures/disk/unread/f2fs.gz"
     ));
     let dir = Folder::new();
     let alone = dir.write("volume.img", &volume);
@@ -208,12 +210,12 @@ fn an_unread_file_system_has_its_name_as_a_file_and_as_a_partition() {
     let path = dir.write("disk.img", &disk);
     let named = |failure: &OpenFailure, name: &str| {
         assert!(
-            matches!(failure, OpenFailure::UnsupportedFormat { format } if *format == "Btrfs file system"),
+            matches!(failure, OpenFailure::UnsupportedFormat { format } if *format == "F2FS file system"),
             "{failure:?}"
         );
         assert_eq!(
             failure.summary(name),
-            format!("“{name}” is a Btrfs file system, which ArcForge cannot open yet.")
+            format!("“{name}” is an F2FS file system, which ArcForge cannot open yet.")
         );
     };
     let error = open(&alone, &budget(), None).unwrap_err();

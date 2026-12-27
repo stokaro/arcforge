@@ -181,11 +181,9 @@ impl OpenFailure {
                 )
             }
             Self::UnsupportedFormat { format } => {
-                // "an XFS file system", "a StuffIt X archive".
+                // "an F2FS file system", "a StuffIt X archive".
                 let vowel = format.starts_with(['A', 'E', 'I', 'O', 'a', 'e', 'i', 'o']);
-                let spelled = ["XFS", "F2FS", "LVM"]
-                    .iter()
-                    .any(|name| format.starts_with(name));
+                let spelled = format.starts_with("F2FS");
                 let article = if vowel || spelled { "an" } else { "a" };
                 let thing = if super::unread_images::is_kind(format) {
                     ""
@@ -511,6 +509,12 @@ pub(super) fn is_archive(path: &Path) -> bool {
     sniff(path).is_ok_and(|found| matches!(found.content, Content::Zip | Content::Archive(_)))
 }
 
+/// What `error` means for an archive that is open, such as a file beside it that is
+/// missing. Nothing is read, so a host can ask on its event loop.
+pub fn diagnose_opened(error: &ArchiveError) -> OpenDiagnosis {
+    diagnose(error, &|| Err(io::ErrorKind::Unsupported.into()), false)
+}
+
 /// Say why `source` failed to open with `error`, as [`diagnose_open`]
 /// says it for a file: the private copy of an entry opened as an archive
 /// (#54) is classified as the same bytes in a file would be.
@@ -649,6 +653,9 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "ext2 volume" => "ext2",
         "ext3 volume" => "ext3",
         "ext4 volume" => "ext4",
+        "XFS volume" => "xfs",
+        "Btrfs volume" => "btrfs",
+        "LVM physical volume" => "lvm",
         "HFS volume" => "hfs",
         "HFS+ volume" => "hfsplus",
         "HFSX volume" => "hfsx",
@@ -1480,10 +1487,10 @@ mod tests {
                 "asar" => "ASAR archives",
                 "pdf" => "files inside PDF documents",
                 "mbr" | "gpt" | "apm" | "raw-disk" | "fat" | "exfat" | "ntfs" | "ext2" | "ext3"
-                | "ext4" | "hfs" | "hfsplus" | "hfsx" | "apfs" | "apfs-snapshots" | "vdi"
-                | "vhd" | "vhdx" | "vmdk" | "qcow" | "qcow2" | "dmg" | "cramfs" | "squashfs"
-                | "iso9660" | "udf" | "el-torito" | "disc-sessions" | "cue" | "nrg" | "mds"
-                | "isz" | "cd-sectors" => "disk images",
+                | "ext4" | "xfs" | "btrfs" | "btrfs-subvolumes" | "hfs" | "hfsplus" | "hfsx"
+                | "apfs" | "apfs-snapshots" | "lvm" | "vdi" | "vhd" | "vhdx" | "vmdk" | "qcow"
+                | "qcow2" | "dmg" | "cramfs" | "squashfs" | "iso9660" | "udf" | "el-torito"
+                | "disc-sessions" | "cue" | "nrg" | "mds" | "isz" | "cd-sectors" => "disk images",
                 "eml" | "mht" | "mbox" | "tnef" | "tbb" => "saved mail and mailboxes",
                 "pst" | "pst-ansi" | "ost" | "ost-2013" => "Outlook PST and OST files",
                 "binhex" | "macbinary" | "applesingle" | "appledouble" => "classic Mac files",

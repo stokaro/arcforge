@@ -13,6 +13,10 @@ fn name(bytes: &[u8]) -> Result<&str, ArchiveError> {
     Ok(std::str::from_utf8(bytes).expect("ASCII"))
 }
 
+fn is_size(sector: u64) -> bool {
+    matches!(sector, 512 | 2048 | 4096)
+}
+
 /// Whether a map starts in the second block.
 pub(super) fn is_present(
     ix: &mut Index<'_>,
@@ -21,7 +25,7 @@ pub(super) fn is_present(
 ) -> Result<bool, ArchiveError> {
     let sector = be16(head, 2);
     Ok(head.starts_with(b"ER")
-        && matches!(sector, 512 | 2048 | 4096)
+        && is_size(sector)
         && image.len > 2 * sector
         && ix.read(image.part(sector, 2)?)? == b"PM")
 }
@@ -35,6 +39,10 @@ pub(super) fn read(
     hybrid: bool,
 ) -> Result<(), ArchiveError> {
     let sector = be16(head, 2);
+    // `is_present` had these bytes from another read, and the file can change since.
+    if !is_size(sector) {
+        return Err(bad("invalid Apple block size"));
+    }
     if !hybrid && be32(head, 4) * sector != image.len {
         return Err(bad("Apple disk block count does not match the image"));
     }
@@ -93,4 +101,35 @@ pub(super) fn read(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::look;
+    use super::*;
+    use crate::archive::source::{HostFile, ReadMeter};
+    use crate::archive::{ArchiveLimits, CancellationToken};
+
+    #[test]
+    fn a_first_block_without_a_block_size_is_refused() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/disk/apple.img");
+        for (size, hybrid) in [(0, true), (0, false), (3, true)] {
+            let source = std::sync::Arc::new(HostFile::open_selected(&path).unwrap());
+            let (limits, cancel) = (ArchiveLimits::default(), CancellationToken::new());
+            let result = look(
+                source,
+                &ReadMeter::default(),
+                &limits,
+                &cancel,
+                |ix, whole| {
+                    let mut head = ix.read(whole.part(0, 512)?)?;
+                    assert!(is_present(ix, whole, &head)?);
+                    head[2..4].copy_from_slice(&u16::to_be_bytes(size));
+                    read(ix, whole, &head, hybrid).map(|()| true)
+                },
+            );
+            assert_eq!(result, Err(bad("invalid Apple block size")));
+        }
+    }
 }

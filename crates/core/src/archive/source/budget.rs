@@ -10,13 +10,15 @@
 //! metadata charged for a layer whose open failed is given back (see
 //! [`MetadataCharge`]): a layer that did not open retains none.
 
-use std::sync::Arc;
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
 use super::super::{ArchiveError, ArchiveLimits, CancellationToken, StreamLimits};
+use super::FileState;
 
 /// What one traversal may use in total.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -124,6 +126,9 @@ impl Drop for MetadataCharge {
 #[derive(Clone, Debug)]
 pub struct TraversalBudget {
     state: Arc<BudgetState>,
+    /// Only clones within the same open share the sidecar list. Another open
+    /// on the traversal must neither check nor discard this one's files.
+    beside: Option<Arc<Mutex<Vec<FileState>>>>,
 }
 
 /// Which held resource a [`Reservation`] counts.
@@ -160,6 +165,15 @@ impl TraversalBudget {
                 peak_temp: AtomicU64::new(0),
                 file_handles: Arc::default(),
             }),
+            beside: None,
+        }
+    }
+
+    /// Share all limits and charges, but track only files used by this open.
+    pub(super) fn for_open(&self) -> Self {
+        Self {
+            state: Arc::clone(&self.state),
+            beside: Some(Arc::default()),
         }
     }
 
@@ -182,6 +196,7 @@ impl TraversalBudget {
                 peak_temp: AtomicU64::new(0),
                 file_handles: Arc::clone(&self.state.file_handles),
             }),
+            beside: None,
         }
     }
 
@@ -190,6 +205,45 @@ impl TraversalBudget {
     /// handles providers reopened from them.
     pub fn open_file_handles(&self) -> usize {
         self.state.file_handles.load(Ordering::Acquire)
+    }
+
+    /// Remember a file beside the archive that is about to be read.
+    pub(super) fn remember(&self, path: &Path, metadata: &std::fs::Metadata) {
+        if let Some(beside) = &self.beside {
+            let mut beside = beside.lock().unwrap_or_else(PoisonError::into_inner);
+            beside.push(FileState::new(path, metadata));
+        }
+    }
+
+    /// How many files beside the archive are remembered.
+    pub(super) fn count_beside(&self) -> usize {
+        let beside = self.beside.as_ref();
+        beside.map_or(0, |beside| {
+            beside.lock().unwrap_or_else(PoisonError::into_inner).len()
+        })
+    }
+
+    /// Forget files that turned out to be no part of the archive, and may change.
+    pub(super) fn forget_beside(&self, files: std::ops::Range<usize>) {
+        if let Some(beside) = &self.beside {
+            let mut beside = beside.lock().unwrap_or_else(PoisonError::into_inner);
+            beside.drain(files);
+        }
+    }
+
+    /// `error` of the open, or that one of the files beside the archive changed since it
+    /// was opened: another volume of a set, or the disk that an image is based on.
+    pub(super) fn or_changed(&self, error: ArchiveError) -> ArchiveError {
+        error.after_a_look(|| self.check_beside())
+    }
+
+    /// Fail when one of the files beside the archive changed since it was opened.
+    pub(super) fn check_beside(&self) -> Result<(), ArchiveError> {
+        let Some(beside) = &self.beside else {
+            return Ok(());
+        };
+        let beside = beside.lock().unwrap_or_else(PoisonError::into_inner);
+        beside.iter().try_for_each(FileState::check)
     }
 
     /// A place for one more such handle, refused when `max` are open.

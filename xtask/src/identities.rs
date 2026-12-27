@@ -36,6 +36,11 @@ const READERS: &[(&str, usize, &str)] = &[
     ),
     ("archive/source/named.rs", 1, "a name and the open file"),
     ("archive/source/sidecar.rs", 2, "stamp::FileKey"),
+    (
+        "archive/source/state.rs",
+        1,
+        "left out where it does not last",
+    ),
     ("archive/stamp.rs", 1, "macOS keeps the numbers"),
     (
         "archive/temporary/copy.rs",

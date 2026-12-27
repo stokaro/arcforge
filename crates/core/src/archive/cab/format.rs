@@ -273,7 +273,12 @@ impl Cabinet {
         let file_length = file.len();
         let mut fixed = [0; HEADER];
         file.read_exact_at(0, &mut fixed)
-            .map_err(|_| invalid("the file is shorter than a cabinet header".into()))?;
+            .map_err(|error| match error {
+                ArchiveError::InvalidArchive(_) => {
+                    invalid("the file is shorter than a cabinet header".into())
+                }
+                error => error,
+            })?;
         if !is_cabinet(&fixed) {
             return Err(invalid(
                 "the file does not start with a cabinet signature".into(),
@@ -469,7 +474,13 @@ impl Cabinet {
                     cancel()?;
                 }
                 let data_at = at + 8 + reserve;
-                if data_at > limit || self.file.read_exact_at(at, &mut header).is_err() {
+                let there = data_at <= limit
+                    && match self.file.read_exact_at(at, &mut header) {
+                        Ok(()) => true,
+                        Err(ArchiveError::InvalidArchive(_)) => false,
+                        Err(error) => return Err(error),
+                    };
+                if !there {
                     problem = Some(format!(
                         "block {block} of folder {index} starts at {at}, past the end of the cabinet"
                     ));

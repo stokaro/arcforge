@@ -74,6 +74,15 @@ pub(crate) fn run(request: &TestRequest, job: &Job) -> Result<Outcome, Failure> 
                 count(report.verified, "entry", "entries")
             ),
         ),
+        TestOutcome::Damaged if (1..=report.unreadable()).contains(&report.damaged) => (
+            "damaged",
+            format!(
+                "“{name}” could not be read at {}{}{}.",
+                count(report.damaged, "entry", "entries"),
+                if problems.is_empty() { "" } else { ": " },
+                problems.join(", ")
+            ),
+        ),
         TestOutcome::Damaged => (
             "damaged",
             format!(

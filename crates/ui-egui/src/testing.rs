@@ -18,9 +18,10 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Waker};
 
+use arcforge_core::archive::source::SidecarKind;
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveError, EntryId, EntryVerdict, PasswordEvidence, TestOutcome,
-    TestProgress, TestReport, escape_display,
+    TestProgress, TestReport, TestedEntry, escape_display,
 };
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
@@ -99,19 +100,28 @@ pub(super) fn status_line(report: &TestReport, name: &str) -> String {
             count(total, "recovered entry is", "recovered entries are")
         ),
         TestOutcome::Damaged if report.damaged == 0 && report.archive_damage.is_some() => {
-            let mut line = format!(
-                "Tested “{name}”: the archive is damaged after its last complete entry · {intact} intact"
-            );
+            let mut line = format!("Tested “{name}”: the archive is damaged · {intact} intact");
             if unchecked + report.not_tested > 0 {
                 let _ = write!(line, " · {} not checked", unchecked + report.not_tested);
             }
             line
         }
         TestOutcome::Damaged => {
-            let mut line = format!(
-                "Tested “{name}”: {} · {intact} intact",
-                count(report.damaged, "damaged entry", "damaged entries")
-            );
+            let unreadable = report.unreadable();
+            let mut line = format!("Tested “{name}”: ");
+            if report.damaged > unreadable {
+                line += &count(
+                    report.damaged - unreadable,
+                    "damaged entry",
+                    "damaged entries",
+                );
+                line += " · ";
+            }
+            if unreadable > 0 {
+                line += &count(unreadable, "entry", "entries");
+                line += " could not be read · ";
+            }
+            let _ = write!(line, "{intact} intact");
             if unchecked + report.not_tested > 0 {
                 let _ = write!(line, " · {} not checked", unchecked + report.not_tested);
             }
@@ -133,11 +143,13 @@ fn unchecked_kinds(report: &TestReport) -> String {
     let mut encrypted = 0;
     let mut unsupported = 0;
     let mut skipped = 0;
+    let mut missing = 0;
     for entry in report.problems() {
         match entry.verdict {
             EntryVerdict::Encrypted | EntryVerdict::WrongPassword { .. } => encrypted += 1,
             EntryVerdict::Unsupported { .. } => unsupported += 1,
             EntryVerdict::Skipped { .. } => skipped += 1,
+            EntryVerdict::MissingFile { .. } => missing += 1,
             _ => {}
         }
     }
@@ -153,6 +165,11 @@ fn unchecked_kinds(report: &TestReport) -> String {
             "entry too large to test",
             "entries too large to test",
         ),
+        (
+            missing,
+            "entry whose data is in a missing file",
+            "entries whose data is in a missing file",
+        ),
     ]
     .into_iter()
     .filter(|(number, ..)| *number > 0)
@@ -166,9 +183,36 @@ fn unchecked_kinds(report: &TestReport) -> String {
     }
 }
 
+/// Which files are missing, and how the user can choose them.
+fn missing_files(report: &TestReport) -> String {
+    let base = |entry: &TestedEntry| {
+        matches!(&entry.verdict, EntryVerdict::MissingFile { needs, .. }
+            if *needs == SidecarKind::BASE_WIM)
+    };
+    // Nothing says the name of a base.
+    if report.entries.iter().any(base) {
+        return " The WIM that this one is based on is missing. If you have it, choose it in Info."
+            .into();
+    }
+    let files = report.missing_files();
+    let what = match files.as_slice() {
+        [] => return String::new(),
+        [(file, _)] => format!("“{}” is missing", escape_display(file)),
+        [(file, _), rest @ ..] => format!(
+            "“{}” and {} are missing",
+            escape_display(file),
+            count(rest.len(), "other file", "other files")
+        ),
+    };
+    format!(" {what}. If you have it, select one of these entries and choose Preview to locate it.")
+}
+
 /// One line per entry that did not pass, for the details.
 fn problem_lines(report: &TestReport) -> String {
     let mut text = String::new();
+    if let Some(damage) = &report.archive_damage {
+        let _ = writeln!(text, "{}", escape_display(damage));
+    }
     let problems: Vec<_> = report.problems().collect();
     for entry in problems.iter().take(DETAIL_LINES) {
         let _ = writeln!(
@@ -215,6 +259,39 @@ pub(super) fn finding(
         ),
         TestOutcome::Verified => return None,
         TestOutcome::Unverified if report.unverified == 0 => return None,
+        TestOutcome::Damaged if report.damaged == 0 => (
+            format!("“{name}” is damaged."),
+            format!(
+                "{} intact. See Details for the archive error.",
+                count(intact, "entry is", "entries are")
+            ),
+            AlertKind::Error,
+            Vec::new(),
+            None,
+        ),
+        TestOutcome::Damaged if report.unreadable() == report.damaged => (
+            if report.damaged == 1 {
+                format!("An entry in “{name}” could not be read.")
+            } else {
+                format!("{} entries in “{name}” could not be read.", report.damaged)
+            },
+            format!(
+                "{} intact. Reading the archive's file failed, which says nothing about \
+                 what it holds. Check the disk or the connection to it, then test again.",
+                count(intact, "other entry is", "other entries are")
+            ),
+            AlertKind::Error,
+            report
+                .entries
+                .iter()
+                .filter(|entry| entry.verdict.damaged())
+                .map(|entry| entry.entry_id)
+                .collect::<Vec<_>>(),
+            Some(AlertAction {
+                label: label("Select Unreadable Entries", "Select unreadable entries").into(),
+                access_key: 'S',
+            }),
+        ),
         TestOutcome::Damaged => (
             if report.damaged == 1 {
                 format!("“{name}” has a damaged entry.")
@@ -240,9 +317,10 @@ pub(super) fn finding(
         TestOutcome::Unverified => (
             format!("Some entries in “{name}” could not be checked."),
             format!(
-                "{} intact. ArcForge could not check {}.",
+                "{} intact. ArcForge could not check {}.{}",
                 count(intact, "entry is", "entries are"),
-                unchecked_kinds(report)
+                unchecked_kinds(report),
+                missing_files(report)
             ),
             AlertKind::Warning,
             report
@@ -317,9 +395,9 @@ pub(super) fn verdict_text(verdict: &EntryVerdict) -> String {
         EntryVerdict::WrongPassword {
             evidence: PasswordEvidence::Checksum,
         } => "Not checked: wrong password or damaged data".into(),
-        EntryVerdict::Unsupported { reason } | EntryVerdict::Skipped { reason } => {
-            format!("Not checked: {reason}")
-        }
+        EntryVerdict::Unsupported { reason }
+        | EntryVerdict::Skipped { reason }
+        | EntryVerdict::MissingFile { reason, .. } => format!("Not checked: {reason}"),
         EntryVerdict::NotTested => "Not tested: the test stopped first".into(),
     }
 }

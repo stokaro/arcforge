@@ -1,14 +1,13 @@
 //! Archives of InstallShield 3 itself, and archives built here.
 
 use std::io;
-use std::time::{Duration, Instant};
 
 use super::super::{IMPLODE, PROVIDER, STORED, Z, dcl};
 use super::{direct, fixture, holds_what_is_recorded};
 use crate::archive::members::CHUNK;
 use crate::archive::members::test_support::{
     Folder, cancel_inside, change_bytes, copy, detail, entry, extract_refusal, names, open_with,
-    opened, read, refused, test,
+    opened, read, refused, refused_after, test,
 };
 use crate::archive::members::window::WINDOW;
 use crate::archive::provider::BudgetReader;
@@ -604,10 +603,13 @@ fn installshield_3_changed_bytes_never_panic_or_hang() {
 #[test]
 fn installshield_3_a_cut_file_is_damaged_at_every_length() {
     let original = std::fs::read(fixture("demo.z")).unwrap();
-    let began = Instant::now();
     for length in 8..original.len() {
-        let error = refused(&original[..length]);
+        let (error, used) = refused_after(&original[..length]);
         assert!(invalid_archive(&error), "{length}: {error:?}");
+        // The work and not the time, as the machine of the test can be busy.
+        assert!(
+            used.read_bytes.max(used.decoded_bytes) < 1 << 20,
+            "{length}: {used:?}"
+        );
     }
-    assert!(began.elapsed() < Duration::from_secs(60));
 }

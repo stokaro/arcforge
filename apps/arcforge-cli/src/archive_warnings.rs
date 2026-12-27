@@ -7,10 +7,10 @@ use std::collections::HashSet;
 use std::io::{self, Write};
 
 use arcforge_core::ArchiveOperation;
-use arcforge_core::archive::ArchiveSnapshot;
+use arcforge_core::archive::{ArchiveError, ArchiveSnapshot, SidecarPolicy};
 
 use crate::options::ArchiveOptions;
-use crate::{Output, integrity, warning_lines};
+use crate::{Output, integrity, sidecar_argument, warning_lines};
 
 /// How many warnings are written. The rest are counted.
 const SHOWN: usize = 10;
@@ -22,14 +22,26 @@ pub(crate) fn of(
     options: &ArchiveOptions,
     snapshot: &ArchiveSnapshot,
 ) -> String {
-    let shown = matches!(
-        operation,
-        ArchiveOperation::Info | ArchiveOperation::List | ArchiveOperation::Test
-    );
-    if !shown || options.json || options.container {
-        return String::new();
+    let mut text = match operation {
+        _ if options.json || options.container => return String::new(),
+        ArchiveOperation::Info | ArchiveOperation::List | ArchiveOperation::Test => {
+            lines(snapshot.own_warnings())
+        }
+        // Only how to get the files that it could not write.
+        ArchiveOperation::Extract => String::new(),
+        _ => return String::new(),
+    };
+    if let Some(missing) = snapshot.missing_source()
+        && let ArchiveError::MissingSidecar {
+            reference, native, ..
+        } = &missing.error
+    {
+        let argument = sidecar_argument(native, reference);
+        text.push_str(&format!(
+            "Give the file that has the rest with --sidecar {argument}.\n"
+        ));
     }
-    lines(snapshot.own_warnings())
+    text
 }
 
 fn lines<'a>(warnings: impl Iterator<Item = &'a str>) -> String {
@@ -68,6 +80,37 @@ pub(crate) fn after(output: Output, warnings: &str, stdout: &mut dyn Write) -> O
     let _ = stdout.flush();
     let _ = io::stderr().lock().write_all(warnings.as_bytes());
     output
+}
+
+/// The files of `--sidecar`, when `operation` reads every entry and so knows in the end
+/// which of them the archive needs. A file can be needed for one entry only.
+pub(crate) fn given_files(
+    operation: ArchiveOperation,
+    options: &ArchiveOptions,
+) -> Option<SidecarPolicy> {
+    let reads_all = matches!(
+        operation,
+        ArchiveOperation::Test | ArchiveOperation::Extract
+    ) && options.entries.is_empty()
+        && !options.dry_run;
+    (reads_all && !options.sidecars.is_empty()).then(|| options.beside().clone())
+}
+
+/// Name those that the archive did not ask for. They had no effect.
+pub(crate) fn unused_files(given: Option<SidecarPolicy>) {
+    let unused = given.map(|policy| policy.unused()).unwrap_or_default();
+    let lines: Vec<_> = unused
+        .iter()
+        .map(|name| {
+            format!(
+                "--sidecar {} was not used: the archive asks for no file with this name.",
+                name.to_string_lossy()
+            )
+        })
+        .collect();
+    let _ = io::stderr()
+        .lock()
+        .write_all(warning_lines(&lines).as_bytes());
 }
 
 #[cfg(test)]

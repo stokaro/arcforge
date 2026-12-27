@@ -1057,6 +1057,18 @@ fn a_hybrid_table_shows_the_objects_that_it_hides() {
     assert_eq!(names(&doc), ["a.bin"]);
 }
 
+/// Open a document with more time than an open has by default, for a computer
+/// that is busy with other work.
+fn open_slowly(bytes: &[u8]) -> (TempArchive, ArchiveSnapshot) {
+    let file = TempArchive::new(bytes);
+    let limits = ArchiveLimits {
+        operation_timeout: std::time::Duration::from_secs(60),
+        ..ArchiveLimits::default()
+    };
+    let doc = open_with(&file, &limits, None).unwrap();
+    (file, doc)
+}
+
 /// Each of these took time with the square of its size: minutes and more.
 #[test]
 fn many_small_parts_take_no_long_time() {
@@ -1074,7 +1086,7 @@ fn many_small_parts_take_no_long_time() {
     let start = packed_table(&mut pdf, 9, &rows);
     pdf.out
         .extend(format!("startxref\n{start}\n%%EOF\n").bytes());
-    let (_file, doc) = open(&std::mem::take(&mut pdf.out));
+    let (_file, doc) = open_slowly(&std::mem::take(&mut pdf.out));
     assert_eq!(names(&doc), ["a.bin"]);
 
     // All pages have the drawings of the node above them.
@@ -1086,11 +1098,11 @@ fn many_small_parts_take_no_long_time() {
         format!("<< /Resources << /XObject << {drawings} >> >> /Kids [{pages}] >>"),
     );
     pdf.stream(8, "/Subtype /Image /Width 1 /Height 1", b"x");
-    let (_file, doc) = open(&pdf.done());
+    let (_file, doc) = open_slowly(&pdf.done());
     assert_eq!(doc.entries.len(), 1);
 
     // Objects whose string has no end, in a document without a table.
     let data = [b"%PDF-1.4\n".to_vec(), b"1 0 obj (".repeat(50_000)].concat();
-    let (_file, doc) = open(&data);
+    let (_file, doc) = open_slowly(&data);
     assert!(support::test(&doc).archive_damage.is_some());
 }

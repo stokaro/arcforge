@@ -457,8 +457,7 @@ impl TarStream {
             }
         }
         if Stamp::of(&self.file)? != self.stamp
-            || Handle::from_file(self.file.try_clone()?).map_err(|_| ArchiveError::SourceChanged)?
-                != self.identity
+            || Handle::from_file(self.file.try_clone()?)? != self.identity
         {
             return Err(ArchiveError::SourceChanged);
         }

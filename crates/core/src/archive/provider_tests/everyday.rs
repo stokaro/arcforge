@@ -4,11 +4,13 @@
 use std::io::Read as _;
 
 use super::*;
-use crate::archive::source::{OpenRequest, TraversalBudget, TraversalLimits};
+use crate::archive::source::{
+    OpenRequest, SidecarPolicy, SidecarReference, TraversalBudget, TraversalLimits,
+};
 use crate::archive::{
-    AppleDoubleChoice, ExtractionLimits, ExtractionOptions, ExtractionReport, ExtractionSelection,
-    ExtractionStatus, NameChoice, SkipReason, StreamedExtraction, extract_archive,
-    extract_archive_streaming, extract_archive_with,
+    AppleDoubleChoice, EntryAccess, ExtractionLimits, ExtractionOptions, ExtractionReport,
+    ExtractionSelection, ExtractionStatus, NameChoice, SkipReason, StreamedExtraction,
+    extract_archive, extract_archive_streaming, extract_archive_with, preview_entry_payload,
 };
 
 const CORPUS: &str = include_str!("../../../../../tests/fixtures/everyday-corpus.txt");
@@ -1714,7 +1716,27 @@ fn a_wim_without_its_base_says_that_data_is_in_another_file() {
     let snapshot = file.open();
     assert_eq!(snapshot.warnings.len(), 1, "{:?}", snapshot.warnings);
     let warning = &snapshot.warnings[0];
-    assert!(warning.contains("2 files") && warning.contains("--sidecar base.wim=FILE"));
+    assert!(warning.contains("2 files"), "{warning}");
+    let missing = snapshot.missing_source().unwrap();
+    assert_eq!(missing.files, 2);
+    let needs_the_base = |error: &ArchiveError| match error {
+        ArchiveError::MissingSidecar { kind, native, .. } => {
+            assert_eq!(
+                (kind.as_str(), native.to_str()),
+                ("base WIM", Some("base.wim"))
+            );
+        }
+        other => panic!("{other:?}"),
+    };
+    needs_the_base(&missing.error);
+    for entry in &snapshot.entries {
+        let found = snapshot.check_entry(EntryAccess::Preview, entry.id);
+        if ["kept.txt", "sub/also.txt"].contains(&entry.name.display.as_str()) {
+            needs_the_base(&found.unwrap_err());
+        } else {
+            found.unwrap();
+        }
+    }
     let report = extract_all(&file);
     assert_eq!(
         skipped(&report),
@@ -1725,6 +1747,122 @@ fn a_wim_without_its_base_says_that_data_is_in_another_file() {
     );
     let new = pairs(&[("new.txt", "new\n"), ("sub", "/")]);
     assert_eq!(written(&file), new);
+}
+
+#[test]
+fn testing_a_delta_wim_identifies_the_entries_that_need_its_base() {
+    let file = on_disk("delta.wim");
+    let test = |snapshot: &ArchiveSnapshot| {
+        test_archive(
+            snapshot,
+            &Default::default(),
+            IntegrityMode::Test,
+            &StreamLimits::user_started(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap()
+    };
+    let report = test(&file.open());
+    assert_eq!(report.outcome, TestOutcome::Unverified);
+    assert_eq!(report.damaged, 0);
+    assert_eq!(
+        report.missing_files(),
+        [("base.wim", std::ffi::OsStr::new("base.wim"))]
+    );
+    let missing: Vec<_> = report
+        .problems()
+        .filter(|entry| matches!(&entry.verdict, EntryVerdict::MissingFile { needs, .. } if needs == "base WIM"))
+        .map(|entry| entry.name.as_str())
+        .collect();
+    assert_eq!(missing, ["kept.txt", "sub/also.txt"]);
+    let base = file.directory.join("original.wim");
+    fs::write(&base, corpus("base.wim")).unwrap();
+    let complete = test(&open_based_on(&file, &[&base]).unwrap());
+    assert!(complete.missing_files().is_empty());
+    assert_eq!(complete.verified, report.verified + 2);
+}
+
+/// Open `file` with `bases` as the files that it is based on.
+fn open_based_on(file: &TempArchive, bases: &[&Path]) -> Result<ArchiveSnapshot, ArchiveError> {
+    let mut policy = SidecarPolicy::none();
+    for (name, path) in ["base.wim", "base2.wim"].iter().zip(bases) {
+        policy.approve(&SidecarReference::Derived(name.into()), path.to_path_buf());
+    }
+    let (names, limits) = (FilenamePolicy::default(), ArchiveLimits::default());
+    let budget = TraversalBudget::new(TraversalLimits::default(), &CancellationToken::new());
+    let mut request = OpenRequest::new(&names, &limits, &budget);
+    request.sidecars = Some(&policy);
+    builtin_registry().open_request(&file.path, &request)
+}
+
+/// The file that was chosen is the one that is read, named in Info, and looked at
+/// again when something is read.
+#[test]
+fn a_wim_reads_from_the_base_that_was_chosen_until_that_changes() {
+    let file = on_disk("delta.wim");
+    let base = file.directory.join("Last year.wim");
+    fs::write(&base, corpus("base.wim")).unwrap();
+    let snapshot = open_based_on(&file, &[&base]).unwrap();
+    assert!(snapshot.missing_source().is_none());
+    assert!(snapshot.warnings.is_empty(), "{:?}", snapshot.warnings);
+    let facts = snapshot.session.metadata_properties(None).format_details;
+    let based_on = facts.iter().find(|fact| fact.label == "Based on").unwrap();
+    assert_eq!(based_on.items, [base.to_string_lossy()]);
+    let kept = snapshot
+        .entries
+        .iter()
+        .find(|e| e.name.display == "kept.txt");
+    let kept = kept.unwrap().id;
+    let read = || {
+        let (limits, cancel) = (ArchiveLimits::default(), CancellationToken::new());
+        preview_entry_payload(&snapshot, kept, &limits, &cancel).map(|preview| preview.bytes)
+    };
+    assert_eq!(*read().unwrap(), b"kept\n".repeat(40));
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(100);
+    let written = fs::File::options().append(true).open(&base).unwrap();
+    (&written).write_all(b"more").unwrap();
+    written.set_modified(later).unwrap();
+    drop(written);
+    assert_eq!(read(), Err(ArchiveError::SourceChanged));
+}
+
+/// A WIM that has nothing of what is missing is the wrong one. Without a word, the
+/// user would look for the fault in the archive.
+#[test]
+fn a_base_that_has_none_of_the_missing_data_is_refused_and_named() {
+    let file = on_disk("delta.wim");
+    let other = file.directory.join("Other.wim");
+    let packed = include_bytes!("../../../../../tests/fixtures/wim/none.wim.gz");
+    let mut bytes = Vec::new();
+    flate2::read::GzDecoder::new(&packed[..])
+        .read_to_end(&mut bytes)
+        .unwrap();
+    fs::write(&other, bytes).unwrap();
+    let base = file.directory.join("Base.wim");
+    fs::write(&base, corpus("base.wim")).unwrap();
+    let refused = |bases: &[&Path], number: &str| match open_based_on(&file, bases) {
+        Err(ArchiveError::SidecarDenied {
+            reason,
+            selectable: true,
+            native,
+            ..
+        }) => {
+            assert_eq!(native.to_str(), Some(number));
+            assert!(
+                reason.contains("Other.wim” has none of the data"),
+                "{reason}"
+            );
+        }
+        other => panic!("{:?}", other.map(|snapshot| snapshot.warnings)),
+    };
+    refused(&[&other], "base.wim");
+    // Nothing is missing any more, so one too many does no harm.
+    let snapshot = open_based_on(&file, &[&base, &other]).unwrap();
+    assert!(snapshot.missing_source().is_none());
+    // A file that lacks nothing takes any.
+    let whole = TempArchive::new(&corpus("base.wim"));
+    assert!(open_based_on(&whole, &[&other]).is_ok());
 }
 
 /// The time in the header of a gzip file is the one that the list shows.

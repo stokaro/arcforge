@@ -15,9 +15,10 @@ use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError,
     ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken, CommentChoice,
     DownloadMark, EditReport, EntryId, EntryPreview, EntryPreviewPayload, EntryPreviewRange,
-    FilenamePolicy, OpenProgressSink, PasswordStatus, ProviderDescriptor, Publication, Renames,
-    ReviewRewrite, RewriteMetadataPreview, SavedArchive, SkipReason, StreamLimits, StreamProgress,
-    StreamTotals, StreamedEntry, Utf8Conversions, Utf8EntryMetadata, WorkProgressSink,
+    FilenamePolicy, MissingSource, OpenProgressSink, PasswordStatus, ProviderDescriptor,
+    Publication, Renames, ReviewRewrite, RewriteMetadataPreview, SavedArchive, SkipReason,
+    StreamLimits, StreamProgress, StreamTotals, StreamedEntry, Utf8Conversions, Utf8EntryMetadata,
+    WorkProgressSink,
 };
 use crate::{BuildVariant, EditionFeature};
 
@@ -1158,6 +1159,12 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         None
     }
 
+    /// The file with the data that some entries of an open archive lack, when the
+    /// user can choose it.
+    fn missing_source(&self) -> Option<MissingSource> {
+        None
+    }
+
     /// The solid stream that holds `entry`'s data, when reading it decodes
     /// the data of other entries stored before it there: a solid 7z block
     /// of more than one file, or a solid RAR. Entries with the same value
@@ -2015,13 +2022,15 @@ pub fn preview_entry(
     cancel.check()?;
     snapshot.check_entry(EntryAccess::Preview, entry)?;
     snapshot.check_backing()?;
-    let (bytes, verified) = snapshot.session.preview_with_integrity(
-        entry,
-        &snapshot.policy,
-        limits,
-        cancel,
-        &OpenProgressSink::default(),
-    )?;
+    let (bytes, verified) = (snapshot.session)
+        .preview_with_integrity(
+            entry,
+            &snapshot.policy,
+            limits,
+            cancel,
+            &OpenProgressSink::default(),
+        )
+        .map_err(|error| snapshot.or_changed(error))?;
     let text = std::str::from_utf8(&bytes).ok().map(str::to_owned);
     let mut data_hex = String::new();
     for chunk in bytes.chunks(4096) {
@@ -2070,13 +2079,9 @@ pub fn preview_entry_payload_with_progress(
     cancel.check()?;
     snapshot.check_entry(EntryAccess::Preview, entry)?;
     snapshot.check_backing()?;
-    let (bytes, verified) = snapshot.session.preview_with_integrity(
-        entry,
-        &snapshot.policy,
-        limits,
-        cancel,
-        progress,
-    )?;
+    let (bytes, verified) = (snapshot.session)
+        .preview_with_integrity(entry, &snapshot.policy, limits, cancel, progress)
+        .map_err(|error| snapshot.or_changed(error))?;
     Ok(EntryPreviewPayload {
         entry_id: entry,
         bytes: Arc::new(bytes),
@@ -2096,12 +2101,9 @@ pub fn open_entry_preview_range(
     cancel.check()?;
     snapshot.check_entry(EntryAccess::Preview, entry)?;
     snapshot.check_backing()?;
-    let range = Arc::clone(&snapshot.session).open_preview_range(
-        entry,
-        &snapshot.policy,
-        limits,
-        cancel,
-    )?;
+    let range = Arc::clone(&snapshot.session)
+        .open_preview_range(entry, &snapshot.policy, limits, cancel)
+        .map_err(|error| snapshot.or_changed(error))?;
     snapshot.check_backing()?;
     cancel.check()?;
     Ok(range.map(|range| range.with_origin(snapshot.origin.clone())))
@@ -2190,14 +2192,10 @@ pub fn preview_archive_rewrite(
 ) -> Result<RewriteMetadataPreview, ArchiveError> {
     super::capabilities::require_editing()?;
     let (destination, publication) = prepare_archive_save(snapshot, edits, target, cancel)?;
-    snapshot.session.preview_rewrite(
-        &snapshot.policy,
-        edits,
-        &destination,
-        publication,
-        limits,
-        cancel,
-    )
+    let policy = &snapshot.policy;
+    (snapshot.session)
+        .preview_rewrite(policy, edits, &destination, publication, limits, cancel)
+        .map_err(|error| snapshot.or_changed(error))
 }
 
 /// Prepare a private verified output and ask for a decision before publishing.
@@ -2314,16 +2312,22 @@ fn save_archive_impl(
     super::capabilities::require_editing()?;
     let (destination, publication) = prepare_archive_save(snapshot, edits, target, cancel)?;
     let id = snapshot_id()?;
-    let written = snapshot.session.save_copy_reviewed(
-        &snapshot.policy,
-        edits,
-        &destination,
-        publication,
-        limits,
-        cancel,
-        review,
-        progress,
-    )?;
+    let written = (snapshot.session)
+        .save_copy_reviewed(
+            &snapshot.policy,
+            edits,
+            &destination,
+            publication,
+            limits,
+            cancel,
+            review,
+            progress,
+        )
+        .map_err(|error| match error {
+            // It can be about the new file, which can be in the place of the source.
+            ArchiveError::Io(_) => error,
+            error => snapshot.or_changed(error),
+        })?;
     Ok(finish_archive_save(id, destination, written, edits))
 }
 
@@ -2414,8 +2418,8 @@ fn prepare_archive_save(
     if publication == Publication::ReplaceSource
         && std::fs::symlink_metadata(&destination).is_ok_and(|metadata| metadata.is_symlink())
     {
-        destination =
-            std::fs::canonicalize(&destination).map_err(|_| ArchiveError::SourceChanged)?;
+        destination = std::fs::canonicalize(&destination)
+            .map_err(|error| super::source::look_failed(&destination, true, error))?;
     }
     Ok((destination, publication))
 }
@@ -2504,10 +2508,7 @@ pub fn revalidate_archive_with_progress(
         {
             return Err(ArchiveError::SourceChanged);
         }
-        Err(_) if matches!(snapshot.path().try_exists(), Ok(false)) => {
-            return Err(ArchiveError::SourceChanged);
-        }
-        Err(error) => return Err(error),
+        Err(error) => return Err(super::source::look_failed(snapshot.path(), true, error)),
     };
     current.capabilities = current
         .capabilities
@@ -2624,6 +2625,12 @@ impl ArchiveSnapshot {
         self.require(access.capability())?;
         self.entry(id).ok_or(ArchiveError::EntryNotFound(id))?;
         self.session.check_entry(access, id)
+    }
+
+    /// The file with the data that some entries lack, when the user can choose
+    /// it. The archive is open without it, and the other entries can be read.
+    pub fn missing_source(&self) -> Option<MissingSource> {
+        self.session.missing_source()
     }
 
     /// Whether a direct, partial preview is available without reading

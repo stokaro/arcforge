@@ -393,8 +393,8 @@ impl PartFile {
     fn reopen(&self) -> Result<Arc<HostFile>, ArchiveError> {
         let host = match &self.origin {
             Origin::Selected => {
-                let host =
-                    HostFile::open_selected(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
+                let host = HostFile::open_selected(&self.path)
+                    .map_err(|error| super::look_failed(&self.path, true, error))?;
                 if host.key()? != self.key && !self.stamp.recognizes(&host.file, &host.stamp()) {
                     return Err(ArchiveError::SourceChanged);
                 }
@@ -426,7 +426,12 @@ impl PartFile {
                     )
                     .map_err(|error| match error {
                         ArchiveError::MissingSidecar { .. }
-                        | ArchiveError::SidecarDenied { .. } => ArchiveError::SourceChanged,
+                        | ArchiveError::SidecarDenied { .. } => {
+                            match super::open_for_reading(&self.path, true) {
+                                Ok(_) => ArchiveError::SourceChanged,
+                                Err(error) => super::look_failed(&self.path, true, error),
+                            }
+                        }
                         other => other,
                     })?;
                 Arc::clone(resolved.host())

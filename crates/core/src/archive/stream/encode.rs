@@ -457,6 +457,16 @@ pub(in crate::archive) fn write_gzip_header(
     Ok(())
 }
 
+/// The end of a file that was longer when it was opened. Any other error is one of the
+/// disk.
+fn cut(error: io::Error) -> ArchiveError {
+    if error.kind() == io::ErrorKind::UnexpectedEof {
+        ArchiveError::SourceChanged
+    } else {
+        error.into()
+    }
+}
+
 fn copy_header_text(
     sink: &mut dyn Write,
     text: &HeaderText,
@@ -472,9 +482,7 @@ fn copy_header_text(
         let take = buffer
             .len()
             .min(usize::try_from(left).unwrap_or(usize::MAX));
-        source
-            .read_exact(&mut buffer[..take])
-            .map_err(|_| ArchiveError::SourceChanged)?;
+        source.read_exact(&mut buffer[..take]).map_err(cut)?;
         if buffer[..take].contains(&0) {
             return Err(ArchiveError::SourceChanged);
         }
@@ -483,9 +491,7 @@ fn copy_header_text(
         left -= take as u64;
     }
     let mut end = [1];
-    source
-        .read_exact(&mut end)
-        .map_err(|_| ArchiveError::SourceChanged)?;
+    source.read_exact(&mut end).map_err(cut)?;
     if end != [0] || digest.finalize() != text.crc32 {
         return Err(ArchiveError::SourceChanged);
     }
