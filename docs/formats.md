@@ -610,7 +610,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | --- | --- | --- | --- |
 | detect | partial |  | Signature 89 4C 5A 4F 00 0D 0A 1A 0A. |
 | list | partial |  | One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used. |
-| metadata | partial |  | The name and the time in the first header, which are shown and never used, and the size and the check of its blocks. The size is unknown until the file is read. |
+| metadata | partial |  | The name and the time in the first header, which are shown and never used, and the size and the check of its blocks. When lzop put several files into one, a warning gives their number. The size is unknown until the file is read. |
 | read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
 | raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits, with the decoder memory the data needs. |
 | transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |

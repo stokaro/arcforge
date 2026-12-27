@@ -3745,7 +3745,7 @@ pub const RECORDS: &[FormatRecord] = &[
         // The system is not told of `.lzo`: see `SHARED_EXTENSIONS`.
         &[],
         "Signature 89 4C 5A 4F 00 0D 0A 1A 0A.",
-        "The name and the time in the first header, which are shown and never used, and the size and the check of its blocks. The size is unknown until the file is read.",
+        "The name and the time in the first header, which are shown and never used, and the size and the check of its blocks. When lzop put several files into one, a warning gives their number. The size is unknown until the file is read.",
         "Decodes every file in it, one behind the other, and compares the checksum of each header and the Adler-32 or CRC-32 of each block, of the packed form as well. Blocks without a checksum (lzop -F) are reported unverified. The filters of lzop --filter are read.",
         READ_ONLY_LZOP,
         NO_COMMENTS,

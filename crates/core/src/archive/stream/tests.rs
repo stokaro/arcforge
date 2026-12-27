@@ -693,6 +693,35 @@ const MIB: u64 = 1024 * KIB;
 const GIB: u64 = 1024 * MIB;
 
 /// What the stream's headers and trailers record, as an open reads them.
+/// `lzop one two` marks each header, and `cat` does not.
+#[test]
+fn several_files_in_one_of_lzop_are_mentioned() {
+    let folder = Folder::new();
+    let file = |flags: u32| {
+        let writer = super::lzop_tests::Writer {
+            block: 1000,
+            flags,
+            ..Default::default()
+        };
+        writer.file(&[b'a'; 2500])
+    };
+    let warnings = |bytes: &[u8]| {
+        let snapshot = open(&folder.write("a.lzo", bytes)).unwrap();
+        assert_eq!(snapshot.entries.len(), 1);
+        snapshot.warnings.clone()
+    };
+    for flags in [0x400, 0x401, 0x703] {
+        let three = file(flags).repeat(3);
+        let facts = facts_of(StreamFormat::Lzop, &three);
+        assert_eq!(facts.members, Some(3), "{flags:#x}");
+        assert!(warnings(&three)[0].contains("lzop put 3 files"));
+        // One that is cut has no number.
+        assert!(warnings(&three[..three.len() - 5])[0].contains("several files"));
+    }
+    assert!(warnings(&file(1)).is_empty());
+    assert!(warnings(&file(1).repeat(2)).is_empty());
+}
+
 fn facts_of(format: StreamFormat, bytes: &[u8]) -> super::StreamFacts {
     let cancel = CancellationToken::new();
     read_facts(

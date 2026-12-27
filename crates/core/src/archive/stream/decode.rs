@@ -223,6 +223,8 @@ pub struct StreamFacts {
     pub size: Option<u64>,
     /// Members counted from trailers, where the format allows it.
     pub members: Option<u64>,
+    /// What the entry does not show.
+    pub warning: Option<String>,
     /// The CRC-32 of the whole payload, where one lzip member records it.
     pub crc32: Option<u32>,
     /// The memory decoding the first member takes for its dictionary or
@@ -1391,6 +1393,8 @@ impl LzopHeader {
     const EXTRA: u32 = 0x40;
     const DATA_CRC32: u32 = 0x100;
     const PACKED_CRC32: u32 = 0x200;
+    /// lzop wrote more than one file.
+    const SEVERAL: u32 = 0x400;
     const FILTER: u32 = 0x800;
     const HEADER_CRC32: u32 = 0x1000;
     /// With a filter and the longest name.
@@ -1436,6 +1440,11 @@ impl LzopHeader {
             modified,
             name: name.to_vec(),
         })
+    }
+
+    /// How many of these checksums a block has.
+    fn sums(&self, bits: u32) -> u64 {
+        u64::from((self.flags & bits).count_ones())
     }
 
     /// What is checked, in words.
@@ -1519,6 +1528,7 @@ pub(in crate::archive) fn read_facts_with_xz_windows(
         window_bytes: None,
         size: None,
         members: None,
+        warning: None,
         crc32: None,
         decoder_memory: None,
         dictionary_window: None,
@@ -1689,6 +1699,13 @@ pub(in crate::archive) fn read_facts_with_xz_windows(
                 facts.window_bytes = head[header.length..]
                     .first_chunk()
                     .map(|size| u64::from(u32::from_be_bytes(*size)));
+                if header.flags & LzopHeader::SEVERAL != 0 {
+                    facts.members = lzop_members(file, length, budget)?;
+                    let count = facts.members.map_or("several".into(), |n| n.to_string());
+                    facts.warning = Some(format!(
+                        "lzop put {count} files into this one. ArcForge reads them as one file, the data of each one behind the one before."
+                    ));
+                }
             }
         }
         StreamFormat::Szdd => {
@@ -1909,6 +1926,46 @@ fn lzip_members(
         first_window: window,
         window: largest,
     }))
+}
+
+/// Count the files that lzop put one behind the other. `None` when the blocks
+/// do not lead to the end of the last one.
+fn lzop_members(
+    file: &mut (impl Read + Seek),
+    length: u64,
+    budget: &DecodeBudget<'_>,
+) -> Result<Option<u64>, StreamFailure> {
+    let (mut at, mut members, mut reads) = (0_u64, 0, 0);
+    while at < length {
+        let mut head = vec![0; (length - at).min(LzopHeader::MAX_LENGTH as u64) as usize];
+        if !read_fact_bytes(file, at, &mut head, &mut reads, budget)? {
+            return Ok(None);
+        }
+        let Some(header) = LzopHeader::parse(&head) else {
+            break;
+        };
+        at += header.length as u64;
+        loop {
+            let mut sizes = [0; 8];
+            let count = length.saturating_sub(at).min(8) as usize;
+            if count < 4 || !read_fact_bytes(file, at, &mut sizes[..count], &mut reads, budget)? {
+                return Ok(None);
+            }
+            let sizes = u64::from_be_bytes(sizes);
+            let (size, packed) = (sizes >> 32, sizes & 0xffff_ffff);
+            if size == 0 {
+                at += 4;
+                break;
+            }
+            let mut sums = header.sums(LzopHeader::DATA_ADLER32 | LzopHeader::DATA_CRC32);
+            if packed < size {
+                sums += header.sums(LzopHeader::PACKED_ADLER32 | LzopHeader::PACKED_CRC32);
+            }
+            at += 8 + 4 * sums + packed;
+        }
+        members += 1;
+    }
+    Ok((members > 0).then_some(members))
 }
 
 /// At most this many lzip members or XZ streams are walked back from the

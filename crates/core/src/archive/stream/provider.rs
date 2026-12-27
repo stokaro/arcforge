@@ -356,7 +356,7 @@ impl StreamProvider {
                 compressed_size: stamp.length,
                 uncompressed_size: facts.size.unwrap_or(0),
                 comment_hex: String::new(),
-                warnings: Vec::new(),
+                warnings: facts.warning.iter().cloned().collect(),
             },
             disabled: Vec::new(),
             session: Arc::new(StreamSession {
