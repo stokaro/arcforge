@@ -529,6 +529,46 @@ mod tests {
         );
     }
 
+    /// ArcForge Unpacker Free has no Zstandard code.
+    #[test]
+    fn a_tiff_with_zstandard_is_shown_where_the_edition_has_the_decoder() {
+        // A frame with one block that is not compressed: 2 × 2 gray pixels.
+        let frame = [
+            0x28, 0xb5, 0x2f, 0xfd, 0x20, 4, 0x21, 0, 0, 10, 60, 120, 240,
+        ];
+        let tags: [(u16, u32); 9] = [
+            (256, 2),                  // ImageWidth
+            (257, 2),                  // ImageLength
+            (258, 8),                  // BitsPerSample
+            (259, 50_000),             // Compression
+            (262, 1),                  // PhotometricInterpretation
+            (273, 122),                // StripOffsets
+            (277, 1),                  // SamplesPerPixel
+            (278, 2),                  // RowsPerStrip
+            (279, frame.len() as u32), // StripByteCounts
+        ];
+        let mut bytes = b"II*\0\x08\0\0\0\x09\0".to_vec();
+        for (tag, value) in tags {
+            bytes.extend(tag.to_le_bytes());
+            bytes.extend([4, 0, 1, 0, 0, 0]);
+            bytes.extend(value.to_le_bytes());
+        }
+        bytes.extend([0; 4]);
+        assert_eq!(bytes.len(), 122);
+        bytes.extend(frame);
+
+        let decoded = decode(&bytes, None).expect("recognized");
+        if cfg!(arcforge_variant = "unpacker-free") {
+            assert_eq!(
+                decoded.unwrap_err(),
+                "The preview cannot show this kind of TIFF image. Open it in your default image app or view the bytes in Hex."
+            );
+        } else {
+            let gray = [10, 60, 120, 240].map(egui::Color32::from_gray);
+            assert_eq!(decoded.unwrap().pixels(), gray);
+        }
+    }
+
     #[test]
     fn a_narrow_image_of_any_length_has_a_preview() {
         let wide = decode(&encoded(20_000, 1, ImageFormat::Png), None)
