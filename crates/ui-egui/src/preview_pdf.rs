@@ -132,6 +132,16 @@ impl Drop for RendererSlot {
     }
 }
 
+/// The pages of a PDF in a native capture.
+#[cfg(feature = "native-capture")]
+pub(super) struct CapturedPages {
+    /// The number of pages of the file.
+    pub count: usize,
+    /// For each page that was on the screen: nothing if it is drawn, or the
+    /// reason in its place.
+    pub reasons: Vec<Option<String>>,
+}
+
 /// One worker owns the parsed PDF. An uninterruptible parser/decoder call
 /// cannot hold up the archive worker or spawn an unbounded queue of renderers.
 pub(super) struct PdfPreview {
@@ -372,10 +382,9 @@ impl PdfPreview {
         });
     }
 
-    /// The number of pages, and for each page that is on the screen nothing if
-    /// it is drawn, or the reason in its place. `None` while one is loading.
+    /// What the pages show, or `None` while one of them is loading.
     #[cfg(feature = "native-capture")]
-    pub fn capture_pages(&self) -> Result<Option<(usize, Vec<Option<String>>)>, String> {
+    pub fn capture_pages(&self) -> Result<Option<CapturedPages>, String> {
         let count = match &self.layout {
             Some(Ok(layout)) => layout.pages,
             Some(Err(error)) => return Err(error.clone()),
@@ -391,8 +400,8 @@ impl PdfPreview {
             .map(|(index, page)| (*index, page.as_ref().err().cloned()))
             .collect();
         pages.sort_unstable_by_key(|(index, _)| *index);
-        let pages = pages.into_iter().map(|(_, reason)| reason).collect();
-        Ok(Some((count, pages)))
+        let reasons = pages.into_iter().map(|(_, reason)| reason).collect();
+        Ok(Some(CapturedPages { count, reasons }))
     }
 
     fn page_key_offset(&self, ui: &egui::Ui, pitch: f32, count: usize) -> Option<f32> {

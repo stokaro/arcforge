@@ -104,11 +104,11 @@ impl ArchiveWorkspace {
                 Some(Err(error)) => return Err(format!("{name}: {error}")),
                 None => return Ok(None),
             };
-            let Some((count, pages)) = shown else {
+            let Some(shown) = shown else {
                 return Ok(None);
             };
-            ready.page_count = Some(count);
-            ready.pages = pages;
+            ready.page_count = Some(shown.count);
+            ready.pages = shown.reasons;
         }
         Ok(Some(ReadyScene::DamagedPreview(ready)))
     }
