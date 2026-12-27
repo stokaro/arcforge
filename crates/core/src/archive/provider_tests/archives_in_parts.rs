@@ -1576,8 +1576,9 @@ fn a_set_of_one_part_opens_and_can_be_changed() {
                 | CreateFormat::SevenZip(_)
                 | CreateFormat::Tar(_)
                 | CreateFormat::Wim(_)
-        );
-        // A RAR volume is not changed, whether it is alone or not.
+        ) && !name.ends_with(".tar.br");
+        // A RAR volume is not changed, whether it is alone or not, nor is a
+        // TAR in Brotli, which has no checksum of its data.
         assert_eq!(changes, writes, "{name}");
         if changes {
             let removed = snapshot
@@ -1805,6 +1806,7 @@ fn inputs_that_get_another_identity_are_still_the_ones_that_were_chosen() {
         }
         fs::rename(&aside, &folder).unwrap();
         // A folder has another length and time once something is put into it.
+        let inputs = plan(&[place.0.join("input")]);
         fs::write(folder.join("since.txt"), b"not planned").unwrap();
         Forgetting::forget();
         write(&inputs, &format!("d-{name}")).unwrap_or_else(|error| panic!("{name}: {error}"));

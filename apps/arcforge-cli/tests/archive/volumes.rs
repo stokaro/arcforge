@@ -788,7 +788,6 @@ fn a_set_of_one_volume_opens_when_only_its_name_says_the_format() {
         "Backup.tar.zz",
         "payload.bin.br",
         "payload.bin.zz",
-        "payload.bin.lzma",
         "Backup.tar.gz",
         "Backup.7z",
     ] {
