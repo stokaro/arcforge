@@ -192,7 +192,7 @@ No version has been released yet. Development bundles contain the following.
 - `ZipWriter` in `arcforge-sdk` writes a ZIP to an open file or a stream, one entry after another, from readers (#1120). A reader that fails costs only its entry, and the code of the error says whether the reader, the target, the name or a limit was the reason. [How to use it](library.md#writing-a-zip-from-readers)
 - `arcforge-core` takes later compatible versions of the libraries it uses. Version 0.1.0 asked for exact ones, so a program that needed a newer version of one of them could not be built with it (#992).
 - An extraction gives new names to entries whose names the folder cannot hold, and `ExtractSummary::changed_names` lists each with the path in the archive. `ExtractOptions::with_strict_names` fails instead, before anything is written. The C library reports each new name as a warning of the job (#990, #1059).
-- `FilenameEncoding` in `arcforge-core` has 13 more values (#1093). A program that matches all of them without a wildcard has to be changed for this version.
+- `FilenameEncoding` in `arcforge-core` has 13 more values (#1093), `CreateCompression` has bzip2 and LZMA (#1121), and `CreatePhase` has `Splitting` and `Opening` (#1125). A program that matches all of them without a wildcard has to be changed for this version.
 
 ### Command line
 
