@@ -7107,9 +7107,24 @@ fn publish_directory(
     };
     #[cfg(target_os = "macos")]
     let publish = (|| {
-        let acl = arcforge_platform_fs::inherited_acl(parent, true)?;
+        use rustix::fs::{Mode, fchmod, fstat};
+
+        // An inherited deny rule may limit what the mode would allow.
+        // Keep the folder private across the rename until that rule is
+        // installed. Preserve the actual mode left by the umask.
+        let inheritance = match arcforge_platform_fs::inherited_acl(parent, true)? {
+            Some(acl) => {
+                let mode = Mode::from_raw_mode(fstat(&pinned)?.st_mode);
+                let private = mode & Mode::RWXU;
+                if private != mode {
+                    fchmod(&pinned, private)?;
+                }
+                Some((acl, (private != mode).then_some(mode)))
+            }
+            None => None,
+        };
         rename()?;
-        Ok::<_, io::Error>(acl)
+        Ok::<_, io::Error>(inheritance)
     })();
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     let publish = rename().map(|()| None::<()>);
@@ -7130,12 +7145,17 @@ fn publish_directory(
     // Renaming before applying deny-delete rules lets the exclusive
     // creation succeed. Stop before adding children if the ACL fails.
     #[cfg(target_os = "macos")]
-    if let Some(acl) = _inheritance
-        && let Err(error) = apply_published_directory_acl(&acl, &pinned)
+    if let Some((acl, restore)) = _inheritance
+        && let Err(error) = apply_published_directory_acl(&acl, &pinned).and_then(|()| {
+            if let Some(mode) = restore {
+                rustix::fs::fchmod(&pinned, mode)?;
+            }
+            Ok(())
+        })
     {
         let path = join(_parent_path, name);
         let error = io::Error::other(format!(
-            "Could not apply the inherited ACL to the newly created empty directory {path:?}: {error}"
+            "Could not apply the inherited ACL or permissions to the newly created empty directory {path:?}: {error}"
         ));
         return Ok(CreatedDirectory::PublishedAclFailure(pinned, error));
     }

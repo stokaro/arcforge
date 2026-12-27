@@ -197,13 +197,16 @@ fn a_file_that_grows_while_it_is_read_is_packed_with_one_length() {
         fs::write(root.join("calm"), b"nothing happens here").unwrap();
         let inputs = plan(std::slice::from_ref(&root));
         let log = root.join("app.log");
+        // A running program already has the log open when the archiver
+        // arrives. On Windows this exercises sharing with a live writer.
+        let mut writer = OpenOptions::new().append(true).open(&log).unwrap();
         let report = create(
             &inputs,
             &place.directory.join(name),
             &options,
             &mut |sample| {
                 if sample.phase == CreatePhase::Writing && sample.bytes_done > 0 {
-                    append(&log, b"another line\n");
+                    writer.write_all(b"another line\n").unwrap();
                 }
             },
         )
@@ -235,6 +238,7 @@ fn a_file_that_gets_shorter_while_it_is_read_is_read_again() {
         fs::write(&log, noise(400_000)).unwrap();
         fs::write(root.join("calm"), b"nothing happens here").unwrap();
         let inputs = plan(std::slice::from_ref(&root));
+        let writer = OpenOptions::new().write(true).open(&log).unwrap();
         let mut cut = false;
         let report = create(
             &inputs,
@@ -243,12 +247,7 @@ fn a_file_that_gets_shorter_while_it_is_read_is_read_again() {
             &mut |sample| {
                 if sample.phase == CreatePhase::Writing && sample.bytes_done > 0 && !cut {
                     cut = true;
-                    OpenOptions::new()
-                        .write(true)
-                        .open(&log)
-                        .unwrap()
-                        .set_len(10)
-                        .unwrap();
+                    writer.set_len(10).unwrap();
                 }
             },
         )
@@ -276,6 +275,10 @@ fn the_tar_of_the_cli_names_what_changes_and_what_is_gone() {
     fs::write(root.join("a/log"), noise(200_000)).unwrap();
     fs::write(root.join("b"), b"b").unwrap();
     fs::write(root.join("c"), b"c").unwrap();
+    let mut writer = OpenOptions::new()
+        .append(true)
+        .open(root.join("a/log"))
+        .unwrap();
     let mut done = false;
     let (report, _) = create_tar_report(
         std::slice::from_ref(&root),
@@ -290,7 +293,7 @@ fn the_tar_of_the_cli_names_what_changes_and_what_is_gone() {
         &mut |sample| {
             if sample.bytes_done > 0 && !done {
                 done = true;
-                append(&root.join("a/log"), b"more");
+                writer.write_all(b"more").unwrap();
                 fs::remove_file(root.join("b")).unwrap();
             }
         },
@@ -316,19 +319,21 @@ fn a_single_stream_has_the_file_as_it_was_read() {
     };
     fs::write(&log, &first).unwrap();
     let inputs = plan(std::slice::from_ref(&log));
+    let mut writer = OpenOptions::new().append(true).open(&log).unwrap();
     let report = create(
         &inputs,
         &place.directory.join("app.log.gz"),
         &options,
         &mut |sample| {
             if sample.phase == CreatePhase::Writing && sample.bytes_done > 0 {
-                append(&log, b"another line\n");
+                writer.write_all(b"another line\n").unwrap();
             }
         },
     )
     .unwrap();
     assert_eq!(report.changed().collect::<Vec<_>>(), ["app.log"]);
     assert!(contents(&report)["app.log"].starts_with(&first));
+    drop(writer);
     // Without its only file there is no archive.
     fs::remove_file(&log).unwrap();
     let output = place.directory.join("again.gz");

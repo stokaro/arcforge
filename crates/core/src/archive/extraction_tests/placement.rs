@@ -1951,6 +1951,43 @@ fn staged_directory_accepts_children_and_restores_metadata_with_a_deny_list_acl(
 
 #[cfg(target_os = "macos")]
 #[test]
+fn darwin_directory_acl_success_keeps_the_masked_mode() {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+
+    let fixture = Fixture::new(&[Entry {
+        mode: 0o40750,
+        ..Entry::directory("folder/")
+    }]);
+    let root = fixture.existing_root();
+    let rule = std::process::Command::new("/bin/chmod")
+        .args([
+            "+a",
+            "everyone allow readattr,directory_inherit,only_inherit",
+        ])
+        .arg(&root)
+        .output()
+        .unwrap();
+    assert!(
+        rule.status.success(),
+        "{}",
+        String::from_utf8_lossy(&rule.stderr)
+    );
+    fs::DirBuilder::new()
+        .mode(0o750)
+        .create(root.join("direct"))
+        .unwrap();
+    let report = completed(
+        fixture
+            .extract_with(&options(ConflictChoice::Stop, ConflictChoice::Stop))
+            .unwrap(),
+    );
+    assert_eq!(report.directories_created, 1);
+    let mode = |name| fs::metadata(root.join(name)).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode("folder"), mode("direct"));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn darwin_directory_acl_failure_stops_before_writing_children() {
     use std::os::unix::fs::PermissionsExt;
     use std::process::Command;
