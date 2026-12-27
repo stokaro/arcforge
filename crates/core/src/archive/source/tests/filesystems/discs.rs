@@ -396,6 +396,17 @@ fn a_raw_sector_that_fails_its_checks_fails_the_read_and_subchannel_bytes_are_sk
         other => panic!("{other:?}"),
     }
 
+    // One at an end does not keep the disc from opening.
+    let (_f, path) = written("cue-mode1.cue", |file, bytes| {
+        if file.ends_with(".bin") {
+            bytes[14] ^= 0x80;
+            bytes[2352 + 100] ^= 1;
+        }
+    });
+    let doc = open(&path, &budget(), None).unwrap();
+    assert!(read_entry(&doc, entry(&doc, "Track 02.wav")).is_ok());
+    assert!(read_entry(&doc, entry(&doc, "Track 01.iso")).is_err());
+
     // Form 2 sectors may leave their EDC zero; the even ones carry one.
     let (_f, path) = written("cue-motorola.cue", |file, bytes| {
         if file.ends_with(".bin") {

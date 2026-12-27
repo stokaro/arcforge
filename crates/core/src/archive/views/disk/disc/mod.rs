@@ -330,114 +330,94 @@ fn add(ix: &mut Index<'_>, whole: Span, t: Track, cdg: bool) -> Result<(), Archi
         details.push(FormatDetail::new("Image file", files.join(", ")));
     }
     let name = |extension| format!("Track {:02}.{extension}", t.number);
-    let parts =
-        match t.layout {
-            Layout::Audio | Layout::AudioBigEndian => {
-                let len = t
-                    .sectors
-                    .checked_mul(FRAME)
-                    .and_then(|len| len.checked_add(t.tail)?.checked_add(later))
-                    .ok_or_else(|| bad("audio track size overflow"))?;
-                let body = if t.subchannel {
-                    // Each frame is followed by subchannel bytes that are not
-                    // part of the sound.
-                    let mut map = Mapping::strided(Stride {
-                        pitch,
-                        offset: 0,
-                        unit: FRAME,
-                        seed: 0,
-                        check: sector::none,
-                    })?;
-                    map.sectors(ix, span.at, t.sectors)?;
-                    Piece::Disk(Arc::new(map))
-                } else {
-                    Piece::Source(span)
-                };
-                let (header, extension) = if t.layout == Layout::Audio {
-                    (wav(len)?, "wav")
-                } else {
-                    (aiff(len)?, "aiff")
-                };
-                let mut pieces = vec![Piece::Ready(header), body];
-                pieces.extend(t.after.iter().map(|part| Piece::Source(part.span)));
-                ix.add(name(extension), b"", span.at, pieces, details)?;
-                if cdg {
-                    // Preserve the interleaved P-W symbols exactly as stored.
-                    // Subchannel bytes in other image formats may have a different layout.
-                    let mut map = Mapping::strided(Stride {
-                        pitch,
-                        offset: FRAME,
-                        unit: SUBCHANNEL,
-                        seed: 0,
-                        check: sector::none,
-                    })?;
-                    map.sectors(ix, span.at, t.sectors)?;
-                    ix.add(
-                        name("sub"),
-                        b"",
-                        span.part(FRAME, SUBCHANNEL)?.at,
-                        vec![Piece::Disk(Arc::new(map))],
-                        vec![
-                            FormatDetail::new("Track", t.number.to_string()),
-                            FormatDetail::new("Track mode", "CD+G, raw P-W subchannels".into()),
-                            FormatDetail::new("Sectors", t.sectors.to_string()),
-                        ],
-                    )?;
-                }
-                return Ok(());
-            }
-            Layout::Cooked | Layout::Form2Cooked => {
-                let mut map = Mapping::with_sector(t.layout.pitch());
-                map.data(ix, span)?;
-                (
-                    map,
-                    if t.layout == Layout::Cooked {
-                        "iso"
-                    } else {
-                        "dat"
-                    },
-                )
-            }
-            raw => {
-                // A raw track must start with a sector of its mode. Its first
-                // address is what every later sector's header continues, and
-                // its form is the form of the file.
-                let head = ix.read(span.part(0, raw.pitch())?)?;
-                let seed = match raw {
-                    Layout::Mode2Bare => 0,
-                    _ => sector::address(&head).ok_or_else(|| {
-                        bad(&format!(
-                            "track {} has no address in its first sector",
-                            t.number
-                        ))
-                    })?,
-                };
-                let form2 = match raw {
-                    Layout::Mode2 => sector::is_form2(&head[16..]),
-                    Layout::Mode2Bare => sector::is_form2(&head),
-                    _ => false,
-                };
-                let (stride, layout) = stride(raw, form2, pitch, seed);
-                for index in [0, t.sectors - 1] {
-                    let sector = ix.read(span.part(index * pitch, pitch)?)?;
-                    layout(&sector, index, seed).map_err(|error| match error {
-                        ArchiveError::InvalidArchive(reason) => ArchiveError::InvalidArchive(
-                            format!("{reason} (track {}, {})", t.number, raw.label()),
-                        ),
-                        other => other,
-                    })?;
-                }
-                if form2 {
-                    details.push(FormatDetail::new(
-                        "Sector form",
-                        "Mode 2 Form 2, 2324 user bytes".into(),
-                    ));
-                }
-                let mut map = Mapping::strided(stride)?;
+    let parts = match t.layout {
+        Layout::Audio | Layout::AudioBigEndian => {
+            let len = t
+                .sectors
+                .checked_mul(FRAME)
+                .and_then(|len| len.checked_add(t.tail)?.checked_add(later))
+                .ok_or_else(|| bad("audio track size overflow"))?;
+            let body = if t.subchannel {
+                // Each frame is followed by subchannel bytes that are not
+                // part of the sound.
+                let mut map = Mapping::strided(Stride {
+                    pitch,
+                    offset: 0,
+                    unit: FRAME,
+                    seed: 0,
+                    check: sector::none,
+                })?;
                 map.sectors(ix, span.at, t.sectors)?;
-                (map, if form2 { "dat" } else { "iso" })
+                Piece::Disk(Arc::new(map))
+            } else {
+                Piece::Source(span)
+            };
+            let (header, extension) = if t.layout == Layout::Audio {
+                (wav(len)?, "wav")
+            } else {
+                (aiff(len)?, "aiff")
+            };
+            let mut pieces = vec![Piece::Ready(header), body];
+            pieces.extend(t.after.iter().map(|part| Piece::Source(part.span)));
+            ix.add(name(extension), b"", span.at, pieces, details)?;
+            if cdg {
+                // Preserve the interleaved P-W symbols exactly as stored.
+                // Subchannel bytes in other image formats may have a different layout.
+                let mut map = Mapping::strided(Stride {
+                    pitch,
+                    offset: FRAME,
+                    unit: SUBCHANNEL,
+                    seed: 0,
+                    check: sector::none,
+                })?;
+                map.sectors(ix, span.at, t.sectors)?;
+                ix.add(
+                    name("sub"),
+                    b"",
+                    span.part(FRAME, SUBCHANNEL)?.at,
+                    vec![Piece::Disk(Arc::new(map))],
+                    vec![
+                        FormatDetail::new("Track", t.number.to_string()),
+                        FormatDetail::new("Track mode", "CD+G, raw P-W subchannels".into()),
+                        FormatDetail::new("Sectors", t.sectors.to_string()),
+                    ],
+                )?;
             }
-        };
+            return Ok(());
+        }
+        Layout::Cooked | Layout::Form2Cooked => {
+            let mut map = Mapping::with_sector(t.layout.pitch());
+            map.data(ix, span)?;
+            (
+                map,
+                if t.layout == Layout::Cooked {
+                    "iso"
+                } else {
+                    "dat"
+                },
+            )
+        }
+        raw => {
+            // A raw track has sectors of its mode at both ends. One of them
+            // can be damaged, and reading it says so. The first sound
+            // address is what the headers continue, and its form is the
+            // form of the file.
+            let tried = t.sectors.min(TRIED);
+            let (seed, form2) = sound(ix, span, &t, None, 0..tried)?;
+            let last = (t.sectors - tried..t.sectors).rev();
+            sound(ix, span, &t, Some(seed), last)?;
+            let (stride, _) = stride(raw, form2, pitch, seed);
+            if form2 {
+                details.push(FormatDetail::new(
+                    "Sector form",
+                    "Mode 2 Form 2, 2324 user bytes".into(),
+                ));
+            }
+            let mut map = Mapping::strided(stride)?;
+            map.sectors(ix, span.at, t.sectors)?;
+            (map, if form2 { "dat" } else { "iso" })
+        }
+    };
     let (mut map, extension) = parts;
     let path = name(extension);
     map.on_disc(t.lba, &path);
@@ -449,6 +429,52 @@ fn add(ix: &mut Index<'_>, whole: Span, t: Track, cdg: bool) -> Result<(), Archi
         details,
     )?;
     Ok(())
+}
+
+/// How many sectors at an end of a raw track are looked at for a sound one.
+const TRIED: u64 = 16;
+
+/// The first sound sector among those with these numbers: the address that the
+/// track starts with, when it is not given, and whether its form is Form 2.
+fn sound(
+    ix: &mut Index<'_>,
+    span: Span,
+    t: &Track,
+    start: Option<u32>,
+    numbers: impl Iterator<Item = u64>,
+) -> Result<(u32, bool), ArchiveError> {
+    let mut problem = None;
+    for index in numbers {
+        let sector = ix.read(span.part(index * t.pitch(), t.pitch())?)?;
+        let seed = match t.layout {
+            Layout::Mode2Bare => Some(0),
+            _ if start.is_some() => start,
+            _ => sector::address(&sector).and_then(|at| at.checked_sub(index as u32)),
+        };
+        let form2 = match t.layout {
+            Layout::Mode2 => sector::is_form2(&sector[16..]),
+            Layout::Mode2Bare => sector::is_form2(&sector),
+            _ => false,
+        };
+        let result = seed
+            .ok_or_else(|| bad(&format!("sector {index} has no address")))
+            .and_then(|seed| {
+                let (_, check) = stride(t.layout, form2, t.pitch(), seed);
+                check(&sector, index, seed).map(|()| (seed, form2))
+            });
+        match result {
+            Ok(found) => return Ok(found),
+            Err(ArchiveError::InvalidArchive(reason)) => {
+                problem.get_or_insert(format!(
+                    "{reason} (track {}, {})",
+                    t.number,
+                    t.layout.label()
+                ));
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Err(ArchiveError::InvalidArchive(problem.unwrap_or_default()))
 }
 
 /// How reading takes the user bytes out of a stored raw sector of `pitch`
