@@ -8,8 +8,9 @@ images; newfs_udf formats UDF 2.01, 2.50 and 2.60 volumes and the system
 UDF driver writes the same tree into them through a temporary mount.
 
 `writers OUT` runs in Debian. It writes the tree with bsdtar, with makefs, for
-a Mac and a PC with genisoimage, as the later session of a disc, with zisofs2
-and with names in KOI8-R, and reads each image back with xorriso or isoinfo.
+a Mac and a PC with genisoimage, as the later session of a disc, with zisofs2,
+as a bridge disc with the zisofs files of zisofs-tools, and with names in
+KOI8-R, and reads each image back with xorriso or isoinfo.
 
 `pack DIR` compresses the images into tests/fixtures/disk.
 
@@ -316,6 +317,16 @@ def writers(out, work):
         "-volid", "ZISOFS2", "-map", packed, "/", "-set_filter_r", "--zisofs", "/", "--",
         "-commit", env=env)
     assert extracted(out / "zisofs2.iso", work / "zisofs2") == ({"Data"}, compressed(), {})
+    # A bridge disc with compressed files, which UDF shows as they are stored.
+    run("mkzftree", packed, work / "Stored")
+    (work / "Stored/Plain.txt").write_bytes(b"Not compressed.\n" * 200)
+    for path in (work / "Stored").rglob("*"):
+        os.utime(path, (STAMP, STAMP))
+    run("genisoimage", "-quiet", "-R", "-z", "-udf", "-V", "BOTH", "-o",
+        out / "bridge-zisofs.iso", work / "Stored", env=env)
+    folders, files, links = extracted(out / "bridge-zisofs.iso", work / "bridge")
+    assert files.pop("Plain.txt") == b"Not compressed.\n" * 200
+    assert files == compressed()
     old = os.fsencode(work / "Old")
     os.makedirs(os.path.join(old, "Письма".encode("koi8-r")))
     names = ["Письма/Привет.txt", "Readme.txt"]

@@ -7,6 +7,7 @@ use super::super::super::index::{Index, Piece, Span, bad, le16, le32, le64};
 use super::super::filesystem::{self, Problem, apart};
 use super::super::packed::Block;
 use super::rock::{self, Rock};
+use super::twins::Twins;
 use super::{Item, Kind, LINK_LIMIT, SECTOR};
 use crate::archive::views::names::{Shape, first_guess};
 use crate::archive::{ArchiveError, EntryId, FormatDetail};
@@ -14,6 +15,8 @@ use disc::Disc;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
+/// How many files that can be cut a warning names.
+const NAMED: usize = 8;
 /// A volume descriptor set longer than this is not an optical image.
 const DESCRIPTORS: u64 = 64;
 const ZISOFS: &[u8; 8] = b"\x37\xe4\x53\x96\xc9\xdb\xd6\x07";
@@ -87,17 +90,50 @@ impl Descriptors {
 
 /// `base` is the disc sector of the image's first 2048-byte sector, for a
 /// data track of a CD image.
-pub(super) fn read(ix: &mut Index<'_>, whole: Span, base: u64) -> Result<(), ArchiveError> {
+///
+/// `twins` are the files of the UDF tree. It learns which of them are here.
+pub(super) fn read(
+    ix: &mut Index<'_>,
+    whole: Span,
+    base: u64,
+    twins: &mut Twins,
+) -> Result<(), ArchiveError> {
     let set = Descriptors::read(ix, whole)?;
     let (mut walk, tree) = Walk::open(ix, whole, base, &set)?;
-    walk.list(&tree.root)?;
+    std::mem::swap(&mut walk.twins, twins);
+    let done = walk.list(&tree.root).and_then(|()| walk.doubts(&set));
+    std::mem::swap(&mut walk.twins, twins);
+    done?;
     facts(walk.ix, &set, &tree);
     walk.report();
+    let is_first = !walk.on_disc && !walk.session;
+    let end = le32(&set.primary, 80).saturating_mul(le16(&set.primary, 128));
+    if is_first && let Some(sector) = next_session(ix, whole, end)? {
+        ix.note(format!(
+            "Another session of the disc follows at sector {sector}. ArcForge shows the first one, so files that were added or changed later are missing or old."
+        ));
+    }
     if !set.terminated {
         ix.warnings
             .push("The list of volume descriptors of the disc has no end.".into());
     }
     Ok(())
+}
+
+/// The sector where another session starts behind the `end` of the volume. An
+/// image of a whole disc has the sessions one after the other.
+fn next_session(ix: &mut Index<'_>, whole: Span, end: u64) -> Result<Option<u64>, ArchiveError> {
+    // Between two sessions of a CD are 11,400 sectors.
+    const SEARCHED: u64 = 16_384;
+    let first = end.div_ceil(SECTOR);
+    let last = (whole.len / SECTOR).min(first.saturating_add(SEARCHED));
+    for sector in first..last {
+        let mark = ix.read(whole.part(sector * SECTOR, 7)?)?;
+        if mark == b"\x01CD001\x01" {
+            return Ok(sector.checked_sub(super::FIRST));
+        }
+    }
+    Ok(None)
 }
 
 /// Whether the main tree has Rock Ridge names, which are the most complete
@@ -192,6 +228,11 @@ struct Walk<'a, 'b> {
     lost: Losses,
     associated: u64,
     unnamed: u64,
+    twins: Twins,
+    /// Files with the data of their twin.
+    completed: u64,
+    /// Where data starts and ends, with the entry when its size can be wrong.
+    extents: Vec<(u64, u64, Option<EntryId>)>,
 }
 
 /// A folder whose records are to be read.
@@ -233,6 +274,8 @@ struct Losses {
     cut: u64,
     earlier: u64,
     sectors: u64,
+    /// Only a part of the file is in this tree.
+    short: u64,
 }
 
 impl Lost {
@@ -255,6 +298,12 @@ impl Lost {
     }
 }
 
+/// What UDF has for a file that is not complete here.
+enum Completed {
+    Read(Vec<Piece>, u64),
+    Short(Problem, u64),
+}
+
 /// A file whose data goes on in the next record.
 struct Pending {
     name: Vec<u8>,
@@ -272,8 +321,9 @@ struct Record {
 }
 
 impl Record {
+    /// Where the data starts. An extended attribute record can be in front.
     fn extent(&self) -> u64 {
-        le32(&self.bytes, 2)
+        le32(&self.bytes, 2).saturating_add(self.bytes[1].into())
     }
     fn size(&self) -> u64 {
         le32(&self.bytes, 10)
@@ -331,6 +381,9 @@ impl<'a, 'b> Walk<'a, 'b> {
             lost: Losses::default(),
             associated: 0,
             unnamed: 0,
+            twins: Twins::default(),
+            completed: 0,
+            extents: Vec::new(),
         };
         let root = |volume: &[u8]| volume[156..190].to_vec();
         let main = root(&set.primary);
@@ -346,7 +399,13 @@ impl<'a, 'b> Walk<'a, 'b> {
         }
         // A tree with SUSP entries but no NM entries (hdiutil) keeps Joliet
         // names.
-        let skip = first.as_ref().ok().and_then(|first| rock::sharing(first));
+        let mut marked = true;
+        let mut skip = first.as_ref().ok().and_then(|first| rock::sharing(first));
+        if skip.is_none() {
+            skip = first.as_ref().ok().and_then(|first| rock::traces(first));
+            marked = false;
+        }
+        let main_skip = skip;
         let mut trees = Vec::new();
         if let Some(skip) = skip
             && walk.has_names(&main, skip)?
@@ -362,7 +421,16 @@ impl<'a, 'b> Walk<'a, 'b> {
             match apart(walk.first_record(le32(&root, 2), le32(&root, 10)))? {
                 Ok(first) => {
                     walk.names = names;
-                    walk.skip = rock::sharing(&first);
+                    walk.skip = match names {
+                        Names::RockRidge | Names::Plain => main_skip,
+                        _ => rock::sharing(&first),
+                    };
+                    if names == Names::RockRidge && !marked {
+                        walk.ix.damaged(
+                            "The mark for the Rock Ridge names of the disc is damaged. ArcForge reads the names all the same."
+                                .into(),
+                        );
+                    }
                     if problem.is_some() {
                         walk.ix.damaged(
                             "One of the folder trees of the disc is damaged. ArcForge read another one, whose names can be shorter."
@@ -429,6 +497,7 @@ impl<'a, 'b> Walk<'a, 'b> {
             cut,
             earlier,
             sectors,
+            short,
         } = self.lost;
         if cut != 0 {
             self.ix.damaged(format!(
@@ -447,6 +516,21 @@ impl<'a, 'b> Walk<'a, 'b> {
                 "ArcForge cannot read {sectors} {} because the required disc sectors are missing or have a different format.",
                 files(sectors)
             ));
+        }
+        if short != 0 {
+            self.ix.note(format!(
+                "ISO 9660 has only a part of {short} {}. Open As UDF shows all of the data.",
+                files(short)
+            ));
+        }
+        if self.completed != 0 {
+            self.ix.fact(
+                "Files from UDF",
+                format!(
+                    "{}, because ISO 9660 has only a part of them",
+                    self.completed
+                ),
+            );
         }
         if self.unnamed != 0 {
             self.ix.damaged(format!(
@@ -594,9 +678,7 @@ impl<'a, 'b> Walk<'a, 'b> {
         let (records, _) = self.records(le32(root, 2), le32(root, 10))?;
         self.left = left;
         for record in records.iter().filter(|record| !record.special()) {
-            if let Ok(rock) = apart(self.rock(record))?
-                && rock.name.is_some()
-            {
+            if self.rock(record)?.name.is_some() {
                 return Ok(true);
             }
         }
@@ -671,13 +753,9 @@ impl<'a, 'b> Walk<'a, 'b> {
     /// The Rock Ridge data of a record. What is damaged there leaves the data
     /// of the file alone.
     fn rock_or_nothing(&mut self, record: &Record) -> Result<Rock, ArchiveError> {
-        Ok(match apart(self.rock(record))? {
-            Ok(rock) => rock,
-            Err(_) => {
-                self.unnamed += 1;
-                Rock::default()
-            }
-        })
+        let rock = self.rock(record)?;
+        self.unnamed += u64::from(rock.damaged);
+        Ok(rock)
     }
 
     fn original(&self, record: &Record, rock: &Rock) -> Vec<u8> {
@@ -751,11 +829,11 @@ impl<'a, 'b> Walk<'a, 'b> {
 
     /// The name as text, and what makes it of the text when the disc does not
     /// say the encoding.
-    fn name(&self, original: &[u8]) -> (String, Option<Shape>) {
+    fn name(&self, original: &[u8], rock: &Rock) -> (String, Option<Shape>) {
         let shape: Shape = match self.names {
             Names::Joliet => return (strip(&joliet_text(original)), None),
-            Names::RockRidge => str::to_owned,
-            Names::Plain | Names::Revised => strip,
+            Names::RockRidge if rock.name.is_some() => str::to_owned,
+            Names::RockRidge | Names::Plain | Names::Revised => strip,
         };
         match std::str::from_utf8(original) {
             Ok(text) => (shape(text), None),
@@ -771,7 +849,7 @@ impl<'a, 'b> Walk<'a, 'b> {
         original: Vec<u8>,
         kind: Kind,
     ) -> Result<Item, ArchiveError> {
-        let (name, undeclared) = self.name(&original);
+        let (name, undeclared) = self.name(&original, rock);
         let path = filesystem::unix_path(parent, &filesystem::text_component(&name))?;
         let mut details = Vec::new();
         if let Some((high, low)) = rock.device {
@@ -806,7 +884,7 @@ impl<'a, 'b> Walk<'a, 'b> {
                 "The parts of this file are interleaved with other data, which ArcForge does not read.",
             ));
         }
-        let first = record.extent().saturating_add(u64::from(record.bytes[1]));
+        let first = record.extent();
         let found = if record.form2() {
             // XA Form 2 data needs the original disc tracks.
             self.disc
@@ -833,7 +911,7 @@ impl<'a, 'b> Walk<'a, 'b> {
     ) -> Result<(), ArchiveError> {
         let mode = rock.owner.map_or(0x8000, |(mode, ..)| mode & 0xf000);
         let kind = match mode {
-            _ if rock.link.is_some() => Kind::Symlink,
+            _ if rock.link.is_some() || rock.link_damaged => Kind::Symlink,
             0xa000 => Kind::Symlink,
             0x1000 | 0x2000 | 0x6000 | 0xc000 => Kind::Special,
             _ => Kind::File,
@@ -858,8 +936,40 @@ impl<'a, 'b> Walk<'a, 'b> {
             return Ok(());
         }
         let mut size = file.size;
+        let start = match file.parts.first() {
+            Some(Piece::Source(span)) => Some(span.at),
+            _ => None,
+        };
+        let mut item = self.item(record, &rock, &folder.path, file.name, kind)?;
+        if kind == Kind::File
+            && let Some(done) = self.complete(&mut item, &file.parts, size, rock.zisofs.is_some())
+        {
+            match done {
+                Completed::Read(parts, all) => {
+                    (file.parts, file.problem, size) = (parts, None, all);
+                }
+                Completed::Short(problem, all) => {
+                    (file.problem, size) = (Some(problem), all);
+                }
+            }
+        }
+        if kind == Kind::File && rock.damaged && rock.zisofs.is_none() {
+            file.problem = match file.problem {
+                None if self.is_packed(&file.parts)? => Some(Problem {
+                    reason: "Damaged: the file is compressed, and what the disc says about that cannot be read."
+                        .into(),
+                    damaged: true,
+                }),
+                problem => problem,
+            };
+        }
         let data = if let Some(problem) = file.problem {
             Err(problem)
+        } else if rock.link_damaged {
+            Err(Problem {
+                reason: "Damaged: the target of this link cannot be read.".into(),
+                damaged: true,
+            })
         } else if let Some(target) = &rock.link {
             Ok(vec![Piece::Ready(target.clone())])
         } else if kind == Kind::Special {
@@ -881,10 +991,135 @@ impl<'a, 'b> Walk<'a, 'b> {
         } else {
             Ok(file.parts)
         };
-        let item = self.item(record, &rock, &folder.path, file.name, kind)?;
         let parts = data.unwrap_or_else(|problem| vec![problem.piece(Some(size))]);
-        item.publish(self.ix, folder.entry, parts)?;
+        let id = item.publish(self.ix, folder.entry, parts)?;
+        if let Some(start) = start.filter(|_| self.can_be_short()) {
+            self.ix
+                .retain(size_of::<(u64, u64, Option<EntryId>)>() as u64)?;
+            let id = (kind == Kind::File && !self.twins.has(start)).then_some(id);
+            self.extents.push((start, start + size, id));
+        }
         Ok(())
+    }
+
+    /// Whether nothing says that the sizes are right. In a smaller image they
+    /// are.
+    fn can_be_short(&self) -> bool {
+        self.twins.incomplete.is_some() && self.volume.len > u64::from(u32::MAX)
+    }
+
+    /// Say which files can be larger than ISO 9660 says when UDF cannot be
+    /// asked. The size there is too small by a multiple of 4 GiB, and then
+    /// this much is free behind the file.
+    fn doubts(&mut self, set: &Descriptors) -> Result<(), ArchiveError> {
+        const LOST: u64 = 1 << 32;
+        let Some(problem) = &self.twins.incomplete else {
+            return Ok(());
+        };
+        let (reason, damaged) = (problem.reason.clone(), problem.damaged);
+        let mut extents = std::mem::take(&mut self.extents);
+        extents.extend(self.folders.keys().filter_map(|extent| {
+            let span = self.locate(*extent, 0).ok()?;
+            Some((span.at, span.at, None))
+        }));
+        extents.sort_unstable();
+        let end = le32(&set.primary, 80)
+            .saturating_mul(self.block)
+            .min(self.volume.len)
+            + self.volume.at;
+        let mut names = Vec::new();
+        for (i, (start, until, id)) in extents.iter().enumerate() {
+            let next = extents[i..]
+                .iter()
+                .map(|(next, ..)| *next)
+                .find(|next| next > start)
+                .unwrap_or(end);
+            if let Some(id) = id
+                && until.next_multiple_of(SECTOR).saturating_add(LOST) <= next
+            {
+                let row = self.ix.row_mut(*id);
+                row.warnings.push(
+                    "This file can be cut: the disc has more than 4 GiB behind its data, and ISO 9660 cannot say larger sizes."
+                        .into(),
+                );
+                names.push(row.name.display.clone());
+            }
+        }
+        let reason = reason.trim_start_matches("Damaged: ").trim_end_matches('.');
+        if !names.is_empty() {
+            self.ix.doubt = true;
+            let more = names.len().saturating_sub(NAMED);
+            names.truncate(NAMED);
+            let mut names = format!("“{}”", names.join("”, “"));
+            if more != 0 {
+                names.push_str(&format!(" and {more} more"));
+            }
+            self.ix.damaged(format!(
+                "The UDF file system of the disc cannot be read as a whole ({reason}), and ISO 9660 can have only a part of a file of more than 4 GiB. These files can be cut: {names}."
+            ));
+        } else if self.lost.cut == 0 {
+            let sentence = format!(
+                "The UDF file system of the disc cannot be read as a whole ({reason}). ArcForge shows the ISO 9660 one."
+            );
+            if damaged {
+                self.ix.damaged(sentence);
+            } else {
+                self.ix.note(sentence);
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the data begins with the mark of zisofs.
+    fn is_packed(&mut self, parts: &[Piece]) -> Result<bool, ArchiveError> {
+        let Some(Piece::Source(span)) = parts.first() else {
+            return Ok(false);
+        };
+        let Ok(start) = span.part(0, 8) else {
+            return Ok(false);
+        };
+        let start = self.ix.read(start)?;
+        Ok(start == ZISOFS || start == ZISOFS2)
+    }
+
+    /// Look for more of a file in UDF than the `size` bytes that this tree has.
+    /// The size of a compressed file is the one of its stored bytes.
+    fn complete(
+        &mut self,
+        item: &mut Item,
+        parts: &[Piece],
+        size: u64,
+        packed: bool,
+    ) -> Option<Completed> {
+        let place = match parts.first() {
+            Some(Piece::Source(span)) => Some(span.at),
+            _ => None,
+        };
+        let twin = self
+            .twins
+            .find(place, &item.path)
+            .filter(|twin| twin.size > size)?;
+        let all = twin.size;
+        if let Some(problem) = twin.problem() {
+            return Some(Completed::Short(problem, all));
+        }
+        let Some(parts) = twin.parts().filter(|_| !packed) else {
+            self.lost.short += 1;
+            return Some(Completed::Short(
+                Problem::unsupported(format!(
+                    "ISO 9660 has only {size} of the {all} bytes of this file. Open As UDF (--open-as udf) shows all of it."
+                )),
+                all,
+            ));
+        };
+        self.completed += 1;
+        item.details.push(FormatDetail::new(
+            "Data",
+            format!(
+                "From the UDF file system of the disc. ISO 9660 has only {size} of the {all} bytes."
+            ),
+        ));
+        Some(Completed::Read(parts, all))
     }
 
     fn zisofs(&mut self, parts: &[Piece], z: rock::Zisofs) -> Result<Vec<Piece>, ArchiveError> {
@@ -1040,7 +1275,7 @@ impl<'a, 'b> Walk<'a, 'b> {
             bytes: up[..len].to_vec(),
             at: start.at + next as u64,
         };
-        Ok(apart(self.rock(&up))?.is_ok_and(|rock| rock.parent))
+        Ok(self.rock(&up)?.parent)
     }
 
     /// Keep the folders of the one for deep folders apart, and say whether
@@ -1051,9 +1286,10 @@ impl<'a, 'b> Walk<'a, 'b> {
         self.left = left;
         let mut found = Vec::new();
         for record in records.into_iter().filter(|record| !record.special()) {
-            let Ok(rock) = apart(self.rock(&record))? else {
+            let rock = self.rock(&record)?;
+            if rock.damaged {
                 return Ok(false);
-            };
+            }
             if !rock.relocated && !self.is_moved(&record)? {
                 return Ok(false);
             }

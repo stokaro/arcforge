@@ -2,7 +2,7 @@
 //! Validate the complete table before iterating it, then read one record at
 //! a time. Never allocate a raw section or assume that a virtual size is a
 //! count of physical bytes.
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::sync::Arc;
 use std::time::Instant;
@@ -144,6 +144,12 @@ pub(super) struct Item {
     pub input: u64,
     pub discarded: u64,
     pub workspace: u64,
+}
+
+/// What [`Index::aside`] found.
+pub(super) struct Aside {
+    pub items: Vec<(ArchiveEntry, Item)>,
+    pub damage: Option<String>,
 }
 
 /// Preserve the original name bytes alongside this single, portable
@@ -785,29 +791,19 @@ impl<'a> Index<'a> {
         self.entries.drain(..).zip(self.items.drain(..)).collect()
     }
 
-    /// List something only to look at it. The result is where the data of each
-    /// file starts and how long it is, for the files that have any. A file that
-    /// is compressed has the place `u64::MAX`.
-    pub fn places(
+    /// List something only to look at it, and take it out again.
+    pub fn aside(
         &mut self,
         list: impl FnOnce(&mut Self) -> Result<(), ArchiveError>,
-    ) -> Result<HashSet<(u64, u64)>, ArchiveError> {
+    ) -> Result<Aside, ArchiveError> {
         let (source, input) = (Arc::clone(&self.source), self.input.clone());
         let (map, retained) = (self.payload_map_bytes, self.retained);
         let result = list(self);
-        let found = self.take();
+        let damage = self.damage.take();
+        let items = self.take();
         (self.source, self.input, self.payload_map_bytes) = (source, input, map);
-        let places = found
-            .into_iter()
-            .filter(|(row, item)| row.kind == EntryKind::File && item.size != 0)
-            .map(|(_, item)| match item.parts.first() {
-                Some(Piece::Source(span)) => (span.at, item.size),
-                Some(Piece::Packed(_)) => (u64::MAX, item.size),
-                _ => (0, item.size),
-            })
-            .collect();
         self.retained = retained;
-        result.map(|()| places)
+        result.map(|()| Aside { items, damage })
     }
 
     /// Take out everything listed so far. The result is the name and size of
