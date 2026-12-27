@@ -32,15 +32,15 @@ use super::super::inputs::{
     record::{LinkNotes, Record},
     scan_new_disk,
 };
-use super::super::{InputLimits, PlannedInput};
+use super::super::{CreateFormat, InputLimits, InputSkip, ItemNote, LeftOut, PlannedInput};
 
 use super::super::inputs::tape::Tape;
 
 use super::super::clock::local_zone;
-use super::super::creation::CreationGuard;
 use super::super::creation::parts::{
     PartsTarget, PublishedParts, check_room, joined, publish, write_through,
 };
+use super::super::creation::{CreationGuard, time_note};
 use super::super::destination::DestinationParent;
 pub(super) use super::super::free_space::SpaceChecked;
 use super::super::metadata_policy::{
@@ -185,9 +185,9 @@ macro_rules! create_policy {
 
 /// What a new USTAR keeps, and what it cannot hold.
 pub const USTAR_CREATE_POLICY: MetadataPolicy = create_policy!(
-    "USTAR holds names up to 255 bytes split at a folder (100 without one), link targets up to 100 bytes, files under 8 GiB and modification times in whole seconds from 1970 to 2242; anything else is refused before writing. Each entry keeps its modification time and Unix permissions. Owners are written as 0; other times, ACLs and extended attributes are not stored.",
+    "USTAR holds names up to 255 bytes split at a folder (100 without one), link targets up to 100 bytes, files under 8 GiB and modification times in whole seconds from 1970 to 2242; anything else is a problem of the plan. Each entry keeps its modification time and Unix permissions. Owners are written as 0; other times, ACLs and extended attributes are not stored.",
     create_rules!(
-        "Stored in whole seconds from 1970 to 2242; a time outside them is refused before writing."
+        "Stored in whole seconds from 1970 to 2242; a time outside them is refused, or gets the nearest one if problems are skipped."
     ),
 );
 
@@ -364,6 +364,41 @@ fn number(block: &mut Block, range: (usize, usize), value: i64, gnu: bool) -> bo
     gnu && put_base256(field, value)
 }
 
+/// What of a member has no room in the header of USTAR.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum UstarMisfit {
+    Name,
+    LinkTarget,
+    Size,
+}
+
+impl UstarMisfit {
+    /// What is wrong, for a sentence that starts with the name of the item.
+    const fn of_item(self) -> &'static str {
+        match self {
+            Self::Name => {
+                "is longer than USTAR allows (100 bytes, or 255 split at a folder); choose PAX or GNU"
+            }
+            Self::LinkTarget => {
+                "is a link with a target longer than USTAR's 100 bytes; choose PAX or GNU"
+            }
+            Self::Size => "is 8 GiB or larger, more than USTAR holds; choose PAX or GNU",
+        }
+    }
+}
+
+fn ustar_misfit(spec: &MemberSpec<'_>) -> Option<UstarMisfit> {
+    if ustar_split(spec.name).is_none() {
+        Some(UstarMisfit::Name)
+    } else if spec.link.len() > 100 {
+        Some(UstarMisfit::LinkTarget)
+    } else if spec.kind == SpecKind::File && spec.size > octal_max(12) {
+        Some(UstarMisfit::Size)
+    } else {
+        None
+    }
+}
+
 /// Every header record of a member in `variant`, or why the variant cannot
 /// hold it.
 pub(super) fn member_headers(
@@ -385,27 +420,14 @@ pub(super) fn member_headers(
     let link = spec.link;
     match variant {
         TarVariant::Ustar => {
-            let (prefix, name) = ustar_split(spec.name).ok_or_else(|| {
-                format!(
-                    "{} is longer than USTAR allows (100 bytes, or 255 split at a folder); choose PAX or GNU",
-                    text(spec.name)
-                )
-            })?;
+            if let Some(misfit) = ustar_misfit(spec) {
+                return Err(format!("{} {}", text(spec.name), misfit.of_item()));
+            }
+            let (prefix, name) = ustar_split(spec.name).unwrap_or_default();
             block[..name.len()].copy_from_slice(name);
             block[345..345 + prefix.len()].copy_from_slice(prefix);
-            if link.len() > 100 {
-                return Err(format!(
-                    "the link {} has a target longer than USTAR's 100 bytes; choose PAX or GNU",
-                    text(spec.name)
-                ));
-            }
             block[157..157 + link.len()].copy_from_slice(link);
-            if !number(&mut block, (124, 12), size as i64, false) || size > i64::MAX as u64 {
-                return Err(format!(
-                    "{} is 8 GiB or larger, more than USTAR holds; choose PAX or GNU",
-                    text(spec.name)
-                ));
-            }
+            number(&mut block, (124, 12), size as i64, false);
             if !number(&mut block, (136, 12), spec.mtime.seconds, false) {
                 return Err(format!(
                     "the modification time of {} is outside USTAR's 1970 to 2242; choose PAX or GNU",
@@ -587,25 +609,70 @@ fn modified(time: Option<SystemTime>) -> Timestamp {
 }
 
 fn spec<'a>(entry: &'a Planned<'_>, variant: TarVariant) -> MemberSpec<'a> {
-    let mut mtime = modified(entry.input.modified);
+    input_spec(&entry.name, entry.input, variant)
+}
+
+fn input_spec<'a>(name: &'a str, input: &'a StagedInput, variant: TarVariant) -> MemberSpec<'a> {
+    let mut mtime = modified(input.modified);
     if variant != TarVariant::Pax {
         mtime.nanos = 0;
     }
+    if variant == TarVariant::Ustar {
+        mtime.seconds = mtime.seconds.clamp(0, USTAR_LAST_SECOND);
+    }
     MemberSpec {
-        name: entry.name.as_bytes(),
-        kind: if entry.input.directory {
+        name: name.as_bytes(),
+        kind: if input.directory {
             SpecKind::Directory
-        } else if entry.input.link.is_some() {
+        } else if input.link.is_some() {
             SpecKind::Link
         } else {
             SpecKind::File
         },
-        link: entry.input.link.as_deref().unwrap_or_default().as_bytes(),
-        size: entry.input.size,
-        mode: entry.input.mode,
+        link: input.link.as_deref().unwrap_or_default().as_bytes(),
+        size: input.size,
+        mode: input.mode,
         mtime,
         extended: false,
     }
+}
+
+/// The last time a USTAR header holds, in the year 2242.
+const USTAR_LAST_SECOND: i64 = octal_max(12) as i64;
+
+/// The time as a USTAR header holds it, if it does.
+pub(in crate::archive) fn ustar_time(time: SystemTime) -> Option<i64> {
+    let seconds = modified(Some(time)).seconds;
+    (0..=USTAR_LAST_SECOND)
+        .contains(&seconds)
+        .then_some(seconds)
+}
+
+/// Why USTAR cannot hold `item`, apart from its time.
+pub(in crate::archive) fn ustar_problem(item: &PlannedInput) -> Option<String> {
+    let spec = input_spec(&item.path, item.staged()?, TarVariant::Ustar);
+    ustar_misfit(&spec).map(|misfit| misfit.of_item().to_owned())
+}
+
+/// Refuse a time that USTAR cannot hold, unless the user takes the nearest.
+fn check_time(
+    entry: &Planned<'_>,
+    options: &TarWriteOptions,
+    skip_problems: bool,
+) -> Result<(), ArchiveError> {
+    if skip_problems
+        || options.variant != TarVariant::Ustar
+        || entry
+            .input
+            .modified
+            .is_none_or(|time| ustar_time(time).is_some())
+    {
+        return Ok(());
+    }
+    Err(ArchiveError::Unsupported(format!(
+        "the modification time of {} is outside USTAR's 1970 to 2242; choose PAX or GNU, or skip problems to store the nearest time",
+        entry.name
+    )))
 }
 
 fn check_compression(options: &TarWriteOptions) -> Result<(), ArchiveError> {
@@ -665,6 +732,7 @@ fn planned<'a>(
     }
     for entry in &planned {
         cancel.check()?;
+        check_time(entry, options, skip_problems)?;
         member_headers(options.variant, &spec(entry, options.variant))
             .map_err(ArchiveError::Unsupported)?;
     }
@@ -848,6 +916,9 @@ struct WritePlan<'a> {
     links: usize,
     bytes: u64,
     skipped: usize,
+    /// What a scan without a review found. The review of a plan has it.
+    left_out: Vec<LeftOut>,
+    notes: Vec<ItemNote>,
 }
 
 impl<'a> WritePlan<'a> {
@@ -863,6 +934,8 @@ impl<'a> WritePlan<'a> {
             entries: Items::Document(entries),
             bytes: summary.bytes,
             skipped: summary.skipped,
+            left_out: Vec::new(),
+            notes: Vec::new(),
         }
     }
 
@@ -879,15 +952,25 @@ impl<'a> WritePlan<'a> {
         let mut problem = None;
         let mut unsupported = None;
         let (mut count, mut folders, mut links, mut skipped) = (0, 0, 0, 0);
+        let (mut left_out, mut changed) = (Vec::new(), Vec::new());
+        let format = CreateFormat::Tar(*options);
         let mut bytes = 0_u64;
         let spill = rows.can_spill();
-        let mut accept = |item: PlannedInput| {
+        let mut accept = |mut item: PlannedInput| {
             cancel.check()?;
+            if options.variant == TarVariant::Ustar
+                && let Some(reason) = ustar_problem(&item)
+            {
+                item.leave_out(InputAction::Skip {
+                    reason: InputSkip::NotStorable { reason },
+                });
+            }
             if let InputAction::Skip { reason } = &item.action {
                 if !skip_problems && reason.is_problem() && problem.is_none() {
                     problem = Some(unavailable(&item, reason));
                 }
                 skipped += 1;
+                left_out.extend(item.left_out());
                 return Ok(());
             }
             let input = item
@@ -909,10 +992,18 @@ impl<'a> WritePlan<'a> {
             if problem.is_some() || unsupported.is_some() {
                 return Ok(());
             }
-            if let Err(reason) = member_headers(options.variant, &spec(&entry, options.variant)) {
-                unsupported = Some(ArchiveError::Unsupported(reason));
+            let checked = check_time(&entry, options, skip_problems).and_then(|()| {
+                member_headers(options.variant, &spec(&entry, options.variant))
+                    .map_err(ArchiveError::Unsupported)
+            });
+            if let Err(error) = checked {
+                unsupported = Some(error);
                 return Ok(());
             }
+            changed.extend(time_note(&format, input).map(|note| ItemNote {
+                path: item.path.clone(),
+                note,
+            }));
             notes.consider(&item, spill, cancel)?;
             let record = Record::from_disk(item)?;
             let heap = record.heap();
@@ -943,6 +1034,8 @@ impl<'a> WritePlan<'a> {
                 links,
                 bytes,
                 skipped,
+                left_out,
+                notes: changed,
             },
             target,
         ))
@@ -968,6 +1061,8 @@ fn write_tar<T>(
         links,
         bytes: bytes_total,
         skipped,
+        left_out,
+        notes,
     } = plan;
     let files = count - folders - links;
     let report_only = matches!(entries, Items::Report(..));
@@ -1058,6 +1153,8 @@ fn write_tar<T>(
             links,
             folders,
             skipped,
+            left_out,
+            notes,
             bytes_written,
             volumes: Vec::new(),
             recovery_volumes: Vec::new(),
@@ -1223,6 +1320,8 @@ pub(in crate::archive) fn create_parts(
             links: plan.links,
             folders: plan.folders,
             skipped: plan.skipped,
+            left_out: plan.left_out,
+            notes: plan.notes,
             bytes_written,
             volumes: published.paths,
             recovery_volumes: Vec::new(),

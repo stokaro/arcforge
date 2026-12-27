@@ -85,7 +85,7 @@ macro_rules! disk_inputs {
                 MetadataRule {
                     field: ModificationTime,
                     action: Transform,
-                    description: "Store UTC whole seconds and local DOS pairs where representable. DOS time has two-second precision. Missing times remain absent.",
+                    description: "Store UTC whole seconds and local DOS pairs. DOS time has two-second precision and gets the nearest time from 1980 to 2107; a time before 1970 or after January 2038 has its UTC value in the NTFS field. Missing times remain absent.",
                 },
                 MetadataRule {
                     field: Permissions,

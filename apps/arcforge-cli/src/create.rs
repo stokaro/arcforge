@@ -21,11 +21,12 @@ use arcforge_core::archive::tar::{TarVariant, TarWriteOptions};
 use arcforge_core::archive::wim::{WIM_CREATE_POLICY, WimWriteOptions};
 use arcforge_core::archive::{
     ArchiveError, BatchOutput, CreateBatchPlan, CreateFormat, CreateOptions, CreatePhase,
-    CreateProgress, CreateReport, CreatedFiles, InputFilter, InputLimits, InputPlan,
-    NewArchiveEncryption, NewArchiveInputs, NotOpened, StreamLimits, VolumeKind, VolumeOptions,
-    WorkPhase, WorkProgress, WorkProgressSink, ZipSizeMode, check_create_batch, check_creation,
-    create_and_open_archive, create_archive_batch_encrypted, create_archive_files, escape_display,
-    escape_message, plan_create_batch_with_names, plan_filtered_archive_inputs, volume_size_label,
+    CreateProgress, CreateReport, CreatedFiles, InputFilter, InputLimits, InputPlan, ItemNote,
+    LeftOut, NewArchiveEncryption, NewArchiveInputs, NotOpened, StreamLimits, VolumeKind,
+    VolumeOptions, WorkPhase, WorkProgress, WorkProgressSink, ZipSizeMode, check_create_batch,
+    check_creation, create_and_open_archive, create_archive_batch_encrypted, create_archive_files,
+    escape_display, escape_message, plan_create_batch_with_names, plan_filtered_archive_inputs,
+    volume_size_label,
 };
 
 use super::cli::args::Compression;
@@ -394,6 +395,7 @@ fn combined(request: &Request, output: &Path) -> Output {
     drop(progress);
     let mut shown = match &created {
         Ok(created) if request.json => {
+            let code = exit_code(created.report.is_complete());
             let snapshot = created.snapshot.as_ref();
             let mut data = serde_json::json!({
                 "snapshot_id": snapshot.ok().map(|snapshot| &snapshot.id),
@@ -407,7 +409,10 @@ fn combined(request: &Request, output: &Path) -> Output {
             if let Some(reason) = not_opened(created) {
                 data["not_opened"] = reason.to_string().into();
             }
-            request.json_output(serde_json::json!({"kind": "create", "data": data}))
+            Output {
+                code,
+                ..request.json_output(serde_json::json!({"kind": "create", "data": data}))
+            }
         }
         Ok(created) => show_created(
             request,
@@ -419,7 +424,9 @@ fn combined(request: &Request, output: &Path) -> Output {
     };
     if let Ok(created) = created {
         if let Some(reason) = not_opened(&created) {
-            shown.code = super::post_actions::EXIT_CODE;
+            if shown.code == 0 {
+                shown.code = super::post_actions::EXIT_CODE;
+            }
             if !request.json {
                 let _ = writeln!(
                     shown.text,
@@ -433,6 +440,52 @@ fn combined(request: &Request, output: &Path) -> Output {
         }
     }
     shown
+}
+
+/// 11 when the new archive misses something that was asked for, as for an
+/// extraction.
+fn exit_code(complete: bool) -> u8 {
+    if complete {
+        0
+    } else {
+        super::integrity::UNVERIFIED
+    }
+}
+
+/// A line for each item that is not in the archive, and for each that is
+/// there in another way than on disk.
+fn left_out_lines<'a>(
+    left_out: impl Iterator<Item = &'a LeftOut>,
+    notes: impl Iterator<Item = &'a ItemNote>,
+) -> String {
+    let mut text = String::new();
+    for item in left_out {
+        let _ = writeln!(
+            text,
+            "Skipped: {} ({})",
+            escape_display(&item.path),
+            escape_message(&item.reason.to_string())
+        );
+    }
+    for item in notes {
+        let _ = writeln!(
+            text,
+            "Changed: {} ({})",
+            escape_display(&item.path),
+            item.note
+        );
+    }
+    text
+}
+
+/// "The archive was created without 7 items.", if some are missing.
+fn missing_line(left_out: usize, archives: &str) -> String {
+    let items = match left_out {
+        0 => return String::new(),
+        1 => "1 item".to_owned(),
+        count => format!("{count} items"),
+    };
+    format!("{archives} without {items}. Each “Skipped” line above says why.\n")
 }
 
 /// Why the archive is there but was not opened, when this was tried.
@@ -584,12 +637,20 @@ fn show_created(
     for warning in warnings {
         let _ = writeln!(text, "Warning: {warning}");
     }
+    text.push_str(&left_out_lines(report.left_out.iter(), report.notes.iter()));
     if report.skipped != 0 {
         let _ = writeln!(text, "Skipped {} inputs.", report.skipped);
     }
     let _ = writeln!(text, "{}", policy);
     text.push_str(&warning_lines(&report.post_commit_warnings));
-    Output { code: 0, text }
+    text.push_str(&missing_line(
+        report.left_out.len(),
+        "The archive was created",
+    ));
+    Output {
+        code: exit_code(report.is_complete()),
+        text,
+    }
 }
 
 /// "3 files and 2 folders", with the links apart when the archive stores
@@ -793,16 +854,25 @@ fn separate(request: &Request, directory: &Path) -> Output {
     }
     match created {
         Ok(batch) if request.json => {
+            let code = exit_code(batch.left_out().next().is_none());
             let mut data = serde_json::to_value(batch).unwrap_or_default();
             data["encrypted"] = encryption.is_some().into();
             data["warnings"] = batch_warnings(&plan).into();
-            request.json_output(serde_json::json!({"kind": "create-batch", "data": data}))
+            Output {
+                code,
+                ..request.json_output(serde_json::json!({"kind": "create-batch", "data": data}))
+            }
         }
         Ok(batch) => {
             let mut text = String::new();
             if !batch.destination_verified {
                 text.push_str("The destination folder could no longer be verified. These are the paths used when saving.\n");
             }
+            let left_out = batch.left_out().count();
+            let missing = left_out_lines(
+                batch.left_out(),
+                batch.archives.iter().flat_map(|report| &report.notes),
+            );
             for report in batch.archives {
                 let volumes = match report.volumes.len() {
                     0 | 1 => String::new(),
@@ -822,11 +892,16 @@ fn separate(request: &Request, directory: &Path) -> Output {
             for warning in batch_warnings(&plan) {
                 let _ = writeln!(text, "Warning: {warning}");
             }
+            text.push_str(&missing);
             if batch.skipped != 0 {
                 let _ = writeln!(text, "Skipped {} inputs.", batch.skipped);
             }
             let _ = writeln!(text, "{}", batch.metadata_policy.summary);
-            Output { code: 0, text }
+            text.push_str(&missing_line(left_out, "The archives were created"));
+            Output {
+                code: exit_code(left_out == 0),
+                text,
+            }
         }
         Err(error) => archive_error(error, request.json),
     }

@@ -32,9 +32,9 @@ use super::zip_metadata::EntryTime;
 use super::zip_metadata::policy::CREATE_POLICY;
 use super::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken, EntryId,
-    EntryKind, ExtractionLimits, InputFilter, MetadataOperation, MetadataPolicy, MissingValue,
-    ModifiedTime, NameState, NewFolders, PasswordChange, StoredNames, StreamLimits,
-    ZipInputMetadata, ZipInputPermissions, ZipReplacementMetadata,
+    EntryKind, ExtractionLimits, InputFilter, ItemLimits, LeftOut, MetadataOperation,
+    MetadataPolicy, MissingValue, ModifiedTime, NameState, NewFolders, PasswordChange, StoredItems,
+    StoredNames, StreamLimits, ZipInputMetadata, ZipInputPermissions, ZipReplacementMetadata,
 };
 
 pub(super) mod record;
@@ -461,6 +461,14 @@ impl StagedInput {
         EntryTime::from_modified(self.modified, &self.zone)
     }
 
+    /// Whether the times of Windows, which start in 1601, hold its time.
+    pub(super) fn has_windows_time(&self) -> bool {
+        let first = std::time::Duration::from_secs(11_644_473_600);
+        let first = SystemTime::UNIX_EPOCH.checked_sub(first);
+        self.modified
+            .is_some_and(|time| first.is_none_or(|first| time >= first))
+    }
+
     pub(super) fn zip_metadata(&self) -> ZipInputMetadata {
         ZipInputMetadata {
             modification_time: self.zip_time().preview(self.modified.is_some()),
@@ -761,6 +769,10 @@ pub enum InputSkip {
     FilterUndecided {
         missing: Vec<MissingValue>,
     },
+    /// The format of the new archive cannot hold the item.
+    NotStorable {
+        reason: String,
+    },
 }
 
 impl std::fmt::Display for KeepReason {
@@ -836,6 +848,7 @@ impl std::fmt::Display for InputSkip {
                 "has no {}, which the filter needs",
                 MissingValue::names(missing)
             ),
+            Self::NotStorable { reason } => f.write_str(reason),
         }
     }
 }
@@ -855,6 +868,12 @@ impl InputSkip {
                 | Self::Filtered
                 | Self::Ignored
         )
+    }
+
+    /// Whether the archive misses something that the user asked for. A filter
+    /// and Freshen leave out what the user did not ask for.
+    pub fn is_loss(&self) -> bool {
+        !matches!(self, Self::NotInArchive | Self::Filtered | Self::Ignored)
     }
 }
 
@@ -929,9 +948,25 @@ impl PlannedInput {
 
     /// Why a format with `names` cannot store this item, if it would.
     fn name_problem(&self, names: StoredNames) -> Option<String> {
-        (self.action == InputAction::Add && (self.staged.is_some() || self.link.is_some()))
+        (self.is_added())
             .then(|| names.problem(&self.path))
             .flatten()
+    }
+
+    /// Whether the plan writes this item from disk as a new one.
+    fn is_added(&self) -> bool {
+        self.action == InputAction::Add && (self.staged.is_some() || self.link.is_some())
+    }
+
+    /// Why it is not in the new archive, if that is a loss.
+    pub(super) fn left_out(&self) -> Option<LeftOut> {
+        match &self.action {
+            InputAction::Skip { reason } if reason.is_loss() => Some(LeftOut {
+                path: self.path.clone(),
+                reason: reason.clone(),
+            }),
+            _ => None,
+        }
     }
 
     /// Do `action` instead, which adds or replaces nothing.
@@ -1165,6 +1200,21 @@ impl InputPlan {
         }
     }
 
+    /// Leave out what the format cannot hold for another reason than its
+    /// name. These are problems, too.
+    fn leave_out_unstorable(&mut self, limits: ItemLimits) {
+        for (at, reason) in limits.problems(&self.items) {
+            self.items[at].leave_out(InputAction::Skip {
+                reason: InputSkip::NotStorable { reason },
+            });
+        }
+    }
+
+    /// What the archive does not have although it was asked for.
+    pub fn left_out(&self) -> impl Iterator<Item = LeftOut> {
+        self.items.iter().filter_map(PlannedInput::left_out)
+    }
+
     /// Items that exist but cannot be added as asked.
     pub fn problems(&self) -> impl Iterator<Item = &PlannedInput> {
         self.items.iter().filter(
@@ -1272,14 +1322,14 @@ impl NewArchiveInputs {
     /// links; the other formats leave them out. A name that the format
     /// cannot store is a problem. The plan says why.
     pub fn for_format(&self, format: &super::CreateFormat) -> std::borrow::Cow<'_, Self> {
-        self.adapted(format.stores_links(), format.stored_names())
+        self.adapted(format.stored_items())
             .map_or(std::borrow::Cow::Borrowed(self), std::borrow::Cow::Owned)
     }
 
-    /// The plan for formats that store links, or not, and only `names`.
+    /// The plan for the formats that hold only `stored`.
     #[must_use]
-    pub fn for_formats_with(self, links: bool, names: StoredNames) -> Self {
-        self.adapted(links, names).unwrap_or(self)
+    pub fn for_formats_with(self, stored: StoredItems) -> Self {
+        self.adapted(stored).unwrap_or(self)
     }
 
     /// The plan without the files in `unreadable`, which has a reason for
@@ -1304,7 +1354,12 @@ impl NewArchiveInputs {
     }
 
     /// The changed plan, if a format with these rules changes it.
-    fn adapted(&self, links: bool, names: StoredNames) -> Option<Self> {
+    fn adapted(&self, stored: StoredItems) -> Option<Self> {
+        let StoredItems {
+            links,
+            names,
+            limits,
+        } = stored;
         let without_links = !links && self.0.has_links_to_leave_out();
         if !without_links
             && !self
@@ -1312,6 +1367,7 @@ impl NewArchiveInputs {
                 .items
                 .iter()
                 .any(|item| item.name_problem(names).is_some())
+            && limits.problems(&self.0.items).is_empty()
         {
             return None;
         }
@@ -1321,6 +1377,7 @@ impl NewArchiveInputs {
             self.0.clone()
         };
         plan.leave_out_names(names);
+        plan.leave_out_unstorable(limits);
         Some(Self(plan))
     }
 

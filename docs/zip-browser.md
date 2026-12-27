@@ -1973,8 +1973,9 @@ uses the same [ZIP modification time rules as updates](#staged-editing-save-and-
 A time that is not available leaves zero date and time fields in both ZIP
 headers, and some readers display a fallback date then. A time before 1980 or
 after 2107 gets the nearest one that the fields have, because some programs, such
-as Python scripts, stop at a date of zero.
-Devices, pipes, sockets and other unsupported inputs are reported as skips;
+as Python scripts, stop at a date of zero. Its exact value is in an extra field.
+Devices, pipes, sockets and other unsupported inputs are reported as
+[left out](#what-a-new-archive-leaves-out);
 symbolic links are stored as [links](#links-in-created-archives). `create --json`
 reports the verified format, file and folder counts, skipped inputs and output
 size. See the [independent verification](#verify-new-zip-creation).
@@ -1993,6 +1994,35 @@ archive and for files added to an open one. The review of added files and
 the view **Left Out** of New Archive show it, and nothing is written until it
 is left out with `--skip-problems`, or with **Create Anyway** in New Archive.
 ArcForge does not change the name.
+
+Some formats have no room for an item although its name is fine. USTAR has
+fields of a fixed length for paths, link targets and sizes, and a CAB holds
+paths of 255 bytes and no empty folder. Such an item is a problem of the plan
+as well, so the other files can be packed without it. A time that the format
+does not hold leaves nothing out: the nearest one is stored, in USTAR only with
+`--skip-problems`, and in a RAR 4 archive none.
+
+#### What a new archive leaves out
+
+The report of a creation names each item that is not in the archive, with the
+reason ([#1153](https://github.com/stokaro/arcforge/issues/1153)):
+
+- links where the format holds none, pipes, sockets and devices;
+- with `--skip-problems` or **Create Anyway**, what could not be read and what
+  the format cannot hold.
+
+It also names the items that are there in another way than on disk, such as one
+with the nearest time that the format holds.
+
+`afc create` writes a line for each and ends with exit code 11, as `extract`
+does. With `--json` they are in `report.left_out`, each with its `path` and
+`reason`, and in `report.notes`. With `--each`, each archive has its own list,
+and `left_out` beside `archives` has the inputs without an archive. The window
+names the first problem when the archive is done, and Activity has all of them.
+
+What an `--exclude` pattern, another filter or a `.gitignore` file leaves out is
+the choice of the user. It counts in `report.skipped` and does not change the
+exit code.
 
 #### Links in created archives
 
@@ -2536,12 +2566,17 @@ ArcForge never opens a device or pipe as a file input.
 The desktop review and CLI dry run show the ZIP modification time for
 each added or replaced input. Creates and updates use the same rules. The
 planner captures the time zone for the ZIP date fields, which cover 1980
-through 2107 at two-second precision. An extended timestamp records UTC for
-nonnegative signed 32-bit Unix seconds. A time before 1980 becomes 1 January
+through 2107 at two-second precision. An extended timestamp (0x5455) records UTC
+from 1970 to January 2038, the seconds that every reader takes the same way. For
+any other time since 1601 an NTFS field (0x000a) has the UTC value, which
+ArcForge and 7-Zip read ([#1153](https://github.com/stokaro/arcforge/issues/1153)).
+A time before 1980 becomes 1 January
 1980 in the date fields, and one after 2107 the last second of that year, 23:59:58
-on 31 December. The extended timestamp stays exact where it fits, and the review
-says `UTC only` or `the nearest one is written`. A time that is not available on
-disk leaves both fields absent.
+on 31 December: programs refuse or misread a date of zero. ArcForge takes the
+exact value for the list, for **Keep newer** and for restoring
+times. The review says `UTC only` for such a time. For a time before 1601 it says
+`the nearest one is written`. A time that is not available on
+disk leaves all of the fields absent.
 
 The list, the Inspector and the extraction review show a time recorded in UTC
 on the user's own clock, as Finder and File Explorer show a file's time, and so
@@ -2551,7 +2586,7 @@ because the archive does not say in which zone it is
 UTC: an entry with only a UTC time shows it with the mark `UTC`, and JSON has
 both fields in `modified_time`.
 
-JSON plan entries report `metadata.modification_time` with an `action` of `utc`, `dos_only`,
+JSON plan entries report `metadata.modification_time` with an `action` of `utc`,
 `unsupported_range` or `unknown`. `metadata.permissions` identifies the
 observed POSIX mode or read-only attribute. `metadata.disk_mode` is the
 projected mode to store. Creation and additions strip set-user-ID,

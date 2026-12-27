@@ -59,7 +59,9 @@ pub use write::{
     GNU_CREATE_POLICY, PAX_CREATE_POLICY, TarWriteOptions, USTAR_CREATE_POLICY, check_tar_creation,
     create_tar, create_tar_report,
 };
-pub(super) use write::{create_guarded, create_parts, new_tar_destination};
+pub(super) use write::{
+    create_guarded, create_parts, new_tar_destination, ustar_problem, ustar_time,
+};
 
 use input::{FileInput, PipeInput, ReadBudget, TarInput};
 use parse::{Damage, End, Listing, WalkBudget};

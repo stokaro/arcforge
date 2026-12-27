@@ -38,6 +38,7 @@ mod policy;
 mod session;
 mod write;
 pub use policy::CAB_CREATE_POLICY;
+pub(super) use policy::{EMPTY_FOLDER, name_problem};
 pub(super) use write::{check_creation, create_cabinet, create_parts, new_destination};
 pub(in crate::archive) mod set;
 #[cfg(test)]

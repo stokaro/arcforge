@@ -183,7 +183,7 @@ pub(super) const SEVENZ_PERMISSIONS: MetadataRule = MetadataRule {
 
 pub const SEVENZ_CREATE_POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Create,
-    "7z stores files and folders with their modification times and basic permissions. Ownership, ACLs, extended attributes and other times are not stored.",
+    "7z stores files and folders with their modification times and basic permissions. Links, ownership, ACLs, extended attributes and other times are not stored.",
     &[MetadataRuleGroup {
         scope: MetadataScope::DiskInputs,
         rules: &[

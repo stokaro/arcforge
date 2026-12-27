@@ -20,8 +20,8 @@ use crate::archive::stream::{
 use crate::archive::zip_metadata::policy::CREATE_POLICY;
 use crate::archive::{
     ArchiveError, CancellationToken, CreateFormat, CreateOptions, CreateProgress, CreateReport,
-    InputFilter, InputLimits, MetadataPolicy, NewArchiveEncryption, NewArchiveInputs, PlanSummary,
-    StreamLimits, check_creation_options,
+    InputFilter, InputLimits, LeftOut, MetadataPolicy, NewArchiveEncryption, NewArchiveInputs,
+    PlanSummary, StreamLimits, check_creation_options,
 };
 
 /// What each output of Separate Outputs is.
@@ -150,10 +150,24 @@ pub struct CreatedArchiveBatch {
     pub metadata_policy: MetadataPolicy,
     pub output: BatchOutput,
     pub archives: Vec<CreateReport>,
+    /// Everything that is in none of the archives, also what a filter leaves
+    /// out.
     pub skipped: usize,
+    /// The inputs that have no archive, with the reasons. What an archive
+    /// leaves out of its input is in its report.
+    pub left_out: Vec<LeftOut>,
     /// Whether the selected folder still resolved to the same directory
     /// when the operation ended. Report paths describe publication time.
     pub destination_verified: bool,
+}
+
+impl CreatedArchiveBatch {
+    /// What was asked for and is in none of the archives.
+    pub fn left_out(&self) -> impl Iterator<Item = &LeftOut> {
+        (self.archives.iter())
+            .flat_map(|report| &report.left_out)
+            .chain(&self.left_out)
+    }
 }
 
 /// Plan one `output` for each selected root, named after it with the
@@ -455,7 +469,8 @@ pub fn create_archive_batch_encrypted(
                 })
         };
         match result {
-            Ok((report, bytes_read)) => {
+            Ok((mut report, bytes_read)) => {
+                report.describe(inputs.preview(), &options.format);
                 remaining.max_read_bytes -= bytes_read;
                 reports.push(report);
             }
@@ -474,6 +489,12 @@ pub fn create_archive_batch_encrypted(
         output: plan.output,
         archives: reports,
         skipped,
+        left_out: plan
+            .archives()
+            .iter()
+            .filter(|planned| planned.filename.is_none())
+            .flat_map(|planned| planned.inputs.preview().left_out())
+            .collect(),
         destination_verified: target.verify_parent().is_ok(),
     })
 }

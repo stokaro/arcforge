@@ -439,6 +439,8 @@ fn write_image(
             links: 0,
             folders: folders.len(),
             skipped: inputs.preview().summary().skipped,
+            left_out: Vec::new(),
+            notes: Vec::new(),
             bytes_written: length,
             post_commit_warnings: warnings,
             volumes: Vec::new(),

@@ -124,7 +124,12 @@ impl Output {
 
     /// What is left of a confirmation with `--quiet`: the warnings, and what
     /// the actions after the work did when one of them failed.
-    fn quiet(mut self) -> Self {
+    fn quiet(self) -> Self {
+        self.quiet_but(&["Warning: "])
+    }
+
+    /// [`Self::quiet`], with the lines that start with one of `kept`.
+    fn quiet_but(mut self, kept: &[&str]) -> Self {
         let failed = match self.code {
             0 => "",
             post_actions::EXIT_CODE => self
@@ -135,7 +140,7 @@ impl Output {
         };
         let mut text: String = self.text[..self.text.len() - failed.len()]
             .lines()
-            .filter(|line| line.starts_with("Warning: "))
+            .filter(|line| kept.iter().any(|start| line.starts_with(start)))
             .map(|line| format!("{line}\n"))
             .collect();
         text.push_str(failed);
@@ -188,7 +193,10 @@ fn private(call: Private, stdout: &mut dyn Write) -> Output {
 fn dispatch(command: Command, stdout: &mut dyn Write) -> Output {
     use ArchiveOperation as Operation;
     let (operation, options) = match command {
-        Command::Create(create) => return create::run(*create),
+        Command::Create(create) => {
+            let kept = ["Warning: ", "Skipped: ", "Changed: "];
+            return with_result(create::run(*create), &kept, stdout);
+        }
         Command::Cleanup(cleanup) => return portable_cleanup::run(*cleanup),
         Command::Split(split) => return split_join::split(split),
         Command::Join(join) => return split_join::join(join),
@@ -287,20 +295,31 @@ fn dispatch(command: Command, stdout: &mut dyn Write) -> Output {
         operation,
         ArchiveOperation::Extract | ArchiveOperation::ExportMessage
     );
-    if writes && output.code == integrity::UNVERIFIED {
-        let text = if style::quiet() && !envelope::json_requested() {
-            Output {
-                code: post_actions::EXIT_CODE,
-                ..output
-            }
-            .quiet()
-            .text
-        } else {
-            output.text
-        };
-        return integrity::emit(stdout, &text, integrity::UNVERIFIED, String::new());
+    if writes {
+        with_result(output, &["Warning: "], stdout)
+    } else {
+        output
     }
-    output
+}
+
+/// `output` of a command that did its work. One that left something out ends
+/// with 11, and its report belongs on stdout as that of any other. With
+/// `--quiet` the lines that start with one of `kept` are left.
+fn with_result(output: Output, kept: &[&str], stdout: &mut dyn Write) -> Output {
+    if output.code != integrity::UNVERIFIED {
+        return output;
+    }
+    let text = if style::quiet() && !envelope::json_requested() {
+        Output {
+            code: post_actions::EXIT_CODE,
+            ..output
+        }
+        .quiet_but(kept)
+        .text
+    } else {
+        output.text
+    };
+    integrity::emit(stdout, &text, integrity::UNVERIFIED, String::new())
 }
 
 fn version(json: bool) -> Output {

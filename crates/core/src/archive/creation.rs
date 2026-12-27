@@ -3,18 +3,22 @@
 mod batch;
 mod controls;
 mod cut;
+mod left_out;
 mod opening;
 pub(in crate::archive) mod parts;
 pub(in crate::archive) mod volumes;
 
 pub use batch::*;
 pub use controls::{CompressionPlan, WriterControl};
+pub(super) use left_out::time_note;
+pub use left_out::{ItemNote, LeftOut, NoteKind};
 pub use opening::{NotOpened, create_and_open_archive};
 pub use volumes::{
     MAX_SPLIT_ZIP_VOLUME_SIZE, MIN_VOLUME_SIZE, VOLUME_SIZES, VolumeEstimate, VolumeKind,
     VolumeOptions, earlier_volumes, volume_size_label,
 };
 
+use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 use std::path::Path;
 
@@ -27,7 +31,7 @@ use super::tar::TarWriteOptions;
 use super::wim::WimWriteOptions;
 use super::{
     ArchiveError, ArchivePassword, ArchiveSnapshot, CancellationToken, DownloadMark,
-    FormatCapabilities, NewArchiveInputs, StreamLimits,
+    FormatCapabilities, NewArchiveInputs, PlannedInput, StreamLimits,
 };
 
 type PublicationCheck<'a> = dyn FnMut(u64) -> Result<(), ArchiveError> + 'a;
@@ -141,6 +145,68 @@ impl StoredNames {
     }
 }
 
+/// What a format can hold of the items on a disk, apart from their names.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ItemLimits {
+    #[default]
+    None,
+    /// USTAR has fields of a fixed length for paths, link targets and sizes.
+    Ustar,
+    /// A cabinet has no records of folders, and paths of 255 bytes.
+    Cabinet,
+}
+
+impl ItemLimits {
+    /// The items that a new archive cannot hold, by their places in `items`,
+    /// and why.
+    pub(super) fn problems(self, items: &[PlannedInput]) -> Vec<(usize, String)> {
+        let written = || (items.iter().enumerate()).filter(|(_, item)| item.staged().is_some());
+        match self {
+            Self::None => Vec::new(),
+            Self::Ustar => written()
+                .filter_map(|(at, item)| Some((at, super::tar::ustar_problem(item)?)))
+                .collect(),
+            Self::Cabinet => {
+                let mut problems: Vec<_> = written()
+                    .filter(|(_, item)| !item.directory)
+                    .filter_map(|(at, item)| Some((at, super::cab::name_problem(&item.path)?)))
+                    .collect();
+                let long: BTreeSet<_> = problems.iter().map(|&(at, _)| at).collect();
+                // The folders that a path of a file implies.
+                let mut implied = BTreeSet::new();
+                for (_, item) in
+                    written().filter(|(at, item)| !item.directory && !long.contains(at))
+                {
+                    let mut rest = item.path.as_str();
+                    while let Some(end) = rest.rfind('/') {
+                        rest = &rest[..end];
+                        if !implied.insert(rest) {
+                            break;
+                        }
+                    }
+                }
+                problems.extend(
+                    written()
+                        .filter(|(_, item)| {
+                            item.directory && !implied.contains(item.path.trim_end_matches('/'))
+                        })
+                        .map(|(at, _)| (at, super::cab::EMPTY_FOLDER.to_owned())),
+                );
+                problems
+            }
+        }
+    }
+}
+
+/// What a format can hold of a plan. Formats with the same rules share a plan.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct StoredItems {
+    /// Whether it stores symbolic links as links.
+    pub links: bool,
+    pub names: StoredNames,
+    pub limits: ItemLimits,
+}
+
 /// The container a creation writes.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
@@ -203,6 +269,21 @@ impl CreateFormat {
             Self::Wim(_) => StoredNames::Windows,
             Self::SevenZip(options) if options.self_extracting => StoredNames::Windows,
             Self::Zip | Self::Stream(_) | Self::SevenZip(_) | Self::Tar(_) => StoredNames::Any,
+        }
+    }
+
+    /// What a new archive in this format holds of a plan.
+    pub const fn stored_items(self) -> StoredItems {
+        StoredItems {
+            links: self.stores_links(),
+            names: self.stored_names(),
+            limits: match self {
+                Self::Tar(options) if matches!(options.variant, super::tar::TarVariant::Ustar) => {
+                    ItemLimits::Ustar
+                }
+                Self::Cab => ItemLimits::Cabinet,
+                _ => ItemLimits::None,
+            },
         }
     }
 
@@ -364,7 +445,13 @@ pub struct CreateReport {
     /// Symbolic links stored as links, which only ZIP and TAR store.
     pub links: usize,
     pub folders: usize,
+    /// Everything of the plan that is not in the archive, also what a filter
+    /// leaves out.
     pub skipped: usize,
+    /// What was asked for and is not in the archive, with the reasons.
+    pub left_out: Vec<LeftOut>,
+    /// The items that are in the archive in another way than on disk.
+    pub notes: Vec<ItemNote>,
     pub bytes_written: u64,
     pub post_commit_warnings: Vec<String>,
     /// Every file of an archive in several, in order; empty for one file.
@@ -638,18 +725,15 @@ pub fn create_archive_files(
     super::capabilities::require_creating()?;
     check_encryption(options, encryption)?;
     check_volumes(inputs, options)?;
-    if options.volumes.is_some() {
-        return create_in_parts(
-            inputs,
-            destination,
-            options,
-            encryption,
-            limits,
-            cancel,
-            progress,
-        );
-    }
-    create_one_file(
+    // A format that cannot hold an item leaves it out: links, names, and what
+    // else its records have no room for.
+    let inputs = &*inputs.for_format(&options.format);
+    let create = if options.volumes.is_some() {
+        create_in_parts
+    } else {
+        create_one_file
+    };
+    let mut created = create(
         inputs,
         destination,
         options,
@@ -657,7 +741,9 @@ pub fn create_archive_files(
         limits,
         cancel,
         progress,
-    )
+    )?;
+    created.report.describe(inputs.preview(), &options.format);
+    Ok(created)
 }
 
 impl From<CreatedArchive> for CreatedFiles {
@@ -684,7 +770,6 @@ fn create_in_parts(
 ) -> Result<CreatedFiles, ArchiveError> {
     let started = std::time::Instant::now();
     let place = parts::PartsTarget::new(destination, options)?;
-    let written = &*inputs.for_format(&options.format);
     let files = |report, metadata_policy| CreatedFiles {
         report,
         metadata_policy,
@@ -693,7 +778,7 @@ fn create_in_parts(
     match &options.format {
         CreateFormat::Zip => {
             super::provider::check_zip_creation(
-                written,
+                inputs,
                 options,
                 encryption.is_some(),
                 limits,
@@ -701,7 +786,7 @@ fn create_in_parts(
             )?;
             let policy = super::zip_metadata::policy::CREATE_POLICY;
             let (report, snapshot, _) = super::provider::create_zip_parts(
-                written, &place, options, encryption, limits, started, cancel, progress,
+                inputs, &place, options, encryption, limits, started, cancel, progress,
             )?;
             Ok(CreatedFiles {
                 snapshot: snapshot.ok_or(NotOpened::NotAsked),
@@ -709,7 +794,7 @@ fn create_in_parts(
             })
         }
         CreateFormat::SevenZip(sevenz) => super::sevenz::create_parts(
-            written,
+            inputs,
             &place,
             sevenz,
             encryption,
@@ -720,7 +805,7 @@ fn create_in_parts(
         )
         .map(|report| files(report, super::sevenz::SEVENZ_CREATE_POLICY)),
         CreateFormat::Stream(stream) => super::stream::create_stream_parts(
-            written,
+            inputs,
             &place,
             stream,
             options.skip_problems,
@@ -729,9 +814,9 @@ fn create_in_parts(
         )
         .map(|report| files(report, super::stream::STREAM_CREATE_POLICY)),
         CreateFormat::Tar(tar) => {
-            check_created_entries(written, limits, "TAR creation")?;
+            check_created_entries(inputs, limits, "TAR creation")?;
             super::tar::create_parts(
-                written,
+                inputs,
                 &place,
                 tar,
                 options.skip_problems,
@@ -742,7 +827,7 @@ fn create_in_parts(
             .map(|report| files(report, tar.variant.create_policy()))
         }
         CreateFormat::Cab => super::cab::create_parts(
-            written,
+            inputs,
             &place,
             options.skip_problems,
             limits,
@@ -752,7 +837,7 @@ fn create_in_parts(
         .map(|report| files(report, super::cab::CAB_CREATE_POLICY)),
         // The volumes of a RAR are in its own options.
         CreateFormat::Wim(_) | CreateFormat::Rar(_) => {
-            cut::check_one_file(&place, written, options)?;
+            cut::check_one_file(&place, inputs, options)?;
             let one_file = CreateOptions {
                 volumes: None,
                 ..options.clone()
@@ -776,9 +861,6 @@ fn create_one_file(
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(CreateProgress),
 ) -> Result<CreatedFiles, ArchiveError> {
-    // A format that does not store links leaves them out, and its report
-    // counts them as skipped.
-    let inputs = &*inputs.for_format(&options.format);
     let created = match &options.format {
         CreateFormat::Rar(rar) => {
             check_created_entries(inputs, limits, "RAR creation")?;

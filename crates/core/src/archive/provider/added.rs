@@ -64,7 +64,7 @@ fn times_and_mode_match(
     let mut dos_time = [0; 4];
     dos_time[..2].copy_from_slice(&time.dos_time.to_le_bytes());
     dos_time[2..].copy_from_slice(&time.dos_date.to_le_bytes());
-    entry.modified_time.utc_seconds == time.utc_seconds().map(i64::from)
+    entry.modified_time.utc_seconds == time.utc_seconds()
         && record.local.header[10..14] == dos_time
         && record.raw.header[12..16] == dos_time
         && entry.unix_mode == Some(unix_mode)

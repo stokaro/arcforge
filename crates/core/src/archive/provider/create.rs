@@ -226,6 +226,8 @@ pub(in crate::archive) fn create_guarded(
         links,
         folders,
         skipped: inputs.preview().summary().skipped,
+        left_out: Vec::new(),
+        notes: Vec::new(),
         bytes_written,
         post_commit_warnings,
         volumes: Vec::new(),

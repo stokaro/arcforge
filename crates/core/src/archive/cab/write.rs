@@ -24,14 +24,13 @@ use super::super::{
 };
 use super::checksum::block_checksum;
 use super::format::{BLOCK_SIZE, NAME_IS_UTF8, SIGNATURE};
-use super::policy::CAB_CREATE_POLICY;
+use super::policy::{CAB_CREATE_POLICY, MAX_NAME_BYTES};
 use super::{CabProvider, CabSession, bytes, read_cabinet, read_cabinet_of};
 
 /// CFHEADER and a single CFFOLDER.
 const FILE_TABLE_AT: u32 = 44;
 const FILE_RECORD_BYTES: u64 = 16;
 const BLOCK_HEADER_BYTES: u64 = 8;
-const MAX_NAME_BYTES: usize = 255;
 const MAX_FOLDER_BYTES: u64 = u16::MAX as u64 * BLOCK_SIZE as u64;
 const MAX_CABINET_BYTES: u64 = i32::MAX as u64;
 
@@ -400,6 +399,8 @@ pub(in crate::archive) fn create_parts(
             links: 0,
             folders: plan.folders.len(),
             skipped: inputs.preview().summary().skipped,
+            left_out: Vec::new(),
+            notes: Vec::new(),
             bytes_written: plan.cabinet_size.into(),
             post_commit_warnings: published.warnings,
             volumes: published.paths,
@@ -509,6 +510,8 @@ fn write_cabinet(
             links: 0,
             folders: plan.folders.len(),
             skipped: inputs.preview().summary().skipped,
+            left_out: Vec::new(),
+            notes: Vec::new(),
             bytes_written: u64::from(plan.cabinet_size),
             post_commit_warnings: warnings,
             volumes: Vec::new(),

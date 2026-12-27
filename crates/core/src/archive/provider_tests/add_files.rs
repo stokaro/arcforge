@@ -203,9 +203,12 @@ fn saved_zip_uses_the_times_reviewed_for_added_and_replaced_files() {
         ),
         (
             "replace.txt",
-            ZipInputTime::UnsupportedRange,
+            ZipInputTime::Utc {
+                utc_seconds: 7_258_118_400,
+                has_dos_date: false,
+            },
             ModifiedTime {
-                utc_seconds: None,
+                utc_seconds: Some(7_258_118_400),
                 dos_seconds: Some(4_354_819_198),
             },
         ),

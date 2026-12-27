@@ -20,7 +20,7 @@ use arcforge_core::archive::{
     IntegrityMode, ListingFormat, ListingLimits, ListingReport, ListingRequest, ModifiedTime,
     NameProvenance, NameResolution, NameState, NewFolders, NotOpened, OpenPhase, OpenProgress,
     OpenProgressSink, PasswordChange, PlanSummary, RenameTarget, ReviewPoint, Reviewed, SaveTarget,
-    StagedFiles, StoredNames, StreamLimits, WorkPhase, WorkProgress, WorkProgressSink,
+    StagedFiles, StoredItems, StreamLimits, WorkPhase, WorkProgress, WorkProgressSink,
     WrittenNames, archive_properties, check_create_batch_options, check_creation_options,
     check_staged_files, create_archive_batch_encrypted, export_listing_with_progress,
     extract_archive_reviewed, plan_copy, plan_create_batch_with_names,
@@ -1231,11 +1231,9 @@ pub(super) enum Task {
         /// Plan for a RAR archive or a stream, which has no write limits,
         /// rather than for a ZIP.
         unlimited: bool,
-        /// Store symbolic links as links, for a ZIP or TAR; another format
-        /// leaves them out.
-        links: bool,
-        /// The names the format can store.
-        names: StoredNames,
+        /// What the format can hold: a ZIP or TAR has links, and some formats
+        /// refuse a name or an empty folder.
+        stored: StoredItems,
         /// Which of the files go in, with what Git ignores left out or not.
         filter: Option<arcforge_core::archive::FilterRules>,
         gitignore: bool,
@@ -2685,8 +2683,7 @@ pub(super) fn execute(
             sources,
             separate,
             unlimited,
-            links,
-            names,
+            stored,
             filter,
             gitignore,
             name_pattern,
@@ -2726,7 +2723,7 @@ pub(super) fn execute(
             } else {
                 let inputs =
                     plan_filtered_archive_inputs(sources, filter, &input_limits, &request.cancel)?
-                        .for_formats_with(*links, *names)
+                        .for_formats_with(*stored)
                         .leaving_out(&unread);
                 let summary = inputs.preview().summary();
                 (CreationPlan::Combined(Arc::new(inputs)), summary)

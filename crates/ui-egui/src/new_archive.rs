@@ -34,7 +34,7 @@ use arcforge_core::archive::preset::{
 use arcforge_core::archive::{
     ArchiveError, ArchivePassword, BatchOutput, CreateBatchPlan, CreateFormat, CreatePhase,
     CreateProgress, CreateReport, CreatedArchiveBatch, FilterRules, InputPlan, NewArchiveInputs,
-    NotOpened, PlanSummary, StoredNames, escape_display,
+    NotOpened, PlanSummary, StoredItems, escape_display,
 };
 use arcforge_core::settings::{Settings, ZipWriteProfile};
 use arcforge_core::{BuildVariant, EditionFeature};
@@ -195,8 +195,8 @@ struct PlanKey {
     each: Option<BatchOutput>,
     /// Only a ZIP has write limits.
     limits: Option<ZipWriteProfile>,
-    links: bool,
-    names: StoredNames,
+    /// What the format can hold of the files.
+    stored: StoredItems,
     filter: Option<FilterRules>,
     gitignore: bool,
     name_pattern: Option<NamePattern>,
@@ -424,8 +424,7 @@ impl NewArchive {
                 .each()
                 .then(|| BatchOutput::of(&format).unwrap_or_default()),
             limits: (format == CreateFormat::Zip).then_some(self.write_profile),
-            links: format.stores_links(),
-            names: format.stored_names(),
+            stored: format.stored_items(),
             filter: self.draft.filter.clone(),
             gitignore: self.draft.gitignore,
             name_pattern: self
@@ -1425,8 +1424,7 @@ impl ArchiveWorkspace {
             sources: key.sources.to_vec(),
             separate: key.each,
             unlimited: key.limits.is_none(),
-            links: key.links,
-            names: key.names,
+            stored: key.stored,
             filter: key.filter.clone(),
             gitignore: key.gitignore,
             name_pattern: key.name_pattern.clone(),
@@ -2210,6 +2208,11 @@ impl ArchiveWorkspace {
                 super::counted(batch.skipped as u64, "item", "items")
             );
         }
+        let left_out = contents::left_out_text(batch.left_out());
+        if let Some(text) = &left_out {
+            message.push(' ');
+            message.push_str(text);
+        }
         let flush_failed = batch
             .archives
             .iter()
@@ -2240,7 +2243,7 @@ impl ArchiveWorkspace {
                 .map(|report| report.destination)
                 .collect(),
             message,
-            flush_failed || !batch.destination_verified || !links.is_empty(),
+            flush_failed || !batch.destination_verified || !links.is_empty() || left_out.is_some(),
         );
     }
 
@@ -2361,10 +2364,7 @@ impl ArchiveWorkspace {
             .filter(|order| order.options.format.stores_links())
             .map(|order| order.inputs.link_warnings())
             .unwrap_or_default();
-        let left_out = creation
-            .as_ref()
-            .and_then(|creation| creation.order.as_ref())
-            .and_then(|order| contents::left_out_text(&order.inputs));
+        let left_out = contents::left_out_text(report.left_out.iter());
         match view {
             Ok((document, rows)) if self.next_generation() => {
                 self.reset_document_view();
@@ -2414,6 +2414,9 @@ impl ArchiveWorkspace {
             "Created {created} · {contents} · {}",
             super::format_bytes(report.bytes_written)
         );
+        if !report.left_out.is_empty() {
+            let _ = write!(self.status, " · {} left out", report.left_out.len());
+        }
         if !report.recovery_volumes.is_empty() {
             let _ = write!(
                 self.status,

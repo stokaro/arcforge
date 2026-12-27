@@ -16,19 +16,17 @@ pub(super) const UTC_DATE_FORMAT: &str = "%Y-%m-%d %H:%M:%S UTC";
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum ZipInputTime {
+    /// The time in UTC, in an extended timestamp, or in an NTFS field when
+    /// it is before 1970 or after January 2038.
     Utc {
-        utc_seconds: u32,
+        utc_seconds: i64,
         /// Whether the DOS fields hold this time too. They get the nearest one
         /// that they can hold otherwise.
         has_dos_date: bool,
     },
-    /// Local civil time with the ZIP format's two-second precision.
-    DosOnly {
-        date: u16,
-        time: u16,
-    },
-    /// The source supplied a time beyond the writer's supported fields. The
-    /// nearest one that the DOS fields can hold is written.
+    /// The source supplied a time beyond the writer's supported fields, such
+    /// as one before 1601. The nearest one that the DOS fields can hold is
+    /// written.
     UnsupportedRange,
     Unknown,
 }
@@ -40,8 +38,7 @@ impl fmt::Display for ZipInputTime {
                 utc_seconds,
                 has_dos_date,
             } => {
-                let date =
-                    Timestamp::from_second(i64::from(utc_seconds)).map_err(|_| fmt::Error)?;
+                let date = Timestamp::from_second(utc_seconds).map_err(|_| fmt::Error)?;
                 write!(
                     output,
                     "Modification time {}",
@@ -52,16 +49,6 @@ impl fmt::Display for ZipInputTime {
                 }
                 Ok(())
             }
-            Self::DosOnly { date, time } => write!(
-                output,
-                "Modification time {:04}-{:02}-{:02} {:02}:{:02}:{:02} (local ZIP time)",
-                1980 + (date >> 9),
-                (date >> 5) & 0x0f,
-                date & 0x1f,
-                time >> 11,
-                (time >> 5) & 0x3f,
-                (time & 0x1f) * 2,
-            ),
             Self::UnsupportedRange => output.write_str(
                 "Modification time outside the supported ZIP range, the nearest one is written",
             ),
@@ -206,6 +193,37 @@ fn write_extra_label(output: &mut fmt::Formatter<'_>, id: u16) -> fmt::Result {
     write!(output, "{label} ({id:#06x})")
 }
 
+/// The moment that an extra field records in UTC.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum UtcTime {
+    /// Seconds since 1970 in the nonnegative signed range that readers accept
+    /// for 0x5455.
+    Extended(u32),
+    /// Steps of 100 nanoseconds since 1601, for a time outside that range
+    /// (#1153). ArcForge and 7-Zip read the NTFS field.
+    Ntfs(u64),
+}
+
+/// 100-nanosecond steps in a second, and from 1601 to 1970.
+const TICKS: i128 = 10_000_000;
+const UNIX_EPOCH_TICKS: i128 = 11_644_473_600 * TICKS;
+
+impl UtcTime {
+    fn of(timestamp: Timestamp) -> Option<Self> {
+        let nanos = timestamp.as_nanosecond();
+        if nanos >= 0
+            && let Ok(seconds) = i32::try_from(timestamp.as_second())
+        {
+            return u32::try_from(seconds).ok().map(Self::Extended);
+        }
+        // Zero is no time in this field.
+        u64::try_from(nanos.div_euclid(100) + UNIX_EPOCH_TICKS)
+            .ok()
+            .filter(|&ticks| ticks != 0)
+            .map(Self::Ntfs)
+    }
+}
+
 /// The fields written by creation and rewrite. The DOS fields are 0 for a
 /// time that nobody knows.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -214,7 +232,7 @@ pub(super) struct EntryTime {
     pub(super) dos_date: u16,
     /// The DOS fields hold the nearest time that they can, not this one.
     nearest: bool,
-    unix_time: Option<u32>,
+    utc: Option<UtcTime>,
 }
 
 impl EntryTime {
@@ -224,7 +242,7 @@ impl EntryTime {
         dos_time: 0,
         dos_date: 1 << 5 | 1,
         nearest: false,
-        unix_time: None,
+        utc: None,
     };
 
     /// 23:59:58 on the last day of 2107, the last one.
@@ -232,7 +250,7 @@ impl EntryTime {
         dos_time: 23 << 11 | 59 << 5 | 29,
         dos_date: 127 << 9 | 12 << 5 | 31,
         nearest: false,
-        unix_time: None,
+        utc: None,
     };
 
     pub(super) fn from_modified(modified: Option<SystemTime>, zone: &TimeZone) -> Self {
@@ -241,7 +259,7 @@ impl EntryTime {
                 dos_time: 0,
                 dos_date: 0,
                 nearest: false,
-                unix_time: None,
+                utc: None,
             };
         };
         // A date of 0 is no date: some programs refuse the archive for it.
@@ -269,15 +287,11 @@ impl EntryTime {
         } else {
             (Self::LATEST.dos_time, Self::LATEST.dos_date)
         });
-        // Use the nonnegative signed range accepted by ZIP readers for 0x5455.
-        let unix_time = i32::try_from(timestamp.as_second())
-            .ok()
-            .and_then(|seconds| u32::try_from(seconds).ok());
         Self {
             dos_time,
             dos_date,
             nearest: fields.is_none(),
-            unix_time,
+            utc: UtcTime::of(timestamp),
         }
     }
 
@@ -285,24 +299,23 @@ impl EntryTime {
         (self.dos_date, self.dos_time)
     }
 
-    pub(super) fn utc_seconds(self) -> Option<u32> {
-        self.unix_time
+    pub(super) fn utc_seconds(self) -> Option<i64> {
+        self.utc.map(|time| match time {
+            UtcTime::Extended(seconds) => i64::from(seconds),
+            UtcTime::Ntfs(ticks) => (i128::from(ticks) - UNIX_EPOCH_TICKS).div_euclid(TICKS) as i64,
+        })
     }
 
-    fn has_dos_date(self) -> bool {
+    /// Whether the DOS fields hold this time and not the nearest one.
+    pub(super) fn has_dos_date(self) -> bool {
         self.dos_date != 0 && !self.nearest
     }
 
     pub(super) fn preview(self, disk_time_exists: bool) -> ZipInputTime {
-        if let Some(utc_seconds) = self.unix_time {
+        if let Some(utc_seconds) = self.utc_seconds() {
             ZipInputTime::Utc {
                 utc_seconds,
                 has_dos_date: self.has_dos_date(),
-            }
-        } else if self.has_dos_date() {
-            ZipInputTime::DosOnly {
-                date: self.dos_date,
-                time: self.dos_time,
             }
         } else if disk_time_exists {
             ZipInputTime::UnsupportedRange
@@ -311,17 +324,34 @@ impl EntryTime {
         }
     }
 
-    /// The 0x5455 extra field with only the modification time, if any.
+    /// The extra field with the exact time, if any: 0x5455 with only the
+    /// modification time, or NTFS (0x000a). That one has a place for the times
+    /// of the last access and of the creation, which get the same value.
     pub(super) fn extra(&self) -> Vec<u8> {
-        let Some(unix_time) = self.unix_time else {
-            return Vec::new();
-        };
-        let mut extra = Vec::with_capacity(9);
-        extra.extend_from_slice(&0x5455_u16.to_le_bytes());
-        extra.extend_from_slice(&5_u16.to_le_bytes());
-        extra.push(1);
-        extra.extend_from_slice(&unix_time.to_le_bytes());
-        extra
+        match self.utc {
+            None => Vec::new(),
+            Some(UtcTime::Extended(seconds)) => {
+                let mut extra = Vec::with_capacity(9);
+                extra.extend_from_slice(&0x5455_u16.to_le_bytes());
+                extra.extend_from_slice(&5_u16.to_le_bytes());
+                extra.push(1);
+                extra.extend_from_slice(&seconds.to_le_bytes());
+                extra
+            }
+            Some(UtcTime::Ntfs(ticks)) => {
+                let mut extra = Vec::with_capacity(36);
+                extra.extend_from_slice(&0x000a_u16.to_le_bytes());
+                extra.extend_from_slice(&32_u16.to_le_bytes());
+                extra.extend_from_slice(&[0; 4]);
+                // Attribute 1 has the three times.
+                extra.extend_from_slice(&1_u16.to_le_bytes());
+                extra.extend_from_slice(&24_u16.to_le_bytes());
+                for _ in 0..3 {
+                    extra.extend_from_slice(&ticks.to_le_bytes());
+                }
+                extra
+            }
+        }
     }
 }
 
@@ -391,5 +421,49 @@ mod tests {
                 "{description}"
             );
         }
+    }
+
+    /// The NTFS field as a reader finds it: the time in whole seconds and the
+    /// ticks of 100 nanoseconds of each of the three times.
+    #[test]
+    fn a_time_that_the_extended_timestamp_cannot_hold_goes_into_the_ntfs_field() {
+        use std::time::{Duration, UNIX_EPOCH};
+        let before = |seconds, nanos| UNIX_EPOCH - Duration::new(seconds, nanos);
+        let after = |seconds, nanos| UNIX_EPOCH + Duration::new(seconds, nanos);
+        let zone = TimeZone::UTC;
+        for (time, seconds, dos_date) in [
+            // 1960, the last half second of 1969, 2040 and 2110.
+            (before(315_619_200, 0), -315_619_200, 1 << 5 | 1),
+            (before(0, 500_000_000), -1, 1 << 5 | 1),
+            (
+                after(2_208_988_800, 250_000_000),
+                2_208_988_800,
+                60 << 9 | 1 << 5 | 1,
+            ),
+            (
+                after(4_418_064_000, 0),
+                4_418_064_000,
+                127 << 9 | 12 << 5 | 31,
+            ),
+        ] {
+            let entry = EntryTime::from_modified(Some(time), &zone);
+            assert_eq!(entry.dos_date, dos_date, "{seconds}");
+            assert_eq!(entry.utc_seconds(), Some(seconds));
+            let extra = entry.extra();
+            assert_eq!(extra.len(), 36);
+            assert_eq!(
+                super::super::provider::extra_utc_seconds(&extra),
+                Some(seconds)
+            );
+            assert_eq!(extra[12..20], extra[20..28]);
+            assert_eq!(extra[12..20], extra[28..36]);
+        }
+        let known = EntryTime::from_modified(Some(after(1_000, 5)), &zone);
+        assert_eq!(known.extra().len(), 9);
+        assert_eq!(known.utc_seconds(), Some(1_000));
+        // Before 1601 there is no field for it.
+        let old = EntryTime::from_modified(Some(before(20_000_000_000, 0)), &zone);
+        assert_eq!(old.preview(true), ZipInputTime::UnsupportedRange);
+        assert!(old.extra().is_empty());
     }
 }

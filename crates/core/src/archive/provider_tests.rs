@@ -56,6 +56,7 @@ mod inno;
 mod installer;
 mod integrity;
 mod interrupted_saves;
+mod left_out;
 mod local_name_evidence;
 mod local_names;
 mod methods;

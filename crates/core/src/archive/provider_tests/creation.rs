@@ -392,7 +392,7 @@ fn a_disk_time_that_the_dos_fields_cannot_hold_gets_the_nearest_one() {
     assert_eq!(
         saved.snapshot.entry(1).unwrap().modified_time,
         ModifiedTime {
-            utc_seconds: None,
+            utc_seconds: Some(late_seconds as i64),
             // 31 December 2107, 23:59:58.
             dos_seconds: Some(4_354_819_198),
         }
@@ -408,8 +408,11 @@ fn a_disk_time_that_the_dos_fields_cannot_hold_gets_the_nearest_one() {
         reopened.entry(0).unwrap().modified.as_deref(),
         Some("1970-01-01 00:16:40 UTC")
     );
-    let late = reopened.entry(1).unwrap().modified.as_deref();
-    assert!(late.is_some_and(|text| text.starts_with("2107-12-31 23:59:58")));
+    // The exact time, and not the nearest one of the DOS fields.
+    assert_eq!(
+        reopened.entry(1).unwrap().modified.as_deref(),
+        Some("2200-01-01 00:00:00 UTC")
+    );
 }
 
 #[test]

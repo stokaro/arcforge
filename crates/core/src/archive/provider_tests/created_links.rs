@@ -677,9 +677,9 @@ fn long_and_non_ascii_targets_use_the_records_of_each_variant() {
     let output = archive.directory.join("ustar.tar");
     let error = create(&plan, &output, &tar(TarVariant::Ustar, None)).unwrap_err();
     assert!(
-        error.to_string().contains(
-            "the link root/long has a target longer than USTAR's 100 bytes; choose PAX or GNU"
-        ),
+        error
+            .to_string()
+            .contains("is a link with a target longer than USTAR's 100 bytes; choose PAX or GNU"),
         "{error}"
     );
     assert!(!output.exists());

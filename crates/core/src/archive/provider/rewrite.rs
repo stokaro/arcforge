@@ -2953,17 +2953,17 @@ mod new_directory_tests {
             late.time.dos_datetime(),
             (127 << 9 | 12 << 5 | 31, 23 << 11 | 59 << 5 | 29)
         );
-        assert_eq!(late.time.utc_seconds(), None);
+        assert_eq!(late.time.utc_seconds(), Some(7_258_118_400));
     }
 
     #[test]
-    fn the_extended_timestamp_is_left_out_after_2038() {
+    fn a_time_after_2038_goes_into_the_ntfs_field() {
         let folder = record(2_200_000_000, &TimeZone::UTC);
-        assert_eq!(folder.time.utc_seconds(), None);
-        assert!(folder.time.extra().is_empty());
+        assert_eq!(folder.time.utc_seconds(), Some(2_200_000_000));
         let mut central = Vec::new();
-        assert_eq!(folder.write_central(&mut central, 0).unwrap(), 46 + 2);
-        assert_eq!(&central[30..32], &[0, 0]);
+        assert_eq!(folder.write_central(&mut central, 0).unwrap(), 46 + 2 + 36);
+        assert_eq!(&central[30..32], &[36, 0]);
+        assert_eq!(&central[48..50], &[0x0a, 0]);
         assert_eq!(record(1_000, &TimeZone::UTC).time.extra().len(), 9);
     }
 }

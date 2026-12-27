@@ -711,6 +711,8 @@ pub(in crate::archive) fn create_zip_parts(
             links,
             folders,
             skipped: inputs.preview().summary().skipped,
+            left_out: Vec::new(),
+            notes: Vec::new(),
             bytes_written,
             post_commit_warnings: published.warnings,
             volumes: published.paths,

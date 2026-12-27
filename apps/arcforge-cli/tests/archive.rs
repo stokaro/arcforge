@@ -96,6 +96,18 @@ fn success(output: Output) -> Value {
     serde_json::from_slice(&output.stdout).expect("structured success")
 }
 
+/// The result of a command that left something out, which ends with 11.
+fn incomplete(output: Output) -> Value {
+    assert_eq!(
+        output.status.code(),
+        Some(11),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stderr.is_empty());
+    serde_json::from_slice(&output.stdout).expect("a structured result")
+}
+
 fn extract(archive: &Path, destination: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_afc"))
         .arg("extract")
@@ -2241,6 +2253,8 @@ mod volumes;
 
 #[path = "archive/layouts.rs"]
 mod layouts;
+#[path = "archive/left_out.rs"]
+mod left_out;
 
 #[path = "archive/recovery.rs"]
 mod recovery;
@@ -2814,7 +2828,7 @@ fn create_requires_explicit_skipping_and_valid_compression_options() {
     let rejected = archive_failure(execute(&[]));
     assert_eq!(rejected["data"]["error"]["kind"], "input_unavailable");
     assert!(!output.exists());
-    let created = success(execute(&["--skip-problems"]));
+    let created = incomplete(execute(&["--skip-problems"]));
     assert_eq!(created["data"]["report"]["skipped"], 1);
     assert_eq!(created["data"]["report"]["files"], 1);
 }
