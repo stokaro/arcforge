@@ -5,9 +5,10 @@
 use std::io::{Cursor, Read, Seek};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use arcforge_core::archive::{ArchiveError, CancellationToken, EntryPreviewRange};
-use uturis_base::{Error, LimitKind, Limits, Stop};
+use uturis_base::{Error, LimitKind, Limits, NotShown, Stop};
 use uturis_picture::{Format, Picture, PictureFile, Pixels, Request};
 
 const MAX_INPUT_BYTES: usize = super::jobs::EXTENDED_PREVIEW_BYTES as usize;
@@ -16,6 +17,12 @@ const MIB: u64 = 1024 * 1024;
 /// The largest raster decoded whole. A larger JPEG, PNG or TIFF is reduced
 /// while it is decoded.
 const MAX_DECODED_BYTES: u64 = 96 * MIB;
+/// Only the first page or frame is shown, but the decoder follows the list of
+/// all of them.
+const MAX_FRAMES: u32 = 1_000_000;
+/// The most time for one small picture. A file of a few hundred kilobytes can
+/// have billions of pixels, and the other pictures wait for it.
+const THUMBNAIL_TIME: Duration = Duration::from_secs(5);
 
 /// A decoded image for the preview.
 #[derive(Clone, Debug)]
@@ -79,7 +86,8 @@ pub(super) fn decode(
 }
 
 /// The image within `side` pixels, or at its own size when it is smaller.
-/// None when the bytes are not an image this build decodes.
+/// None when the bytes are not an image this build decodes, when it takes too
+/// long, or when much of it is missing: a small picture has no place to say so.
 pub(super) fn thumbnail(
     bytes: &[u8],
     name: &str,
@@ -87,8 +95,24 @@ pub(super) fn thumbnail(
     cancel: &CancellationToken,
 ) -> Option<egui::ColorImage> {
     let format = Format::detect(bytes, format_of_name(name))?;
-    let source = Cursor::new(bytes);
-    let picture = read(source, format, side, &limits(format), cancel).ok()?;
+    let stop = Stop::from_flag(cancel.shared_flag()).with_time_limit(THUMBNAIL_TIME);
+    small_picture(bytes, format, side, &stop)
+}
+
+fn small_picture(bytes: &[u8], format: Format, side: u32, stop: &Stop) -> Option<egui::ColorImage> {
+    let mut file = PictureFile::from_bytes(bytes, Some(format), &limits(format), stop).ok()?;
+    let request = Request::within(side).with_gaps();
+    let picture = file.decode(&request, stop).ok()?;
+    let missing = picture.not_shown.iter().map(|it| match *it {
+        NotShown::Rows {
+            missing, at_least, ..
+        } => missing.unwrap_or(at_least),
+        _ => 0,
+    });
+    let missing = missing.max().unwrap_or(0);
+    if missing > 0 && missing > file.info(0, stop).ok()?.height / 10 {
+        return None;
+    }
     Some(color_image(&picture))
 }
 
@@ -129,6 +153,7 @@ fn limits(format: Format) -> Limits {
     let mut limits = Limits::default();
     limits.input_bytes = MAX_INPUT_BYTES as u64;
     limits.decoder_bytes = MAX_DECODED_BYTES;
+    limits.frames = MAX_FRAMES;
     if format != Format::Jpeg {
         // The bytes are the limit, so a gray scan can have more pixels than a
         // color image. A JPEG keeps the limit of 24 megapixels, because its
@@ -181,6 +206,13 @@ impl Failure {
                 "Image preview exceeds the {} MiB entry limit.",
                 MAX_INPUT_BYTES as u64 / MIB
             ),
+            (
+                Error::Limit {
+                    kind: LimitKind::Frames,
+                    ..
+                },
+                _,
+            ) => format!("This {name} file has too many pages or frames for the preview. {ELSEWHERE}"),
             // The decoder can only decode it whole.
             (
                 Error::Limit {
@@ -207,6 +239,9 @@ impl Failure {
             }
             (_, Some([0, _] | [_, 0])) => {
                 "The image has no pixels: its width or height is 0.".into()
+            }
+            (Error::EndMissing, _) => {
+                "The file ends too early, and nothing of the image can be shown. Its bytes remain available in Hex.".into()
             }
             _ if format.is_read_in_parts() => format!(
                 "{name} data could not be decoded. The original bytes remain available in Hex."
@@ -410,6 +445,24 @@ mod tests {
     }
 
     #[test]
+    fn a_jpeg_with_a_wrong_byte_near_its_start_is_shown_with_a_note() {
+        let good = encoded(64, 48, ImageFormat::Jpeg);
+        let pixels = decode(&good, None).unwrap().unwrap();
+        // The first segment gets a marker that nobody uses.
+        let mut photo = good;
+        photo[3] = 0xa0;
+        let decoded = super::decode(&photo, None, None, &CancellationToken::new());
+        let decoded = decoded.expect("recognized").expect("shown");
+        assert_eq!(decoded.image.pixels(), pixels.pixels());
+        assert_eq!(
+            decoded.note.as_deref(),
+            Some("The image is damaged: a part of it can be missing or wrong.")
+        );
+        let small = thumbnail(&photo, "photo.jpg", 48, &CancellationToken::new());
+        assert_eq!(small.unwrap().resolution(), [48, 36]);
+    }
+
+    #[test]
     fn previews_a_full_size_jpeg_as_a_bounded_thumbnail() {
         let photo = encoded(4032, 3024, ImageFormat::Jpeg);
         let preview = decode(&photo, Some("photo.jpg")).unwrap().unwrap();
@@ -559,8 +612,92 @@ mod tests {
             .and_then(|note| note.strip_suffix(" rows are missing."))
             .unwrap_or_else(|| panic!("{note}"));
         assert!((20..=44).contains(&rows.parse().unwrap()), "{note}");
-        let small = thumbnail(png, "cut.png", 16, &CancellationToken::new());
-        assert_eq!(small.expect("a small picture").resolution(), [16, 16]);
+    }
+
+    #[test]
+    fn a_small_picture_is_shown_only_if_little_of_it_is_missing() {
+        let pixels = image::RgbImage::from_fn(64, 200, |x, y| {
+            image::Rgb([(x * 37 + y * 101) as u8, (x * y) as u8, (x ^ (y * 7)) as u8])
+        });
+        for format in [ImageFormat::Png, ImageFormat::Jpeg] {
+            let mut bytes = Cursor::new(Vec::new());
+            pixels.write_to(&mut bytes, format).unwrap();
+            let bytes = bytes.into_inner();
+            let small = |percent: usize| {
+                let cut = &bytes[..bytes.len() * percent / 100];
+                let decoded = super::decode(cut, None, None, &CancellationToken::new());
+                let decoded = decoded.expect("recognized").expect("shows what is left");
+                let small = thumbnail(cut, "a", 20, &CancellationToken::new());
+                (decoded.note, small.map(|small| small.resolution()))
+            };
+            assert_eq!(small(100), (None, Some([6, 20])), "{format:?}");
+            let (note, few) = small(96);
+            assert!(note.is_some(), "{format:?}");
+            assert_eq!(few, Some([6, 20]), "{format:?}, {note:?}");
+            let (note, many) = small(70);
+            assert!(note.is_some(), "{format:?}");
+            assert_eq!(many, None, "{format:?}, {note:?}");
+        }
+    }
+
+    #[test]
+    fn a_small_picture_that_takes_too_long_is_left_out() {
+        let png = encoded(300, 200, ImageFormat::Png);
+        let late = Stop::new().with_time_limit(Duration::ZERO);
+        assert!(small_picture(&png, Format::Png, 48, &late).is_none());
+        let small = small_picture(&png, Format::Png, 48, &Stop::new());
+        assert_eq!(small.unwrap().resolution(), [48, 32]);
+    }
+
+    #[test]
+    fn the_first_of_very_many_pages_is_shown() {
+        const PAGES: usize = 10_001;
+        // The same frame many times between the head and the last byte.
+        let one = encoded(4, 4, ImageFormat::Gif);
+        let colors = 3 << ((one[10] & 7) + 1);
+        assert_ne!(one[10] & 0x80, 0, "the head has a table of colors");
+        let (head, frame) = one[..one.len() - 1].split_at(13 + colors);
+        let gif = [head, &frame.repeat(PAGES), b"\x3b"].concat();
+
+        let mut tiff = Cursor::new(Vec::new());
+        let mut encoder = tiff::encoder::TiffEncoder::new(&mut tiff).unwrap();
+        for page in 0..PAGES {
+            let gray = [if page == 0 { 7 } else { 200 }; 16];
+            encoder
+                .write_image::<tiff::encoder::colortype::Gray8>(4, 4, &gray)
+                .unwrap();
+        }
+
+        for (bytes, color) in [
+            (gif.as_slice(), egui::Color32::from_rgb(30, 120, 210)),
+            (tiff.get_ref(), egui::Color32::from_gray(7)),
+        ] {
+            let shown = decode(bytes, None).expect("recognized").expect("decoded");
+            assert_eq!(shown.pixels(), vec![color; 16]);
+        }
+    }
+
+    #[test]
+    fn an_error_says_what_is_wrong() {
+        let message = |error, format| Failure { error, size: None }.message(format);
+        let frames = Error::Limit {
+            kind: LimitKind::Frames,
+            most: MAX_FRAMES.into(),
+            needed: None,
+        };
+        assert_eq!(
+            message(frames, Format::Gif),
+            "This GIF file has too many pages or frames for the preview. Open it in your default image app or view the bytes in Hex."
+        );
+        // Only the start of a file is there, without a row of the image.
+        for format in [ImageFormat::Png, ImageFormat::Bmp] {
+            let bytes = encoded(64, 64, format);
+            assert_eq!(
+                decode(&bytes[..20], None).expect("recognized").unwrap_err(),
+                "The file ends too early, and nothing of the image can be shown. Its bytes remain available in Hex.",
+                "{format:?}"
+            );
+        }
     }
 
     #[test]

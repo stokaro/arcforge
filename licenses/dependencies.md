@@ -1913,7 +1913,7 @@ Apache License
 
 ## 10. Apache License 2.0 (Apache-2.0)
 
-Applies to: `ab_glyph@0.2.32`, `ab_glyph_rasterizer@0.1.10`, `accesskit_winit@0.34.2`, `constant_time_eq@0.4.2`, `constant_time_eq@0.6.2`, `dunce@1.0.5`, `gl_generator@0.14.0`, `khronos_api@3.1.0`, `owned_ttf_parser@0.25.3`.
+Applies to: `ab_glyph@0.2.33`, `ab_glyph_rasterizer@0.1.10`, `accesskit_winit@0.34.2`, `constant_time_eq@0.4.2`, `constant_time_eq@0.6.2`, `dunce@1.0.5`, `gl_generator@0.14.0`, `khronos_api@3.1.0`, `owned_ttf_parser@0.25.3`.
 
 Standard SPDX terms; original source notices are retained in the companion inventory.
 
