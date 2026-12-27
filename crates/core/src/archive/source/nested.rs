@@ -405,7 +405,10 @@ fn open_split_zip(
     };
     let name = set.name().to_owned();
     let source: Arc<dyn ReadSource> = Arc::new(set);
-    let snapshot = open_detected(registry, source, &name, path, None, request)?;
+    // It is read where it is in every case, not only when it is new.
+    let mut request = request.clone();
+    request.in_place = false;
+    let snapshot = open_detected(registry, source, &name, path, None, &request)?;
     // The snapshot holds the directory now. An open that failed gives its
     // charge back, so a reading started again charges it once.
     charge.keep();
