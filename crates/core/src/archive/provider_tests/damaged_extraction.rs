@@ -61,8 +61,9 @@ fn a_damaged_file_of_a_zip_is_left_out_with_every_method() {
 }
 
 /// The local header of a file repeats what the directory says of it. One that
-/// says something else about the data is a damaged file, and one with another
-/// name is a reason to stop.
+/// says something else about the data is a damaged file. One with another name
+/// is no reason to stop (#1156): the file gets the name of the directory, its
+/// data is checked, and the report says that there are two names.
 #[test]
 fn a_file_with_a_damaged_local_header_is_left_out() {
     let bytes = corpus("7zip-plain.zip");
@@ -80,15 +81,34 @@ fn a_file_with_a_damaged_local_header_is_left_out() {
     let mut changed = bytes.clone();
     changed[start + 30] ^= 0x04;
     let file = TempArchive::new(&changed);
-    let result = extract_archive(
-        &file.open(),
-        &ExtractionSelection::All,
-        &file.directory.join("out"),
-        &ExtractionLimits::default(),
-        &CancellationToken::new(),
-        &mut |_| {},
+    let snapshot = file.open();
+    let extract = |names| {
+        extract_archive_with(
+            &snapshot,
+            &ExtractionSelection::All,
+            &file.directory.join("out"),
+            &ExtractionOptions {
+                names,
+                ..ExtractionOptions::default()
+            },
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+    };
+    let refused = extract(NameChoice::Stop);
+    assert!(refused.is_err() && !file.directory.join("out").exists());
+    let report = extract(NameChoice::Change).unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+    let guessed = &report.guessed_names;
+    assert_eq!(guessed.len(), 1);
+    assert_eq!(
+        (guessed[0].entry_id, guessed[0].two_names),
+        (entry.id, true)
     );
-    assert!(result.is_err() && !file.directory.join("out").exists());
+    let written = file.directory.join("out").join(&entry.name.display);
+    assert_eq!(fs::metadata(written).unwrap().len(), entry.size);
 
     // The key length of WinZip AES, in a field of its own.
     let bytes = corpus("7zip-aes256.zip");
