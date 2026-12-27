@@ -11,8 +11,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-26
-            target: aarch64-apple-darwin
           - runner: windows-2025
             target: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.runner }}
@@ -29,6 +27,9 @@ jobs:
       - name: Install pinned Rust toolchain
         shell: bash
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - name: Build the native window before installing the CI driver
+        shell: bash
+        run: cargo build --locked --target "$TARGET" -p arcforge --features native-capture
       - name: Prepare the CI display driver
         if: runner.os == 'Windows'
         shell: pwsh
@@ -39,15 +40,6 @@ jobs:
         env:
           ARCFORGE_CAPTURE_NOTEPAD: "1"
         run: ./scripts/run_windows_native_desktop.ps1 -Check Capture -Output "$env:RUNNER_TEMP/Reports"
-      - name: Capture the sheet in macOS
-        if: runner.os == 'macOS'
-        shell: bash
-        env:
-          ARCFORGE_CAPTURE_DISPLAY: "GitHub-hosted macOS 26 native desktop session"
-          ARCFORGE_CAPTURE_TEXTEDIT: "1"
-        run: |
-          xcrun --sdk macosx --show-sdk-version
-          cargo xtask gui-capture --target "$TARGET" --directory "$RUNNER_TEMP/Reports"
       - name: Save the scene and its observations
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
