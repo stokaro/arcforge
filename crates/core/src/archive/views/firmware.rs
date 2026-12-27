@@ -28,14 +28,27 @@ fn invalid(why: &str) -> ArchiveError {
     ArchiveError::InvalidArchive(format!("Invalid UEFI file: {why}"))
 }
 
-fn word(b: &[u8], at: usize) -> usize {
-    u16::from_le_bytes([b[at], b[at + 1]]).into()
+/// The number of up to eight bytes at `at`, if `b` has them.
+fn number<const N: usize>(b: &[u8], at: usize) -> Option<u64> {
+    let bytes = b.get(at..)?.first_chunk::<N>()?;
+    let high = bytes.iter().rev();
+    Some(high.fold(0, |value, byte| value << 8 | u64::from(*byte)))
 }
-fn size24(b: &[u8], at: usize) -> usize {
-    u32::from_le_bytes([b[at], b[at + 1], b[at + 2], 0]) as usize
+fn word(b: &[u8], at: usize) -> Option<usize> {
+    number::<2>(b, at).map(|value| value as usize)
 }
-fn dword(b: &[u8], at: usize) -> u32 {
-    super::index::le32(b, at) as u32
+fn size24(b: &[u8], at: usize) -> Option<usize> {
+    number::<3>(b, at).map(|value| value as usize)
+}
+fn dword(b: &[u8], at: usize) -> Option<u32> {
+    number::<4>(b, at).map(|value| value as u32)
+}
+fn qword(b: &[u8], at: usize) -> Option<u64> {
+    number::<8>(b, at)
+}
+/// The GUID at the start of `b`, if there are enough bytes.
+fn guid(b: &[u8]) -> Option<String> {
+    b.get(..16).map(super::index::guid)
 }
 fn sum(b: &[u8]) -> u8 {
     b.iter().copied().fold(0, u8::wrapping_add)

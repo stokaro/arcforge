@@ -1,9 +1,8 @@
 //! Volumes and the files in them, as in the Platform Initialization
 //! specification, volume 3.
-use super::super::index::{guid, le64};
 use super::{
-    ArchiveError, FormatDetail, From, HEADER, Reader, Region, Span, dword, invalid, size24, sum,
-    word,
+    ArchiveError, FormatDetail, From, HEADER, Reader, Region, Span, dword, guid, invalid, qword,
+    size24, sum, word,
 };
 use std::sync::Arc;
 
@@ -54,18 +53,22 @@ pub(super) struct Header {
 impl Header {
     /// Read the header at the start of `b`, which can be cut behind it.
     pub fn parse(b: &[u8]) -> Result<Self, ArchiveError> {
-        if b.len() < HEADER - 16 || &b[40..44] != b"_FVH" {
+        let fields = || {
+            let marked = b.get(40..44)? == b"_FVH";
+            let numbers = (qword(b, 32)?, word(b, 48)?, word(b, 52)?, dword(b, 44)?);
+            marked.then_some((b.get(16..32)?, numbers, *b.get(55)?))
+        };
+        let Some((id, (len, size, extended, attributes), revision)) = fields() else {
             return Err(invalid("no volume header"));
-        }
-        let kind = match &b[16..32] {
+        };
+        let kind = match id {
             id if id == FFS2 => Kind::Files { version: 2 },
             id if id == FFS3 => Kind::Files { version: 3 },
             id if id == VARIABLES => Kind::Variables,
             _ => Kind::Other,
         };
-        let (len, size) = (le64(b, 32), word(b, 48));
         let len = usize::try_from(len).map_err(|_| invalid("volume length"))?;
-        if size < HEADER || size % 2 != 0 || size > len || !matches!(b[55], 1 | 2) {
+        if size < HEADER || size % 2 != 0 || size > len || !matches!(revision, 1 | 2) {
             return Err(invalid("volume header length"));
         }
         let mut wrong = Vec::new();
@@ -76,19 +79,21 @@ impl Header {
             if !sound {
                 wrong.push("the checksum of the volume header does not match");
             }
-            if blocks(&header[56..]) != Some(len as u64) {
+            if header.get(56..).and_then(blocks) != Some(len as u64) {
                 wrong.push("the block map has another length than the volume");
             }
         }
+        let system = guid(id).unwrap_or_default();
         let mut start = size.next_multiple_of(8);
         let mut id = None;
         // The first revision has no extended header.
-        let extended = if b[55] == 2 { word(b, 52) } else { 0 };
+        let extended = if revision == 2 { extended } else { 0 };
         if extended != 0 {
             match b.get(extended..extended + 20) {
                 Some(more) if extended >= size => {
-                    id = Some(guid(more));
-                    let end = extended.saturating_add(dword(more, 16) as usize);
+                    id = guid(more);
+                    let more = dword(more, 16).unwrap_or(u32::MAX);
+                    let end = extended.saturating_add(more as usize);
                     if end <= len {
                         start = end.next_multiple_of(8);
                     } else {
@@ -104,10 +109,10 @@ impl Header {
             kind,
             len,
             start,
-            erased: if dword(b, 44) & 0x800 != 0 { 0xff } else { 0 },
-            system: guid(&b[16..]),
+            erased: if attributes & 0x800 != 0 { 0xff } else { 0 },
+            system,
             id,
-            revision: b[55],
+            revision,
             sound,
             wrong,
         })
@@ -155,7 +160,7 @@ impl Header {
 fn blocks(map: &[u8]) -> Option<u64> {
     let mut total = 0u64;
     for pair in map.as_chunks::<8>().0 {
-        match (dword(pair, 0), dword(pair, 4)) {
+        match (dword(pair, 0)?, dword(pair, 4)?) {
             (0, 0) => return Some(total),
             (count, len) => total = total.checked_add(u64::from(count) * u64::from(len))?,
         }
@@ -166,28 +171,33 @@ fn blocks(map: &[u8]) -> Option<u64> {
 /// A file has no magic number. So a complete header with its checksum is
 /// needed to recognize one by itself.
 pub(super) fn is_file(prefix: &[u8]) -> bool {
-    prefix.len() >= FILE
-        && matches!(prefix[23], 7 | 0xf8)
-        && prefix[19] & 0x81 == 0
-        && matches!(prefix[18], 1..=0xf)
-        && size24(prefix, 20) >= FILE
-        && header_matches(&prefix[..FILE])
-        && (prefix[19] & 0x40 != 0 || prefix[17] == 0xaa)
+    let Some(header) = prefix.first_chunk::<FILE>() else {
+        return false;
+    };
+    matches!(header[23], 7 | 0xf8)
+        && header[19] & 0x81 == 0
+        && matches!(header[18], 1..=0xf)
+        && size24(header, 20).is_some_and(|len| len >= FILE)
+        && header_matches(header)
+        && (header[19] & 0x40 != 0 || header[17] == 0xaa)
 }
 
 /// The checksum of a header leaves the one of the data and the state out.
 fn header_matches(b: &[u8]) -> bool {
-    sum(b).wrapping_sub(b[17]).wrapping_sub(b[23]) == 0
+    match (b.get(17), b.get(23)) {
+        (Some(data), Some(state)) => sum(b) == data.wrapping_add(*state),
+        _ => false,
+    }
 }
 
 /// The size of the file at the start of `b` and of its header.
 fn size(b: &[u8]) -> Option<(usize, usize)> {
-    let (head, len) = if b.get(19)? & 1 != 0 && b.len() >= LARGE_FILE {
-        (LARGE_FILE, usize::try_from(le64(b, 24)).ok()?)
-    } else {
-        (FILE, size24(b, 20))
+    let header = b.first_chunk::<FILE>()?;
+    let (head, len) = match qword(b, 24) {
+        Some(len) if header[19] & 1 != 0 => (LARGE_FILE, usize::try_from(len).ok()?),
+        _ => (FILE, size24(header, 20)?),
     };
-    (b.len() >= FILE && (head..=b.len()).contains(&len)).then_some((len, head))
+    (head..=b.len()).contains(&len).then_some((len, head))
 }
 
 /// What a file is for.
@@ -305,7 +315,10 @@ impl Reader<'_, '_> {
     ) -> Result<(), ArchiveError> {
         self.files += 1;
         let bytes = record.bytes();
-        let (kind, data) = (bytes[18], record.rest(head));
+        let Some(&header) = bytes.first_chunk::<FILE>() else {
+            return Err(invalid("the file ends in its header"));
+        };
+        let (kind, data) = (header[18], record.rest(head));
         let with_sections = matches!(kind, 2..=0xf);
         let title = if with_sections {
             super::sections::title(data.bytes())
@@ -320,10 +333,10 @@ impl Reader<'_, '_> {
         if !header_matches(&bytes[..head]) {
             wrong.push("the checksum of the file header does not match");
         }
-        let checksum = if bytes[19] & 0x40 == 0 {
+        let checksum = if header[19] & 0x40 == 0 {
             "Omitted"
         } else {
-            let mut check = bytes[17];
+            let mut check = header[17];
             for part in data.bytes().chunks(PART) {
                 self.ix.check()?;
                 check = check.wrapping_add(sum(part));
@@ -340,7 +353,7 @@ impl Reader<'_, '_> {
             record,
             path.clone(),
             vec![
-                FormatDetail::new("File GUID", guid(bytes)),
+                FormatDetail::new("File GUID", guid(bytes).unwrap_or_default()),
                 FormatDetail::new("File type", format!("0x{kind:02X} ({})", purpose(kind))),
                 FormatDetail::new("File checksum", checksum.into()),
             ],

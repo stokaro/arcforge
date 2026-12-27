@@ -1,7 +1,6 @@
 //! The settings that a firmware keeps between starts, as the variable driver
 //! of EDK II stores them. The Linux file system efivarfs shows the same names.
-use super::super::index::guid;
-use super::{ArchiveError, FormatDetail, Reader, Region, dword, word};
+use super::{ArchiveError, FormatDetail, Reader, Region, dword, guid, word};
 use std::collections::HashSet;
 
 /// Two kinds of storage. The first one also has the time and the key of a
@@ -26,7 +25,7 @@ struct Variable<'a> {
 impl Reader<'_, '_> {
     pub(super) fn variables(&mut self, area: Region<'_>, root: &str) -> Result<(), ArchiveError> {
         let bytes = area.bytes();
-        let kind = bytes.get(..STORE).map(guid);
+        let kind = bytes.get(..STORE).and_then(guid);
         let head = match kind.as_deref() {
             Some(SIGNED) => 60,
             Some(PLAIN) => 32,
@@ -37,7 +36,7 @@ impl Reader<'_, '_> {
             }
         };
         let path = format!("{root}Variables.bin");
-        let len = dword(bytes, 16) as usize;
+        let len = dword(bytes, 16).unwrap_or(0) as usize;
         let wrong = !(STORE..=area.len).contains(&len);
         let store = area.part(0, if wrong { area.len } else { len })?;
         let id = self.publish(store, path.clone(), Vec::new())?;
@@ -96,23 +95,34 @@ impl Reader<'_, '_> {
         let bytes = store.bytes();
         let mut found = Vec::new();
         let (mut at, mut deleted) = (STORE, 0);
-        while at + head <= bytes.len() && word(bytes, at) == 0x55aa {
+        while at + head <= bytes.len() && word(bytes, at) == Some(0x55aa) {
             self.ix.check()?;
             let b = &bytes[at..];
             let sizes = head - 24;
-            let (name_len, data_len) = (dword(b, sizes) as usize, dword(b, sizes + 4) as usize);
-            let end = head.saturating_add(name_len).saturating_add(data_len);
-            if end > b.len() {
+            let fields = || {
+                Some((
+                    dword(b, sizes)?,
+                    dword(b, sizes + 4)?,
+                    *b.get(2)?,
+                    dword(b, 4)?,
+                ))
+            };
+            let Some((name_len, data_len, state, flags)) = fields() else {
                 return Ok((found, deleted, false));
-            }
-            let state = b[2];
+            };
+            let (name_len, data_len) = (name_len as usize, data_len as usize);
+            let end = head.saturating_add(name_len).saturating_add(data_len);
+            let Some(name) = b.get(head..end).and_then(|rest| rest.get(..name_len)) else {
+                return Ok((found, deleted, false));
+            };
             if matches!(state, ADDED | REPLACED) {
-                let units = b[head..head + name_len].as_chunks::<2>().0.iter();
+                let units = name.as_chunks::<2>().0.iter();
                 let units = units.map(|unit| u16::from_le_bytes(*unit));
                 let name: String = char::decode_utf16(units.take_while(|unit| *unit != 0))
                     .map(|unit| unit.unwrap_or(char::REPLACEMENT_CHARACTER))
                     .collect();
-                let file = format!("{name}-{}.bin", guid(&b[head - 16..]).to_lowercase());
+                let vendor = b.get(head - 16..).and_then(guid).unwrap_or_default();
+                let file = format!("{name}-{}.bin", vendor.to_lowercase());
                 let file = super::super::disk::text_component(&file);
                 self.ix.check_count(found.len() as u64 + 1)?;
                 self.ix.retain(128 + (name.len() + file.len()) as u64)?;
@@ -120,7 +130,7 @@ impl Reader<'_, '_> {
                     name,
                     path: format!("{root}Variables/{file}"),
                     state,
-                    attributes: dword(b, 4),
+                    attributes: flags,
                     data: store.part(at + head + name_len, data_len)?,
                 });
             } else {

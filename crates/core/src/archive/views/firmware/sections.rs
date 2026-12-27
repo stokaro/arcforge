@@ -1,9 +1,8 @@
 //! The sections of a file. Some of them hold other sections, in the clear or
 //! compressed, and some hold a volume.
-use super::super::index::{guid, le64};
 use super::{
-    ArchiveError, DEPTH, FormatDetail, From, Header, Problem, Reader, Region, apart, dword,
-    invalid, size24, tiano, word,
+    ArchiveError, DEPTH, FormatDetail, From, Header, Problem, Reader, Region, apart, dword, guid,
+    invalid, qword, size24, tiano, word,
 };
 use crate::archive::{
     DecoderMemory,
@@ -25,12 +24,9 @@ const MOST_DECODED: u64 = 1 << 30;
 
 /// The length of the section at the start of `b` and of its header.
 fn size(b: &[u8]) -> Option<(usize, usize)> {
-    if b.len() < 4 {
-        return None;
-    }
-    let (head, len) = match size24(b, 0) {
-        0xff_ffff if b.len() >= 8 => (8, dword(b, 4) as usize),
-        len => (4, len),
+    let (head, len) = match (size24(b, 0)?, dword(b, 4)) {
+        (0xff_ffff, Some(len)) => (8, len as usize),
+        (len, _) => (4, len),
     };
     (head..=b.len()).contains(&len).then_some((len, head))
 }
@@ -64,8 +60,8 @@ fn purpose(kind: u8) -> &'static str {
 /// The name of a file, which is in a section of its own.
 pub(super) fn title(mut data: &[u8]) -> Option<String> {
     while let Some((len, head)) = size(data) {
-        if data[3] == 0x15 {
-            let units = data[head..len].as_chunks::<2>().0.iter();
+        if data.get(3) == Some(&0x15) {
+            let units = data.get(head..len)?.as_chunks::<2>().0.iter();
             let units = units.map(|unit| u16::from_le_bytes(*unit));
             let name: String = char::decode_utf16(units.take_while(|unit| *unit != 0))
                 .map(|unit| unit.unwrap_or(char::REPLACEMENT_CHARACTER))
@@ -129,14 +125,18 @@ impl Reader<'_, '_> {
         name: &str,
         depth: u32,
     ) -> Result<(), ArchiveError> {
-        let kind = record.bytes()[3];
+        let Some(&kind) = record.bytes().get(3) else {
+            return Err(invalid("the section ends in its header"));
+        };
         let body = record.rest(head);
         let mut details = vec![FormatDetail::new(
             "Section type",
             format!("0x{kind:02X} ({})", purpose(kind)),
         )];
-        if matches!(kind, 2 | 0x18) && body.len >= 16 {
-            details.push(FormatDetail::new("Section GUID", guid(body.bytes())));
+        if matches!(kind, 2 | 0x18)
+            && let Some(id) = guid(body.bytes())
+        {
+            details.push(FormatDetail::new("Section GUID", id));
         }
         let path = format!("{name}/Section.bin");
         let id = self.publish(record, path.clone(), details)?;
@@ -177,8 +177,14 @@ impl Reader<'_, '_> {
         match inside {
             Ok(None) => {
                 let what = match kind {
-                    1 => format!("section with compression {}", body.bytes()[4]),
-                    _ => format!("section of the kind {}", guid(body.bytes())),
+                    1 => format!(
+                        "section with compression {}",
+                        body.bytes().get(4).copied().unwrap_or_default()
+                    ),
+                    _ => format!(
+                        "section of the kind {}",
+                        guid(body.bytes()).unwrap_or_default()
+                    ),
                 };
                 self.count_unknown(what);
             }
@@ -203,12 +209,11 @@ impl Reader<'_, '_> {
     /// compression is not known.
     fn compressed<'b>(&mut self, body: Region<'b>) -> Result<Option<Inside<'b>>, ArchiveError> {
         let bytes = body.bytes();
-        if bytes.len() < 5 {
+        let (Some(length), Some([how, packed @ ..])) = (dword(bytes, 0), bytes.get(4..)) else {
             return Err(invalid("the compressed section is too short"));
-        }
-        let length = u64::from(dword(bytes, 0));
-        let packed = &bytes[5..];
-        match bytes[4] {
+        };
+        let length = u64::from(length);
+        match how {
             0 => {
                 if length != packed.len() as u64 {
                     return Err(invalid("the uncompressed section has another length"));
@@ -237,15 +242,16 @@ impl Reader<'_, '_> {
         head: usize,
     ) -> Result<Option<Inside<'b>>, ArchiveError> {
         let bytes = record.bytes();
-        if bytes.len() < head + 20 {
+        let fields = || {
+            let id = guid(bytes.get(head..)?)?;
+            Some((id, word(bytes, head + 16)?, word(bytes, head + 18)?))
+        };
+        let Some((id, start, attributes)) = fields() else {
             return Err(invalid("the section is too short for its GUID"));
-        }
-        let start = word(bytes, head + 16);
-        if !(head + 20..=bytes.len()).contains(&start) {
+        };
+        let Some(data) = bytes.get(start..).filter(|_| start >= head + 20) else {
             return Err(invalid("the data of the section have a wrong place"));
-        }
-        let data = &bytes[start..];
-        let id = guid(&bytes[head..]);
+        };
         let (how, out) = match id.as_str() {
             LZMA => ("LZMA", self.lzma(data)?),
             LZMA_X86 => ("LZMA (x86)", self.lzma_x86(data)?),
@@ -261,7 +267,7 @@ impl Reader<'_, '_> {
                 return Ok(Some((record.rest(start), None)));
             }
             // A signature, for example. The contents need no work.
-            _ if word(bytes, head + 18) & 1 == 0 => return Ok(Some((record.rest(start), None))),
+            _ if attributes & 1 == 0 => return Ok(Some((record.rest(start), None))),
             _ => return Ok(None),
         };
         Ok(Some((record, Some((how, out)))))
@@ -327,10 +333,10 @@ impl Reader<'_, '_> {
     }
 
     fn lzma(&mut self, input: &[u8]) -> Result<Arc<Vec<u8>>, ArchiveError> {
-        if input.len() < 13 {
+        let Some(size) = qword(input, 5) else {
             return Err(invalid("the LZMA data are too short"));
-        }
-        self.stream(StreamFormat::LzmaAlone, input, le64(input, 5))
+        };
+        self.stream(StreamFormat::LzmaAlone, input, size)
             .map(Arc::new)
     }
 
@@ -347,10 +353,10 @@ impl Reader<'_, '_> {
 
     /// The Brotli data come after their decoded size and the memory for them.
     fn brotli(&mut self, input: &[u8]) -> Result<Arc<Vec<u8>>, ArchiveError> {
-        if input.len() < 16 {
+        let (Some(size), Some(packed)) = (qword(input, 0), input.get(16..)) else {
             return Err(invalid("the Brotli data are too short"));
-        }
-        self.stream(StreamFormat::Brotli, &input[16..], le64(input, 0))
+        };
+        self.stream(StreamFormat::Brotli, packed, size)
             .map(Arc::new)
     }
 

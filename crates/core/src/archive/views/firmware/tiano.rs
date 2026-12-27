@@ -18,13 +18,11 @@ fn damaged() -> ArchiveError {
 
 /// The compressed bytes in `input` and the size of what they become.
 pub(super) fn sizes(input: &[u8]) -> Result<(&[u8], usize), ArchiveError> {
-    if input.len() < 8 {
-        return Err(invalid("the compressed data are too short"));
-    }
-    let packed = input
-        .get(8..8 + dword(input, 0) as usize)
-        .ok_or_else(|| invalid("the compressed data are too short"))?;
-    Ok((packed, dword(input, 4) as usize))
+    let fields = || {
+        let packed = input.get(8..)?.get(..dword(input, 0)? as usize)?;
+        Some((packed, dword(input, 4)? as usize))
+    };
+    fields().ok_or_else(|| invalid("the compressed data are too short"))
 }
 
 pub(super) fn decode(

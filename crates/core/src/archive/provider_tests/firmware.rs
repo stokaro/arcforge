@@ -537,6 +537,39 @@ fn a_volume_after_empty_space_is_found() {
     ));
 }
 
+/// A cut can be in any header, also with other bytes in the free space.
+#[test]
+fn an_image_that_is_cut_at_any_length_is_read_or_refused() {
+    let samples: [&[u8]; 4] = [
+        reference!("notes.fv"),
+        reference!("nested.fv"),
+        reference!("notes.ffs"),
+        IMAGE,
+    ];
+    for sample in samples {
+        for fill in [None, Some(0), Some(0x5a)] {
+            let mut data = sample[..sample.len().min(400)].to_vec();
+            if let Some(fill) = fill {
+                let end = data.iter().rposition(|byte| *byte != 0xff);
+                data[end.unwrap() + 1..].fill(fill);
+            }
+            for len in 0..=data.len() {
+                let file = TempArchive::new(&data[..len]);
+                if let Ok(doc) = read(&file, &Default::default()) {
+                    for row in &doc.entries {
+                        let _ = preview_entry(
+                            &doc,
+                            row.id,
+                            &Default::default(),
+                            &CancellationToken::new(),
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The third version of the file system has files of more than 16 MiB.
 #[test]
 fn a_file_of_more_than_16_mib_is_read() {
