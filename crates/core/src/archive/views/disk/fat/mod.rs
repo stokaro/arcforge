@@ -202,11 +202,13 @@ impl Items {
         let mut begins = true;
         tree.records(ix, folder, |tree, ix, at, records| {
             if std::mem::take(&mut begins) && folder.id.is_some() && !is_folder(records) {
-                // Another file or a bad place of the medium. Its bytes would
-                // become names that no one gave.
                 let reason = "it does not begin as a folder does";
                 filesystem::damaged_folder(ix, &folder.path, folder.id, reason);
-                return Ok(false);
+                // Another file or a bad place of the medium. Its bytes would
+                // become names that no one gave.
+                if self.is_foreign(&tree.links, &records[..records.len().min(PER_SECTOR)]) {
+                    return Ok(false);
+                }
             }
             let mut foreign = false;
             for (i, record) in records.iter().enumerate() {
@@ -216,7 +218,7 @@ impl Items {
                 }
                 match (record[0], record[11]) {
                     _ if foreign => {
-                        wrong += 1;
+                        wrong += u64::from(!matches!(record[0], 0 | 0xe5));
                         long = LongName::default();
                     }
                     (0, _) => return Ok(false),
@@ -267,12 +269,13 @@ impl Items {
         let is_date = (1..=12).contains(&(date >> 5 & 15)) && date & 31 != 0;
         let is_time = time >> 11 < 24 && time >> 5 & 63 < 60 && time & 31 < 30;
         let odd = [
+            !names::is_possible(&s[..11]),
             s[11] & 0xc0 != 0,
             s[12] & !0x18 != 0,
             date != 0 && !is_date || !is_time,
             cluster != 0 && !links.has(cluster),
         ];
-        names::is_possible(&s[..11]) && odd.iter().filter(|is| **is).count() < 2
+        odd.iter().filter(|is| **is).count() < 2
     }
 
     /// Whether the records of a sector are other data: more of them cannot be

@@ -260,54 +260,82 @@ fn a_disc_with_two_file_systems_offers_the_other_one() {
     assert_eq!(doc.capabilities().format.id, "hfs");
 }
 
+/// Give the file with `size` bytes in the UDF tree of a genisoimage disc `all`
+/// bytes from the same place on. The image itself stays small.
+fn enlarge(data: &mut [u8], size: u64, all: u64) {
+    /// The most that one extent has, in whole blocks.
+    const EXTENT: u64 = (1 << 30) - 2048;
+    let set = |block: &mut [u8], at: usize, value: u32| {
+        block[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    };
+    let mut found = 0;
+    for block in data.as_chunks_mut::<2048>().0 {
+        match (u16::from_le_bytes([block[0], block[1]]), &block[56..64]) {
+            // The partition with the files.
+            (5, _) => set(block, 192, 1 << 22),
+            (261, bytes) if *bytes == size.to_le_bytes() => {
+                block[56..64].copy_from_slice(&all.to_le_bytes());
+                let place = u32::from_le_bytes(block[180..184].try_into().unwrap());
+                let count = all.div_ceil(EXTENT) as usize;
+                set(block, 172, count as u32 * 8);
+                for n in 0..count {
+                    let before = n as u64 * EXTENT;
+                    set(block, 176 + n * 8, (all - before).min(EXTENT) as u32);
+                    set(block, 180 + n * 8, place + (before / 2048) as u32);
+                }
+                block[10..12].copy_from_slice(&(160 + count as u16 * 8).to_le_bytes());
+                found += 1;
+            }
+            _ => continue,
+        }
+        retag(block);
+    }
+    assert_eq!(found, 1);
+}
+
+fn iso_record(data: &mut [u8], name: &[u8], place: Option<u32>, size: u32) {
+    let both = |value: u32| [value.to_le_bytes(), value.to_be_bytes()].concat();
+    let at = record(data, name);
+    if let Some(place) = place {
+        data[at + 2..at + 10].copy_from_slice(&both(place));
+    }
+    data[at + 10..at + 18].copy_from_slice(&both(size));
+}
+
 /// `genisoimage -allow-limited-size` stores the lower 32 bits of a size that
-/// is too large for ISO 9660, and only UDF has the right one. The images here
-/// are small, with a size in the ISO tree that is too small.
+/// is too large for ISO 9660, and only UDF has the right one.
+#[cfg(unix)]
 #[test]
 fn a_file_that_iso_9660_has_a_part_of_gets_its_data_from_udf() {
+    const LOST: u64 = 1 << 32;
     let f = Folder::new();
-    let short = |data: &mut [u8], name: &[u8], size: u8| {
-        let at = record(data, name);
-        data[at + 10..at + 18].copy_from_slice(&[size, 0, 0, 0, 0, 0, 0, size]);
+    let large = |data: &[u8]| {
+        let path = f.write("bridge", data);
+        let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+        file.set_len(LOST + (2 << 20)).unwrap();
+        path
     };
-    for (name, packed, stored, path, whole) in [
-        (
-            "bridge",
-            BRIDGE,
-            &b"README.TXT;1"[..],
-            "README.txt",
-            b"ArcForge optical input\n".to_vec(),
-        ),
-        (
-            "zisofs",
-            BOTH,
-            b"PLAIN.TXT;1",
-            "Plain.txt",
-            b"Not compressed.\n".repeat(200),
-        ),
-    ] {
-        // A size of exactly 4 GiB is zero in ISO 9660.
-        for size in [9, 0] {
-            let mut data = image(packed);
-            short(&mut data, stored, size);
-            let file = f.write(name, &data);
-            for view in [None, Some("iso9660")] {
-                let doc = open(&file, &budget(), view).unwrap();
-                assert_eq!(doc.capabilities().format.id, "iso9660", "{name}");
-                let id = entry(&doc, path);
-                assert_eq!(read_entry(&doc, id).unwrap(), whole, "{name}");
-                assert_eq!(doc.entry(id).unwrap().size, whole.len() as u64);
-                let details = doc.session.metadata_properties(Some(id)).format_details;
-                assert!(
-                    details
-                        .iter()
-                        .any(|d| d.label == "Data" && d.value.contains("From the UDF")),
-                    "{details:?}"
-                );
-                let fact = fact(&doc, "Files from UDF").unwrap();
-                assert!(fact.starts_with("1, "), "{fact}");
-                assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
-            }
+    // A size of exactly 4 GiB is zero in ISO 9660, and then it has no place.
+    for lower in [23, 0] {
+        let mut data = image(BRIDGE);
+        enlarge(&mut data, 23, LOST + lower);
+        iso_record(&mut data, b"README.TXT;1", None, lower as u32);
+        let path = large(&data);
+        for view in [None, Some("iso9660")] {
+            let doc = open(&path, &budget(), view).unwrap();
+            assert_eq!(doc.capabilities().format.id, "iso9660");
+            let id = entry(&doc, "README.txt");
+            assert_eq!(doc.entry(id).unwrap().size, LOST + lower);
+            let details = doc.session.metadata_properties(Some(id)).format_details;
+            assert!(
+                details
+                    .iter()
+                    .any(|d| d.label == "Data" && d.value.contains("From the UDF")),
+                "{details:?}"
+            );
+            let fact = fact(&doc, "Files from UDF").unwrap();
+            assert!(fact.starts_with("1, "), "{fact}");
+            assert!(doc.session.damage().is_none());
         }
     }
     // The compressed files of a bridge disc are read as before.
@@ -319,15 +347,15 @@ fn a_file_that_iso_9660_has_a_part_of_gets_its_data_from_udf() {
     // UDF has the stored bytes of a compressed file. Which part is missing is
     // not known, so the file is not read.
     let mut data = image(BOTH);
-    short(&mut data, b"SAMPLES.BIN;1", 200);
-    let doc = open(&f.write("both", &data), &budget(), None).unwrap();
+    enlarge(&mut data, 5106, LOST + 5106);
+    let doc = open(&large(&data), &budget(), None).unwrap();
     let id = entry(&doc, "Data/Samples.bin");
     let result = read_entry(&doc, id);
     assert!(
         matches!(&result, Err(ArchiveError::Unsupported(text)) if text.contains("--open-as udf")),
         "{result:?}"
     );
-    assert_eq!(doc.entry(id).unwrap().container.size, Some(5106));
+    assert_eq!(doc.entry(id).unwrap().container.size, Some(LOST + 5106));
     assert!(
         doc.warnings[0].contains("only a part"),
         "{:?}",
@@ -340,14 +368,43 @@ fn a_file_that_iso_9660_has_a_part_of_gets_its_data_from_udf() {
 fn a_cut_file_with_a_wrong_size_in_iso_9660_is_not_read() {
     let f = Folder::new();
     let mut data = image(BRIDGE);
-    let at = record(&data, b"SAMPLES.BIN;1");
-    data[at + 10..at + 18].copy_from_slice(&[9, 0, 0, 0, 0, 0, 0, 9]);
-    let start = data.windows(8).position(|w| w == b"LakeLake").unwrap();
-    let path = f.write("cut", &data[..start + 5000]);
-    let doc = open(&path, &budget(), Some("iso9660")).unwrap();
+    enlarge(&mut data, 9096, (1 << 32) + 9096);
+    let doc = open(&f.write("cut", &data), &budget(), Some("iso9660")).unwrap();
     let id = entry(&doc, "Data/Samples.bin");
     assert!(read_entry(&doc, id).is_err());
-    assert_eq!(doc.entry(id).unwrap().container.size, Some(9096));
+    let size = doc.entry(id).unwrap().container.size;
+    assert_eq!(size, Some((1 << 32) + 9096));
+}
+
+/// xorriso changes a file of a bridge disc in the ISO tree, and UDF keeps the
+/// old one, which can be larger.
+#[test]
+fn a_file_that_was_changed_after_udf_was_written_is_the_one_of_iso_9660() {
+    let f = Folder::new();
+    let original = image(BRIDGE);
+    let place = |data: &[u8], name| {
+        let at = record(data, name);
+        u32::from_le_bytes(data[at + 2..at + 6].try_into().unwrap())
+    };
+    let other = place(&original, b"SAMPLES.BIN;1");
+    let start = other as usize * 2048;
+    for (place, size) in [(Some(other), 9), (Some(other), 23), (None, 9), (Some(0), 0)] {
+        for all in [23, (1 << 32) + 23] {
+            let mut data = original.clone();
+            enlarge(&mut data, 23, all);
+            iso_record(&mut data, b"README.TXT;1", place, size);
+            let doc = open(&f.write("changed", &data), &budget(), None).unwrap();
+            let id = entry(&doc, "README.txt");
+            let wanted = match place {
+                Some(_) => &original[start..start + size as usize],
+                None => b"ArcForge ",
+            };
+            assert_eq!(read_entry(&doc, id).unwrap(), wanted, "{place:?} {size}");
+            assert_eq!(fact(&doc, "Files from UDF"), None);
+            // The large file goes on behind the end of this image.
+            assert_eq!(doc.warnings.is_empty(), all == 23, "{:?}", doc.warnings);
+        }
+    }
 }
 
 #[test]
