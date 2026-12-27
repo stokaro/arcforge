@@ -305,6 +305,22 @@ def start_images(work):
         shutil.rmtree(os.path.join(work.tree, folder))
 
 
+def next_archives(work):
+    """#1117: what can follow an archive of such an image, in each format that Linux unpacks."""
+    work.write("next/etc/next", b"the next archive\n" * 8)
+    work.write("next/usr/lib/one.txt", b"one\n" * 30)
+    work.write("next/usr/lib/two.txt", b"two\n" * 30)
+    work.write("text", b"no archive\n" * 20)
+    work.settle()
+    programs = {"gz": "gzip -n9", "bz2": "bzip2 -9", "xz": "xz --check=crc32", "zst": "zstd -q --check -19",
+                "lz4": "lz4 -q -9", "legacy.lz4": "lz4 -q -l -9", "lzma": "xz --format=lzma", "lzo": "lzop -q -9"}
+    for suffix, program in programs.items():
+        work.run(f"next.{suffix}", f"(cd next; {CPIO}) | {program} > $A")
+        work.run(f"text.{suffix}", f"{program} < text > $A")
+    shutil.rmtree(os.path.join(work.tree, "next"))
+    os.remove(os.path.join(work.tree, "text"))
+
+
 def root_links(work):
     """#1117: links that start at the top of a file system."""
     work.write("root/usr/bin/tool", b"tool\n")
@@ -357,6 +373,7 @@ def main():
     tars(work)
     volume_breaks(work)
     start_images(work)
+    next_archives(work)
     root_links(work)
     shutil.rmtree(work.folder)
 

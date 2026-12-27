@@ -73,9 +73,17 @@ The list shows it there, and Info shows how it is stored. The links are followed
 inside the archive only, 40 for one path at most, before anything is written. A
 path that leads out of the archive that way stays as it is.
 
-Data after the last archive that does not start with a CPIO, such as the boot
-settings of Linux, gives a warning. When an archive starts there and is damaged
-further on, files are missing, and the extraction says so.
+What follows an archive can be one of three things:
+
+- An archive, as it is or in a stream. When it is damaged further on, files are
+  missing, and the extraction says so.
+- What looks like an archive and cannot be read: a stream of gzip, bzip2, XZ,
+  Zstandard, LZ4 or LZMA that is damaged, one of LZO, which ArcForge does not read,
+  or data with parts of a CPIO in its first 16 MiB. The list and the extraction
+  name the format and say that files can be missing, and the exit code is 11.
+- Anything else, such as the boot settings of Linux or a text in a stream that
+  decodes well. The list and the extraction give a warning. LZMA and the old form of
+  LZ4 have no check, so such a stream is also searched for parts of a CPIO.
 
 ### Links to absolute paths
 
