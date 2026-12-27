@@ -235,15 +235,12 @@ needs no name, or to a stream.
 
 ```rust,no_run
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::Read;
 use arcforge_sdk::{EntryOptions, ErrorCode, Job, ZipMethod, ZipOptions, ZipWriter};
 
-fn download(names: &[&str], file: &mut File) -> arcforge_sdk::Result<u64> {
+fn download(names: &[&str], file: File) -> arcforge_sdk::Result<File> {
     let job = Job::new();
-    let target = file
-        .try_clone()
-        .map_err(|error| arcforge_sdk::Error::new(ErrorCode::Io, error.to_string()))?;
-    let mut zip = ZipWriter::new(target, &ZipOptions::default(), &job)?;
+    let mut zip = ZipWriter::new(file, &ZipOptions::default(), &job)?;
     for name in names {
         // JPEG files do not get smaller.
         let options = match name.ends_with(".jpg") {
@@ -257,7 +254,9 @@ fn download(names: &[&str], file: &mut File) -> arcforge_sdk::Result<u64> {
             Err(error) => return Err(error),
         }
     }
-    Ok(zip.finish()?.bytes_written)
+    let (file, summary) = zip.finish()?;
+    println!("{} entries, {} bytes", summary.entries, summary.bytes_written);
+    Ok(file)
 }
 # fn fetch(_: &str) -> impl Read { std::io::empty() }
 ```
@@ -268,11 +267,15 @@ fn download(names: &[&str], file: &mut File) -> arcforge_sdk::Result<u64> {
   stop (`Canceled`). In a file, a failed entry is cut off again and the next one
   can follow. A stream cannot take anything back, so the ZIP has to be written
   again when a part of the entry was sent.
+- **Limits.** `Limits::max_output_bytes` counts what the entries of the archive
+  have together. An entry that failed does not count.
 - **Memory.** It does not grow with an entry. The list of the entries takes
   about 100 bytes and the name for each.
 - **Records.** In a file, the local header of each entry has its sizes and its
   checksum, and no data descriptor follows. A stream has them there for entries
-  of up to 64 KiB compressed. ZIP64 is used where it is needed.
+  of up to 64 KiB compressed, and `ZipInputStream` of Java refuses a longer one
+  that is stored, so use Deflate in a stream for such programs. ZIP64 is used where
+  it is needed.
 - **Names.** UTF-8, with `/` between folders. An absolute path, `..`, a
   backslash and an empty part are refused on every system. Names that differ in
   case are two entries. The documentation of `ZipWriter` has all rules.
@@ -284,7 +287,11 @@ fn download(names: &[&str], file: &mut File) -> arcforge_sdk::Result<u64> {
 - **Equal output.** The same calls give the same bytes, unless there is a
   password. An entry without a time gets 1 January 1980. The local time that a ZIP
   records depends on the time zone of the computer.
-- **The file.** It has to be empty, and one that was opened to append is refused.
+- **Times.** The local time of a ZIP is from 1980 to 2107. An earlier time becomes
+  the first one and a later time the last one. The UTC time beside it is exact from
+  1970 to January 2038, and not written outside of that.
+- **The file.** It has to be empty and open for writing, and one that was opened to
+  append is refused. `finish` gives it back.
   The writer does not use the position of the file, so a clone can read from it
   meanwhile, but nothing else may write to it.
 - **The end.** `finish` writes the list of the entries. It neither reads the ZIP

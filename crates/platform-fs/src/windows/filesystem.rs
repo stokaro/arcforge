@@ -110,9 +110,10 @@ pub fn file_change_time(file: &fs::File) -> io::Result<i64> {
     Ok(info.ChangeTime)
 }
 
-/// Whether writes to the open file go to its end wherever they are meant
-/// for: its handle has the right to append and not the one to write.
-pub fn only_appends(file: &impl AsHandle) -> io::Result<bool> {
+/// Whether the open file can be written, and whether each write goes to its
+/// end wherever it is meant for: its handle has the right to append and not
+/// the one to write.
+pub fn write_access(file: &impl AsHandle) -> io::Result<(bool, bool)> {
     let mut status = IO_STATUS_BLOCK::default();
     let mut info = FILE_ACCESS_INFORMATION { AccessFlags: 0 };
     // SAFETY: The open handle is borrowed, and both buffers are of the types
@@ -127,7 +128,8 @@ pub fn only_appends(file: &impl AsHandle) -> io::Result<bool> {
         )
     };
     nt_status(result)?;
-    Ok(info.AccessFlags & (FILE_APPEND_DATA | FILE_WRITE_DATA) == FILE_APPEND_DATA)
+    let writes = info.AccessFlags & (FILE_APPEND_DATA | FILE_WRITE_DATA);
+    Ok((writes != 0, writes == FILE_APPEND_DATA))
 }
 
 /// The attributes of the open file or directory, such as

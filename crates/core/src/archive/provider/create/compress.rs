@@ -50,7 +50,12 @@ pub(super) fn check_memory(
     memory: DecoderMemory,
 ) -> Result<(), ArchiveError> {
     match zip_encoder_memory(compression, size) {
-        Some(needed) => memory.check(needed),
+        Some(needed) => memory.check(needed).map_err(|error| match error {
+            ArchiveError::MemoryNeeded { needed, limit } => {
+                ArchiveError::EncoderMemoryNeeded { needed, limit }
+            }
+            error => error,
+        }),
         None => Ok(()),
     }
 }

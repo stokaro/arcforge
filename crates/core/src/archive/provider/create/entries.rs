@@ -12,7 +12,7 @@ use std::io::{self, Read, Write};
 use std::io::{Seek, SeekFrom};
 use std::time::{Instant, SystemTime};
 
-use super::records::{EntryWriter, Record, Sink, Sizes};
+use super::records::{EntryWriter, Record, Sink, Sizes, fits};
 use super::{compress, external_attributes, remaining_time};
 use crate::archive::capabilities::require_creating;
 use crate::archive::clock::local_zone;
@@ -32,13 +32,15 @@ const HELD: usize = 64 * 1024;
 const GATHERED: usize = 128 * 1024;
 
 /// An entry to add, besides its data.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug)]
 pub struct NewZipEntry<'a> {
     /// The path in the archive, with `/` between the folders.
     pub name: &'a str,
     /// Not used for a folder.
     pub compression: CreateCompression,
-    /// Without it, the first time that a ZIP can record.
+    /// Without it, the first time that a ZIP can record. One that it cannot
+    /// record becomes the nearest one that it can.
     pub modified: Option<SystemTime>,
     /// The permission bits. Without them, 644 for a file and 755 for a
     /// folder.
@@ -46,15 +48,29 @@ pub struct NewZipEntry<'a> {
     pub comment: &'a str,
 }
 
+impl<'a> NewZipEntry<'a> {
+    pub fn new(name: &'a str, compression: CreateCompression) -> Self {
+        Self {
+            name,
+            compression,
+            modified: None,
+            unix_mode: None,
+            comment: "",
+        }
+    }
+}
+
 /// What an entry has in the archive.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WrittenZipEntry {
     pub size: u64,
     /// What it takes in the archive, without its headers.
     pub compressed_size: u64,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ZipEntriesSummary {
     pub entries: u64,
     /// The bytes of the archive.
@@ -62,10 +78,13 @@ pub struct ZipEntriesSummary {
 }
 
 /// Why an entry was not added.
+#[non_exhaustive]
 #[derive(Debug)]
 pub enum AddZipEntryError {
     /// The name is not one that a ZIP of ArcForge has, for this reason.
     Name(String),
+    /// The name and the comment are longer than a ZIP can record together.
+    TooLong,
     /// An entry has this name already.
     Duplicate,
     /// The reader failed.
@@ -88,19 +107,19 @@ impl From<io::Error> for AddZipEntryError {
 
 /// Writes a ZIP one entry at a time. The archive is complete once
 /// [`finish`](Self::finish) returned without an error, and not before.
-pub struct ZipEntries<'a> {
-    writer: EntryWriter<Box<dyn Sink + Send + 'a>>,
+pub struct ZipEntries<W: Write> {
+    writer: EntryWriter<Place<W>>,
     names: HashSet<Box<str>>,
     password: Option<ArchivePassword>,
     limits: StreamLimits,
     cancel: CancellationToken,
     started: Instant,
-    /// The bytes read for the entries, those that were given up included.
+    /// The bytes read for the entries, without those that were given up.
     read: u64,
     chunk: Vec<u8>,
 }
 
-impl<'a> ZipEntries<'a> {
+impl ZipEntries<File> {
     /// Write to `file`, which has to be empty and open for writing, not to
     /// append. Its position is neither used nor kept.
     pub fn in_file(
@@ -120,27 +139,25 @@ impl<'a> ZipEntries<'a> {
                 "the target file is not empty".into(),
             ));
         }
-        refuse_to_append(&file)?;
-        Self::new(
-            Box::new(FileSink::new(SpaceChecked::new(file))),
-            password,
-            limits,
-            cancel,
-        )
+        check_access(&file)?;
+        let sink = FileSink::new(SpaceChecked::new(file));
+        Self::new(Place::File(sink, |file| file), password, limits, cancel)
     }
+}
 
+impl<W: Write> ZipEntries<W> {
     /// Write to `stream` in order. Nothing of what it got is taken back.
     pub fn in_stream(
-        stream: impl Write + Send + 'a,
+        stream: W,
         password: Option<ArchivePassword>,
         limits: StreamLimits,
         cancel: CancellationToken,
     ) -> Result<Self, ArchiveError> {
-        Self::new(Box::new(StreamSink(stream)), password, limits, cancel)
+        Self::new(Place::Stream(stream), password, limits, cancel)
     }
 
     fn new(
-        sink: Box<dyn Sink + Send + 'a>,
+        sink: Place<W>,
         password: Option<ArchivePassword>,
         limits: StreamLimits,
         cancel: CancellationToken,
@@ -159,7 +176,7 @@ impl<'a> ZipEntries<'a> {
             cancel,
             started: Instant::now(),
             read: 0,
-            chunk: vec![0; CHUNK],
+            chunk: vec![0; CHUNK + 1],
         })
     }
 
@@ -168,7 +185,7 @@ impl<'a> ZipEntries<'a> {
         self.writer.entries()
     }
 
-    /// The bytes read for entries so far.
+    /// The bytes read for the entries that were added so far.
     pub fn bytes_read(&self) -> u64 {
         self.read
     }
@@ -178,6 +195,7 @@ impl<'a> ZipEntries<'a> {
     /// after each piece with the bytes read for all entries.
     ///
     /// If it fails, the entry is cut off again and another one can follow.
+    /// What was read for it does not count for the limits then.
     /// A stream that got a part of the entry cannot be cut: every later
     /// call fails then.
     pub fn add(
@@ -186,7 +204,7 @@ impl<'a> ZipEntries<'a> {
         reader: &mut dyn Read,
         progress: &mut dyn FnMut(u64),
     ) -> Result<WrittenZipEntry, AddZipEntryError> {
-        let path = self.check(entry.name, false)?;
+        let path = self.check(entry, false)?;
         compress::check_level(entry.compression)?;
         self.resume()?;
         let password = self.password.as_ref().map(ArchivePassword::share);
@@ -207,7 +225,7 @@ impl<'a> ZipEntries<'a> {
     /// Add a folder, whose name can end with a `/`. The folders of a file
     /// need no entry of their own.
     pub fn add_folder(&mut self, entry: &NewZipEntry<'_>) -> Result<(), AddZipEntryError> {
-        let path = self.check(entry.name, true)?;
+        let path = self.check(entry, true)?;
         self.resume()?;
         let name = format!("{path}/");
         let result = self.writer.write_folder(&record(entry, &name, true, None));
@@ -219,15 +237,23 @@ impl<'a> ZipEntries<'a> {
         result.map_err(Into::into)
     }
 
-    /// Write the directory. The archive is neither read back nor synced. In
-    /// a file that can be read, both ends of each entry are looked at again.
-    pub fn finish(mut self) -> Result<ZipEntriesSummary, ArchiveError> {
+    /// Write the directory and give the file or the stream back. The archive
+    /// is neither read back nor synced. In a file that can be read, both
+    /// ends of each entry are looked at again.
+    pub fn finish(mut self) -> Result<(W, ZipEntriesSummary), ArchiveError> {
         self.resume()?;
-        let (_, written) = self.writer.finish(&[])?;
-        Ok(ZipEntriesSummary {
-            entries: written.entries,
-            length: written.length,
-        })
+        let (place, written) = self.writer.finish(&[])?;
+        let target = match place {
+            Place::File(sink, target) => target(sink.file.finish()?),
+            Place::Stream(stream) => stream,
+        };
+        Ok((
+            target,
+            ZipEntriesSummary {
+                entries: written.entries,
+                length: written.length,
+            },
+        ))
     }
 
     fn stop(&self) -> Result<(), ArchiveError> {
@@ -251,13 +277,21 @@ impl<'a> ZipEntries<'a> {
     }
 
     /// Check the name of a new entry. Returns it without a `/` at its end.
-    fn check<'n>(&self, name: &'n str, folder: bool) -> Result<&'n str, AddZipEntryError> {
+    fn check<'n>(
+        &self,
+        entry: &NewZipEntry<'n>,
+        folder: bool,
+    ) -> Result<&'n str, AddZipEntryError> {
+        let name = entry.name;
         let path = if folder {
             name.strip_suffix('/').unwrap_or(name)
         } else {
             name
         };
         check_name(path).map_err(AddZipEntryError::Name)?;
+        if !fits(name, entry.comment) {
+            return Err(AddZipEntryError::TooLong);
+        }
         if self.names.contains(path) {
             return Err(AddZipEntryError::Duplicate);
         }
@@ -277,21 +311,23 @@ impl<'a> ZipEntries<'a> {
             self.cancel.check()?;
             remaining_time(self.started, &self.limits).map(|_| ())
         };
+        let before = self.read;
         let mut size = 0_u64;
         let mut count = |read: usize| {
             size = size.saturating_add(read as u64);
-            self.read = self.read.saturating_add(read as u64);
-            if size > self.limits.max_entry_bytes || self.read > self.limits.max_total_bytes {
+            let all = before.saturating_add(size);
+            if size > self.limits.max_entry_bytes || all > self.limits.max_total_bytes {
                 return Err(ArchiveError::LimitExceeded(
                     "new ZIP entry or total input size".into(),
                 ));
             }
-            progress(self.read);
+            progress(all);
             Ok(())
         };
-        // The first piece is read before anything is written. An entry that
-        // ends in it has a known size.
-        let (mut filled, mut ended) = fill(&mut self.chunk, reader, &stop)?;
+        // The first piece is read before anything is written, and one byte
+        // more, to know whether the entry ends with it. Its size is known
+        // then.
+        let (mut filled, mut ended) = fill(&mut self.chunk, 0, reader, &stop)?;
         count(filled)?;
         let known = ended.then_some(filled as u64);
         compress::check_memory(record.compression, known, self.limits.decoder_memory)?;
@@ -299,15 +335,15 @@ impl<'a> ZipEntries<'a> {
             size: known,
             ..*record
         })?;
-        loop {
-            data.write_all(&self.chunk[..filled])?;
-            if ended {
-                break;
-            }
-            (filled, ended) = fill(&mut self.chunk, reader, &stop)?;
-            count(filled)?;
+        while !ended {
+            data.write_all(&self.chunk[..CHUNK])?;
+            self.chunk[0] = self.chunk[CHUNK];
+            (filled, ended) = fill(&mut self.chunk, 1, reader, &stop)?;
+            count(filled - 1)?;
         }
+        data.write_all(&self.chunk[..filled])?;
         let written = data.finish()?;
+        self.read = before.saturating_add(written.size);
         Ok(WrittenZipEntry {
             size: written.size,
             compressed_size: written.compressed,
@@ -315,15 +351,16 @@ impl<'a> ZipEntries<'a> {
     }
 }
 
-/// Read until `chunk` is full or the reader ends. What the encoder gets, and
-/// so the bytes of the archive, do not depend on how the reader gives them.
-/// Returns how much there is, and whether that was all.
+/// Read into `chunk`, which has `filled` bytes, until it is full or the
+/// reader ends. What the encoder gets, and so the bytes of the archive, do
+/// not depend on how the reader gives them. Returns how much there is, and
+/// whether that was all.
 fn fill(
     chunk: &mut [u8],
+    mut filled: usize,
     reader: &mut dyn Read,
     stop: &impl Fn() -> Result<(), ArchiveError>,
 ) -> Result<(usize, bool), AddZipEntryError> {
-    let mut filled = 0;
     while filled < chunk.len() {
         stop()?;
         let read = reader.read(&mut chunk[filled..]);
@@ -399,19 +436,54 @@ fn full(error: io::Error) -> io::Error {
     }
 }
 
-struct StreamSink<W>(W);
+/// Where the archive goes, and what its owner gets back at the end.
+enum Place<W> {
+    /// `W` is a [`File`] here, which the function returns as it is.
+    File(FileSink<SpaceChecked<File>>, fn(File) -> W),
+    Stream(W),
+}
 
-impl<W: Write> Write for StreamSink<W> {
+impl<W: Write> Write for Place<W> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.write(bytes).map_err(full)
+        match self {
+            Self::File(sink, _) => sink.write(bytes),
+            Self::Stream(stream) => stream.write(bytes).map_err(full),
+        }
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        self.0.flush().map_err(full)
+        match self {
+            Self::File(sink, _) => sink.flush(),
+            Self::Stream(stream) => stream.flush().map_err(full),
+        }
     }
 }
 
-impl<W: Write> Sink for StreamSink<W> {}
+impl<W: Write> Sink for Place<W> {
+    fn seeks(&self) -> bool {
+        matches!(self, Self::File(..))
+    }
+
+    fn patch(&mut self, at: u64, bytes: &[u8]) -> io::Result<()> {
+        match self {
+            Self::File(sink, _) => sink.patch(at, bytes),
+            Self::Stream(_) => Err(io::ErrorKind::NotSeekable.into()),
+        }
+    }
+
+    fn cut(&mut self, end: u64) -> io::Result<()> {
+        match self {
+            Self::File(sink, _) => sink.cut(end),
+            Self::Stream(_) => Err(io::ErrorKind::NotSeekable.into()),
+        }
+    }
+
+    fn remember(&mut self, start: u64, head: &[u8]) {
+        if let Self::File(sink, _) = self {
+            sink.remember(start, head);
+        }
+    }
+}
 
 /// A file that is read and written at offsets. Its position belongs to the
 /// caller, whose clone of the file has the same one and can move it.
@@ -450,20 +522,31 @@ impl Target for SpaceChecked<File> {
     }
 }
 
-/// Refuse a file that was opened to append: each write goes to its end then,
-/// also one that is meant for a header before it.
-fn refuse_to_append(file: &File) -> Result<(), ArchiveError> {
+/// Refuse a file that cannot be written, and one that was opened to append:
+/// each write goes to its end then, also one that is meant for a header
+/// before it.
+fn check_access(file: &File) -> Result<(), ArchiveError> {
     #[cfg(unix)]
-    let appends = rustix::fs::fcntl_getfl(file)
-        .map_err(io::Error::from)?
-        .contains(rustix::fs::OFlags::APPEND);
-    #[cfg(windows)]
-    let appends = arcforge_platform_fs::only_appends(file)?;
-    #[cfg(not(any(unix, windows)))]
-    let appends = {
-        let _ = file;
-        false
+    let (writes, appends) = {
+        use rustix::fs::OFlags;
+        let flags = rustix::fs::fcntl_getfl(file).map_err(io::Error::from)?;
+        (
+            (flags & OFlags::ACCMODE) != OFlags::RDONLY,
+            flags.contains(OFlags::APPEND),
+        )
     };
+    #[cfg(windows)]
+    let (writes, appends) = arcforge_platform_fs::write_access(file)?;
+    #[cfg(not(any(unix, windows)))]
+    let (writes, appends) = {
+        let _ = file;
+        (true, false)
+    };
+    if !writes {
+        return Err(ArchiveError::InvalidDestination(
+            "the target file was opened for reading only; open it for writing".into(),
+        ));
+    }
     if appends {
         return Err(ArchiveError::InvalidDestination(
             "the target file was opened to append; open it for writing only".into(),
@@ -690,28 +773,6 @@ impl<F: Target> Sink for FileSink<F> {
             head: head.len() as u32,
             crc32: crc.finalize(),
         });
-    }
-}
-
-impl Sink for Box<dyn Sink + Send + '_> {
-    fn seeks(&self) -> bool {
-        (**self).seeks()
-    }
-
-    fn patch(&mut self, at: u64, bytes: &[u8]) -> io::Result<()> {
-        (**self).patch(at, bytes)
-    }
-
-    fn cut(&mut self, end: u64) -> io::Result<()> {
-        (**self).cut(end)
-    }
-
-    fn end_entry(&mut self) -> io::Result<()> {
-        (**self).end_entry()
-    }
-
-    fn remember(&mut self, start: u64, head: &[u8]) {
-        (**self).remember(start, head);
     }
 }
 

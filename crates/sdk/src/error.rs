@@ -198,7 +198,9 @@ impl From<ArchiveError> for Error {
             ArchiveError::InsufficientSpace { .. } | ArchiveError::SpoolSpace { .. } => {
                 ErrorCode::InsufficientSpace
             }
-            ArchiveError::MemoryNeeded { .. } => ErrorCode::MemoryNeeded,
+            ArchiveError::MemoryNeeded { .. } | ArchiveError::EncoderMemoryNeeded { .. } => {
+                ErrorCode::MemoryNeeded
+            }
             ArchiveError::MissingSidecar { .. } | ArchiveError::SidecarDenied { .. } => {
                 ErrorCode::MissingPart
             }

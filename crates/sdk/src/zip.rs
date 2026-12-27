@@ -64,14 +64,18 @@ pub struct EntryOptions {
     pub method: ZipMethod,
     /// The level of the method, or its default when `None`.
     pub level: Option<u8>,
-    /// When the data was changed. ZIP has a local time, which is written in
-    /// the time zone of this computer, and a field with the UTC time beside
-    /// it. Without a time an entry gets 1 January 1980, the first one that
-    /// a ZIP can have, on every computer.
+    /// When the data was changed. ZIP has a local time from 1980 to 2107,
+    /// which is written in the time zone of this computer, and a field beside
+    /// it with the UTC time from 1970 to January 2038. A time before 1980
+    /// becomes 1 January 1980 in the first one, and one after 2107 the last
+    /// second that it has, 23:59:58 on 31 December 2107; the UTC time stays
+    /// exact where it fits. Without a time an entry gets 1 January 1980 on
+    /// every computer.
     pub modified: Option<SystemTime>,
     /// The Unix permission bits, or 644 for a file and 755 for a folder.
     pub unix_mode: Option<u32>,
-    /// A comment, which few programs show.
+    /// A comment, which few programs show. The name and the comment have
+    /// about 64 KiB together.
     pub comment: Option<String>,
 }
 
@@ -125,19 +129,17 @@ impl EntryOptions {
     }
 
     fn entry<'a>(&'a self, name: &'a str) -> Result<NewZipEntry<'a>> {
-        Ok(NewZipEntry {
-            name,
-            compression: self.compression()?,
-            modified: self.modified,
-            unix_mode: self.unix_mode,
-            comment: self.comment.as_deref().unwrap_or_default(),
-        })
+        let mut entry = NewZipEntry::new(name, self.compression()?);
+        entry.modified = self.modified;
+        entry.unix_mode = self.unix_mode;
+        entry.comment = self.comment.as_deref().unwrap_or_default();
+        Ok(entry)
     }
 }
 
 /// An entry that [`ZipWriter::add`] wrote.
 #[non_exhaustive]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AddedEntry {
     /// The bytes the reader gave.
     pub size: u64,
@@ -147,7 +149,7 @@ pub struct AddedEntry {
 
 /// The result of [`ZipWriter::finish`].
 #[non_exhaustive]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ZipSummary {
     /// Files and folders.
     pub entries: u64,
@@ -167,9 +169,8 @@ pub struct ZipSummary {
 /// use std::io::{Seek, SeekFrom};
 /// use arcforge_sdk::{EntryOptions, ErrorCode, Job, ZipMethod, ZipOptions, ZipWriter};
 ///
-/// let mut file = tempfile::tempfile()?;
 /// let job = Job::new();
-/// let mut zip = ZipWriter::new(file.try_clone()?, &ZipOptions::default(), &job)?;
+/// let mut zip = ZipWriter::new(tempfile::tempfile()?, &ZipOptions::default(), &job)?;
 /// zip.add("2026/Invoice.txt", &b"42 EUR"[..], &EntryOptions::default())?;
 /// let photo = EntryOptions::default().with_method(ZipMethod::Stored);
 /// zip.add("2026/Photo.jpg", &b"JPEG data"[..], &photo)?;
@@ -178,9 +179,9 @@ pub struct ZipSummary {
 /// let again = zip.add("2026/Photo.jpg", &b"another"[..], &photo).unwrap_err();
 /// assert_eq!(again.code(), ErrorCode::DuplicateName);
 ///
-/// let summary = zip.finish()?;
+/// let (mut file, summary) = zip.finish()?;
 /// assert_eq!(summary.entries, 2);
-/// // The writer leaves the position of the file anywhere.
+/// // The writer can leave the position of the file anywhere.
 /// file.seek(SeekFrom::Start(0))?;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -224,7 +225,7 @@ pub struct ZipSummary {
 /// | [`InsufficientSpace`](ErrorCode::InsufficientSpace) | The disk of the target is full, or would keep less than its [reserve](Self::new) free |
 /// | [`InvalidName`](ErrorCode::InvalidName) | The name breaks a rule above |
 /// | [`DuplicateName`](ErrorCode::DuplicateName) | An entry has the name already |
-/// | [`InvalidArgument`](ErrorCode::InvalidArgument) | An option, such as the level |
+/// | [`InvalidArgument`](ErrorCode::InvalidArgument) | An option, such as the level, or a comment that is too long |
 /// | [`LimitExceeded`](ErrorCode::LimitExceeded), [`MemoryNeeded`](ErrorCode::MemoryNeeded) | A limit of the job |
 /// | [`Canceled`](ErrorCode::Canceled) | The job was canceled |
 ///
@@ -241,25 +242,28 @@ pub struct ZipSummary {
 ///
 /// The job is checked before and after each read. A read that waits inside
 /// the reader ends only when the reader returns. The limits of the job count
-/// all entries together, and its time runs from [`new`](Self::new) on.
-pub struct ZipWriter<'a> {
-    zip: ZipEntries<'a>,
+/// all entries of the archive together, without those that failed, and its
+/// time runs from [`new`](Self::new) on.
+pub struct ZipWriter<W: Write> {
+    zip: ZipEntries<W>,
     reporter: Reporter,
 }
 
-impl ZipWriter<'static> {
-    /// Write to `file`, an empty file that is open for writing. One that was
-    /// opened with [`append`](std::fs::OpenOptions::append) is refused with
-    /// [`ErrorCode::InvalidArgument`], because the system puts every write to
-    /// its end. The writer keeps a part of the disk free, as an extraction
-    /// does: 256 MiB, or a twentieth of a disk under 5 GiB.
+impl ZipWriter<File> {
+    /// Write to `file`, an empty file that is open for writing.
+    /// [`finish`](Self::finish) gives it back. One that is open only for
+    /// reading, or was opened with [`append`](std::fs::OpenOptions::append),
+    /// is refused with [`ErrorCode::InvalidArgument`]: the system puts every
+    /// write to the end of the latter. The writer keeps a part of the disk
+    /// free, as an extraction does: 256 MiB, or a twentieth of a disk under
+    /// 5 GiB.
     ///
-    /// Keep a [clone](File::try_clone) to use the file afterward, or to read
-    /// from it meanwhile: the writer does not use the position that both
-    /// have, and it can leave it anywhere. Nothing else may write to the file
-    /// until [`finish`](Self::finish) returned. When the file is open for
-    /// reading too, `finish` looks at both ends of every entry again and
-    /// fails with [`ErrorCode::Io`] if something else changed one of them.
+    /// The writer does not use the position of the file, so the program can
+    /// read from a [clone](File::try_clone) meanwhile, and it can leave the
+    /// position anywhere. Nothing else may write to the file until `finish`
+    /// returned. When the file is open for reading too, `finish` looks at
+    /// both ends of every entry again and fails with [`ErrorCode::Io`] if
+    /// something else changed one of them.
     pub fn new(file: File, options: &ZipOptions, job: &Job) -> Result<Self> {
         Ok(Self {
             zip: ZipEntries::in_file(
@@ -273,10 +277,16 @@ impl ZipWriter<'static> {
     }
 }
 
-impl<'a> ZipWriter<'a> {
+impl<W: Write> ZipWriter<W> {
     /// Write to `stream`, which gets the archive from its start to its end,
-    /// such as a pipe, a socket or a `Vec`.
-    pub fn stream(stream: impl Write + Send + 'a, options: &ZipOptions, job: &Job) -> Result<Self> {
+    /// such as a pipe, a socket or a `Vec`. [`finish`](Self::finish) gives it
+    /// back.
+    ///
+    /// Use [`ZipMethod::Deflate`] for the entries if the reader may be a
+    /// program that takes a ZIP from start to end, too, such as one with
+    /// `ZipInputStream` of Java. It refuses a [`Stored`](ZipMethod::Stored)
+    /// entry of more than 64 KiB, whose size comes only behind its data.
+    pub fn stream(stream: W, options: &ZipOptions, job: &Job) -> Result<Self> {
         Ok(Self {
             zip: ZipEntries::in_stream(
                 stream,
@@ -318,26 +328,29 @@ impl<'a> ZipWriter<'a> {
             .map_err(|error| refused(name, error))
     }
 
-    /// Write the list of the entries, which completes the archive. A ZIP
-    /// without entries is one, too. The archive is neither read back nor
-    /// synced to the disk: use [`File::sync_all`] or
-    /// [`Archive::test`](crate::Archive::test) for that.
-    pub fn finish(self) -> Result<ZipSummary> {
+    /// Write the list of the entries, which completes the archive, and give
+    /// the file or the stream back. A ZIP without entries is one, too. The
+    /// archive is neither read back nor synced to the disk: use
+    /// [`File::sync_all`] or [`Archive::test`](crate::Archive::test) for that.
+    pub fn finish(self) -> Result<(W, ZipSummary)> {
         let bytes = self.zip.bytes_read();
-        let written = self.zip.finish().map_err(space)?;
+        let (target, written) = self.zip.finish().map_err(space)?;
         self.reporter.report(Progress::new(
             Phase::Writing,
             (written.entries, written.entries),
             (bytes, bytes),
         ));
-        Ok(ZipSummary {
-            entries: written.entries,
-            bytes_written: written.length,
-        })
+        Ok((
+            target,
+            ZipSummary {
+                entries: written.entries,
+                bytes_written: written.length,
+            },
+        ))
     }
 }
 
-impl fmt::Debug for ZipWriter<'_> {
+impl<W: Write> fmt::Debug for ZipWriter<W> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("ZipWriter")
@@ -369,6 +382,10 @@ fn refused(name: &str, error: AddZipEntryError) -> Error {
         ),
         AddZipEntryError::Reader(error) => Error::of_reader(name, error),
         AddZipEntryError::Archive(error) => space(error),
+        // The name alone has a lower limit, so the comment is what is long.
+        _ => Error::invalid(
+            "the name and the comment of an entry have about 64 KiB together, and these are longer",
+        ),
     }
 }
 
@@ -381,7 +398,7 @@ fn space(error: arcforge_core::archive::ArchiveError) -> Error {
             ErrorCode::InsufficientSpace,
             "the disk that the ZIP is written to is full",
         ),
-        ArchiveError::MemoryNeeded { needed, limit } => Error::new(
+        ArchiveError::EncoderMemoryNeeded { needed, limit } => Error::new(
             ErrorCode::MemoryNeeded,
             format!(
                 "the method needs {needed} bytes of memory at this level, and {} are allowed or free",

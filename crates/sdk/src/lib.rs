@@ -79,6 +79,6 @@ mod tests {
     #[test]
     fn a_zip_writer_goes_to_another_thread() {
         fn sent<T: Send>() {}
-        sent::<ZipWriter<'static>>();
+        sent::<ZipWriter<std::fs::File>>();
     }
 }

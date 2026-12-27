@@ -84,7 +84,7 @@ impl Read for Pieces<'_> {
     }
 }
 
-fn file_writer(file: &fs::File) -> ZipWriter<'static> {
+fn file_writer(file: &fs::File) -> ZipWriter<fs::File> {
     ZipWriter::new(
         file.try_clone().unwrap(),
         &ZipOptions::default(),
@@ -188,7 +188,7 @@ fn random_entries_read_back_and_failed_ones_leave_nothing() {
         without
             .add_folder("empty", &EntryOptions::default())
             .unwrap();
-        let summary = zip.finish().unwrap();
+        let (_, summary) = zip.finish().unwrap();
         without.finish().unwrap();
         assert_eq!(summary.entries, expected.len() as u64 + 1);
         let bytes = contents(&mut file);
@@ -248,7 +248,7 @@ fn a_stream_goes_on_only_after_an_entry_it_got_nothing_of() {
 #[test]
 fn a_zip_without_entries_is_one() {
     let mut file = tempfile::tempfile().unwrap();
-    let summary = file_writer(&file).finish().unwrap();
+    let (_, summary) = file_writer(&file).finish().unwrap();
     assert_eq!((summary.entries, summary.bytes_written), (0, 22));
     assert!(read_back(&contents(&mut file), None).is_empty());
 }
@@ -314,7 +314,7 @@ fn a_name_is_refused_by_the_documented_rules_and_nothing_is_written() {
     ] {
         assert_eq!(error.code(), ErrorCode::DuplicateName, "{error}");
     }
-    assert_eq!(zip.finish().unwrap().entries, names.len() as u64 + 1);
+    assert_eq!(zip.finish().unwrap().1.entries, names.len() as u64 + 1);
     // As written by hand.
     let mut again = tempfile::tempfile().unwrap();
     let mut zip = file_writer(&again);
@@ -426,6 +426,7 @@ fn a_cancel_stops_before_the_next_read() {
 }
 
 /// Takes `room` bytes and then fails.
+#[derive(Debug)]
 struct Full {
     room: usize,
     kind: io::ErrorKind,
@@ -514,7 +515,7 @@ fn options_and_limits_are_checked_and_the_zip_goes_on() {
     zip.add_folder("b", &options).unwrap();
     let error = zip_error(zip.add("c", &b"c"[..], &options));
     assert_eq!(error.code(), ErrorCode::LimitExceeded, "{error}");
-    assert_eq!(zip.finish().unwrap().entries, 2);
+    assert_eq!(zip.finish().unwrap().1.entries, 2);
     assert_eq!(read_back(&contents(&mut file), None).len(), 1);
 
     let empty = ZipOptions::default().with_password("");
@@ -544,10 +545,134 @@ fn only_an_empty_file_that_can_be_changed_is_a_target() {
         assert_eq!(error.code(), ErrorCode::InvalidArgument, "{error}");
         assert!(error.to_string().contains("opened to append"), "{error}");
     }
-    let mut read_only = writer(open(fs::File::options().read(true))).unwrap();
-    let data = Numbers(2).bytes(400_000);
-    let error = zip_error(read_only.add("a", &data[..], &EntryOptions::default()));
-    assert_eq!(error.code(), ErrorCode::Io, "{error}");
+    let error = zip_error(writer(open(fs::File::options().read(true))));
+    assert_eq!(error.code(), ErrorCode::InvalidArgument, "{error}");
+    assert!(error.to_string().contains("for reading only"), "{error}");
+}
+
+/// The file and the stream come back, so nobody has to keep a second handle.
+#[test]
+fn finish_gives_the_target_back() {
+    let options = ZipOptions::default();
+    let mut zip = ZipWriter::new(tempfile::tempfile().unwrap(), &options, &Job::new()).unwrap();
+    zip.add("a", &b"a"[..], &EntryOptions::default()).unwrap();
+    let (mut file, summary) = zip.finish().unwrap();
+    let bytes = contents(&mut file);
+    assert_eq!(bytes.len() as u64, summary.bytes_written);
+    assert_eq!(read_back(&bytes, None).len(), 1);
+
+    let mut zip = ZipWriter::stream(Vec::new(), &options, &Job::new()).unwrap();
+    zip.add("a", &b"a"[..], &EntryOptions::default()).unwrap();
+    let (stream, _) = zip.finish().unwrap();
+    assert_eq!(stream, bytes);
+}
+
+/// What an entry had that was cut off again is not in the archive.
+#[test]
+fn a_failed_entry_does_not_count_for_the_limit_of_all() {
+    let job = Job::new().with_limits(Limits::default().with_max_output_bytes(1_000));
+    let mut file = tempfile::tempfile().unwrap();
+    let target = file.try_clone().unwrap();
+    let mut zip = ZipWriter::new(target, &ZipOptions::default(), &job).unwrap();
+    let options = EntryOptions::default();
+    let data = Numbers(8).bytes(100_000);
+    zip.add("a", &data[..400], &options).unwrap();
+    for _ in 0..3 {
+        let error = zip_error(zip.add("large", &data[..], &options));
+        assert_eq!(error.code(), ErrorCode::LimitExceeded, "{error}");
+        let error = zip_error(zip.add("b", &data[..900], &options));
+        assert_eq!(error.code(), ErrorCode::LimitExceeded, "{error}");
+        let error = zip_error(zip.add("fails", Pieces::failing(&data[..500], 1), &options));
+        assert_eq!(error.code(), ErrorCode::ReaderFailed, "{error}");
+    }
+    // Neither do those of a reader that panics.
+    struct Panics<'a>(&'a [u8]);
+    impl Read for Panics<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            assert!(!self.0.is_empty(), "the reader panics");
+            self.0.read(buffer)
+        }
+    }
+    let panics = std::panic::AssertUnwindSafe(|| zip.add("fails", Panics(&data[..500]), &options));
+    std::panic::catch_unwind(panics).unwrap_err();
+    zip.add("b", &data[..10], &options).unwrap();
+    zip.add("c", io::empty(), &options).unwrap();
+    zip.add("d", &data[..590], &options).unwrap();
+    let error = zip_error(zip.add("e", &data[..1], &options));
+    assert_eq!(error.code(), ErrorCode::LimitExceeded, "{error}");
+    zip.add("f", io::empty(), &options).unwrap();
+    zip.finish().unwrap();
+    let read = read_back(&contents(&mut file), None);
+    let sizes: Vec<_> = read.iter().map(|(_, data)| data.len()).collect();
+    assert_eq!(sizes, [400, 10, 0, 590, 0]);
+}
+
+/// The size of an entry is known when it ends in the first 64 KiB, also with
+/// the last byte of them, so LZMA takes little memory for it.
+#[test]
+fn an_entry_of_exactly_64_kib_has_a_known_size() {
+    let job = Job::new().with_limits(Limits::default().with_max_memory_bytes(4 << 20));
+    let data = Numbers(6).bytes(65_537);
+    let lzma = EntryOptions::default().with_method(ZipMethod::Lzma);
+    let mut zip = ZipWriter::stream(Vec::new(), &ZipOptions::default(), &job).unwrap();
+    zip.add("a", Pieces::new(&data[..65_536], 3), &lzma)
+        .unwrap();
+    let error = zip_error(zip.add("b", Pieces::new(&data, 3), &lzma));
+    assert_eq!(error.code(), ErrorCode::MemoryNeeded, "{error}");
+    assert!(error.to_string().contains("at this level"), "{error}");
+    let (stream, _) = zip.finish().unwrap();
+    assert_eq!(read_back(&stream, None)[0].1, data[..65_536]);
+}
+
+#[test]
+fn a_comment_that_is_too_long_is_an_argument_that_does_not_fit() {
+    let mut zip = ZipWriter::stream(Vec::new(), &ZipOptions::default(), &Job::new()).unwrap();
+    let comment = |length| EntryOptions::default().with_comment("c".repeat(length));
+    for length in [65_441, 65_535, 70_000] {
+        let error = zip_error(zip.add("a", &b"a"[..], &comment(length)));
+        assert_eq!(error.code(), ErrorCode::InvalidArgument, "{error}");
+        let error = zip_error(zip.add_folder("a", &comment(length)));
+        assert_eq!(error.code(), ErrorCode::InvalidArgument, "{error}");
+    }
+    zip.add("a", &b"a"[..], &comment(65_440)).unwrap();
+    let (stream, _) = zip.finish().unwrap();
+    assert_eq!(read_back(&stream, None).len(), 1);
+}
+
+/// A date of 0 is none, and some programs refuse a ZIP that has one.
+#[test]
+fn a_time_that_a_zip_cannot_have_becomes_the_nearest_one() {
+    const YEAR: u64 = 366 * 86_400;
+    let after = |seconds| SystemTime::UNIX_EPOCH + Duration::from_secs(seconds);
+    let before = |seconds| SystemTime::UNIX_EPOCH - Duration::from_secs(seconds);
+    let first = (0, 1 << 5 | 1);
+    let last = (23 << 11 | 59 << 5 | 29, 127 << 9 | 12 << 5 | 31);
+    for (time, dos, utc) in [
+        (Some(before(90 * YEAR)), first, None),
+        (Some(before(5)), first, None),
+        (Some(after(1_000)), first, Some(1_000_u32)),
+        (Some(after(139 * YEAR)), last, None),
+        (Some(after(20_000 * YEAR)), last, None),
+        (None, first, None),
+    ] {
+        let mut options = EntryOptions::default();
+        options.modified = time;
+        let mut zip = ZipWriter::stream(Vec::new(), &ZipOptions::default(), &Job::new()).unwrap();
+        zip.add("a", io::empty(), &options).unwrap();
+        let (bytes, _) = zip.finish().unwrap();
+        let short = |at| u16::from_le_bytes([bytes[at], bytes[at + 1]]);
+        assert_eq!((short(10), short(12)), dos, "{time:?}");
+        let central = bytes
+            .windows(4)
+            .position(|bytes| bytes == b"PK\x01\x02")
+            .unwrap();
+        assert_eq!((short(central + 12), short(central + 14)), dos, "{time:?}");
+        let extra = &bytes[31..31 + usize::from(short(28))];
+        let found = extra
+            .strip_prefix(b"UT\x05\0\x01")
+            .map(|utc| u32::from_le_bytes(utc.try_into().unwrap()));
+        assert_eq!(found, utc, "{time:?}");
+    }
 }
 
 /// A clone has the same position as the file. The caller can move it, also in
@@ -618,7 +743,7 @@ fn a_file_that_something_else_wrote_to_is_not_called_a_zip() {
         options.read(true).write(true);
         options
     };
-    let length = write(&mut both(), None).unwrap().bytes_written;
+    let length = write(&mut both(), None).unwrap().1.bytes_written;
     // The header of "one", and the header of "two" with the end of "one".
     let second = 30 + 3 + 20 + 300_000;
     for at in [0, 20, second - 4, second, length + 5] {
@@ -707,7 +832,7 @@ fn more_entries_than_65535_need_zip64() {
         zip.add(&format!("{index}"), io::empty(), &EntryOptions::default())
             .unwrap();
     }
-    assert_eq!(zip.finish().unwrap().entries, 65_600);
+    assert_eq!(zip.finish().unwrap().1.entries, 65_600);
     let bytes = contents(&mut file);
     assert_eq!(bytes[bytes.len() - 42..][..4], *b"PK\x06\x07");
     let folder = tempfile::tempdir().unwrap();

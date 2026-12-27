@@ -285,6 +285,16 @@ pub(super) fn needs_zip64() -> ArchiveError {
     ArchiveError::LimitExceeded("archive would require ZIP64".into())
 }
 
+/// The most that the headers of an entry need beside its name and comment:
+/// the fields that all have, a time and an encryption, and 24 bytes and a
+/// field for ZIP64.
+const AROUND_NAME: usize = 46 + 9 + 11 + 4 + 24;
+
+/// Whether the headers of an entry can hold this name and comment.
+pub(super) fn fits(name: &str, comment: &str) -> bool {
+    AROUND_NAME + name.len() + comment.len() <= usize::from(u16::MAX)
+}
+
 /// The headers of one entry, without what its data gives them.
 struct Head {
     name: Box<[u8]>,
@@ -344,9 +354,7 @@ impl Head {
         if !record.name.is_ascii() || !record.comment.is_ascii() {
             flags |= UTF8_FLAG;
         }
-        // The fields that both headers have, and the most that ZIP64 adds.
-        let longest = 46 + 4 + 24 + record.name.len() + record.comment.len() + extra.len();
-        if longest > usize::from(u16::MAX) {
+        if !fits(record.name, record.comment) {
             return Err(ArchiveError::Unsupported(
                 "the name and the comment of a ZIP entry have at most 64 KiB together".into(),
             ));
