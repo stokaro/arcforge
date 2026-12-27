@@ -2155,8 +2155,7 @@ Raster previews support BMP, block-compressed DDS (BC1–BC3), Farbfeld, GIF,
 HDR, ICO, JPEG, OpenEXR, PNG, PNM, QOI, TGA, TIFF, and WebP. The renderer applies EXIF orientation, reads
 the first frame of an animated image, and downsizes to **2048 pixels per side**.
 If a part of the picture is missing or damaged, the preview shows the rest and
-says what is missing. On macOS, the system decodes JPEG and PNG first and does
-not tell ArcForge about damage. The decoders are those of
+says what is missing. The decoders are those of
 [Uturis](https://github.com/stokaro/uturis), with a limit of 96 MiB for the
 decoded pixels, and of 24 Mi pixels for a JPEG that is decoded whole. PDF preview rasterizes visible pages on a dedicated worker at up to
 **1600 pixels per side** using an embedded Rust renderer. Text whose font is not in
@@ -2167,7 +2166,12 @@ The verified bytes remain available in Hex if no rendered preview is available.
 On macOS, the archive worker prefers Image I/O for single-image JPEG and PNG
 payloads up to 16 MiB and 12 Mi pixels. It validates the image type and dimensions,
 then produces an orientation-corrected sRGB thumbnail. Larger images, other
-formats and failed system decodes use ArcForge's portable renderer. The original
+formats and failed system decodes use ArcForge's portable renderer. Image I/O
+calls a cut or damaged file complete, so ArcForge looks at the end marker of a
+JPEG and at the checksums of a PNG first. This takes less than a millisecond for
+a photo of 12 megapixels. If something is wrong, the portable renderer reads the
+file and says what is missing. Damage in the middle of a JPEG has no such sign,
+and the preview on macOS says nothing about it. The original
 verified bytes stay available for Hex. Cancellation is checked between native
 calls, and canceled work never starts a second decode.
 
