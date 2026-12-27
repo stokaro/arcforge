@@ -17,6 +17,7 @@ import subprocess
 import sys
 import time
 import unicodedata
+import zipfile
 
 AFC, OUT = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
 MAC, WINDOWS = sys.platform == "darwin", os.name == "nt"
@@ -318,7 +319,16 @@ for name, command in commands.items():
     if UNIX:
         compare(name, less(want, 0o022), got, "mode", "time")
     else:
-        compare(name, want, got, "attributes", "time", expected=("time", "attributes"))
+        expected_files = want
+        if name == "compress.zip":
+            # The input tree includes a hidden file. Check what PowerShell
+            # actually put in the archive before judging the extraction.
+            with zipfile.ZipFile(archive) as source:
+                names = {path.replace("\\", "/") for path in source.namelist()}
+            if "in/secret.txt" not in names:
+                say("     Compress-Archive omitted hidden in/secret.txt from the ZIP")
+                expected_files = {n: item for n, item in want.items() if n != "secret.txt"}
+        compare(name, expected_files, got, "attributes", "time", expected=("time", "attributes"))
 
 if UNIX:
     say("\n== The options that go another way")

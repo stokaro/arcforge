@@ -209,7 +209,7 @@ do {
     try click(test)
     let process = try wait("The Finder service did not launch the packaged ArcForge") { running() }
     let app = AXUIElementCreateApplication(process.processIdentifier)
-    let verified = "The entry in “\(archive.lastPathComponent)” is intact."
+    let verified = "All 2 entries in “\(archive.lastPathComponent)” are intact."
     let closeTest = try wait("The cold Finder command did not verify the selected archive") {
         includesText(verified, in: app) ? button("OK", in: app) : nil
     }
