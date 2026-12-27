@@ -1900,6 +1900,11 @@ fn build_entries(
         let modified_time = modified_time(record);
         let modified = record
             .last_modified
+            .filter(|_| {
+                !modified_time
+                    .utc_seconds
+                    .is_some_and(super::zip_metadata::is_outside_dos)
+            })
             .map(|date| date.to_string())
             .or_else(|| {
                 let timestamp = jiff::Timestamp::from_second(modified_time.utc_seconds?).ok()?;

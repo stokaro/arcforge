@@ -2930,7 +2930,7 @@ mod new_directory_tests {
     }
 
     #[test]
-    fn dos_fields_hold_the_local_time_and_omit_out_of_range_dates() {
+    fn dos_fields_hold_the_local_time_or_the_nearest_one() {
         // 2026-11-30 01:00 UTC is 2026-11-29 20:00 five hours west of UTC.
         let west = TimeZone::fixed(offset(-5));
         let folder = record(1_796_000_400, &west);
@@ -2946,10 +2946,13 @@ mod new_directory_tests {
             (12 << 11, (44 << 9) | (2 << 5) | 29)
         );
         let early = record(1_000, &TimeZone::UTC);
-        assert_eq!(early.time.dos_datetime(), (0, 0));
+        assert_eq!(early.time.dos_datetime(), (1 << 5 | 1, 0));
         assert_eq!(early.time.utc_seconds(), Some(1_000));
         let late = record(7_258_118_400, &TimeZone::UTC);
-        assert_eq!(late.time.dos_datetime(), (0, 0));
+        assert_eq!(
+            late.time.dos_datetime(),
+            (127 << 9 | 12 << 5 | 31, 23 << 11 | 59 << 5 | 29)
+        );
         assert_eq!(late.time.utc_seconds(), None);
     }
 

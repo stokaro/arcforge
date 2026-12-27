@@ -2013,8 +2013,10 @@ place holds the same files. The new archive is staged next to its destination. A
 opens the staged archive, checks the inventory and metadata, and streams its
 entries to verify CRC32 before publishing. Creation stores permission bits and
 uses the same [ZIP modification time rules as updates](#staged-editing-save-and-save-as).
-A missing DOS date leaves zero date and time fields in both ZIP headers.
-Some readers display a fallback date when both time formats are absent.
+A time that is not available leaves zero date and time fields in both ZIP
+headers, and some readers display a fallback date then. A time before 1980 or
+after 2107 gets the nearest one that the fields have, because some programs, such
+as Python scripts, stop at a date of zero.
 Devices, pipes, sockets and other unsupported inputs are reported as skips;
 symbolic links are stored as [links](#links-in-created-archives). `create --json`
 reports the verified format, file and folder counts, skipped inputs and output
@@ -2570,9 +2572,11 @@ The desktop review and CLI dry run show the ZIP modification time for
 each added or replaced input. Creates and updates use the same rules. The
 planner captures the time zone for the ZIP date fields, which cover 1980
 through 2107 at two-second precision. An extended timestamp records UTC for
-nonnegative signed 32-bit Unix seconds. A time that fits only one format
-uses that field alone. A time outside both ranges or unavailable on disk
-leaves both fields absent.
+nonnegative signed 32-bit Unix seconds. A time before 1980 becomes 1 January
+1980 in the date fields, and one after 2107 the last second of that year, 23:59:58
+on 31 December. The extended timestamp stays exact where it fits, and the review
+says `UTC only` or `the nearest one is written`. A time that is not available on
+disk leaves both fields absent.
 
 The list, the Inspector and the extraction review show a time recorded in UTC
 on the user's own clock, as Finder and File Explorer show a file's time, and so

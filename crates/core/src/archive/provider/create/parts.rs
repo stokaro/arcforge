@@ -77,8 +77,6 @@ pub(super) struct ZipParts<'s, 'a> {
     size: u64,
     split: bool,
     allow_zip64: bool,
-    /// Whether each entry has a time that DOS fields cannot hold.
-    without_date: Vec<bool>,
     next: Next,
     /// The record being gathered.
     record: Vec<u8>,
@@ -105,14 +103,12 @@ impl<'s, 'a> ZipParts<'s, 'a> {
         size: u64,
         split: bool,
         allow_zip64: bool,
-        without_date: Vec<bool>,
     ) -> Self {
         Self {
             parts,
             size,
             split,
             allow_zip64,
-            without_date,
             next: Next::Record,
             record: Vec::new(),
             held: Vec::with_capacity(2 * LONGEST_DESCRIPTOR),
@@ -186,9 +182,6 @@ impl<'s, 'a> ZipParts<'s, 'a> {
         if wide && u16_at(record, 4) < 45 {
             record[4..6].copy_from_slice(&45_u16.to_le_bytes());
         }
-        if self.is_without_date(self.entries)? {
-            record[10..14].fill(0);
-        }
         let described = u16_at(record, 6) & DESCRIBED != 0;
         if self.split && self.entries == 0 {
             self.first = record.to_vec();
@@ -257,13 +250,6 @@ impl<'s, 'a> ZipParts<'s, 'a> {
             bytes = rest;
         }
         Ok(())
-    }
-
-    fn is_without_date(&self, entry: usize) -> io::Result<bool> {
-        self.without_date
-            .get(entry)
-            .copied()
-            .ok_or_else(|| io::Error::other("the new ZIP has more entries than its plan"))
     }
 
     /// Pass on data, except for the last bytes, which can be the descriptor.
@@ -342,9 +328,6 @@ impl<'s, 'a> ZipParts<'s, 'a> {
 
     fn central(&mut self, record: &mut Vec<u8>) -> io::Result<()> {
         let index = usize::try_from(self.directory.count).map_err(io::Error::other)?;
-        if self.is_without_date(index)? {
-            record[12..16].fill(0);
-        }
         if self.split {
             let &(part, offset) = self
                 .places
@@ -643,17 +626,12 @@ pub(in crate::archive) fn create_zip_parts(
     };
     progress(sample);
     let auto_zip64 = options.size_mode == ZipSizeMode::AllowZip64;
-    let without_date = entries
-        .iter()
-        .map(|(_, input)| !input.zip_time().has_dos_date())
-        .collect();
     let mut writer = EntryWriter::new(
         ZipParts::new(
             PartsWriter::new(&staging, &place.set, place.size),
             place.size,
             split,
             auto_zip64,
-            without_date,
         ),
         Sizes::Described,
         options.size_mode,
