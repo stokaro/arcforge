@@ -1,0 +1,133 @@
+//! The files of the UDF tree of a disc, to compare with the ones in its ISO
+//! tree. ISO 9660 has 32 bits for the size of a record, and genisoimage with
+//! `-allow-limited-size` stores only these bits of a larger size. So the size
+//! in the ISO tree is wrong without a sign, and UDF has the right one.
+use super::super::super::index::{Index, Piece, Span};
+use super::super::filesystem::{Problem, apart};
+use super::{has_udf, udf};
+use crate::archive::{ArchiveError, EntryKind};
+use std::collections::{HashMap, HashSet};
+
+/// One file with data in UDF.
+pub(super) struct Twin {
+    pub size: u64,
+    /// Where the data starts, when it is in the image as it is.
+    place: Option<u64>,
+    path: String,
+    parts: Vec<Piece>,
+}
+
+impl Twin {
+    /// The data, when it is in the image as it is.
+    pub fn parts(&self) -> Option<Vec<Piece>> {
+        let copy = |piece: &Piece| match piece {
+            Piece::Source(span) => Some(Piece::Source(*span)),
+            Piece::Zero(len) => Some(Piece::Zero(*len)),
+            Piece::Ready(bytes) => Some(Piece::Ready(bytes.clone())),
+            _ => None,
+        };
+        self.parts.iter().map(copy).collect()
+    }
+
+    /// Why the data cannot be read, if so.
+    pub fn problem(&self) -> Option<Problem> {
+        match self.parts.as_slice() {
+            [
+                Piece::NotRead {
+                    reason, damaged, ..
+                },
+            ] => Some(Problem {
+                reason: reason.clone(),
+                damaged: *damaged,
+            }),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Twins {
+    files: Vec<Twin>,
+    by_place: HashMap<u64, usize>,
+    by_path: HashMap<String, usize>,
+    /// What the ISO tree has, too.
+    places: HashSet<u64>,
+    paths: HashSet<usize>,
+    /// Why files can be missing here.
+    pub incomplete: Option<Problem>,
+}
+
+impl Twins {
+    /// List the UDF tree of the disc, if it has one, without a trace in `ix`.
+    pub fn read(ix: &mut Index<'_>, whole: Span, base: u64) -> Result<Self, ArchiveError> {
+        let mut twins = Self::default();
+        if !has_udf(ix, whole)? {
+            return Ok(twins);
+        }
+        let found = match apart(ix.aside(|ix| udf::read(ix, whole, base)))? {
+            Ok(found) => {
+                twins.incomplete = found.damage.map(|reason| Problem {
+                    reason,
+                    damaged: true,
+                });
+                found.items
+            }
+            Err(problem) => {
+                twins.incomplete = Some(problem);
+                return Ok(twins);
+            }
+        };
+        for (row, item) in found {
+            if row.kind != EntryKind::File || item.size == 0 {
+                continue;
+            }
+            let path = row.name.display;
+            let pieces = item.parts.len() * size_of::<Piece>();
+            ix.retain((size_of::<Twin>() + 128 + 2 * path.len() + pieces) as u64)?;
+            let place = match item.parts.first() {
+                Some(Piece::Source(span)) => Some(span.at),
+                Some(Piece::NotRead { .. }) => Some(row.local_header_offset),
+                _ => None,
+            };
+            let number = twins.files.len();
+            if let Some(place) = place {
+                twins.by_place.entry(place).or_insert(number);
+            }
+            twins.by_path.entry(path.clone()).or_insert(number);
+            twins.files.push(Twin {
+                size: item.size,
+                place,
+                path,
+                parts: item.parts,
+            });
+        }
+        Ok(twins)
+    }
+
+    /// The file of the ISO tree at `path` whose data starts at `place`. Both
+    /// trees use the same data, while the names in UDF can be shorter.
+    pub fn find(&mut self, place: Option<u64>, path: &str) -> Option<&Twin> {
+        let by_place = place.and_then(|place| self.by_place.get(&place));
+        let number = *by_place.or_else(|| self.by_path.get(path))?;
+        self.paths.insert(number);
+        self.places.extend(place);
+        self.files.get(number)
+    }
+
+    /// Whether a file that starts at `place` has a known size.
+    pub fn has(&self, place: u64) -> bool {
+        self.by_place.contains_key(&place)
+    }
+
+    /// The files that the ISO tree does not have. Several names in UDF can
+    /// have the same data. A file that cannot be read has nothing to offer.
+    pub fn missing(&self) -> impl Iterator<Item = &str> {
+        let files = self.files.iter().enumerate();
+        files
+            .filter(|(number, file)| {
+                let known = file.place.is_some_and(|place| self.places.contains(&place));
+                !known && !self.paths.contains(number) && file.problem().is_none()
+            })
+            .map(|(_, file)| file.path.as_str())
+    }
+}

@@ -190,6 +190,27 @@ fn fat32_can_use_only_one_copy_of_its_table() {
     let (_f, doc) = volume(&data);
     verify_fat(&doc);
     assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+    assert_eq!(
+        fact(&doc, "Allocation table"),
+        "Only number 2 of 2 is in use"
+    );
+    // A table that does not exist is damage, and the first one is there.
+    let mut data = image(FAT32);
+    data[40] = 0x85;
+    let (_f, doc) = volume(&data);
+    verify_fat(&doc);
+    assert!(doc.session.damage().unwrap().contains("number 6"));
+}
+
+#[test]
+fn a_file_with_the_mark_of_a_label_is_listed_with_a_warning() {
+    let mut data = image(FAT12);
+    let at = data.windows(11).position(|w| w == b"PALETTE BIN").unwrap();
+    data[at + 11] |= 8;
+    let (_f, doc) = volume(&data);
+    verify_fat(&doc);
+    let row = doc.entry(entry(&doc, "Documents/Palette.bin")).unwrap();
+    assert!(row.warnings[0].contains("label"), "{:?}", row.warnings);
 }
 
 #[test]
@@ -285,6 +306,101 @@ fn what_is_wrong_with_one_item_of_a_fat_volume_leaves_the_others_alone() {
     let blank = data.windows(11).position(|w| w == b"BLANK   BIN").unwrap();
     data[blank + 26] = 9;
     verify_fat(&volume(&data).1);
+}
+
+/// Bytes without any order, the same in each run.
+fn noise(len: usize) -> Vec<u8> {
+    let mut state = 0x2545_f491u32;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        state.to_le_bytes()[1]
+    };
+    (0..len).map(|_| next()).collect()
+}
+
+/// Extract all of `doc`, as a person does who chose no encoding.
+fn extracted(f: &Folder, doc: &ArchiveSnapshot) -> crate::archive::ExtractionReport {
+    crate::archive::extract_archive(
+        doc,
+        &crate::archive::ExtractionSelection::All,
+        &f.0.join("out"),
+        &crate::archive::ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap()
+}
+
+/// A FAT volume has no checksums. A folder whose sector has other data would
+/// show names that no one gave, and ask for their encoding.
+#[test]
+fn a_fat_folder_with_other_data_is_marked_and_not_listed() {
+    let original = image(FAT12);
+    let all = names(&volume(&original).1);
+    let at = original
+        .windows(11)
+        .position(|w| w == b".          ")
+        .unwrap();
+    let text = b"A text that was written over the folder. ".repeat(13);
+    for other in [noise(512), text[..512].to_vec()] {
+        let mut data = original.clone();
+        data[at..at + 512].copy_from_slice(&other);
+        let (f, doc) = volume(&data);
+        let listed: Vec<_> = all
+            .iter()
+            .filter(|name| !name.starts_with("Documents/"))
+            .cloned()
+            .collect();
+        assert_eq!(names(&doc), listed);
+        let row = doc.entry(entry(&doc, "Documents")).unwrap();
+        assert!(row.warnings[0].contains("does not begin"), "{row:?}");
+        assert!(doc.session.damage().unwrap().contains("“Documents”"));
+        let report = extracted(&f, &doc);
+        assert_eq!(report.status, crate::archive::ExtractionStatus::Completed);
+        assert!(f.0.join("out/BLANK.BIN").exists());
+    }
+}
+
+#[test]
+fn a_fat_folder_with_a_damaged_sector_keeps_the_names_of_the_others() {
+    let mut data = image(FAT12);
+    let all = names(&volume(&data).1);
+    let root = 19 * 512;
+    // Free records up to the end of the first sector, noise, and a file.
+    let used = (0..16)
+        .find(|record| data[root + record * 32] == 0)
+        .unwrap();
+    for record in used..32 {
+        data[root + record * 32] = 0xe5;
+    }
+    let blank = data.windows(11).position(|w| w == b"BLANK   BIN").unwrap();
+    let mut last = data[blank..blank + 32].to_vec();
+    last[..11].copy_from_slice(b"LAST    BIN");
+    data[root + 1024..root + 1056].copy_from_slice(&last);
+    data[root + 512..root + 1024].copy_from_slice(&noise(512));
+    let (f, doc) = volume(&data);
+    let mut wanted = all.clone();
+    wanted.push("LAST.BIN".into());
+    wanted.sort();
+    assert_eq!(names(&doc), wanted);
+    let damage = doc.session.damage().unwrap();
+    assert!(damage.contains("16 of its records"), "{damage}");
+    assert!(
+        doc.entries
+            .iter()
+            .all(|row| row.name.state == NameState::Resolved)
+    );
+    extracted(&f, &doc);
+
+    // One damaged record among good ones leaves the good ones alone.
+    let mut data = image(FAT12);
+    data[root + used * 32..root + used * 32 + 32].copy_from_slice(&noise(32));
+    data[root + used * 32 + 11] &= !8;
+    let (_f, doc) = volume(&data);
+    assert_eq!(names(&doc), all);
+    assert!(doc.session.damage().unwrap().contains("one of its records"));
 }
 
 #[test]

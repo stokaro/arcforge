@@ -33,6 +33,7 @@ const MAKEFS: &[u8] = optical!("makefs.iso");
 const MACPC: &[u8] = optical!("mac-pc.iso");
 const SESSION: &[u8] = optical!("later-session.iso");
 const KOI8: &[u8] = optical!("koi8.iso");
+const BOTH: &[u8] = optical!("bridge-zisofs.iso");
 
 const SAMPLES: &str = "12422cd2965fc1de1f3c524bffe86e5ae22a83a2dbf616824df6f437569186ee";
 const STAMP: i64 = 1_735_689_600;
@@ -259,18 +260,255 @@ fn a_disc_with_two_file_systems_offers_the_other_one() {
     assert_eq!(doc.capabilities().format.id, "hfs");
 }
 
-/// `mkisofs -allow-limited-size` gives a file that is too large for ISO 9660 a
-/// smaller size there, and only the UDF tree has all of it.
+/// `genisoimage -allow-limited-size` stores the lower 32 bits of a size that
+/// is too large for ISO 9660, and only UDF has the right one. The images here
+/// are small, with a size in the ISO tree that is too small.
 #[test]
-fn a_udf_tree_with_a_larger_file_opens_before_rock_ridge() {
+fn a_file_that_iso_9660_has_a_part_of_gets_its_data_from_udf() {
+    let f = Folder::new();
+    let short = |data: &mut [u8], name: &[u8], size: u8| {
+        let at = record(data, name);
+        data[at + 10..at + 18].copy_from_slice(&[size, 0, 0, 0, 0, 0, 0, size]);
+    };
+    for (name, packed, stored, path, whole) in [
+        (
+            "bridge",
+            BRIDGE,
+            &b"README.TXT;1"[..],
+            "README.txt",
+            b"ArcForge optical input\n".to_vec(),
+        ),
+        (
+            "zisofs",
+            BOTH,
+            b"PLAIN.TXT;1",
+            "Plain.txt",
+            b"Not compressed.\n".repeat(200),
+        ),
+    ] {
+        // A size of exactly 4 GiB is zero in ISO 9660.
+        for size in [9, 0] {
+            let mut data = image(packed);
+            short(&mut data, stored, size);
+            let file = f.write(name, &data);
+            for view in [None, Some("iso9660")] {
+                let doc = open(&file, &budget(), view).unwrap();
+                assert_eq!(doc.capabilities().format.id, "iso9660", "{name}");
+                let id = entry(&doc, path);
+                assert_eq!(read_entry(&doc, id).unwrap(), whole, "{name}");
+                assert_eq!(doc.entry(id).unwrap().size, whole.len() as u64);
+                let details = doc.session.metadata_properties(Some(id)).format_details;
+                assert!(
+                    details
+                        .iter()
+                        .any(|d| d.label == "Data" && d.value.contains("From the UDF")),
+                    "{details:?}"
+                );
+                let fact = fact(&doc, "Files from UDF").unwrap();
+                assert!(fact.starts_with("1, "), "{fact}");
+                assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+            }
+        }
+    }
+    // The compressed files of a bridge disc are read as before.
+    let doc = opened(&f, "both", BOTH);
+    assert_eq!(doc.capabilities().format.id, "iso9660");
+    zisofs(&doc);
+    assert_eq!(fact(&doc, "Files from UDF"), None);
+
+    // UDF has the stored bytes of a compressed file. Which part is missing is
+    // not known, so the file is not read.
+    let mut data = image(BOTH);
+    short(&mut data, b"SAMPLES.BIN;1", 200);
+    let doc = open(&f.write("both", &data), &budget(), None).unwrap();
+    let id = entry(&doc, "Data/Samples.bin");
+    let result = read_entry(&doc, id);
+    assert!(
+        matches!(&result, Err(ArchiveError::Unsupported(text)) if text.contains("--open-as udf")),
+        "{result:?}"
+    );
+    assert_eq!(doc.entry(id).unwrap().container.size, Some(5106));
+    assert!(
+        doc.warnings[0].contains("only a part"),
+        "{:?}",
+        doc.warnings
+    );
+}
+
+/// The part of a large file that ISO 9660 has can be in an image that was cut.
+#[test]
+fn a_cut_file_with_a_wrong_size_in_iso_9660_is_not_read() {
+    let f = Folder::new();
+    let mut data = image(BRIDGE);
+    let at = record(&data, b"SAMPLES.BIN;1");
+    data[at + 10..at + 18].copy_from_slice(&[9, 0, 0, 0, 0, 0, 0, 9]);
+    let start = data.windows(8).position(|w| w == b"LakeLake").unwrap();
+    let path = f.write("cut", &data[..start + 5000]);
+    let doc = open(&path, &budget(), Some("iso9660")).unwrap();
+    let id = entry(&doc, "Data/Samples.bin");
+    assert!(read_entry(&doc, id).is_err());
+    assert_eq!(doc.entry(id).unwrap().container.size, Some(9096));
+}
+
+#[test]
+fn a_file_that_only_udf_has_is_named() {
     let f = Folder::new();
     let mut data = image(BRIDGE);
     let at = record(&data, b"README.TXT;1");
-    data[at + 10..at + 18].copy_from_slice(&[9, 0, 0, 0, 0, 0, 0, 9]);
+    // An associated file is not listed.
+    data[at + 25] |= 4;
     let doc = open(&f.write("bridge", &data), &budget(), None).unwrap();
-    assert_eq!(doc.capabilities().format.id, "udf");
-    let readme = read_entry(&doc, entry(&doc, "README.txt")).unwrap();
-    assert_eq!(readme, b"ArcForge optical input\n");
+    assert_eq!(doc.capabilities().format.id, "iso9660");
+    let missing = |w: &String| w.contains("“README.txt”, which are not in this list");
+    assert!(doc.warnings.iter().any(missing), "{:?}", doc.warnings);
+}
+
+/// Damage the descriptor that has the place of the top folder of UDF.
+fn without_udf(data: &mut [u8]) {
+    let at = (0..data.len())
+        .step_by(2048)
+        .find(|at| data[*at..at + 2] == 256u16.to_le_bytes())
+        .unwrap();
+    data[at + 40..at + 48].fill(0xff);
+}
+
+#[test]
+fn a_damaged_udf_tree_is_mentioned_when_iso_9660_opens() {
+    let f = Folder::new();
+    let mut data = image(BRIDGE);
+    without_udf(&mut data);
+    let doc = open(&f.write("bridge", &data), &budget(), None).unwrap();
+    assert_eq!(doc.capabilities().format.id, "iso9660");
+    check("bridge", &doc, true);
+    let damage = doc.session.damage().unwrap();
+    assert!(damage.contains("UDF"), "{damage}");
+    assert!(!doc.session.contents_in_doubt());
+}
+
+/// Without UDF nothing says that a file has more than 4 GiB. More than that is
+/// free behind it on the disc.
+#[cfg(unix)]
+#[test]
+fn files_that_can_be_cut_are_named_when_udf_cannot_be_read() {
+    let f = Folder::new();
+    let mut data = image(BRIDGE);
+    without_udf(&mut data);
+    let last = (data.len() / 2048) as u32;
+    let sectors = last + (1 << 21) + 1000;
+    let both = |value: u32| [value.to_le_bytes(), value.to_be_bytes()].concat();
+    // The file starts at the end of the small image, and the disc is larger.
+    let at = record(&data, b"README.TXT;1");
+    data[at + 2..at + 10].copy_from_slice(&both(last));
+    data[32768 + 80..32768 + 88].copy_from_slice(&both(sectors));
+    data.extend(b"ArcForge optical input\n");
+    let path = f.write("large", &data);
+    let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+    file.set_len(u64::from(sectors) * 2048).unwrap();
+    let doc = open(&path, &budget(), None).unwrap();
+    let damage = doc.session.damage().unwrap();
+    assert!(damage.contains("can be cut: “README.txt”"), "{damage}");
+    let row = doc.entry(entry(&doc, "README.txt")).unwrap();
+    assert!(row.warnings[0].contains("4 GiB"), "{:?}", row.warnings);
+    let marked = doc.entries.iter().filter(|row| !row.warnings.is_empty());
+    assert_eq!(marked.count(), 1);
+    assert!(doc.session.contents_in_doubt());
+}
+
+#[test]
+fn what_was_read_before_a_damaged_rock_ridge_entry_is_kept() {
+    let f = Folder::new();
+    // The data of a compressed file are never given as they are stored.
+    let mut data = image(ZISOFS);
+    let at = data.windows(4).position(|w| w == b"ZF\x10\x01").unwrap();
+    data[at + 2] = 250;
+    let doc = open(&f.write("zisofs", &data), &budget(), None).unwrap();
+    let mut refused = Vec::new();
+    for row in doc.entries.iter().filter(|row| !row.is_directory) {
+        match read_entry(&doc, row.id) {
+            Ok(bytes) => assert!(!bytes.starts_with(b"\x37\xe4\x53\x96")),
+            Err(ArchiveError::InvalidArchive(reason)) => {
+                assert!(reason.contains("compressed"), "{reason}");
+                refused.push(row.name.display.as_str());
+            }
+            Err(error) => panic!("{error}"),
+        }
+    }
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(compressed_names().contains(&refused[0]), "{refused:?}");
+    assert!(doc.session.damage().is_some());
+
+    // The length of a part of the target.
+    let mut data = image(ROCK);
+    let at = (0..data.len() - 4)
+        .find(|at| data[*at..].starts_with(b"SL") && data[at + 3] == 1)
+        .unwrap();
+    data[at + 6] = 250;
+    let doc = open(&f.write("link", &data), &budget(), None).unwrap();
+    let id = entry(&doc, "Link");
+    assert_eq!(doc.entry(id).unwrap().kind, EntryKind::Symlink);
+    let result = read_entry(&doc, id);
+    assert!(
+        matches!(&result, Err(ArchiveError::InvalidArchive(text)) if text.contains("target")),
+        "{result:?}"
+    );
+}
+
+fn compressed_names() -> [&'static str; 3] {
+    ["README.txt", "Data/Samples.bin", "Data/Zeros.bin"]
+}
+
+#[test]
+fn a_damaged_mark_of_rock_ridge_costs_no_names_and_no_contents() {
+    let f = Folder::new();
+    for (name, packed) in [("rock", ROCK), ("zisofs", ZISOFS)] {
+        let mut data = image(packed);
+        let marks: Vec<_> = (0..data.len() - 6)
+            .filter(|at| data[*at..].starts_with(b"SP\x07\x01\xbe\xef"))
+            .collect();
+        for at in marks {
+            data[at + 4] = 0;
+        }
+        let doc = open(&f.write(name, &data), &budget(), None).unwrap();
+        assert_eq!(fact(&doc, "Names").as_deref(), Some("Rock Ridge"));
+        assert!(doc.session.damage().unwrap().contains("Rock Ridge"));
+        if name == "rock" {
+            check(name, &doc, true);
+        } else {
+            zisofs(&doc);
+        }
+    }
+}
+
+#[test]
+fn a_later_session_in_the_same_image_is_mentioned() {
+    let f = Folder::new();
+    let mut data = image(ROCK);
+    data.resize(1000 * 2048, 0);
+    data.extend(image(SESSION));
+    let doc = open(&f.write("disc", &data), &budget(), None).unwrap();
+    check("disc", &doc, true);
+    assert_eq!(doc.warnings.len(), 1);
+    assert!(
+        doc.warnings[0].contains("sector 1000"),
+        "{:?}",
+        doc.warnings
+    );
+}
+
+/// An extended attribute record is in front of the data, and the place of the
+/// data does not count it.
+#[test]
+fn a_folder_can_have_an_extended_attribute_record() {
+    let f = Folder::new();
+    let mut data = image(PLAIN);
+    let at = record(&data, b"DOCS");
+    let place = u32::from_le_bytes(data[at + 2..at + 6].try_into().unwrap()) - 1;
+    data[at + 1] = 1;
+    data[at + 2..at + 6].copy_from_slice(&place.to_le_bytes());
+    data[at + 6..at + 10].copy_from_slice(&place.to_be_bytes());
+    let doc = open(&f.write("plain", &data), &budget(), None).unwrap();
+    assert_eq!(doc.entries.len(), opened(&f, "plain", PLAIN).entries.len());
+    assert!(doc.session.damage().is_none());
 }
 
 #[test]
@@ -456,19 +694,11 @@ fn refused(data: &[u8], message: &str, unsupported: bool) {
     );
 }
 
-/// The first directory record whose name is `name` in the root of a plain
-/// ISO 9660 image: its byte offset.
+/// The byte offset of the first directory record whose name is `name`.
 fn record(bytes: &[u8], name: &[u8]) -> usize {
-    let root = u32::from_le_bytes(bytes[32768 + 158..32768 + 162].try_into().unwrap());
-    let mut at = root as usize * 2048;
-    loop {
-        let len = usize::from(bytes[at]);
-        assert!(len > 0, "no record {name:?}");
-        if &bytes[at + 33..at + 33 + usize::from(bytes[at + 32])] == name {
-            return at;
-        }
-        at += len;
-    }
+    let stored = [&[name.len() as u8], name].concat();
+    let at = bytes.windows(stored.len()).position(|w| w == stored);
+    at.unwrap_or_else(|| panic!("no record {name:?}")) - 32
 }
 
 /// The only entry of `doc` that cannot be read, with the reason.

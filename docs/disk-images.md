@@ -157,7 +157,8 @@ A volume that was not unmounted cleanly opens with a warning, and **State** in
 Info says so. Windows and Linux mark it in the allocation table or in the boot
 sector while they use it; a memory card or USB stick that was pulled out keeps
 the mark. When the copies of the table are not the same, ArcForge reads the first
-one, as Linux does, or the one that FAT32 names, and says so.
+one, as Linux does, and says so. FAT32 can name one copy as the only one in use.
+Then ArcForge reads that one, and Info names it under **Allocation table**.
 
 A long name is Unicode. A short name is in the DOS code page of the computer that
 wrote it, and the volume does not say which one. Such a name follows the rules
@@ -172,7 +173,14 @@ clusters is broken or too short, when something else has the same clusters, or
 when the image ends before its data. A chain that is longer than the file is
 normal. A damaged folder is marked, and the rest of the volume is listed.
 ArcForge ignores what the `.` and `..` records say, because `mcopy -b` writes
-cluster 0 there.
+cluster 0 there. But a folder below the top one has to begin with them. Without
+them its sector has other data, and none of it is listed.
+
+FAT has no checksums, so a damaged sector shows only in records that make no sense:
+a name with control characters, or an impossible date together with a cluster that
+the volume does not have. Such a record is left out and the folder is marked. When
+most of the records in a sector make no sense, all of them are left out, because the
+others would be names that no one gave.
 
 ### ext2, ext3 and ext4 (#1097)
 
@@ -829,9 +837,18 @@ of them, Info names the others, and **Open As** offers them (`iso9660`, `udf`,
   HFS volume has the types, creators and resource forks of the files.
 - A bridge disc with Rock Ridge names opens as ISO 9660. The UDF tree of
   genisoimage has the shorter Joliet names, and each symbolic link is an empty
-  file there. When a file in the UDF tree is not the same in ISO 9660, as one of
-  more than 4 GiB, UDF opens.
-- Any other disc with UDF opens as UDF.
+  file there. A warning names a file that only UDF has.
+- Any other disc with UDF opens as UDF, unless that has no top folder that can be
+  read.
+
+ISO 9660 has 32 bits for the size of a file in one part. `genisoimage
+-allow-limited-size` stores only these bits of a larger size, so the size in that
+tree is too small without a sign, and UDF has the right one. ArcForge compares the
+two. A file that is larger in UDF gets its data and size from there, also with
+`--open-as iso9660`, and Info says so. When that is not possible, as for a file
+that zisofs compressed, the file is **Not read** and names `--open-as udf`. When
+the UDF tree is damaged, a warning says so and names the files that can be cut:
+those with more than 4 GiB of free space behind their data.
 
 ### Damaged and cut images (#1104)
 
@@ -839,6 +856,12 @@ An image that ends too early, such as a download that stopped, lists its files
 when the folders are there; most writers put them first. A file whose data is
 missing is marked **Not read**, the others are read, and a test does not pass.
 What is wrong with one file or folder is said there and does not hide the rest.
+Rock Ridge data in front of a damaged entry is kept. A link whose target is damaged
+is **Not read**, and so is a file whose data zisofs compressed when the disc does not
+say how any more.
+
+An image of a whole disc can have two sessions one after the other. ArcForge shows
+the first one and warns that another one follows.
 
 Opening checks the descriptor tags, their checksums and CRCs, the
 descriptor locations and every extent against the image length. A
@@ -897,7 +920,7 @@ with several tools. In Debian trixie, xorriso 1.5.6 writes plain ISO 9660,
 Rock Ridge with Joliet, a relocated deep directory and zisofs files, and
 genisoimage 1.1.11 writes the UDF 1.02 bridge image. `optical.py writers` adds
 images of bsdtar and makefs, a disc for Mac and PC, a session for sector 1000 of
-a disc, zisofs2 files and KOI8-R names, and reads them back with xorriso or
+a disc, zisofs2 files, a bridge disc with zisofs files and KOI8-R names, and reads them back with xorriso or
 isoinfo. On macOS, `hdiutil
 makehybrid` writes Joliet and UDF 1.02 and 1.50 images, and `newfs_udf`
 formats UDF 2.01, 2.50 and 2.60 volumes that the system driver fills

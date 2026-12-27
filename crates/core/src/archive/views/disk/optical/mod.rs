@@ -5,13 +5,14 @@
 mod boot;
 mod iso;
 mod rock;
+mod twins;
 mod udf;
 
 use super::super::index::{Index, Piece, Span, bad};
 use super::filesystem::{Problem, apart};
 use crate::archive::views::names::Shape;
 use crate::archive::{ArchiveError, EntryId, EntryKind, EntryLink, FormatDetail};
-use std::collections::HashSet;
+use twins::Twins;
 
 pub(in crate::archive::views) const ISO: &str = "iso9660";
 pub(in crate::archive::views) const UDF: &str = "udf";
@@ -62,8 +63,7 @@ pub(super) fn identify(
 ///
 /// Most programs show the ISO tree of a disc for Mac and PC. Rock Ridge names
 /// are complete, while programs for Linux make the UDF names of the shorter
-/// Joliet ones and leave out links. But a UDF tree can have files that are too
-/// large for the other one.
+/// Joliet ones and leave out links.
 pub(super) fn settle(
     ix: &mut Index<'_>,
     whole: Span,
@@ -83,16 +83,13 @@ pub(super) fn settle(
     if found != Some(UDF) {
         return Ok(ISO);
     }
-    if !kept(ix, |ix| iso::has_rock_ridge(ix, whole, base))?.unwrap_or(false) {
-        return Ok(UDF);
-    }
-    let udf = apart(ix.places(|ix| udf::read(ix, whole, base)))?;
-    let iso = apart(ix.places(|ix| iso::read(ix, whole, base)))?;
-    // UDF has the compressed bytes of a zisofs file.
-    let packed = |files: &HashSet<(u64, u64)>| files.iter().any(|(at, _)| *at == u64::MAX);
-    Ok(match (udf, iso) {
-        (Ok(udf), Ok(iso)) if !packed(&iso) && !udf.is_subset(&iso) => UDF,
-        _ => ISO,
+    let names = kept(ix, |ix| iso::has_rock_ridge(ix, whole, base))?;
+    let udf = kept(ix, |ix| udf::is_sound(ix, whole, base))?;
+    Ok(match (names, udf) {
+        (Ok(true), _) => ISO,
+        // Without a top folder UDF shows nothing.
+        (Ok(false), Ok(false) | Err(_)) => ISO,
+        _ => UDF,
     })
 }
 
@@ -102,7 +99,7 @@ fn kept<T>(
     look: impl FnOnce(&mut Index<'_>) -> Result<T, ArchiveError>,
 ) -> Result<Result<T, Problem>, ArchiveError> {
     let mut result = None;
-    let done = ix.places(|ix| {
+    let done = ix.aside(|ix| {
         result = Some(look(ix));
         Ok(())
     });
@@ -161,8 +158,27 @@ pub(super) fn read(ix: &mut Index<'_>, whole: Span, format: &str) -> Result<(), 
     if format == UDF {
         udf::read(ix, whole, base)
     } else {
-        iso::read(ix, whole, base)
+        read_iso(ix, whole, base)
     }
+}
+
+/// List the ISO tree, with the data of UDF for files that it has only a part
+/// of.
+fn read_iso(ix: &mut Index<'_>, whole: Span, base: u64) -> Result<(), ArchiveError> {
+    let mut twins = Twins::read(ix, whole, base)?;
+    iso::read(ix, whole, base, &mut twins)?;
+    let mut missing = twins.missing();
+    if let Some(first) = missing.next() {
+        let others = match missing.count() {
+            0 => String::new(),
+            1 => " and one more file".into(),
+            more => format!(" and {more} more files"),
+        };
+        ix.note(format!(
+            "The UDF file system of the disc has “{first}”{others}, which are not in this list. Open As UDF shows them."
+        ));
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

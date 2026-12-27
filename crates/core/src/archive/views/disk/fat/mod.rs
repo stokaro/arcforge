@@ -136,10 +136,17 @@ pub(super) fn read(ix: &mut Index<'_>, image: Span, b: &[u8]) -> Result<(), Arch
     // FAT32 can say that only one copy of the table is in use.
     let (table, mirror) = if flags & 0x80 != 0 {
         let active = flags & 15;
-        if active >= copies {
-            return Err(bad("FAT32 volume with a table that does not exist"));
+        if active < copies {
+            let text = format!("Only number {} of {copies} is in use", active + 1);
+            ix.fact("Allocation table", text);
+            (copy(active)?, None)
+        } else {
+            ix.damaged(format!(
+                "The volume says that its allocation table number {} is in use, and it has {copies}. ArcForge reads the first one.",
+                active + 1
+            ));
+            (first, None)
         }
-        (copy(active)?, None)
     } else {
         (first, (copies > 1).then(|| copy(1)).transpose()?)
     };
@@ -274,6 +281,9 @@ impl Walk<'_, '_> {
     fn list(&mut self, folder: &Folder) -> Result<(), ArchiveError> {
         let mut long = LongName::default();
         let mut hidden = 0;
+        let mut wrong = 0;
+        let mut begins = true;
+        let mut foreign = false;
         'areas: for span in &folder.areas {
             let mut start = 0;
             while start < span.len {
@@ -293,15 +303,35 @@ impl Walk<'_, '_> {
                         break 'areas;
                     }
                 };
-                for (i, record) in data.as_chunks::<32>().0.iter().enumerate() {
+                let records = data.as_chunks::<32>().0;
+                if std::mem::take(&mut begins) && folder.id.is_some() && !is_folder(records) {
+                    // Another file or a bad place of the medium. Its bytes
+                    // would become names that no one gave.
+                    let reason = "it does not begin as a folder does";
+                    filesystem::damaged_folder(self.ix, &folder.path, folder.id, reason);
+                    break 'areas;
+                }
+                for (i, record) in records.iter().enumerate() {
+                    if i % PER_SECTOR == 0 {
+                        let end = records.len().min(i + PER_SECTOR);
+                        foreign = self.is_foreign(&records[i..end]);
+                    }
                     match (record[0], record[11]) {
+                        _ if foreign => {
+                            wrong += 1;
+                            long = LongName::default();
+                        }
                         (0, _) => break 'areas,
                         (0xe5, _) => long = LongName::default(),
                         (_, attributes) if attributes & 0x3f == 0x0f => long.push(record),
                         // The label of the volume, and the two records that lead
                         // to the folder itself and to the one above.
-                        (_, attributes) if attributes & 8 != 0 => long = LongName::default(),
+                        _ if is_label(record) => long = LongName::default(),
                         (b'.', _) if matches!(&record[1..11], b"          " | b".         ") => {
+                            long = LongName::default();
+                        }
+                        _ if !self.is_possible(record) => {
+                            wrong += 1;
                             long = LongName::default();
                         }
                         _ => {
@@ -315,10 +345,53 @@ impl Walk<'_, '_> {
                 }
             }
         }
+        if wrong != 0 {
+            let reason = if wrong == 1 {
+                "one of its records cannot be right and is left out".to_owned()
+            } else {
+                format!("{wrong} of its records cannot be right and are left out")
+            };
+            filesystem::damaged_folder(self.ix, &folder.path, folder.id, &reason);
+        }
         if hidden != 0 {
             filesystem::long_paths(self.ix, folder.id, hidden)?;
         }
         Ok(())
+    }
+
+    /// Whether a record can be the one of a file or folder. A FAT volume has
+    /// no checksums, so a damaged sector shows only in what it says. One odd
+    /// field alone can be the habit of a program.
+    fn is_possible(&self, s: &[u8; 32]) -> bool {
+        let high = if self.wide { le16(s, 20) } else { 0 };
+        let cluster = high << 16 | le16(s, 26);
+        let (time, date) = (le16(s, 22), le16(s, 24));
+        let is_date = (1..=12).contains(&(date >> 5 & 15)) && date & 31 != 0;
+        let is_time = time >> 11 < 24 && time >> 5 & 63 < 60 && time & 31 < 30;
+        let odd = [
+            s[11] & 0xc0 != 0,
+            s[12] & !0x18 != 0,
+            date != 0 && !is_date || !is_time,
+            cluster != 0 && !self.links.has(cluster),
+        ];
+        names::is_possible(&s[..11]) && odd.iter().filter(|is| **is).count() < 2
+    }
+
+    /// Whether the records of a sector are other data: more of them cannot be
+    /// right than can. Then the others are right only by accident.
+    fn is_foreign(&self, records: &[[u8; 32]]) -> bool {
+        let used = records
+            .iter()
+            .take_while(|record| record[0] != 0)
+            .filter(|record| record[0] != 0xe5 && record[0] != b'.' && !is_label(record));
+        let (possible, wrong) = used.fold((0, 0), |(possible, wrong), record| {
+            if self.is_possible(record) {
+                (possible + 1, wrong)
+            } else {
+                (possible, wrong + 1)
+            }
+        });
+        wrong > possible
     }
 
     /// List one file or folder. `false` when its path is too long.
@@ -399,6 +472,13 @@ impl Walk<'_, '_> {
         }
         .publish(self.ix, parts)?;
         self.ix.place(id, folder.id)?;
+        if s[11] & 8 != 0 {
+            let row = self.ix.row_mut(id);
+            row.warnings.push(
+                "The record also has the mark of a volume label. Other systems do not show such a file."
+                    .into(),
+            );
+        }
         if let Some((raw, shape)) = undeclared {
             self.ix.undeclared(id, raw, shape, true)?;
         }
@@ -460,6 +540,32 @@ impl Walk<'_, '_> {
             self.claims.mark(ix, &items, TOP, "clusters")
         })
     }
+}
+
+/// Whether a record is a part of a long name or the label of the volume. A file
+/// can have the mark of a label by mistake, and then it has data.
+fn is_label(record: &[u8; 32]) -> bool {
+    let attributes = record[11];
+    let has_data = le16(record, 26) != 0 || le32(record, 28) != 0;
+    attributes & 0x3f == 0x0f || attributes & 0x18 == 8 && !has_data
+}
+
+/// How many records a sector has. Damage has at least this size.
+const PER_SECTOR: usize = 16;
+
+/// Whether the records are the start of a folder below the top one: first the
+/// ones that lead to the folder itself and to the one above. `mcopy -b` writes
+/// them with wrong clusters, but it writes them. A folder without any record is
+/// empty.
+fn is_folder(records: &[[u8; 32]]) -> bool {
+    let leads = |number: usize, name: &[u8]| {
+        records
+            .get(number)
+            .is_some_and(|record| record.starts_with(name))
+    };
+    records.first().is_none_or(|record| record[0] == 0)
+        || leads(0, b".          ")
+        || leads(1, b"..         ")
 }
 
 /// The reason of a problem as a part of a sentence.
