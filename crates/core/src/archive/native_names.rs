@@ -83,8 +83,10 @@ pub(super) fn native_length(name: &str) -> usize {
 
 /// Where RAR puts its mark: the characters after it from U+E080 to U+E0FF stand
 /// for bytes that it could not read as text.
+#[cfg(any(test, not(arcforge_variant = "unpacker-free")))]
 const RAR_MARK: char = '\u{fffe}';
 
+#[cfg(any(test, not(arcforge_variant = "unpacker-free")))]
 fn rar_bytes(name: &str) -> Vec<u8> {
     let mut found = Vec::with_capacity(name.len());
     for c in name.chars() {
@@ -124,12 +126,17 @@ pub(super) fn planned_name(entry: &ArchiveEntry, provider: &str) -> Option<Strin
     if shown.is_ascii() {
         return None;
     }
-    if provider == super::rar::RAR_PROVIDER && shown.contains(RAR_MARK) {
-        return Some(planned(&rar_bytes(shown)));
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
+    {
+        if provider == super::rar::RAR_PROVIDER && shown.contains(RAR_MARK) {
+            return Some(planned(&rar_bytes(shown)));
+        }
+        // 7-Zip already uses the plan's characters for bytes in a 7z or WIM.
+        if [super::sevenz::PROVIDER, super::wim::WIM_PROVIDER].contains(&provider) {
+            return None;
+        }
     }
-    // 7-Zip has its characters for bytes in a 7z and a WIM.
-    let from_7zip = [super::sevenz::PROVIDER, super::wim::WIM_PROVIDER].contains(&provider);
-    (shown.contains(is_byte) && !from_7zip).then(|| planned(shown.as_bytes()))
+    shown.contains(is_byte).then(|| planned(shown.as_bytes()))
 }
 
 /// What a hard link of a TAR names, `raw`, as [`planned_name`] gives the name of
