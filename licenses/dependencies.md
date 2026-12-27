@@ -2501,7 +2501,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 26. MIT License (MIT)
 
-Applies to: `arcforge-core@0.3.0-dev`.
+Applies to: `arcforge-core@0.3.0`.
 
 ````text
 Copyright (c) 2003 David Eriksson <twogood@users.sourceforge.net>
@@ -6311,7 +6311,7 @@ SOFTWARE.
 
 ## 154. MIT License (MIT)
 
-Applies to: `arcforge-core@0.3.0-dev`.
+Applies to: `arcforge-core@0.3.0`.
 
 ````text
 Deark is distributed under the following MIT-style license. See the "Terms of
@@ -6469,7 +6469,7 @@ SOFTWARE.
 
 ## 160. MIT License (MIT)
 
-Applies to: `arcforge-core@0.3.0-dev`.
+Applies to: `arcforge-core@0.3.0`.
 
 ````text
 MIT License
@@ -6949,7 +6949,7 @@ SOFTWARE.
 
 ## 178. MIT License (MIT)
 
-Applies to: `arcforge-core@0.3.0-dev`.
+Applies to: `arcforge-core@0.3.0`.
 
 ````text
 MIT License
@@ -7005,7 +7005,7 @@ SOFTWARE.
 
 ## 180. MIT License (MIT)
 
-Applies to: `arcforge-asar@0.1.0`, `arcforge-cli@0.3.0-dev`, `arcforge-core@0.3.0-dev`, `arcforge-platform-fs@0.3.0-dev`, `arcforge-quantum@0.3.0-dev`, `arcforge-sfx@0.3.0-dev`.
+Applies to: `arcforge-asar@0.1.0`, `arcforge-cli@0.3.0`, `arcforge-core@0.3.0`, `arcforge-platform-fs@0.3.0`, `arcforge-quantum@0.3.0`, `arcforge-sfx@0.3.0`.
 
 ````text
 MIT License
@@ -7527,7 +7527,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ## 199. MIT License (MIT)
 
-Applies to: `arcforge-core@0.3.0-dev`.
+Applies to: `arcforge-core@0.3.0`.
 
 ````text
 The Gentee Open Source License (MIT License)
@@ -7668,7 +7668,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## 204. MIT License (MIT)
 
-Applies to: `arcforge-core@0.3.0-dev`, `arcforge-zip@9.10.1+arcforge`, `tracing-core@0.1.36`.
+Applies to: `arcforge-core@0.3.0`, `arcforge-zip@9.10.1+arcforge`, `tracing-core@0.1.36`.
 
 ````text
 The MIT License (MIT)
@@ -8208,7 +8208,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 223. MIT License (MIT)
 
-Applies to: `arcforge-core@0.3.0-dev`.
+Applies to: `arcforge-core@0.3.0`.
 
 ````text
 The MIT License (MIT)
@@ -8637,7 +8637,7 @@ THE SOFTWARE.
 
 ## 238. MIT License (MIT)
 
-Applies to: `arcforge-core@0.3.0-dev`.
+Applies to: `arcforge-core@0.3.0`.
 
 ````text
 burnout-wim 3.4.1
