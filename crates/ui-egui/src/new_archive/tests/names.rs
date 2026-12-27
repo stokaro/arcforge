@@ -158,7 +158,12 @@ fn a_pattern_that_gives_two_archives_one_name_gives_way_to_the_usual_names() {
     let creation = window.workspace.new_archive.as_mut().unwrap();
     creation.draft.name_pattern = Some(NamePattern::parse("Sent-{name}").unwrap());
     creation.draft.each = true;
+    // Create waits for the files, and stops at the names that are not those
+    // of the preset.
+    window.send(FormEvent::Finish);
     window.settle();
+    assert_eq!(window.form().page, window.page_of(Step::Save));
+    assert!(!window.path("one/notes.txt.zip").exists());
     assert!(window.can_create(), "{}", window.status());
     let note = window.row(Step::Save, key::NO_PATTERN).label;
     assert!(note.contains("the same output name"), "{note}");

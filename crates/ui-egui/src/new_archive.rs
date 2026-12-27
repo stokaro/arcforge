@@ -863,7 +863,6 @@ impl NewArchive {
         self.draft.name = Some(name);
     }
 
-    /// Where Create writes: the new file, or the folder for several.
     /// What the progress line calls the output.
     fn output_name(&self) -> &'static str {
         match self.draft.kind {
@@ -1576,7 +1575,7 @@ impl ArchiveWorkspace {
             return;
         };
         creation.stage = Stage::Open;
-        creation.create_when_ready = false;
+        let waited = std::mem::take(&mut creation.create_when_ready);
         let planned = creation.planning.take();
         if error == &ArchiveError::Cancelled {
             // Stop in the archive window ends New Archive, as it did.
@@ -1584,11 +1583,15 @@ impl ArchiveWorkspace {
             return;
         }
         // The usual names always work, and the page Save says why it has them.
+        // Create stops there: nobody has seen these names yet.
         if let (Some(key), ArchiveError::InvalidDestination(reason)) = (&planned, error)
             && let (Some(_), Some(pattern)) = (key.each, &key.name_pattern)
         {
             creation.pattern_refused = Some((key.sources.clone(), pattern.clone(), reason.clone()));
             creation.planned = None;
+            if waited {
+                creation.view.step = Step::Save;
+            }
             return;
         }
         let limited = matches!(error, ArchiveError::LimitExceeded(_))

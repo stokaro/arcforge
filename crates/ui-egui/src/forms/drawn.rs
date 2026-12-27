@@ -649,6 +649,8 @@ fn assistant_panels(
         .exact_size(STEPS_WIDTH)
         .resizable(false)
         .show(ui, |ui| {
+            // The ring around the first step needs this.
+            ui.add_space(4.0);
             let list = egui::Id::unique(("form-page-list", window));
             let page = page_list(ui, list, form, Some(form.page));
             if let Some(page) = page.filter(|_| !assistant.locked) {
