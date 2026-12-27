@@ -51,6 +51,7 @@ use super::super::provider::{StagingZip, VerifiedFile, check_zip_destination, ve
 use super::super::registry::{
     ArchivePlacement, ArchiveProvider, ProviderSource, hold_published, snapshot_id,
 };
+use super::super::source::SidecarAccess;
 use super::super::stamp::FileMark;
 use super::super::write_budget::WriteBudget;
 use super::super::{
