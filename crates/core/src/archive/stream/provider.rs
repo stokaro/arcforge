@@ -814,14 +814,17 @@ impl ArchiveSession for StreamSession {
     }
 
     fn found_while_reading(&self) -> Vec<String> {
-        self.trailing()
-            .map(|at| {
-                format!(
-                    "Data that is not part of the {} follows it at byte {at}. It was left out.",
-                    self.facts.format.label()
-                )
-            })
+        let trailing = self.trailing().map(|at| {
+            format!(
+                "Data that is not part of the {} follows it at byte {at}. It was left out.",
+                self.facts.format.label()
+            )
+        });
+        self.facts
+            .warning
+            .clone()
             .into_iter()
+            .chain(trailing)
             .collect()
     }
 
