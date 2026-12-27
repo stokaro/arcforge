@@ -1059,8 +1059,13 @@ impl CancellationToken {
                 .is_some_and(|parent| parent.is_cancelled())
     }
 
-    /// The flag itself, for a reader library that observes its own token.
-    pub(crate) fn shared_flag(&self) -> Arc<AtomicBool> {
+    /// The flag itself, for a library that has a token of its own and can
+    /// watch a flag. It becomes true when this token is canceled, and nobody
+    /// should set it back to false.
+    ///
+    /// A token made with [`CancellationToken::child`] has its own flag, which
+    /// stays false when only the parent is canceled.
+    pub fn shared_flag(&self) -> Arc<AtomicBool> {
         Arc::clone(&self.flag)
     }
 
