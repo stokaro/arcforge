@@ -124,16 +124,8 @@ pub const RAR4_RECOVERY_RECORD_VOLUMES: &str = "ArcForge adds a recovery record 
 /// Why recovery volumes need a RAR 5 volume set.
 pub const RAR_RECOVERY_VOLUMES_NEED_SET: &str = "Recovery volumes rebuild missing volumes of a volume set, so they need volumes. ArcForge writes them for RAR 5 sets only; RAR 4 sets get none.";
 
-/// The volume sizes the desktop offers, with their labels: removable media
-/// and the largest file FAT32 holds, as RAR's own list offers them.
-pub const RAR_VOLUME_SIZES: [(u64, &str); 6] = [
-    (100 * 1000 * 1000, "100 MB"),
-    (700 * 1000 * 1000, "700 MB (CD)"),
-    (1000 * 1000 * 1000, "1 GB"),
-    (4_095 * 1024 * 1024, "4 GB (FAT32)"),
-    (4_700 * 1000 * 1000, "4.7 GB (DVD)"),
-    (25 * 1000 * 1000 * 1000, "25 GB (Blu-ray)"),
-];
+/// The volume sizes the desktop offers, those of every format.
+pub const RAR_VOLUME_SIZES: [(u64, &str); 6] = super::super::creation::VOLUME_SIZES;
 
 impl Default for RarWriteOptions {
     fn default() -> Self {

@@ -23,7 +23,7 @@ use super::registry::{
 };
 use super::self_extracting::{self, Format};
 use super::source::{HostFile, Parts, ReadMeter, ReadSource, SidecarAccess, SourceSlice};
-use super::zip_metadata::policy::EXTRACT_DEFAULT;
+use super::zip_metadata::policy::{EXTRACT_DEFAULT, RESTORE_TIMES};
 use super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, CancellationToken, FilenamePolicy,
     FormatCapabilities, FormatDetail, MetadataAction, MetadataField, MetadataOperation,
@@ -40,7 +40,7 @@ mod policy;
 mod session;
 mod write;
 pub use policy::CAB_CREATE_POLICY;
-pub(super) use write::{check_creation, create_cabinet, new_destination};
+pub(super) use write::{check_creation, create_cabinet, create_parts, new_destination};
 pub(in crate::archive) mod set;
 #[cfg(test)]
 mod tests;
@@ -80,7 +80,7 @@ const SHARED: MetadataRuleGroup = MetadataRuleGroup {
 
 const EXTRACT_POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extraction uses filesystem times and default output permissions. A cabinet records each file's time as an MS-DOS local time, whose time zone it does not record, so the time is shown and not restored.",
+    "Extraction uses filesystem times and default output permissions. The time of each file, an MS-DOS local time, is restored only when selected.",
     &[EXTRACT_DEFAULT, SHARED],
 );
 
@@ -108,7 +108,7 @@ fn variant() -> FormatCapabilities {
         encrypted_headers: false,
         multi_disk: true,
         solid_streams: true,
-        metadata_policies: vec![EXTRACT_POLICY, CAB_CREATE_POLICY],
+        metadata_policies: vec![EXTRACT_POLICY, RESTORE_TIMES, CAB_CREATE_POLICY],
         write: true,
     }
 }
@@ -227,6 +227,34 @@ impl ArchiveProvider for CabProvider {
             }
         }
     }
+
+    fn reads_sets(&self) -> bool {
+        true
+    }
+
+    /// The volumes of one cabinet that was cut. Cabinets that name each
+    /// other are found by [`Self::open_with_sidecars`].
+    fn open_set(
+        &self,
+        mut selected: ProviderSource,
+        set: Arc<dyn ReadSource>,
+        meter: &ReadMeter,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _password: Option<&super::ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        selected.meter = meter.clone();
+        opened(read_cabinet_of(
+            Place::File(selected),
+            Some(set),
+            None,
+            policy,
+            limits,
+            (cancel, progress),
+        )?)
+    }
 }
 
 /// What the open has used of the metadata limit and the entry count.
@@ -287,8 +315,12 @@ fn open(
     limits: &ArchiveLimits,
     control: (&CancellationToken, &OpenProgressSink),
 ) -> Result<OpenedArchive, ArchiveError> {
-    let (contents, metadata_revision, session) =
-        read_cabinet(source, sidecars, policy, limits, control)?;
+    opened(read_cabinet(source, sidecars, policy, limits, control)?)
+}
+
+fn opened(
+    (contents, metadata_revision, session): (ArchiveContents, String, CabSession),
+) -> Result<OpenedArchive, ArchiveError> {
     Ok(OpenedArchive {
         format: "cab".into(),
         metadata_revision,
@@ -300,6 +332,19 @@ fn open(
 
 fn read_cabinet(
     place: Place,
+    sidecars: Option<&SidecarAccess>,
+    policy: &FilenamePolicy,
+    limits: &ArchiveLimits,
+    control: (&CancellationToken, &OpenProgressSink),
+) -> Result<(ArchiveContents, String, CabSession), ArchiveError> {
+    read_cabinet_of(place, None, sidecars, policy, limits, control)
+}
+
+/// [`read_cabinet`], with its bytes from `whole` where it is in parts, whose
+/// first one is the file of `place`.
+fn read_cabinet_of(
+    place: Place,
+    whole: Option<Arc<dyn ReadSource>>,
     sidecars: Option<&SidecarAccess>,
     policy: &FilenamePolicy,
     limits: &ArchiveLimits,
@@ -341,8 +386,11 @@ fn read_cabinet(
             (part_cabinet(selected, &name), Some((parts, access)))
         }
         (None, None) => {
-            let host = HostFile::from_open(path.clone(), file, None, true)?;
-            (host_cabinet(Arc::new(host), Arc::clone(&read), &name), None)
+            let host = match whole {
+                Some(whole) => whole,
+                None => Arc::new(HostFile::from_open(path.clone(), file, None, true)?),
+            };
+            (host_cabinet(host, Arc::clone(&read), &name), None)
         }
     };
     let selected = Cabinet::read(selected, &cancelled)?;

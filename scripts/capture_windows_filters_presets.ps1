@@ -432,7 +432,7 @@ try {
     $window = Wait-Question 'Add files'
     Add-Step 'the new archive' @('Enter') (Get-NativeFocus $window) (Get-Texts $window)
     Save-Frame $window '19-choose-items'
-    $null = Move-FocusTo $app.Id @('Add files') -Maximum 10
+    $null = Move-FocusTo $app.Id @('Add files') -Maximum 25
     Press 'Enter'
     $null = Wait-For 'the panel for files' {
         $dialog = [ArcForgeDesktop]::Find($app.Id, 'Choose Files for New Archive', $true)
@@ -440,16 +440,15 @@ try {
     } 20
     $null = Enter-DialogPath $app.Id $summary
     Press 'Enter'
-    $window = Wait-Question 'Review contents'
-    $null = Move-FocusTo $app.Id @('Review contents') -Maximum 10
+    $null = Wait-For 'the file in New archive' {
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and
+            ((Get-Texts $window) -join ' ').Contains('1 file', [StringComparison]::Ordinal)
+    } 30
+    Add-Step 'the file for the new archive' @('Enter') (Get-NativeFocus $window) (Get-Texts $window)
+    Save-Frame $window '20-new-archive-files'
+    $null = Move-FocusTo $app.Id @('Create') -Maximum 25
     Press 'Enter'
-    $null = Wait-For 'the review' { [ArcForgeDesktop]::GetForegroundWindow() -ne $window } 20
-    $window = Wait-Question 'Create archive'
-    Add-Step 'the review' @('Enter') (Get-NativeFocus $window) (Get-Texts $window)
-    Save-Frame $window '20-creation-review'
-    $null = Move-FocusTo $app.Id @('Create archive') -Maximum 10
-    Press 'Enter'
-    $null = Wait-For 'the end of the review' { [ArcForgeDesktop]::GetForegroundWindow() -ne $window } 20
+    $null = Wait-For 'the end of New archive' { [ArcForgeDesktop]::GetForegroundWindow() -ne $window } 20
     $window = Wait-Question 'Try again'
     Add-Step 'the program failed' @('Enter') (Get-NativeFocus $window) (Get-Texts $window)
     Save-Frame $window '21-action-failed'

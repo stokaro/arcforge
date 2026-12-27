@@ -17,7 +17,7 @@ mod session;
 use super::program::{PE_PROBE, pe_header, pe_offset};
 use super::registry::{ArchiveProvider, OpenedArchive, ProviderSource, SignatureProbe};
 use super::source::{HostFile, ReadMeter, ReadSource};
-use super::zip_metadata::policy::EXTRACT_DEFAULT;
+use super::zip_metadata::policy::{EXTRACT_DEFAULT, RESTORE_TIMES};
 use super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken,
     FilenamePolicy, FormatCapabilities, MetadataOperation, MetadataPolicy, OpenProgressSink,
@@ -93,6 +93,8 @@ impl ObjectProvider {
             extraction_compression: codecs.map(String::from).to_vec(),
             encrypted_content: true,
             encrypted_headers: true,
+            // The dates of attachments.
+            metadata_policies: vec![POLICY, RESTORE_TIMES],
             ..objects.clone()
         };
         pe.operations.push(ArchiveCapability::TransformedExport);

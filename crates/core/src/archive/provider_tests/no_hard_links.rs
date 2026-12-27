@@ -9,7 +9,7 @@ use super::super::free_space::{FREE_SPACE_RESERVE, test_space};
 use super::super::provider::test_file_system::{self, Lacks};
 use super::super::provider::{INTRUDE_BEFORE_RENAME, Placement, StagingZip};
 use super::super::rar::{RarVersion, RarWriteOptions};
-use super::super::source::FileKey;
+use super::super::stamp::FileMark;
 use super::super::stream::StreamFormat;
 use super::*;
 
@@ -208,10 +208,10 @@ fn new_files_are_published_where_the_file_system_has_no_hard_links() {
 }
 
 /// A file staged as `name` in a new stage beside `destination`.
-fn staged(staging: &StagingZip<'_>, name: &str, bytes: &[u8]) -> FileKey {
+fn staged(staging: &StagingZip<'_>, name: &str, bytes: &[u8]) -> FileMark {
     let mut file = staging.create_named(Path::new(name)).unwrap();
     file.write_all(bytes).unwrap();
-    FileKey::of(&file).unwrap()
+    FileMark::of(&file).unwrap()
 }
 
 #[test]
@@ -224,7 +224,7 @@ fn a_file_that_has_the_name_is_never_replaced_whatever_the_file_system_lacks() {
         let target = DestinationParent::open_file(&taken, "test").unwrap();
         let staging = StagingZip::new(&target).unwrap();
         let key = staged(&staging, "new.bin", b"new bytes");
-        let refused = staging.publish_named(Path::new("new.bin"), Path::new("taken.bin"), key);
+        let refused = staging.publish_named(Path::new("new.bin"), Path::new("taken.bin"), &key);
         assert!(
             matches!(refused, Err(ArchiveError::DestinationExists(_))),
             "{lacks:?}: {refused:?}"
@@ -236,7 +236,7 @@ fn a_file_that_has_the_name_is_never_replaced_whatever_the_file_system_lacks() {
         );
         // The staged file is still there to publish under another name.
         let published = staging
-            .publish_named(Path::new("new.bin"), Path::new("free.bin"), key)
+            .publish_named(Path::new("new.bin"), Path::new("free.bin"), &key)
             .unwrap();
         assert_eq!(
             published.placement,
@@ -268,20 +268,20 @@ fn a_file_that_has_the_name_is_never_replaced_whatever_the_file_system_lacks() {
 }
 
 /// When one file of several cannot be published, the ones already
-/// published are removed again through what holds each: the stage's link,
-/// or an open handle for a file moved out of the stage. A publication
-/// holds at most 32 handles, so a file published past them is left where
-/// it is and named, never removed by a name that might no longer be its
-/// own (#84).
+/// published are removed again: through the stage's link, or for a file
+/// moved out of the stage through an open handle. A publication holds at
+/// most 32 handles, and past them a file is recognized by its length, time
+/// and ends. `many_parts_leave_again_where_there_are_no_hard_links` has the
+/// files that something else replaced.
 #[test]
-fn a_failed_publication_of_several_removes_only_the_files_it_holds() {
+fn a_failed_publication_of_several_leaves_none_of_them() {
     for lacks in MODES {
         let _lacking = test_file_system::lack(lacks);
         let file = TempArchive::new(b"");
         let target =
             DestinationParent::open_file(&file.directory.join("part.001"), "test").unwrap();
         let staging = StagingZip::new(&target).unwrap();
-        let mut files: Vec<(PathBuf, FileKey)> = (1..=34)
+        let mut files: Vec<(PathBuf, FileMark)> = (1..=34)
             .map(|index| {
                 let name = format!("part.{index:03}");
                 let key = staged(&staging, &name, name.as_bytes());
@@ -289,25 +289,11 @@ fn a_failed_publication_of_several_removes_only_the_files_it_holds() {
             })
             .collect();
         // The last name's staged file is not the one the caller checked.
-        files[33].1 = files[0].1;
+        files[33].1 = files[0].1.clone();
         let failed = staging.publish_all(&files);
         drop(staging);
-        if lacks == Lacks::Nothing {
-            assert_eq!(failed.unwrap_err(), ArchiveError::DestinationChanged);
-            holds_only(&file.directory, &["fixture.zip"], "linked");
-        } else {
-            let error = failed.unwrap_err().to_string();
-            assert!(
-                error.contains("could not be removed again") && error.contains("part.033"),
-                "{lacks:?}: {error}"
-            );
-            assert!(!error.contains("part.032"), "{lacks:?}: {error}");
-            holds_only(
-                &file.directory,
-                &["fixture.zip", "part.033"],
-                &format!("{lacks:?}"),
-            );
-        }
+        assert_eq!(failed.unwrap_err(), ArchiveError::DestinationChanged);
+        holds_only(&file.directory, &["fixture.zip"], &format!("{lacks:?}"));
     }
 }
 
@@ -371,7 +357,7 @@ fn a_file_put_in_place_of_the_placeholder_is_kept() {
             fs::write(path, b"someone else's file").unwrap();
         }));
     });
-    let refused = staging.publish_named(Path::new("new.bin"), Path::new("taken.bin"), key);
+    let refused = staging.publish_named(Path::new("new.bin"), Path::new("taken.bin"), &key);
     assert!(
         matches!(refused, Err(ArchiveError::DestinationChanged)),
         "{refused:?}"
@@ -381,7 +367,7 @@ fn a_file_put_in_place_of_the_placeholder_is_kept() {
         b"someone else's file"
     );
     let published = staging
-        .publish_named(Path::new("new.bin"), Path::new("free.bin"), key)
+        .publish_named(Path::new("new.bin"), Path::new("free.bin"), &key)
         .unwrap();
     assert_eq!(published.placement, Placement::OverPlaceholder);
     assert_eq!(
@@ -402,7 +388,7 @@ fn a_file_put_in_place_of_the_placeholder_is_kept() {
             }
         }));
     });
-    let failed = staging.publish_named(Path::new("gone.bin"), Path::new("gone.bin"), key);
+    let failed = staging.publish_named(Path::new("gone.bin"), Path::new("gone.bin"), &key);
     assert!(failed.is_err(), "{failed:?}");
     assert!(!file.directory.join("gone.bin").exists());
 }

@@ -14,7 +14,7 @@ use super::source::{
     Beside, HostFile, ReadMeter, ReadSource, Siblings, SidecarAccess, SourceSlice, SourceWindow,
     name_of, read_file_at,
 };
-use super::zip_metadata::policy::EXTRACT_DEFAULT;
+use super::zip_metadata::policy::{EXTRACT_DEFAULT, RESTORE_TIMES};
 use super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken,
     FilenamePolicy, FormatCapabilities, MetadataOperation, MetadataPolicy, OpenProgressSink,
@@ -43,7 +43,7 @@ const DEFLATE: &str = "deflate";
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extract files with filesystem defaults. The times have no time zone, so they are shown and not restored, and so are the DOS attributes.",
+    "Extract files with filesystem defaults. Times are restored only when selected. The DOS attributes are shown.",
     &[EXTRACT_DEFAULT],
 );
 
@@ -129,7 +129,7 @@ fn variant(id: &str, label: &str, extension: &str, codecs: &[&str]) -> FormatCap
         encrypted_headers: false,
         multi_disk: false,
         solid_streams: false,
-        metadata_policies: vec![POLICY],
+        metadata_policies: vec![POLICY, RESTORE_TIMES],
         write: false,
     }
 }

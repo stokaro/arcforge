@@ -5,10 +5,12 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use super::saved::{Saved, SavedError, SavedList, SavedValue};
-use super::{LEAVE_OUT_DOWNLOAD_MARK, Settings, ZIP_WRITE_PROFILE, ZipWriteProfile};
+use super::{
+    LAST_NEW_ARCHIVE, LEAVE_OUT_DOWNLOAD_MARK, Settings, ZIP_WRITE_PROFILE, ZipWriteProfile,
+};
 use crate::archive::credentials::CredentialId;
 use crate::archive::preset::{
-    ExtractPreset, PasswordPolicy, Preset, PresetError, PresetFile, PresetKind,
+    CreatePreset, ExtractPreset, PasswordPolicy, Preset, PresetError, PresetFile, PresetKind,
 };
 
 /// An object with the ID of the default preset of each kind.
@@ -293,6 +295,27 @@ impl Settings {
         }
     }
 
+    /// What New Archive starts with: the choices of the last one, in a
+    /// preset's terms. Choices of a newer version count as none.
+    pub fn last_new_archive(&self) -> Option<CreatePreset> {
+        match Preset::from_value(self.values.get(LAST_NEW_ARCHIVE)?) {
+            Ok(Preset::Create(choices)) => Some(choices),
+            _ => None,
+        }
+    }
+
+    /// Remember the choices of a new archive. Where a password comes from
+    /// is never among them.
+    pub fn set_last_new_archive(&mut self, choices: CreatePreset) {
+        let choices = Preset::Create(CreatePreset {
+            password: None,
+            encrypt_names: None,
+            ..choices
+        });
+        self.values
+            .insert(LAST_NEW_ARCHIVE.into(), choices.to_value());
+    }
+
     /// The ZIP write profile the user chose, or `None`.
     pub fn saved_zip_write_profile(&self) -> Option<ZipWriteProfile> {
         self.values
@@ -319,13 +342,38 @@ mod tests {
 
     use super::*;
     use crate::archive::post_action::{PostActionPlan, ProgramAction};
-    use crate::archive::preset::{CreatePreset, NamedPreset, PresetFormat};
+    use crate::archive::preset::{NamedPreset, PresetFormat};
 
     fn settings(values: Value) -> Settings {
         let Value::Object(values) = values else {
             panic!("settings are an object");
         };
         Settings { values }
+    }
+
+    #[test]
+    fn the_choices_of_the_last_new_archive_come_back_without_a_password() {
+        let mut settings = Settings::default();
+        assert_eq!(settings.last_new_archive(), None);
+        let choices = CreatePreset {
+            format: Some(PresetFormat::SevenZip),
+            destination: Some(crate::archive::preset::DestinationPolicy::Folder(
+                std::env::temp_dir(),
+            )),
+            ..CreatePreset::default()
+        };
+        settings.set_last_new_archive(CreatePreset {
+            password: Some(crate::archive::preset::PasswordPolicy::Ask),
+            encrypt_names: Some(true),
+            ..choices.clone()
+        });
+        assert_eq!(settings.last_new_archive(), Some(choices));
+
+        // A newer version may write a format that this one does not know.
+        settings.values[LAST_NEW_ARCHIVE] = json!({"kind": "create", "format": "future"});
+        assert_eq!(settings.last_new_archive(), None);
+        settings.reset_owned();
+        assert!(!settings.values.contains_key(LAST_NEW_ARCHIVE));
     }
 
     fn runs(program: &str) -> Preset {
@@ -392,7 +440,7 @@ mod tests {
 
         // A preset this version cannot read is not shown, and stays chosen.
         let mut newer = super::tests::settings(json!({
-            "presets": [{"id": "n", "name": "Newer", "value": {"version": 4, "kind": "create"}}],
+            "presets": [{"id": "n", "name": "Newer", "value": {"version": 5, "kind": "create"}}],
             "drop_bar_presets": {"n": true},
         }));
         assert!(newer.drop_bar_presets().is_empty());
@@ -405,7 +453,7 @@ mod tests {
     /// and changes nothing in them.
     #[test]
     fn a_newer_preset_survives_every_change_and_the_export() {
-        let newer = json!({"version": 4, "kind": "create", "swarm": {"nodes": 3}});
+        let newer = json!({"version": 5, "kind": "create", "swarm": {"nodes": 3}});
         let damaged = json!({"version": 1, "kind": "create", "password": "letmein"});
         let mut settings = settings(json!({
             "presets": [

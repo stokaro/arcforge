@@ -6,7 +6,9 @@ use std::path::PathBuf;
 
 use arcforge_core::archive::preset::ZipCompression;
 use arcforge_core::archive::wim::WimCompression;
-use arcforge_core::archive::{EntryId, FilenameEncoding, FilterKind, NameCandidateId};
+use arcforge_core::archive::{
+    CreateCompression, EntryId, FilenameEncoding, FilterKind, NameCandidateId,
+};
 use arcforge_core::settings::ZipWriteProfile;
 use clap::{ArgAction, Args, ValueHint};
 
@@ -35,17 +37,43 @@ pub(crate) struct EntryName {
 pub(crate) enum Compression {
     Deflate,
     Stored,
+    Bzip2,
+    Lzma,
     Xpress,
     Lzx,
 }
 
 impl Compression {
-    /// The method of a ZIP, or `None` for one only a WIM has.
-    pub(crate) const fn zip(self) -> Option<ZipCompression> {
+    /// The method of a ZIP at `level`, or at its own default, or `None`
+    /// for one only a WIM has.
+    pub(crate) const fn zip(self, level: Option<u8>) -> Option<CreateCompression> {
+        const fn or(level: Option<u8>, default: u8) -> u8 {
+            match level {
+                Some(level) => level,
+                None => default,
+            }
+        }
+        Some(match self {
+            Self::Deflate => CreateCompression::Deflate {
+                level: or(level, 6),
+            },
+            Self::Stored => CreateCompression::Stored,
+            Self::Bzip2 => CreateCompression::Bzip2 {
+                level: or(level, 9),
+            },
+            Self::Lzma => CreateCompression::Lzma {
+                level: or(level, 6),
+            },
+            Self::Xpress | Self::Lzx => return None,
+        })
+    }
+
+    /// The method of a ZIP that a preset can have.
+    pub(crate) const fn preset(self) -> Option<ZipCompression> {
         match self {
             Self::Deflate => Some(ZipCompression::Deflate),
             Self::Stored => Some(ZipCompression::Stored),
-            Self::Xpress | Self::Lzx => None,
+            Self::Bzip2 | Self::Lzma | Self::Xpress | Self::Lzx => None,
         }
     }
 
@@ -55,7 +83,7 @@ impl Compression {
             Self::Stored => Some(WimCompression::Stored),
             Self::Xpress => Some(WimCompression::Xpress),
             Self::Lzx => Some(WimCompression::Lzx),
-            Self::Deflate => None,
+            Self::Deflate | Self::Bzip2 | Self::Lzma => None,
         }
     }
 
@@ -63,6 +91,8 @@ impl Compression {
         match self {
             Self::Deflate => "deflate",
             Self::Stored => "stored",
+            Self::Bzip2 => "bzip2",
+            Self::Lzma => "lzma",
             Self::Xpress => "xpress",
             Self::Lzx => "lzx",
         }

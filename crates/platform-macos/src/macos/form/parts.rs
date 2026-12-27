@@ -34,7 +34,7 @@ impl Filter {
 
 define_class!(
     // SAFETY: NSTableView allows subclasses. This one is initialized with
-    // initWithFrame:, has no custom Drop, and adds three keys.
+    // initWithFrame:, has no custom Drop, and adds a few keys.
     #[unsafe(super = NSTableView)]
     #[thread_kind = MainThreadOnly]
     #[ivars = Weak<FormHost>]
@@ -54,6 +54,7 @@ define_class!(
                 && self.ivars().load().is_some_and(|host| match key.as_deref() {
                     Some("\r" | "\u{3}") => host.accept_row(self.tag()),
                     Some(" ") => self.toggle_selected(&host),
+                    Some("\u{7f}" | "\u{f728}") => host.delete_row(self.tag()),
                     // A table keeps Escape to itself, even when it has no
                     // edit to end.
                     Some("\u{1b}") => {

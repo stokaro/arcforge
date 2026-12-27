@@ -62,6 +62,8 @@ pub enum Dismiss {
     Ok,
     /// A report the user is done reading.
     Done,
+    /// A question about work that goes on. Cancel could mean the work.
+    KeepWriting,
 }
 
 impl Dismiss {
@@ -70,6 +72,8 @@ impl Dismiss {
             Self::Cancel => CANCEL,
             Self::Ok => "OK",
             Self::Done => "Done",
+            Self::KeepWriting if cfg!(windows) => "Keep writing",
+            Self::KeepWriting => "Keep Writing",
         }
     }
 }
@@ -1034,12 +1038,14 @@ pub(super) fn rfd_buttons(alert: &NativeAlert) -> Option<MessageButtons> {
         .map(|action| action.label.to_string())
         .collect();
     match (alert.dismiss, labels.as_slice()) {
-        (Dismiss::Cancel, []) => None,
+        (Dismiss::Cancel | Dismiss::KeepWriting, []) => None,
         (Dismiss::Ok | Dismiss::Done, []) => Some(MessageButtons::OkCustom(dismiss)),
         (Dismiss::Ok | Dismiss::Done, [only]) => {
             Some(MessageButtons::OkCancelCustom(dismiss, only.clone()))
         }
-        (Dismiss::Cancel, [only]) => Some(MessageButtons::OkCancelCustom(only.clone(), dismiss)),
+        (Dismiss::Cancel | Dismiss::KeepWriting, [only]) => {
+            Some(MessageButtons::OkCancelCustom(only.clone(), dismiss))
+        }
         (_, [first, second, ..]) if cfg!(target_os = "macos") => Some(
             MessageButtons::YesNoCancelCustom(first.clone(), dismiss, second.clone()),
         ),

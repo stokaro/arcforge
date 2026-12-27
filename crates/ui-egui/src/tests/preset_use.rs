@@ -13,18 +13,22 @@ use arcforge_core::archive::preset::{
     PresetKind,
 };
 use arcforge_core::archive::rar::RarVersion;
-use arcforge_core::archive::{ArchivePassword, FilterRules, PasswordStatus, Placement};
+use arcforge_core::archive::stream::StreamFormat;
+use arcforge_core::archive::{
+    ArchivePassword, CreatePhase, FilterRules, PasswordStatus, Placement,
+};
 use arcforge_core::settings::Settings;
 use zeroize::Zeroizing;
 
 use super::*;
-use crate::new_archive::{PanelFormat, platform_case};
+use crate::new_archive::platform_case;
+use crate::new_archive::tests::{UsesPages, same};
+use crate::new_archive::{Step, page_key as key};
 use crate::{FormHost, FormWindow, PasswordAnswer, WorkspaceCommand as C};
 
 struct Shown {
     question: String,
     detail: String,
-    labels: Vec<String>,
 }
 
 /// A workspace with saved presets whose alerts the test answers by label.
@@ -70,7 +74,6 @@ impl Stage {
                 shown.lock().unwrap().push(Shown {
                     question: alert.question.to_string(),
                     detail: alert.detail.to_string(),
-                    labels: labels.clone(),
                 });
                 let answers = answers.clone();
                 Box::pin(std::future::poll_fn(move |_| {
@@ -105,36 +108,13 @@ impl Stage {
         self.folder.path().join("Archives")
     }
 
-    fn service(&mut self) {
-        for _ in 0..4 {
-            self.workspace
-                .service_creation_alert(&NoNativeParent, &self.context);
-            if self.workspace.current.is_some() || self.workspace.operations.busy() {
-                finish_job(&mut self.workspace);
-            }
-        }
-    }
-
-    fn answer(&mut self, label: &str) {
-        self.answers.lock().unwrap().push_back(platform_case(label));
-        self.service();
-        assert!(self.answers.lock().unwrap().is_empty(), "nothing asked");
-    }
-
-    /// Escape on the alert that is shown.
-    fn dismiss(&mut self) {
-        self.answers.lock().unwrap().push_back(String::new());
-        self.service();
-    }
-
-    /// New Archive with the preset of `command`, up to its review.
-    fn review(&mut self, command: C) {
+    /// New Archive with the preset of `command` and the folder Field Notes.
+    fn begin(&mut self, command: C) {
         self.workspace.dispatch_command(command, &self.context);
         assert!(self.workspace.new_archive.is_some(), "nothing started");
         let source = self.source();
         self.workspace.creation_sources_picked(Some(vec![source]));
-        self.service();
-        self.answer("Review Contents…");
+        self.settle();
     }
 
     fn last(&self) -> std::sync::MutexGuard<'_, Vec<Shown>> {
@@ -143,10 +123,6 @@ impl Stage {
 
     fn detail(&self) -> String {
         self.last().last().unwrap().detail.clone()
-    }
-
-    fn labels(&self) -> Vec<String> {
-        self.last().last().unwrap().labels.clone()
     }
 
     fn extraction_error(&self) -> Option<ArchiveError> {
@@ -164,6 +140,20 @@ impl Stage {
             .iter()
             .map(|entry| entry.name.display.clone())
             .collect()
+    }
+}
+
+impl UsesPages for Stage {
+    fn workspace(&self) -> &ArchiveWorkspace {
+        &self.workspace
+    }
+
+    fn workspace_mut(&mut self) -> &mut ArchiveWorkspace {
+        &mut self.workspace
+    }
+
+    fn context(&self) -> egui::Context {
+        self.context.clone()
     }
 }
 
@@ -213,27 +203,24 @@ fn a_preset_writes_a_new_archive_where_and_how_it_says() {
     let mut stage = Stage::new(|settings, folder| {
         add(settings, "Tidy", tidy(folder));
     });
-    stage.review(LISTED);
-    let detail = stage.detail();
-    for expected in [
-        "Preset “Tidy”",
-        "Filter: ",
-        "Saved as “Field Notes.7z” in “",
-        "Afterward: ",
-    ] {
-        assert!(detail.contains(expected), "no {expected:?} in {detail}");
-    }
-    assert_eq!(stage.labels()[0], platform_case("Create Archive"));
-    stage.answer("Create Archive");
+    stage.begin(LISTED);
+    assert_eq!(stage.chosen(Step::Purpose, key::PRESET), "Tidy");
+    assert_eq!(stage.state(Step::Purpose), "7z");
+    assert_eq!(stage.state(Step::Save), "Archives");
+    stage.toggle(Step::Files, key::LEAVE_OUT, true);
+    assert_eq!(
+        stage.chosen(Step::Files, key::FILTER),
+        "The rules of the preset"
+    );
+    let trash = platform_case(crate::relocation::MOVE_TO_TRASH);
+    assert_eq!(stage.chosen(Step::Save, key::SOURCES), trash);
+    stage.create();
     assert!(
         stage.workspace.error.is_none(),
         "{:?}",
         stage.workspace.error
     );
-    assert!(
-        stage.workspace.native_picker_request.is_none(),
-        "the preset says where"
-    );
+    assert!(stage.last().is_empty(), "nothing was asked");
     let document = stage.workspace.document.as_ref().unwrap();
     assert_eq!(
         document.snapshot.path(),
@@ -258,8 +245,8 @@ fn the_actions_of_a_preset_run_once_the_archive_is_written() {
         add(settings, "Tidy", tidy(folder));
     });
     fs::remove_file(stage.source().join("debug.log")).unwrap();
-    stage.review(LISTED);
-    stage.answer("Create Archive");
+    stage.begin(LISTED);
+    stage.create();
     super::post_actions::finish(&mut stage.workspace, &stage.context);
     assert_eq!(stage.desktop.asked.lock().unwrap().trashed.len(), 1);
     assert!(!stage.source().exists());
@@ -270,14 +257,180 @@ fn the_actions_of_a_preset_run_once_the_archive_is_written() {
     );
 }
 
+/// Each archive of a selection is compared through the file that opens it,
+/// which is not the planned name for one in numbered files.
+#[test]
+fn the_actions_follow_archives_in_volumes() {
+    use arcforge_core::archive::VolumeKind;
+    use arcforge_core::archive::preset::CreateOutputs;
+    for (outputs, kind) in [
+        (CreateOutputs::Each, VolumeKind::Numbered),
+        (CreateOutputs::Each, VolumeKind::Native),
+        (CreateOutputs::One, VolumeKind::Numbered),
+    ] {
+        let mut stage = Stage::new(|settings, folder| {
+            add(
+                settings,
+                "Volumes",
+                Preset::Create(CreatePreset {
+                    format: Some(PresetFormat::Zip),
+                    volume_size: Some(64 * 1024),
+                    volume_kind: Some(kind),
+                    destination: Some(DestinationPolicy::Folder(folder.join("Archives"))),
+                    outputs: Some(outputs),
+                    after: Some(PostActionPlan {
+                        sources: SourceAction::Trash,
+                        reveal: true,
+                        ..PostActionPlan::default()
+                    }),
+                    ..CreatePreset::default()
+                }),
+            );
+        });
+        let sources = vec![
+            stage.source().join("notes.txt"),
+            stage.source().join("debug.log"),
+        ];
+        stage.workspace.dispatch_command(LISTED, &stage.context);
+        stage
+            .workspace
+            .creation_sources_picked(Some(sources.clone()));
+        stage.settle();
+        stage.create();
+        super::post_actions::finish(&mut stage.workspace, &stage.context);
+        for source in sources {
+            assert!(!source.exists(), "{outputs:?} {kind:?}: {source:?}");
+        }
+        let asked = stage.desktop.asked.lock().unwrap();
+        assert!(!asked.revealed.is_empty());
+        for path in &asked.revealed {
+            assert!(path.is_file(), "{path:?}");
+            let numbered = path.extension().is_some_and(|number| number == "001");
+            assert_eq!(numbered, kind == VolumeKind::Numbered, "{path:?}");
+        }
+    }
+}
+
+/// Run New Archive with a preset that writes parts and moves the files to the
+/// Trash afterward. `opening` runs when the new parts are read back.
+fn parts_that_do_not_open(
+    opening: impl Fn(&CancellationToken, &Path) + Send + Sync + 'static,
+) -> Stage {
+    let mut stage = Stage::new(|settings, folder| {
+        add(
+            settings,
+            "Volumes",
+            Preset::Create(CreatePreset {
+                format: Some(PresetFormat::Tar(Some(StreamFormat::Zstd))),
+                volume_size: Some(64 * 1024),
+                destination: Some(DestinationPolicy::Folder(folder.join("Archives"))),
+                after: Some(PostActionPlan {
+                    sources: SourceAction::Trash,
+                    reveal: true,
+                    ..PostActionPlan::default()
+                }),
+                ..CreatePreset::default()
+            }),
+        );
+    });
+    stage.begin(LISTED);
+    let held = hold_jobs(&mut stage.workspace);
+    stage.send(arcforge_form::FormEvent::Finish);
+    let request = loop {
+        stage
+            .workspace
+            .service_creation(&NoNativeParent, &stage.context);
+        stage.workspace.poll();
+        if let Ok(request) = held.try_recv() {
+            break request;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    };
+    let (cancel, folder) = (request.cancel.clone(), stage.archives());
+    let report: jobs::ReportProgress = Arc::new(move |sample| {
+        if let jobs::JobProgress::Creation(sample) = sample
+            && sample.phase == CreatePhase::Opening
+        {
+            opening(&cancel, &folder);
+        }
+    });
+    let result = jobs::complete(&request, &report, &Default::default());
+    assert!(result.is_ok(), "the archive is there");
+    held.send(Reply {
+        ticket: request.ticket,
+        result,
+    });
+    stage.workspace.poll();
+    // Every alert is closed, however many there are.
+    let answers = [String::new(), String::new()];
+    stage.answers.lock().unwrap().extend(answers);
+    super::post_actions::finish(&mut stage.workspace, &stage.context);
+    let context = stage.context.clone();
+    stage.workspace.service_creation(&NoNativeParent, &context);
+    assert!(stage.source().join("notes.txt").is_file());
+    assert!(stage.desktop.asked.lock().unwrap().trashed.is_empty());
+    stage
+}
+
+/// Cancel while the parts are read back: they are there, one sentence says
+/// so, and the files that were to go to the Trash stay.
+#[test]
+fn a_cancel_while_the_new_parts_are_opened_keeps_them_and_the_files() {
+    let stage = parts_that_do_not_open(|cancel, _| cancel.cancel());
+    assert!(stage.archives().join("Field Notes.tar.zst.001").is_file());
+    let shown = stage.last();
+    let [only] = &shown[..] else {
+        panic!(
+            "{:?}",
+            shown.iter().map(|it| &it.question).collect::<Vec<_>>()
+        );
+    };
+    assert_eq!(only.question, "“Field Notes.tar.zst.001” was created.");
+    assert_eq!(
+        only.detail,
+        "It was not opened, because you canceled that. The packed files stay where they are."
+    );
+    let error = &stage.workspace.error;
+    assert!(error.is_none(), "{error:?}");
+}
+
+/// Parts that cannot be read back: first that they are there, then, from the
+/// actions, that the files were not moved and why.
+#[test]
+fn parts_that_cannot_be_read_back_are_named_and_the_files_stay() {
+    let stage = parts_that_do_not_open(|_, folder| {
+        let _ = fs::remove_file(folder.join("Field Notes.tar.zst.001"));
+    });
+    let shown = stage.last();
+    let [created, kept] = &shown[..] else {
+        panic!(
+            "{:?}",
+            shown.iter().map(|it| &it.question).collect::<Vec<_>>()
+        );
+    };
+    assert_eq!(created.question, "“Field Notes.tar.zst.001” was created.");
+    assert!(
+        created.detail.starts_with("It could not be opened."),
+        "{}",
+        created.detail
+    );
+    assert!(!created.detail.contains("stay"), "{}", created.detail);
+    assert!(
+        kept.detail.contains("Field Notes"),
+        "{}: {}",
+        kept.question,
+        kept.detail
+    );
+}
+
 /// The filter of the preset leaves the log out, and it is in no archive.
 #[test]
 fn a_file_the_filter_left_out_keeps_its_folder_out_of_the_trash() {
     let mut stage = Stage::new(|settings, folder| {
         add(settings, "Tidy", tidy(folder));
     });
-    stage.review(LISTED);
-    stage.answer("Create Archive");
+    stage.begin(LISTED);
+    stage.create();
     stage.answers.lock().unwrap().push_back(String::new());
     super::post_actions::finish(&mut stage.workspace, &stage.context);
     assert!(stage.desktop.asked.lock().unwrap().trashed.is_empty());
@@ -292,22 +445,15 @@ fn what_follows_a_new_archive_can_be_skipped_and_its_folder_changed() {
     let mut stage = Stage::new(|settings, folder| {
         add(settings, "Tidy", tidy(folder));
     });
-    stage.review(LISTED);
-    option(&mut stage, "Skip Actions Afterward");
-    assert!(stage.detail().contains("Nothing is done afterward."));
-    option(&mut stage, "Choose Destination…");
-    assert!(matches!(
-        stage.workspace.native_picker_request,
-        Some(NativePickerPurpose::CreateDestination { separate: false })
-    ));
+    stage.begin(LISTED);
+    stage.choose(Step::Save, key::SOURCES, "Leave them where they are");
     let elsewhere = stage.folder.path().join("Elsewhere");
     fs::create_dir(&elsewhere).unwrap();
-    let output = elsewhere.join("Field Notes.7z");
     stage
         .workspace
-        .creation_destination_picked(Some(output.clone()), None, &stage.context);
-    finish_job(&mut stage.workspace);
-    assert!(output.exists());
+        .creation_folder_picked(Some(elsewhere.clone()));
+    stage.create();
+    assert!(elsewhere.join("Field Notes.7z").exists());
     assert!(!stage.archives().join("Field Notes.7z").exists());
     assert!(stage.source().join("notes.txt").exists());
     assert!(stage.workspace.document.is_some());
@@ -321,26 +467,18 @@ fn a_name_that_is_taken_in_the_folder_of_the_preset_is_asked_for() {
     });
     let taken = stage.archives().join("Field Notes.7z");
     fs::write(&taken, b"mine").unwrap();
-    stage.review(LISTED);
-    stage.answer("Create Archive");
+    stage.begin(LISTED);
+    stage.create();
     assert!(stage.workspace.document.is_none());
-    assert!(
-        stage.detail().contains("already exists"),
-        "{}",
-        stage.detail()
-    );
-    assert_eq!(stage.labels()[0], platform_case("Choose Destination…"));
-    stage.answer("Choose Destination…");
-    assert!(matches!(
-        stage.workspace.native_picker_request,
-        Some(NativePickerPurpose::CreateDestination { separate: false })
-    ));
-    let other = stage.archives().join("Field Notes 2.7z");
+    let question = stage.last().last().unwrap().question.clone();
+    assert_eq!(question, "“Field Notes.7z” is there already.");
     stage
-        .workspace
-        .creation_destination_picked(Some(other.clone()), None, &stage.context);
-    finish_job(&mut stage.workspace);
-    assert!(other.exists());
+        .answers
+        .lock()
+        .unwrap()
+        .push_back("Save as “Field Notes (1).7z”".into());
+    stage.settle();
+    assert!(stage.archives().join("Field Notes (1).7z").exists());
     assert_eq!(fs::read(taken).unwrap(), b"mine");
     assert!(!stage.workspace.actions_ready.is_empty());
 }
@@ -348,7 +486,11 @@ fn a_name_that_is_taken_in_the_folder_of_the_preset_is_asked_for() {
 #[test]
 fn the_default_preset_is_used_unless_the_menu_says_otherwise() {
     let mut stage = Stage::new(|settings, folder| {
-        add(settings, "Plain", rar(PasswordPolicy::None));
+        let plain = CreatePreset {
+            format: Some(PresetFormat::Rar(RarVersion::Rar5)),
+            ..CreatePreset::default()
+        };
+        add(settings, "Plain", Preset::Create(plain));
         let id = add(settings, "Tidy", tidy(folder));
         settings.set_default_preset(&id).unwrap();
     });
@@ -365,16 +507,20 @@ fn the_default_preset_is_used_unless_the_menu_says_otherwise() {
         PresetMenu::default()
     );
 
-    stage.review(C::NewArchive);
-    assert!(stage.detail().contains("Preset “Tidy”"));
+    stage.begin(C::NewArchive);
+    assert_eq!(stage.chosen(Step::Purpose, key::PRESET), "Tidy");
     stage.workspace.cancel_new_archive();
-    stage.review(C::NewArchiveWith(PresetChoice::Nothing));
-    assert!(!stage.detail().contains("Preset"), "{}", stage.detail());
-    assert_eq!(stage.labels()[0], platform_case("Choose Destination…"));
-    assert_eq!(
-        stage.last().last().unwrap().question,
-        platform_case("Review New ZIP Archive")
-    );
+    stage.begin(C::NewArchiveWith(PresetChoice::Nothing));
+    assert_eq!(stage.chosen(Step::Purpose, key::PRESET), "None");
+    assert_eq!(stage.state(Step::Purpose), "ZIP");
+
+    // Another one can be chosen on the page, and none again.
+    stage.choose(Step::Purpose, key::PRESET, "Plain");
+    assert_eq!(stage.state(Step::Purpose), "RAR 5");
+    stage.choose(Step::Purpose, key::PRESET, "Tidy");
+    assert_eq!(stage.state(Step::Save), "Archives");
+    stage.choose(Step::Purpose, key::PRESET, "None");
+    assert_eq!(stage.state(Step::Purpose), "ZIP");
 }
 
 /// The free edition shares the settings file: its New Archive writes a ZIP,
@@ -394,12 +540,9 @@ fn the_free_edition_leaves_the_default_preset_alone() {
     for kind in [PresetKind::Create, PresetKind::Extract] {
         assert_eq!(stage.workspace.preset_menu(kind), PresetMenu::default());
     }
-    stage.review(C::NewArchive);
-    assert!(!stage.detail().contains("Preset"), "{}", stage.detail());
-    assert_eq!(
-        stage.last().last().unwrap().question,
-        platform_case("Review New ZIP Archive")
-    );
+    stage.begin(C::NewArchive);
+    assert!(stage.find(Step::Purpose, key::PRESET).is_none());
+    assert_eq!(stage.state(Step::Purpose), "ZIP");
     assert_eq!(fs::read(&file).unwrap(), before);
     stage.workspace.cancel_new_archive();
     stage.workspace.dispatch_command(LISTED, &stage.context);
@@ -461,7 +604,7 @@ fn a_preset_with_programs_nobody_allowed_starts_nothing() {
     let mut rows = page.rows.iter();
     assert!(rows.any(|row| row.label == "Programs from another computer"));
 
-    // As the default it is left out, and the first question says so.
+    // As the default it is left out, and the first page says so.
     let mut stage = Stage::new(|settings, _| {
         let id = add(settings, "Upload", untrusted());
         settings.set_default_preset(&id).unwrap();
@@ -469,300 +612,119 @@ fn a_preset_with_programs_nobody_allowed_starts_nothing() {
     stage
         .workspace
         .dispatch_command(C::NewArchive, &stage.context);
-    let source = stage.source();
-    stage.workspace.creation_sources_picked(Some(vec![source]));
-    stage.service();
-    let detail = stage.detail();
+    let problem = stage.row(Step::Files, key::PROBLEM).label;
     assert!(
-        detail.contains("The preset “Upload” cannot be used."),
-        "{detail}"
+        problem.contains("The preset “Upload” cannot be used."),
+        "{problem}"
     );
     assert!(!stage.workspace.form_window_open(FormWindow::Preset));
+    // It cannot be chosen on the page either, which says why.
+    stage.choose(Step::Purpose, key::PRESET, "Upload");
+    let problem = stage.row(Step::Purpose, key::PROBLEM).label;
+    assert!(problem.contains("Allow them"), "{problem}");
+    assert_eq!(stage.chosen(Step::Purpose, key::PRESET), "None");
+}
+
+/// A store with `password` under a new name of a preset, or an empty one.
+fn store_with(password: Option<&str>) -> (RememberedPasswords, CredentialId) {
+    let id = CredentialId::new().unwrap();
+    let store = RememberedPasswords::new(Arc::new(MemoryStore::new(StoreKind::Keychain)));
+    if let Some(password) = password {
+        store
+            .remember(
+                &CredentialKey::for_preset(&id),
+                &ArchivePassword::new(password.into()).unwrap(),
+            )
+            .unwrap();
+    }
+    (store, id)
+}
+
+fn with_store(
+    (store, id): (RememberedPasswords, CredentialId),
+    change: impl Fn(&mut CreatePreset, &std::path::Path),
+) -> Stage {
+    let mut stage = Stage::new(|settings, root| {
+        let Preset::Create(mut preset) = rar(PasswordPolicy::Stored(id)) else {
+            unreachable!();
+        };
+        change(&mut preset, root);
+        add(settings, "Secret", Preset::Create(preset));
+    });
+    stage.workspace.set_credential_store(store);
+    stage.begin(LISTED);
+    stage
+}
+
+fn is_protected(stage: &Stage) -> bool {
+    let document = stage.workspace.document.as_ref().expect("it opened");
+    document.snapshot.password_status() != PasswordStatus::NotNeeded
 }
 
 #[test]
 fn the_password_of_a_preset_comes_from_the_store_or_is_asked_for() {
-    let id = CredentialId::new().unwrap();
-    let store = RememberedPasswords::new(Arc::new(MemoryStore::new(StoreKind::Keychain)));
-    let start = |id: &CredentialId| {
-        let mut stage = Stage::new(|settings, _| {
-            add(settings, "Secret", rar(PasswordPolicy::Stored(id.clone())));
-        });
-        stage.workspace.set_credential_store(store.clone());
-        stage
-    };
-    let asked = Arc::new(Mutex::new(Vec::<String>::new()));
-    let typed = |stage: &mut Stage, answers: Vec<Option<&'static str>>| {
-        let mut answers = answers.into_iter();
-        let log = asked.clone();
-        stage
-            .workspace
-            .set_native_password_prompt(Box::new(move |request, _| {
-                log.lock().unwrap().push(request.detail);
-                let answer = match answers.next().expect("one prompt more than expected") {
-                    Some(password) => PasswordAnswer::Typed {
-                        password: Zeroizing::new(password.into()),
-                        confirmation: Some(Zeroizing::new(password.into())),
-                        remember: false,
-                    },
-                    None => PasswordAnswer::Cancel,
-                };
-                Box::pin(std::future::ready(answer))
-            }));
-    };
-
-    // Nothing in the store: the prompt comes before the review and says so.
-    // Without a password nothing is written, unless the user says No
-    // Password, and Choose Destination… asks again.
-    let mut stage = start(&id);
-    typed(&mut stage, vec![None, Some("typed")]);
-    stage.review(LISTED);
-    let first = asked.lock().unwrap()[0].clone();
+    // Nothing in the store: the page says so and has the fields. Without a
+    // password nothing is written.
+    let mut stage = with_store(store_with(None), |_, _| {});
+    let problem = stage.row(Step::Protection, key::PROBLEM).label;
     assert!(
-        first.starts_with("The password of the preset is not in ")
-            && first.contains("files and their names"),
-        "{first}"
+        problem.starts_with("The password of the preset is not in "),
+        "{problem}"
     );
-    assert_eq!(stage.labels()[0], platform_case("No Password"));
-    stage.dismiss();
-    assert!(
-        stage.detail().contains("asks for a password"),
-        "{}",
-        stage.detail()
-    );
-    stage.answer("Choose Destination…");
-    assert!(stage.workspace.native_picker_request.is_none());
-    assert!(
-        stage
-            .detail()
-            .contains("Password protected; file names are encrypted too."),
-        "{}",
-        stage.detail()
-    );
-    let target = stage.archives().join("typed.rar");
-    stage.answer("Choose Destination…");
-    stage
-        .workspace
-        .creation_destination_picked(Some(target), None, &stage.context);
-    finish_job(&mut stage.workspace);
-    let document = stage.workspace.document.as_ref().unwrap();
-    assert_ne!(
-        document.snapshot.password_status(),
-        PasswordStatus::NotNeeded
-    );
+    assert!(!stage.can_create());
+    assert_eq!(stage.status(), "The archive has no password yet.");
+    stage.password(same("typed"));
+    assert_eq!(stage.state(Step::Protection), "Password, names hidden");
+    stage.create();
+    assert!(is_protected(&stage));
 
     // With the password in the store nothing is asked.
-    store
-        .remember(
-            &CredentialKey::for_preset(&id),
-            &ArchivePassword::new("sentinel".into()).unwrap(),
-        )
-        .unwrap();
-    let mut stage = start(&id);
-    typed(&mut stage, Vec::new());
-    stage.review(LISTED);
-    assert!(
-        stage
-            .detail()
-            .contains("Password protected; file names are encrypted too."),
-        "{}",
-        stage.detail()
+    let mut stage = with_store(store_with(Some("sentinel")), |_, _| {});
+    let note = stage.row(Step::Protection, key::STORED).label;
+    assert_eq!(
+        note,
+        "The archive gets the password of the preset “Secret”."
     );
-    assert!(!format!("{:?}", stage.detail()).contains("sentinel"));
+    assert!(stage.find(Step::Protection, key::PASSWORD).is_none());
+    assert_eq!(stage.state(Step::Protection), "Password, names hidden");
+    assert!(!format!("{:?}", stage.form()).contains("sentinel"));
+    // Another one can be typed instead.
+    stage.press(Step::Protection, key::STORED);
+    assert!(!stage.can_create());
+    stage.password(same("typed"));
+    stage.create();
+    assert!(is_protected(&stage));
 }
 
-const NO_PASSWORDS: &str = "ArcForge writes a password in ZIP, RAR and 7z archives only.";
-const NO_HIDDEN_NAMES: &str = "A ZIP archive cannot hide the names of its files.";
-
-/// Answer the save panel with a name in Archives and a type of its list.
-fn pick(stage: &mut Stage, name: &str, wanted: PanelFormat) {
-    stage.workspace.native_picker_request = None;
-    let path = stage.archives().join(name);
-    let creation = stage.workspace.new_archive.as_ref().unwrap();
-    let offered = creation.panel_formats();
-    let index = offered.iter().position(|format| *format == wanted);
-    assert!(index.is_some(), "{offered:?}");
-    stage
-        .workspace
-        .creation_destination_picked(Some(path), index, &stage.context);
-    stage.service();
-}
-
-/// Choose `label` behind the review's Options….
-fn option(stage: &mut Stage, label: &str) {
-    stage.answer("Options…");
-    let first_page = stage.labels();
-    while !stage.labels().contains(&platform_case(label)) {
-        stage.answer("More Options…");
-        assert_ne!(stage.labels(), first_page, "no {label:?} on any page");
-    }
-    stage.answer(label);
-}
-
-/// The same for a password the user typed: TAR and single-file formats do not
-/// take it, and nothing is written before the user says No Password. ZIP
-/// takes it, also one ZIP per item.
+/// The preset is for a RAR archive with a password, and the user chooses a
+/// format without passwords: the archive is not written without the password
+/// until No password is chosen, and RAR brings the password back.
 #[test]
-fn a_type_without_passwords_never_drops_a_typed_password() {
-    let mut stage = Stage::new(|_, _| {});
-    stage.workspace.set_native_password_prompt(Box::new(|_, _| {
-        Box::pin(std::future::ready(PasswordAnswer::Typed {
-            password: Zeroizing::new("sentinel".into()),
-            confirmation: Some(Zeroizing::new("sentinel".into())),
-            remember: false,
-        }))
-    }));
-    stage.review(C::NewArchive);
-    stage.answer("Choose Destination…");
-    pick(&mut stage, "Notes.rar", PanelFormat::Rar);
-    for answer in ["RAR 5…", "Normal", "Not Solid"] {
-        stage.answer(answer);
-    }
-    option(&mut stage, "Password…");
-    stage.answer("Encrypt Files…");
-    assert!(stage.detail().contains("Password protected;"));
-    stage.answer("Choose Destination…");
-    pick(&mut stage, "Notes.tar", PanelFormat::Tar(None));
-    stage.answer("PAX");
-    assert!(stage.detail().contains(NO_PASSWORDS), "{}", stage.detail());
-    stage.answer("Choose Destination…");
-    pick(&mut stage, "Notes.zip", PanelFormat::Zip);
-    stage.answer("Store");
-    stage.answer("Classic ZIP");
-    option(&mut stage, "One ZIP per Input…");
-    let detail = stage.detail();
-    assert!(
-        detail.contains("Password protected; file names stay visible.")
-            && !detail.contains(NO_PASSWORDS),
-        "{detail}"
-    );
-    stage.answer("Add More Inputs…");
-    let file = stage.source().join("notes.txt");
-    stage.workspace.creation_sources_picked(Some(vec![file]));
-    stage.service();
-    stage.answer("Review Contents…");
-    option(&mut stage, "Format…");
-    stage.answer("gzip Files");
-    stage.answer("Level 6");
-    let detail = stage.detail();
-    assert!(
-        detail.contains(NO_PASSWORDS) && detail.contains(&platform_case("ZIP Archives")),
-        "{detail}"
-    );
-    stage.workspace.native_picker_request = None;
-    stage.answer("Use Eligible Items…");
-    assert!(
-        stage.workspace.native_picker_request.is_none(),
-        "there is nothing to choose a folder for"
-    );
-    assert!(
-        stage
-            .workspace
-            .error
-            .as_ref()
-            .unwrap()
-            .contains(NO_PASSWORDS)
-    );
-    option(&mut stage, "No Password");
-    stage.answer("Use Eligible Items…");
-    assert!(stage.workspace.native_picker_request.is_some());
-}
-
-/// The preset is for a RAR archive with a password, and the user chooses
-/// a type without passwords: the archive is not written without the
-/// password until No Password is chosen, and RAR brings the password back.
-#[test]
-fn a_type_without_passwords_never_drops_the_password_of_a_preset() {
-    let id = CredentialId::new().unwrap();
-    let store = RememberedPasswords::new(Arc::new(MemoryStore::new(StoreKind::Keychain)));
-    store
-        .remember(
-            &CredentialKey::for_preset(&id),
-            &ArchivePassword::new("sentinel".into()).unwrap(),
-        )
-        .unwrap();
-    let start = |folder: bool| {
-        let mut stage = Stage::new(|settings, root| {
-            let Preset::Create(mut preset) = rar(PasswordPolicy::Stored(id.clone())) else {
-                unreachable!();
-            };
-            preset.destination = folder.then(|| DestinationPolicy::Folder(root.join("Archives")));
-            add(settings, "Secret", Preset::Create(preset));
-        });
-        stage.workspace.set_credential_store(store.clone());
-        stage.review(LISTED);
-        stage
+fn a_format_without_passwords_never_drops_the_password_of_a_preset() {
+    let start = || {
+        with_store(store_with(Some("sentinel")), |preset, root| {
+            preset.destination = Some(DestinationPolicy::Folder(root.join("Archives")));
+        })
     };
     let written = |stage: &Stage| fs::read_dir(stage.archives()).unwrap().count();
-
-    // A type chosen in the save panel, with the panel as the only way to
-    // write: the panel may choose RAR again, and nothing else is written.
-    let mut stage = start(false);
-    assert!(!stage.detail().contains(NO_PASSWORDS));
-    stage.answer("Choose Destination…");
-    pick(&mut stage, "Notes.tar", PanelFormat::Tar(None));
-    stage.answer("PAX");
-    let detail = stage.detail();
-    assert!(
-        detail.contains(NO_PASSWORDS)
-            && detail.contains(&platform_case("Choose Destination…"))
-            && detail.contains(&platform_case("No Password")),
-        "{detail}"
-    );
-    stage.answer("Choose Destination…");
-    assert!(stage.workspace.native_picker_request.is_some());
-    pick(&mut stage, "Notes.tar", PanelFormat::Tar(None));
+    let mut stage = start();
+    stage.kind("TAR");
+    assert!(!stage.can_create());
+    stage.send(arcforge_form::FormEvent::Finish);
+    stage.settle();
     assert!(stage.workspace.document.is_none());
     assert_eq!(written(&stage), 0);
-    assert!(
-        stage
-            .workspace
-            .error
-            .as_ref()
-            .unwrap()
-            .contains(NO_PASSWORDS)
-    );
+    assert_eq!(stage.form().page, Step::Protection as usize);
     // Back to RAR: the password is still there.
-    stage.answer("Choose Destination…");
-    pick(&mut stage, "Notes.rar", PanelFormat::Rar);
-    for answer in ["RAR 5…", "Normal", "Not Solid"] {
-        stage.answer(answer);
-    }
-    let detail = stage.detail();
-    assert!(
-        detail.contains("Password protected; file names are encrypted too.")
-            && !detail.contains(NO_PASSWORDS),
-        "{detail}"
-    );
-    stage.answer("Choose Destination…");
-    pick(&mut stage, "Notes.rar", PanelFormat::Rar);
-    let document = stage.workspace.document.as_ref().unwrap();
-    assert_ne!(
-        document.snapshot.password_status(),
-        PasswordStatus::NotNeeded
-    );
+    stage.kind("RAR");
+    stage.create();
+    assert!(is_protected(&stage));
 
-    // With the folder of the preset, Create Archive asks for no place, so
-    // it is refused itself.
-    let mut stage = start(true);
-    option(&mut stage, "Choose Destination…");
-    pick(&mut stage, "Notes.tar", PanelFormat::Tar(None));
-    stage.answer("PAX");
-    stage.answer("Create Archive");
-    assert!(stage.workspace.document.is_none());
-    assert_eq!(written(&stage), 0);
-    assert!(
-        stage
-            .workspace
-            .error
-            .as_ref()
-            .unwrap()
-            .contains(NO_PASSWORDS)
-    );
-    option(&mut stage, "No Password");
-    assert!(!stage.detail().contains(NO_PASSWORDS), "{}", stage.detail());
-    stage.answer("Create Archive");
-    assert!(stage.workspace.document.is_some());
+    let mut stage = start();
+    stage.kind("TAR");
+    stage.choose(Step::Protection, key::PROTECT, "No password");
+    stage.create();
+    assert!(!is_protected(&stage));
     assert_eq!(written(&stage), 1);
 }
 
@@ -777,46 +739,86 @@ fn a_zip_never_shows_names_a_preset_hides_without_asking() {
         preset.destination = Some(DestinationPolicy::Folder(root.join("Archives")));
         add(settings, "Hidden", Preset::Create(preset));
     });
-    stage.workspace.set_native_password_prompt(Box::new(|_, _| {
-        Box::pin(std::future::ready(PasswordAnswer::Typed {
-            password: Zeroizing::new("sentinel".into()),
-            confirmation: Some(Zeroizing::new("sentinel".into())),
-            remember: false,
-        }))
-    }));
-    stage.review(LISTED);
-    assert!(stage.detail().contains("file names are encrypted too."));
-    option(&mut stage, "Choose Destination…");
-    pick(&mut stage, "Notes.zip", PanelFormat::Zip);
-    stage.answer("Store");
-    stage.answer("Classic ZIP");
-    let detail = stage.detail();
-    assert!(
-        detail.contains(NO_HIDDEN_NAMES) && detail.contains(&platform_case("Encrypt Files…")),
-        "{detail}"
-    );
-    stage.answer("Create Archive");
-    assert!(stage.workspace.document.is_none());
-    assert_eq!(fs::read_dir(stage.archives()).unwrap().count(), 0);
-    assert!(
-        stage
-            .workspace
-            .error
-            .as_ref()
-            .unwrap()
-            .contains(NO_HIDDEN_NAMES)
-    );
-    option(&mut stage, "Password…");
-    stage.answer("Encrypt Files…");
-    let detail = stage.detail();
-    assert!(
-        detail.contains("Password protected; file names stay visible.")
-            && !detail.contains(NO_HIDDEN_NAMES),
-        "{detail}"
-    );
-    stage.answer("Create Archive");
+    stage.begin(LISTED);
+    stage.password(same("sentinel"));
+    stage.kind("ZIP");
+    assert!(!stage.can_create());
+    assert_eq!(stage.status(), "ZIP cannot hide names. 7z and RAR can.");
+    stage.choose(Step::Protection, key::PROTECT, "A password for the files");
+    stage.create();
     let document = stage.workspace.document.as_ref().unwrap();
     assert_eq!(document.snapshot.password_status(), PasswordStatus::Checked);
+}
+
+/// Where the window has no password fields, as on Linux, its button opens
+/// the prompt of the system.
+#[test]
+fn without_fields_the_prompt_of_the_system_asks_for_the_password() {
+    let mut stage = Stage::new(|_, _| {});
+    stage.begin(C::NewArchive);
+    let asked = Arc::new(Mutex::new(Vec::<String>::new()));
+    let log = asked.clone();
+    let typed = |password: &'static str, repeated: &'static str| PasswordAnswer::Typed {
+        password: Zeroizing::new(password.into()),
+        confirmation: Some(Zeroizing::new(repeated.into())),
+        remember: false,
+    };
+    let mut answers = vec![
+        typed("one", "other"),
+        typed("sentinel", "sentinel"),
+        PasswordAnswer::Cancel,
+    ]
+    .into_iter();
+    stage
+        .workspace
+        .set_native_password_prompt(Box::new(move |request, _| {
+            log.lock().unwrap().push(request.detail);
+            Box::pin(std::future::ready(answers.next().expect("one prompt more")))
+        }));
+    stage.choose(Step::Protection, key::PROTECT, "A password for the files");
+    let button = |stage: &mut Stage| match stage.row(Step::Protection, key::PASSWORD).control {
+        arcforge_form::Control::NewPassword(fields) => fields.button,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(button(&mut stage), platform_case("Set Password…"));
+    stage.press(Step::Protection, key::PASSWORD);
+    assert_eq!(asked.lock().unwrap().len(), 2, "a mismatch asks again");
+    assert_eq!(button(&mut stage), platform_case("Change Password…"));
+    // Cancel keeps the password from before.
+    stage.press(Step::Protection, key::PASSWORD);
+    assert_eq!(stage.state(Step::Protection), "Password");
+    stage.create();
+    assert!(is_protected(&stage));
+}
+
+/// Save as Preset keeps the choices of the pages, and the password only as a
+/// question.
+#[test]
+fn the_choices_can_be_saved_as_a_preset() {
+    let mut stage = Stage::new(|_, _| {});
+    stage.begin(C::NewArchive);
+    stage.choose(Step::Purpose, key::PURPOSE, "A backup that can be repaired");
+    stage.choose(Step::Parts, key::PARTS, "Several parts");
+    stage.choose(Step::Protection, key::PROTECT, "A password for the files");
+    stage.password(same("sentinel"));
+    stage.press(Step::Save, key::SAVE_PRESET);
+    stage.text(Step::Save, key::PRESET_NAME, "Weekly Backup");
+    stage.press(Step::Save, key::SAVE_PRESET);
+    let row = stage.row(Step::Save, key::SAVE_PRESET);
+    assert_eq!(row.label, "Saved as “Weekly Backup”.");
+    let saved = stage.workspace.presets.named("Weekly Backup").unwrap();
+    let Ok(Preset::Create(values)) = &saved.value else {
+        panic!("a preset for new archives");
+    };
+    assert_eq!(values.format, Some(PresetFormat::Rar(RarVersion::Rar5)));
+    assert_eq!(values.volume_size, Some(100_000_000));
+    assert_eq!(values.password, Some(PasswordPolicy::Ask));
+    // The same name again is refused, and the name can be changed.
+    stage.press(Step::Save, key::SAVE_PRESET);
+    stage.text(Step::Save, key::PRESET_NAME, "Weekly Backup");
+    stage.press(Step::Save, key::SAVE_PRESET);
+    assert!(stage.find(Step::Save, key::PRESET_NAME).is_some());
+    assert_eq!(stage.workspace.presets.items().len(), 1);
 }
 
 /// Into its new folder in Archives, without logs, and the archive goes to
@@ -945,21 +947,40 @@ fn a_filter_that_takes_nothing_extracts_nothing() {
 }
 
 #[test]
-fn a_filter_that_takes_no_file_says_so_in_the_review() {
+fn a_filter_that_takes_no_file_says_so() {
     let mut stage = Stage::new(|settings, folder| {
         add(settings, "Tidy", tidy(folder));
     });
     stage.workspace.dispatch_command(LISTED, &stage.context);
     let log = stage.source().join("debug.log");
     stage.workspace.creation_sources_picked(Some(vec![log]));
-    stage.service();
-    stage.answer("Review Contents…");
+    stage.settle();
+    assert_eq!(stage.status(), "The filter takes none of these files.");
+    assert!(!stage.can_create());
+    // Without the filter the file goes in.
+    stage.toggle(Step::Files, key::LEAVE_OUT, true);
+    stage.choose(Step::Files, key::FILTER, "None");
+    assert!(stage.can_create());
+}
+
+/// A saved filter can be chosen on the page, without a preset.
+#[test]
+fn a_saved_filter_leaves_files_out() {
+    let mut stage = Stage::new(|settings, _| {
+        let mut filters = settings.saved::<FilterRules>();
+        filters.add("Without logs", no_logs()).unwrap();
+        settings.set_saved(&filters);
+    });
+    stage.begin(C::NewArchive);
+    stage.toggle(Step::Files, key::LEAVE_OUT, true);
+    stage.choose(Step::Files, key::FILTER, "Without logs");
+    stage.create();
+    let names = stage.written_names();
     assert!(
-        stage.detail().contains("takes none of these files"),
-        "{}",
-        stage.detail()
+        !names.iter().any(|name| name.ends_with(".log")),
+        "{names:?}"
     );
-    assert!(!stage.labels().contains(&platform_case("Create Archive")));
+    assert!(names.iter().any(|name| name.ends_with("notes.txt")));
 }
 
 /// The user cancels when the result is complete and only waits for the
@@ -1002,12 +1023,8 @@ fn a_new_archive_the_user_canceled_too_late_moves_no_source() {
         add(settings, "Tidy", tidy(folder));
     });
     fs::remove_file(stage.source().join("debug.log")).unwrap();
-    stage.review(LISTED);
-    stage
-        .answers
-        .lock()
-        .unwrap()
-        .push_back(platform_case("Create Archive"));
+    stage.begin(LISTED);
+    stage.send(arcforge_form::FormEvent::Finish);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while !stage
         .workspace
@@ -1018,7 +1035,7 @@ fn a_new_archive_the_user_canceled_too_late_moves_no_source() {
         stage.workspace.poll();
         stage
             .workspace
-            .service_creation_alert(&NoNativeParent, &stage.context);
+            .service_creation(&NoNativeParent, &stage.context);
         assert!(std::time::Instant::now() < deadline, "it did not start");
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
@@ -1244,7 +1261,7 @@ fn the_password_of_a_preset_comes_after_the_one_of_the_archive_and_before_the_pr
 }
 
 #[test]
-fn compression_controls_in_the_7z_review_use_the_writer_estimate() {
+fn compression_controls_of_a_7z_use_the_writer_estimate() {
     let mut stage = Stage::new(|settings, _| {
         add(
             settings,
@@ -1259,20 +1276,30 @@ fn compression_controls_in_the_7z_review_use_the_writer_estimate() {
             }),
         );
     });
-    stage.review(LISTED);
-    let detail = stage.detail();
+    stage.begin(LISTED);
+    stage.toggle(Step::Compression, key::ADVANCED, true);
+    let plan = stage.row(Step::Compression, key::PLAN).label;
     for phrase in [
         "64 KiB",
         "up to 2 threads",
         "1234567 bytes",
         "encoder workspaces",
     ] {
-        assert!(detail.contains(phrase), "missing {phrase} in {detail}");
+        assert!(plan.contains(phrase), "missing {phrase} in {plan}");
+    }
+    // A size that the page does not offer stays chosen.
+    assert_eq!(stage.chosen(Step::Compression, key::BLOCK), "1234567 B");
+}
+
+fn proposed_name(stage: &mut Stage) -> String {
+    match stage.row(Step::Save, key::NAME).control {
+        arcforge_form::Control::Text { value, .. } => value,
+        other => panic!("{other:?}"),
     }
 }
 
 #[test]
-fn name_pattern_in_the_review_and_save_panel_matches_the_cli() {
+fn the_name_pattern_of_a_preset_matches_the_cli() {
     let mut stage = Stage::new(|settings, _| {
         add(
             settings,
@@ -1288,19 +1315,8 @@ fn name_pattern_in_the_review_and_save_panel_matches_the_cli() {
             }),
         );
     });
-    stage.review(LISTED);
-    let suggested = "Weekly-Field Notes-final.7z";
-    assert_eq!(
-        stage
-            .workspace
-            .new_archive
-            .as_ref()
-            .unwrap()
-            .destination_request()
-            .1,
-        suggested
-    );
-    assert!(stage.detail().contains(suggested), "{}", stage.detail());
+    stage.begin(LISTED);
+    assert_eq!(proposed_name(&mut stage), "Weekly-Field Notes-final.7z");
 }
 
 #[test]
@@ -1343,18 +1359,12 @@ fn a_transferred_7z_preset_keeps_its_rule_and_looks_up_only_a_local_reference() 
     let mut here = imported(store);
     here.workspace
         .set_native_password_prompt(Box::new(|_, _| panic!("the local store has it")));
-    here.review(LISTED);
-    assert!(
-        here.detail().contains("file names are encrypted too"),
-        "{}",
-        here.detail()
-    );
-    assert!(!here.detail().contains("local-sentinel"));
-    here.answer("Choose Destination…");
+    here.begin(LISTED);
+    assert_eq!(here.state(Step::Protection), "Password, names hidden");
+    assert!(!format!("{:?}", here.form()).contains("local-sentinel"));
     let archive = here.archives().join("Send-Field Notes.7z");
-    here.workspace
-        .creation_destination_picked(Some(archive.clone()), None, &here.context);
-    finish_job(&mut here.workspace);
+    here.workspace.creation_folder_picked(Some(here.archives()));
+    here.create();
     let doc = here.workspace.document.as_ref().unwrap();
     assert_eq!(doc.snapshot.path(), archive);
     assert_ne!(doc.snapshot.password_status(), PasswordStatus::NotNeeded);
@@ -1362,25 +1372,13 @@ fn a_transferred_7z_preset_keeps_its_rule_and_looks_up_only_a_local_reference() 
     let mut away = imported(RememberedPasswords::new(Arc::new(MemoryStore::new(
         StoreKind::Keychain,
     ))));
-    away.workspace
-        .set_native_password_prompt(Box::new(|request, _| {
-            assert!(
-                request
-                    .detail
-                    .starts_with("The password of the preset is not in "),
-                "{}",
-                request.detail
-            );
-            Box::pin(std::future::ready(PasswordAnswer::Cancel))
-        }));
-    away.review(LISTED);
-    assert_eq!(away.labels()[0], platform_case("No Password"));
-    away.dismiss();
+    away.begin(LISTED);
+    let problem = away.row(Step::Protection, key::PROBLEM).label;
     assert!(
-        away.detail().contains("asks for a password"),
-        "{}",
-        away.detail()
+        problem.starts_with("The password of the preset is not in "),
+        "{problem}"
     );
+    assert!(!away.can_create());
     assert!(away.workspace.document.is_none());
     assert!(!away.archives().join("Send-Field Notes.7z").exists());
 }
@@ -1411,27 +1409,19 @@ fn a_name_pattern_covers_a_selection_and_each_output_without_replacing_files() {
         ];
         stage.workspace.dispatch_command(LISTED, &stage.context);
         stage.workspace.creation_sources_picked(Some(sources));
-        stage.service();
-        stage.answer("Review Contents…");
+        stage.settle();
         stage
     };
 
     let mut group = review(CreateOutputs::One, false);
-    assert!(
-        group.detail().contains("Send-Field Notes-v1.zip"),
-        "{}",
-        group.detail()
-    );
-    group.answer("Create Archive");
+    assert_eq!(proposed_name(&mut group), "Send-Field Notes-v1.zip");
+    group.create();
     assert!(group.archives().join("Send-Field Notes-v1.zip").is_file());
 
     let mut separate = review(CreateOutputs::Each, false);
-    assert!(
-        separate.detail().contains("Send-{name}-v1"),
-        "{}",
-        separate.detail()
-    );
-    separate.answer("Create Archives");
+    let names = separate.row(Step::Save, key::NAME).label;
+    assert!(names.contains("Send-{name}-v1"), "{names}");
+    separate.create();
     for name in ["Send-notes.txt-v1.zip", "Send-debug.log-v1.zip"] {
         assert!(
             separate.archives().join(name).is_file(),
@@ -1441,7 +1431,7 @@ fn a_name_pattern_covers_a_selection_and_each_output_without_replacing_files() {
     }
 
     let mut conflict = review(CreateOutputs::Each, true);
-    conflict.answer("Create Archives");
+    conflict.create();
     assert_eq!(
         fs::read(conflict.archives().join("Send-notes.txt-v1.zip")).unwrap(),
         b"keep"
@@ -1449,7 +1439,7 @@ fn a_name_pattern_covers_a_selection_and_each_output_without_replacing_files() {
     assert!(!conflict.archives().join("Send-debug.log-v1.zip").exists());
 }
 
-fn review_pattern(format: PresetFormat, pattern: String, leaf: &str, ask: bool) -> Stage {
+fn with_pattern(format: PresetFormat, pattern: String, leaf: &str) -> Stage {
     use arcforge_core::archive::preset::NamePattern;
 
     let mut stage = Stage::new(|settings, folder| {
@@ -1459,11 +1449,7 @@ fn review_pattern(format: PresetFormat, pattern: String, leaf: &str, ask: bool) 
             Preset::Create(CreatePreset {
                 format: Some(format),
                 name_pattern: Some(NamePattern::parse(&pattern).unwrap()),
-                destination: Some(if ask {
-                    DestinationPolicy::Ask
-                } else {
-                    DestinationPolicy::Folder(folder.join("Archives"))
-                }),
+                destination: Some(DestinationPolicy::Folder(folder.join("Archives"))),
                 ..Default::default()
             }),
         );
@@ -1477,82 +1463,37 @@ fn review_pattern(format: PresetFormat, pattern: String, leaf: &str, ask: bool) 
         stage.workspace.error
     );
     stage.workspace.creation_sources_picked(Some(vec![source]));
-    stage.service();
-    stage.answer("Review Contents…");
+    stage.settle();
     stage
 }
 
 #[test]
-fn name_pattern_preserves_a_decorated_tar_input_in_a_stream_panel() {
+fn a_name_pattern_keeps_the_suffix_of_a_tar_in_a_gzip_file() {
     use arcforge_core::archive::stream::StreamFormat;
-    let stage = review_pattern(
+    let mut stage = with_pattern(
         PresetFormat::Stream(StreamFormat::Gzip),
         "Weekly-{name}".into(),
         "Notes.tar",
-        true,
     );
-    let creation = stage.workspace.new_archive.as_ref().unwrap();
-    let (_, suggested, _, formats) = creation.destination_request();
-    assert_eq!(suggested, "Weekly-Notes.tar.gz");
-    let gzip = formats.selected;
-    let compressed_tar = formats
-        .formats
-        .iter()
-        .position(|f| f.extension == "tar.gz")
-        .unwrap();
-    assert_eq!(
-        formats.answer(&suggested, &suggested, gzip),
-        (suggested.clone(), gzip)
-    );
-    assert_eq!(
-        formats.answer(&suggested, &suggested, compressed_tar),
-        ("Weekly-Notes.tar.tar.gz".into(), compressed_tar)
-    );
-    assert_eq!(formats.input.as_deref(), Some("Weekly-Notes.tar"));
+    assert_eq!(proposed_name(&mut stage), "Weekly-Notes.tar.gz");
+    // Leaving the field without a change keeps the format.
+    stage.text(Step::Save, key::NAME, "Weekly-Notes.tar.gz");
+    assert_eq!(stage.state(Step::Purpose), "gzip");
 }
 
 #[test]
-fn name_pattern_preflight_does_not_invent_a_seven_letter_input() {
+fn a_name_pattern_does_not_invent_a_seven_letter_input() {
     let prefix = "A".repeat(245);
-    let stage = review_pattern(PresetFormat::Zip, format!("{prefix}{{name}}"), "a", true);
-    let (_, suggested, _, _) = stage
-        .workspace
-        .new_archive
-        .as_ref()
-        .unwrap()
-        .destination_request();
-    assert_eq!(suggested, format!("{prefix}a.zip"));
+    let mut stage = with_pattern(PresetFormat::Zip, format!("{prefix}{{name}}"), "a");
+    assert_eq!(proposed_name(&mut stage), format!("{prefix}a.zip"));
 }
 
 #[test]
-fn name_pattern_respects_the_panel_choice_after_a_type_change() {
-    let mut stage = review_pattern(
-        PresetFormat::Zip,
-        "Weekly-{name}".into(),
-        "notes.txt",
-        false,
-    );
-    option(&mut stage, "Choose Destination…");
-    let explicit = stage.folder.path().join("Custom.tar");
-    stage.workspace.native_picker_request = None;
-    let index = stage
-        .workspace
-        .new_archive
-        .as_ref()
-        .unwrap()
-        .panel_formats()
-        .iter()
-        .position(|f| *f == PanelFormat::Tar(None))
-        .unwrap();
-    stage.workspace.creation_destination_picked(
-        Some(explicit.clone()),
-        Some(index),
-        &stage.context,
-    );
-    stage.service();
-    stage.answer("PAX");
-    assert!(stage.detail().contains("Custom.tar"), "{}", stage.detail());
-    stage.answer("Create Archive");
-    assert!(explicit.is_file(), "{:?}", stage.workspace.error);
-    assert_eq!(fs::read_dir(stage.archives()).unwrap().count(), 0);
+fn a_typed_name_wins_over_the_pattern_also_after_a_change_of_format() {
+    let mut stage = with_pattern(PresetFormat::Zip, "Weekly-{name}".into(), "notes.txt");
+    stage.text(Step::Save, key::NAME, "Custom.tar");
+    assert_eq!(stage.state(Step::Purpose), "TAR");
+    stage.create();
+    assert!(stage.archives().join("Custom.tar").is_file());
+    assert_eq!(fs::read_dir(stage.archives()).unwrap().count(), 1);
 }

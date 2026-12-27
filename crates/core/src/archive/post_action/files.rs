@@ -201,7 +201,7 @@ impl Source {
             }
             Err(error) => return Err(unreadable(path, &error)),
         };
-        if !item.stamp.same_file(stamp) {
+        if !item.stamp.same_touched_file(stamp) {
             return changed("is another item now");
         }
         let ItemKind::File { digest } = item.kind else {
@@ -212,11 +212,12 @@ impl Source {
         }
         // A rename, a new hard link or new permissions also change this
         // time. So does a write that puts the old size and modification
-        // time back, and only the content tells them apart.
+        // time back, and only the content tells them apart. It also decides
+        // when the system gave the file another identity.
         let renamed = item.within.as_os_str().is_empty() && path != self.path;
         if let Some(digest) = digest
-            && !renamed
-            && item.stamp.change_time != stamp.change_time
+            && (!stamp.has_identity_of(item.stamp)
+                || !renamed && item.stamp.change_time != stamp.change_time)
             && digest_of(path, stamp, work)? != digest
         {
             return changed("has changed");

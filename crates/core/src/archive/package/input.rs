@@ -707,6 +707,34 @@ pub(super) fn open_part(
     )
 }
 
+/// The most bytes of a member that is decoded without a thread of its own.
+const SHORT: u64 = 256 * 1024;
+
+/// Open the data of one member, `size` bytes when decoded. More than one byte
+/// after them is not read.
+pub(super) fn open_member(
+    file: &Arc<File>,
+    part: &Part,
+    budget: &ReadBudget,
+    size: u64,
+) -> Result<PartInput, ArchiveError> {
+    match part.layers[..] {
+        [Layer::Stream(format)] if size <= SHORT && part.window.length <= SHORT => {
+            require_stream(format)?;
+            let reader = WindowReader::new(file, part.window, None);
+            let read = Arc::clone(&reader.read);
+            Ok(PartInput::Decoded(DecodedInput {
+                pipe: PipeInput::decode_short(reader, format, budget, size as usize + 1),
+                window: part.window,
+                read,
+                stored: None,
+                unpacked: None,
+            }))
+        }
+        _ => open_part(file, part, budget, None, false),
+    }
+}
+
 fn open_window(
     mut reader: WindowReader,
     part: &Part,

@@ -6,7 +6,7 @@ use arcforge_core::archive::stream::{StreamFormat, StreamWriteOptions};
 use arcforge_core::archive::tar::{TarVariant, TarWriteOptions};
 use arcforge_core::archive::{
     ArchivePassword, CreateCompression, CreateFormat, CreateOptions as CoreOptions, CreatePhase,
-    CreateProgress, NewArchiveEncryption, create_archive_encrypted, plan_filtered_archive_inputs,
+    CreateProgress, NewArchiveEncryption, create_archive_files, plan_filtered_archive_inputs,
 };
 
 use crate::error::{Error, Result};
@@ -183,7 +183,7 @@ pub fn create(
     // that leaves links out has none.
     let mut warnings = plan.for_format(&core.format).preview().warnings();
     let reporter = job.reporter();
-    let created = create_archive_encrypted(
+    let created = create_archive_files(
         &plan,
         destination.as_ref(),
         &core,
@@ -192,8 +192,10 @@ pub fn create(
         job.token(),
         &mut |progress: CreateProgress| {
             let phase = match progress.phase {
-                CreatePhase::Writing | CreatePhase::RecoveryVolumes => Phase::Writing,
-                CreatePhase::Verifying => Phase::Verifying,
+                CreatePhase::Writing | CreatePhase::RecoveryVolumes | CreatePhase::Splitting => {
+                    Phase::Writing
+                }
+                CreatePhase::Verifying | CreatePhase::Opening => Phase::Verifying,
                 CreatePhase::Publishing => Phase::Publishing,
             };
             reporter.report(Progress::new(

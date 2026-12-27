@@ -2,9 +2,18 @@
 
 mod batch;
 mod controls;
+mod cut;
+mod opening;
+pub(in crate::archive) mod parts;
+pub(in crate::archive) mod volumes;
 
 pub use batch::*;
 pub use controls::{CompressionPlan, WriterControl};
+pub use opening::{NotOpened, create_and_open_archive};
+pub use volumes::{
+    MAX_SPLIT_ZIP_VOLUME_SIZE, MIN_VOLUME_SIZE, VOLUME_SIZES, VolumeEstimate, VolumeKind,
+    VolumeOptions, earlier_volumes, volume_size_label,
+};
 
 use std::ops::RangeInclusive;
 use std::path::Path;
@@ -54,12 +63,21 @@ impl CreationGuard<'_> {
 
 /// The levels accepted by the configured ZIP Deflate backend.
 pub const ZIP_DEFLATE_LEVELS: RangeInclusive<u8> = 1..=9;
+/// The levels of bzip2 in a ZIP: blocks of 100 kB each.
+pub const ZIP_BZIP2_LEVELS: RangeInclusive<u8> = 1..=9;
+/// The levels of LZMA in a ZIP, which are its presets.
+pub const ZIP_LZMA_LEVELS: RangeInclusive<u8> = 1..=9;
 
+/// How the files of a new ZIP are compressed. Every program reads Deflate.
+/// bzip2 and LZMA are smaller, and few programs besides 7-Zip, Info-ZIP
+/// (bzip2 only) and Python read them.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CreateCompression {
     Stored,
     Deflate { level: u8 },
+    Bzip2 { level: u8 },
+    Lzma { level: u8 },
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
@@ -278,6 +296,10 @@ pub struct CreateOptions {
     pub size_mode: ZipSizeMode,
     /// Publish the remaining inputs when the confirmed preview lists problems.
     pub skip_problems: bool,
+    /// Write the archive in several parts instead of one file. The volumes
+    /// of a RAR are in its own options: [`Self::volumes`] has either.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub volumes: Option<VolumeOptions>,
 }
 
 impl Default for CreateOptions {
@@ -287,6 +309,7 @@ impl Default for CreateOptions {
             compression: CreateCompression::Deflate { level: 6 },
             size_mode: ZipSizeMode::default(),
             skip_problems: false,
+            volumes: None,
         }
     }
 }
@@ -311,7 +334,15 @@ pub enum CreatePhase {
     /// Writing the recovery volumes of a new RAR volume set; the bytes
     /// count the set's volumes as they are read.
     RecoveryVolumes,
+    /// Cutting an archive that was written and checked as one file into its
+    /// parts; the bytes count what is copied. A format that writes its
+    /// parts directly has no such phase.
+    Splitting,
     Publishing,
+    /// Opening an archive in several files, which have their names. The
+    /// bytes or the entries count what this reads; the counts start again
+    /// with each step of it. Cancel ends only the opening: the archive stays.
+    Opening,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -336,8 +367,9 @@ pub struct CreateReport {
     pub skipped: usize,
     pub bytes_written: u64,
     pub post_commit_warnings: Vec<String>,
-    /// Every volume of a new volume set, the first one the destination;
-    /// empty for one file. JSON gives each as a display path and its native
+    /// Every file of an archive in several, in order; empty for one file.
+    /// `destination` is the one that opens it: the first, or the last of a
+    /// split ZIP. JSON gives each as a display path and its native
     /// bytes, as the inventory's `source` does.
     #[serde(
         skip_serializing_if = "Vec::is_empty",
@@ -355,6 +387,17 @@ pub struct CreateReport {
     /// archive starts (#120).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub self_extracting: Option<Box<SelfExtractingReport>>,
+}
+
+impl CreateReport {
+    /// The file that a program opens: `planned`, the path the archive was
+    /// asked for with, or the file of a set that `destination` names.
+    pub fn file_to_open<'a>(&'a self, planned: &'a Path) -> &'a Path {
+        self.volumes
+            .iter()
+            .find(|volume| volume.to_string_lossy() == self.destination.as_str())
+            .map_or(planned, |volume| volume)
+    }
 }
 
 /// Whether this build writes self-extracting 7z archives: only ArcForge
@@ -398,6 +441,7 @@ pub fn check_creation_options(
     if encrypted && let Some(problem) = options.format.encryption_problem(false) {
         return Err(ArchiveError::Unsupported(problem));
     }
+    check_volumes(inputs, options)?;
     let inputs = &*inputs.for_format(&options.format);
     match &options.format {
         CreateFormat::Zip => {
@@ -451,6 +495,15 @@ pub fn check_creation(
 ) -> Result<(), ArchiveError> {
     super::capabilities::require_creating()?;
     check_creation_options(inputs, options, encrypted, limits, cancel)?;
+    if options.volumes.is_some() {
+        let place = parts::PartsTarget::new(destination, options)?;
+        return match options.format {
+            CreateFormat::Wim(_) => {
+                cut::check_one_file(&place, &inputs.for_format(&options.format), options)
+            }
+            _ => Ok(()),
+        };
+    }
     match options.format {
         CreateFormat::Zip => super::provider::new_zip_destination(destination).map(|_| ()),
         CreateFormat::Cab => super::cab::new_destination(destination).map(|_| ()),
@@ -483,6 +536,16 @@ pub fn create_archive(
     create_archive_encrypted(inputs, destination, options, None, limits, cancel, progress)
 }
 
+fn check_volumes(inputs: &NewArchiveInputs, options: &CreateOptions) -> Result<(), ArchiveError> {
+    match options
+        .volumes_problem()
+        .or_else(|| options.volume_count_problem(inputs))
+    {
+        Some(problem) => Err(ArchiveError::Unsupported(problem)),
+        None => Ok(()),
+    }
+}
+
 fn check_encryption(
     options: &CreateOptions,
     encryption: Option<&NewArchiveEncryption>,
@@ -495,10 +558,24 @@ fn check_encryption(
     }
 }
 
+/// A new archive that has its name.
+#[derive(Debug)]
+pub struct CreatedFiles {
+    pub report: CreateReport,
+    pub metadata_policy: super::MetadataPolicy,
+    /// The new archive, open, or why it is not. The archive is there in
+    /// either case.
+    pub snapshot: Result<ArchiveSnapshot, NotOpened>,
+}
+
 /// [`create_archive`], encrypting the new archive with `encryption` when it
 /// is given. The formats that take one are those whose provider writes
 /// encrypted entries ([`CreateFormat::encrypts`]). The new archive's snapshot
 /// keeps the password for the session, so it opens without asking again.
+///
+/// An archive in several files that cannot be opened again is an error here,
+/// which says that the files are there. [`create_and_open_archive`] returns
+/// the report instead.
 pub fn create_archive_encrypted(
     inputs: &NewArchiveInputs,
     destination: &Path,
@@ -508,12 +585,214 @@ pub fn create_archive_encrypted(
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(CreateProgress),
 ) -> Result<CreatedArchive, ArchiveError> {
+    let mut created = create_archive_files(
+        inputs,
+        destination,
+        options,
+        encryption,
+        limits,
+        cancel,
+        progress,
+    )?;
+    // This caller cannot be told of an archive that is there without a
+    // snapshot, so Cancel comes too late now.
+    opening::open(
+        &mut created,
+        destination,
+        encryption,
+        &CancellationToken::new(),
+        progress,
+    );
+    let CreatedFiles {
+        report,
+        metadata_policy,
+        snapshot,
+    } = created;
+    match snapshot {
+        Ok(snapshot) => Ok(CreatedArchive {
+            report,
+            metadata_policy,
+            snapshot,
+        }),
+        Err(reason) => Err(ArchiveError::Io(format!(
+            "the archive was created as “{}” in {} files, but it was not opened: {reason}",
+            report.destination,
+            report.volumes.len(),
+        ))),
+    }
+}
+
+/// [`create_archive_encrypted`] for a caller that needs the files and not the
+/// document. An archive in several files is read back and checked before it
+/// gets its names, as any new archive is, and is not opened again under them:
+/// its snapshot is [`NotOpened::NotAsked`].
+pub fn create_archive_files(
+    inputs: &NewArchiveInputs,
+    destination: &Path,
+    options: &CreateOptions,
+    encryption: Option<&NewArchiveEncryption>,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(CreateProgress),
+) -> Result<CreatedFiles, ArchiveError> {
     super::capabilities::require_creating()?;
     check_encryption(options, encryption)?;
+    check_volumes(inputs, options)?;
+    if options.volumes.is_some() {
+        return create_in_parts(
+            inputs,
+            destination,
+            options,
+            encryption,
+            limits,
+            cancel,
+            progress,
+        );
+    }
+    create_one_file(
+        inputs,
+        destination,
+        options,
+        encryption,
+        limits,
+        cancel,
+        progress,
+    )
+}
+
+impl From<CreatedArchive> for CreatedFiles {
+    fn from(created: CreatedArchive) -> Self {
+        Self {
+            report: created.report,
+            metadata_policy: created.metadata_policy,
+            snapshot: Ok(created.snapshot),
+        }
+    }
+}
+
+/// Create an archive in parts. Every format is written into its parts but
+/// WIM, whose writer goes back to what it wrote: it is one file first and is
+/// then cut.
+fn create_in_parts(
+    inputs: &NewArchiveInputs,
+    destination: &Path,
+    options: &CreateOptions,
+    encryption: Option<&NewArchiveEncryption>,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(CreateProgress),
+) -> Result<CreatedFiles, ArchiveError> {
+    let started = std::time::Instant::now();
+    let place = parts::PartsTarget::new(destination, options)?;
+    let written = &*inputs.for_format(&options.format);
+    let files = |report, metadata_policy| CreatedFiles {
+        report,
+        metadata_policy,
+        snapshot: Err(NotOpened::NotAsked),
+    };
+    match &options.format {
+        CreateFormat::Zip => {
+            super::provider::check_zip_creation(
+                written,
+                options,
+                encryption.is_some(),
+                limits,
+                cancel,
+            )?;
+            let policy = super::zip_metadata::policy::CREATE_POLICY;
+            let (report, snapshot, _) = super::provider::create_zip_parts(
+                written, &place, options, encryption, limits, started, cancel, progress,
+            )?;
+            Ok(CreatedFiles {
+                snapshot: snapshot.ok_or(NotOpened::NotAsked),
+                ..files(report, policy)
+            })
+        }
+        CreateFormat::SevenZip(sevenz) => super::sevenz::create_parts(
+            written,
+            &place,
+            sevenz,
+            encryption,
+            options.skip_problems,
+            limits,
+            cancel,
+            progress,
+        )
+        .map(|report| files(report, super::sevenz::SEVENZ_CREATE_POLICY)),
+        CreateFormat::Stream(stream) => super::stream::create_stream_parts(
+            written,
+            &place,
+            stream,
+            options.skip_problems,
+            cancel,
+            progress,
+        )
+        .map(|report| files(report, super::stream::STREAM_CREATE_POLICY)),
+        CreateFormat::Tar(tar) => {
+            check_created_entries(written, limits, "TAR creation")?;
+            super::tar::create_parts(
+                written,
+                &place,
+                tar,
+                options.skip_problems,
+                limits,
+                cancel,
+                progress,
+            )
+            .map(|report| files(report, tar.variant.create_policy()))
+        }
+        CreateFormat::Cab => super::cab::create_parts(
+            written,
+            &place,
+            options.skip_problems,
+            limits,
+            cancel,
+            progress,
+        )
+        .map(|report| files(report, super::cab::CAB_CREATE_POLICY)),
+        // The volumes of a RAR are in its own options.
+        CreateFormat::Wim(_) | CreateFormat::Rar(_) => {
+            cut::check_one_file(&place, written, options)?;
+            let one_file = CreateOptions {
+                volumes: None,
+                ..options.clone()
+            };
+            cut::create_and_cut(&place, cancel, progress, |path, progress| {
+                create_one_file(
+                    inputs, path, &one_file, encryption, limits, cancel, progress,
+                )
+            })
+            .map(|(report, policy)| files(report, policy))
+        }
+    }
+}
+
+fn create_one_file(
+    inputs: &NewArchiveInputs,
+    destination: &Path,
+    options: &CreateOptions,
+    encryption: Option<&NewArchiveEncryption>,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(CreateProgress),
+) -> Result<CreatedFiles, ArchiveError> {
     // A format that does not store links leaves them out, and its report
     // counts them as skipped.
     let inputs = &*inputs.for_format(&options.format);
-    match &options.format {
+    let created = match &options.format {
+        CreateFormat::Rar(rar) => {
+            check_created_entries(inputs, limits, "RAR creation")?;
+            return super::rar::create_rar(
+                inputs,
+                destination,
+                rar,
+                encryption,
+                options.skip_problems,
+                limits,
+                cancel,
+                progress,
+            );
+        }
         CreateFormat::Zip => super::provider::create_zip(
             inputs,
             destination,
@@ -558,19 +837,6 @@ pub fn create_archive_encrypted(
             cancel,
             progress,
         ),
-        CreateFormat::Rar(rar) => {
-            check_created_entries(inputs, limits, "RAR creation")?;
-            super::rar::create_rar(
-                inputs,
-                destination,
-                rar,
-                encryption,
-                options.skip_problems,
-                limits,
-                cancel,
-                progress,
-            )
-        }
         CreateFormat::Tar(tar) => {
             check_created_entries(inputs, limits, "TAR creation")?;
             super::tar::create_tar(
@@ -583,5 +849,6 @@ pub fn create_archive_encrypted(
                 progress,
             )
         }
-    }
+    }?;
+    Ok(created.into())
 }

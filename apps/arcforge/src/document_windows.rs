@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use std::time::{Duration, Instant};
 
 use arcforge_core::archive::source::FileKey;
@@ -16,10 +16,18 @@ use eframe::egui::{self, ViewportCommand, ViewportId};
 use crate::open_requests::{OpenRequestRouter, SystemRequest};
 use crate::{DesktopApp, configured_workspace, platform};
 
+/// How long after its start a request can be the reason for the program to
+/// run.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+const STARTING: Duration = Duration::from_secs(2);
+
 struct Child {
     window: DesktopApp,
     initially_active: bool,
     viewport_requested: bool,
+    /// It has nothing to show yet: New Archive stands in front alone.
+    #[cfg(target_os = "macos")]
+    behind_new_archive: bool,
     pending_open: Option<PathBuf>,
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     pending_file_actions: Vec<(PathBuf, ArchiveFileAction)>,
@@ -99,6 +107,8 @@ impl ResolvedRequests {
 pub(crate) struct DocumentDesktop {
     root: DesktopApp,
     root_hidden: bool,
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    started: Instant,
     last_focused: ViewportId,
     #[cfg(windows)]
     windows_focus: Option<ViewportId>,
@@ -137,6 +147,8 @@ impl DocumentDesktop {
         Self {
             root,
             root_hidden: false,
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            started: Instant::now(),
             last_focused: ViewportId::ROOT,
             #[cfg(windows)]
             windows_focus: None,
@@ -307,6 +319,8 @@ impl DocumentDesktop {
                 window,
                 initially_active: false,
                 viewport_requested: false,
+                #[cfg(target_os = "macos")]
+                behind_new_archive: false,
                 pending_open: None,
                 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
                 pending_file_actions: Vec::new(),
@@ -381,6 +395,20 @@ impl DocumentDesktop {
         #[cfg(target_os = "macos")]
         {
             self.folders_agreed = false;
+            arcforge_platform_macos::session_goes_on();
+        }
+    }
+
+    /// Tell the windows that the session ends before they are asked to close:
+    /// the system does not wait for their questions.
+    fn note_session_end(&mut self) {
+        let windows = self.children.values_mut().map(|child| &mut child.window);
+        let windows: Vec<_> = std::iter::once(&mut self.root).chain(windows).collect();
+        let ending = windows
+            .iter()
+            .any(|window| window.native_shell.session_ends());
+        for window in windows {
+            window.workspace.set_session_ending(ending);
         }
     }
 
@@ -420,17 +448,23 @@ impl DocumentDesktop {
             self.root.workspace.save_layout(context);
             self.root.workspace.release_closed_document();
             self.closing.remove(&root);
-            self.root_hidden = true;
-            #[cfg(target_os = "macos")]
-            {
-                self.root.native_shell.forget_commands();
-                if self.root.native_shell.shows_menus() {
-                    self.hand_over_menus();
-                }
-            }
-            context.send_viewport_cmd(ViewportCommand::Visible(false));
+            self.retire_root(context);
             self.advance_quit(context);
         }
+    }
+
+    /// Hide the first window for good. eframe needs it as long as another
+    /// one is open.
+    fn retire_root(&mut self, context: &egui::Context) {
+        self.root_hidden = true;
+        #[cfg(target_os = "macos")]
+        {
+            self.root.native_shell.forget_commands();
+            if self.root.native_shell.shows_menus() {
+                self.hand_over_menus();
+            }
+        }
+        context.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(false));
     }
 
     /// A save can finish in logic with a warning that has to stay visible.
@@ -601,6 +635,40 @@ impl DocumentDesktop {
         }
     }
 
+    /// Show the archive windows that wait behind New Archive once they have
+    /// something to show, and close them when it was canceled.
+    #[cfg(target_os = "macos")]
+    fn settle_new_archives(&mut self, context: &egui::Context) {
+        let waiting = |(id, child): (&ViewportId, &Child)| {
+            (child.behind_new_archive && !child.window.workspace.new_archive_window_open())
+                .then_some(*id)
+        };
+        for id in self.children.iter().filter_map(waiting).collect::<Vec<_>>() {
+            let Some(child) = self.children.get_mut(&id) else {
+                continue;
+            };
+            if child.window.workspace.has_nothing_to_show() {
+                self.remove_child(id, context);
+            } else {
+                child.behind_new_archive = false;
+                context.send_viewport_cmd_to(id, ViewportCommand::Visible(true));
+                context.send_viewport_cmd_to(id, ViewportCommand::Focus);
+                // The first window registers the others.
+                context.send_viewport_cmd(ViewportCommand::RequestPaintWhileHidden);
+            }
+        }
+    }
+
+    /// The menu bar belongs to an archive window that is there.
+    #[cfg(target_os = "macos")]
+    fn shows_menus(&self) -> bool {
+        !self.root_hidden && self.root.native_shell.shows_menus()
+            || self
+                .children
+                .values()
+                .any(|child| child.window.native_shell.shows_menus())
+    }
+
     /// Give the menu bar to another archive window, when it still belongs to
     /// one that closes. It follows the key window, and no window becomes key
     /// when the others are in the Dock.
@@ -707,13 +775,26 @@ impl DocumentDesktop {
 
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     fn compress_request(&mut self, request: SystemRequest, context: &egui::Context) {
-        let id = if !self.root_hidden
+        let root_is_free = !self.root_hidden
             && self.root.workspace.archive_window_paths().next().is_none()
-            && self.root.workspace.toolbar_state().can_open
-        {
+            && self.root.workspace.toolbar_state().can_open;
+        // Finder started the program only for this. The user has not asked
+        // for an empty archive window.
+        #[cfg(target_os = "macos")]
+        let root_is_free = if root_is_free && self.started.elapsed() < STARTING {
+            self.retire_root(context);
+            false
+        } else {
+            root_is_free
+        };
+        let id = if root_is_free {
             self.root
                 .workspace
                 .new_archive_from_files(request.paths, context);
+            #[cfg(target_os = "linux")]
+            if self.started.elapsed() < STARTING {
+                self.root.workspace.let_new_archive_stand_alone();
+            }
             ViewportId::ROOT
         } else {
             let id = self.new_child(None, context);
@@ -722,6 +803,12 @@ impl DocumentDesktop {
                     .window
                     .workspace
                     .new_archive_from_files(request.paths, context);
+                #[cfg(target_os = "linux")]
+                child.window.workspace.let_new_archive_stand_alone();
+                #[cfg(target_os = "macos")]
+                {
+                    child.behind_new_archive = child.window.workspace.new_archive_window_open();
+                }
             }
             id
         };
@@ -951,14 +1038,13 @@ impl DocumentDesktop {
             // Eframe recreates an existing native window when the builder's
             // activation flag changes. Later requests use a focus command.
             child.viewport_requested = true;
-            context.show_viewport_deferred(
-                id,
-                platform::native_options(None)
-                    .viewport
-                    .with_title("ArcForge")
-                    .with_active(child.initially_active),
-                |_, _| {},
-            );
+            let window = platform::native_options(None)
+                .viewport
+                .with_title("ArcForge")
+                .with_active(child.initially_active);
+            #[cfg(target_os = "macos")]
+            let window = window.with_visible(!child.behind_new_archive);
+            context.show_viewport_deferred(id, window, |_, _| {});
         }
     }
 }
@@ -1013,6 +1099,7 @@ impl eframe::App for DocumentDesktop {
     }
 
     fn logic(&mut self, context: &egui::Context, frame: &mut eframe::Frame) {
+        self.note_session_end();
         #[cfg(windows)]
         if self.windows_focus == Some(context.viewport_id()) {
             self.windows_focus = None;
@@ -1054,7 +1141,10 @@ impl eframe::App for DocumentDesktop {
             }
             self.answer_close_requests(context);
             #[cfg(target_os = "macos")]
-            self.serve_unseen_windows(context);
+            {
+                self.settle_new_archives(context);
+                self.serve_unseen_windows(context);
+            }
             #[cfg(target_os = "macos")]
             if self
                 .children
@@ -1082,7 +1172,11 @@ impl eframe::App for DocumentDesktop {
             for id in self.children.keys().copied() {
                 context.request_repaint_of(id);
             }
-        } else if let Some(child) = self.children.get_mut(&context.viewport_id()) {
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        let shows_menus = self.shows_menus();
+        if let Some(child) = self.children.get_mut(&context.viewport_id()) {
             #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             self.wayland_targets
                 .associate(frame, context, &child.window.wayland_drops);
@@ -1099,6 +1193,18 @@ impl eframe::App for DocumentDesktop {
                     .file_manager_action_on_owned_archive(&path, action, context);
             }
             child.window.logic(context, frame);
+            #[cfg(target_os = "macos")]
+            if child.behind_new_archive {
+                if child.window.workspace.new_archive_window_open() {
+                    // The menu bar follows the archive windows, and none of
+                    // them is on screen.
+                    if !shows_menus {
+                        child.window.native_shell.show_menus();
+                    }
+                } else {
+                    context.request_repaint_of(ViewportId::ROOT);
+                }
+            }
         }
     }
 

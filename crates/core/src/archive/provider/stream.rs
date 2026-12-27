@@ -259,7 +259,6 @@ impl ZipStream<'_> {
                 "cumulative streamed output bytes".into(),
             ));
         }
-        check_session_handle(&mut self.reader, source)?;
         // A small entry's local header, data and data descriptor come in
         // one read. The header is read from the file again after the data.
         let descriptor = if raw.flags() & 8 != 0 { 24 } else { 0 };
@@ -268,8 +267,9 @@ impl ZipStream<'_> {
             .data_end
             .saturating_add(descriptor)
             .min(source.footer.directory_offset);
-        self.reader
-            .prefetch(raw.local_offset, end.saturating_sub(raw.local_offset))?;
+        let length = end.saturating_sub(raw.local_offset);
+        check_entry_source(&mut self.reader, source, raw.local_offset, length)?;
+        self.reader.prefetch(raw.local_offset, length)?;
         let choice = self.policy.choice_for(entry_id);
         let local = validate_local(
             &mut self.reader,
@@ -375,7 +375,7 @@ impl ZipStream<'_> {
         if after != local {
             return Err(ArchiveError::SourceChanged);
         }
-        check_session_handle(&mut self.reader, source)?;
+        check_entry_source(&mut self.reader, source, raw.local_offset, length)?;
         self.check()?;
         self.entries += 1; // max_entries was checked before work; this cannot overflow.
         Ok(StreamedEntry {
@@ -384,6 +384,22 @@ impl ZipStream<'_> {
             crc32_verified: true,
         })
     }
+}
+
+/// Check that the files that hold an entry's `length` bytes from `offset`
+/// are unchanged.
+fn check_entry_source(
+    reader: &mut BudgetReader,
+    source: &SourceState,
+    offset: u64,
+    length: u64,
+) -> Result<(), ArchiveError> {
+    let Some(set) = &source.set else {
+        return check_session_handle(reader, source);
+    };
+    reader.forget_prefetched();
+    reader.check()?;
+    set.check_unchanged_in(offset, length)
 }
 
 impl EntryStream for ZipStream<'_> {

@@ -384,19 +384,7 @@ func alertKeys(_ place: String, _ buttons: [String], _ keys: [(String, CGKeyCode
     _ = wait(20) { native ? sheet() != nil : everything().contains { text($0, "AXRole") == "AXRow" && title($0).hasPrefix("notes.txt") } }
     _ = NSRunningApplication(processIdentifier: process.processIdentifier)?.activate()
     pause(1.2)
-    if place == "New Archive, contents" {
-        keyPress(45, .maskCommand)
-        guard pressButton("Add Files…") else { return ["place": place, "error": "no Add Files…, buttons \(names())"] }
-        guard wait(8, { names().contains("Open") }) else { return ["place": place, "error": "no Open panel, buttons \(names())"] }
-        pause(1)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(archive, forType: .string)
-        keyPress(5, [.maskCommand, .maskShift]); pause(1.2)
-        keyPress(9, .maskCommand); pause(0.8)
-        keyPress(36, []); pause(1.5)
-        keyPress(36, []); pause(1.5)
-        if sheet() == nil, !pressButton("Review Contents…") { return ["place": place, "error": "no Review Contents…, buttons \(names())"] }
-    } else if place == "extraction, metadata" {
+    if place == "extraction, metadata" {
         keyPress(15, .maskCommand)
         guard wait(8, { names().contains("New Folder") }) else { return ["place": place, "error": "no folder panel, buttons \(names())"] }
         pause(1)
@@ -445,14 +433,9 @@ func alertKeys(_ place: String, _ buttons: [String], _ keys: [(String, CGKeyCode
     if checkReview {
         result["confirmed"] = wait(4) {
             guard process.isRunning, sheet() == nil else { return false }
-            switch place {
-            case "New Archive, contents":
-                return everything().contains { text($0, "AXRole") == "AXSheet" && all($0).contains { title($0) == "Save" } }
-            default:
-                let files = FileManager.default.enumerator(at: destination, includingPropertiesForKeys: nil)
-                let notes = (files?.allObjects as? [URL])?.first { $0.lastPathComponent == "notes.txt" }
-                return notes.flatMap { try? Data(contentsOf: $0) } == Data("Synthetic entry.\n".utf8)
-            }
+            let files = FileManager.default.enumerator(at: destination, includingPropertiesForKeys: nil)
+            let notes = (files?.allObjects as? [URL])?.first { $0.lastPathComponent == "notes.txt" }
+            return notes.flatMap { try? Data(contentsOf: $0) } == Data("Synthetic entry.\n".utf8)
         }
         if result["confirmed"] as? Bool != true { result["remaining_buttons"] = names() }
     }
@@ -478,8 +461,7 @@ if ProcessInfo.processInfo.environment["FOCUS_PART"] == "review-keys" {
         defaults.waitUntilExit()
         guard defaults.terminationStatus == 0 else { throw ProbeError(description: "Keyboard setting failed") }
         pause(0.5)
-        for (place, action) in [("New Archive, contents", "Choose Destination…"),
-                                ("extraction, metadata", "Extract with Metadata")] {
+        for (place, action) in [("extraction, metadata", "Extract with Metadata")] {
             let keys = navigation ? [fromList, tab, back, back, tab, enter] : [enter]
             var result = try alertKeys(place, [action], keys)
             result["keyboard_navigation"] = navigation
@@ -520,7 +502,7 @@ if ProcessInfo.processInfo.environment["FOCUS_PART"] == "alert" {
     for access in [true, false] {
         access ? set(["write", "-g", "AppleKeyboardUIMode", "-int", "2"]) : set(["delete", "-g", "AppleKeyboardUIMode"])
         for (place, buttons) in [("native, 60 lines", ["Done"]), ("native, 1 line", ["Done"]),
-                                 ("New Archive, contents", ["Choose Destination…"]), ("extraction, metadata", ["Extract with Metadata"]),
+                                 ("extraction, metadata", ["Extract with Metadata"]),
                                  ("native, 60 lines", ["Choose Destination…", "Options…", "Cancel"])] {
             let there = ("to Details", CGKeyCode(48), CGEventFlags())
             let always = [Array(repeating: tab, count: 7) + Array(repeating: back, count: 4), [there, enter, enter], [there, escape, period]]

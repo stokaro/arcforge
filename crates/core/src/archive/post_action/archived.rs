@@ -24,10 +24,12 @@ use super::report::KeptReason;
 use super::work::{PostActionWork, Work};
 use crate::archive::inputs::{InputAction, InputStamp, StagedInput};
 use crate::archive::provider::VerifiedFile;
+use crate::archive::registry::builtin_registry;
 use crate::archive::stream::StreamFormat;
 use crate::archive::{
-    ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryKind, EntryVerdict,
-    FilenamePolicy, InputPlan, IntegrityMode, StreamLimits, open_archive, test_archive,
+    ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, CreateReport, EntryKind,
+    EntryVerdict, FilenamePolicy, InputPlan, IntegrityMode, NewArchiveEncryption, NotOpened,
+    OpenProgressSink, StreamLimits, open_archive, open_archive_with_password, test_archive,
 };
 
 /// Where each file and folder on disk went in an archive, from the plan it
@@ -102,8 +104,17 @@ impl ArchivedInputs {
 /// An archive that was written and published, opened again for reading.
 #[derive(Debug)]
 pub struct WrittenArchive {
-    /// Or why it could not be opened.
-    snapshot: Result<ArchiveSnapshot, String>,
+    /// The file that a program opens: the archive, the first one of numbered
+    /// parts or RAR volumes, or the last one of a split ZIP.
+    path: PathBuf,
+    /// Every file of it, as its report lists them; empty when only an open
+    /// archive can say.
+    files: Vec<PathBuf>,
+    /// Or why it is not open.
+    snapshot: Result<ArchiveSnapshot, NotOpened>,
+    /// Whether it was written with a password, and whether that also hides
+    /// the names, when the writer said so.
+    protected: Option<(bool, bool)>,
     inputs: ArchivedInputs,
     /// What the archive holds, read once, with its files as they were then.
     contents: Option<(Contents, Vec<Source>)>,
@@ -114,7 +125,36 @@ impl WrittenArchive {
     /// it, and `inputs` what it was written from.
     pub fn new(snapshot: ArchiveSnapshot, inputs: ArchivedInputs) -> Self {
         Self {
+            path: snapshot.path().to_owned(),
+            files: Vec::new(),
             snapshot: Ok(snapshot),
+            protected: None,
+            inputs,
+            contents: None,
+        }
+    }
+
+    /// An archive that was created with `report` at `planned`, where the
+    /// creation was asked for it. One that is not open keeps its inputs.
+    pub fn created(
+        report: &CreateReport,
+        snapshot: Result<ArchiveSnapshot, NotOpened>,
+        planned: &Path,
+        encryption: Option<&NewArchiveEncryption>,
+        inputs: ArchivedInputs,
+    ) -> Self {
+        let path = report.file_to_open(planned).to_owned();
+        Self {
+            files: if report.volumes.is_empty() {
+                vec![path.clone()]
+            } else {
+                report.volumes.clone()
+            },
+            path,
+            snapshot,
+            protected: Some(encryption.map_or((false, false), |encryption| {
+                (true, encryption.encrypt_names)
+            })),
             inputs,
             contents: None,
         }
@@ -124,35 +164,80 @@ impl WrittenArchive {
     /// snapshot of it. One that cannot be opened keeps its inputs.
     pub fn open(path: &Path, inputs: ArchivedInputs, cancel: &CancellationToken) -> Self {
         Self {
+            path: path.to_owned(),
+            files: Vec::new(),
             snapshot: open_archive(
                 path,
                 &FilenamePolicy::default(),
                 &ArchiveLimits::user_started(),
                 cancel,
             )
-            .map_err(|error| error.to_string()),
+            .map_err(NotOpened::from),
+            protected: None,
             inputs,
             contents: None,
         }
     }
 
-    /// The files of the archive, or none when it could not be opened.
+    /// [`Self::created`] for one archive of a batch, which returns its
+    /// reports only: open the archive with the password it was written with.
+    pub fn open_created(
+        report: &CreateReport,
+        planned: &Path,
+        encryption: Option<&NewArchiveEncryption>,
+        inputs: ArchivedInputs,
+        cancel: &CancellationToken,
+    ) -> Self {
+        let password = encryption.map(|encryption| &encryption.password);
+        let path = report.file_to_open(planned);
+        let snapshot = if report.volumes.is_empty() {
+            open_archive_with_password(
+                path,
+                &FilenamePolicy::default(),
+                &ArchiveLimits::user_started(),
+                cancel,
+                password,
+            )
+        } else {
+            let progress = OpenProgressSink::default();
+            builtin_registry().open_written_set(path, cancel, password, &progress)
+        };
+        let snapshot = snapshot.map_err(NotOpened::from);
+        Self::created(report, snapshot, planned, encryption, inputs)
+    }
+
+    /// Whether the user stopped the work before the archive was open again.
+    pub(super) fn canceled(&self) -> bool {
+        matches!(self.snapshot, Err(NotOpened::Canceled))
+    }
+
+    pub(super) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The files of the archive, or none when nothing says which they are.
     pub(super) fn files(&self) -> Vec<PathBuf> {
-        self.snapshot
-            .as_ref()
-            .map(ArchiveSnapshot::source_files)
-            .unwrap_or_default()
+        match &self.snapshot {
+            Ok(snapshot) => snapshot.source_files(),
+            Err(_) => self.files.clone(),
+        }
     }
 
     pub(super) fn encrypted(&self) -> bool {
+        if let Some((encrypted, _)) = self.protected {
+            return encrypted;
+        }
         self.snapshot
             .as_ref()
             .is_ok_and(|snapshot| snapshot.entries.iter().any(|entry| entry.encrypted))
     }
 
-    /// Whether its names are secret, which one that cannot be opened does
-    /// not say.
+    /// Whether its names are secret. One that cannot be opened does not say
+    /// so, and its writer may have.
     pub(super) fn hides_names(&self) -> bool {
+        if let Some((_, hides_names)) = self.protected {
+            return hides_names;
+        }
         self.snapshot
             .as_ref()
             .map_or(true, ArchiveSnapshot::names_encrypted)
@@ -235,8 +320,8 @@ impl WrittenArchive {
             self.contents = None;
         }
         let not_verified = |detail: String| Kept::new(KeptReason::NotVerified, detail);
-        let snapshot = self.snapshot.as_ref().map_err(|error| {
-            not_verified(format!("the new archive cannot be read back: {error}"))
+        let snapshot = self.snapshot.as_ref().map_err(|reason| {
+            not_verified(format!("the new archive was not read back: {reason}"))
         })?;
         let files = snapshot
             .source_files()
@@ -285,7 +370,8 @@ fn compare_item(
     })?;
     match (seen, input) {
         (Seen::Folder(stamp), input)
-            if input.is_none_or(|input| input.directory && input.stamp.same_file(stamp)) =>
+            if input
+                .is_none_or(|input| input.directory && input.stamp.same_touched_file(stamp)) =>
         {
             if !contents.has_folder(archived) {
                 return Err(incomplete("is not in the archive"));

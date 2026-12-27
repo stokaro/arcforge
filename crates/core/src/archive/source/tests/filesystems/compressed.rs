@@ -315,7 +315,7 @@ fn check_volume(data: &[u8], kind: &str) {
         "4bb853718f9e70d653b125c34d8d4bea978ba6d2f324d3d34f64442da552c9a6"
     );
     assert_eq!(doc.entry(id).unwrap().unix_mode, Some(0o100644));
-    assert_eq!(doc.entry(id).unwrap().posix_permissions, None);
+    assert_eq!(doc.entry(id).unwrap().posix_permissions, Some(0o644));
     assert_eq!(fs::read(&path).unwrap(), data);
     replace(&path, data);
     assert!(matches!(

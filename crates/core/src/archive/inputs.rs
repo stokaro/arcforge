@@ -27,7 +27,7 @@ use super::extraction::{
 #[cfg(unix)]
 use super::network_times;
 use super::placement::{TIME_PRECISION, disk_is_newer, unix_seconds};
-use super::stamp::WriteCount;
+use super::stamp::{Created, Facts, Identities, WriteCount, identities};
 use super::zip_metadata::EntryTime;
 use super::zip_metadata::policy::CREATE_POLICY;
 use super::{
@@ -112,6 +112,8 @@ pub(super) struct InputStamp {
     len: u64,
     modified: Option<SystemTime>,
     identity: InputIdentity,
+    folder: bool,
+    created: Option<Created>,
     pub(super) change_time: Option<(i64, i64)>,
     /// How often the file was written, for a stamp of an open file on a
     /// volume that counts writes.
@@ -123,7 +125,11 @@ pub(super) struct InputStamp {
 // checks for a mutation during a single stream.
 impl PartialEq for InputStamp {
     fn eq(&self, other: &Self) -> bool {
-        self.identity == other.identity && self.len == other.len && self.modified == other.modified
+        if self.identity == other.identity {
+            self.len == other.len && self.modified == other.modified
+        } else {
+            self.facts().may_be_touched(&other.facts())
+        }
     }
 }
 
@@ -135,9 +141,16 @@ impl InputStamp {
             len: metadata.len(),
             modified: modified_time(metadata),
             identity,
+            folder: metadata.is_dir(),
+            created: Created::of(metadata),
             change_time,
             written: None,
         }
+    }
+
+    fn facts(&self) -> Facts {
+        Facts::new(self.identity.0, self.folder, self.len, self.modified)
+            .with_times(self.created, self.change_time)
     }
 
     /// Whether the open file has the data it had at `earlier`. A change of
@@ -146,7 +159,7 @@ impl InputStamp {
     pub(super) fn unwritten_since(&self, earlier: &Self) -> bool {
         self == earlier
             && WriteCount::unwritten(earlier.written, self.written)
-                .unwrap_or(self.change_time == earlier.change_time)
+                .unwrap_or_else(|| self.untouched_since(*earlier))
     }
 
     #[cfg(not(windows))]
@@ -155,7 +168,7 @@ impl InputStamp {
         let (identity, change_time) = {
             use cap_std::fs::MetadataExt;
             (
-                (metadata.dev(), metadata.ino()),
+                (metadata.dev(), super::stamp::inode(metadata.ino())),
                 Some((metadata.ctime(), metadata.ctime_nsec())),
             )
         };
@@ -202,8 +215,38 @@ impl InputStamp {
         Ok((metadata, stamp))
     }
 
+    /// Whether this is the same file or folder, or cannot be told from it:
+    /// see [`Facts`].
     pub(super) fn same_file(self, other: Self) -> bool {
+        self.identity == other.identity || self.facts().may_be(&other.facts())
+    }
+
+    /// The same for one that ArcForge itself renamed or filled since.
+    pub(super) fn same_touched_file(self, other: Self) -> bool {
+        self.identity == other.identity || self.facts().may_be_touched(&other.facts())
+    }
+
+    /// The same for a file that ArcForge itself changed since.
+    pub(super) fn same_changed_file(self, other: Self) -> bool {
+        self.identity == other.identity || self.facts().may_be_changed(&other.facts())
+    }
+
+    /// Whether both have the same identity, so that nothing had to be
+    /// compared to find out that it is the same file.
+    pub(super) fn has_identity_of(self, other: Self) -> bool {
         self.identity == other.identity
+    }
+
+    /// Whether the system says that nothing was done to the file since
+    /// `other` was taken. It does not remember the change time of a file on
+    /// FAT that it forgot; the modification time is compared there.
+    pub(super) fn untouched_since(self, other: Self) -> bool {
+        self == other
+            && if self.identity == other.identity {
+                self.change_time == other.change_time
+            } else {
+                self.same_file(other)
+            }
     }
 
     pub(super) fn size(self) -> u64 {
@@ -214,7 +257,20 @@ impl InputStamp {
         #[cfg(windows)]
         return self.identity;
         #[cfg(not(windows))]
-        (self.identity.0, u128::from(self.identity.1).to_le_bytes())
+        {
+            // Another process may get another number for the same file.
+            let number = match identities(self.identity.0) {
+                Identities::Last => self.identity.1,
+                _ => 0,
+            };
+            (self.identity.0, u128::from(number).to_le_bytes())
+        }
+    }
+
+    /// The change time, unless the system makes that up as well.
+    pub(super) fn review_change_time(self) -> Option<(i64, i64)> {
+        self.change_time
+            .filter(|_| identities(self.identity.0) != Identities::MadeUp)
     }
 }
 
@@ -341,8 +397,7 @@ impl StagedInput {
             }
         })?;
         self.verify_permissions(&metadata)?;
-        if !metadata.is_file() || self.stamp != stamp || self.stamp.change_time != stamp.change_time
-        {
+        if !metadata.is_file() || !stamp.untouched_since(self.stamp) {
             return Err(ArchiveError::RewriteReviewChanged {
                 stage_warnings: Vec::new(),
             });
@@ -1227,6 +1282,27 @@ impl NewArchiveInputs {
         self.adapted(links, names).unwrap_or(self)
     }
 
+    /// The plan without the files in `unreadable`, which has a reason for
+    /// each: a program can lock a file, and only an attempt to read it shows
+    /// that. They are problems of the plan, as a file that is missing.
+    #[must_use]
+    pub fn leaving_out(mut self, unreadable: &BTreeMap<PathBuf, String>) -> Self {
+        for item in &mut self.0.items {
+            let reason = item.source.as_ref().and_then(|it| unreadable.get(it));
+            if let Some(reason) = reason
+                && !item.directory
+                && item.staged.is_some()
+            {
+                let reason = reason.clone();
+                item.action = InputAction::Skip {
+                    reason: InputSkip::Unreadable { reason },
+                };
+                item.staged = None;
+            }
+        }
+        self
+    }
+
     /// The changed plan, if a format with these rules changes it.
     fn adapted(&self, links: bool, names: StoredNames) -> Option<Self> {
         let without_links = !links && self.0.has_links_to_leave_out();
@@ -1617,6 +1693,23 @@ impl<'a> DiskLocation<'a> {
                 read_disk_link(&parent, leaf, metadata)
             }
             Self::Child(parent, name) => read_disk_link(parent, name, metadata),
+        }
+    }
+
+    /// Whether this process may read the file. A lock or a server can still
+    /// refuse it later.
+    #[cfg(unix)]
+    fn check_readable(self, source: &Path) -> io::Result<()> {
+        use rustix::fs::{Access, AtFlags, CWD, accessat};
+        use rustix::io::Errno;
+        let (access, flags) = (Access::READ_OK, AtFlags::EACCESS);
+        let found = match self {
+            Self::Ambient => accessat(CWD, source, access, flags),
+            Self::Child(parent, name) => accessat(parent, name, access, flags),
+        };
+        match found {
+            Err(error @ (Errno::ACCESS | Errno::PERM)) => Err(error.into()),
+            _ => Ok(()),
         }
     }
 
@@ -2661,7 +2754,7 @@ impl<'a> Planner<'a> {
         location: DiskLocation<'_>,
         metadata: &Metadata,
     ) {
-        #[cfg(not(windows))]
+        #[cfg(not(any(unix, windows)))]
         let _ = location;
         let limit = self.limits.max_file_bytes;
         if metadata.len() > limit {
@@ -2729,6 +2822,12 @@ impl<'a> Planner<'a> {
                     return;
                 }
             };
+            #[cfg(unix)]
+            if let Err(error) = location.check_readable(&source) {
+                let reason = error.to_string();
+                self.skip_with(path, source, metadata, InputSkip::Unreadable { reason });
+                return;
+            }
             #[cfg(not(windows))]
             let stamp = InputStamp::from_stat(metadata);
             Some(StagedInput::new(source.clone(), metadata, self.zone, stamp))

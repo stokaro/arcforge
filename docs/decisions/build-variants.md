@@ -191,8 +191,9 @@ part of the window, with the cases that the list leaves open:
 
 | Part | In the free edition |
 | --- | --- |
-| New Archive | ZIP, TAR with its compressions, and one file as gzip, XZ and the other single-file streams. RAR, 7z, CAB and WIM are not in the type list. ArcForge protects and splits only RAR archives, so without RAR there is no choice of a password, volumes or recovery data, and the review does not mention encryption. |
+| New Archive | ZIP, TAR with its compressions, and one file as gzip, XZ and the other single-file streams. RAR, 7z, CAB and WIM are not in the list of formats. **As small as possible** is a TAR with XZ, and **A backup that can be repaired** is off and says why. There is no page Parts, and the page Protection says that this edition writes archives without a password. |
 | An open RAR, 7z, WIM or ASAR | Read-only. The Information page of the inspector gives the reason, as for other read-only archives. Add, Delete, New Folder, Edit Comment, Save and Save As are off, as they are for those. |
+| An archive in several files | Opens from any of its files, and tests and extracts, in every format, RAR too. It is read-only, also a ZIP or TAR that the edition changes as one file. |
 | An open ZIP or TAR | Files and folders are added, also by a drop and by Paste, and deleted, with Undo, Redo, Save and Save As. Edit Comment, Filename Encoding, Convert Filenames to UTF-8 and Portable Cleanup stay. None of them is on the list: they store the names that the files have in another way, or remove files that another system does not need. |
 | New Folder | Stays, and the folder's name can be typed when it is created, as one step with it. Later it cannot be changed. |
 | Moving entries | Left out with renaming: Cut and Paste of entries, and a drag inside the archive. Copying with Option held stays, because it adds an entry. Edit > Cut stays for text fields. |

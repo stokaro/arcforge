@@ -1181,12 +1181,6 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         false
     }
 
-    /// Whether a time without a zone is restored as the local time of this
-    /// computer. That is what every ZIP program does.
-    fn restores_local_times(&self) -> bool {
-        false
-    }
-
     /// The path below the top folder that the link target `target` names when
     /// it starts at the top of a file system, in an archive whose top folder is
     /// that top: a package, or the image of a disk with Linux.
@@ -1411,6 +1405,12 @@ pub trait EntryStream {
     /// it and the ones after it need, so agreeing to that amount once lets
     /// the whole read finish. A stream that does not use it ignores it.
     fn will_read(&mut self, _entries: &mut dyn Iterator<Item = EntryId>) {}
+
+    /// The archive was opened for this work, so what the open checked counts:
+    /// `verify_entry` need not read data again that the open decoded to its end
+    /// and compared. Not for a test of a document that has been open for some
+    /// time, which is to say what the disk has now.
+    fn count_the_open(&mut self) {}
 
     /// After `copy_entry` or `verify_entry` failed on the entry's own data
     /// (a size or CRC mismatch, data that does not decode, or a method or
@@ -1749,6 +1749,38 @@ impl ProviderRegistry {
         request.password = password;
         request.progress = progress.clone();
         request.default_limits = true;
+        super::source::open_host(self, path, &request)
+    }
+
+    /// Open an archive in several files that ArcForge just wrote, from `path`,
+    /// the file that opens it. The files are read where they are: a private
+    /// copy would need as much space as they take.
+    pub(in crate::archive) fn open_written_set(
+        &self,
+        path: &Path,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<ArchiveSnapshot, ArchiveError> {
+        cancel.check()?;
+        let policy = FilenamePolicy::default();
+        let limits = ArchiveLimits::user_started();
+        let budget = super::source::TraversalBudget::new(
+            super::source::TraversalLimits {
+                max_depth: 0,
+                max_read_bytes: limits.max_read_bytes,
+                max_metadata_bytes: limits.max_metadata_bytes,
+                max_temp_bytes: 0,
+                time_limit: limits.operation_timeout,
+                ..super::source::TraversalLimits::default()
+            },
+            cancel,
+        );
+        let mut request = super::source::OpenRequest::new(&policy, &limits, &budget);
+        request.password = password;
+        request.progress = progress.clone();
+        request.default_limits = true;
+        request.in_place = true;
         super::source::open_host(self, path, &request)
     }
 
@@ -2442,16 +2474,21 @@ pub fn revalidate_archive_with_progress(
     let mut request = super::source::OpenRequest::new(&snapshot.policy, limits, &budget);
     request.open_as = layer.map(|layer| layer.interpretation.id.as_str());
     request.progress = progress.clone();
+    let numbered = layer.is_some_and(|layer| {
+        layer
+            .interpretation
+            .id
+            .starts_with(super::source::SPLIT_PREFIX)
+    });
+    request.in_place = numbered
+        && snapshot
+            .origin
+            .as_ref()
+            .is_some_and(|origin| origin.source.in_place_set().is_some());
     // An archive read from one file that now asks for others, as the last
     // file of a split ZIP does (#491), is another file. A set that asks
     // for a missing file still says which.
-    let one_file = snapshot.session.source_length().is_none()
-        && layer.is_none_or(|layer| {
-            !layer
-                .interpretation
-                .id
-                .starts_with(super::source::SPLIT_PREFIX)
-        });
+    let one_file = snapshot.session.source_length().is_none() && !numbered;
     let mut current = match builtin_registry().open_request(snapshot.path(), &request) {
         Ok(current) => current,
         Err(

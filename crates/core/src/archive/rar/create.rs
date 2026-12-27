@@ -51,13 +51,14 @@ use super::super::provider::{StagingZip, VerifiedFile, check_zip_destination, ve
 use super::super::registry::{
     ArchivePlacement, ArchiveProvider, ProviderSource, hold_published, snapshot_id,
 };
-use super::super::source::{FileKey, SidecarAccess};
+use super::super::source::SidecarAccess;
+use super::super::stamp::FileMark;
 use super::super::write_budget::WriteBudget;
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot,
-    CancellationToken, CreatePhase, CreateProgress, CreateReport, CreatedArchive, FilenamePolicy,
-    InputAction, NewArchiveEncryption, NewArchiveInputs, OpenProgressSink, StagedInput,
-    StreamLimits,
+    CancellationToken, CreatePhase, CreateProgress, CreateReport, CreatedArchive, CreatedFiles,
+    FilenamePolicy, InputAction, NewArchiveEncryption, NewArchiveInputs, NotOpened,
+    OpenProgressSink, StagedInput, StreamLimits,
 };
 use super::options::{
     RAR_CREATE_POLICY, RAR_LEVELS, RAR_SMALLEST_LEVEL, RarVersion, RarWriteOptions,
@@ -132,6 +133,23 @@ fn check_volume_names(
     target: &DestinationParent,
     options: &RarWriteOptions,
 ) -> Result<(), ArchiveError> {
+    match volume_names_taken(target, options)?.first() {
+        Some(found) => Err(ArchiveError::DestinationExists(
+            target
+                .parent_path
+                .join(found)
+                .to_string_lossy()
+                .into_owned(),
+        )),
+        None => Ok(()),
+    }
+}
+
+/// The names in the destination folder that a volume of the set can have.
+pub(in crate::archive) fn volume_names_taken(
+    target: &DestinationParent,
+    options: &RarWriteOptions,
+) -> Result<Vec<std::ffi::OsString>, ArchiveError> {
     let naming = VolumeNaming::of(options.version.archive_version());
     let recovery = options.recovery_volumes.is_some();
     let no_name = || ArchiveError::InvalidDestination("the set has no first volume name".into());
@@ -159,6 +177,8 @@ fn check_volume_names(
     if naming != VolumeNaming::Old && ours.is_none() {
         return Err(no_name());
     }
+    let narrowest = typed_width(&target.path).map_or(2, |width| width.min(2));
+    let mut taken = Vec::new();
     for entry in target.parent.entries()? {
         let name = entry?.file_name();
         // A recovery volume `name.partNN.rev` is checked as the volume
@@ -178,21 +198,15 @@ fn check_volume_names(
                         && !theirs.self_extracting
                         && theirs.base.eq_ignore_ascii_case(ours.base)
                         && theirs.index.is_some()
-                        && theirs.width >= 2
+                        && theirs.width >= narrowest
                 })
         };
         if could_be_ours {
-            let found = as_volume.map_or(name, |(found, _)| found);
-            return Err(ArchiveError::DestinationExists(
-                target
-                    .parent_path
-                    .join(&found)
-                    .to_string_lossy()
-                    .into_owned(),
-            ));
+            taken.push(as_volume.map_or(name, |(found, _)| found));
         }
     }
-    Ok(())
+    taken.sort();
+    Ok(taken)
 }
 
 /// For `name.partNN.rev`, the name as found and `name.partNN.rar`.
@@ -501,7 +515,7 @@ pub fn create_rar(
     limits: &StreamLimits,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(CreateProgress),
-) -> Result<CreatedArchive, ArchiveError> {
+) -> Result<CreatedFiles, ArchiveError> {
     let budget = WriteBudget::new("RAR creation", limits);
     budget.run(cancel, |cancel| {
         let request = Request {
@@ -514,7 +528,7 @@ pub fn create_rar(
         };
         match options.volume_size {
             Some(volume_size) => create_volumes(&request, volume_size, cancel, progress),
-            None => create_single(&request, cancel, progress),
+            None => create_single(&request, cancel, progress).map(CreatedFiles::from),
         }
     })
 }
@@ -591,9 +605,13 @@ fn create_single(
         cancel: cancel.clone(),
         space: &space,
     };
+    #[cfg(test)]
+    let forgotten = crate::archive::stamp::FORGOTTEN.get();
     let written = std::thread::scope(|scope| {
         let (done, finished) = mpsc::channel::<()>();
         let writer = scope.spawn(|| {
+            #[cfg(test)]
+            crate::archive::stamp::FORGOTTEN.set(forgotten);
             let result = builder.write_to_file(&mut file, &resources, Some(&watch));
             // The builder holds rars's copy of the password; drop it now.
             drop(builder);
@@ -709,7 +727,7 @@ fn create_single(
 struct StagedVolume {
     name: PathBuf,
     writing: Option<File>,
-    key: Option<FileKey>,
+    mark: Option<FileMark>,
     length: Option<u64>,
 }
 
@@ -742,7 +760,7 @@ impl StageSink<'_, '_> {
         self.volumes.push(StagedVolume {
             name,
             writing: Some(writing),
-            key: None,
+            mark: None,
             length: None,
         });
         Ok(GuardedVolume {
@@ -773,8 +791,8 @@ impl VolumeSink for StageSink<'_, '_> {
             ))?;
         volume.length = Some(len);
         if let Some(file) = volume.writing.take() {
-            volume.key = Some(
-                FileKey::of(&file).map_err(|error| rars::Error::from(self.shared.fail(error)))?,
+            volume.mark = Some(
+                FileMark::of(&file).map_err(|error| rars::Error::from(self.shared.fail(error)))?,
             );
         }
         Ok(())
@@ -828,7 +846,7 @@ fn create_volumes(
     volume_size: u64,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(CreateProgress),
-) -> Result<CreatedArchive, ArchiveError> {
+) -> Result<CreatedFiles, ArchiveError> {
     let &Request {
         inputs,
         destination,
@@ -881,10 +899,14 @@ fn create_volumes(
         shared: &shared,
         volumes: Vec::new(),
     };
+    #[cfg(test)]
+    let forgotten = crate::archive::stamp::FORGOTTEN.get();
     let written = std::thread::scope(|scope| {
         let (done, finished) = mpsc::channel::<()>();
         let sink = &mut sink;
         let writer = scope.spawn(|| {
+            #[cfg(test)]
+            crate::archive::stamp::FORGOTTEN.set(forgotten);
             let result = builder.write_volumes_to(sink, &resources, Some(&watch));
             // The builder holds rars's copy of the password; drop it now.
             drop(builder);
@@ -942,10 +964,11 @@ fn create_volumes(
         cancel.check()?;
         let file = staging.open_named_to_sync(&volume.name)?;
         let length = file.metadata()?.len();
-        if volume.key.is_none()
-            || Some(FileKey::of(&file)?) != volume.key
-            || Some(length) != volume.length
-        {
+        let known = match &volume.mark {
+            Some(mark) => mark.is(&file)?,
+            None => false,
+        };
+        if !known || Some(length) != volume.length {
             return Err(ArchiveError::DestinationChanged);
         }
         crate::durable::sync_in_turn(&file, index + 1 == count)?;
@@ -957,7 +980,7 @@ fn create_volumes(
         if renamed.metadata()?.len() != length {
             return Err(ArchiveError::DestinationChanged);
         }
-        volume.key = Some(FileKey::of(&renamed)?);
+        volume.mark = Some(FileMark::of(&renamed)?);
     }
 
     sample.phase = CreatePhase::Verifying;
@@ -965,7 +988,7 @@ fn create_volumes(
     sample.bytes_done = 0;
     progress(sample);
     let first = staging.open_named(&names[0])?;
-    if Some(FileKey::of(&first)?) != staged[0].key {
+    if !matches!(&staged[0].mark, Some(mark) if mark.is(&first)?) {
         return Err(ArchiveError::DestinationChanged);
     }
     verify_set(
@@ -983,10 +1006,10 @@ fn create_volumes(
         },
     )?;
 
-    let mut linked: Vec<(PathBuf, FileKey)> = staged
+    let mut linked: Vec<(PathBuf, FileMark)> = staged
         .iter()
         .zip(&names)
-        .filter_map(|(volume, name)| Some((name.clone(), volume.key?)))
+        .filter_map(|(volume, name)| Some((name.clone(), volume.mark.clone()?)))
         .collect();
     let mut recovery_names = Vec::new();
     if let Some(recovery) = options.recovery_volumes {
@@ -997,10 +1020,10 @@ fn create_volumes(
             super::recovery::recovery_volume_names(&names[0], count).ok_or_else(|| {
                 ArchiveError::InvalidDestination("the set's recovery volumes have no names".into())
             })?;
-        let volumes: Vec<(PathBuf, FileKey, u64)> = staged
+        let volumes: Vec<(PathBuf, FileMark, u64)> = staged
             .iter()
             .zip(&names)
-            .filter_map(|(volume, name)| Some((name.clone(), volume.key?, volume.length?)))
+            .filter_map(|(volume, name)| Some((name.clone(), volume.mark.clone()?, volume.length?)))
             .collect();
         sample.phase = CreatePhase::RecoveryVolumes;
         sample.entries_done = 0;
@@ -1032,17 +1055,8 @@ fn create_volumes(
     cancel.check()?;
     budget.check()?;
     drop(staged);
-    // The first volume, for the document that reads the set from it.
     let held = Handle::from_file(staging.open_named(&names[0])?)?;
     let published = staging.publish_all(&linked)?;
-    #[cfg(test)]
-    if CANCEL_AFTER_PUBLICATION.with(std::cell::Cell::take) {
-        cancel.cancel();
-    }
-    // The set is published, so Cancel can no longer undo anything: the
-    // reopening below runs to its end rather than report a published set
-    // as a failure.
-    let uncancelled = CancellationToken::new();
     let paths: Vec<PathBuf> = names
         .iter()
         .map(|name| target.parent_path.join(name))
@@ -1052,24 +1066,8 @@ fn create_volumes(
         .map(|name| target.parent_path.join(name))
         .collect();
     drop(published);
-    let mut first = None;
-    let mut warnings = staging.finish_named(&names[0], held, &mut |file| {
-        first = Some(file);
-        Ok(())
-    });
-    let snapshot = first
-        .ok_or(ArchiveError::DestinationChanged)
-        .and_then(|file| open_published(&paths[0], file, password, &uncancelled))
-        .map_err(|error| {
-            ArchiveError::Io(format!(
-                "the volume set was published as “{}” and the {} volumes after it, but opening it again failed: {error}",
-                paths[0].display(),
-                paths.len() - 1
-            ))
-        },
-    )?;
-    warnings.extend(snapshot.1);
-    Ok(CreatedArchive {
+    let warnings = staging.finish_named(&names[0], held, &mut |_| Ok(()));
+    Ok(CreatedFiles {
         report: CreateReport {
             destination: paths[0].to_string_lossy().into_owned(),
             format: if options.version == RarVersion::Rar5 {
@@ -1088,21 +1086,54 @@ fn create_volumes(
             self_extracting: None,
         },
         metadata_policy: RAR_CREATE_POLICY,
-        snapshot: snapshot.0,
+        snapshot: Err(NotOpened::NotAsked),
     })
 }
 
-#[cfg(test)]
-thread_local! {
-    /// Cancel the next volume set's creation just after it is published,
-    /// as a user can while the set is opened again.
-    pub(super) static CANCEL_AFTER_PUBLICATION: std::cell::Cell<bool> =
-        const { std::cell::Cell::new(false) };
+/// The path of volume `index`, from 0, of the `total` volumes that a new set
+/// has, as rars names it. A destination that is the name of a first volume
+/// already, such as `name.part1.rar`, keeps its digits where they are enough
+/// for the last volume.
+fn volume_path(
+    destination: &Path,
+    naming: VolumeNaming,
+    index: usize,
+    total: usize,
+) -> Option<PathBuf> {
+    match typed_width(destination) {
+        Some(width) if naming == VolumeNaming::Part && total.to_string().len() <= width => {
+            volume_name::part_style(destination, index, width)
+        }
+        _ => volume_name::for_writing(destination, naming, index, total),
+    }
 }
 
-/// The file names of a `total`-volume set named from `destination`, as rars
-/// names a set it writes: `name.part01.rar` and on for RAR 5, `name.rar`,
-/// `name.r00` and on for RAR 4. Every one is in the destination's folder.
+/// The digits of a destination that is named as a first volume.
+fn typed_width(destination: &Path) -> Option<usize> {
+    volume_name::parse(destination)
+        .filter(|name| name.naming == VolumeNaming::Part && name.index == Some(0))
+        .map(|name| name.width)
+}
+
+/// The name of volume `index`, from 1, of the `total` volumes of the new
+/// set `destination`.
+pub fn volume_file_name(
+    destination: &Path,
+    version: RarVersion,
+    index: u64,
+    total: u64,
+) -> Option<PathBuf> {
+    volume_path(
+        destination,
+        VolumeNaming::of(version.archive_version()),
+        usize::try_from(index.checked_sub(1)?).ok()?,
+        usize::try_from(total).ok()?,
+    )
+}
+
+/// The file names of a `total`-volume set named from `destination`:
+/// `name.part01.rar` and on for RAR 5, `name.rar`, `name.r00` and on for
+/// RAR 4. Every one is in the destination's folder.
 fn volume_names(
     destination: &Path,
     version: RarVersion,
@@ -1114,7 +1145,7 @@ fn volume_names(
     let naming = VolumeNaming::of(version.archive_version());
     (0..total)
         .map(|index| {
-            let path = volume_name::for_writing(destination, naming, index, total)
+            let path = volume_path(destination, naming, index, total)
                 .filter(|path| path.parent() == destination.parent())
                 .ok_or_else(|| {
                     ArchiveError::Unsupported(format!(
@@ -1252,25 +1283,6 @@ fn verify_set(
     }
     progress(planned.len() as u64, bytes);
     Ok(())
-}
-
-/// Open the published set from its first volume, `file`, which the caller
-/// checked is the file ArcForge staged, as the document the caller shows.
-/// Returns the snapshot and any warning.
-fn open_published(
-    first: &Path,
-    file: File,
-    password: Option<&ArchivePassword>,
-    cancel: &CancellationToken,
-) -> Result<(ArchiveSnapshot, Option<String>), ArchiveError> {
-    let access = SidecarAccess::written(first, &file, cancel)?;
-    let snapshot = open_snapshot(
-        ProviderSource::new(first.to_owned(), file),
-        Some(&access),
-        password,
-        cancel,
-    )?;
-    Ok((snapshot, None))
 }
 
 /// The size and CRC-32 each planned file must decode to. An empty file
@@ -1469,17 +1481,6 @@ fn open_created(
     password: Option<&ArchivePassword>,
     cancel: &CancellationToken,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
-    open_snapshot(source, None, password, cancel)
-}
-
-/// Open an archive ArcForge wrote, or the first volume of a set it wrote
-/// with `sidecars` to reach the others.
-fn open_snapshot(
-    source: ProviderSource,
-    sidecars: Option<&SidecarAccess>,
-    password: Option<&ArchivePassword>,
-    cancel: &CancellationToken,
-) -> Result<ArchiveSnapshot, ArchiveError> {
     let path = source.path.clone();
     // ArcForge wrote and decoded this archive itself, so the listing limits
     // for archives from elsewhere would only refuse a large one after all
@@ -1490,7 +1491,7 @@ fn open_snapshot(
         .open_with_sidecars(
             source,
             ArchivePlacement::Whole,
-            sidecars,
+            None,
             &policy,
             &limits,
             cancel,

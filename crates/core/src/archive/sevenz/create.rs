@@ -24,6 +24,9 @@ use sevenz_rust2::{
 };
 
 use super::super::creation::CreationGuard;
+use super::super::creation::parts::{
+    PartsTarget, PartsWriter, PublishedParts, check_room, joined, publish,
+};
 use super::super::destination::DestinationParent;
 use super::super::free_space::SpaceChecked;
 use super::super::provider::{StagingZip, VerifiedFile, check_zip_destination, verify_directory};
@@ -295,113 +298,19 @@ pub(in crate::archive) fn create_guarded(
     };
     let mut writer = ArchiveWriter::new(sfx::Offset::new(output, start)).map_err(header_error)?;
     let summary = inputs.preview().summary();
-    let sample = Cell::new(CreateProgress {
-        phase: CreatePhase::Writing,
-        entries_done: 0,
-        entries_total: summary.added as u64,
-        bytes_done: 0,
-        bytes_total: summary.bytes,
-    });
-    let progress = std::cell::RefCell::new(progress);
-    let report = || (progress.borrow_mut())(sample.get());
-    let last_reported = Cell::new(0_u64);
-    let report_bytes = |count: usize| {
-        let mut current = sample.get();
-        current.bytes_done += count as u64;
-        sample.set(current);
-        if current.bytes_done - last_reported.get() >= 1024 * 1024 {
-            report();
-            last_reported.set(current.bytes_done);
-        }
-    };
-    let entry_done = || {
-        let mut current = sample.get();
-        current.entries_done += 1;
-        sample.set(current);
-        report();
-    };
-    // The entries in the order they are written, with the CRC-32 each
-    // file had as it was read.
-    let mut written: Vec<(&str, &StagedInput, Option<u32>)> = Vec::with_capacity(summary.added);
-    let mut pending = Solid::default();
-    let mut folders = 0;
-    report();
-    for (name, input) in inputs.staged() {
-        control()?;
-        if input.directory || input.size == 0 {
-            let mut entry = new_entry(name, input);
-            if input.directory {
-                folders += 1;
-                verify_directory(input)?;
-            } else {
-                // Still empty, and still the file staged.
-                VerifiedFile::open(input)?.read(input, &mut [0])?;
-            }
-            entry.has_stream = false;
-            writer
-                .push_archive_entry::<io::Empty>(entry, None)
-                .map_err(header_error)?;
-            written.push((name, input, None));
-            entry_done();
-            continue;
-        }
-        if !options.solid {
-            writer.set_content_methods(BlockEncryption::methods(
-                blocks.as_ref(),
-                options.encoder(input.size, cancel),
-                None,
-            )?);
-            let mut file = VerifiedFile::open(input)?;
-            let source = InputReader {
-                file: &mut file,
-                input,
-                control: &control,
-                report_bytes: &report_bytes,
-            };
-            writer
-                .push_archive_entry(new_entry(name, input), Some(source))
-                .map_err(header_error)?;
-            let crc = file
-                .crc32()
-                .ok_or_else(|| mismatch("input did not reach its verified end"))?;
-            written.push((name, input, Some(crc)));
-            entry_done();
-            continue;
-        }
-        if options.starts_block(pending.bytes, input.size) {
-            pending.push(
-                &mut writer,
-                options,
-                blocks.as_ref(),
-                &mut written,
-                Feedback {
-                    cancel,
-                    control: &control,
-                    report_bytes: &report_bytes,
-                    entry_done: &entry_done,
-                },
-            )?;
-        }
-        pending.bytes = pending.bytes.saturating_add(input.size);
-        pending.files.push((name, input));
-    }
-    pending.push(
+    let reporter = Reporter::new(inputs, progress);
+    let (written, folders) = write_entries(
         &mut writer,
+        inputs,
         options,
         blocks.as_ref(),
-        &mut written,
+        encryption.is_some_and(|encryption| encryption.encrypt_names),
         Feedback {
             cancel,
             control: &control,
-            report_bytes: &report_bytes,
-            entry_done: &entry_done,
+            report_bytes: &|count| reporter.read(count),
+            entry_done: &|| reporter.entry_done(),
         },
-    )?;
-    control()?;
-    BlockEncryption::header(
-        blocks.as_ref(),
-        encryption.is_some_and(|encryption| encryption.encrypt_names),
-        &mut writer,
     )?;
     let mut file = writer.finish()?.into_inner().finish()?;
     crate::durable::sync_all(&file)?;
@@ -437,73 +346,35 @@ pub(in crate::archive) fn create_guarded(
     if session.identity != identity {
         return Err(ArchiveError::DestinationChanged);
     }
-    if session.archive.files.len() != written.len()
-        || session.metadata.encrypted
-            != encryption.is_some_and(|encryption| encryption.encrypt_names)
-    {
-        return Err(mismatch("entry count or header encryption"));
-    }
     if program.is_some() && !sfx::decodes(&session.archive) {
         return Err(ArchiveError::Unsupported(
             "the new archive uses a method the self-extracting program does not decode".into(),
         ));
     }
 
-    let mut current = sample.get();
-    current.phase = CreatePhase::Verifying;
-    current.entries_done = 0;
-    current.bytes_done = 0;
-    sample.set(current);
-    report();
     let policy = FilenamePolicy::default();
     let verification_limits = StreamLimits {
         max_read_bytes: limits.max_read_bytes - metadata_reads,
         operation_timeout: remaining_time()?,
         ..limits.clone()
     };
-    let mut stream =
-        session.stream_for(Binding::Stage(&stage), &verification_limits, None, cancel)?;
-    for (index, (name, input, checksum)) in written.iter().enumerate() {
-        control()?;
-        let entry = &session.archive.files[index];
-        if entry.name != name.trim_end_matches('/')
-            || entry.is_directory != input.directory
-            || entry.size != input.size
-            || entry.has_crc.then_some(entry.crc as u32) != *checksum
-            || entry
-                .has_last_modified_date
-                .then_some(entry.last_modified_date)
-                != modification_time(input)
-            || session.archive.is_file_encrypted(index) != (blocks.is_some() && entry.has_stream)
-        {
-            return Err(mismatch(
-                "entry name, type, size, checksum, modification time or encryption",
-            ));
-        }
-        if !input.directory {
-            let output = stream.copy_entry(index as u64, &mut io::sink(), &mut |at| {
-                let mut current = sample.get();
-                current.bytes_done = at.total_bytes_written;
-                sample.set(current);
-                report();
-            })?;
-            if !output.crc32_verified || output.bytes_written != input.size {
-                return Err(mismatch("decoded entry data"));
-            }
-        }
-        entry_done();
-    }
-    let verification_reads = stream.finish()?.bytes_read;
+    let verification_reads = verify_entries(
+        &session,
+        Binding::Stage(&stage),
+        &written,
+        encryption,
+        &verification_limits,
+        cancel,
+        &control,
+        &reporter,
+    )?;
 
     let id = snapshot_id()?;
     // Keep subsequent reads on the same limits as an open the user started.
     session.limits = ArchiveLimits::user_started();
     let descriptor = SevenZipProvider.descriptor();
     let capabilities = ArchiveCapabilities::new(&descriptor, descriptor.variants[0].clone());
-    let mut current = sample.get();
-    current.phase = CreatePhase::Publishing;
-    sample.set(current);
-    report();
+    reporter.phase(CreatePhase::Publishing);
     guard.check(metadata_reads + verification_reads + program_reads)?;
     control()?;
     let staged_file = stage.open_file()?;
@@ -543,6 +414,306 @@ pub(in crate::archive) fn create_guarded(
         metadata_policy: SEVENZ_CREATE_POLICY,
         snapshot,
     })
+}
+
+/// Create the archive in numbered parts at `place`. The parts are read back
+/// where they are, as one file, and are not opened again.
+#[allow(clippy::too_many_arguments)] // The creation's call, with the password apart from the options.
+pub(in crate::archive) fn create_parts(
+    inputs: &NewArchiveInputs,
+    place: &PartsTarget,
+    options: &SevenZipWriteOptions,
+    encryption: Option<&NewArchiveEncryption>,
+    skip_problems: bool,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(CreateProgress),
+) -> Result<CreateReport, ArchiveError> {
+    let started = Instant::now();
+    let remaining_time = || {
+        limits
+            .operation_timeout
+            .checked_sub(started.elapsed())
+            .filter(|remaining| !remaining.is_zero())
+            .ok_or_else(|| ArchiveError::LimitExceeded("7z creation deadline".into()))
+    };
+    let control = || {
+        cancel.check()?;
+        remaining_time().map(|_| ())
+    };
+    check_creation(inputs, options, skip_problems, limits, cancel)?;
+    let summary = inputs.preview().summary();
+    if options.level == 0 {
+        check_room(&place.target, summary.bytes)?;
+    }
+    let blocks = encryption
+        .map(|encryption| BlockEncryption::new(&encryption.password))
+        .transpose()?;
+    let password = encryption.map(|encryption| &encryption.password);
+    control()?;
+    let stage = StagingZip::new(&place.target)?;
+    let mut writer = ArchiveWriter::new(PartsWriter::new(&stage, &place.set, place.size))
+        .map_err(header_error)?;
+    let reporter = Reporter::new(inputs, progress);
+    let (written, folders) = write_entries(
+        &mut writer,
+        inputs,
+        options,
+        blocks.as_ref(),
+        encryption.is_some_and(|encryption| encryption.encrypt_names),
+        Feedback {
+            cancel,
+            control: &control,
+            report_bytes: &|count| reporter.read(count),
+            entry_done: &|| reporter.entry_done(),
+        },
+    )?;
+    let parts = writer.finish()?.finish(cancel)?;
+    let source = joined(&stage, &parts, &place.set, cancel)?;
+    let archive_limits = ArchiveLimits {
+        max_read_bytes: limits.max_read_bytes,
+        operation_timeout: remaining_time()?,
+        decoder_memory: limits.decoder_memory,
+        ..ArchiveLimits::user_started()
+    };
+    let first = &parts[0].name;
+    let (_, session, metadata_reads) = super::open_parts(
+        &source,
+        &stage.named_path(first),
+        stage.open_named(first)?,
+        &archive_limits,
+        cancel,
+        password,
+        None,
+        &OpenProgressSink::default(),
+    )?;
+    let verification_limits = StreamLimits {
+        max_read_bytes: limits.max_read_bytes - metadata_reads,
+        operation_timeout: remaining_time()?,
+        ..limits.clone()
+    };
+    verify_entries(
+        &session,
+        Binding::Parts(&source),
+        &written,
+        encryption,
+        &verification_limits,
+        cancel,
+        &control,
+        &reporter,
+    )?;
+    drop(session);
+    source.check_unchanged()?;
+    drop(source);
+    reporter.phase(CreatePhase::Publishing);
+    control()?;
+    let bytes_written = PublishedParts::bytes(&parts);
+    let published = publish(place, stage, &parts, cancel)?;
+    Ok(CreateReport {
+        destination: published.paths[0].to_string_lossy().into_owned(),
+        format: "7z".into(),
+        files: summary.added - folders,
+        links: 0,
+        folders,
+        skipped: summary.skipped,
+        bytes_written,
+        volumes: published.paths,
+        recovery_volumes: Vec::new(),
+        post_commit_warnings: published.warnings,
+        self_extracting: None,
+    })
+}
+
+/// Read the staged archive back and compare every entry with what was
+/// written. Returns the bytes read.
+#[allow(clippy::too_many_arguments)] // The stage, the plan, and the creation's terms.
+fn verify_entries(
+    session: &super::Session,
+    binding: Binding<'_>,
+    written: &[Written<'_>],
+    encryption: Option<&NewArchiveEncryption>,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    control: &dyn Fn() -> Result<(), ArchiveError>,
+    reporter: &Reporter<'_>,
+) -> Result<u64, ArchiveError> {
+    if session.archive.files.len() != written.len()
+        || session.metadata.encrypted
+            != encryption.is_some_and(|encryption| encryption.encrypt_names)
+    {
+        return Err(mismatch("entry count or header encryption"));
+    }
+    reporter.phase(CreatePhase::Verifying);
+    let mut stream = session.stream_for(binding, limits, None, cancel)?;
+    for (index, (name, input, checksum)) in written.iter().enumerate() {
+        control()?;
+        let entry = &session.archive.files[index];
+        if entry.name != name.trim_end_matches('/')
+            || entry.is_directory != input.directory
+            || entry.size != input.size
+            || entry.has_crc.then_some(entry.crc as u32) != *checksum
+            || entry
+                .has_last_modified_date
+                .then_some(entry.last_modified_date)
+                != modification_time(input)
+            || session.archive.is_file_encrypted(index)
+                != (encryption.is_some() && entry.has_stream)
+        {
+            return Err(mismatch(
+                "entry name, type, size, checksum, modification time or encryption",
+            ));
+        }
+        if !input.directory {
+            let output = stream.copy_entry(index as u64, &mut io::sink(), &mut |at| {
+                reporter.decoded(at.total_bytes_written);
+            })?;
+            if !output.crc32_verified || output.bytes_written != input.size {
+                return Err(mismatch("decoded entry data"));
+            }
+        }
+        reporter.entry_done();
+    }
+    Ok(stream.finish()?.bytes_read)
+}
+
+/// How far the creation has come, for the closures that write and check.
+struct Reporter<'a> {
+    sample: Cell<CreateProgress>,
+    reported: Cell<u64>,
+    progress: std::cell::RefCell<&'a mut dyn FnMut(CreateProgress)>,
+}
+
+impl<'a> Reporter<'a> {
+    fn new(inputs: &NewArchiveInputs, progress: &'a mut dyn FnMut(CreateProgress)) -> Self {
+        let summary = inputs.preview().summary();
+        let reporter = Self {
+            sample: Cell::new(CreateProgress {
+                phase: CreatePhase::Writing,
+                entries_done: 0,
+                entries_total: summary.added as u64,
+                bytes_done: 0,
+                bytes_total: summary.bytes,
+            }),
+            reported: Cell::new(0),
+            progress: std::cell::RefCell::new(progress),
+        };
+        reporter.report();
+        reporter
+    }
+
+    fn report(&self) {
+        (self.progress.borrow_mut())(self.sample.get());
+    }
+
+    fn change(&self, change: impl FnOnce(&mut CreateProgress)) {
+        let mut sample = self.sample.get();
+        change(&mut sample);
+        self.sample.set(sample);
+    }
+
+    /// Start `phase`. Only the checks count again.
+    fn phase(&self, phase: CreatePhase) {
+        self.change(|sample| {
+            sample.phase = phase;
+            if phase == CreatePhase::Verifying {
+                sample.entries_done = 0;
+                sample.bytes_done = 0;
+            }
+        });
+        self.report();
+    }
+
+    /// `count` more bytes of the inputs were read.
+    fn read(&self, count: usize) {
+        self.change(|sample| sample.bytes_done += count as u64);
+        let done = self.sample.get().bytes_done;
+        if done - self.reported.get() >= 1024 * 1024 {
+            self.report();
+            self.reported.set(done);
+        }
+    }
+
+    fn decoded(&self, bytes: u64) {
+        self.change(|sample| sample.bytes_done = bytes);
+        self.report();
+    }
+
+    fn entry_done(&self) {
+        self.change(|sample| sample.entries_done += 1);
+        self.report();
+    }
+}
+
+/// An entry as it was written, with the CRC-32 its file had as it was read.
+type Written<'i> = (&'i str, &'i StagedInput, Option<u32>);
+
+/// Write every entry of `inputs`, and choose how the header is written.
+/// Returns the entries in their order, and how many are folders.
+fn write_entries<'i, W: io::Write + io::Seek>(
+    writer: &mut ArchiveWriter<W>,
+    inputs: &'i NewArchiveInputs,
+    options: &SevenZipWriteOptions,
+    blocks: Option<&BlockEncryption>,
+    encrypt_names: bool,
+    feedback: Feedback<'_>,
+) -> Result<(Vec<Written<'i>>, usize), ArchiveError> {
+    // The entries in the order they are written, with the CRC-32 each
+    // file had as it was read.
+    let mut written = Vec::with_capacity(inputs.preview().summary().added);
+    let mut pending = Solid::default();
+    let mut folders = 0;
+    for (name, input) in inputs.staged() {
+        (feedback.control)()?;
+        if input.directory || input.size == 0 {
+            let mut entry = new_entry(name, input);
+            if input.directory {
+                folders += 1;
+                verify_directory(input)?;
+            } else {
+                // Still empty, and still the file staged.
+                VerifiedFile::open(input)?.read(input, &mut [0])?;
+            }
+            entry.has_stream = false;
+            writer
+                .push_archive_entry::<io::Empty>(entry, None)
+                .map_err(header_error)?;
+            written.push((name, input, None));
+            (feedback.entry_done)();
+            continue;
+        }
+        if !options.solid {
+            writer.set_content_methods(BlockEncryption::methods(
+                blocks,
+                options.encoder(input.size, feedback.cancel),
+                None,
+            )?);
+            let mut file = VerifiedFile::open(input)?;
+            let source = InputReader {
+                file: &mut file,
+                input,
+                control: feedback.control,
+                report_bytes: feedback.report_bytes,
+            };
+            writer
+                .push_archive_entry(new_entry(name, input), Some(source))
+                .map_err(header_error)?;
+            let crc = file
+                .crc32()
+                .ok_or_else(|| mismatch("input did not reach its verified end"))?;
+            written.push((name, input, Some(crc)));
+            (feedback.entry_done)();
+            continue;
+        }
+        if options.starts_block(pending.bytes, input.size) {
+            pending.push(writer, options, blocks, &mut written, feedback)?;
+        }
+        pending.bytes = pending.bytes.saturating_add(input.size);
+        pending.files.push((name, input));
+    }
+    pending.push(writer, options, blocks, &mut written, feedback)?;
+    (feedback.control)()?;
+    BlockEncryption::header(blocks, encrypt_names, writer)?;
+    Ok((written, folders))
 }
 
 /// A new entry for `input`, with its modification time where 7z can

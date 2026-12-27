@@ -54,6 +54,15 @@ fn selected<'a>(
 }
 
 impl ArchiveWorkspace {
+    /// The saved filters that can be used, by name.
+    pub(crate) fn saved_filter_values(&self) -> Vec<(String, FilterRules)> {
+        self.saved_filters
+            .items()
+            .iter()
+            .filter_map(|item| Some((escape_display(&item.name), item.value.clone().ok()?)))
+            .collect()
+    }
+
     pub(super) fn saved_filter_rows(&self, state: &State) -> Vec<Row> {
         let list = &self.saved_filters;
         let selected = selected(list, state);

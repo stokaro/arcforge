@@ -18,6 +18,8 @@ pub(super) const UTC_DATE_FORMAT: &str = "%Y-%m-%d %H:%M:%S UTC";
 pub enum ZipInputTime {
     Utc {
         utc_seconds: u32,
+        /// Whether the DOS fields hold this time too. They get the nearest one
+        /// that they can hold otherwise.
         has_dos_date: bool,
     },
     /// Local civil time with the ZIP format's two-second precision.
@@ -25,7 +27,8 @@ pub enum ZipInputTime {
         date: u16,
         time: u16,
     },
-    /// The source supplied a time beyond the writer's supported fields.
+    /// The source supplied a time beyond the writer's supported fields. The
+    /// nearest one that the DOS fields can hold is written.
     UnsupportedRange,
     Unknown,
 }
@@ -59,9 +62,9 @@ impl fmt::Display for ZipInputTime {
                 (time >> 5) & 0x3f,
                 (time & 0x1f) * 2,
             ),
-            Self::UnsupportedRange => {
-                output.write_str("Modification time outside the supported ZIP range")
-            }
+            Self::UnsupportedRange => output.write_str(
+                "Modification time outside the supported ZIP range, the nearest one is written",
+            ),
             Self::Unknown => output.write_str("Modification time unavailable on disk"),
         }
     }
@@ -203,25 +206,57 @@ fn write_extra_label(output: &mut fmt::Formatter<'_>, id: u16) -> fmt::Result {
     write!(output, "{label} ({id:#06x})")
 }
 
-/// The fields written by creation and rewrite, including absent DOS clocks.
+/// The fields written by creation and rewrite. The DOS fields are 0 for a
+/// time that nobody knows.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct EntryTime {
     pub(super) dos_time: u16,
     pub(super) dos_date: u16,
+    /// The DOS fields hold the nearest time that they can, not this one.
+    nearest: bool,
     unix_time: Option<u32>,
 }
 
 impl EntryTime {
+    /// The start of 1980, the first time that the DOS fields hold, for an
+    /// entry whose time nobody knows.
+    pub(super) const EARLIEST: Self = Self {
+        dos_time: 0,
+        dos_date: 1 << 5 | 1,
+        nearest: false,
+        unix_time: None,
+    };
+
+    /// 23:59:58 on the last day of 2107, the last one.
+    const LATEST: Self = Self {
+        dos_time: 23 << 11 | 59 << 5 | 29,
+        dos_date: 127 << 9 | 12 << 5 | 31,
+        nearest: false,
+        unix_time: None,
+    };
+
     pub(super) fn from_modified(modified: Option<SystemTime>, zone: &TimeZone) -> Self {
-        let Some(timestamp) = modified.and_then(|time| Timestamp::try_from(time).ok()) else {
+        let Some(modified) = modified else {
             return Self {
                 dos_time: 0,
                 dos_date: 0,
+                nearest: false,
                 unix_time: None,
             };
         };
+        // A date of 0 is no date: some programs refuse the archive for it.
+        let Ok(timestamp) = Timestamp::try_from(modified) else {
+            return Self {
+                nearest: true,
+                ..if modified < SystemTime::UNIX_EPOCH {
+                    Self::EARLIEST
+                } else {
+                    Self::LATEST
+                }
+            };
+        };
         let local = zone.to_datetime(timestamp);
-        let (dos_time, dos_date) = dos_fields(
+        let fields = dos_fields(
             i64::from(local.year()),
             i64::from(local.month()),
             i64::from(local.day()),
@@ -229,6 +264,11 @@ impl EntryTime {
             i64::from(local.minute()),
             i64::from(local.second()),
         );
+        let (dos_time, dos_date) = fields.unwrap_or(if local.year() < 1980 {
+            (Self::EARLIEST.dos_time, Self::EARLIEST.dos_date)
+        } else {
+            (Self::LATEST.dos_time, Self::LATEST.dos_date)
+        });
         // Use the nonnegative signed range accepted by ZIP readers for 0x5455.
         let unix_time = i32::try_from(timestamp.as_second())
             .ok()
@@ -236,6 +276,7 @@ impl EntryTime {
         Self {
             dos_time,
             dos_date,
+            nearest: fields.is_none(),
             unix_time,
         }
     }
@@ -248,8 +289,8 @@ impl EntryTime {
         self.unix_time
     }
 
-    pub(super) fn has_dos_date(self) -> bool {
-        self.dos_date != 0
+    fn has_dos_date(self) -> bool {
+        self.dos_date != 0 && !self.nearest
     }
 
     pub(super) fn preview(self, disk_time_exists: bool) -> ZipInputTime {
@@ -284,15 +325,30 @@ impl EntryTime {
     }
 }
 
-/// MS-DOS time and date for a civil timestamp, or zero fields when its
-/// local year is outside the representable 1980–2107 range.
-fn dos_fields(year: i64, month: i64, day: i64, hour: i64, minute: i64, second: i64) -> (u16, u16) {
+/// Whether the DOS fields cannot hold the time `utc_seconds` in any time zone.
+/// What they have beside it is only the nearest one then.
+pub(super) fn is_outside_dos(utc_seconds: i64) -> bool {
+    const DAY: i64 = 86_400;
+    // From 1 January 1980 to the end of 2107.
+    !(315_532_800 - DAY..4_354_819_200 + DAY).contains(&utc_seconds)
+}
+
+/// MS-DOS time and date for a civil timestamp, `None` when its local year is
+/// outside the representable 1980–2107 range.
+fn dos_fields(
+    year: i64,
+    month: i64,
+    day: i64,
+    hour: i64,
+    minute: i64,
+    second: i64,
+) -> Option<(u16, u16)> {
     if !(1980..=2107).contains(&year) {
-        return (0, 0);
+        return None;
     }
     let time = (hour << 11) | (minute << 5) | (second / 2);
     let date = ((year - 1980) << 9) | (month << 5) | day;
-    (time as u16, date as u16)
+    Some((time as u16, date as u16))
 }
 
 #[cfg(test)]

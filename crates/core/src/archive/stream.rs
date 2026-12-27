@@ -54,14 +54,20 @@ pub(super) use decode::{
 #[cfg(all(test, not(arcforge_variant = "unpacker-free")))]
 pub(super) use decode::{lz4_tests, lzop_tests};
 pub(super) use encode::deflate::{
-    Backend as DeflateBackend, zip_way as zip_deflate_way, zlib_flevel,
+    Backend as DeflateBackend, MinizWriter, zip_way as zip_deflate_way, zlib_flevel,
 };
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+pub(super) use encode::zip_lzma_dictionary;
 pub(super) use encode::{
-    CompressWriter, KeptHeader, MAX_KEPT_DICTIONARY, check_write_options, create_stream_at,
-    gzip_extra_flags, new_stream_destination, write_gzip_header, writes_xz_check,
+    CompressWriter, KeptHeader, MAX_KEPT_DICTIONARY, ZipEncoder, check_write_options,
+    create_stream_at, create_stream_parts, gzip_extra_flags, new_stream_destination,
+    write_gzip_header, writes_xz_check, zip_encoder_memory,
 };
 pub use encode::{STREAM_CREATE_POLICY, StreamWriteOptions, check_stream_creation, create_stream};
 pub(super) use provider::StreamProvider;
+
+/// Pictures that have a suffix of their own when they are packed with gzip.
+const PICTURES: [(&str, &str); 3] = [("svgz", "svg"), ("emz", "emf"), ("wmz", "wmf")];
 
 /// The provider ID in descriptors and support records.
 pub const STREAM_PROVIDER: &str = "stream-rs";
@@ -219,13 +225,9 @@ impl StreamFormat {
             Self::Lz4 => &["tlz4"],
             Self::Lzop => &["tzo"],
             Self::Compress => &["taz"],
-            Self::Zlib
-            | Self::LzmaAlone
-            | Self::Brotli
-            | Self::Lzip
-            | Self::Szdd
-            | Self::DeflateRaw
-            | Self::Lzma2Raw => &[],
+            // GNU tar gives the name to LZMA, and lzip to its own format.
+            Self::LzmaAlone | Self::Lzip => &["tlz"],
+            Self::Zlib | Self::Brotli | Self::Szdd | Self::DeflateRaw | Self::Lzma2Raw => &[],
         }
     }
 
@@ -336,17 +338,28 @@ impl StreamFormat {
         let format = [Self::Brotli, Self::Zlib, Self::LzmaAlone]
             .into_iter()
             .filter(|format| Self::ALL.contains(format))
-            .find(|format| format.suffixes().contains(&suffix.as_str()))?;
+            .find(|format| {
+                let mut own = format.suffixes().iter().chain(format.tar_suffixes());
+                own.any(|own| *own == suffix)
+            })?;
         decode::plausible_start(format, prefix).then_some(format)
     }
 
     /// The payload's name: the file's name without the format's suffix, with
-    /// `.tar` for a short TAR suffix, or with `.out` added when the file has
-    /// neither. Bounded to 255 bytes.
+    /// `.tar` for a short TAR suffix or the one of a packed picture, or with
+    /// `.out` added when the file has none of them. A number of a part, as in
+    /// `name.gz.001`, is no suffix. Bounded to 255 bytes.
     pub fn payload_name(self, source: &Path) -> String {
-        let file = source
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
+        let file = super::source::SplitName::parse(source)
+            .map(|part| part.joined())
+            .filter(|joined| {
+                joined.rsplit_once('.').is_some_and(|(_, suffix)| {
+                    let suffix = suffix.to_ascii_lowercase();
+                    self.suffixes().contains(&suffix.as_str())
+                        || self.tar_suffixes().contains(&suffix.as_str())
+                })
+            })
+            .or_else(|| Some(source.file_name()?.to_string_lossy().into_owned()))
             .unwrap_or_default();
         let name = match file.rsplit_once('.') {
             Some((stem, suffix)) if !stem.is_empty() => {
@@ -355,6 +368,10 @@ impl StreamFormat {
                     stem.to_owned()
                 } else if self.tar_suffixes().contains(&suffix.as_str()) {
                     format!("{stem}.tar")
+                } else if self == Self::Gzip
+                    && let Some((_, inner)) = PICTURES.iter().find(|(own, _)| *own == suffix)
+                {
+                    format!("{stem}.{inner}")
                 } else {
                     format!("{file}.out")
                 }

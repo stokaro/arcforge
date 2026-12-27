@@ -17,6 +17,7 @@ use same_file::Handle;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+use super::super::creation::parts::{PartsTarget, PartsWriter, PublishedParts, joined, publish};
 use super::super::destination::DestinationParent;
 use super::super::free_space::SpaceChecked;
 use super::super::metadata_policy::{
@@ -25,6 +26,7 @@ use super::super::metadata_policy::{
 };
 use super::super::provider::{StagingZip, check_zip_destination, copy_verified};
 use super::super::registry::{ArchiveProvider, ProviderSource, hold_published, snapshot_id};
+use super::super::source::SourceFile;
 use super::super::{
     ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, CreatePhase, CreateProgress,
     CreateReport, CreatedArchive, FilenamePolicy, InputAction, NewArchiveInputs, StagedInput,
@@ -34,6 +36,9 @@ use super::{DecodeBudget, StreamFormat, StreamProvider, decode};
 
 #[cfg_attr(arcforge_variant = "unpacker-free", path = "encode/absent.rs")]
 mod codecs;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+pub(in crate::archive) use codecs::zip_lzma_dictionary;
+pub(in crate::archive) use codecs::{ZipEncoder, zip_encoder_memory};
 pub(in crate::archive) mod deflate;
 mod parallel;
 
@@ -117,7 +122,7 @@ const EXTRACT_RULES: &[MetadataRule] = &[
     MetadataRule {
         field: MetadataField::ModificationTime,
         action: MetadataAction::Drop,
-        description: "The file gets the time it is written. A time in a gzip header is shown, not applied.",
+        description: "The file gets the time it is written. The time in a gzip header is restored only when selected.",
     },
     MetadataRule {
         field: MetadataField::Permissions,
@@ -142,7 +147,7 @@ pub const STREAM_CREATE_POLICY: MetadataPolicy = MetadataPolicy::new(
 
 pub(in crate::archive) const STREAM_EXTRACT_POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "The decompressed file gets the current time and default permissions. A name or time stored in a gzip header is shown, never applied.",
+    "The decompressed file gets the current time and default permissions. The time in a gzip header is restored only when selected, and the name in it is shown.",
     &[MetadataRuleGroup {
         scope: MetadataScope::ExtractionOutputs,
         rules: EXTRACT_RULES,
@@ -817,45 +822,17 @@ fn write_stream(
     if Handle::from_file(staged.try_clone()?)? != identity {
         return Err(ArchiveError::DestinationChanged);
     }
-    let mut digest = Digest256 {
-        sha: Sha256::new(),
-        size: 0,
-    };
-    let decoded = decode(
+    verify_stream(
         options.format,
         &mut staged,
-        &mut digest,
-        &DecodeBudget {
-            // One byte more than the input shows a longer result.
-            max_output: read.size.saturating_add(1),
-            output_limit: "stream verification output bytes",
-            // The stage is complete: its length bounds the reads.
-            max_input: bytes_written,
-            input_limit: "stream verification input bytes",
-            deadline: None,
-            time_limit: "stream verification time",
-            cancel,
-            // ArcForge's own stream, with the dictionary or window its
-            // writer chose: what the work may take is no bound here.
-            memory: super::super::DecoderMemory::Available,
-            recorded_size: None,
-        },
+        &read,
+        bytes_written,
+        cancel,
         &mut |bytes| {
             sample.bytes_done = bytes;
             progress(sample);
         },
-    )
-    .map_err(ArchiveError::from)?;
-    if digest.size != read.size || <[u8; 32]>::from(digest.sha.finalize()) != read.sha256 {
-        return Err(ArchiveError::InvalidArchive(
-            "the written stream does not decode to the selected file".into(),
-        ));
-    }
-    if decoded.input_bytes != bytes_written {
-        return Err(ArchiveError::InvalidArchive(
-            "the written stream has bytes its decoder did not read".into(),
-        ));
-    }
+    )?;
     // Open the verified stage under its new name before publishing, as the
     // ZIP writer does, so nothing after publication can fail or be cancelled.
     staged.rewind()?;
@@ -885,6 +862,122 @@ fn write_stream(
         },
         metadata_policy: STREAM_CREATE_POLICY,
         snapshot,
+    })
+}
+
+/// Decode the staged stream, which must give back what was read from the
+/// input and end where its bytes do.
+fn verify_stream(
+    format: StreamFormat,
+    staged: &mut dyn io::Read,
+    read: &InputDigest,
+    bytes_written: u64,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(u64),
+) -> Result<(), ArchiveError> {
+    let mut digest = Digest256 {
+        sha: Sha256::new(),
+        size: 0,
+    };
+    let decoded = decode(
+        format,
+        staged,
+        &mut digest,
+        &DecodeBudget {
+            // One byte more than the input shows a longer result.
+            max_output: read.size.saturating_add(1),
+            output_limit: "stream verification output bytes",
+            // The stage is complete: its length bounds the reads.
+            max_input: bytes_written,
+            input_limit: "stream verification input bytes",
+            deadline: None,
+            time_limit: "stream verification time",
+            cancel,
+            // ArcForge's own stream, with the dictionary or window its
+            // writer chose: what the work may take is no bound here.
+            memory: super::super::DecoderMemory::Available,
+            recorded_size: None,
+        },
+        progress,
+    )
+    .map_err(ArchiveError::from)?;
+    if digest.size != read.size || <[u8; 32]>::from(digest.sha.finalize()) != read.sha256 {
+        return Err(ArchiveError::InvalidArchive(
+            "the written stream does not decode to the selected file".into(),
+        ));
+    }
+    if decoded.input_bytes != bytes_written {
+        return Err(ArchiveError::InvalidArchive(
+            "the written stream has bytes its decoder did not read".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// [`create_stream`] in numbered parts at `place`. The parts are decoded
+/// where they are, as one file, and are not opened again.
+pub(in crate::archive) fn create_stream_parts(
+    inputs: &NewArchiveInputs,
+    place: &PartsTarget,
+    options: &StreamWriteOptions,
+    skip_problems: bool,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(CreateProgress),
+) -> Result<CreateReport, ArchiveError> {
+    let input = single_input(inputs, options, skip_problems, cancel)?;
+    let staging = StagingZip::new(&place.target)?;
+    let mut sample = CreateProgress {
+        phase: CreatePhase::Writing,
+        entries_done: 0,
+        entries_total: 1,
+        bytes_done: 0,
+        bytes_total: input.size,
+    };
+    progress(sample);
+    let sink = PartsWriter::new(&staging, &place.set, place.size);
+    let (writer, read) = encode_input(input, options, sink, cancel, &mut |bytes| {
+        sample.bytes_done = bytes;
+        progress(sample);
+    })?;
+    let parts = writer.finish(cancel)?;
+    let bytes_written = PublishedParts::bytes(&parts);
+
+    sample.phase = CreatePhase::Verifying;
+    sample.bytes_done = 0;
+    progress(sample);
+    let source = joined(&staging, &parts, &place.set, cancel)?;
+    let mut reader = SourceFile::set(&source);
+    verify_stream(
+        options.format,
+        &mut reader,
+        &read,
+        bytes_written,
+        cancel,
+        &mut |bytes| {
+            sample.bytes_done = bytes;
+            progress(sample);
+        },
+    )?;
+    source.check_unchanged()?;
+    drop(reader);
+    drop(source);
+
+    sample.phase = CreatePhase::Publishing;
+    sample.entries_done = 1;
+    progress(sample);
+    let published = publish(place, staging, &parts, cancel)?;
+    Ok(CreateReport {
+        destination: published.paths[0].to_string_lossy().into_owned(),
+        format: options.format.id().into(),
+        files: 1,
+        links: 0,
+        folders: 0,
+        skipped: inputs.preview().summary().skipped,
+        bytes_written,
+        post_commit_warnings: published.warnings,
+        volumes: published.paths,
+        recovery_volumes: Vec::new(),
+        self_extracting: None,
     })
 }
 

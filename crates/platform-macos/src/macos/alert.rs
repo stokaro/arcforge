@@ -410,18 +410,24 @@ pub(super) fn mark_destructive(
     }
 }
 
+/// The way back of a question about work that goes on.
+const KEEPS_THE_WORK: &str = "Keep Writing";
+
 /// AppKit gives Return to the first button and Escape to a button titled
 /// Cancel. A Cancel added first gets only Escape, which leaves the alert
 /// without a default button (#434). Give it Return, which makes it the
 /// window's default button with the accent fill, and keep Escape and
 /// Command-period on it with a key monitor, as the save panel's replace
-/// confirmation does. The caller removes the returned monitor when the
-/// alert ends.
+/// confirmation does. The same keys belong to a way back with another name.
+/// The caller removes the returned monitor when the alert ends.
 fn default_cancel(alert: &NSAlert) -> Option<Retained<AnyObject>> {
     alert
         .buttons()
         .firstObject()
-        .filter(|first| first.keyEquivalent().to_string() == super::ESCAPE)
+        .filter(|first| {
+            first.keyEquivalent().to_string() == super::ESCAPE
+                || first.title().to_string() == KEEPS_THE_WORK
+        })
         .and_then(|cancel| {
             cancel.setKeyEquivalent(&NSString::from_str("\r"));
             super::monitor_cancel_keys(&alert.window(), &cancel)

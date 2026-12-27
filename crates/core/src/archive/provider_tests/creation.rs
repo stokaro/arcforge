@@ -361,7 +361,7 @@ pub(super) fn assert_absent_dos_dates(path: &Path, names: &[&str]) {
 }
 
 #[test]
-fn creating_zip_never_clamps_a_disk_time_to_a_dos_boundary() {
+fn a_disk_time_that_the_dos_fields_cannot_hold_gets_the_nearest_one() {
     let scratch = scratch();
     let early = scratch.directory.join("early.txt");
     let late = scratch.directory.join("late.txt");
@@ -385,12 +385,17 @@ fn creating_zip_never_clamps_a_disk_time_to_a_dos_boundary() {
         saved.snapshot.entry(0).unwrap().modified_time,
         ModifiedTime {
             utc_seconds: Some(1_000),
-            dos_seconds: None,
+            // 1 January 1980.
+            dos_seconds: Some(315_532_800),
         }
     );
     assert_eq!(
         saved.snapshot.entry(1).unwrap().modified_time,
-        ModifiedTime::default()
+        ModifiedTime {
+            utc_seconds: None,
+            // 31 December 2107, 23:59:58.
+            dos_seconds: Some(4_354_819_198),
+        }
     );
     let reopened = open_archive(
         &destination,
@@ -403,8 +408,8 @@ fn creating_zip_never_clamps_a_disk_time_to_a_dos_boundary() {
         reopened.entry(0).unwrap().modified.as_deref(),
         Some("1970-01-01 00:16:40 UTC")
     );
-    assert!(reopened.entry(1).unwrap().modified.is_none());
-    assert_absent_dos_dates(&destination, &["early.txt", "late.txt"]);
+    let late = reopened.entry(1).unwrap().modified.as_deref();
+    assert!(late.is_some_and(|text| text.starts_with("2107-12-31 23:59:58")));
 }
 
 #[test]
@@ -586,6 +591,52 @@ fn creation_checks_destination_identity_before_publishing() {
     );
     assert!(matches!(result, Err(ArchiveError::DestinationExists(_))));
     assert_eq!(fs::read(output).unwrap(), b"another process wrote first");
+}
+
+/// Free names are given to all archives of a plan at once.
+#[test]
+fn a_batch_takes_other_names_that_are_plain_and_not_the_same() {
+    use crate::archive::{
+        BatchOutput, CreateOptions, InputLimits, create_archive_batch, plan_create_batch,
+    };
+    let fixture = TempArchive::new(b"alpha");
+    let files = ["a.txt", "b.txt"].map(|name| fixture.directory.join(name));
+    for file in &files {
+        fs::write(file, b"notes").unwrap();
+    }
+    let cancel = CancellationToken::new();
+    let limits = StreamLimits::default();
+    let input_limits = InputLimits::from(&limits);
+    let plan = plan_create_batch(&files, BatchOutput::Zip, None, &input_limits, &cancel).unwrap();
+    let renamed = |at, name: &str| plan.renamed(&[(at, name.to_owned())].into());
+    for (at, name) in [
+        (0, ""),
+        (0, ".."),
+        (0, "../a.zip"),
+        (0, "folder/a.zip"),
+        (0, "b.txt.zip"),
+        (0, "B.TXT.zip"),
+        (2, "c.zip"),
+    ] {
+        assert!(renamed(at, name).is_err(), "{at} {name:?}");
+    }
+    let destination = fixture.directory.join("destination");
+    fs::create_dir(&destination).unwrap();
+    create_archive_batch(
+        &renamed(0, "a.txt (1).zip").unwrap(),
+        &destination,
+        &CreateOptions::default(),
+        &limits,
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    let mut written: Vec<_> = fs::read_dir(&destination)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    written.sort();
+    assert_eq!(written, ["a.txt (1).zip", "b.txt.zip"]);
 }
 
 #[test]

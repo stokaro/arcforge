@@ -27,8 +27,9 @@ ArcForge checks cabinet counts and ranges against file lengths. It compares
 each data-block checksum that the cabinet stores and marks files whose blocks
 lack a checksum as unverified. CAB has no checksum over decoded bytes.
 Authenticode signature presence is displayed when recognized. ArcForge
-does not authenticate the signer. File attributes and local MS-DOS timestamps
-are displayed and not applied to extracted files.
+does not authenticate the signer. File attributes are displayed and not
+applied to extracted files. A time has no time zone, and `--preserve-metadata`
+restores it as [local time of this computer](zip-browser.md#restoring-times).
 
 ## Cabinets behind a program
 
@@ -48,7 +49,7 @@ starts more than 64 KiB behind the end of the one before is not found. See
 
 ## Create a standalone CAB
 
-Choose **CAB archive** in the New Archive save panel. The same format is available from the command line.
+Choose **CAB** in the list of formats in New Archive. The same format is available from the command line.
 
 ```sh
 afc create Documents.cab Documents/

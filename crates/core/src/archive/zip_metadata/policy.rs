@@ -47,11 +47,22 @@ pub(in crate::archive) fn is_alignment_tail(tail: &[u8]) -> bool {
     tail.len() < 4 && tail.iter().all(|&byte| byte == 0)
 }
 
-/// Whether a whole extra field, header included, is zipalign's padding:
-/// ID 0 and nothing but zero bytes. It aligns data only where it stands, so
-/// a rewrite, which moves the data, drops it.
+/// The ID of an extra field that only takes room, with an alignment and then
+/// zero bytes for its data.
+pub(in crate::archive) const PADDING_FIELD: u16 = 0xa11e;
+
+/// Whether a whole extra field, header included, only takes room: zipalign's
+/// padding, which has ID 0 and nothing but zero bytes, or a [`PADDING_FIELD`],
+/// with which ArcForge keeps room in a header. It has a meaning only where
+/// it stands, so a rewrite, which moves the data, drops it.
 pub(in crate::archive) fn is_alignment_field(field: &[u8]) -> bool {
-    field.iter().all(|&byte| byte == 0)
+    let zeros = |bytes: &[u8]| bytes.iter().all(|&byte| byte == 0);
+    match field {
+        [low, high, _, _, data @ ..] if [*low, *high] == PADDING_FIELD.to_le_bytes() => {
+            zeros(data.get(2..).unwrap_or_default())
+        }
+        field => zeros(field),
+    }
 }
 
 /// Only the known position-independent fields and regenerated structure
@@ -302,6 +313,35 @@ pub(in crate::archive) const EXTRACT_SELECTED: MetadataRuleGroup = MetadataRuleG
     scope: ExtractionOutputs,
     rules: &[EXTRACT_TIME, EXTRACT_PERMISSIONS],
 };
+
+/// For a format that has times and no permissions of Unix, or none that are
+/// restored.
+pub(in crate::archive) const RESTORE_TIMES: MetadataPolicy = MetadataPolicy::new(
+    ExtractWithMetadata,
+    "Modification times can be restored. A time without a time zone is taken for the local time of this computer.",
+    &[MetadataRuleGroup {
+        scope: ExtractionOutputs,
+        rules: &[
+            EXTRACT_TIME,
+            MetadataRule {
+                field: Permissions,
+                action: Unsupported,
+                description: "Use destination permissions.",
+            },
+        ],
+    }],
+);
+
+/// For a format that has times and permissions of Unix.
+pub(in crate::archive) const RESTORE_TIMES_AND_PERMISSIONS: MetadataPolicy = MetadataPolicy::new(
+    ExtractWithMetadata,
+    if can_restore_permissions(false) {
+        "Modification times and safe POSIX modes can be restored. A time without a time zone is taken for the local time of this computer."
+    } else {
+        "Modification times can be restored. A time without a time zone is taken for the local time of this computer. The destination supplies permissions."
+    },
+    &[EXTRACT_SELECTED],
+);
 
 const EXTRACT_RECOVERED: MetadataRuleGroup = MetadataRuleGroup {
     scope: ExtractionOutputs,

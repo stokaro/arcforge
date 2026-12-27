@@ -289,6 +289,11 @@ impl SplitName {
         Some(value)
     }
 
+    /// The joined file's name as raw bytes.
+    pub(in crate::archive) fn joined_bytes(&self) -> &[u8] {
+        &self.joined
+    }
+
     /// The joined file's name, for detection by extension. `split` puts its
     /// letters behind a name that is made for that.
     pub fn joined(&self) -> String {
@@ -301,6 +306,11 @@ impl SplitName {
             },
         }
     }
+}
+
+/// The name of the file that the parts of `path` join into, or `path`.
+pub(in crate::archive) fn joined_name(path: &Path) -> std::path::PathBuf {
+    SplitName::parse(path).map_or_else(|| path.to_owned(), |name| name.joined().into())
 }
 
 /// An OS string from bytes that are an OS string's encoded bytes followed
@@ -394,13 +404,12 @@ pub(in crate::archive) fn open_split(
                 if later_part(&parts, &name, index, budget)? {
                     return Err(missing);
                 }
-                break;
+                check_lengths(&parts, &name)?;
+                return JoinedSource::new(parts).map(|joined| joined.followed_by(missing));
             }
             Err(error) => return Err(error),
         }
     }
-    check_lengths(&parts, &name)?;
-    JoinedSource::new(parts)
 }
 
 /// Why the file at `path` cannot be joined with the ones that its name belongs

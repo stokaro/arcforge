@@ -7,18 +7,28 @@
 //! line under each on the right. A list takes the keyboard as one control,
 //! and its rows are reached with the arrow keys.
 
-use arcforge_form::{Control, Form, FormEvent, Order, Page, Row, Search, Table};
+use arcforge_form::{
+    Assistant, Control, Form, FormEvent, Order, Page, RadioOption, Row, Search, Table,
+};
+use std::sync::Arc;
+
 use egui::accesskit::{Action, Live, Role, SortDirection};
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use super::{FormHost, FormWindow};
 use crate::appearance::{self, ContrastScroll as _};
 use crate::row_menu::{MenuCommand, MenuEntry, popup_button};
-use crate::{ArchiveWorkspace, keys};
+use crate::{AlertParent, ArchiveWorkspace, keys};
 
 const PAGES_WIDTH: f32 = 180.0;
+/// The steps of an assistant have a second line that says what was chosen.
+const STEPS_WIDTH: f32 = 200.0;
+const STATE_LINE: f32 = 15.0;
 const LABEL_WIDTH: f32 = 190.0;
 const CHOICE_WIDTH: f32 = 270.0;
 const DETAIL_HEIGHT: f32 = 130.0;
+/// The same in an assistant, whose pages have more under a list.
+const SHORT_DETAIL_HEIGHT: f32 = 76.0;
 
 /// What the user did in this frame, and what must open over the window.
 #[derive(Default)]
@@ -26,6 +36,11 @@ struct Outcome {
     events: Vec<FormEvent>,
     /// The choice button that was pressed, and the menu it opens.
     menu: Option<(Vec<MenuEntry>, egui::Response)>,
+    /// What Return presses when it has the keyboard.
+    buttons: Vec<egui::Id>,
+    /// The keyboard starts in the radio buttons that are drawn next, at the
+    /// one that is chosen.
+    starts_in_radio: bool,
 }
 
 impl Outcome {
@@ -50,6 +65,7 @@ pub(in crate::forms) fn viewport(owner: egui::ViewportId, window: FormWindow) ->
         FormWindow::Commands => "arcforge-commands",
         FormWindow::Filter => "arcforge-filter",
         FormWindow::Preset => "arcforge-preset",
+        FormWindow::NewArchive => "arcforge-new-archive",
     };
     egui::ViewportId::from_hash_of((owner, label))
 }
@@ -61,22 +77,165 @@ fn sizes(window: FormWindow) -> ([f32; 2], [f32; 2]) {
         FormWindow::Commands => ([600.0, 480.0], [400.0, 300.0]),
         FormWindow::Filter => ([680.0, 780.0], [560.0, 400.0]),
         FormWindow::Preset => ([740.0, 560.0], [560.0, 360.0]),
+        FormWindow::NewArchive => ([800.0, 640.0], [620.0, 420.0]),
     }
 }
 
+/// How often the archive window asks the system to show New Archive in front
+/// of it, and the pause between.
+const RAISE_TRIES: u8 = 10;
+const RAISE_PAUSE: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// A window that a dialog of the system can belong to.
+pub trait ParentWindow: HasWindowHandle + HasDisplayHandle {}
+
+impl<T: HasWindowHandle + HasDisplayHandle> ParentWindow for T {}
+
+/// What the app knows of the system's windows behind the viewports.
+pub trait ViewportWindows {
+    /// Lend the window of the viewport that is drawn now.
+    fn lend(&self, id: egui::ViewportId, use_window: &mut dyn FnMut(&dyn ParentWindow));
+
+    /// Keep `window` over `owner`, as a dialog, where the system lets a
+    /// program do that.
+    fn tie(&self, window: AlertParent, owner: AlertParent);
+}
+
 impl ArchiveWorkspace {
+    /// Let the questions of a drawn window belong to it. Without this they
+    /// belong to the archive window.
+    pub fn set_viewport_windows(&mut self, windows: Arc<dyn ViewportWindows>) {
+        self.forms.windows = Some(windows);
+    }
+
+    /// The system's window of this archive window, in each frame.
+    pub fn set_own_window(&mut self, window: AlertParent) {
+        self.forms.own_window = window;
+    }
+
+    /// The viewport of this archive window, also while New Archive is drawn.
+    pub(crate) fn archive_viewport(&self, context: &egui::Context) -> egui::ViewportId {
+        let own = viewport(self.forms.owner, FormWindow::NewArchive);
+        if context.viewport_id() == own {
+            self.forms.owner
+        } else {
+            context.viewport_id()
+        }
+    }
+
+    /// New Archive stays over its archive window. Its window can be another
+    /// one after it was closed.
+    fn tie_new_archive(&mut self, viewport: egui::ViewportId) {
+        let Some(windows) = self.forms.windows.clone() else {
+            return;
+        };
+        windows.lend(viewport, &mut |window| {
+            let window = AlertParent::of(window);
+            if self.forms.tied != window.window {
+                self.forms.tied = window.window;
+                windows.tie(window, self.forms.own_window);
+            }
+        });
+    }
+
+    /// New Archive was asked for from outside, and there is no archive
+    /// window yet: this window shows New Archive itself, and becomes the
+    /// archive window when the archive is made. Where the platform shows
+    /// New Archive, nothing changes.
+    pub fn let_new_archive_stand_alone(&mut self) {
+        self.forms.stands_alone =
+            self.forms.host == FormHost::Drawn && self.new_archive_window_open();
+    }
+
+    /// This window shows New Archive and nothing else.
+    pub(crate) fn new_archive_is_alone(&self) -> bool {
+        self.forms.stands_alone && self.new_archive_window_open()
+    }
+
+    /// Draw New Archive in place of the archive window. False when that is
+    /// not what this window shows.
+    pub(crate) fn show_new_archive_alone(&mut self, ui: &mut egui::Ui) -> bool {
+        if self.forms.stands_alone && self.new_archive.is_none() {
+            self.forms.stands_alone = false;
+            if self.has_nothing_to_show() {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
+        let window = FormWindow::NewArchive;
+        if !self.new_archive_is_alone() {
+            return false;
+        }
+        self.sync_new_archive_window();
+        let context = ui.ctx().clone();
+        let Some(form) = self.form(window, &context) else {
+            return false;
+        };
+        let mut query = String::new();
+        let mut outcome = Outcome::default();
+        self.show_drawn_menu(&context);
+        let asks = self.new_archive_asks();
+        if !asks && closes(&context, window, &form, &mut query, &mut outcome)
+            || ui.input(|input| input.viewport().close_requested())
+        {
+            outcome.events.push(FormEvent::Closed);
+        } else {
+            keys::drop_modified_activation(&context, true);
+            egui::CentralPanel::default().show(ui, |ui| {
+                held_contents(ui, window, &form, asks, &mut query, &mut outcome);
+            });
+        }
+        self.finish_drawn(window, outcome, context.viewport_id(), &context);
+        true
+    }
+
+    /// The window that was drawn: open the menu of its pop-up button, and
+    /// apply what the user did.
+    fn finish_drawn(
+        &mut self,
+        window: FormWindow,
+        outcome: Outcome,
+        shown_in: egui::ViewportId,
+        context: &egui::Context,
+    ) {
+        if let Some((entries, button)) = outcome.menu
+            && !self.menu_open()
+        {
+            self.open_choice_menu_in(shown_in, entries, button.rect.left_bottom(), button.id);
+        }
+        // A text belongs to what was selected while it was typed, and
+        // one frame can end it and select something else.
+        let (edits, others): (Vec<_>, Vec<_>) =
+            outcome.events.into_iter().partition(FormEvent::is_text);
+        for event in edits.into_iter().chain(others) {
+            self.apply_form_event(window, event, context);
+        }
+    }
+
     /// Draw the open windows, unless the platform shows them.
     pub(crate) fn show_form_windows(&mut self, context: &egui::Context) {
         if self.forms.host != FormHost::Drawn {
             return;
         }
+        self.sync_new_archive_window();
         self.reopen_forms(context);
+        self.raise_new_archive(context);
         let owner = context.viewport_id();
+        self.forms.owner = owner;
         for window in FormWindow::ALL {
             let id = viewport(owner, window);
             let activate = std::mem::take(&mut self.forms.activate[window as usize]);
             let Some(form) = self.form(window, context) else {
                 self.close_drawn_menu_in(id);
+                context.data_mut(|data| {
+                    for viewport in [id, owner] {
+                        data.remove::<usize>(shown_page_id(viewport, window));
+                    }
+                    // Whoever closed the window, its next one starts anew.
+                    let typed = data.remove_temp::<Vec<egui::Id>>(typed_texts_id(window));
+                    for text in typed.into_iter().flatten() {
+                        data.remove::<String>(text);
+                    }
+                });
                 continue;
             };
             let mut query = std::mem::take(&mut self.forms.queries[window as usize]);
@@ -111,11 +270,29 @@ impl ArchiveWorkspace {
                     .with_transparent(false)
                     .with_app_id("org.stokaro.arcforge");
                 context.show_viewport_immediate(id, builder, |ui, _| {
-                    keys::drop_modified_activation(ui.ctx(), false);
+                    // Ctrl+Return creates in New Archive.
+                    let creates = window == FormWindow::NewArchive;
+                    keys::drop_modified_activation(ui.ctx(), creates);
                     crate::accessible_bounds::name_window(ui.ctx(), &form.title);
                     // The menu of a pop-up button here takes its keys first.
                     self.show_drawn_menu(ui.ctx());
-                    if closes(ui.ctx(), window, &form, &mut query, &mut outcome)
+                    if window == FormWindow::NewArchive {
+                        self.tie_new_archive(ui.ctx().viewport_id());
+                    }
+                    let asks = self.question_window() == Some(window);
+                    if asks {
+                        let viewport = ui.ctx().viewport_id();
+                        let context = ui.ctx().clone();
+                        if let Some(windows) = self.forms.windows.clone() {
+                            windows.lend(viewport, &mut |parent| {
+                                self.service_native_picker(parent, &context);
+                            });
+                        }
+                        if ui.input(|input| input.viewport().close_requested()) {
+                            ui.ctx()
+                                .send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                        }
+                    } else if closes(ui.ctx(), window, &form, &mut query, &mut outcome)
                         || ui.input(|input| input.viewport().close_requested())
                     {
                         end_edits(ui.ctx(), window, &form, &mut outcome);
@@ -126,25 +303,53 @@ impl ArchiveWorkspace {
                         return;
                     }
                     egui::CentralPanel::default().show(ui, |ui| {
-                        contents(ui, window, &form, &mut query, &mut outcome)
+                        held_contents(ui, window, &form, asks, &mut query, &mut outcome);
                     });
                 });
             }
             self.forms.queries[window as usize] = query;
-            if let Some((entries, button)) = outcome.menu
-                && !self.menu_open()
-            {
-                let shown_in = if embedded { context.viewport_id() } else { id };
-                self.open_choice_menu_in(shown_in, entries, button.rect.left_bottom(), button.id);
-            }
-            // A text belongs to what was selected while it was typed, and
-            // one frame can end it and select something else.
-            let (edits, others): (Vec<_>, Vec<_>) =
-                outcome.events.into_iter().partition(FormEvent::is_text);
-            for event in edits.into_iter().chain(others) {
-                self.apply_form_event(window, event, context);
-            }
+            let shown_in = if embedded { context.viewport_id() } else { id };
+            self.finish_drawn(window, outcome, shown_in, context);
         }
+    }
+
+    /// The archive window waits for New Archive. When it comes to the front,
+    /// by a click or from the file manager, New Archive comes with it.
+    fn raise_new_archive(&mut self, context: &egui::Context) {
+        let (focused, now) =
+            context.input(|input| (input.viewport().focused == Some(true), input.time));
+        if !focused || !self.forms.new_archive {
+            self.forms.raising = None;
+            return;
+        }
+        // A window manager ignores this until it knows the new window, and
+        // Wayland ignores it always.
+        let (next, left) = self.forms.raising.unwrap_or((now, RAISE_TRIES));
+        if left > 0 && now >= next {
+            self.forms.activate[FormWindow::NewArchive as usize] = true;
+            self.forms.raising = Some((now + RAISE_PAUSE.as_secs_f64(), left - 1));
+            context.request_repaint_after(RAISE_PAUSE);
+        }
+    }
+}
+
+/// The contents of a window that a question of the system can be over. It
+/// takes nothing then, as the window under a sheet on macOS does.
+fn held_contents(
+    ui: &mut egui::Ui,
+    window: FormWindow,
+    form: &Form,
+    asks: bool,
+    query: &mut String,
+    outcome: &mut Outcome,
+) {
+    if asks {
+        ui.disable();
+        ui.input_mut(|input| input.events.retain(|event| !crate::is_held(event)));
+    }
+    contents(ui, window, form, query, outcome);
+    if asks {
+        *outcome = Outcome::default();
     }
 }
 
@@ -193,6 +398,11 @@ fn text_id(window: FormWindow, key: u16) -> egui::Id {
     egui::Id::unique(("form-text", window, key))
 }
 
+/// The fields of a window that have a text which is still typed.
+fn typed_texts_id(window: FormWindow) -> egui::Id {
+    egui::Id::unique(("form-typed-texts", window))
+}
+
 /// The id of a table's list.
 fn list_id(window: FormWindow, key: u16) -> egui::Id {
     egui::Id::unique(("form-list", window, key))
@@ -225,7 +435,9 @@ fn contents(
     query: &mut String,
     outcome: &mut Outcome,
 ) {
-    if form.is_table() {
+    if let Some(assistant) = &form.assistant {
+        assistant_window(ui, window, form, assistant, outcome);
+    } else if form.is_table() {
         table_window(ui, window, form, query, outcome);
     } else if let [page] = form.pages.as_slice() {
         // The title of the window names the page.
@@ -309,6 +521,251 @@ fn pages_window(
         .show(ui, |ui| page_contents(ui, window, page, outcome));
 }
 
+/// The steps at the side, the page with its question, and the buttons under
+/// both.
+fn assistant_window(
+    ui: &mut egui::Ui,
+    window: FormWindow,
+    form: &Form,
+    assistant: &Assistant,
+    outcome: &mut Outcome,
+) {
+    let dropped: Vec<_> = ui.input(|input| {
+        let files = input.raw.dropped_files.iter();
+        files.map(|file| file.path().to_path_buf()).collect()
+    });
+    if !dropped.is_empty() && !assistant.locked {
+        outcome.events.push(FormEvent::Files(dropped));
+    }
+    let context = ui.ctx().clone();
+    let free = !egui::Popup::is_any_open(&context);
+    // egui would take it as a click on what has the keyboard.
+    let create = free
+        && ui.input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, egui::Key::Enter));
+    // Return presses a button that has the keyboard. Anything else has no use
+    // for it, and Return goes on, as it does in a dialog of the system.
+    let pushed = egui::Id::unique(("form-push-buttons", window));
+    let buttons: Vec<egui::Id> = ui.data(|data| data.get_temp(pushed)).unwrap_or_default();
+    let focused = ui.memory(|memory| memory.focused());
+    let on_button = focused.is_some_and(|id| buttons.contains(&id));
+    let pressed = free
+        && !on_button
+        && ui.input_mut(|input| keys::consume(input, egui::Modifiers::NONE, egui::Key::Enter));
+
+    // Tab goes in the order in which egui draws: the page, the buttons, the
+    // steps. So the panels need their sizes from the frame before.
+    let around = egui::Id::unique(("form-panels", window));
+    let before: Option<egui::Vec2> = ui.data(|data| data.get_temp(around));
+    let now = if let Some(panels) = before {
+        if !assistant.locked {
+            start_on_the_page(ui, window, form, outcome);
+        }
+        let mut place = ui.available_rect_before_wrap();
+        place.min.x += panels.x;
+        place.max.y -= panels.y;
+        let mut inner = ui.new_child(egui::UiBuilder::new().id_salt("form-page").max_rect(place));
+        inner.set_clip_rect(place.intersect(ui.clip_rect()));
+        assistant_page(&mut inner, window, form, outcome);
+        assistant_panels(ui, window, form, assistant, outcome)
+    } else {
+        let panels = assistant_panels(ui, window, form, assistant, outcome);
+        assistant_page(ui, window, form, outcome);
+        panels
+    };
+    if before.is_none_or(|before| (before - now).abs().max_elem() > 0.5) {
+        ui.data_mut(|data| data.insert_temp(around, now));
+        context.request_discard("the panels have their sizes now");
+    }
+    let drawn = std::mem::take(&mut outcome.buttons);
+    ui.data_mut(|data| data.insert_temp(pushed, drawn));
+
+    // The page comes first: what was pressed there counts before Return.
+    // Another page changes no answer, so Create counts beside it. A slow frame
+    // can hold both.
+    let beside =
+        |event: &FormEvent| event.is_text() || create && matches!(event, FormEvent::Page(_));
+    if (pressed || create) && !assistant.locked && outcome.events.iter().all(beside) {
+        let saves = assistant
+            .enter
+            .filter(|(field, _)| pressed && focused == Some(text_id(window, *field)));
+        match form.next_page() {
+            _ if let Some((_, row)) = saves => outcome.events.push(FormEvent::Press { row }),
+            Some(next) if !create => outcome.events.push(FormEvent::Page(next)),
+            _ if assistant.can_finish => outcome.events.push(FormEvent::Finish),
+            _ => {}
+        }
+    }
+    let leaves = |event: &FormEvent| matches!(event, FormEvent::Page(_) | FormEvent::Finish);
+    if pressed || outcome.events.iter().any(leaves) {
+        end_edits(&context, window, form, outcome);
+    }
+}
+
+/// The page that was on screen in the last frame of a window.
+fn shown_page_id(viewport: egui::ViewportId, window: FormWindow) -> egui::Id {
+    egui::Id::unique(("form-shown-page", viewport, window))
+}
+
+/// Give the keyboard to the first field of a page that comes on screen, unless
+/// the user moves in the list of steps.
+fn start_on_the_page(ui: &egui::Ui, window: FormWindow, form: &Form, outcome: &mut Outcome) {
+    let shown = shown_page_id(ui.ctx().viewport_id(), window);
+    let before: Option<usize> = ui.data(|data| data.get_temp(shown));
+    if before == Some(form.page) {
+        return;
+    }
+    ui.data_mut(|data| data.insert_temp(shown, form.page));
+    let steps = egui::Id::unique(("form-page-list", window));
+    let rows = form.current().map_or(&[][..], |page| &page.rows);
+    let silent = |row: &&Row| {
+        matches!(
+            row.control,
+            Control::Heading | Control::Note { button: None, .. }
+        )
+    };
+    let first = rows.iter().find(|row| !silent(row));
+    ui.memory_mut(|memory| {
+        if memory.focused() == Some(steps) {
+            return;
+        }
+        // The list, and not the views over it.
+        if let Some(row) = first
+            && matches!(row.control, Control::Table(_))
+        {
+            memory.request_focus(list_id(window, row.key));
+            return;
+        }
+        if let Some(focused) = memory.focused() {
+            memory.surrender_focus(focused);
+        }
+        if first.is_some_and(|row| matches!(row.control, Control::Radio { .. })) {
+            outcome.starts_in_radio = true;
+            return;
+        }
+        memory.move_focus(egui::FocusDirection::Next);
+    });
+}
+
+fn assistant_page(ui: &mut egui::Ui, window: FormWindow, form: &Form, outcome: &mut Outcome) {
+    let Some(page) = form.current() else { return };
+    egui::Frame::NONE
+        .inner_margin(egui::Margin::symmetric(14, 2))
+        .show(ui, |ui| {
+            let question = egui::RichText::new(&page.question).heading();
+            let title = ui.label(appearance::strong(ui, question));
+            ui.ctx().accesskit_node_builder(title.id, |node| {
+                node.set_role(Role::Heading);
+            });
+            ui.add_space(8.0);
+            page_rows(ui, window, page, outcome);
+        });
+}
+
+/// The buttons and the steps. Returns the width of the steps and the height of
+/// the buttons.
+fn assistant_panels(
+    ui: &mut egui::Ui,
+    window: FormWindow,
+    form: &Form,
+    assistant: &Assistant,
+    outcome: &mut Outcome,
+) -> egui::Vec2 {
+    let buttons = egui::Panel::bottom(egui::Id::unique(("form-buttons", window)))
+        .resizable(false)
+        .show(ui, |ui| {
+            assistant_buttons(ui, window, form, assistant, outcome)
+        });
+    let steps = egui::Panel::left(egui::Id::unique(("form-pages", window)))
+        .exact_size(STEPS_WIDTH)
+        .resizable(false)
+        .show(ui, |ui| {
+            // The ring around the first step needs this.
+            ui.add_space(4.0);
+            let list = egui::Id::unique(("form-page-list", window));
+            let page = page_list(ui, list, form, Some(form.page));
+            if let Some(page) = page.filter(|_| !assistant.locked) {
+                outcome.events.push(FormEvent::Page(page));
+            }
+        });
+    egui::vec2(steps.response.rect.width(), buttons.response.rect.height())
+}
+
+/// Cancel at the left, then the status, and the others at the right. Tab
+/// reaches them in this order.
+fn assistant_buttons(
+    ui: &mut egui::Ui,
+    window: FormWindow,
+    form: &Form,
+    assistant: &Assistant,
+    outcome: &mut Outcome,
+) {
+    let next = form.next_page();
+    // How wide the buttons at the right were in the last frame.
+    let wide = egui::Id::unique(("form-buttons-right", window));
+    let right: f32 = ui.data(|data| data.get_temp(wide)).unwrap_or(0.0);
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        let cancel = ui.button("Cancel");
+        if cancel.clicked() {
+            outcome.events.push(FormEvent::Closed);
+        }
+        let spacing = ui.spacing().item_spacing.x;
+        let room = (ui.available_width() - right - spacing).max(0.0);
+        let height = ui.spacing().interact_size.y;
+        ui.allocate_ui_with_layout(
+            egui::vec2(room, height),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.set_min_width(room);
+                let text = egui::RichText::new(&assistant.status).small();
+                let status = ui.add(egui::Label::new(text).truncate());
+                ui.ctx().accesskit_node_builder(status.id, |node| {
+                    node.set_role(Role::Status);
+                    node.set_live(Live::Polite);
+                    node.set_label(assistant.status.as_str());
+                });
+            },
+        );
+        let left = ui.cursor().left();
+        let back = egui::Button::new(&assistant.back);
+        let back = ui.add_enabled(form.page > 0 && !assistant.locked, back);
+        if back.clicked() {
+            outcome.events.push(FormEvent::Page(form.page - 1));
+        }
+        let forward = default_button(ui, &assistant.forward, next.is_some());
+        let forward = ui.add_enabled(next.is_some() && !assistant.locked, forward);
+        if forward.clicked()
+            && let Some(next) = next
+        {
+            outcome.events.push(FormEvent::Page(next));
+        }
+        let finish = default_button(ui, &assistant.finish, next.is_none());
+        let finish = ui.add_enabled(assistant.can_finish, finish);
+        if finish.clicked() {
+            outcome.events.push(FormEvent::Finish);
+        }
+        let now = finish.rect.right() - left;
+        if (now - right).abs() > 0.5 {
+            ui.data_mut(|data| data.insert_temp(wide, now));
+            ui.ctx().request_discard("the buttons have their width now");
+        }
+        let buttons = [cancel.id, back.id, forward.id, finish.id];
+        outcome.buttons.extend(buttons);
+    });
+    ui.add_space(4.0);
+}
+
+/// The button that Return presses has the accent color.
+fn default_button<'a>(ui: &egui::Ui, title: &'a str, default: bool) -> egui::Button<'a> {
+    if default {
+        let colors = ui.visuals().selection;
+        egui::Button::new(egui::RichText::new(title).color(colors.stroke.color))
+            .fill(colors.bg_fill)
+    } else {
+        egui::Button::new(title)
+    }
+}
+
 /// The pages as one control: Tab reaches the list, and the arrow keys change
 /// the page. Returns the page the user chose. A search shows no page, so
 /// `current` is `None`.
@@ -318,7 +775,9 @@ fn page_list(
     form: &Form,
     current: Option<usize>,
 ) -> Option<usize> {
-    let line = ui.spacing().interact_size.y + 6.0;
+    let states = form.assistant.is_some();
+    let state_line = if states { STATE_LINE } else { 0.0 };
+    let line = ui.spacing().interact_size.y + 6.0 + state_line;
     let gap = ui.spacing().item_spacing.y;
     let count = form.pages.len();
     let height = count as f32 * (line + gap) - gap;
@@ -329,7 +788,7 @@ fn page_list(
     let list = ui.interact(outer, id, egui::Sense::click());
     ui.ctx().accesskit_node_builder(id, |node| {
         node.set_role(Role::TabList);
-        node.set_label("Pages");
+        node.set_label(if states { "Steps" } else { "Pages" });
         node.set_size_of_set(count);
         node.add_action(Action::Focus);
     });
@@ -346,16 +805,23 @@ fn page_list(
                 .max_rect(rect)
                 .layout(egui::Layout::top_down_justified(egui::Align::Min)),
         );
+        let title = if states { "" } else { page.title.as_str() };
         let response = row.add_sized(
             rect.size(),
-            egui::Button::selectable(selected, page.title.as_str())
+            egui::Button::selectable(selected, title)
                 .right_text(egui::Atoms::default())
                 .sense(egui::Sense::CLICK),
         );
+        if states {
+            step_texts(&mut row, rect, page, selected);
+        }
         ui.ctx().accesskit_node_builder(response.id, |node| {
             node.set_role(Role::Tab);
             node.clear_toggled();
             node.set_selected(selected);
+            if states {
+                node.set_label(format!("{}, {}", page.title, page.state));
+            }
             node.set_position_in_set(index + 1);
             node.add_action(Action::Click);
             node.add_action(Action::Focus);
@@ -378,6 +844,25 @@ fn page_list(
         focus_ring(ui, outer);
     }
     chosen.filter(|chosen| Some(*chosen) != current)
+}
+
+/// The name of a step, and under it what was chosen there.
+fn step_texts(ui: &mut egui::Ui, rect: egui::Rect, page: &Page, selected: bool) {
+    let colors = ui.visuals();
+    let (name, state) = if selected {
+        (colors.selection.stroke.color, colors.selection.stroke.color)
+    } else {
+        (colors.text_color(), colors.weak_text_color())
+    };
+    let (top, bottom) = rect
+        .shrink2(egui::vec2(0.0, 3.0))
+        .split_top_bottom_at_y(rect.bottom() - STATE_LINE - 5.0);
+    cell_text(ui, top, egui::RichText::new(&page.title).color(name));
+    cell_text(
+        ui,
+        bottom,
+        egui::RichText::new(&page.state).small().color(state),
+    );
 }
 
 fn focus_ring(ui: &egui::Ui, rect: egui::Rect) {
@@ -432,11 +917,27 @@ fn page_rows(ui: &mut egui::Ui, window: FormWindow, page: &Page, outcome: &mut O
             // What the last row leaves under itself, so that a page that
             // fits has no scroll bar.
             let under = BETWEEN + ui.spacing().item_spacing.y;
+            // The last list takes what the rows after it leave. Their height
+            // is that of the last frame.
+            let is_list = |row: &Row| matches!(row.control, Control::Table(_));
+            let last = page.rows.len().saturating_sub(1);
+            let filling = page.rows.iter().rposition(is_list).unwrap_or(last);
+            let below = egui::Id::unique(("form-below", window, &page.title, page.rows.len()));
+            let after: f32 = ui.data(|data| data.get_temp(below)).unwrap_or(0.0);
+            let mut end = top;
             for (index, row) in page.rows.iter().enumerate() {
-                let rest = (index + 1 == page.rows.len())
-                    .then(|| room - (ui.cursor().top() - top) - under);
+                let rest =
+                    (index == filling).then(|| room - (ui.cursor().top() - top) - under - after);
                 form_row(ui, window, row, rest, outcome);
                 ui.add_space(BETWEEN);
+                if index == filling {
+                    end = ui.cursor().top();
+                }
+            }
+            let now = ui.cursor().top() - end;
+            if (now - after).abs() > 0.5 {
+                ui.data_mut(|data| data.insert_temp(below, now));
+                ui.ctx().request_repaint();
             }
             appearance::reveal_focus(ui);
         });
@@ -489,6 +990,7 @@ fn form_row(
             let value = options.get(*selected).map_or("", String::as_str);
             let button = popup_button(ui, row.enabled, &row.label, value, Some(CHOICE_WIDTH));
             describe(ui, button.id, row);
+            outcome.buttons.push(button.id);
             if button.clicked() {
                 let entries = options
                     .iter()
@@ -512,6 +1014,7 @@ fn form_row(
         Control::Button { title } => labeled(ui, row, |ui| {
             let button = ui.add_enabled(row.enabled, egui::Button::new(title));
             describe(ui, button.id, row);
+            outcome.buttons.push(button.id);
             if button.clicked() {
                 outcome.events.push(FormEvent::Press { row: row.key });
             }
@@ -522,9 +1025,43 @@ fn form_row(
                 outcome.events.push(FormEvent::Edit { row: row.key, text });
             }
         }),
+        Control::Radio { options, selected } => radio(ui, row, options, *selected, outcome),
+        Control::Scale {
+            stops,
+            selected,
+            ends,
+        } => scale(ui, row, stops, *selected, ends, outcome),
+        Control::Disclosure(open) => {
+            let id = egui::Id::unique(("form-disclosure", window, row.key));
+            outcome.buttons.push(id);
+            if disclosure(ui, id, &row.label, *open) && row.enabled {
+                outcome.events.push(FormEvent::Toggle {
+                    row: row.key,
+                    on: !open,
+                });
+            }
+        }
+        Control::Note { warning, button } => {
+            if notice(ui, row, *warning, button.as_deref(), outcome) {
+                outcome.events.push(FormEvent::Press { row: row.key });
+            }
+        }
+        // egui would keep the text and its undo history in ordinary memory,
+        // so the password is typed in a prompt of the system.
+        Control::NewPassword(fields) => labeled(ui, row, |ui| {
+            let button = ui.add_enabled(row.enabled, egui::Button::new(&fields.button));
+            describe(ui, button.id, row);
+            outcome.buttons.push(button.id);
+            if button.clicked() {
+                outcome.events.push(FormEvent::Press { row: row.key });
+            }
+        }),
         Control::Table(table) => {
             let top = ui.cursor().top();
-            ui.label(appearance::window_text(ui, row.label.as_str()));
+            // The question of the page names the list already.
+            if window != FormWindow::NewArchive {
+                ui.label(appearance::window_text(ui, row.label.as_str()));
+            }
             note(ui, &row.detail);
             ui.add_space(4.0);
             let list = if table.short {
@@ -536,6 +1073,220 @@ fn form_row(
             table_contents(ui, window, row, table, None, height, outcome);
         }
     }
+}
+
+/// Radio buttons with a line under each. The arrow keys move between them.
+fn radio(
+    ui: &mut egui::Ui,
+    row: &Row,
+    options: &[RadioOption],
+    selected: Option<usize>,
+    outcome: &mut Outcome,
+) {
+    let mut chosen = None;
+    let mut buttons = Vec::new();
+    let group = ui.vertical(|ui| {
+        for (index, option) in options.iter().enumerate() {
+            let text = appearance::window_text(ui, option.title.as_str());
+            let on = selected == Some(index);
+            let button = ui.add_enabled(
+                option.enabled && row.enabled,
+                egui::RadioButton::new(on, text),
+            );
+            ui.ctx().accesskit_node_builder(button.id, |node| {
+                node.set_position_in_set(index + 1);
+                node.set_size_of_set(options.len());
+                if !option.detail.is_empty() {
+                    node.set_description(option.detail.as_str());
+                }
+            });
+            if button.clicked() {
+                chosen = Some(index);
+            }
+            ui.horizontal(|ui| {
+                ui.add_space(ui.spacing().icon_width + ui.spacing().icon_spacing);
+                ui.vertical(|ui| note(ui, &option.detail));
+            });
+            ui.add_space(4.0);
+            buttons.push(button);
+        }
+    });
+    ui.ctx().accesskit_node_builder(group.response.id, |node| {
+        node.set_role(Role::RadioGroup);
+        node.set_label(row.label.as_str());
+    });
+    if std::mem::take(&mut outcome.starts_in_radio)
+        && let Some(button) = buttons.get(selected.unwrap_or_default())
+    {
+        button.request_focus();
+    }
+    if let Some(at) = buttons.iter().position(egui::Response::has_focus) {
+        let id = buttons[at].id;
+        ui.memory_mut(|memory| {
+            let arrows = egui::EventFilter {
+                vertical_arrows: true,
+                ..Default::default()
+            };
+            memory.set_focus_lock_filter(id, arrows);
+        });
+        let none = egui::Modifiers::NONE;
+        let (up, down) = ui.input_mut(|input| {
+            (
+                keys::consume(input, none, egui::Key::ArrowUp),
+                keys::consume(input, none, egui::Key::ArrowDown),
+            )
+        });
+        if up || down {
+            keep_the_keyboard(ui);
+        }
+        let can = |index: &usize| options[*index].enabled;
+        let next = if up {
+            (0..at).rev().find(can)
+        } else if down {
+            (at + 1..options.len()).find(can)
+        } else {
+            None
+        };
+        if let Some(next) = next {
+            chosen = Some(next);
+            ui.memory_mut(|memory| memory.request_focus(buttons[next].id));
+        }
+    }
+    if let Some(option) = chosen.filter(|chosen| Some(*chosen) != selected) {
+        outcome.events.push(FormEvent::Choose {
+            row: row.key,
+            option,
+        });
+    }
+}
+
+/// A slider with one stop for each option, and its name beside the label.
+fn scale(
+    ui: &mut egui::Ui,
+    row: &Row,
+    stops: &[String],
+    selected: usize,
+    ends: &[String; 2],
+    outcome: &mut Outcome,
+) {
+    let name = stops.get(selected).map_or("", String::as_str);
+    ui.horizontal(|ui| {
+        ui.label(appearance::window_text(ui, row.label.as_str()));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(appearance::strong(ui, name));
+        });
+    });
+    let mut stop = selected;
+    ui.spacing_mut().slider_width = ui.available_width();
+    let last = stops.len().saturating_sub(1);
+    let slider = ui.add_enabled(
+        row.enabled,
+        egui::Slider::new(&mut stop, 0..=last)
+            .step_by(1.0)
+            .show_value(false),
+    );
+    ui.ctx().accesskit_node_builder(slider.id, |node| {
+        node.set_label(row.label.as_str());
+        node.set_value(name);
+    });
+    describe(ui, slider.id, row);
+    if stop != selected {
+        outcome.events.push(FormEvent::Choose {
+            row: row.key,
+            option: stop,
+        });
+    }
+    ui.horizontal(|ui| {
+        let end = |text: &str| egui::RichText::new(text).small().weak();
+        ui.label(end(&ends[0]));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(end(&ends[1]));
+        });
+    });
+    note(ui, &row.detail);
+}
+
+/// The title of rows that are shown on demand. True when it was pressed.
+fn disclosure(ui: &mut egui::Ui, id: egui::Id, title: &str, open: bool) -> bool {
+    let height = ui.spacing().interact_size.y;
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), height),
+        egui::Sense::hover(),
+    );
+    let response = ui.interact(rect, id, egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, title));
+    ui.ctx()
+        .accesskit_node_builder(id, |node| node.set_expanded(open));
+    if response.has_focus() {
+        focus_ring(ui, rect);
+    }
+    let (icon, text) = rect.split_left_right_at_x(rect.left() + 18.0);
+    let mark = response.clone().with_new_rect(egui::Rect::from_center_size(
+        icon.center(),
+        egui::Vec2::splat(12.0),
+    ));
+    egui::collapsing_header::paint_default_icon(ui, if open { 1.0 } else { 0.0 }, &mark);
+    let title = appearance::strong(ui, title);
+    cell_text(ui, text.expand2(egui::vec2(7.0, 0.0)), title);
+    response.clicked()
+}
+
+/// A text on a surface of its own, with a button that is a way out. True
+/// when it was pressed.
+fn notice(
+    ui: &mut egui::Ui,
+    row: &Row,
+    warning: bool,
+    button: Option<&str>,
+    outcome: &mut Outcome,
+) -> bool {
+    let mut pressed = false;
+    let frame = egui::Frame::new()
+        .fill(ui.visuals().faint_bg_color)
+        .corner_radius(6)
+        .inner_margin(egui::Margin::symmetric(12, 8));
+    let shown = frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        let text = |ui: &mut egui::Ui| {
+            ui.vertical(|ui| {
+                let label = appearance::window_text(ui, row.label.as_str());
+                ui.add(egui::Label::new(label).wrap());
+                note(ui, &row.detail);
+            });
+        };
+        match button {
+            None => text(ui),
+            Some(title) => {
+                let font = egui::TextStyle::Button.resolve(ui.style());
+                let words =
+                    ui.painter()
+                        .layout_no_wrap(title.to_owned(), font, egui::Color32::PLACEHOLDER);
+                let spacing = ui.spacing();
+                let taken =
+                    words.size().x + 2.0 * spacing.button_padding.x + spacing.item_spacing.x;
+                let width = (ui.available_width() - taken).max(0.0);
+                ui.horizontal(|ui| {
+                    ui.scope(|ui| {
+                        ui.set_width(width);
+                        text(ui);
+                    });
+                    let button = ui.add_enabled(row.enabled, egui::Button::new(title));
+                    ui.ctx().accesskit_node_builder(button.id, |node| {
+                        node.set_description(row.label.as_str());
+                    });
+                    outcome.buttons.push(button.id);
+                    pressed = button.clicked();
+                });
+            }
+        }
+    });
+    if warning {
+        let rect = shown.response.rect;
+        let bar = egui::Rect::from_min_size(rect.min, egui::vec2(3.0, rect.height()));
+        ui.painter()
+            .rect_filled(bar, 1.5, ui.visuals().warn_fg_color);
+    }
+    pressed
 }
 
 /// A label on the left, the control beside it, and the note under that.
@@ -591,7 +1342,20 @@ fn text_field(
         // The next frame's form has this text, so nothing is kept here.
         (text != value).then_some(text)
     } else if response.has_focus() {
-        ui.data_mut(|data| data.insert_temp(id, text));
+        ui.data_mut(|data| {
+            // Only what somebody typed is kept. The value can change while
+            // the field has the keyboard.
+            if text == value {
+                data.remove_temp::<String>(id);
+            } else {
+                data.insert_temp(id, text);
+                let typed: &mut Vec<egui::Id> =
+                    data.get_temp_mut_or_default(typed_texts_id(window));
+                if !typed.contains(&id) {
+                    typed.push(id);
+                }
+            }
+        });
         None
     } else {
         let edited = ui.data_mut(|data| data.remove_temp::<String>(id)).is_some();
@@ -737,7 +1501,9 @@ fn table_contents(
                 node.set_label("Show");
             });
             for (filter, title) in table.filters.iter().enumerate() {
-                if ui.selectable_label(table.filter == filter, title).clicked() {
+                let view = ui.selectable_label(table.filter == filter, title);
+                outcome.buttons.push(view.id);
+                if view.clicked() {
                     outcome.events.push(FormEvent::Filter {
                         row: row.key,
                         filter,
@@ -752,8 +1518,13 @@ fn table_contents(
     if !table.buttons.is_empty() {
         below += crate::extract_into::control_height(ui) + gap + 6.0;
     }
+    let detail = if window == FormWindow::NewArchive {
+        SHORT_DETAIL_HEIGHT
+    } else {
+        DETAIL_HEIGHT
+    };
     if table.shows_detail {
-        below += DETAIL_HEIGHT + gap + 6.0;
+        below += detail + gap + 6.0;
     }
     let all: Vec<usize>;
     let shown = match shown {
@@ -767,16 +1538,15 @@ fn table_contents(
     table_list(ui, window, row, table, shown, room, outcome);
     if table.shows_detail {
         ui.add_space(6.0);
-        detail_field(ui, window, row, table);
+        detail_field(ui, window, row, table, detail);
     }
     if !table.buttons.is_empty() {
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             for button in &table.buttons {
-                if ui
-                    .add_enabled(button.enabled, egui::Button::new(&button.title))
-                    .clicked()
-                {
+                let shown = ui.add_enabled(button.enabled, egui::Button::new(&button.title));
+                outcome.buttons.push(shown.id);
+                if shown.clicked() {
                     outcome.events.push(FormEvent::TableButton {
                         row: row.key,
                         button: button.key,
@@ -796,7 +1566,7 @@ pub(crate) fn show_detail_end(context: &egui::Context, end: bool) {
 }
 
 /// The selected row's report, which can be selected and copied.
-fn detail_field(ui: &mut egui::Ui, window: FormWindow, row: &Row, table: &Table) {
+fn detail_field(ui: &mut egui::Ui, window: FormWindow, row: &Row, table: &Table, height: f32) {
     let selection = table.selection();
     let detail = selection.map_or("", |row| row.detail.as_str());
     egui::Frame::new()
@@ -804,7 +1574,7 @@ fn detail_field(ui: &mut egui::Ui, window: FormWindow, row: &Row, table: &Table)
         .corner_radius(4)
         .inner_margin(egui::Margin::symmetric(6, 4))
         .show(ui, |ui| {
-            ui.set_height(DETAIL_HEIGHT - 10.0);
+            ui.set_height(height - 10.0);
             let area = egui::ScrollArea::vertical();
             #[cfg(feature = "native-capture")]
             let area = area.stick_to_bottom(
@@ -882,6 +1652,20 @@ fn table_list(
                 on: !selected.checked,
             });
         }
+    }
+    if list.has_focus()
+        && let Some(delete) = table.delete
+        && table
+            .buttons
+            .iter()
+            .any(|it| it.key == delete && it.enabled)
+        && ui.input_mut(|input| keys::consume(input, egui::Modifiers::NONE, egui::Key::Delete))
+    {
+        outcome.events.push(FormEvent::TableButton {
+            row: row.key,
+            button: delete,
+            item: table.selection().map(|row| row.key),
+        });
     }
     let mut chosen = moved;
     let mut inner = ui.new_child(
@@ -1185,7 +1969,7 @@ fn list_keys(
     }
     let last = count - 1;
     let none = egui::Modifiers::NONE;
-    ui.input_mut(|input| {
+    let target = ui.input_mut(|input| {
         let mut target = None;
         for (key, next) in [
             (egui::Key::ArrowDown, place.map_or(0, |place| place + 1)),
@@ -1212,10 +1996,58 @@ fn list_keys(
             }
         }
         target
-    })
+    });
+    if target.is_some() {
+        keep_the_keyboard(ui);
+    }
+    target
+}
+
+/// An arrow key was used here. In the first frame after a control got the
+/// keyboard egui would go on to another one as well.
+fn keep_the_keyboard(ui: &egui::Ui) {
+    ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
 }
 
 fn is_commands(ui: &egui::Ui) -> bool {
     ui.ctx().viewport_id() == viewport(ui.ctx().parent_viewport_id(), FormWindow::Commands)
         || ui.ctx().embed_viewports()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// With a button beside it the note took all the height that was left,
+    /// and the rows after it were out of sight.
+    #[test]
+    fn a_note_is_as_tall_as_its_text_with_a_button_and_without_one() {
+        let row = Row {
+            key: 1,
+            label: "ZIP cannot hide names. 7z and RAR can.".into(),
+            enabled: true,
+            ..Row::heading("")
+        };
+        let height = |button: Option<&str>| {
+            let context = egui::Context::default();
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 600.0),
+                )),
+                ..Default::default()
+            };
+            let mut height = 0.0;
+            let mut output = context.run_ui(input, |ui| {
+                let top = ui.cursor().top();
+                notice(ui, &row, false, button, &mut Outcome::default());
+                height = ui.cursor().top() - top;
+            });
+            output.textures_delta.clear();
+            height
+        };
+        let plain = height(None);
+        assert!(plain > 10.0);
+        assert!(height(Some("Use 7z")) < plain + 20.0);
+    }
 }

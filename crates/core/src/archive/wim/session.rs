@@ -126,7 +126,7 @@ impl WimSession {
         };
         match self.set.find(&hash) {
             Some(index) => Ok(Some(&self.set.blobs[index])),
-            None => Err(ArchiveError::InvalidArchive(missing(&self.set, &hash))),
+            None => Err(ArchiveError::Unsupported(missing(&self.set, &hash))),
         }
     }
 
@@ -253,12 +253,11 @@ impl WimSession {
             }
             let name = String::from_utf16_lossy(&stream.name);
             let about = |problem: String| {
-                Failed::entry(ArchiveError::InvalidArchive(format!(
-                    "the alternate data stream “{name}” cannot be read: {problem}"
-                )))
+                format!("the alternate data stream “{name}” cannot be read: {problem}")
             };
             let Some(index) = self.set.find(&stream.hash) else {
-                return Err(about(missing(&self.set, &stream.hash)));
+                let problem = about(missing(&self.set, &stream.hash));
+                return Err(Failed::entry(ArchiveError::Unsupported(problem)));
             };
             match self
                 .set
@@ -266,7 +265,9 @@ impl WimSession {
                     Ok(())
                 }) {
                 Ok(()) => {}
-                Err(ArchiveError::InvalidArchive(problem)) => return Err(about(problem)),
+                Err(ArchiveError::InvalidArchive(problem)) => {
+                    return Err(Failed::entry(ArchiveError::InvalidArchive(about(problem))));
+                }
                 Err(error) => return Err(Failed::entry(error)),
             }
         }

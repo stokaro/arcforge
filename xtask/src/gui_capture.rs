@@ -21,6 +21,7 @@ mod native_dialog;
 mod native_menu;
 mod native_workspace;
 mod nested;
+mod new_archive;
 #[cfg(target_os = "macos")]
 mod outline_scroll;
 mod previews;
@@ -121,28 +122,23 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("53-add-picked-review", None),
     #[cfg(any(windows, target_os = "linux"))]
     ("54-add-staged", None),
-    ("55-new-archive-review", None),
-    ("56-new-archive-format", None),
-    ("57-new-archive-method", None),
-    ("58-new-archive-destination", None),
-    ("59-new-archive-error", None),
-    ("60-new-archive-created", None),
-    ("66-new-stream-default-level", None),
-    ("67-new-stream-level", None),
-    ("68-new-stream-review", None),
-    ("69-new-stream-created", None),
-    // Scene 94 plans Separate Outputs from scene 69's stream; its review
-    // is canceled, and scene 70 opens its RAR in place of the stream.
-    ("94-separate-streams-review", None),
-    // Scene 155 plans a folder with symbolic links from the same stream
-    // (#867); its review is canceled too.
-    ("155-created-links-review", None),
+    // The pages of New Archive in front of the demo ZIP with a staged edit.
+    // The observer cancels the question about the name.
+    (new_archive::FILES_SCENE, None),
+    ("173-new-archive-purpose", None),
+    ("174-new-archive-compression", None),
+    ("175-new-archive-protection", None),
+    ("176-new-archive-parts", None),
+    ("177-new-archive-save", None),
+    (new_archive::NAME_SCENE, None),
+    (new_archive::CREATED_SCENE, None),
+    (new_archive::STREAM_SCENE, None),
+    // The next scene closes the window of this one.
+    (new_archive::EACH_SCENE, None),
     ("70-rar-entry-details", None),
     ("71-rar-archive-info", None),
-    ("72-new-rar-solid", None),
-    // The review Solid leads to opens its Options… first (#502).
-    ("93-new-rar-options", None),
-    ("73-new-rar-review", None),
+    (new_archive::RECOVERY_SCENE, None),
+    (new_archive::ADVANCED_SCENE, None),
     ("74-encrypted-open-alert", None),
     // Scene 75 starts only after scene 81's prompt was canceled, as scene
     // 81 does after scene 74's.
@@ -165,10 +161,14 @@ const SCENES: &[(&str, Option<&str>)] = &[
     // Scene 100 asks for the macOS metadata choice in front of scene 88's
     // TAR and is canceled.
     ("100-macos-metadata-choice", None),
-    // Scenes 89 and 90 keep scene 88's TAR open behind New Archive; scene
-    // 91 closes it, and scene 92 opens its RAR in the empty window.
-    ("89-new-rar-recovery-record", None),
-    ("90-new-rar-recovery-volumes", None),
+    // The dark pages keep scene 88's TAR open behind New Archive; scene 91
+    // closes both, and scene 92 opens its RAR in the empty window.
+    (new_archive::DARK_SCENES[0], None),
+    (new_archive::DARK_SCENES[1], None),
+    (new_archive::DARK_SCENES[2], None),
+    (new_archive::DARK_SCENES[3], None),
+    (new_archive::DARK_SCENES[4], None),
+    (new_archive::DARK_SCENES[5], None),
     ("91-rebuild-volumes-check", None),
     ("92-repair-result", None),
     ("132-compound-stream", None),
@@ -302,7 +302,6 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | choices::CHOICE_SCENE
             | choices::METADATA_QUESTION_SCENE
             | "151-direct-mode-alert"
-            | "154-archive-from-collection"
             | "82-open-as-alert"
             | "169-pdf-alert"
             | "86-missing-volume-alert"
@@ -322,18 +321,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "48-add-review"
             | "50-save-review"
             | "53-add-picked-review"
-            | "55-new-archive-review"
-            | "57-new-archive-method"
-            | "58-new-archive-destination"
-            | "59-new-archive-error"
-            | "66-new-stream-default-level"
-            | "67-new-stream-level"
-            | "68-new-stream-review"
-            | "94-separate-streams-review"
-            | "155-created-links-review"
-            | "72-new-rar-solid"
-            | "93-new-rar-options"
-            | "73-new-rar-review"
+            | new_archive::NAME_SCENE
             | "74-encrypted-open-alert"
             | "76-rar-save-review"
             | "81-wrong-password-retry"
@@ -343,8 +331,6 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "122-editor-add-review"
             | "125-editor-extract-review"
             | "126-editor-extract-report"
-            | "89-new-rar-recovery-record"
-            | "90-new-rar-recovery-volumes"
             | "91-rebuild-volumes-check"
             | "92-repair-result"
     ) || (cfg!(target_os = "macos") && scene == "129-memory-test-completed")
@@ -379,7 +365,8 @@ pub(super) fn expected_theme(scene: &str) -> &'static str {
             | "42-dark-discard-prompt"
             | "43-dark-row-menu"
             | "102-macos-metadata-narrow-dark"
-    ) {
+    ) || new_archive::DARK_SCENES.contains(&scene)
+    {
         "dark"
     } else {
         "light"
@@ -432,19 +419,12 @@ const CREATED_ZIP: &str = "Meeting Pack.zip";
 const OCCUPIED_ZIP: &str = "Occupied.zip";
 const OCCUPIED_BYTES: &[u8] = b"Existing synthetic output\n";
 const AGENDA_BYTES: &[u8] = b"Synthetic meeting agenda.\n";
-/// Scenes 66 to 69 choose XZ at level 0 for the same Agenda.txt.
+/// The same Agenda.txt in XZ at level 0.
 const CREATED_STREAM: &str = "Agenda.txt.xz";
-const STREAM_SETTINGS: &str = "XZ level 0 · One file, without a ZIP";
-/// Scene 94 makes Agenda.txt and the Station Log folder separate gzip
-/// files at the default level (#379); the review is canceled, so this
-/// output is never written.
-const SEPARATE_STREAM: &str = "Agenda.txt.gz";
-const SEPARATE_STREAM_SETTINGS: &str = "gzip level 6 · Each file on its own, without a ZIP";
-/// The folder scene 155 plans as a ZIP (#867): a file, a link to it and a
-/// link to an absolute path. The review is canceled, so no ZIP of it is
-/// written, and the driver removes the folder once the scene is checked,
-/// so that no link is left in the capture folder and Files lists that
-/// folder in scene 79 as before.
+/// The folder that New Archive lists with its links (#867): a file, a link
+/// to it and a link to an absolute path. The driver removes it once the
+/// new ZIP is there, so that no link is left in the capture folder and Files
+/// lists that folder in scene 79 as before.
 const LINK_INPUT: &str = "Linked Notes";
 const LINK_INPUT_FILE: (&str, &[u8]) = ("readme.txt", b"Notes kept next to their links.\n");
 /// Each link of [`LINK_INPUT`]: its name, the target it is made with and
@@ -459,6 +439,8 @@ const LINK_INPUT_LINKS: [(&str, &str, &str); 2] = [
     ("latest", "readme.txt", "readme.txt"),
     ("hosts", r"C:\Windows\win.ini", "C:/Windows/win.ini"),
 ];
+/// 1 January 1980, the date in the DOS fields of an older file.
+const EARLIEST_DOS_SECONDS: i64 = 315_532_800;
 const AGENDA_UTC_SECONDS: u64 = 1_000;
 #[cfg(unix)]
 const AGENDA_SOURCE_MODE: u32 = 0o1644;
@@ -482,17 +464,12 @@ const LOCKED_FIXTURE: &str = "locked.rar";
 /// The wrong password scene 81 opens the encrypted RAR with.
 const WRONG_PASSWORD: &str = "capture-wrong";
 const LOCKED_SOURCE: &str = "tests/fixtures/rars/rar50/header_encrypted.rar";
-/// The folder scenes 72 and 73 plan as a solid RAR 4 archive.
+/// A folder for New Archive.
 const RAR_INPUT: &str = "Station Log";
 const RAR_INPUT_FILES: [(&str, &[u8]); 2] = [
     ("readings.csv", b"time,depth\n09:00,4.2\n09:30,4.6\n"),
     ("notes.txt", b"Calm sea; the buoy light is out.\n"),
 ];
-/// The settings scene 73 reviews after the capture chose RAR 4 and Normal
-/// and the observer chose Solid.
-const RAR_SETTINGS: &str = "RAR 4 · Normal · Solid · RAR archive";
-const SOLID_RAR4_WARNING: &str =
-    "Programs built on libarchive, such as tar on Windows, cannot open solid RAR 4 archives.";
 /// Scenes 75 to 78 delete one file of the RAR and rename another.
 const RAR_REMOVED: &str = "Field Notes/Journal/2026-11-28.txt";
 const RAR_RENAMED_FROM: &str = "Field Notes/README.txt";
@@ -1304,7 +1281,6 @@ fn capture(
                     | "14-listing-save-panel"
                     | "26-filename-conversion-save-panel"
                     | "52-add-picker"
-                    | "56-new-archive-format"
             ) {
                 let mut panel = if cfg!(target_os = "macos") {
                     let panel_id = validate_file_panel(&observed, scene)?;
@@ -1558,7 +1534,8 @@ fn capture(
                     choices::FORMATS_SCENE
                         | choices::METADATA_SETTING_SCENE
                         | "162-extract-new-names"
-                ) {
+                ) || new_archive::is_page(scene)
+                {
                     let mut form = if cfg!(target_os = "macos") {
                         let window = observed["form_window_id"]
                             .as_u64()
@@ -1587,6 +1564,8 @@ fn capture(
                     }
                     form["window_role"] = json!(if *scene == "162-extract-new-names" {
                         "activity"
+                    } else if new_archive::is_page(scene) {
+                        "new-archive"
                     } else {
                         "settings"
                     });
@@ -1810,95 +1789,27 @@ fn capture(
                 }
                 recorded["archive_and_input_bytes_unchanged"] = json!(true);
             }
-            if scene.contains("-new-archive-") {
-                let before = read_json(&clients.join("55-new-archive-review.json"))?;
-                let created = *scene == "60-new-archive-created";
-                if (before["snapshot_id"] != observed["snapshot_id"]) != created
-                    || (before["staged_path"] != observed["staged_path"]) != created
-                    || file_sha256(&fixture)? != fixture_hash
-                    || fs::read(directory.join("Agenda.txt"))? != AGENDA_BYTES
-                    || fs::read(directory.join(OCCUPIED_ZIP))? != OCCUPIED_BYTES
-                    || directory.join(CREATED_ZIP).try_exists()? != created
-                {
-                    return Err("New Archive changed an existing file or published outside the success scene".into());
+            if scene.contains("-new-archive-") || *scene == new_archive::STREAM_SCENE {
+                new_archive::verify_files(directory, &clients, scene, &observed)?;
+                if file_sha256(&fixture)? != fixture_hash {
+                    return Err(format!("{scene} changed the demo archive").into());
                 }
-                recorded["prior_archive_input_and_conflict_bytes_unchanged"] = json!(true);
-                if !created {
-                    recorded["prior_staged_path"] = observed["staged_path"].clone();
+                recorded["inputs_unchanged_and_nothing_written_before_create"] = json!(true);
+                if *scene == new_archive::CREATED_SCENE {
+                    fs::remove_dir_all(directory.join(LINK_INPUT))?;
+                    recorded["link_input_unchanged_and_removed"] = json!(true);
                 }
-            }
-            if scene.contains("-new-stream-") {
-                let created = *scene == "69-new-stream-created";
-                if fs::read(directory.join("Agenda.txt"))? != AGENDA_BYTES
-                    || !directory.join(CREATED_ZIP).try_exists()?
-                    || directory.join(CREATED_STREAM).try_exists()? != created
-                {
-                    return Err("the stream walkthrough changed its input or published outside the success scene".into());
-                }
-                recorded["input_unchanged_and_stream_published_only_on_success"] = json!(true);
-            }
-            // Scenes 94 and 155 review from scene 69's stream and write
-            // nothing; scene 70 checks that the canceled reviews wrote
-            // nothing either.
-            if matches!(
-                *scene,
-                "94-separate-streams-review" | "155-created-links-review" | "70-rar-entry-details"
-            ) {
-                if fs::read(directory.join("Agenda.txt"))? != AGENDA_BYTES
-                    || !directory.join(CREATED_STREAM).try_exists()?
-                    || directory.join(SEPARATE_STREAM).try_exists()?
-                    || directory.join(format!("{LINK_INPUT}.zip")).try_exists()?
-                    || RAR_INPUT_FILES.iter().any(|(name, bytes)| {
-                        fs::read(directory.join(RAR_INPUT).join(name))
-                            .ok()
-                            .as_deref()
-                            != Some(*bytes)
-                    })
-                {
-                    return Err(format!(
-                        "{scene} changed an input or wrote a Separate Outputs file or a ZIP of {LINK_INPUT}"
-                    )
-                    .into());
-                }
-                if matches!(
-                    *scene,
-                    "94-separate-streams-review" | "155-created-links-review"
-                ) {
-                    let opened = read_json(&clients.join("69-new-stream-created.json"))?;
-                    if observed["snapshot_id"] != opened["snapshot_id"] {
-                        return Err(format!("{scene} no longer shows scene 69's stream").into());
-                    }
-                }
-                recorded["inputs_unchanged_and_no_separate_output_written"] = json!(true);
-            }
-            // Scene 155's folder keeps its file and links, and then goes:
-            // the review that planned it is canceled and reads it no more.
-            if *scene == "155-created-links-review" {
-                if !link_input_intact(directory)? {
-                    return Err(format!("{scene} changed {LINK_INPUT} or its links").into());
-                }
-                fs::remove_dir_all(directory.join(LINK_INPUT))?;
-                recorded["link_input_unchanged_and_removed"] = json!(true);
             }
             if matches!(
                 *scene,
                 "70-rar-entry-details"
                     | "71-rar-archive-info"
-                    | "72-new-rar-solid"
-                    | "93-new-rar-options"
-                    | "73-new-rar-review"
                     | "74-encrypted-open-alert"
                     | "81-wrong-password-retry"
             ) {
-                // Scenes 71 to 73 and 93 keep the archive scene 70 opened;
-                // the password scenes open none.
-                if matches!(
-                    *scene,
-                    "71-rar-archive-info"
-                        | "72-new-rar-solid"
-                        | "93-new-rar-options"
-                        | "73-new-rar-review"
-                ) {
+                // Scene 71 keeps the archive scene 70 opened; the password
+                // scenes open none.
+                if *scene == "71-rar-archive-info" {
                     let opened = read_json(&clients.join("70-rar-entry-details.json"))?;
                     if observed["snapshot_id"] != opened["snapshot_id"] {
                         return Err(
@@ -2018,23 +1929,6 @@ fn capture(
                 }
                 reject_save_staging(directory)?;
                 recorded["tar_fixture_unchanged_and_staging_removed"] = json!(true);
-            }
-            if matches!(
-                *scene,
-                "89-new-rar-recovery-record" | "90-new-rar-recovery-volumes"
-            ) {
-                // New Archive runs in front of scene 88's TAR, and the
-                // observer cancels each step, so no RAR is written.
-                let tar = read_json(&clients.join("88-compressed-tar-info.json"))?;
-                if observed["snapshot_id"] != tar["snapshot_id"] {
-                    return Err(format!("{scene} no longer shows scene 88's TAR").into());
-                }
-                if file_sha256(&directory.join(TAR_FIXTURE))? != tar_hash {
-                    return Err(format!("{scene} changed {TAR_FIXTURE}").into());
-                }
-                verify_rar_inputs(directory, &locked_hash, &rar_target_hash, true)?;
-                reject_save_staging(directory)?;
-                recorded["tar_and_rar_inputs_unchanged_and_no_rar_written"] = json!(true);
             }
             if rar_recovery_scene(scene) {
                 // The check writes nothing; the repair writes only its copy,
@@ -3332,10 +3226,15 @@ fn validate_scene(
         validate_add_state(value, scene)?;
     } else if matches!(scene, "123-editor-edits" | "124-editor-undo") {
         validate_editor_edits(value, scene)?;
-    } else if scene == "60-new-archive-created" {
-        validate_new_archive_state(value, scene)?;
-    } else if scene == "69-new-stream-created" {
-        validate_new_stream_state(value, scene)?;
+    } else if matches!(
+        scene,
+        new_archive::CREATED_SCENE | new_archive::STREAM_SCENE
+    ) {
+        new_archive::validate_created(value, scene)?;
+    } else if scene == workflows::COLLECTION_ARCHIVE_SCENE {
+        workflows::validate_collect(value, true)?;
+    } else if new_archive::is_page(scene) {
+        new_archive::validate_page(value, scene)?;
     } else if matches!(scene, "70-rar-entry-details" | "71-rar-archive-info") {
         validate_rar_state(value, scene)?;
     } else if matches!(
@@ -3992,12 +3891,18 @@ fn validate_alert_sheet(value: &Value, scene: &str) -> Result<u32> {
     let parent = alert["parent_window_id"]
         .as_u64()
         .and_then(|id| u32::try_from(id).ok());
+    // The question about a name belongs to the window of New Archive.
+    let owner = if scene == new_archive::NAME_SCENE {
+        &value["form_window_id"]
+    } else {
+        &value["native_window_id"]
+    };
     if !valid_source(value, scene)
         || value["theme"] != expected_theme(scene)
         || value["os"] != "macos"
         || value["capture_kind"] != "native-alert-request"
         || value["native_shell_attached"] != true
-        || value["native_window_id"].as_u64() != parent.map(u64::from)
+        || owner.as_u64() != parent.map(u64::from)
         || value["rendered_frames_after_ready"] != 0
         || !value["pixel_dimensions"].is_null()
         || window.is_none_or(|id| id == 0)
@@ -4081,16 +3986,13 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         "76-rar-save-review" | "119-archive-conversion-review" | "164-app-archive-change" => {
             "escape"
         }
-        // AppKit puts Cancel after the first action of the recovery steps,
-        // of the check, of the reviews of scenes 94 and 155, of the macOS
+        // AppKit puts Cancel after the first action
+        // of the check, of the question about a name, of the macOS
         // metadata choice and of the questions of scenes 167 and 171, so
         // button 1 cancels: nothing is written, no app opens and the choice
         // stays.
-        "89-new-rar-recovery-record"
-        | "90-new-rar-recovery-volumes"
-        | "91-rebuild-volumes-check"
-        | "94-separate-streams-review"
-        | "155-created-links-review"
+        "91-rebuild-volumes-check"
+        | new_archive::NAME_SCENE
         | "100-macos-metadata-choice"
         | choices::METADATA_QUESTION_SCENE
         | choices::CHOICE_SCENE => "button 1",
@@ -4186,9 +4088,6 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     if scene == workflows::DIRECT_ALERT_SCENE {
         return workflows::validate_direct_mode(value, false);
     }
-    if scene == workflows::COLLECTION_ARCHIVE_SCENE {
-        return workflows::validate_collect(value, true);
-    }
     if scene == choices::CHOICE_SCENE {
         return choices::validate_choice(value);
     }
@@ -4212,29 +4111,11 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
         }
         return Ok(());
     }
-    if scene.contains("-new-archive-") {
-        return validate_new_archive_state(value, scene);
-    }
-    if scene.contains("-new-stream-") {
-        return validate_new_stream_state(value, scene);
-    }
-    if scene == "94-separate-streams-review" {
-        return validate_separate_streams_state(value);
-    }
-    if scene == "155-created-links-review" {
-        return validate_created_links_state(value);
-    }
-    if matches!(
-        scene,
-        "89-new-rar-recovery-record" | "90-new-rar-recovery-volumes"
-    ) {
-        return validate_new_rar_recovery_state(value, scene);
+    if scene == new_archive::NAME_SCENE {
+        return new_archive::validate_question(value);
     }
     if rar_recovery_scene(scene) {
         return validate_rar_recovery_state(value, scene);
-    }
-    if scene.contains("-new-rar-") {
-        return validate_new_rar_state(value, scene);
     }
     if password_scene(scene) {
         return validate_password_state(value, scene);
@@ -4370,360 +4251,6 @@ fn case_of(value: &Value, text: &str) -> String {
     os_case(value["os"].as_str().unwrap_or_default(), text)
 }
 
-/// Scene 56: the review's Choose Destination opened the save panel, whose
-/// Format control offers each type with the reviewed ZIP selected and the
-/// one-file plan named after its file (#502). Nothing is written.
-pub(super) fn validate_new_archive_panel(value: &Value) -> Result<()> {
-    validate_new_archive_document(value, false)?;
-    let panel = &value["new_archive_panel"];
-    let formats = panel["formats"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    let offered = |name: &str, extension: &str| {
-        formats
-            .iter()
-            .any(|format| format["name"] == name && format["extension"] == extension)
-    };
-    // Only ArcForge for Windows carries the program a self-extracting 7z
-    // starts with, so only its panel offers one, after 7z (#120).
-    let windows = value["os"] == "windows";
-    let sfx_at = formats
-        .iter()
-        .position(|format| format["name"] == "Self-extracting 7z archive");
-    let sfx = if windows {
-        sfx_at == Some(2) && offered("Self-extracting 7z archive", "exe")
-    } else {
-        sfx_at.is_none()
-    };
-    if value["native_picker_pending"] != true
-        || value["native_picker_title"] != case_of(value, "Create Archive")
-        || !value["new_archive_review"].is_null()
-        || !value["workspace_error"].is_null()
-        || panel["name"] != "Agenda.txt.zip"
-        || panel["selected"] != 0
-        || formats.len() != 20 + usize::from(windows)
-        || !sfx
-        || formats.first() != Some(&json!({"name": "ZIP archive", "extension": "zip"}))
-        || !offered("7z archive", "7z")
-        || !offered("RAR archive", "rar")
-        || !offered("CAB archive", "cab")
-        || !offered("WIM image", "wim")
-        || !offered("TAR archive", "tar")
-        || !offered("TAR archive with gzip", "tar.gz")
-        || !offered("XZ file", "xz")
-    {
-        return Err("56-new-archive-format did not request the save panel with its types".into());
-    }
-    // On macOS the harness read the pop-up from the actual sheet: each type
-    // with its suffix, ZIP selected.
-    if value["os"] == "macos" {
-        let items: Vec<_> = formats
-            .iter()
-            .map(|format| {
-                json!(format!(
-                    "{} (.{})",
-                    format["name"].as_str().unwrap_or_default(),
-                    format["extension"].as_str().unwrap_or_default()
-                ))
-            })
-            .collect();
-        let sheet = &value["native_panel"];
-        if sheet["formats"] != json!(items) || sheet["selected_format"] != "ZIP archive (.zip)" {
-            return Err("the save sheet's Format pop-up does not list the requested types".into());
-        }
-    }
-    Ok(())
-}
-
-/// The document behind New Archive: the prior archive with its staged edit
-/// until the success scene publishes and opens the new ZIP.
-fn validate_new_archive_document(value: &Value, created: bool) -> Result<()> {
-    if value["archive_open"] != true
-        || value["archive_name"]
-            != if created {
-                CREATED_ZIP
-            } else {
-                "workspace-demo.zip"
-            }
-        || value["snapshot_id"].as_str().is_none_or(str::is_empty)
-        || value["document_dirty"] != !created
-    {
-        return Err("New Archive scene has the wrong document or dirty state".into());
-    }
-    let staged_path = match (value["os"].as_str(), created) {
-        (_, true) => Value::Null,
-        (Some("macos"), false) => json!("Revised.txt"),
-        (_, false) => json!("Agenda.txt"),
-    };
-    if value["staged_path"] != staged_path {
-        return Err("New Archive did not retain the expected prior edit until publication".into());
-    }
-    Ok(())
-}
-
-fn validate_new_archive_state(value: &Value, scene: &str) -> Result<()> {
-    let created = scene == "60-new-archive-created";
-    validate_new_archive_document(value, created)?;
-    let review = &value["new_archive_review"];
-    let problem = &value["workspace_error"];
-    let detail = review["detail"].as_str().unwrap_or_default();
-    // The review asks one question; the ZIP's settings are behind
-    // Options… (#502).
-    let review_actions = cased(
-        value,
-        &["Choose Destination…", "Add More Inputs…", "Options…"],
-    );
-    let review_options = cased(
-        value,
-        &[
-            "Compression…",
-            "Password…",
-            "One ZIP per Input…",
-            "ZIP Write Limits…",
-        ],
-    );
-    let valid = match scene {
-        "55-new-archive-review" | "58-new-archive-destination" | "59-new-archive-error" => {
-            let initial = scene == "55-new-archive-review";
-            let error = scene == "59-new-archive-error";
-            review["question"] == case_of(value, "Review New ZIP Archive")
-                && review["actions"] == review_actions
-                && review["options"] == review_options
-                && detail.contains("1 entry")
-                && detail.lines().any(|line| line == "No password.")
-                && detail.contains(if initial {
-                    "Deflate level"
-                } else {
-                    "Store · ZIP64 when needed"
-                })
-                && agenda_review_has_metadata(review, "Agenda.txt")
-                && if error {
-                    problem.as_str().is_some_and(|message| {
-                        message.starts_with("destination already exists:")
-                            && message.ends_with(OCCUPIED_ZIP)
-                            && detail.contains(message)
-                    })
-                } else {
-                    problem.is_null()
-                }
-        }
-        // The ZIP's own methods: the save panel chooses another type.
-        "57-new-archive-method" => {
-            review["question"] == case_of(value, "Compression Method")
-                && review["actions"] == cased(value, &["Deflate…", "Store"])
-                && problem.is_null()
-        }
-        "60-new-archive-created" => {
-            review.is_null()
-                && problem.is_null()
-                && value["workspace_status"]
-                    .as_str()
-                    .is_some_and(|status| status.starts_with("Created Meeting Pack.zip · 1 entry"))
-        }
-        _ => false,
-    };
-    if !valid {
-        return Err(format!("{scene} did not present the expected New Archive state").into());
-    }
-    Ok(())
-}
-
-/// Scene 94 (#379): Separate Outputs of Agenda.txt and the Station Log
-/// folder as gzip files. The review names the one output, lists the
-/// folder as skipped and says why, and offers Use Eligible Items… in place
-/// of Choose Destination…; Format… comes first behind Options…. Scene
-/// 69's stream stays open and clean.
-fn validate_separate_streams_state(value: &Value) -> Result<()> {
-    let scene = "94-separate-streams-review";
-    if value["archive_open"] != true
-        || value["archive_name"] != CREATED_STREAM
-        || value["snapshot_id"].as_str().is_none_or(str::is_empty)
-        || value["document_dirty"] != false
-        || !value["staged_path"].is_null()
-        || !value["workspace_error"].is_null()
-    {
-        return Err(format!("{scene} has the wrong document, edits or error").into());
-    }
-    let review = &value["new_archive_review"];
-    let detail = review["detail"].as_str().unwrap_or_default();
-    let rows = review["details"].as_str().unwrap_or_default();
-    // The rows are in the detail or, where the platform scrolls them, in
-    // the details.
-    let row = |text: &str| detail.contains(text) || rows.contains(text);
-    let valid = review["question"] == case_of(value, "Review New Compressed Files")
-        && review["kind"] == "warning"
-        && review["actions"]
-            == cased(
-                value,
-                &["Use Eligible Items…", "Add More Inputs…", "Options…"],
-            )
-        && review["options"]
-            == cased(value, &["Format…", "Compression…", "Combine in One ZIP…"])
-        && detail.contains(SEPARATE_STREAM_SETTINGS)
-        && detail.contains("1 item will be skipped.")
-        && detail.contains(
-            "Each gzip file is verified and saved separately. If the operation stops, the files already saved stay in the destination folder.",
-        )
-        && detail.contains("A selected folder is skipped: each gzip file holds one file.")
-        && row(SEPARATE_STREAM)
-        && row(&format!(
-            "{RAR_INPUT}/ · Skip · is a folder, and a compressed file holds one file"
-        ))
-        && !row("ZIP mode");
-    if !valid {
-        return Err(format!("{scene} did not present the Separate Outputs review").into());
-    }
-    Ok(())
-}
-
-/// Scene 155 (#867): the default ZIP review of the Linked Notes folder.
-/// The rows name each link's target, the absolute one marked as such, and
-/// the review warns about that link in full. The actions and the settings
-/// behind Options… are the ZIP review's, and scene 69's stream stays open
-/// and clean.
-fn validate_created_links_state(value: &Value) -> Result<()> {
-    let scene = "155-created-links-review";
-    if value["archive_open"] != true
-        || value["archive_name"] != CREATED_STREAM
-        || value["snapshot_id"].as_str().is_none_or(str::is_empty)
-        || value["document_dirty"] != false
-        || !value["staged_path"].is_null()
-        || !value["workspace_error"].is_null()
-    {
-        return Err(format!("{scene} has the wrong document, edits or error").into());
-    }
-    let review = &value["new_archive_review"];
-    let detail = review["detail"].as_str().unwrap_or_default();
-    // The rows are in the detail or, where the platform scrolls them, in
-    // the details.
-    let rows = format!(
-        "{detail}\n{}",
-        review["details"].as_str().unwrap_or_default()
-    );
-    let row = |path: &str| {
-        let name = format!("{LINK_INPUT}/{path}");
-        rows.lines()
-            .map(str::trim)
-            .find(|line| {
-                line.strip_prefix(name.as_str())
-                    .is_some_and(|rest| rest.is_empty() || rest.starts_with(" · "))
-            })
-            .map(str::to_owned)
-    };
-    let [
-        (relative, _, relative_target),
-        (absolute, _, absolute_target),
-    ] = LINK_INPUT_LINKS;
-    let warning = format!(
-        "\"{LINK_INPUT}/{absolute}\" is a link to the absolute path \"{absolute_target}\". \
-         It is stored as it is, as tar stores it, so the archive shows a path of this computer."
-    );
-    let valid = review["question"] == case_of(value, "Review New ZIP Archive")
-        && review["kind"] == "warning"
-        && review["actions"]
-            == cased(
-                value,
-                &["Choose Destination…", "Add More Inputs…", "Options…"],
-            )
-        && review["options"]
-            == cased(
-                value,
-                &[
-                    "Compression…",
-                    "Password…",
-                    "One ZIP per Input…",
-                    "ZIP Write Limits…",
-                ],
-            )
-        && detail.contains("Deflate level")
-        && detail.lines().any(|line| line == "No password.")
-        && detail.contains(&warning)
-        && row(LINK_INPUT_FILE.0).is_some_and(|line| !line.contains("Link to"))
-        && row(relative).is_some_and(|line| {
-            line.contains(&format!("· Link to {relative_target}"))
-                && !line.contains("absolute target")
-        })
-        && row(absolute).is_some_and(|line| {
-            line.contains(&format!("· Link to {absolute_target} · absolute target"))
-        });
-    if !valid {
-        return Err(format!(
-            "{scene} did not show both links with their targets and the warning about the absolute one"
-        )
-        .into());
-    }
-    Ok(())
-}
-
-/// Scenes 66 to 69: the save panel chose an XZ file for the one-file plan,
-/// whose level pages follow, the default first. The prior ZIP stays open
-/// and clean until the verified stream replaces it.
-fn validate_new_stream_state(value: &Value, scene: &str) -> Result<()> {
-    let created = scene == "69-new-stream-created";
-    if value["archive_open"] != true
-        || value["archive_name"] != if created { CREATED_STREAM } else { CREATED_ZIP }
-        || value["snapshot_id"].as_str().is_none_or(str::is_empty)
-        || value["document_dirty"] != false
-        || !value["staged_path"].is_null()
-        || !value["workspace_error"].is_null()
-    {
-        return Err(format!("{scene} has the wrong document, edits or error").into());
-    }
-    let review = &value["new_archive_review"];
-    let detail = review["detail"].as_str().unwrap_or_default();
-    let valid = match scene {
-        "66-new-stream-default-level" => {
-            review["question"] == case_of(value, "XZ Level")
-                && review["actions"] == cased(value, &["Level 6", "Other Levels…"])
-                && detail.contains("Level 6, the default, gives the smallest files.")
-        }
-        "67-new-stream-level" => {
-            review["question"] == case_of(value, "XZ Level")
-                && review["actions"] == cased(value, &["Level 0", "Level 1", "Other Levels…"])
-                && detail.contains("Level 6, the default, gives the smallest files.")
-        }
-        "68-new-stream-review" => {
-            let rows = review["details"].as_str().unwrap_or("");
-            review["question"] == case_of(value, "Review New Compressed File")
-                && review["actions"]
-                    == cased(
-                        value,
-                        &["Choose Destination…", "Add More Inputs…", "Options…"],
-                    )
-                // A stream's one setting, its level, opens from Options….
-                && review["options"] == cased(value, &["Compression…"])
-                && detail.contains("1 entry")
-                && detail.contains(STREAM_SETTINGS)
-                // The input row is in the detail or, where the platform
-                // scrolls it, in the details. A stream stores no time or
-                // permissions, so the row names the file only.
-                && (detail.contains("Agenda.txt") || rows.contains("Agenda.txt"))
-                && !detail.contains("ZIP mode")
-                && !rows.contains("ZIP mode")
-        }
-        "69-new-stream-created" => {
-            review.is_null()
-                && value["provider"] == "stream-rs"
-                && value["format"] == "xz"
-                && value["outline_rows"] == json!(["Agenda.txt"])
-                && value["entry_codec"] == "lzma2"
-                && value["entry_size_recorded"] == true
-                && value["inspector_visible"] == true
-                && value["inspector_tab"] == 1
-                && value["format_details"] == json!(["Check: CRC-64 of each block"])
-                && value["workspace_status"]
-                    .as_str()
-                    .is_some_and(|status| status.starts_with("Created Agenda.txt.xz · 1 entry"))
-        }
-        _ => false,
-    };
-    if !valid {
-        return Err(format!("{scene} did not present the expected stream state").into());
-    }
-    Ok(())
-}
-
 /// The least height of the File tab preview on Windows, in points: its
 /// summary line and four lines of text fit, where the 960 × 671 window left
 /// about three, the last one clipped (#435).
@@ -4857,76 +4384,6 @@ fn validate_rar_state(value: &Value, scene: &str) -> Result<()> {
     } else {
         Err(format!("{scene} lacks the RAR archive's facts in the inspector: {value}").into())
     }
-}
-
-/// Scenes 72, 93 and 73: from the clean RAR of scenes 70 and 71, the
-/// Station Log folder is planned as a RAR 4 archive at Normal. Solid RAR 4
-/// warns that libarchive cannot open it, in the question and again in the
-/// review. The review's Options… show its settings three to a page, and
-/// the observer cancels them and then the review.
-fn validate_new_rar_state(value: &Value, scene: &str) -> Result<()> {
-    if value["archive_open"] != true
-        || value["archive_name"] != RAR_FIXTURE
-        || value["snapshot_id"].as_str().is_none_or(str::is_empty)
-        || value["document_dirty"] != false
-        || !value["staged_path"].is_null()
-        || !value["workspace_error"].is_null()
-    {
-        return Err(format!("{scene} has the wrong document, edits or error").into());
-    }
-    let review = &value["new_archive_review"];
-    let detail = review["detail"].as_str().unwrap_or_default();
-    let rows = review["details"].as_str().unwrap_or_default();
-    if scene == "93-new-rar-options" {
-        let valid = review["question"] == case_of(value, "RAR Options")
-            && review["kind"] == "question"
-            && review["actions"] == cased(value, &["Compression…", "Password…", "More Options…"])
-            && detail.contains(&format!("{RAR_SETTINGS}\nNo password."));
-        if !valid {
-            return Err(format!("{scene} did not present the RAR archive's settings").into());
-        }
-        return Ok(());
-    }
-    let valid = review["kind"] == "warning"
-        && detail.contains(SOLID_RAR4_WARNING)
-        && match scene {
-            "72-new-rar-solid" => {
-                review["question"] == case_of(value, "Solid Compression")
-                    && review["actions"] == cased(value, &["Not Solid", "Solid"])
-                    && detail.contains("A solid archive compresses the files together")
-            }
-            "73-new-rar-review" => {
-                review["question"] == case_of(value, "Review New RAR Archive")
-                    && review["actions"]
-                        == cased(
-                            value,
-                            &["Choose Destination…", "Add More Inputs…", "Options…"],
-                        )
-                    // Every RAR setting stays behind Options….
-                    && review["options"]
-                        == cased(
-                            value,
-                            &["Compression…", "Password…", "Volumes…", "Recovery…"],
-                        )
-                    && detail.contains("3 entries")
-                    && detail.contains(RAR_SETTINGS)
-                    && detail.contains("No password.")
-                    && detail.contains("Each entry keeps its modification time")
-                    // The input rows are in the detail or, where the
-                    // platform scrolls them, in the details.
-                    && RAR_INPUT_FILES.iter().all(|(name, _)| {
-                        let row = format!("{RAR_INPUT}/{name}");
-                        detail.contains(&row) || rows.contains(&row)
-                    })
-                    && !detail.contains("ZIP mode")
-                    && !rows.contains("ZIP mode")
-            }
-            _ => false,
-        };
-    if !valid {
-        return Err(format!("{scene} did not present the expected RAR 4 warning").into());
-    }
-    Ok(())
 }
 
 /// Scenes 75 to 78: the RAR of scene 70 with one file deleted and another
@@ -5936,60 +5393,6 @@ fn validate_test_failure_state(value: &Value) -> Result<()> {
     }
 }
 
-/// Scenes 89 and 90: from scene 88's TAR, New Archive plans the Station Log
-/// folder; the capture chooses RAR 5, Normal, Not Solid, 100 MB volumes and
-/// Recovery… before any of those dialogs is shown. Scene 89 asks for a
-/// recovery record. The observer cancels, which goes back to the review;
-/// the capture chooses Recovery… and 3% again, and scene 90 asks for
-/// recovery volumes. The observer cancels again and the capture ends New
-/// Archive, so no RAR is written.
-fn validate_new_rar_recovery_state(value: &Value, scene: &str) -> Result<()> {
-    if value["archive_open"] != true
-        || value["archive_name"] != TAR_FIXTURE
-        || value["snapshot_id"].as_str().is_none_or(str::is_empty)
-        || value["document_dirty"] != false
-        || !value["staged_path"].is_null()
-        || !value["workspace_error"].is_null()
-    {
-        return Err(format!("{scene} has the wrong document, edits or error").into());
-    }
-    let review = &value["new_archive_review"];
-    let detail = review["detail"].as_str().unwrap_or_default();
-    let valid = review["kind"] == "question"
-        && review["details"].is_null()
-        && match scene {
-            "89-new-rar-recovery-record" => {
-                review["question"] == case_of(value, "Recovery Record")
-                    && review["actions"]
-                        == cased(value, &["No Recovery Record", "3%", "Other Percentages…"])
-                    && review["default_button"] == case_of(value, "No Recovery Record")
-                    // "Repair archive" in Windows' sentence case.
-                    && detail.to_lowercase().contains("archive > repair archive")
-                    && detail.contains("Each volume of a set gets its own.")
-            }
-            "90-new-rar-recovery-volumes" => {
-                review["question"] == case_of(value, "Recovery Volumes")
-                    && review["actions"]
-                        == cased(
-                            value,
-                            &[
-                                "No Recovery Volumes",
-                                "10% of the Volumes",
-                                "Other Percentages…",
-                            ],
-                        )
-                    && review["default_button"] == case_of(value, "No Recovery Volumes")
-                    && detail.contains("Archive.part01.rev")
-                    && detail.to_lowercase().contains("archive > rebuild volumes")
-            }
-            _ => false,
-        };
-    if !valid {
-        return Err(format!("{scene} did not present the expected RAR recovery step").into());
-    }
-    Ok(())
-}
-
 /// Scene 91: from the empty window, the set in `VOLUME_FOLDER` whose second
 /// volume is missing is checked against its two recovery volumes, as
 /// Rebuild Volumes… in the alert about the missing volume does. The alert
@@ -6314,8 +5717,6 @@ fn validate_file_panel(value: &Value, scene: &str) -> Result<u32> {
         validate_listing_state(value, false)?;
     } else if scene == "26-filename-conversion-save-panel" {
         validate_filename_workflow(value, scene)?;
-    } else if scene == "56-new-archive-format" {
-        validate_new_archive_panel(value)?;
     } else if !opening {
         validate_edit_state(value, scene)?;
     }
@@ -6439,7 +5840,9 @@ for path in (created, cli_copy, updated):
         raw.seek(name_size, 1)
         local_extra = raw.read(extra_size)
         central_time = central_dos_time(raw, result, entry.filename)
-        assert header[10:14] == central_time == bytes(4), 'a UTC-only entry contains a DOS date'
+        # The first time that the DOS fields hold: 1 January 1980.
+        earliest = struct.pack('<HH', 0, 1 << 5 | 1)
+        assert header[10:14] == central_time == earliest, 'a time before 1980 has another DOS date'
         assert modification_times(local_extra) == [expected_utc], 'wrong local UTC timestamp'
         assert modification_times(entry.extra) == [expected_utc], 'wrong central UTC timestamp'
 "#)
@@ -6461,7 +5864,7 @@ for path in (created, cli_copy, updated):
                         && entry["modified"] == "1970-01-01 00:16:40 UTC"
                         && entry["modified_time"]
                             == json!({
-                                "dos_seconds": null,
+                                "dos_seconds": EARLIEST_DOS_SECONDS,
                                 "utc_seconds": AGENDA_UTC_SECONDS,
                             })
                 })
@@ -6478,7 +5881,7 @@ for path in (created, cli_copy, updated):
         "entry": "Agenda.txt",
         "compression": "stored",
         "cli_equivalent_verified_with": "Python zipfile",
-        "destination_paths": "synthetic native picker callbacks",
+        "destination_paths": "events of the New Archive window",
         "create_dry_run_metadata": create_metadata,
         "utc_only_label_reopened": true,
     });
@@ -6562,7 +5965,7 @@ assert lzma.decompress(stream, format=lzma.FORMAT_XZ) == payload, 'the stream do
         "cli_equivalent_identical": true,
         "tested_with": "afc test",
         "decoded_with": "Python lzma",
-        "destination_path": "synthetic native picker callback",
+        "destination_path": "events of the New Archive window",
     });
     Ok(())
 }
@@ -7227,20 +6630,6 @@ fn record_display_after_helper_exit(report: &mut Value, observed: Value) {
     }
 }
 
-/// New Archive's alerts, which AppKit presents as sheets of the workspace
-/// window: the ZIP, stream and RAR walkthroughs, scene 94's review of
-/// Separate Outputs as compressed files (#379) and scene 155's review of a
-/// folder with links (#867), whose names follow none of the walkthroughs'
-/// patterns.
-fn new_archive_sheet_scene(scene: &str) -> bool {
-    alert_scene(scene)
-        && (scene.contains("-new-archive-")
-            || scene.contains("-new-stream-")
-            || scene.contains("-new-rar-")
-            || scene == "94-separate-streams-review"
-            || scene == "155-created-links-review")
-}
-
 /// How the macOS helper captures the sheet a scene shows, if it shows one.
 /// A window-ID screenshot of some sheets, the New Archive alerts among
 /// them, returns the document window behind the sheet, so those are
@@ -7266,7 +6655,8 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "163-extract-unread-report"
             | "168-extract-damaged-report"
             | "164-app-archive-change"
-    ) || new_archive_sheet_scene(scene)
+    ) || scene == new_archive::NAME_SCENE
+        || new_archive::is_page(scene)
     {
         Some("--sheet-region")
     } else if matches!(
@@ -7300,7 +6690,6 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "24-filename-conversion-preview"
             | "26-filename-conversion-save-panel"
             | "28-filename-collision"
-            | "56-new-archive-format"
     ) {
         Some("--sheet")
     } else {
@@ -8083,161 +7472,6 @@ mod tests {
         assert!(validate_mac_metadata_state(&scene).is_ok());
     }
 
-    /// Every New Archive alert is an AppKit sheet whose window-ID
-    /// screenshot shows the document window behind it, so the macOS helper
-    /// captures each as the screen region at the sheet's bounds. Scene 94
-    /// was captured by window ID and refused as a window, not a sheet,
-    /// because its name follows none of the walkthroughs' patterns (#379).
-    #[test]
-    fn every_new_archive_alert_is_captured_as_a_sheet_region_on_macos() {
-        let new_archive_alerts = [
-            "55-new-archive-review",
-            "57-new-archive-method",
-            "58-new-archive-destination",
-            "59-new-archive-error",
-            "66-new-stream-default-level",
-            "67-new-stream-level",
-            "68-new-stream-review",
-            "94-separate-streams-review",
-            "155-created-links-review",
-            "72-new-rar-solid",
-            "93-new-rar-options",
-            "73-new-rar-review",
-            "89-new-rar-recovery-record",
-            "90-new-rar-recovery-volumes",
-        ];
-        for scene in new_archive_alerts {
-            assert!(
-                SCENES.iter().any(|(name, _)| *name == scene),
-                "{scene} is not a scene"
-            );
-            assert!(alert_scene(scene), "{scene}");
-            assert_eq!(mac_sheet_flag(scene), Some("--sheet-region"), "{scene}");
-        }
-        // Every other alert scene of New Archive's walkthroughs is listed.
-        for (scene, _) in SCENES {
-            if new_archive_sheet_scene(scene) {
-                assert!(new_archive_alerts.contains(scene), "{scene}");
-            }
-        }
-        // The save panel is a sheet captured by its window ID, and the
-        // created documents are no sheets.
-        assert_eq!(mac_sheet_flag("56-new-archive-format"), Some("--sheet"));
-        assert_eq!(mac_sheet_flag("69-new-stream-created"), None);
-        assert_eq!(mac_sheet_flag("70-rar-entry-details"), None);
-        // The review is answered with Cancel, AppKit's second button, so
-        // nothing is written.
-        let sheet =
-            |answer: &str| json!({"default_button": "Use Eligible Items…", "answer": answer});
-        assert!(validate_sheet_buttons(&sheet("button 1"), "94-separate-streams-review").is_ok());
-        assert!(validate_sheet_buttons(&sheet("button 0"), "94-separate-streams-review").is_err());
-        let sheet =
-            |answer: &str| json!({"default_button": "Choose Destination…", "answer": answer});
-        assert!(validate_sheet_buttons(&sheet("button 1"), "155-created-links-review").is_ok());
-        assert!(validate_sheet_buttons(&sheet("button 0"), "155-created-links-review").is_err());
-    }
-
-    /// Scene 155 comes right after scene 94, from the same clean stream,
-    /// and before scene 70 opens its RAR in place of it.
-    #[test]
-    fn the_links_review_follows_the_separate_outputs_review() {
-        let position = |scene: &str| SCENES.iter().position(|(name, _)| *name == scene);
-        let links = position("155-created-links-review").unwrap();
-        assert_eq!(position("94-separate-streams-review"), Some(links - 1));
-        assert_eq!(position("70-rar-entry-details"), Some(links + 1));
-        assert!(alert_scene("155-created-links-review"));
-        assert!(!"155-created-links-review".contains("-new-archive-"));
-    }
-
-    #[test]
-    fn created_links_scene_needs_both_links_their_targets_and_the_warning() {
-        let [
-            (relative, _, relative_target),
-            (absolute, _, absolute_target),
-        ] = LINK_INPUT_LINKS;
-        let warning = format!(
-            "\"{LINK_INPUT}/{absolute}\" is a link to the absolute path \"{absolute_target}\". It is stored as it is, as tar stores it, so the archive shows a path of this computer. ArcForge's extraction does not create it as a link; other tools may, and it then points to that path on their system."
-        );
-        let mut review = json!({
-            "archive_open": true,
-            "archive_name": CREATED_STREAM,
-            "snapshot_id": "stream",
-            "document_dirty": false,
-            "staged_path": null,
-            "workspace_error": null,
-            "new_archive_review": {
-                "question": "Review New ZIP Archive",
-                "kind": "warning",
-                "detail": format!(
-                    "4 entries · 32 bytes · Deflate level 6 · ZIP64 when needed\nNo password.\nZIP write limits · No limits\n\n{warning}"
-                ),
-                "details": format!(
-                    "{LINK_INPUT}/\n{LINK_INPUT}/{absolute} · Link to {absolute_target} · absolute target · ZIP mode 0777\n{LINK_INPUT}/{relative} · Link to {relative_target} · ZIP mode 0777\n{LINK_INPUT}/readme.txt · ZIP mode 0644"
-                ),
-                "actions": ["Choose Destination…", "Add More Inputs…", "Options…"],
-                "options": ["Compression…", "Password…", "One ZIP per Input…", "ZIP Write Limits…"],
-            },
-        });
-        let scene = "155-created-links-review";
-        assert!(validate_alert_state(&review, scene).is_ok());
-        let without_warning = "4 entries · Deflate level 6 · ZIP64 when needed\nNo password.";
-        let mut rows_in_detail = review.clone();
-        rows_in_detail["new_archive_review"]["detail"] = json!(format!(
-            "{}\n\n{}",
-            review["new_archive_review"]["detail"].as_str().unwrap(),
-            review["new_archive_review"]["details"].as_str().unwrap()
-        ));
-        rows_in_detail["new_archive_review"]["details"] = json!(null);
-        assert!(validate_alert_state(&rows_in_detail, scene).is_ok());
-        for (pointer, invalid) in [
-            // The warning about the absolute link is in the review.
-            ("/new_archive_review/detail", json!(without_warning)),
-            // A folder whose links could not be made shows no link rows.
-            (
-                "/new_archive_review/details",
-                json!(format!(
-                    "{LINK_INPUT}/\n{LINK_INPUT}/readme.txt · ZIP mode 0644"
-                )),
-            ),
-            // The relative link has no warning, and the absolute one is marked.
-            (
-                "/new_archive_review/details",
-                json!(format!(
-                    "{LINK_INPUT}/{absolute} · Link to {absolute_target}\n{LINK_INPUT}/{relative} · Link to {relative_target} · absolute target\n{LINK_INPUT}/readme.txt"
-                )),
-            ),
-            ("/new_archive_review/kind", json!("question")),
-            (
-                "/new_archive_review/question",
-                json!("Review New TAR Archive"),
-            ),
-            (
-                "/new_archive_review/actions",
-                json!(["Use Eligible Items…", "Add More Inputs…", "Options…"]),
-            ),
-            ("/archive_name", json!("Field Notes.rar")),
-            ("/document_dirty", json!(true)),
-            ("/workspace_error", json!("failed")),
-        ] {
-            let mut changed = review.clone();
-            *changed.pointer_mut(pointer).unwrap() = invalid;
-            assert!(validate_alert_state(&changed, scene).is_err(), "{pointer}");
-        }
-        // Windows writes the title and buttons in sentence case.
-        review["os"] = json!("windows");
-        assert!(validate_alert_state(&review, scene).is_err());
-        review["new_archive_review"]["question"] = json!("Review new ZIP archive");
-        review["new_archive_review"]["actions"] =
-            json!(["Choose destination…", "Add more inputs…", "Options…"]);
-        review["new_archive_review"]["options"] = json!([
-            "Compression…",
-            "Password…",
-            "One ZIP per input…",
-            "ZIP write limits…"
-        ]);
-        assert!(validate_alert_state(&review, scene).is_ok());
-    }
-
     /// The harness writes the folder with its links, and scene 155's check
     /// notices a link that is no longer one.
     #[test]
@@ -8261,343 +7495,6 @@ mod tests {
         fs::write(input.join("latest"), LINK_INPUT_FILE.1).unwrap();
         assert!(!link_input_intact(directory).unwrap());
         fs::remove_dir_all(&folder).unwrap();
-    }
-
-    #[test]
-    fn separate_streams_scene_needs_the_skipped_folder_and_the_gzip_output() {
-        let mut review = json!({
-            "archive_open": true,
-            "archive_name": CREATED_STREAM,
-            "snapshot_id": "stream",
-            "document_dirty": false,
-            "staged_path": null,
-            "workspace_error": null,
-            "new_archive_review": {
-                "question": "Review New Compressed Files",
-                "kind": "warning",
-                "detail": format!(
-                    "1 entry · 26 bytes · {SEPARATE_STREAM_SETTINGS}\n1 item will be skipped.\n\nEach gzip file is verified and saved separately. If the operation stops, the files already saved stay in the destination folder.\n\nA selected folder is skipped: each gzip file holds one file. Choose ZIP Archives in Options…, Format… to include folders."
-                ),
-                "details": "Skipped input\n    Station Log/ · Skip · is a folder, and a compressed file holds one file\nAgenda.txt.gz\n    Agenda.txt",
-                "actions": ["Use Eligible Items…", "Add More Inputs…", "Options…"],
-                "options": ["Format…", "Compression…", "Combine in One ZIP…"],
-            },
-        });
-        assert!(alert_scene("94-separate-streams-review"));
-        assert!(validate_alert_state(&review, "94-separate-streams-review").is_ok());
-        for (pointer, invalid) in [
-            // The folder is listed as skipped and the review says why.
-            (
-                "/new_archive_review/details",
-                json!("Agenda.txt.gz\n    Agenda.txt"),
-            ),
-            (
-                "/new_archive_review/detail",
-                json!(format!(
-                    "1 entry · {SEPARATE_STREAM_SETTINGS}\n1 item will be skipped."
-                )),
-            ),
-            // One ZIP per output is another review.
-            (
-                "/new_archive_review/question",
-                json!("Review New ZIP Archives"),
-            ),
-            // Three actions at most besides Cancel (#502), and the type
-            // of each output first behind Options….
-            (
-                "/new_archive_review/actions",
-                json!([
-                    "Use Eligible Items…",
-                    "Choose Destination…",
-                    "Add More Inputs…",
-                    "Options…"
-                ]),
-            ),
-            (
-                "/new_archive_review/options",
-                json!(["Compression…", "Combine in One ZIP…"]),
-            ),
-            ("/archive_name", json!("Meeting Pack.zip")),
-            ("/document_dirty", json!(true)),
-        ] {
-            let mut changed = review.clone();
-            *changed.pointer_mut(pointer).unwrap() = invalid;
-            assert!(
-                validate_alert_state(&changed, "94-separate-streams-review").is_err(),
-                "{pointer}"
-            );
-        }
-        // Windows writes the title and buttons in sentence case.
-        review["os"] = json!("windows");
-        assert!(validate_alert_state(&review, "94-separate-streams-review").is_err());
-        review["new_archive_review"]["question"] = json!("Review new compressed files");
-        review["new_archive_review"]["actions"] =
-            json!(["Use eligible items…", "Add more inputs…", "Options…"]);
-        review["new_archive_review"]["options"] =
-            json!(["Format…", "Compression…", "Combine in one ZIP…"]);
-        assert!(validate_alert_state(&review, "94-separate-streams-review").is_ok());
-    }
-
-    #[test]
-    fn new_stream_scenes_need_the_xz_choices_and_the_verified_stream() {
-        let mut review = json!({
-            "archive_open": true,
-            "archive_name": "Meeting Pack.zip",
-            "snapshot_id": "created ZIP",
-            "document_dirty": false,
-            "staged_path": null,
-            "workspace_error": null,
-            "new_archive_review": {
-                "question": "Review New Compressed File",
-                "detail": format!("1 entry · 26 bytes · {STREAM_SETTINGS}\nEncryption is unavailable."),
-                "details": "Agenda.txt",
-                "actions": ["Choose Destination…", "Add More Inputs…", "Options…"],
-                "options": ["Compression…"],
-            },
-        });
-        assert!(validate_new_stream_state(&review, "68-new-stream-review").is_ok());
-        review["new_archive_review"]["details"] = json!("Agenda.txt · ZIP mode 0644");
-        assert!(validate_new_stream_state(&review, "68-new-stream-review").is_err());
-        review["new_archive_review"]["details"] = json!("Agenda.txt");
-        // A stream has no per-input layout, and the review offers three
-        // actions at most (#502).
-        review["new_archive_review"]["options"] = json!(["Compression…", "One ZIP per Input…"]);
-        assert!(validate_new_stream_state(&review, "68-new-stream-review").is_err());
-        review["new_archive_review"]["options"] = json!(["Compression…"]);
-        review["new_archive_review"]["actions"] = json!([
-            "Choose Destination…",
-            "Compression Options…",
-            "Add More Inputs…",
-            "Options…"
-        ]);
-        assert!(validate_new_stream_state(&review, "68-new-stream-review").is_err());
-        review["new_archive_review"]["actions"] =
-            json!(["Choose Destination…", "Add More Inputs…", "Options…"]);
-        review["new_archive_review"]["detail"] =
-            json!("1 entry · XZ level 6 · One file, without a ZIP");
-        assert!(validate_new_stream_state(&review, "68-new-stream-review").is_err());
-        review["new_archive_review"]["detail"] = json!(format!("1 entry · {STREAM_SETTINGS}"));
-        review["document_dirty"] = json!(true);
-        assert!(validate_new_stream_state(&review, "68-new-stream-review").is_err());
-
-        let mut created = json!({
-            "archive_open": true,
-            "archive_name": CREATED_STREAM,
-            "snapshot_id": "stream",
-            "document_dirty": false,
-            "staged_path": null,
-            "workspace_error": null,
-            "provider": "stream-rs",
-            "format": "xz",
-            "outline_rows": ["Agenda.txt"],
-            "entry_codec": "lzma2",
-            "entry_size_recorded": true,
-            "inspector_visible": true,
-            "inspector_tab": 1,
-            "format_details": ["Check: CRC-64 of each block"],
-            "workspace_status": "Created Agenda.txt.xz · 1 entry · 84 bytes",
-        });
-        assert!(validate_new_stream_state(&created, "69-new-stream-created").is_ok());
-        created["format_details"] = json!([]);
-        assert!(validate_new_stream_state(&created, "69-new-stream-created").is_err());
-        created["format_details"] = json!(["Check: CRC-64 of each block"]);
-        created["archive_name"] = json!(CREATED_ZIP);
-        assert!(validate_new_stream_state(&created, "69-new-stream-created").is_err());
-    }
-
-    #[test]
-    fn new_archive_error_needs_the_occupied_name_and_the_original_staged_path() {
-        let error = "destination already exists: /capture/Occupied.zip";
-        let mut scene = json!({
-            "os": "macos",
-            "archive_open": true,
-            "archive_name": "workspace-demo.zip",
-            "snapshot_id": "prior ZIP",
-            "document_dirty": true,
-            "staged_path": "Revised.txt",
-            "workspace_error": error,
-            "new_archive_review": {
-                "question": "Review New ZIP Archive",
-                "detail": format!("1 entry · Store · ZIP64 when needed\nNo password.\n{error}"),
-                "details": format!("Agenda.txt · 1970-01-01 00:16:40 UTC only · {AGENDA_SOURCE_LABEL} · ZIP mode {AGENDA_ZIP_MODE:04o}"),
-                "actions": ["Choose Destination…", "Add More Inputs…", "Options…"],
-                "options": ["Compression…", "Password…", "One ZIP per Input…", "ZIP Write Limits…"],
-            },
-        });
-        assert!(validate_new_archive_state(&scene, "59-new-archive-error").is_ok());
-        // Password must be available behind Options….
-        scene["new_archive_review"]["options"] =
-            json!(["Compression…", "One ZIP per Input…", "ZIP Write Limits…"]);
-        assert!(validate_new_archive_state(&scene, "59-new-archive-error").is_err());
-        scene["new_archive_review"]["options"] = json!([
-            "Compression…",
-            "Password…",
-            "One ZIP per Input…",
-            "ZIP Write Limits…"
-        ]);
-        scene["staged_path"] = json!("Other.txt");
-        assert!(validate_new_archive_state(&scene, "59-new-archive-error").is_err());
-        scene["staged_path"] = json!("Revised.txt");
-        scene["workspace_error"] = json!("destination already exists: /capture/Other.zip");
-        assert!(validate_new_archive_state(&scene, "59-new-archive-error").is_err());
-    }
-
-    /// Scene 56 is New Archive's save panel: the readiness record lists the
-    /// Format control's types with ZIP selected, and on macOS the sheet's
-    /// own pop-up must show the same (#502).
-    #[test]
-    fn the_new_archive_save_panel_offers_every_type_with_zip_selected() {
-        let streams = [
-            ("gzip", "gz"),
-            ("XZ", "xz"),
-            ("Zstandard", "zst"),
-            ("bzip2", "bz2"),
-            ("lzip", "lz"),
-            ("Brotli", "br"),
-            ("zlib", "zz"),
-        ];
-        let mut types: Vec<(String, String)> = [
-            ("ZIP archive", "zip"),
-            ("7z archive", "7z"),
-            ("RAR archive", "rar"),
-            ("CAB archive", "cab"),
-            ("WIM image", "wim"),
-            ("TAR archive", "tar"),
-        ]
-        .map(|(name, extension)| (name.to_owned(), extension.to_owned()))
-        .into();
-        types.extend(streams.iter().map(|(name, extension)| {
-            (
-                format!("TAR archive with {name}"),
-                format!("tar.{extension}"),
-            )
-        }));
-        types.extend(
-            streams
-                .iter()
-                .map(|(name, extension)| (format!("{name} file"), (*extension).to_owned())),
-        );
-        let formats: Vec<_> = types
-            .iter()
-            .map(|(name, extension)| json!({"name": name, "extension": extension}))
-            .collect();
-        let items: Vec<_> = types
-            .iter()
-            .map(|(name, extension)| format!("{name} (.{extension})"))
-            .collect();
-        let mut panel = json!({
-            "os": "macos",
-            "archive_open": true,
-            "archive_name": "workspace-demo.zip",
-            "snapshot_id": "prior ZIP",
-            "document_dirty": true,
-            "staged_path": "Revised.txt",
-            "workspace_error": null,
-            "native_picker_pending": true,
-            "native_picker_title": "Create Archive",
-            "new_archive_panel": {"name": "Agenda.txt.zip", "formats": formats, "selected": 0},
-            "native_panel": {"formats": items, "selected_format": "ZIP archive (.zip)"},
-        });
-        assert!(validate_new_archive_panel(&panel).is_ok());
-        for (pointer, wrong) in [
-            ("/native_picker_title", json!("Save ZIP As")),
-            ("/new_archive_panel/name", json!("Untitled.zip")),
-            ("/new_archive_panel/selected", json!(1)),
-            ("/new_archive_panel/formats", json!([])),
-            ("/native_panel/selected_format", json!("XZ file (.xz)")),
-            ("/native_panel/formats", json!(["ZIP archive (.zip)"])),
-            ("/document_dirty", json!(false)),
-            ("/workspace_error", json!("failed")),
-        ] {
-            let mut invalid = panel.clone();
-            *invalid.pointer_mut(pointer).unwrap() = wrong;
-            assert!(validate_new_archive_panel(&invalid).is_err(), "{pointer}");
-        }
-        // Only the Mac and Linux panels lack the self-extracting 7z.
-        let mut offering = panel.clone();
-        offering["new_archive_panel"]["formats"]
-            .as_array_mut()
-            .unwrap()
-            .insert(
-                2,
-                json!({"name": "Self-extracting 7z archive", "extension": "exe"}),
-            );
-        assert!(validate_new_archive_panel(&offering).is_err());
-        // Windows writes the panel's title in sentence case; the observer
-        // checks the dialog itself there. Its panel offers the
-        // self-extracting 7z after 7z (#120).
-        panel["os"] = json!("windows");
-        panel["staged_path"] = json!("Agenda.txt");
-        panel["native_picker_title"] = json!("Create archive");
-        assert!(validate_new_archive_panel(&panel).is_err());
-        offering["os"] = json!("windows");
-        offering["staged_path"] = json!("Agenda.txt");
-        assert!(validate_new_archive_panel(&offering).is_err());
-        offering["native_picker_title"] = json!("Create archive");
-        assert!(validate_new_archive_panel(&offering).is_ok());
-        let formats = offering["new_archive_panel"]["formats"]
-            .as_array_mut()
-            .unwrap();
-        let sfx = formats.remove(2);
-        formats.push(sfx);
-        assert!(validate_new_archive_panel(&offering).is_err());
-    }
-
-    /// Scenes 57, 66 and 67: Compression Options offers the ZIP's methods
-    /// only, and a level question shows at most three buttons besides
-    /// Cancel, the default level first (#502).
-    #[test]
-    fn method_and_level_questions_have_at_most_three_buttons() {
-        let method = json!({
-            "os": "linux",
-            "archive_open": true,
-            "archive_name": "workspace-demo.zip",
-            "snapshot_id": "prior ZIP",
-            "document_dirty": true,
-            "staged_path": "Agenda.txt",
-            "workspace_error": null,
-            "new_archive_review": {
-                "question": "Compression Method",
-                "actions": ["Deflate…", "Store"],
-            },
-        });
-        assert!(validate_new_archive_state(&method, "57-new-archive-method").is_ok());
-        let mut windows = method.clone();
-        windows["os"] = json!("windows");
-        windows["new_archive_review"]["question"] = json!("Compression method");
-        assert!(validate_new_archive_state(&windows, "57-new-archive-method").is_ok());
-        let mut old = method.clone();
-        old["new_archive_review"]["actions"] = json!([
-            "Deflate…",
-            "Store",
-            "RAR Archive…",
-            "7z Archive…",
-            "TAR Archive…",
-            "Single-File Formats…"
-        ]);
-        assert!(validate_new_archive_state(&old, "57-new-archive-method").is_err());
-
-        let detail = "Level 0 is fastest. Level 6, the default, gives the smallest files.";
-        let mut level = json!({
-            "os": "windows",
-            "archive_open": true,
-            "archive_name": CREATED_ZIP,
-            "snapshot_id": "created ZIP",
-            "document_dirty": false,
-            "staged_path": null,
-            "workspace_error": null,
-            "new_archive_review": {
-                "question": "XZ level",
-                "detail": detail,
-                "actions": ["Level 6", "Other levels…"],
-            },
-        });
-        assert!(validate_new_stream_state(&level, "66-new-stream-default-level").is_ok());
-        assert!(validate_new_stream_state(&level, "67-new-stream-level").is_err());
-        level["new_archive_review"]["actions"] = json!(["Level 0", "Level 1", "Other levels…"]);
-        assert!(validate_new_stream_state(&level, "67-new-stream-level").is_ok());
-        level["os"] = json!("macos");
-        assert!(validate_new_stream_state(&level, "67-new-stream-level").is_err());
     }
 
     #[test]
@@ -8781,7 +7678,7 @@ mod tests {
         fs::write(&path, &header).unwrap();
         assert!(native_png_dimensions(&path, alert_scene("60-new-archive-created")).is_err());
         assert_eq!(
-            native_png_dimensions(&path, alert_scene("57-new-archive-method")).unwrap(),
+            native_png_dimensions(&path, alert_scene(new_archive::NAME_SCENE)).unwrap(),
             [260, 222]
         );
         fs::remove_file(&path).unwrap();
@@ -9287,135 +8184,6 @@ mod tests {
             assert!(
                 validate_scene(&invalid, "71-rar-archive-info", None, [1280, 800]).is_err(),
                 "{key}"
-            );
-        }
-    }
-
-    #[test]
-    fn new_rar_scenes_require_the_solid_rar4_warning_and_the_open_rar() {
-        let warning = format!(
-            "{SOLID_RAR4_WARNING} No released libarchive reads them; a fix is proposed in libarchive pull request 3936."
-        );
-        let mut solid = json!({
-            "archive_open": true,
-            "archive_name": RAR_FIXTURE,
-            "snapshot_id": "rar",
-            "document_dirty": false,
-            "staged_path": null,
-            "workspace_error": null,
-            "new_archive_review": {
-                "question": "Solid Compression",
-                "detail": format!("A solid archive compresses the files together, so similar files take less space.\n\n{warning}"),
-                "details": null,
-                "actions": ["Not Solid", "Solid"],
-                "kind": "warning",
-            },
-        });
-        assert!(alert_scene("72-new-rar-solid"));
-        assert!(validate_alert_state(&solid, "72-new-rar-solid").is_ok());
-        for (pointer, value) in [
-            ("/new_archive_review/kind", json!("question")),
-            ("/new_archive_review/actions", json!(["Solid", "Not Solid"])),
-            (
-                "/new_archive_review/detail",
-                json!("A solid archive compresses the files together."),
-            ),
-            ("/archive_name", json!(CREATED_STREAM)),
-            ("/document_dirty", json!(true)),
-        ] {
-            let mut invalid = solid.clone();
-            *invalid.pointer_mut(pointer).unwrap() = value;
-            assert!(
-                validate_alert_state(&invalid, "72-new-rar-solid").is_err(),
-                "{pointer}"
-            );
-        }
-
-        // Scene 93: the review's options, three to a page (#502).
-        let mut options = solid.clone();
-        let page = &mut options["new_archive_review"];
-        page["question"] = json!("RAR Options");
-        page["detail"] = json!(format!(
-            "{RAR_SETTINGS}\nNo password.\n\nThe review shows the new settings before anything is written."
-        ));
-        page["actions"] = json!(["Compression…", "Password…", "More Options…"]);
-        page["kind"] = json!("question");
-        assert!(alert_scene("93-new-rar-options"));
-        assert!(validate_alert_state(&options, "93-new-rar-options").is_ok());
-        for (pointer, value) in [
-            (
-                "/new_archive_review/actions",
-                json!(["Compression…", "Password…", "Volumes…", "Recovery…"]),
-            ),
-            ("/new_archive_review/detail", json!("No password.")),
-            (
-                "/new_archive_review/question",
-                json!("Review New RAR Archive"),
-            ),
-            ("/archive_name", json!(CREATED_STREAM)),
-        ] {
-            let mut invalid = options.clone();
-            *invalid.pointer_mut(pointer).unwrap() = value;
-            assert!(
-                validate_alert_state(&invalid, "93-new-rar-options").is_err(),
-                "{pointer}"
-            );
-        }
-
-        let review = &mut solid["new_archive_review"];
-        review["question"] = json!("Review New RAR Archive");
-        review["detail"] = json!(format!(
-            "3 entries · 87 B · {RAR_SETTINGS}\nNo password.\n\nEach entry keeps its modification time and Unix permissions.\n\n{warning}"
-        ));
-        review["details"] = json!("Station Log/\nStation Log/notes.txt\nStation Log/readings.csv");
-        review["actions"] = json!(["Choose Destination…", "Add More Inputs…", "Options…"]);
-        review["options"] = json!(["Compression…", "Password…", "Volumes…", "Recovery…"]);
-        assert!(alert_scene("73-new-rar-review"));
-        assert!(validate_alert_state(&solid, "73-new-rar-review").is_ok());
-        for (pointer, value) in [
-            // A RAR review offers a password behind Options… and says
-            // there is none.
-            (
-                "/new_archive_review/options",
-                json!(["Compression…", "Volumes…", "Recovery…"]),
-            ),
-            // At most three actions besides Cancel (#502).
-            (
-                "/new_archive_review/actions",
-                json!([
-                    "Choose Destination…",
-                    "Compression Options…",
-                    "Password…",
-                    "Volumes…",
-                    "Recovery…",
-                    "Add More Inputs…"
-                ]),
-            ),
-            (
-                "/new_archive_review/detail",
-                json!(format!(
-                    "3 entries · 87 B · {RAR_SETTINGS}\nEncryption is unavailable.\n\nEach entry keeps its modification time and Unix permissions.\n\n{warning}"
-                )),
-            ),
-            (
-                "/new_archive_review/options",
-                json!(["Compression…", "One ZIP per Input…", "ZIP Write Limits…"]),
-            ),
-            (
-                "/new_archive_review/detail",
-                json!(format!(
-                    "3 entries · RAR 4 · Normal · RAR archive\n{warning}"
-                )),
-            ),
-            ("/new_archive_review/details", json!("Station Log/")),
-            ("/new_archive_review/kind", json!("question")),
-            ("/staged_path", json!("Revised.txt")),
-        ] {
-            let mut invalid = solid.clone();
-            *invalid.pointer_mut(pointer).unwrap() = value;
-            assert!(
-                validate_alert_state(&invalid, "73-new-rar-review").is_err(),
-                "{pointer}"
             );
         }
     }
@@ -11628,93 +10396,21 @@ mod tests {
         // The macOS metadata choice is asked in front of the TAR first.
         assert_eq!(names[tar + 1], "100-macos-metadata-choice");
         assert_eq!(
-            names[tar + 2..tar + 6],
-            [
-                "89-new-rar-recovery-record",
-                "90-new-rar-recovery-volumes",
-                "91-rebuild-volumes-check",
-                "92-repair-result"
-            ]
+            names[tar + 2..tar + 8],
+            new_archive::DARK_SCENES,
+            "the dark pages come before the light alerts"
         );
-        for scene in &names[tar + 1..tar + 6] {
-            assert!(alert_scene(scene), "{scene}");
-            assert!(!password_scene(scene) && !temporary_scene(scene), "{scene}");
-            assert_eq!(expected_theme(scene), "light");
+        for (at, name) in [
+            (tar + 8, "91-rebuild-volumes-check"),
+            (tar + 9, "92-repair-result"),
+        ] {
+            assert_eq!(names[at], name);
+            assert!(alert_scene(name), "{name}");
+            assert!(!password_scene(name) && !temporary_scene(name), "{name}");
+            assert_eq!(expected_theme(name), "light");
         }
         assert!(rar_recovery_scene("91-rebuild-volumes-check"));
         assert!(rar_recovery_scene("92-repair-result"));
-        assert!(!rar_recovery_scene("89-new-rar-recovery-record"));
-    }
-
-    #[test]
-    fn the_recovery_steps_require_the_record_and_volume_choices_over_the_tar() {
-        let mut record = json!({
-            "archive_open": true,
-            "archive_name": TAR_FIXTURE,
-            "snapshot_id": "tar",
-            "document_dirty": false,
-            "staged_path": null,
-            "workspace_error": null,
-            "new_archive_review": {
-                "question": "Recovery Record",
-                "detail": "A recovery record repairs damage of up to about its size with Archive > Repair Archive, as RAR repairs it. 3%, RAR's default, suits most archives; more protects against more damage and makes the archive that much larger. Each volume of a set gets its own.",
-                "details": null,
-                "actions": ["No Recovery Record", "3%", "Other Percentages…"],
-                "default_button": "No Recovery Record",
-                "kind": "question",
-            },
-        });
-        assert!(validate_alert_state(&record, "89-new-rar-recovery-record").is_ok());
-        // Windows writes the same step in sentence case (#502).
-        let mut windows = record.clone();
-        windows["os"] = json!("windows");
-        assert!(validate_alert_state(&windows, "89-new-rar-recovery-record").is_err());
-        windows["new_archive_review"]["question"] = json!("Recovery record");
-        windows["new_archive_review"]["actions"] =
-            json!(["No recovery record", "3%", "Other percentages…"]);
-        windows["new_archive_review"]["default_button"] = json!("No recovery record");
-        assert!(validate_alert_state(&windows, "89-new-rar-recovery-record").is_ok());
-        // Scene 89's step is not scene 90's, nor the solid question.
-        assert!(validate_alert_state(&record, "90-new-rar-recovery-volumes").is_err());
-        assert!(validate_alert_state(&record, "72-new-rar-solid").is_err());
-        let mut volumes = record.clone();
-        volumes["new_archive_review"] = json!({
-            "question": "Recovery Volumes",
-            "detail": "Recovery volumes are files named Archive.part01.rev and on, written beside the set. Each one rebuilds one missing or damaged volume with Archive > Rebuild Volumes, as RAR rebuilds them, so 10% of 20 volumes rebuilds any 2.",
-            "details": null,
-            "actions": [
-                "No Recovery Volumes",
-                "10% of the Volumes",
-                "Other Percentages…"
-            ],
-            "default_button": "No Recovery Volumes",
-            "kind": "question",
-        });
-        assert!(validate_alert_state(&volumes, "90-new-rar-recovery-volumes").is_ok());
-        for (scene, value) in [
-            ("89-new-rar-recovery-record", &mut record),
-            ("90-new-rar-recovery-volumes", &mut volumes),
-        ] {
-            for (pointer, wrong) in [
-                ("/archive_name", json!(RAR_FIXTURE)),
-                ("/snapshot_id", json!("")),
-                ("/document_dirty", json!(true)),
-                ("/staged_path", json!("Revised.txt")),
-                ("/workspace_error", json!("failed")),
-                ("/new_archive_review/kind", json!("warning")),
-                ("/new_archive_review/details", json!("Station Log/")),
-                ("/new_archive_review/actions", json!(["No Recovery Record"])),
-                ("/new_archive_review/default_button", json!("3%")),
-                ("/new_archive_review/detail", json!("Recovery.")),
-            ] {
-                let mut invalid = value.clone();
-                *invalid.pointer_mut(pointer).unwrap() = wrong;
-                assert!(
-                    validate_alert_state(&invalid, scene).is_err(),
-                    "{scene} {pointer}"
-                );
-            }
-        }
     }
 
     fn recovery_alert_scenes() -> [(&'static str, Value); 2] {
@@ -11812,8 +10508,6 @@ mod tests {
         canceled["recovery_alert"]["dismiss"] = json!("Cancel");
         assert!(validate_alert_state(&canceled, "92-repair-result").is_err());
         for (scene, answer, wrong) in [
-            ("89-new-rar-recovery-record", "button 1", "button 2"),
-            ("90-new-rar-recovery-volumes", "button 1", "button 0"),
             ("91-rebuild-volumes-check", "button 1", "button 0"),
             ("92-repair-result", "button 0", "button 1"),
         ] {

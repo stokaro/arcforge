@@ -1067,6 +1067,8 @@ const BEHIND_OTHER_DATA: &str = "has an archive behind other data, which is not 
 
 /// How much of data without a signature is searched for an archive.
 const SEARCHED: u64 = 16 * 1024 * 1024;
+/// How many streams in it are decoded for that.
+const LOOKED_AT: u32 = 100;
 
 /// What is at `start`, where the file has `head`. A whole archive can be lost here
 /// without a word, so only data that decodes well, or that looks like nothing that
@@ -1095,11 +1097,21 @@ fn rest_of(opening: &Opening<'_>, start: u64, head: &[u8]) -> Result<Rest, Archi
             return Ok(false);
         };
         tried += 1;
-        // So many signatures are no accident either.
-        Ok(tried > 100 || starts_archive(opening, start + at, format)?)
+        if tried > LOOKED_AT {
+            return Ok(true);
+        }
+        // Other data can look like the signature of a stream, so damage says nothing.
+        match rest_of_stream(opening, start + at, format) {
+            Ok(rest) => Ok(matches!(rest, Rest::Archive(_) | Rest::Unread(..))),
+            Err(error) if told_at_end(&error) => Ok(false),
+            Err(error) => Err(error),
+        }
     })?;
     Ok(if found.header || found.last {
         unread("CPIO")
+    } else if tried > LOOKED_AT {
+        let many = "has many compressed streams that were not all looked at";
+        Rest::Unread(many.into(), None)
     } else if found.stream {
         Rest::Unread(BEHIND_OTHER_DATA.into(), None)
     } else {
@@ -1144,25 +1156,6 @@ fn rest_of_stream(
 fn stream_part(opening: &Opening<'_>, start: u64, format: StreamFormat) -> Part {
     let length = opening.length - start;
     Part::encoded(Window { start, length }, vec![Layer::Stream(format)])
-}
-
-/// Whether the stream at `start` begins with an archive. Other data can look like the
-/// signature of one.
-fn starts_archive(
-    opening: &Opening<'_>,
-    start: u64,
-    format: StreamFormat,
-) -> Result<bool, ArchiveError> {
-    let read = || {
-        let mut input = opening.open(&stream_part(opening, start, format))?;
-        let mut input = Returned::new(input.input());
-        input.skip_zeros(&mut |input| opening.report(input, true))?;
-        Ok(looks_like_header(input.peek(HEAD)?))
-    };
-    match read() {
-        Err(error) if told_at_end(&error) => Ok(false),
-        result => result,
-    }
 }
 
 /// The format of the stream that `head` starts.

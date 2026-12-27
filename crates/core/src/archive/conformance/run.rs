@@ -15,12 +15,12 @@ use crate::archive::tar::{TarVariant, TarWriteOptions};
 use crate::archive::wim::WimWriteOptions;
 use crate::archive::{
     AppleDoubleChoice, AppleDoubleResult, AppleDoubleSkip, ArchiveCapability, ArchiveEdits,
-    ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken, CreateFormat,
-    CreateOptions, EntryKind, EntryLink, ExtractionLimits, ExtractionOptions, ExtractionReport,
-    ExtractionSelection, FilenamePolicy, InputLimits, IntegrityMode, InventoryError,
-    NO_STAGED_FILES, NameChoice, NewArchiveEncryption, Renames, SaveTarget, SkipReason,
-    StreamLimits, Utf8Conversions, archive_properties, create_archive_encrypted, diagnose_open,
-    entry_properties, export_entry, extract_archive_with, message_files,
+    ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken,
+    CreateFormat, CreateOptions, EntryKind, EntryLink, ExtractionLimits, ExtractionOptions,
+    ExtractionReport, ExtractionSelection, FilenamePolicy, InputLimits, IntegrityMode,
+    InventoryError, NO_STAGED_FILES, NameChoice, NewArchiveEncryption, Renames, SaveTarget,
+    SkipReason, StreamLimits, Utf8Conversions, archive_properties, clock, create_archive_encrypted,
+    diagnose_open, entry_properties, export_entry, extract_archive_with, message_files,
     open_archive_with_password, plan_new_archive_inputs, preview_entry, save_archive, scan_entries,
     test_archive, write_archive_inventory,
 };
@@ -30,7 +30,7 @@ use crate::archive::support::inputs::case_definition;
 use super::manifest::{
     EntryPoint, ExpectedEntry, Fixture, Manifest, Negative, Write, sha256, source_bytes,
 };
-use super::mutate::apply;
+use super::mutate::{Mutation, apply};
 use super::readers::{Attempt, ReadEntry, read_with, tree};
 use super::report::{Case, Outcome, ReaderOutcome};
 
@@ -1636,4 +1636,150 @@ fn escapes(scratch: &Scratch, inputs: &[&str]) -> Vec<String> {
         .filter(|name| !inputs.contains(&name.as_str()) && name != "out")
         .map(|name| format!("{name} appeared beside the destination"))
         .collect()
+}
+
+/// Extract `fixture` with its metadata, and compare the time of each file and
+/// folder with the one that the list shows. Returns how many had a time.
+pub(super) fn restored_times(manifest: &Manifest, fixture: &Fixture) -> Result<usize, String> {
+    let scratch = Scratch::new(&fixture.id);
+    let path = scratch.path(&fixture.name);
+    fs::write(&path, manifest.bytes(fixture)).unwrap();
+    write_sidecars(fixture, &scratch).map_or(Ok(()), Err)?;
+    let cancel = CancellationToken::new();
+    let secret = password(fixture.password.as_deref());
+    let snapshot =
+        open(&path, fixture, secret.as_ref(), &cancel).map_err(|error| error.to_string())?;
+    let shown = |entry: &ArchiveEntry| {
+        let time = entry.modified_time;
+        let local = || time.dos_seconds.and_then(clock::from_local);
+        time.utc_seconds.or_else(local)
+    };
+    if !snapshot.entries.iter().any(|entry| shown(entry).is_some()) {
+        return Ok(0);
+    }
+    let output = scratch.path("times");
+    let options = ExtractionOptions {
+        preserve_metadata: true,
+        apple_double: AppleDoubleChoice::Keep,
+        ..ExtractionOptions::default()
+    };
+    let limits = ExtractionLimits::default();
+    let all = ExtractionSelection::All;
+    let report = extract_archive_with(
+        &snapshot,
+        &all,
+        &output,
+        &options,
+        &limits,
+        &cancel,
+        &mut |_| {},
+    )
+    .map_err(|error| error.to_string())?;
+    let mut compared = 0;
+    // The last entry with a path is the one that is there.
+    let entries: BTreeMap<_, _> = (snapshot.entries.iter())
+        .filter(|entry| matches!(entry.kind, EntryKind::File | EntryKind::Directory))
+        .map(|entry| (entry_path(&entry.name.display), entry))
+        .collect();
+    for (name, entry) in entries {
+        let Some(seconds) = shown(entry) else {
+            continue;
+        };
+        let written = output.join(&name);
+        let Ok(metadata) = fs::symlink_metadata(&written) else {
+            continue;
+        };
+        let modified = metadata.modified().unwrap();
+        let found = match modified.duration_since(std::time::UNIX_EPOCH) {
+            Ok(since) => since.as_secs() as i64,
+            Err(before) => -(before.duration().as_secs() as i64),
+        };
+        if found != seconds {
+            return Err(format!(
+                "{name} is of {found}, and the list says {seconds}: {:?}",
+                report.warnings
+            ));
+        }
+        compared += 1;
+    }
+    Ok(compared)
+}
+
+/// Open and test a copy of `fixture` with a few changed bytes, as `seed` says. The
+/// answer does not matter, only that there is one.
+pub(super) fn read_changed(manifest: &Manifest, fixture: &Fixture, seed: u64) {
+    let mut state = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+    let mut random = |below: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state >> 11) as usize % below.max(1)
+    };
+    let mut bytes = manifest.bytes(fixture);
+    // Lengths and counts are near the start or the end of most files.
+    let length = bytes.len();
+    for _ in 0..1 + random(3) {
+        let at = match random(4) {
+            0 => random(length.min(64)),
+            1 => random(length.min(1024)),
+            2 => length - 1 - random(length.min(256)),
+            _ => random(length),
+        };
+        let field = &mut bytes[at..length.min(at + [1, 1, 2, 4, 8][random(5)])];
+        match random(5) {
+            0 => field.fill(0),
+            1 => field.fill(0xff),
+            2 => field[0] = field[0].wrapping_add(1),
+            3 => field[0] = field[0].wrapping_sub(1),
+            _ => field.iter_mut().for_each(|byte| *byte = random(256) as u8),
+        }
+    }
+    if random(8) == 0 {
+        bytes.truncate(random(length));
+    }
+    // With the right checksums the change gets further.
+    if random(2) == 0
+        && let Some(kind) = match fixture.format.as_str() {
+            "7z" | "deb" | "lha" | "arj" | "wim" => Some(fixture.format.clone()),
+            "rar" => Some("rar5".to_owned()),
+            format if format.starts_with("tar") => Some("tar".to_owned()),
+            _ => None,
+        }
+    {
+        let sealed =
+            std::panic::catch_unwind(|| apply("", bytes.clone(), &[Mutation::Reseal(kind)]));
+        bytes = sealed.unwrap_or(bytes);
+    }
+    let scratch = Scratch::new(&fixture.id);
+    let path = scratch.path(&fixture.name);
+    fs::write(&path, bytes).unwrap();
+    let _ = write_sidecars(fixture, &scratch);
+    let cancel = CancellationToken::new();
+    let secret = password(fixture.password.as_deref());
+    let limits = StreamLimits {
+        operation_timeout: std::time::Duration::from_secs(10),
+        max_total_bytes: 64 << 20,
+        ..StreamLimits::user_started()
+    };
+    let policy = FilenamePolicy::default();
+    let usual = open_archive_with_password(
+        &path,
+        &policy,
+        &ArchiveLimits::default(),
+        &cancel,
+        secret.as_ref(),
+    );
+    for snapshot in [usual, open(&path, fixture, secret.as_ref(), &cancel)]
+        .into_iter()
+        .flatten()
+    {
+        let _ = test_archive(
+            &snapshot,
+            &BTreeSet::new(),
+            IntegrityMode::Test,
+            &limits,
+            &cancel,
+            &mut |_| {},
+        );
+    }
 }

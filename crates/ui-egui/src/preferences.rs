@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use arcforge_core::access::RecentArchiveBookmark;
 use arcforge_core::activity::ActivityRetention;
 use arcforge_core::archive::credentials::{CredentialId, CredentialKey, RememberedPasswords};
-use arcforge_core::archive::preset::{PasswordPolicy, Preset, PresetKind};
+use arcforge_core::archive::preset::{CreatePreset, PasswordPolicy, Preset, PresetKind};
 use arcforge_core::archive::{AppleDoubleChoice, ArchiveError, FilterRules, escape_display};
 use arcforge_core::jobs::JobConcurrency;
 use arcforge_core::settings::{
@@ -68,6 +68,8 @@ pub(super) enum Change {
     },
     FoldersFirst(bool),
     ZipWriteProfile(ZipWriteProfile),
+    /// What the next New Archive starts with.
+    LastNewArchive(Box<CreatePreset>),
     AppleDouble(AppleDoublePolicy),
     Window(WindowSize),
     Favorites(Vec<FavoritePlace>),
@@ -238,6 +240,7 @@ impl Change {
             }
             Self::FoldersFirst(value) => settings.set_folders_first(*value),
             Self::ZipWriteProfile(profile) => settings.set_zip_write_profile(*profile),
+            Self::LastNewArchive(choices) => settings.set_last_new_archive((**choices).clone()),
             Self::AppleDouble(policy) => settings.set_apple_double(*policy),
             Self::Window(size) => settings.set_window_size(*size),
             Self::Favorites(places) => settings.set_favorite_places(places),
@@ -293,6 +296,7 @@ impl Change {
             Self::ArchiveColumns { .. } => "archive columns",
             Self::FoldersFirst(_) => "folder ordering",
             Self::ZipWriteProfile(_) => "ZIP write limits",
+            Self::LastNewArchive(_) => "choices for new archives",
             Self::AppleDouble(_) => "choice for macOS metadata in archives",
             Self::Window(_) => "window size",
             Self::Favorites(_) => "Favorites",
@@ -829,9 +833,7 @@ pub(super) fn write_limit_error(error: &ArchiveError) -> String {
     let message = super::native_path::archive_error(error);
     match error {
         ArchiveError::LimitExceeded(reason) if reason.ends_with("would require ZIP64") => {
-            format!(
-                "{message}. In the review, choose Options…, Compression… and Automatic to allow ZIP64."
-            )
+            format!("{message}. Allow ZIP64 under Advanced on the page Compression.")
         }
         ArchiveError::LimitExceeded(_) => {
             format!(

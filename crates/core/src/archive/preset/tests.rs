@@ -7,7 +7,9 @@ use crate::archive::credentials::StoreKind;
 use crate::archive::post_action::{ProgramAction, ProgramArgument, SourceAction};
 use crate::archive::rar::RarVersion;
 use crate::archive::stream::StreamFormat;
-use crate::archive::{AppleDoubleChoice, FilterRule, TextRule, TextTest};
+use crate::archive::{
+    AppleDoubleChoice, FilterRule, TextRule, TextTest, VolumeKind, VolumeOptions,
+};
 use crate::settings::{Settings, ZipWriteProfile};
 
 const SECRET: &str = "correct horse battery staple";
@@ -29,6 +31,7 @@ fn every_create_setting() -> CreatePreset {
         threads: None,
         solid_block_size: None,
         volume_size: Some(100_000_000),
+        volume_kind: None,
         recovery_record: Some(5),
         recovery_volumes: Some(RarRecoveryVolumes::Percent(10)),
         outputs: Some(CreateOutputs::One),
@@ -243,6 +246,14 @@ fn what_is_not_a_preset_is_refused_with_the_setting() {
             json!({"version": 1, "kind": "create", "after": {"version": 1, "shell": "x"}}),
             "after",
         ),
+        (
+            json!({"version": 3, "kind": "create", "volume_size": 100_000, "volume_kind": "numbered"}),
+            "version 4",
+        ),
+        (
+            json!({"version": 4, "kind": "create", "volume_size": 100_000, "volume_kind": "split"}),
+            "native, numbered",
+        ),
     ] {
         match Preset::from_value(&stored) {
             Err(PresetError::Invalid { reason: said }) => {
@@ -252,8 +263,8 @@ fn what_is_not_a_preset_is_refused_with_the_setting() {
         }
     }
     assert_eq!(
-        Preset::from_value(&json!({"version": 4, "kind": "sync", "new": true})),
-        Err(PresetError::NewerVersion { version: 4 })
+        Preset::from_value(&json!({"version": 5, "kind": "sync", "new": true})),
+        Err(PresetError::NewerVersion { version: 5 })
     );
 }
 
@@ -548,11 +559,37 @@ fn a_setting_that_cannot_be_used_is_named_before_the_work() {
         ),
         (
             CreatePreset {
-                volume_size: Some(1 << 20),
+                volume_size: Some(1 << 10),
                 ..empty()
             },
             PresetSetting::VolumeSize,
-            "option of RAR",
+            "at least 64 KiB",
+        ),
+        (
+            CreatePreset {
+                volume_size: Some(5 << 30),
+                ..empty()
+            },
+            PresetSetting::VolumeSize,
+            "numbered parts",
+        ),
+        (
+            CreatePreset {
+                volume_kind: Some(VolumeKind::Numbered),
+                ..empty()
+            },
+            PresetSetting::VolumeKind,
+            "need a volume size",
+        ),
+        (
+            CreatePreset {
+                format: Some(PresetFormat::SevenZip),
+                volume_size: Some(1 << 20),
+                volume_kind: Some(VolumeKind::Native),
+                ..empty()
+            },
+            PresetSetting::VolumeKind,
+            "option of ZIP",
         ),
         (
             CreatePreset {
@@ -1034,7 +1071,7 @@ fn a_file_that_is_no_preset_file_is_refused_whole() {
         (
             json!({"version": 1, "presets": [good, {
                 "name": "Later",
-                "preset": {"version": 4, "kind": "create"},
+                "preset": {"version": 5, "kind": "create"},
             }]})
             .to_string(),
             "newer ArcForge",
@@ -1322,13 +1359,6 @@ fn compression_controls_reject_values_the_writer_cannot_apply() {
         },
         S::SolidBlockSize,
     );
-    check(
-        CreatePreset {
-            volume_size: Some(1_000_000),
-            ..seven
-        },
-        S::VolumeSize,
-    );
 }
 
 #[test]
@@ -1419,4 +1449,94 @@ fn a_name_pattern_checks_a_real_fallback_stem_only_after_source_selection() {
             .any(|issue| issue.setting == PresetSetting::NamePattern)
     );
     assert_eq!(cross_folder.destination, Destination::Ask);
+}
+
+/// The volumes of a preset for each format, and what an older ArcForge made
+/// of them: a preset for RAR stays one it reads, any other has the version
+/// that says it is too new.
+#[test]
+fn a_preset_writes_every_format_in_volumes() {
+    let resolved = |values: &CreatePreset| {
+        let resolved = resolve_create(&create(values, &[]), &Settings::default());
+        assert!(
+            resolved.static_problems().is_empty(),
+            "{:?}",
+            resolved.static_problems()
+        );
+        resolved
+    };
+    let size = 100_000_000;
+    let of = |kind| Some(VolumeOptions { size, kind });
+    for (format, volume_kind, version, volumes) in [
+        (None, None, 4, of(VolumeKind::Native)),
+        (
+            Some(PresetFormat::Zip),
+            Some(VolumeKind::Numbered),
+            4,
+            of(VolumeKind::Numbered),
+        ),
+        (
+            Some(PresetFormat::SevenZip),
+            None,
+            4,
+            of(VolumeKind::Numbered),
+        ),
+        (
+            Some(PresetFormat::Tar(None)),
+            None,
+            4,
+            of(VolumeKind::Numbered),
+        ),
+        (
+            Some(PresetFormat::Rar(RarVersion::Rar5)),
+            None,
+            1,
+            of(VolumeKind::Native),
+        ),
+    ] {
+        let values = CreatePreset {
+            format,
+            volume_size: Some(size),
+            volume_kind,
+            ..CreatePreset::default()
+        };
+        let stored = Preset::Create(values.clone()).to_value();
+        assert_eq!(stored["version"], version, "{stored}");
+        assert_eq!(
+            Preset::from_value(&stored),
+            Ok(Preset::Create(values.clone()))
+        );
+        let plan = resolved(&values);
+        assert_eq!(plan.options.volumes(), volumes, "{stored}");
+        let of_options = CreatePreset::of(&plan.options);
+        assert_eq!(of_options.volume_size, Some(size));
+        assert_eq!(
+            of_options.volume_kind.is_some(),
+            format.unwrap_or_default() == PresetFormat::Zip
+        );
+        let shown = |setting| {
+            plan.values
+                .iter()
+                .find(|value| value.setting == setting)
+                .map(|value| value.text.clone())
+        };
+        assert_eq!(shown(PresetSetting::VolumeSize).as_deref(), Some("100 MB"));
+    }
+    // A preset from before has no word of the kind.
+    let old = json!({"version": 1, "kind": "create", "format": "rar", "volume_size": 5000});
+    let Ok(Preset::Create(values)) = Preset::from_value(&old) else {
+        panic!("an old preset is read");
+    };
+    assert_eq!(
+        resolved(&values)
+            .options
+            .volumes()
+            .map(|volumes| volumes.size),
+        Some(5000)
+    );
+    // Another format for one operation does not take the size along.
+    let mut request = create(&values, &[]);
+    request.explicit.format = Some(PresetFormat::Zip);
+    let other = resolve_create(&request, &Settings::default());
+    assert_eq!(other.options.volumes(), None);
 }

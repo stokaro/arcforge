@@ -861,7 +861,7 @@ fn text_extent(
 
 /// The text of a password edit, copied without a reallocation that would
 /// leave a copy behind; the UTF-16 buffer is overwritten.
-fn take_text(edit: HWND) -> String {
+pub(super) fn take_text(edit: HWND) -> String {
     // SAFETY: `edit` is the dialog's edit control, read on its thread.
     let length = unsafe { GetWindowTextLengthW(edit) };
     let Ok(length) = usize::try_from(length) else {
@@ -887,7 +887,7 @@ fn take_text(edit: HWND) -> String {
 /// Overwrite an edit's text with spaces of the same length, then empty it
 /// and its undo buffer. The control's memory belongs to Windows, so this
 /// is the most the dialog can do.
-fn scrub(edit: HWND) {
+pub(super) fn scrub(edit: HWND) {
     // SAFETY: `edit` is the dialog's edit control, on its thread.
     let length = unsafe { GetWindowTextLengthW(edit) };
     if let Ok(length @ 1..) = usize::try_from(length) {
@@ -907,7 +907,7 @@ fn scrub(edit: HWND) {
 }
 
 /// Zero `units` with writes the optimizer keeps.
-fn wipe(units: &mut [u16]) {
+pub(super) fn wipe(units: &mut [u16]) {
     for unit in units.iter_mut() {
         // SAFETY: `unit` is an exclusive reference to an initialized u16.
         unsafe { std::ptr::write_volatile(unit, 0) };

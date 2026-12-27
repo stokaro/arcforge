@@ -4,12 +4,23 @@
 
 use arcforge_core::BuildVariant;
 use arcforge_core::archive::preset::PresetKind;
+use arcforge_core::archive::rar::{RarVersion, RarWriteOptions};
+use arcforge_core::archive::sevenz::SevenZipWriteOptions;
+use arcforge_core::archive::stream::{StreamFormat, StreamWriteOptions};
+use arcforge_core::archive::tar::{TarVariant, TarWriteOptions};
+use arcforge_core::archive::wim::WimWriteOptions;
+use arcforge_core::archive::{
+    BatchOutput, CreateFormat, CreateOptions, InputLimits, StreamLimits, VolumeKind, VolumeOptions,
+    create_archive_files, plan_create_batch_with_names, plan_new_archive_inputs,
+};
 
 use super::drag_targets::Frames;
 use super::*;
 use crate::WorkspaceCommand as C;
 use crate::edits::EditAction;
-use crate::row_menu::MenuEntry;
+use crate::jobs::Task;
+use crate::new_archive::CreationPlan;
+use crate::row_menu::{MenuCommand, MenuEntry};
 
 const SIZE: egui::Vec2 = egui::vec2(1300.0, 780.0);
 
@@ -475,5 +486,402 @@ fn the_native_archive_drag_obeys_the_editions_transfer_capability() {
     ] {
         workspace.edition = edition;
         assert_eq!(workspace.can_begin_archive_drag(), available, "{edition:?}");
+    }
+}
+
+/// Each format in several files, as the full edition writes it.
+fn sets() -> Vec<(&'static str, CreateOptions)> {
+    use arcforge_core::archive::MIN_VOLUME_SIZE as SIZE;
+    let rar = |version| {
+        CreateFormat::Rar(RarWriteOptions {
+            version,
+            level: 1,
+            solid: false,
+            volume_size: Some(SIZE),
+            recovery_record: None,
+            recovery_volumes: None,
+        })
+    };
+    let stream = StreamWriteOptions {
+        format: StreamFormat::Gzip,
+        level: 1,
+    };
+    let tar = |compression| {
+        CreateFormat::Tar(TarWriteOptions {
+            variant: TarVariant::Pax,
+            compression,
+        })
+    };
+    let numbered = VolumeKind::Numbered;
+    [
+        ("a.zip", CreateFormat::Zip, Some(VolumeKind::Native)),
+        ("b.zip", CreateFormat::Zip, Some(numbered)),
+        (
+            "a.7z",
+            CreateFormat::SevenZip(SevenZipWriteOptions::level(1)),
+            Some(numbered),
+        ),
+        ("a.tar", tar(None), Some(numbered)),
+        ("a.tar.gz", tar(Some(stream)), Some(numbered)),
+        ("a.cab", CreateFormat::Cab, Some(numbered)),
+        (
+            "a.wim",
+            CreateFormat::Wim(WimWriteOptions::default()),
+            Some(numbered),
+        ),
+        ("noise.bin.gz", CreateFormat::Stream(stream), Some(numbered)),
+        ("a.rar", rar(RarVersion::Rar5), None),
+        ("old.rar", rar(RarVersion::Rar4), None),
+    ]
+    .into_iter()
+    .map(|(name, format, kind)| {
+        let options = CreateOptions {
+            format,
+            volumes: kind.map(|kind| VolumeOptions { size: SIZE, kind }),
+            ..CreateOptions::default()
+        };
+        (name, options)
+    })
+    .collect()
+}
+
+/// A file that needs several volumes, and the plans of an archive of it.
+fn planned(fixture: &Fixture) -> (Vec<u8>, [CreationPlan; 2]) {
+    let mut state = 0x2545_f491_u32;
+    let noise: Vec<u8> = (0..200_000)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state as u8
+        })
+        .collect();
+    let file = fixture.directory.join("noise.bin");
+    fs::write(&file, &noise).unwrap();
+    let limits = InputLimits::default();
+    let cancel = CancellationToken::new();
+    let files = [file];
+    let one = plan_new_archive_inputs(&files, &limits, &cancel).unwrap();
+    let each = plan_create_batch_with_names(&files, BatchOutput::Zip, None, None, &limits, &cancel);
+    (
+        noise,
+        [
+            CreationPlan::Combined(Arc::new(one)),
+            CreationPlan::Separate(Arc::new(each.unwrap())),
+        ],
+    )
+}
+
+/// An archive in several files is a part of the full edition, in every
+/// format: the check before the worker refuses each task that writes one.
+#[test]
+fn no_task_writes_an_archive_in_several_files() {
+    let fixture = Fixture::new(b"unused.txt");
+    let (_, plans) = planned(&fixture);
+    for (name, options) in sets() {
+        for inputs in &plans {
+            let tasks = |options: &CreateOptions| {
+                [
+                    Task::CheckCreation {
+                        inputs: inputs.clone(),
+                        options: options.clone(),
+                        encrypted: false,
+                        place: None,
+                    },
+                    Task::Create {
+                        inputs: inputs.clone(),
+                        destination: fixture.directory.join(name),
+                        options: options.clone(),
+                        protection: crate::new_archive::Protection::none(),
+                        mode: ViewMode::Outline,
+                        after: None,
+                    },
+                ]
+            };
+            for task in tasks(&options) {
+                let error = crate::edition::check(BuildVariant::Free, &task).unwrap_err();
+                assert!(
+                    error.to_string().contains("this edition"),
+                    "{name}: {error}"
+                );
+                crate::edition::check(BuildVariant::Full, &task).unwrap();
+            }
+            // As one file, the free edition writes the formats it has.
+            let mut one = options.clone();
+            one.volumes = None;
+            if BuildVariant::Free.creates(one.format) {
+                for task in tasks(&one) {
+                    crate::edition::check(BuildVariant::Free, &task).unwrap();
+                }
+            }
+        }
+    }
+}
+
+/// The commands that a menu offers now, with those of its submenus.
+fn offered(entries: &[MenuEntry]) -> Vec<MenuCommand> {
+    let mut commands = Vec::new();
+    for entry in entries {
+        match entry {
+            MenuEntry::Item {
+                enabled: true,
+                command,
+                ..
+            } => commands.push(command.clone()),
+            MenuEntry::Submenu {
+                enabled: true,
+                entries,
+                ..
+            } => commands.extend(offered(entries)),
+            _ => {}
+        }
+    }
+    commands
+}
+
+/// It says why such an archive is read-only where it says it of the others,
+/// and no menu offers a change of what is in it.
+#[test]
+fn an_archive_in_several_files_says_why_nothing_changes_it() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let (_, [plan, _]) = planned(&fixture);
+    let CreationPlan::Combined(inputs) = plan else {
+        unreachable!("the first plan is one archive")
+    };
+    let editable = ["a.zip", "b.zip", "a.tar", "a.tar.gz"];
+    for (name, options) in sets()
+        .into_iter()
+        .filter(|(name, _)| editable.contains(name))
+    {
+        let created = create_archive_files(
+            &inputs,
+            &fixture.directory.join(name),
+            &options,
+            None,
+            &StreamLimits::user_started(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        let mut workspace = opened(&created.report.volumes[0], &context);
+        workspace.select_row(0, egui::Modifiers::NONE);
+        let document = workspace.document.clone().unwrap();
+        let reasons = crate::unavailable_reasons(document.snapshot.capabilities());
+        let [reason] = &reasons[..] else {
+            panic!("{name}: {reasons:?}");
+        };
+        // Every edition only reads a split ZIP, and that reason comes first.
+        let why = match name {
+            "a.zip" => "This ZIP archive is split into",
+            _ => "This edition of ArcForge reads an archive in several files",
+        };
+        assert!(reason.starts_with(why), "{name}: {reason}");
+        assert!(reason.contains("does not change it"), "{name}: {reason}");
+        let state = workspace.toolbar_state();
+        assert!(
+            !state.can_edit_comment && !state.can_change_password,
+            "{name}"
+        );
+        for entries in [
+            workspace.desktop_menus(),
+            workspace.background_menu(),
+            workspace.row_menu(&document, &RowKey::Entry(0)),
+        ] {
+            for command in offered(&entries) {
+                let changes = matches!(
+                    &command,
+                    MenuCommand::Workspace(
+                        C::DeleteSelected
+                            | C::RenameSelected
+                            | C::NewFolder
+                            | C::AddFiles(_)
+                            | C::AddFolder(_)
+                            | C::Cut
+                            | C::Paste
+                            | C::Undo
+                            | C::Redo
+                            | C::Save
+                            | C::SaveAs
+                            | C::ArchivePassword
+                            | C::ConvertFilenamesToUtf8
+                            | C::PortableCleanup
+                            | C::ConvertArchive
+                            | C::ToggleDirectMode
+                    )
+                );
+                assert!(!changes, "{name}: {command:?}");
+            }
+        }
+    }
+}
+
+/// It reads such an archive like any other, and does not change it.
+#[test]
+fn an_archive_in_several_files_opens_and_extracts_and_nothing_changes_it() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let (noise, [plan, _]) = planned(&fixture);
+    let CreationPlan::Combined(inputs) = plan else {
+        unreachable!("the first plan is one archive")
+    };
+    for (name, options) in sets() {
+        let created = create_archive_files(
+            &inputs,
+            &fixture.directory.join(name),
+            &options,
+            None,
+            &StreamLimits::user_started(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        let volumes = created.report.volumes;
+        assert!(volumes.len() > 2, "{name}");
+        for volume in [&volumes[0], &volumes[volumes.len() - 1]] {
+            let mut workspace = opened(volume, &context);
+            workspace.select_row(0, egui::Modifiers::NONE);
+            let state = workspace.toolbar_state();
+            assert!(state.can_extract_all && state.can_test, "{name}");
+            assert!(!state.can_delete && !state.can_add, "{name}");
+            assert!(!state.can_save && !state.can_save_as, "{name}");
+            let capabilities = workspace.document.as_ref().unwrap().snapshot.capabilities();
+            assert!(
+                capabilities.read_only.is_some() || name == "noise.bin.gz",
+                "{name}"
+            );
+            workspace.edit(
+                EditAction::Delete {
+                    ids: BTreeSet::from([0]),
+                    folders: BTreeSet::new(),
+                    staged: BTreeSet::new(),
+                },
+                &context,
+            );
+            if workspace.current.is_some() {
+                finish_job(&mut workspace);
+            }
+            assert!(!workspace.has_staged_edits(), "{name}");
+            workspace.error = None;
+
+            let out = fixture.directory.join("out");
+            fs::create_dir(&out).unwrap();
+            workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
+            workspace.extraction.placement = Placement::NewDirectory;
+            let target = workspace.extraction.target();
+            start_default_extraction(&mut workspace, &context);
+            finish_job(&mut workspace);
+            assert!(workspace.error.is_none(), "{name}: {:?}", workspace.error);
+            assert_eq!(fs::read(target.join("noise.bin")).unwrap(), noise, "{name}");
+            fs::remove_dir_all(&out).unwrap();
+        }
+
+        // The full edition changes numbered files and saves them as one.
+        if ["b.zip", "a.7z", "a.tar", "a.tar.gz"].contains(&name) {
+            let before: Vec<_> = volumes.iter().map(|path| fs::read(path).unwrap()).collect();
+            let mut full = ArchiveWorkspace::default();
+            full.open(volumes[0].clone(), &context);
+            finish_job(&mut full);
+            full.select_row(0, egui::Modifiers::NONE);
+            run(&mut full, C::DeleteSelected, &context);
+            let state = full.toolbar_state();
+            assert!(state.can_save_as && !state.can_save, "{name}");
+            let copy = fixture.directory.join(format!("copy-{name}"));
+            full.start_save_as(copy.clone(), &context);
+            finish_job(&mut full);
+            assert!(full.error.is_none(), "{name}: {:?}", full.error);
+            assert_eq!(entry_names(&opened(&copy, &context)), [""; 0], "{name}");
+            let after: Vec<_> = volumes.iter().map(|path| fs::read(path).unwrap()).collect();
+            assert!(before == after, "{name}: the volumes changed");
+        }
+    }
+}
+
+/// The full edition opens a set that needed one volume from that file, and
+/// saves a change over it. Some formats are known only by the name before the
+/// number.
+#[test]
+fn a_set_of_one_volume_opens_and_is_saved_over() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let (noise, [plan, _]) = planned(&fixture);
+    let CreationPlan::Combined(inputs) = plan else {
+        unreachable!("the first plan is one archive")
+    };
+    let mut sets = sets();
+    for format in StreamFormat::ALL {
+        let Some(create) = CreateFormat::stream(format) else {
+            continue;
+        };
+        let options = |format| CreateOptions {
+            format,
+            volumes: Some(VolumeOptions {
+                size: 1 << 20,
+                kind: VolumeKind::Numbered,
+            }),
+            ..CreateOptions::default()
+        };
+        let suffix = format.extension();
+        let name: &str = Box::leak(format!("noise.bin.{suffix}").into_boxed_str());
+        sets.push((name, options(create)));
+        let tar = options(CreateFormat::Tar(TarWriteOptions {
+            variant: TarVariant::Pax,
+            compression: Some(StreamWriteOptions { format, level: 1 }),
+        }));
+        if tar.volumes_problem().is_none() {
+            sets.push((Box::leak(format!("b.tar.{suffix}").into_boxed_str()), tar));
+        }
+    }
+    for (index, (name, mut options)) in sets.into_iter().enumerate() {
+        if let Some(volumes) = &mut options.volumes {
+            volumes.size = 1 << 20;
+        }
+        if let CreateFormat::Rar(rar) = &mut options.format {
+            rar.volume_size = Some(1 << 20);
+        }
+        let folder = fixture.directory.join(format!("set-{index}"));
+        fs::create_dir(&folder).unwrap();
+        let created = create_archive_files(
+            &inputs,
+            &folder.join(name),
+            &options,
+            None,
+            &StreamLimits::user_started(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        let path = created.report.file_to_open(&folder.join(name)).to_owned();
+        assert!(created.report.volumes.len() < 2, "{name}");
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.open(path.clone(), &context);
+        finish_job(&mut workspace);
+        assert!(workspace.error.is_none(), "{name}: {:?}", workspace.error);
+        workspace.review_extraction_parent(ExtractionScope::All, folder.clone(), false);
+        workspace.extraction.placement = Placement::NewDirectory;
+        let target = workspace.extraction.target();
+        start_default_extraction(&mut workspace, &context);
+        finish_job(&mut workspace);
+        assert_eq!(fs::read(target.join("noise.bin")).unwrap(), noise, "{name}");
+        workspace.select_row(0, egui::Modifiers::NONE);
+        if workspace.toolbar_state().can_delete {
+            run(&mut workspace, C::DeleteSelected, &context);
+            run(&mut workspace, C::Save, &context);
+            assert!(workspace.error.is_none(), "{name}: {:?}", workspace.error);
+            assert!(!workspace.has_staged_edits(), "{name}");
+            let mut again = ArchiveWorkspace::default();
+            again.open(path, &context);
+            finish_job(&mut again);
+            assert!(again.error.is_none(), "{name}: {:?}", again.error);
+            assert_eq!(entry_names(&again), [""; 0], "{name}");
+        } else {
+            // A RAR volume is not changed, whether it is alone or not, nor
+            // is a TAR in Brotli, which has no checksum of its data.
+            let fixed = matches!(
+                options.format,
+                CreateFormat::Cab | CreateFormat::Stream(_) | CreateFormat::Rar(_)
+            );
+            assert!(fixed || name.ends_with(".tar.br"), "{name} can be changed");
+        }
     }
 }

@@ -27,7 +27,7 @@ pub(super) enum Refusal {
 /// was taken of: another one is put back under its old name.
 pub(super) fn rename(from: &Path, to: &Path, stamp: InputStamp) -> Result<(), Refusal> {
     let same = |path: &Path| match look(path) {
-        Ok(Seen::File(now) | Seen::Folder(now)) => now.same_file(stamp),
+        Ok(Seen::File(now) | Seen::Folder(now)) => now.same_touched_file(stamp),
         _ => false,
     };
     if !same(from) {
@@ -158,7 +158,10 @@ fn rename_if_free(from: &Path, to: &Path, stamp: InputStamp) -> Result<(), Refus
         return Err(Refusal::Failed(io::ErrorKind::InvalidInput.into()));
     };
     let item = arcforge_platform_fs::open_to_move(from).map_err(Refusal::Failed)?;
-    if !stamp_of(&item).map_err(Refusal::Failed)?.same_file(stamp) {
+    if !stamp_of(&item)
+        .map_err(Refusal::Failed)?
+        .same_touched_file(stamp)
+    {
         return Err(Refusal::AnotherItem);
     }
     let parent = cap_std::fs::Dir::open_ambient_dir(parent, cap_std::ambient_authority())
@@ -196,7 +199,7 @@ pub(super) enum Expected {
 /// was taken of.
 pub(super) fn remove(path: &Path, stamp: InputStamp, expected: Expected) -> Result<(), Refusal> {
     let check = |now: InputStamp, folder: bool| {
-        if !now.same_file(stamp) {
+        if !now.same_touched_file(stamp) {
             Err(Refusal::AnotherItem)
         } else if expected == Expected::Unchanged && !folder && now != stamp {
             Err(Refusal::Changed)

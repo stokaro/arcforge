@@ -1920,8 +1920,7 @@ fn render_immediate_viewport(
         pixels_per_point,
         viewport_output,
     } = egui_ctx.run_ui(input, |ui| {
-        #[cfg(target_os = "macos")]
-        let _window_scope = super::macos::ImmediateWindowScope::enter(
+        let _window_scope = super::immediate_window::ImmediateWindowScope::enter(
             viewport_id,
             glutin
                 .borrow()

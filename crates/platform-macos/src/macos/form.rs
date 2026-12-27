@@ -1,28 +1,33 @@
-//! The AppKit window of a [`Form`]: ArcForge Settings and Activity.
+//! The AppKit window of a [`Form`]: ArcForge Settings, Activity and New
+//! Archive.
 //!
 //! [`FormHost`] is the delegate, data source and action target of every view
 //! in the window. It keeps the last form only to know what the user sees;
 //! the workspace answers each event with a new one. `page.rs` builds and
 //! lays out the rows of a page, `table.rs` the tables. See ../../README.md.
 
+use std::path::PathBuf;
 use std::ptr::NonNull;
 
 use arcforge_form::{Form, FormEvent};
 use objc2::rc::{Retained, Weak};
-use objc2::runtime::AnyObject;
+use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
-    NSApplication, NSBackingStoreType, NSControl, NSEvent, NSEventModifierFlags, NSEventType,
-    NSModalResponseCancel, NSTableView, NSTextView, NSView, NSWindow, NSWindowStyleMask,
+    NSApplication, NSBackingStoreType, NSControl, NSDragOperation, NSDraggingInfo, NSEvent,
+    NSEventModifierFlags, NSEventType, NSModalResponseCancel, NSPasteboardTypeFileURL, NSTableView,
+    NSTextView, NSView, NSWindow, NSWindowStyleMask,
 };
-use objc2_foundation::{MainThreadMarker, NSIndexSet, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{MainThreadMarker, NSIndexSet, NSPoint, NSRect, NSSize, NSString, NSURL};
 use raw_window_handle::{
     AppKitWindowHandle, HandleError, HasWindowHandle, RawWindowHandle, WindowHandle,
 };
 
+mod blocks;
 mod host;
 mod page;
 mod parts;
+mod password;
 mod root;
 mod table;
 
@@ -51,13 +56,17 @@ impl FormWindow {
     /// Show a window for `form`. It follows the appearance of the window
     /// that holds the `owner` view. `identifier` names the window for
     /// accessibility and for its saved frame.
+    ///
+    /// With `attached` it is a sheet on that window, which waits until the
+    /// form is done. Without a window on screen it stands alone.
     pub fn open(
         owner: Option<RawWindowHandle>,
         identifier: &str,
         form: Form,
+        attached: bool,
         notify: impl Fn(FormEvent) + 'static,
     ) -> Result<Self, String> {
-        let window = Self::prepare(owner, identifier, form, notify)?;
+        let window = Self::build(owner, identifier, form, attached, Box::new(notify))?;
         window.activate();
         Ok(window)
     }
@@ -70,9 +79,23 @@ impl FormWindow {
         form: Form,
         notify: impl Fn(FormEvent) + 'static,
     ) -> Result<Self, String> {
+        Self::build(owner, identifier, form, false, Box::new(notify))
+    }
+
+    fn build(
+        owner: Option<RawWindowHandle>,
+        identifier: &str,
+        form: Form,
+        attached: bool,
+        notify: Box<dyn Fn(FormEvent)>,
+    ) -> Result<Self, String> {
         let mtm = MainThreadMarker::new().ok_or("a form window requires the main thread")?;
         let owner = owner.and_then(|owner| super::alert::owning_window(mtm, owner));
-        let host = FormHost::new(mtm, identifier, form, Box::new(notify));
+        // A window in the Dock shows no sheet.
+        let parent = owner
+            .clone()
+            .filter(|owner| attached && owner.isVisible() && !owner.isMiniaturized());
+        let host = FormHost::new(mtm, identifier, form, parent, notify);
         host.build_window(owner.as_deref(), identifier);
         Ok(Self { host })
     }
@@ -85,7 +108,12 @@ impl FormWindow {
     /// Bring the window to the front, opening it again if it was closed.
     pub fn activate(&self) {
         self.host.ivars().open.set(true);
-        self.window().makeKeyAndOrderFront(None);
+        match &self.host.ivars().parent {
+            Some(parent) if self.window().sheetParent().is_none() => {
+                parent.beginSheet_completionHandler(self.window(), None);
+            }
+            _ => self.window().makeKeyAndOrderFront(None),
+        }
     }
 
     pub fn is_visible(&self) -> bool {
@@ -100,6 +128,8 @@ impl FormWindow {
             self.host.keep_edits();
         }
         end_sheet(self.window());
+        self.host.clear_password();
+        self.host.leave_parent();
         self.window().close();
     }
 
@@ -155,9 +185,19 @@ fn end_sheet(window: &NSWindow) -> bool {
     sheet.is_some()
 }
 
+#[cfg(feature = "native-capture")]
+pub(super) fn is_form(window: &NSWindow) -> bool {
+    window.downcast_ref::<FormPanel>().is_some()
+}
+
 /// The form window that has the keyboard, itself or through its sheet.
 pub(super) fn key_panel(mtm: MainThreadMarker) -> Option<Retained<FormPanel>> {
     let key = NSApplication::sharedApplication(mtm).keyWindow()?;
+    // A form can be a sheet itself.
+    let key = match key.downcast::<FormPanel>() {
+        Ok(panel) => return Some(panel),
+        Err(key) => key,
+    };
     key.sheetParent()
         .unwrap_or(key)
         .downcast::<FormPanel>()
@@ -204,6 +244,32 @@ define_class!(
             unsafe { msg_send![super(self), sendEvent: event] }
         }
 
+        // SAFETY: The signature matches NSDraggingDestination, which a window
+        // implements for the views in it that take no files.
+        #[unsafe(method(draggingEntered:))]
+        fn dragging_entered(&self, info: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
+            let takes = self.ivars().load().is_some_and(|host| host.takes_files());
+            if takes && !dropped_files(info).is_empty() {
+                NSDragOperation::Copy
+            } else {
+                NSDragOperation::None
+            }
+        }
+
+        // SAFETY: As above.
+        #[unsafe(method(performDragOperation:))]
+        fn perform_drag(&self, info: &ProtocolObject<dyn NSDraggingInfo>) -> bool {
+            let files = dropped_files(info);
+            let host = self.ivars().load().filter(|host| host.takes_files());
+            match host {
+                Some(host) if !files.is_empty() => {
+                    host.files_dropped(files);
+                    true
+                }
+                _ => false,
+            }
+        }
+
         // SAFETY: AppKit sends Escape and Command-period up the responder
         // chain as this action with an optional sender.
         #[unsafe(method(cancelOperation:))]
@@ -240,9 +306,10 @@ impl FormPanel {
             return false;
         }
         match command_letter(event).as_deref() {
+            Some("\r") => self.ivars().load().is_some_and(|host| host.finish()),
             Some("f") => self.find(),
             Some("w") => {
-                self.performClose(None);
+                self.leave();
                 true
             }
             // A text takes this key itself, as it does Escape.
@@ -269,7 +336,15 @@ impl FormPanel {
     /// File > Close, while this window or its sheet has the keyboard.
     pub(super) fn close_from_menu(&self) {
         if !end_sheet(self) {
-            self.performClose(None);
+            self.leave();
+        }
+    }
+
+    /// Close the window as the user does. A sheet has no close button.
+    fn leave(&self) {
+        match self.ivars().load() {
+            Some(host) => host.leave(),
+            None => self.performClose(None),
         }
     }
 
@@ -294,6 +369,22 @@ fn command_letter(event: &NSEvent) -> Option<String> {
         return None;
     }
     Some(event.characters()?.to_string().to_lowercase())
+}
+
+/// The files that are dragged over a window, by their paths. Finder names
+/// some by an ID, which the system turns into the path.
+fn dropped_files(info: &ProtocolObject<dyn NSDraggingInfo>) -> Vec<PathBuf> {
+    // SAFETY: AppKit exports this constant.
+    let kind = unsafe { NSPasteboardTypeFileURL };
+    let items = info.draggingPasteboard().pasteboardItems();
+    items
+        .iter()
+        .flat_map(|items| items.iter())
+        .filter_map(|item| {
+            let url = NSURL::URLWithString(&*item.stringForType(kind)?)?;
+            url.filePathURL()?.to_file_path()
+        })
+        .collect()
 }
 
 fn text(value: &str) -> Retained<NSString> {

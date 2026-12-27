@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use arcforge_core::EditionFeature;
-use arcforge_core::archive::credentials::{CredentialId, CredentialKey, RememberedPasswords};
+use arcforge_core::archive::credentials::CredentialId;
 use arcforge_core::archive::post_action::{
     ArchivedInputs, PlanError, PostActionHost, PostActionOperation, PostActionPlan, PostActions,
     PreparedPostActions, SourceAction, WrittenArchive,
@@ -20,8 +20,9 @@ use arcforge_core::archive::preset::{
     ResolvedValue, UsedPreset, resolve_create, resolve_extract,
 };
 use arcforge_core::archive::{
-    ArchiveError, ArchivePassword, ArchiveSnapshot, CancellationToken, CreateBatchPlan,
-    FilterClock, FilterProgram, FilterRules, InputFilter, NewArchiveInputs, escape_display,
+    ArchiveError, ArchiveSnapshot, CancellationToken, CreateBatchPlan, CreateReport, FilterClock,
+    FilterProgram, FilterRules, InputFilter, NewArchiveEncryption, NewArchiveInputs, NotOpened,
+    escape_display,
 };
 use arcforge_core::settings::saved::Saved;
 use arcforge_core::settings::{AppleDoublePolicy, Settings};
@@ -57,7 +58,7 @@ pub const EDIT_PRESETS: &str = "Edit Presets…";
 pub(super) struct Used<T> {
     pub name: String,
     pub values: T,
-    approved: bool,
+    pub approved: bool,
 }
 
 impl<T> Used<T> {
@@ -129,57 +130,6 @@ pub(super) fn filter_sentence(
     match (filter, gitignore) {
         (Some(filter), Some(gitignore)) => Some(format!("{filter} {gitignore}")),
         (filter, gitignore) => filter.or(gitignore),
-    }
-}
-
-/// What the worker does for the preset of a new archive while it plans the
-/// inputs: it looks at the folder, and into the credential store.
-pub(super) struct CreationCheck {
-    pub resolved: ResolvedCreate,
-    /// Where the password of the archive is, when it needs one now.
-    pub password: Option<(RememberedPasswords, CredentialId)>,
-}
-
-/// What the worker found for the preset of a new archive.
-#[derive(Default)]
-pub(super) struct CreationFindings {
-    /// The folder of the preset cannot be used.
-    pub folder: Option<String>,
-    pub password: Option<ArchivePassword>,
-    /// Why there is no password from the store.
-    pub no_password: Option<String>,
-}
-
-impl CreationCheck {
-    pub fn run(&self) -> CreationFindings {
-        let mut found = CreationFindings {
-            folder: self
-                .resolved
-                .problems(None)
-                .into_iter()
-                .find(|problem| problem.setting == PresetSetting::Destination)
-                .map(|problem| problem.to_string()),
-            ..CreationFindings::default()
-        };
-        if let Some((store, id)) = &self.password {
-            match store.find(&CredentialKey::for_preset(id)) {
-                Ok(Some(password)) => found.password = Some(password),
-                Ok(None) => {
-                    found.no_password = Some(format!(
-                        "The password of the preset is not in {} any more.",
-                        store.kind().name()
-                    ));
-                }
-                Err(error) => {
-                    eprintln!("arcforge: the password of a preset: {error}");
-                    found.no_password = Some(format!(
-                        "{} did not give the password of the preset.",
-                        store.kind().title()
-                    ));
-                }
-            }
-        }
-        found
     }
 }
 
@@ -322,20 +272,39 @@ pub(super) struct Prepared<'a> {
 }
 
 impl Prepared<'_> {
-    pub fn wrote(self, snapshot: &ArchiveSnapshot) {
-        let archives = self
-            .inputs
-            .into_iter()
-            .map(|(_, inputs)| WrittenArchive::new(snapshot.clone(), inputs))
-            .collect();
-        self.after.leave(self.actions.after_writing(archives));
+    /// The archive of [`FollowUp::before_one`], open or not.
+    pub fn wrote(
+        self,
+        report: &CreateReport,
+        snapshot: Result<ArchiveSnapshot, NotOpened>,
+        planned: &Path,
+        encryption: Option<&NewArchiveEncryption>,
+    ) {
+        let inputs = self.inputs.into_iter().map(|(_, inputs)| inputs).next();
+        let written = WrittenArchive::created(
+            report,
+            snapshot,
+            planned,
+            encryption,
+            inputs.unwrap_or_default(),
+        );
+        self.after.leave(self.actions.after_writing(vec![written]));
     }
 
-    pub fn wrote_each(self, cancel: &CancellationToken) {
+    /// `reports` are those of the archives, in the order of their inputs.
+    pub fn wrote_each(
+        self,
+        reports: &[CreateReport],
+        encryption: Option<&NewArchiveEncryption>,
+        cancel: &CancellationToken,
+    ) {
         let archives = self
             .inputs
             .into_iter()
-            .map(|(path, inputs)| WrittenArchive::open(&path, inputs, cancel))
+            .zip(reports)
+            .map(|((path, inputs), report)| {
+                WrittenArchive::open_created(report, &path, encryption, inputs, cancel)
+            })
             .collect();
         self.after.leave(self.actions.after_writing(archives));
     }
@@ -404,6 +373,52 @@ impl ArchiveWorkspace {
         menu
     }
 
+    /// The preset for new archives at `index` in the menus, ready to fill in
+    /// the pages, or why it cannot be used.
+    pub(super) fn usable_creation_preset(
+        &self,
+        index: usize,
+    ) -> Option<Result<Used<CreatePreset>, String>> {
+        if !self.has(EditionFeature::Automation) {
+            return None;
+        }
+        let (item, preset) = self.listed_presets(PresetKind::Create).nth(index)?;
+        let Preset::Create(values) = preset else {
+            return None;
+        };
+        let used = Used {
+            name: item.name.clone(),
+            values: values.clone(),
+            approved: self.stored.preset_programs_approved(item),
+        };
+        Some(match self.creation_preset_problem(&used) {
+            None => Ok(used),
+            Some((reason, _)) => Err(format!(
+                "The preset “{}” cannot be used. {reason}",
+                escape_display(&used.name)
+            )),
+        })
+    }
+
+    /// The names of the presets of `kind`, as a menu has them.
+    pub(super) fn preset_names(&self, kind: PresetKind) -> Vec<String> {
+        if !self.has(EditionFeature::Automation) {
+            return Vec::new();
+        }
+        self.listed_presets(kind)
+            .map(|(item, _)| escape_display(&item.name))
+            .collect()
+    }
+
+    fn creation_preset_problem(&self, used: &Used<CreatePreset>) -> Option<(String, bool)> {
+        let plan = used.resolve(CreatePreset::default(), &[], &self.stored);
+        unusable(
+            plan.static_problems(),
+            plan.filter.as_ref(),
+            !plan.unapproved_programs.is_empty(),
+        )
+    }
+
     /// The preset for an operation: the one of `choice`, or the default.
     /// One that cannot be used opens in its window with the reason, unless
     /// it is the default: that one must not keep the user from working.
@@ -466,14 +481,7 @@ impl ArchiveWorkspace {
                 Preset::Create(values) => Some(values.clone()),
                 Preset::Extract(_) => None,
             },
-            |workspace, used| {
-                let plan = used.resolve(CreatePreset::default(), &[], &workspace.stored);
-                unusable(
-                    plan.static_problems(),
-                    plan.filter.as_ref(),
-                    !plan.unapproved_programs.is_empty(),
-                )
-            },
+            Self::creation_preset_problem,
         )
     }
 

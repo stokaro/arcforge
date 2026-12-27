@@ -1460,6 +1460,26 @@ fn an_archive_behind_another_is_read_or_missed() {
     }
 }
 
+/// An image of a disk can follow, with many packed files. Not all of them are looked
+/// at, and that is what is told.
+#[test]
+fn many_streams_in_other_data_are_not_called_an_archive() {
+    let disk = |count| {
+        let file = [&corpus("text.gz")[..], b"more of the disk"].concat();
+        [&b"a disk"[..], &file.repeat(count)].concat()
+    };
+    let (_, warnings, damage) = behind_an_archive(&disk(100));
+    assert_eq!((warnings, damage), (vec![OTHER_DATA.to_owned()], None));
+    let (_, warnings, damage) = behind_an_archive(&disk(101));
+    assert_eq!(
+        warnings,
+        [
+            "What follows archive 1 has many compressed streams that were not all looked at, so files can be missing."
+        ]
+    );
+    assert!(damage.is_some());
+}
+
 /// The files of an archive can be archives too, such as the parts of the kernel. A
 /// damaged header in front of them is what is told.
 #[test]
@@ -1550,11 +1570,17 @@ fn the_parts_of_an_image_are_found_however_they_are_packed() {
     };
     // Each part with what to call it, and the file that it has.
     let parts = |file: &'static str| {
+        let text = b"a text and no archive\n".repeat(30);
         let contents = [
             ("archive", small_archive(file), Some(file)),
             ("empty", Vec::new(), None),
             ("zeros", vec![0; 512], None),
-            ("text", b"a text and no archive\n".repeat(30), None),
+            ("text", text.clone(), None),
+            (
+                "text and archive",
+                [text, small_archive(file)].concat(),
+                Some(file),
+            ),
         ];
         let mut parts = Vec::new();
         for (what, data, file) in &contents {
@@ -1678,4 +1704,87 @@ fn a_link_from_the_top_of_a_file_system_is_written_as_a_relative_link() {
     let report = extract_all(&file);
     assert_eq!((report.links_created, report.relative_links), (1, 0));
     assert_eq!(report.left_out(), 5);
+}
+
+/// `wimlib-imagex capture --delta-from` leaves out what the other WIM has. Such a
+/// file is whole, and what is not in it is not damaged (#1116).
+#[test]
+fn a_wim_without_its_base_says_that_data_is_in_another_file() {
+    let file = on_disk("delta.wim");
+    let snapshot = file.open();
+    assert_eq!(snapshot.warnings.len(), 1, "{:?}", snapshot.warnings);
+    let warning = &snapshot.warnings[0];
+    assert!(warning.contains("2 files") && warning.contains("--sidecar base.wim=FILE"));
+    let report = extract_all(&file);
+    assert_eq!(
+        skipped(&report),
+        [
+            ("kept.txt", SkipReason::NotRead),
+            ("sub/also.txt", SkipReason::NotRead)
+        ]
+    );
+    let new = pairs(&[("new.txt", "new\n"), ("sub", "/")]);
+    assert_eq!(written(&file), new);
+}
+
+/// The time in the header of a gzip file is the one that the list shows.
+#[test]
+fn a_decompressed_file_gets_the_time_of_its_gzip_header() {
+    let mut encoder = flate2::GzBuilder::new()
+        .filename("notes.txt")
+        .mtime(1_600_000_001)
+        .write(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(b"notes\n").unwrap();
+    let file = TempArchive::new(&encoder.finish().unwrap());
+    let snapshot = file.open();
+    let time = snapshot.entries[0].modified_time.utc_seconds;
+    assert_eq!(time, Some(1_600_000_001));
+    let report = extract_archive_with(
+        &snapshot,
+        &ExtractionSelection::All,
+        &file.directory.join("out"),
+        &ExtractionOptions {
+            preserve_metadata: true,
+            ..ExtractionOptions::default()
+        },
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.metadata.unwrap().modification_times_restored, 1);
+    let written = file.directory.join("out").join(&report.outputs[0]);
+    let modified = fs::metadata(written).unwrap().modified();
+    let since = modified.unwrap().duration_since(std::time::UNIX_EPOCH);
+    assert_eq!(since.unwrap().as_secs(), 1_600_000_001);
+}
+
+/// Day 0 of month 0 is no date. The file is written, and the report counts it.
+#[test]
+fn a_file_with_an_impossible_time_is_counted() {
+    let mut bytes = corpus("zipapp.pyz");
+    for (signature, offset) in [(b"PK\x03\x04", 12), (b"PK\x01\x02", 14)] {
+        let at = bytes.windows(4).position(|found| found == signature);
+        let at = at.unwrap() + offset;
+        bytes[at..at + 2].fill(0);
+    }
+    let file = TempArchive::new(&bytes);
+    let report = extract_archive_with(
+        &file.open(),
+        &ExtractionSelection::All,
+        &file.directory.join("out"),
+        &ExtractionOptions {
+            preserve_metadata: true,
+            ..ExtractionOptions::default()
+        },
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert!(report.is_complete(), "{report:?}");
+    let metadata = report.metadata.unwrap();
+    let files = report.files_written;
+    assert_eq!(metadata.files_without_time, 1);
+    assert_eq!(metadata.modification_times_restored, files - 1);
 }

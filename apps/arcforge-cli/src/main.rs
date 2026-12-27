@@ -1864,9 +1864,6 @@ fn preview_text(preview: &ExtractionPreview) -> String {
                     "directory modification time unsupported on this platform".to_owned()
                 }
                 ExtractionTimeAction::Unknown => "modification time unknown".to_owned(),
-                ExtractionTimeAction::TimeZoneUnknown => {
-                    "keep filesystem time (archive time zone unknown)".to_owned()
-                }
             };
             let permissions = match entry.metadata.permissions {
                 ExtractionPermissionsAction::Restore {
@@ -2232,6 +2229,13 @@ fn placement_lines(report: &ExtractionReport) -> String {
             "Permission modes restored: {}",
             metadata.permissions_restored
         );
+        if metadata.files_without_time > 0 {
+            let _ = writeln!(
+                text,
+                "Files without a usable time in the archive: {} (they have the time of the extraction)",
+                metadata.files_without_time
+            );
+        }
     }
     if let Some(policy) = report.metadata_policy {
         let _ = writeln!(text, "{}", policy.summary);
@@ -3190,6 +3194,9 @@ fn error_hint(error: &ArchiveError) -> Option<String> {
             "Run the command with --dry-run to see why each item is blocked, and choose another action with --if-exists, --folders or --choice PATH=ACTION.\n".into(),
         ),
         ArchiveError::VolumeTooSmall { .. } => Some("Give a larger --volume-size.\n".into()),
+        ArchiveError::EncoderMemoryNeeded { needed, .. } => Some(format!(
+            "Give a lower --level, or {MAX_MEMORY_BYTES} {needed} or more.\n"
+        )),
         _ => memory_hint(error).map(|hint| format!("{hint}\n")),
     }
 }

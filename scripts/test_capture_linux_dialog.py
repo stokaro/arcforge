@@ -194,22 +194,23 @@ class ZenityCancellationTests(unittest.TestCase):
                 self.session.stage_changes(self.window, {})
         press.assert_not_called()
 
-    def test_new_archive_mnemonic_checks_exact_native_review_and_button(self):
+    def test_alert_mnemonic_checks_exact_native_review_and_button(self):
         self.session.backend["executable"] = "/build/arcforge-alert-gtk"
-        heading, response, key, label = capture.CREATION_ACTIONS["ChooseDestination"]
+        heading, response = "Repaired “Notes.rar”.", "action-0:suggested:Open _Repaired Archive"
+        key, label = "r", "Open Repaired Archive"
         for actual_heading, actual_id, valid in (
-            ("Compression Method", "action-0", False),
-            ("Review New ZIP Archive", "action-1", False),
-            ("Review New ZIP Archive", "action-0", True),
+            ("Extraction complete", "action-0", False),
+            (heading, "action-1", False),
+            (heading, "action-0", True),
         ):
-            command = f"--heading={actual_heading}\0--response={actual_id}:suggested:Choose _Destination…\0".encode()
+            command = f"--heading={actual_heading}\0--response={actual_id}:suggested:Open _Repaired Archive\0".encode()
             with self.subTest(command=command), patch.object(Path, "open", return_value=io.BytesIO(command)), \
                     patch.object(self.session, "press") as press, patch.object(self.session, "wait_for_close") as wait:
                 observed = {"parent_window_id": self.parent.id}
                 if valid:
                     self.session.activate_alert_action(self.window, observed, heading, response, key, f"GTK {label}")
-                    press.assert_called_once_with(self.window, observed, "key", "--clearmodifiers", "alt+d")
-                    wait.assert_called_once_with(self.window, capture.CANCEL_SECONDS, "GTK Choose Destination…")
+                    press.assert_called_once_with(self.window, observed, "key", "--clearmodifiers", "alt+r")
+                    wait.assert_called_once_with(self.window, capture.CANCEL_SECONDS, "GTK Open Repaired Archive")
                 else:
                     with self.assertRaisesRegex(capture.CaptureError, "requested heading and action"):
                         self.session.activate_alert_action(self.window, observed, heading, response, key, f"GTK {label}")

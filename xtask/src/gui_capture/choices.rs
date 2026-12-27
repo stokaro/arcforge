@@ -200,14 +200,20 @@ pub(super) fn validate_metadata_question(value: &Value) -> Result<()> {
     Ok(())
 }
 
-/// The title of the Settings or Activity window that the scene shows.
+/// The title of the window that the scene shows beside the archive.
 fn form_title(observed: &Value) -> Option<&str> {
-    ["format_list", "new_names", "metadata_setting"]
-        .iter()
-        .find_map(|view| observed[view]["window_title"].as_str())
+    [
+        "format_list",
+        "new_names",
+        "metadata_setting",
+        "new_archive_page",
+    ]
+    .iter()
+    .find_map(|view| observed[view]["window_title"].as_str())
 }
 
-/// The window of scene 162, 166 or 170 with its frame, on Windows and Linux.
+/// The window of a scene that shows one, with its frame, on Windows and
+/// Linux.
 pub(super) fn capture_form(
     root: &Path,
     directory: &Path,

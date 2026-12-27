@@ -14,7 +14,7 @@ use super::source::{
     Beside, HostFile, ReadMeter, ReadSource, Siblings, SidecarAccess, SourceSlice, SourceWindow,
     name_of,
 };
-use super::zip_metadata::policy::EXTRACT_DEFAULT;
+use super::zip_metadata::policy::{EXTRACT_DEFAULT, RESTORE_TIMES};
 use super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken,
     FilenamePolicy, FormatCapabilities, MetadataOperation, MetadataPolicy, OpenPhase, OpenProgress,
@@ -57,7 +57,7 @@ const SIZE_ONLY: &str =
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extract files with filesystem defaults. A time that the archive records is shown and not restored.",
+    "Extract files with filesystem defaults. A time that the archive records is restored only when selected.",
     &[EXTRACT_DEFAULT],
 );
 
@@ -167,7 +167,7 @@ fn variant(id: &str, label: &str, extension: &str, codecs: &[&str]) -> FormatCap
         encrypted_headers: false,
         multi_disk: false,
         solid_streams: false,
-        metadata_policies: vec![POLICY],
+        metadata_policies: vec![POLICY, RESTORE_TIMES],
         write: false,
     }
 }

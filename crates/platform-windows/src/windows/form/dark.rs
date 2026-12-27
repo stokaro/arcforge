@@ -20,18 +20,19 @@ use windows_sys::Win32::Graphics::Gdi::{
     SetBkMode, SetDCBrushColor, SetTextColor, TEXTMETRICW, TRANSPARENT,
 };
 use windows_sys::Win32::UI::Controls::{
-    BP_CHECKBOX, CBS_CHECKEDNORMAL, CBS_UNCHECKEDNORMAL, CDDS_ITEMPREPAINT, CDDS_PREPAINT,
-    CDIS_DISABLED, CDIS_FOCUS, CDIS_HOT, CDIS_SELECTED, CDRF_DODEFAULT, CDRF_NOTIFYITEMDRAW,
-    CDRF_SKIPDEFAULT, COMBOBOXINFO, CloseThemeData, DrawThemeBackground, EM_GETCUEBANNER,
-    EM_GETRECT, GetComboBoxInfo, GetThemePartSize, LVM_GETHEADER, LVM_GETTOOLTIPS, LVM_SETBKCOLOR,
-    LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR, LVNI_SELECTED, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR,
-    NMLVCUSTOMDRAW, OpenThemeData, SetWindowTheme, TS_DRAW,
+    BP_CHECKBOX, BP_RADIOBUTTON, CBS_CHECKEDNORMAL, CBS_UNCHECKEDNORMAL, CDDS_ITEMPREPAINT,
+    CDDS_PREPAINT, CDIS_DISABLED, CDIS_FOCUS, CDIS_HOT, CDIS_SELECTED, CDRF_DODEFAULT,
+    CDRF_NOTIFYITEMDRAW, CDRF_SKIPDEFAULT, COMBOBOXINFO, CloseThemeData, DrawThemeBackground,
+    EM_GETCUEBANNER, EM_GETRECT, GetComboBoxInfo, GetThemePartSize, LVM_GETHEADER, LVM_GETTOOLTIPS,
+    LVM_SETBKCOLOR, LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR, LVNI_SELECTED, NM_CUSTOMDRAW,
+    NMCUSTOMDRAW, NMHDR, NMLVCUSTOMDRAW, OpenThemeData, SetWindowTheme, TS_DRAW,
 };
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BM_GETCHECK, BS_TOP, GetClassNameW, GetClientRect, GetParent, GetWindowTextLengthW, HideCaret,
-    SendMessageW, ShowCaret, UISF_HIDEACCEL, UISF_HIDEFOCUS, WM_CTLCOLORSTATIC, WM_GETFONT,
-    WM_NCDESTROY, WM_NOTIFY, WM_PAINT, WM_PRINTCLIENT, WM_QUERYUISTATE, WS_DISABLED, WS_VSCROLL,
+    BM_GETCHECK, BS_AUTORADIOBUTTON, BS_TOP, GetClassNameW, GetClientRect, GetParent,
+    GetWindowTextLengthW, HideCaret, SendMessageW, ShowCaret, UISF_HIDEACCEL, UISF_HIDEFOCUS,
+    WM_CTLCOLORSTATIC, WM_GETFONT, WM_NCDESTROY, WM_NOTIFY, WM_PAINT, WM_PRINTCLIENT,
+    WM_QUERYUISTATE, WS_DISABLED, WS_VSCROLL,
 };
 
 use super::SS_NOPREFIX;
@@ -44,6 +45,10 @@ pub(in crate::windows) const FIELD: u32 = 0x2b_2b_2b;
 pub(in crate::windows) const TEXT: u32 = 0xff_ff_ff;
 pub(super) const MUTED: u32 = 0xab_ab_ab;
 pub(super) const OFF: u32 = 0x80_80_80;
+/// A text that says that something is wrong, as BGR. Both have the contrast
+/// that small text needs.
+pub(super) const WRONG: u32 = 0x99_99_ff;
+pub(super) const WRONG_LIGHT: u32 = 0x1c_1c_c4;
 /// Behind the selected row of a list, on a system without themes.
 const PICKED: u32 = 0x4a_4a_4a;
 
@@ -367,7 +372,8 @@ pub(super) fn off() -> u32 {
     }
 }
 
-/// Draw a check box. The dark theme has the box and no light text for it.
+/// Draw a check box or a radio button. The dark theme has the mark and no
+/// light text for it.
 /// The answer tells the control that it is drawn.
 pub(super) fn draw_check_box(control: Control, draw: &NMCUSTOMDRAW) -> u32 {
     if draw.dwDrawStage != CDDS_PREPAINT {
@@ -388,6 +394,12 @@ pub(super) fn draw_check_box(control: Control, draw: &NMCUSTOMDRAW) -> u32 {
     } else {
         CBS_UNCHECKEDNORMAL
     };
+    // The states of both have the same numbers.
+    let part = if control.style() & 0xf == BS_AUTORADIOBUTTON as u32 {
+        BP_RADIOBUTTON
+    } else {
+        BP_CHECKBOX
+    };
     let hidden = control.send(WM_QUERYUISTATE, 0, 0) as u32;
     let text = wide(&control.text());
     let dc = draw.hdc;
@@ -406,7 +418,7 @@ pub(super) fn draw_check_box(control: Control, draw: &NMCUSTOMDRAW) -> u32 {
         GetThemePartSize(
             theme,
             dc,
-            BP_CHECKBOX,
+            part,
             first + step,
             null(),
             TS_DRAW,
@@ -437,14 +449,7 @@ pub(super) fn draw_check_box(control: Control, draw: &NMCUSTOMDRAW) -> u32 {
             right: area.left + size.cx,
             bottom: area.top + box_top + size.cy,
         };
-        DrawThemeBackground(
-            theme,
-            dc,
-            BP_CHECKBOX,
-            first + step,
-            &raw const glyph,
-            null(),
-        );
+        DrawThemeBackground(theme, dc, part, first + step, &raw const glyph, null());
         SetBkMode(dc, TRANSPARENT as i32);
         SetTextColor(dc, if off { OFF } else { TEXT });
         DrawTextW(dc, text.as_ptr(), -1, &raw mut label, format);

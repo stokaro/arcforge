@@ -212,3 +212,72 @@ fn links_from_the_top_of_a_file_system_are_told_and_the_extraction_is_complete()
         assert!(text.contains(line), "{text}");
     }
 }
+
+#[test]
+fn a_wim_extracts_with_the_one_that_it_is_based_on() {
+    let fixture = Fixture::new();
+    let archive = everyday(&fixture, "delta.wim");
+    let base = everyday(&fixture, "base.wim");
+    let choice = |path: &Path| format!("base.wim={}", path.display());
+    let (code, text) = extract_text(&archive, &fixture.0.join("alone"), &[]);
+    assert_eq!(code, Some(11), "{text}");
+    let out = fixture.0.join("out");
+    let (code, text) = extract_text(&archive, &out, &["--sidecar", &choice(&base)]);
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(fs::read(out.join("new.txt")).unwrap(), b"new\n");
+    assert_eq!(
+        fs::read(out.join("kept.txt")).unwrap(),
+        b"kept\n".repeat(40)
+    );
+    assert_eq!(fs::read(out.join("sub/also.txt")).unwrap(), b"also kept\n");
+    let wrong = everyday(&fixture, "zip-pipe.zip");
+    let refused = extract_text(
+        &archive,
+        &fixture.0.join("no"),
+        &["--sidecar", &choice(&wrong)],
+    );
+    assert_eq!(refused.0, Some(18), "{}", refused.1);
+    // The header is there, and the list of the data is not.
+    let cut = fixture.0.join("cut.wim");
+    let bytes = fs::read(&base).unwrap();
+    let list = u64::from_le_bytes(bytes[56..64].try_into().unwrap());
+    fs::write(&cut, &bytes[..list as usize + 9]).unwrap();
+    let refused = extract_text(
+        &archive,
+        &fixture.0.join("no"),
+        &["--sidecar", &choice(&cut)],
+    );
+    assert_eq!(refused.0, Some(18), "{}", refused.1);
+    assert!(refused.1.contains("cut.wim” is damaged"), "{}", refused.1);
+}
+
+/// A clock that is set forward never shows the times between.
+#[test]
+fn a_local_time_that_no_clock_showed_is_restored_as_well() {
+    let fixture = Fixture::new();
+    let archive = everyday(&fixture, "zipapp.pyz");
+    let mut bytes = fs::read(&archive).unwrap();
+    // 2026-03-08 02:30, in both records of the file.
+    let time: u32 = (46 << 9 | 3 << 5 | 8) << 16 | (2 << 11 | 30 << 5);
+    for (signature, offset) in [(b"PK\x03\x04", 10), (b"PK\x01\x02", 12)] {
+        let at = bytes
+            .windows(4)
+            .position(|found| found == signature)
+            .unwrap()
+            + offset;
+        bytes[at..at + 4].copy_from_slice(&time.to_le_bytes());
+    }
+    fs::write(&archive, bytes).unwrap();
+    let out = fixture.0.join("out");
+    let output = Command::new(env!("CARGO_BIN_EXE_afc"))
+        .env("TZ", "America/New_York")
+        .args(["extract", "--preserve-metadata", "--output"])
+        .args([&out, &archive])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let modified = fs::metadata(out.join("__main__.py")).unwrap().modified();
+    let since = modified.unwrap().duration_since(std::time::UNIX_EPOCH);
+    // An hour later, as if the clock had gone on.
+    assert_eq!(since.unwrap().as_secs(), 1_772_955_000);
+}

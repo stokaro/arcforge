@@ -1784,21 +1784,24 @@ fn a_canceled_volume_set_leaves_no_volume_and_no_stage() {
     }
 }
 
-/// Cancel after the set is published comes too late to undo it: the set
-/// is reported as written and opened, and every volume stays.
+/// Cancel after the set is published comes too late to undo it: every volume
+/// stays, and a caller that can be given only an open archive gets it.
 #[test]
 fn cancel_after_publication_still_reports_the_published_set() {
     let scratch = Scratch::new();
     let destination = scratch.0.join("Backup.rar");
     let cancel = CancellationToken::new();
-    super::create::CANCEL_AFTER_PUBLICATION.with(|flag| flag.set(true));
     let (created, _) = create_set(
         &destination,
         super::RarVersion::Rar5,
         4 * 1024,
         None,
         &cancel,
-        &mut |_| {},
+        &mut |progress| {
+            if progress.phase == super::super::CreatePhase::Opening {
+                cancel.cancel();
+            }
+        },
     );
     assert!(cancel.is_cancelled());
     let created = created.expect("the published set");
@@ -1810,6 +1813,38 @@ fn cancel_after_publication_still_reports_the_published_set() {
         "{names:?}"
     );
     assert!(!created.snapshot.entries.is_empty());
+}
+
+/// The name of a first volume is the name that the first volume gets, unless
+/// there are more volumes than its digits can count.
+#[test]
+fn a_set_named_by_its_first_volume_keeps_that_name() {
+    for (name, size, first) in [
+        ("Backup.part1.rar", 8 * 1024, "Backup.part1.rar"),
+        ("Backup.part001.rar", 8 * 1024, "Backup.part001.rar"),
+        ("Backup.PART1.RAR", 8 * 1024, "Backup.part1.RAR"),
+        ("Backup.part1.rar", 1024, "Backup.part01.rar"),
+        ("Backup.part2.rar", 8 * 1024, "Backup.part01.rar"),
+    ] {
+        let scratch = Scratch::new();
+        let cancel = CancellationToken::new();
+        let rar5 = super::RarVersion::Rar5;
+        let destination = scratch.0.join(name);
+        let (created, _) = create_set(&destination, rar5, size, None, &cancel, &mut |_| {});
+        let created = created.unwrap();
+        let volumes = &created.report.volumes;
+        assert!(
+            volumes.len() > 1 && (size == 1024) == (volumes.len() > 9),
+            "{name}"
+        );
+        assert_eq!(volumes[0], scratch.0.join(first), "{name}");
+        drop(created);
+        let (again, _) = create_set(&destination, rar5, size, None, &cancel, &mut |_| {});
+        assert!(
+            matches!(again, Err(ArchiveError::DestinationExists(_))),
+            "{name}"
+        );
+    }
 }
 
 #[test]

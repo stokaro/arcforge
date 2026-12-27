@@ -52,11 +52,13 @@ then never got the pass that `ViewportCommand::RequestPaintWhileHidden` asks
 for ([#969](https://github.com/stokaro/arcforge/issues/969)). The
 [macOS check](../../scripts/check_macos_minimized_windows.py) covers it.
 
-On macOS, both renderers also lend the live immediate viewport's window
-handle during its UI callback. The scoped handle is tied to the viewport ID
-and is cleared when that callback ends. ArcForge uses it to install the AppKit
-Quick Look view into the detached preview without taking ownership of eframe's
-window or looking it up by title.
+Both renderers also lend the live immediate viewport's window, or its handle,
+during its UI callback (`src/native/immediate_window.rs`). The scoped window is
+tied to the viewport ID and is cleared when that callback ends. ArcForge uses it
+to install the AppKit Quick Look view into the detached preview without taking
+ownership of eframe's window or looking it up by title. On Linux the questions
+of New Archive belong to its window this way
+([#1124](https://github.com/stokaro/arcforge/issues/1124)).
 
 The macOS main window presents with AppKit transactions for the lifetime of
 each Metal surface. This keeps the native sidebar materials and archive

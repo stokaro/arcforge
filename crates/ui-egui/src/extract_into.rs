@@ -658,6 +658,12 @@ pub(super) fn report_counts(report: &ExtractionReport) -> Option<String> {
                 "permission settings"
             ),
         ));
+        if metadata.files_without_time > 0 {
+            parts.push(format!(
+                "{} without a usable time",
+                super::counted(metadata.files_without_time, "file", "files")
+            ));
+        }
     }
     (!parts.is_empty()).then(|| parts.join(" · "))
 }

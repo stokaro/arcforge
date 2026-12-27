@@ -776,3 +776,59 @@ fn a_kept_source_says_why_without_control_characters() {
     let kept = Kept::changed(Path::new("a\nb"), "has changed");
     assert_eq!(kept.detail, "“a\\nb” has changed");
 }
+
+/// Linux gives a file on FAT another inode number once it forgot the file.
+/// The sources are still known, and what was written since is found out.
+#[test]
+fn sources_that_got_another_identity_are_moved_unless_they_changed() {
+    use crate::archive::stamp::{Forgetting, Identities};
+    for (change, identities) in [
+        (false, Identities::MadeUp),
+        (true, Identities::MadeUp),
+        // Each rename moves the change time.
+        (false, Identities::Unsure),
+        (true, Identities::Unsure),
+    ] {
+        let _volume = Forgetting::on(identities);
+        for trash in [false, true] {
+            let folder = Folder::new();
+            let host = FakeHost::new(&folder);
+            let sources = folder.inputs();
+            let place = folder.at("moved");
+            fs::create_dir(&place).unwrap();
+            let plan = if trash {
+                trash_plan()
+            } else {
+                move_plan(&place)
+            };
+            let mut actions = create(&folder, &host, &plan, &sources);
+            if change {
+                change_silently(&folder.at("in/Project/big.bin"));
+            }
+            let before = census(&folder.at("in"));
+            Forgetting::forget();
+            let report = actions
+                .run(&host, &CancellationToken::new(), &mut |_| {
+                    Forgetting::forget()
+                })
+                .clone();
+            if change {
+                // The change time tells it before the contents do, where the
+                // system says it.
+                let reason = match identities {
+                    Identities::Unsure if cfg!(unix) => KeptReason::Changed,
+                    _ => KeptReason::NotVerified,
+                };
+                assert_eq!(kept(&report, &sources[0]).0, reason);
+                assert!(before.iter().all(|(path, digest)| {
+                    !path.starts_with("Project")
+                        || census(&folder.at("in")).get(path) == Some(digest)
+                }));
+            } else {
+                assert!(census(&folder.at("in")).is_empty(), "{report:?}");
+                let there = census(&folder.at(if trash { "trash" } else { "moved" }));
+                assert_eq!(there, before);
+            }
+        }
+    }
+}

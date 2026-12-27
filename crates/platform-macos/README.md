@@ -197,7 +197,7 @@ Rust buffer. The macOS calls of the core and the command-line program are in
   is dropped. `NSURL` is thread-safe, and these calls run on worker threads.
   macOS makes such bookmarks only for signed code.
   [startAccessingSecurityScopedResource](https://developer.apple.com/documentation/foundation/nsurl/startaccessingsecurityscopedresource())
-- New Archive's save sheet (#502) is an `NSSavePanel` with an accessory view
+- The save sheet of Convert Archive (#502) is an `NSSavePanel` with an accessory view
   holding a Format label and an `NSPopUpButton` of the archive types. Its
   target is an `NSObject` subclass with no custom `Drop`, which holds the panel
   weakly and the suffixes as owned strings; when the selection changes it
@@ -219,7 +219,11 @@ Rust buffer. The macOS calls of the core and the command-line program are in
   state. This is native-menu coverage, not macOS keyboard delivery, and posts no
   input outside the application.
 - `FormWindow` (`src/macos/form.rs`) shows an `arcforge_form::Form` in an
-  `NSWindow` of its own: ArcForge Settings, Activity and Select by Filter.
+  `NSWindow` of its own: ArcForge Settings, Activity, Select by Filter and New
+  Archive. New Archive is a sheet on an archive window that is on screen, and
+  stands alone otherwise. Its password is in two `NSSecureTextField`s, or in
+  `NSTextField`s while it is shown. The host reports it only when both are the
+  same, in a type that is wiped, and empties the fields when the window closes.
   `FormHost`, an `NSObject` subclass, is the window's, toolbar's, fields' and
   tables' delegate, the tables' data source and every control's target. AppKit
   holds all of these weakly, and `FormWindow` retains the host, which retains

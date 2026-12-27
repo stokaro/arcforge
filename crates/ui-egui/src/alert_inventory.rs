@@ -109,6 +109,7 @@ fn line(alert: &NativeAlert) -> String {
             Dismiss::Cancel => "cancel",
             Dismiss::Ok => "ok",
             Dismiss::Done => "done",
+            Dismiss::KeepWriting => "keep_writing",
         },
         match alert.appearance {
             Appearance::System => "system",

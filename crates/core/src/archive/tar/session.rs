@@ -21,6 +21,7 @@ use crc32fast::Hasher;
 use same_file::Handle;
 
 use super::super::registry::{ArchiveSession, EntryAccess, SparseSink, WrittenArchive};
+use super::super::source::{ReadSource, SourceFile};
 use super::super::stream::{
     DecodeBudget, Decoded, Point, Points, StreamFacts, StreamFormat, declared_memory,
 };
@@ -51,6 +52,13 @@ impl Stamp {
             modified: metadata.modified().ok(),
         })
     }
+
+    pub(super) fn of_set(set: &Arc<dyn ReadSource>) -> Self {
+        Self {
+            length: set.len(),
+            modified: set.joined_modified(),
+        }
+    }
 }
 
 /// The compressed stream around a TAR.
@@ -77,6 +85,9 @@ impl Outer {
 pub(super) struct TarSession {
     pub path: PathBuf,
     pub file: Mutex<File>,
+    /// The files that hold the archive, read where they are. `file` is the
+    /// one of them that was opened.
+    pub set: Option<Arc<dyn ReadSource>>,
     pub identity: Handle,
     pub stamp: Stamp,
     pub outer: Option<Outer>,
@@ -136,7 +147,18 @@ impl TarSession {
         })
     }
 
+    /// [`Self::check_unchanged`] for what [`Self::reopen`] returned.
+    pub(super) fn check_read(&self, file: &SourceFile) -> Result<(), ArchiveError> {
+        match file {
+            SourceFile::One(file) => self.check_unchanged(file),
+            SourceFile::Set { source, .. } => source.check_unchanged(),
+        }
+    }
+
     pub(super) fn check_unchanged(&self, file: &File) -> Result<(), ArchiveError> {
+        if let Some(set) = &self.set {
+            return set.check_unchanged();
+        }
         if Stamp::of(file)? == self.stamp
             && Handle::from_file(file.try_clone()?).map_err(|_| ArchiveError::SourceChanged)?
                 == self.identity
@@ -190,7 +212,7 @@ impl TarSession {
                     bytes_read,
                     super::super::stream::XzWindows::Bounded,
                 );
-                self.check_unchanged(&file)?;
+                self.check_read(&file)?;
                 let declared = declared?;
                 *cached = Some(declared);
                 declared
@@ -217,11 +239,15 @@ impl TarSession {
             .or(outer.facts.dictionary_window)
     }
 
-    pub(super) fn reopen(&self) -> Result<File, ArchiveError> {
+    pub(super) fn reopen(&self) -> Result<SourceFile, ArchiveError> {
+        if let Some(set) = &self.set {
+            set.check_unchanged()?;
+            return Ok(SourceFile::set(set));
+        }
         let file = super::super::source::open_regular(&self.path)
             .map_err(|_| ArchiveError::SourceChanged)?;
         self.check_unchanged(&file)?;
-        Ok(file)
+        Ok(file.into())
     }
 
     fn reader(&self, budget: ReadBudget) -> Result<Reader, ArchiveError> {
@@ -947,6 +973,7 @@ impl ArchiveSession for TarSession {
             failure: None,
             reader,
             claimed: false,
+            after_open: false,
             damage: None,
             entry_error: false,
             headers: AheadHeaders::default(),
@@ -965,6 +992,8 @@ struct TarEntries<'a> {
     /// An entry was reported verified on the strength of the compressed
     /// stream's check, which `finish` must then see to the end.
     claimed: bool,
+    /// See [`EntryStream::count_the_open`].
+    after_open: bool,
     /// Where the compressed stream stopped decoding, and why: members after
     /// it fail at once instead of decoding the stream again.
     damage: Option<(u64, ArchiveError)>,
@@ -1172,6 +1201,24 @@ impl TarEntries<'_> {
     fn covered(&self) -> bool {
         self.session.outer.as_ref().is_some_and(Outer::checked)
     }
+
+    /// The result of an entry that the open decoded and checked.
+    fn opened(&mut self, entry: EntryId) -> Result<StreamedEntry, ArchiveError> {
+        self.check()?;
+        self.entry_error = false;
+        if self.totals.entries >= self.limits.max_entries {
+            return Err(ArchiveError::LimitExceeded("streamed entry count".into()));
+        }
+        let size = (self.session.content_member(entry)?).map_or(0, |member| member.size);
+        self.size_fits(size)?;
+        self.totals.entries += 1;
+        self.totals.bytes_written += size;
+        Ok(StreamedEntry {
+            entry_id: entry,
+            bytes_written: size,
+            crc32_verified: true,
+        })
+    }
 }
 
 impl Counting<'_> {
@@ -1279,6 +1326,10 @@ impl EntryStream for TarEntries<'_> {
         progress: &mut dyn FnMut(StreamProgress),
     ) -> Result<StreamedEntry, ArchiveError> {
         let covered = self.covered();
+        if covered && self.after_open && self.session.listing.damage.is_none() {
+            let result = self.opened(entry);
+            return self.poison(result);
+        }
         self.reader.read_whole();
         let read = self.read(entry, Sink::Plain(sink), progress);
         let result = read.map(|bytes| StreamedEntry {
@@ -1292,6 +1343,10 @@ impl EntryStream for TarEntries<'_> {
             self.claimed = true;
         }
         self.poison(result)
+    }
+
+    fn count_the_open(&mut self) {
+        self.after_open = true;
     }
 
     fn resume_after_entry_error(&mut self) -> bool {

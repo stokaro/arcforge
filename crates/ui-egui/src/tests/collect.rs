@@ -1,13 +1,12 @@
 //! Collect Mode: a window without an archive gathers the files copied in
 //! other applications for one new archive (#103).
 
-use std::collections::VecDeque;
 use std::sync::Mutex;
 
 use super::*;
+use crate::WorkspaceCommand as C;
 use crate::file_transfer::{FileClipboard, FileClipboardSupport};
-use crate::new_archive::platform_case;
-use crate::{NativePickerPurpose, WorkspaceCommand as C};
+use crate::new_archive::tests::UsesPages;
 
 /// A clipboard that holds files, and fails the test if the window reads
 /// its text: Collect Mode must never see a copied password.
@@ -43,7 +42,6 @@ struct Stage {
     context: egui::Context,
     clipboard: Clipboard,
     folder: tempfile::TempDir,
-    answers: Arc<Mutex<VecDeque<String>>>,
 }
 
 impl Stage {
@@ -55,33 +53,11 @@ impl Stage {
         };
         let clipboard = Clipboard::default();
         workspace.set_file_clipboard(FileClipboardSupport::Available(Box::new(clipboard.clone())));
-        let answers = Arc::new(Mutex::new(VecDeque::<String>::new()));
-        workspace.set_native_alerts(Box::new({
-            let answers = answers.clone();
-            move |alert, _| {
-                let labels: Vec<String> = alert
-                    .actions
-                    .iter()
-                    .map(|action| action.label.to_string())
-                    .collect();
-                let answers = answers.clone();
-                Box::pin(std::future::poll_fn(move |_| {
-                    let Some(answer) = answers.lock().unwrap().pop_front() else {
-                        return Poll::Pending;
-                    };
-                    let index = labels.iter().position(|label| *label == answer);
-                    Poll::Ready(NativeAlertAnswer::Action(
-                        index.unwrap_or_else(|| panic!("no {answer:?} in {labels:?}")),
-                    ))
-                }))
-            }
-        }));
         Self {
             workspace,
             context,
             clipboard,
             folder: tempfile::tempdir().unwrap(),
-            answers,
         }
     }
 
@@ -107,17 +83,19 @@ impl Stage {
             .items()
             .to_vec()
     }
+}
 
-    fn answer(&mut self, label: &str) {
-        self.answers.lock().unwrap().push_back(platform_case(label));
-        for _ in 0..4 {
-            self.workspace
-                .service_creation_alert(&NoNativeParent, &self.context);
-            if self.workspace.current.is_some() || self.workspace.operations.busy() {
-                finish_job(&mut self.workspace);
-            }
-        }
-        assert!(self.answers.lock().unwrap().is_empty(), "nothing asked");
+impl UsesPages for Stage {
+    fn workspace(&self) -> &ArchiveWorkspace {
+        &self.workspace
+    }
+
+    fn workspace_mut(&mut self) -> &mut ArchiveWorkspace {
+        &mut self.workspace
+    }
+
+    fn context(&self) -> egui::Context {
+        self.context.clone()
     }
 }
 
@@ -246,29 +224,12 @@ fn the_collection_becomes_one_new_archive_and_the_mode_ends() {
         "{}",
         stage.workspace.status
     );
-    stage.answer("Review Contents…");
-    stage.answer("Choose Destination…");
-    assert_eq!(
-        stage.workspace.native_picker_request.take(),
-        Some(NativePickerPurpose::CreateDestination { separate: false })
-    );
-    // Canceling the save panel keeps the collection.
-    assert!(stage.workspace.collecting());
-    let destination = stage.folder.path().join("Collected.zip");
-    let selected = stage
+    stage.settle();
+    assert!(stage.workspace.collecting(), "nothing is written yet");
+    stage
         .workspace
-        .new_archive
-        .as_ref()
-        .unwrap()
-        .destination_request()
-        .3
-        .selected;
-    stage.workspace.creation_destination_picked(
-        Some(destination.clone()),
-        Some(selected),
-        &stage.context,
-    );
-    finish_job(&mut stage.workspace);
+        .creation_folder_picked(Some(stage.folder.path().to_path_buf()));
+    stage.create();
     assert!(
         stage.workspace.error.is_none(),
         "{:?}",
@@ -287,6 +248,55 @@ fn the_collection_becomes_one_new_archive_and_the_mode_ends() {
     assert_eq!(names, ["notes.txt", "report.txt"]);
     assert!(!stage.workspace.collecting(), "the archive ends the mode");
     assert!(report.exists() && notes.exists());
+}
+
+#[cfg(feature = "native-capture")]
+#[test]
+fn the_capture_shows_the_window_of_the_collection() {
+    use crate::native_capture::{ReadyScene, Scene};
+
+    let mut stage = Stage::new();
+    stage
+        .workspace
+        .dispatch_command(C::ToggleCollectMode, &stage.context);
+    let report = stage.file("Reports", "report.txt");
+    stage.clipboard.copy(&[&report]);
+    stage.look();
+    let copy = stage.folder.path().join("copy.zip");
+    // A capture waits for the places of Files.
+    rar_capture::files_sidebar(&mut stage.workspace, &stage.context);
+    // The session's order: a frame, then what the scene needs.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let mut frame = 0;
+    let ready = loop {
+        native_workspace_frame(
+            &stage.context,
+            &mut stage.workspace,
+            egui::vec2(1280.0, 800.0),
+            frame,
+            Vec::new(),
+        );
+        frame += 1;
+        stage
+            .workspace
+            .service_native_picker(&NoNativeParent, &stage.context);
+        let prepared = stage.workspace.prepare_native_capture(
+            Scene::ArchiveFromCollection,
+            &stage.context,
+            &copy,
+        );
+        if let Some(ReadyScene::Collect(ready)) = prepared.unwrap() {
+            break ready;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{}",
+            stage.workspace.capture_wait_state()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    };
+    let page = ready.assistant.expect("the page on screen");
+    assert_eq!((page.step.as_str(), page.can_finish), ("Files", true));
 }
 
 #[test]

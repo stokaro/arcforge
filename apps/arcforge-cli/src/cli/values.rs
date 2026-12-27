@@ -10,7 +10,7 @@ use arcforge_core::archive::rar::RarRecoveryVolumes;
 use arcforge_core::archive::tar::TarVariant;
 use arcforge_core::archive::{
     AppleDoubleChoice, ConflictChoice, ConversionFormat, EntryId, FilenameEncoding, FilterKind,
-    ListingFormat, NameCandidateId, NameChoice, UpdateMode, ZipSizeMode,
+    ListingFormat, NameCandidateId, NameChoice, UpdateMode, VolumeKind, ZipSizeMode,
 };
 use arcforge_core::settings::ZipWriteProfile;
 use clap::builder::{OsStringValueParser, PossibleValue, PossibleValuesParser, TypedValueParser};
@@ -235,6 +235,14 @@ pub(super) fn compression() -> impl TypedValueParser<Value = Compression> {
     words(vec![
         (word("deflate").help("ZIP, default"), Compression::Deflate),
         (word("stored").help("Not compressed"), Compression::Stored),
+        (
+            word("bzip2").help("ZIP, levels 1 to 9, default 9"),
+            Compression::Bzip2,
+        ),
+        (
+            word("lzma").help("ZIP, levels 1 to 9, default 6"),
+            Compression::Lzma,
+        ),
         (word("xpress").help("WIM, faster"), Compression::Xpress),
         (word("lzx").help("WIM, default, smaller"), Compression::Lzx),
     ])
@@ -249,6 +257,19 @@ pub(super) fn zip_size() -> impl TypedValueParser<Value = ZipSizeMode> {
         (
             word("classic").help("Fail instead of using ZIP64"),
             ZipSizeMode::Classic,
+        ),
+    ])
+}
+
+pub(super) fn volume_kind() -> impl TypedValueParser<Value = VolumeKind> {
+    words(vec![
+        (
+            word(VolumeKind::Native.name()).help("name.z01, name.z02 and name.zip (default)"),
+            VolumeKind::Native,
+        ),
+        (
+            word(VolumeKind::Numbered.name()).help("name.zip.001, name.zip.002 and on"),
+            VolumeKind::Numbered,
         ),
     ])
 }

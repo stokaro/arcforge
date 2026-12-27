@@ -18,7 +18,8 @@ use arcforge_core::archive::post_action::{
     SourceOutcome, SourceReport, StepOutcome, TRASH, WrittenArchive, display_path,
 };
 use arcforge_core::archive::{
-    ArchiveError, ArchiveSnapshot, ExtractionReport, InputPlan, escape_display,
+    ArchiveError, ArchiveSnapshot, CreatedFiles, ExtractionReport, InputPlan, NewArchiveEncryption,
+    escape_display,
 };
 use serde_json::{Value, json};
 
@@ -241,6 +242,27 @@ impl Actions {
         });
     }
 
+    /// The command created `created` at `planned`.
+    pub(crate) fn created(
+        &self,
+        created: CreatedFiles,
+        planned: &Path,
+        encryption: Option<&NewArchiveEncryption>,
+    ) {
+        let CreatedFiles {
+            report, snapshot, ..
+        } = created;
+        self.end(|prepared, inputs| {
+            let archive = WrittenArchive::created(&report, snapshot, planned, encryption, inputs);
+            prepared.after_writing(vec![archive])
+        });
+    }
+
+    /// The command failed after it wrote something, and `reason` says what.
+    pub(crate) fn stopped(&self, reason: &str) {
+        self.end(|prepared, _| prepared.without_result(reason));
+    }
+
     /// The command published several archives, in the order it was prepared
     /// with.
     pub(crate) fn wrote_all(&self, archives: Vec<WrittenArchive>) {
@@ -277,11 +299,12 @@ impl Actions {
                 (lines, Box::new(actions), false)
             }
             // An extraction that left out what it cannot read has a result,
-            // too. The actions see that it is not a full one.
+            // too, and so has a creation that could not open what it wrote.
+            // The actions see that it is not a full one.
             State::Ready(lines, actions) => (
                 lines,
                 actions,
-                matches!(output.code, 0 | super::integrity::UNVERIFIED),
+                matches!(output.code, 0 | super::integrity::UNVERIFIED | EXIT_CODE),
             ),
         };
         if has_result {

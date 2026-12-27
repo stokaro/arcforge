@@ -13,7 +13,10 @@ use std::{
 /// Interval for checking worker errors while waiting for results.
 const ERROR_CHECK_INTERVAL: Duration = Duration::from_millis(100);
 
-use super::{BlockHeader, CheckType, StreamFooter, StreamHeader, create_filter_chain, parse_index};
+use super::{
+    BlockHeader, CheckType, StreamFooter, StreamHeader, check_backward_size, create_filter_chain,
+    parse_index,
+};
 use crate::{
     ByteReader, Read, error_invalid_data, error_out_of_memory, set_error,
     work_queue::{WorkStealingQueue, WorkerHandle},
@@ -160,7 +163,7 @@ impl<R: Read + Seek> XzReaderMt<R> {
 
         let blocks = &mut self.blocks;
         let mut block_start_pos = header_end_pos;
-        parse_index(&mut reader, |record| {
+        let index_size = parse_index(&mut reader, |record| {
             let block_end_pos = next_block_start(block_start_pos, record.unpadded_size)?;
             if block_end_pos > index_start_pos {
                 return Err(error_invalid_data("XZ blocks larger than file"));
@@ -176,6 +179,7 @@ impl<R: Read + Seek> XzReaderMt<R> {
             block_start_pos = block_end_pos;
             Ok(())
         })?;
+        check_backward_size(stream_footer.backward_size, index_size)?;
         if block_start_pos != index_start_pos {
             return Err(error_invalid_data("XZ blocks do not end at the index"));
         }
@@ -508,7 +512,12 @@ fn decompress_xz_block(
     check_type: CheckType,
     uncompressed_size: u64,
 ) -> io::Result<Vec<u8>> {
-    let (filters, properties, header_size) = BlockHeader::parse_from_slice(&block_data)?;
+    let BlockHeader {
+        filters,
+        properties,
+        header_size,
+        ..
+    } = BlockHeader::parse_from_slice(&block_data)?;
 
     let checksum_size = check_type.checksum_size() as usize;
     let padding_in_block_data = (4 - (block_data.len() % 4)) % 4;

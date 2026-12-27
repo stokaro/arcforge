@@ -123,7 +123,7 @@ FreeSpace, FreeSpace 2 and FreeSpace Open keep their files in VP archives
 (`.vp`).
 
 - **Files** are listed in their folders with their dates, which are in UTC. The
-  dates are shown and not restored. Names have no recorded encoding. An empty
+  dates can be restored. Names have no recorded encoding. An empty
   file cannot be stored in this format: a row without data is a folder.
 - **Damage.** When a row of the list is damaged, the files before it are shown,
   with a warning.

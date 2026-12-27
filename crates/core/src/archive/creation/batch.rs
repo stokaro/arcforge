@@ -8,12 +8,15 @@ use std::time::Instant;
 use serde::Serialize;
 
 use super::check_encryption;
+use super::parts::PartsTarget;
 use crate::archive::destination::DestinationParent;
 use crate::archive::extraction::portable_collision_key;
 use crate::archive::inputs::plan_archive_roots;
 use crate::archive::preset::NamePattern;
-use crate::archive::provider::{check_zip_destination, create_zip_at};
-use crate::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, create_stream_at};
+use crate::archive::provider::{check_zip_destination, create_zip_at, create_zip_parts};
+use crate::archive::stream::{
+    STREAM_CREATE_POLICY, StreamFormat, create_stream_at, create_stream_parts,
+};
 use crate::archive::zip_metadata::policy::CREATE_POLICY;
 use crate::archive::{
     ArchiveError, CancellationToken, CreateFormat, CreateOptions, CreateProgress, CreateReport,
@@ -63,7 +66,7 @@ impl BatchOutput {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct PlannedOutput {
     /// Generated relative filename. An entirely skipped input has no output.
     pub filename: Option<String>,
@@ -87,6 +90,50 @@ impl CreateBatchPlan {
     /// skipped folders, depend on it.
     pub fn output(&self) -> BatchOutput {
         self.output
+    }
+
+    /// [`NewArchiveInputs::leaving_out`] for each archive. One of which
+    /// nothing is left is not written.
+    #[must_use]
+    pub fn leaving_out(mut self, unreadable: &BTreeMap<PathBuf, String>) -> Self {
+        for archive in &mut self.archives {
+            archive.inputs = archive.inputs.clone().leaving_out(unreadable);
+            archive.summary = archive.inputs.preview().summary();
+            if archive.inputs.staged().next().is_none() {
+                archive.filename = None;
+            }
+        }
+        self
+    }
+
+    /// The same archives, some of them under another name: `names` has their
+    /// places in [`Self::archives`]. A name is one plain file name that no
+    /// other archive of the plan has.
+    pub fn renamed(&self, names: &BTreeMap<usize, String>) -> Result<Self, ArchiveError> {
+        let mut archives = self.archives.clone();
+        for (at, name) in names {
+            let plain = Path::new(name).file_name() == Some(name.as_ref());
+            let archive = archives
+                .get_mut(*at)
+                .filter(|archive| plain && archive.filename.is_some())
+                .ok_or_else(|| {
+                    ArchiveError::InvalidDestination(format!("{name:?} is no name for an archive"))
+                })?;
+            archive.filename = Some(name.clone());
+        }
+        let mut used = BTreeSet::new();
+        for name in archives.iter().filter_map(|it| it.filename.as_deref()) {
+            if !used.insert(portable_collision_key(name)) {
+                return Err(ArchiveError::InvalidDestination(format!(
+                    "two archives have the name {name:?}"
+                )));
+            }
+        }
+        Ok(Self {
+            metadata_policy: self.metadata_policy,
+            output: self.output,
+            archives,
+        })
     }
 }
 
@@ -296,10 +343,13 @@ fn check_batch_destination(
         .filter_map(|archive| archive.filename.as_deref());
     let first = names.next().expect("checked that there are outputs");
     let target = DestinationParent::open_file(&directory.join(first), missing)?;
-    check_zip_destination(&target)?;
-    for name in names {
+    for name in std::iter::once(first).chain(names) {
         cancel.check()?;
-        check_zip_destination(&target.sibling(name)?)?;
+        if options.volumes.is_some() {
+            PartsTarget::beside(&target, name, options)?;
+        } else {
+            check_zip_destination(&target.sibling(name)?)?;
+        }
     }
     Ok(target)
 }
@@ -366,33 +416,48 @@ pub fn create_archive_batch_encrypted(
                 current,
             });
         };
-        let result = target
-            .sibling(name)
-            .and_then(|output| match &options.format {
-                CreateFormat::Stream(stream) => create_stream_at(
-                    inputs,
-                    &output,
-                    stream,
-                    options.skip_problems,
-                    cancel,
-                    &mut report,
-                )
-                .map(|created| (created, 0)),
-                _ => create_zip_at(
-                    inputs,
-                    &output,
-                    options,
-                    encryption,
-                    &remaining,
-                    started,
-                    cancel,
-                    &mut report,
-                ),
-            });
+        let result = if options.volumes.is_some() {
+            create_parts(
+                inputs,
+                &target,
+                name,
+                options,
+                encryption,
+                &remaining,
+                started,
+                cancel,
+                &mut report,
+            )
+        } else {
+            target
+                .sibling(name)
+                .and_then(|output| match &options.format {
+                    CreateFormat::Stream(stream) => create_stream_at(
+                        inputs,
+                        &output,
+                        stream,
+                        options.skip_problems,
+                        cancel,
+                        &mut report,
+                    )
+                    .map(|created| (created.report, 0)),
+                    _ => create_zip_at(
+                        inputs,
+                        &output,
+                        options,
+                        encryption,
+                        &remaining,
+                        started,
+                        cancel,
+                        &mut report,
+                    )
+                    .map(|(created, bytes_read)| (created.report, bytes_read)),
+                })
+        };
         match result {
-            Ok((created, bytes_read)) => {
+            Ok((report, bytes_read)) => {
                 remaining.max_read_bytes -= bytes_read;
-                reports.push(created.report);
+                reports.push(report);
             }
             Err(cause) if reports.is_empty() => return Err(cause),
             Err(cause) => {
@@ -411,4 +476,36 @@ pub fn create_archive_batch_encrypted(
         skipped,
         destination_verified: target.verify_parent().is_ok(),
     })
+}
+
+/// Write one of the outputs in parts. Returns its report and the bytes read
+/// to check it, which a stream does not count.
+#[allow(clippy::too_many_arguments)] // The batch's folder, plan and shared budget.
+fn create_parts(
+    inputs: &NewArchiveInputs,
+    folder: &DestinationParent,
+    name: &str,
+    options: &CreateOptions,
+    encryption: Option<&NewArchiveEncryption>,
+    limits: &StreamLimits,
+    started: Instant,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(CreateProgress),
+) -> Result<(CreateReport, u64), ArchiveError> {
+    let place = PartsTarget::beside(folder, name, options)?;
+    match &options.format {
+        CreateFormat::Stream(stream) => create_stream_parts(
+            inputs,
+            &place,
+            stream,
+            options.skip_problems,
+            cancel,
+            progress,
+        )
+        .map(|report| (report, 0)),
+        _ => create_zip_parts(
+            inputs, &place, options, encryption, limits, started, cancel, progress,
+        )
+        .map(|(report, _, bytes_read)| (report, bytes_read)),
+    }
 }

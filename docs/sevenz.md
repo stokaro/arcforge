@@ -86,10 +86,11 @@ planned encryption, entries and checksums before publishing.
 
 ## Create a standalone 7z archive
 
-Choose **File > New Archive**, review the inputs and select **7z archive**
-in the save panel (#502). Choose LZMA2 or Store. **Options…** in the review
-lets you change the method. **Password…** offers content encryption and
-the option to encrypt names too.
+Choose **File > New Archive…** and, on the page Purpose, **As small as
+possible**, or **7z** under **I choose the format myself**. The page
+Compression has the level, from no compression to the smallest, and the block
+size, dictionary and threads under **Advanced**. The page Protection has a
+password for the files, and one that hides their names too.
 
 The CLI accepts `afc create Example.7z InputFolder`. Use `--ask-password`
 or `--password-stdin` and optionally `--encrypt-names`. Level 0 stores
@@ -103,6 +104,9 @@ larger than a dictionary under 64 KiB gets one of 64 KiB. With `--solid`, use
 in [creation presets](presets.md#use-one-in-the-window). See the
 [limits, memory estimates and independent checks](verification/creation-settings.md).
 
+`--volume-size` cuts a new 7z into `name.7z.001`, `name.7z.002` and on, as 7-Zip
+does ([archives in volumes](zip-browser.md#archives-in-volumes)).
+
 With a password, every block is encrypted with AES-256 under one random salt for the archive and a random IV for each block, with 2^19 rounds of SHA-256 for the key, as 7-Zip does. With encrypted names the header is encrypted too, and the archive does not list without the password. The staged archive is opened again with the password before it is published, and every entry must read as encrypted. KArchive 6.24, which Dolphin and Ark read 7z with, does not open an encrypted 7z from ArcForge: it reads a coder property byte 0xFF as the end of the header, and the AES properties ArcForge writes always hold one, the sizes of a 16-byte salt and a 16-byte IV. 7-Zip's own encrypted archives fail in it the same way when their random IV holds that byte.
 
 The writer preserves names, empty files, directories and representable modification times. It drops POSIX permissions and other filesystem-specific metadata. The header is packed with LZMA when that makes it smaller, with its CRC-32 in its block's record, where 7-Zip writes it. KArchive 6.24, which KDE's Dolphin and Ark read 7z with, needs it there: in an archive from an earlier ArcForge build, which keeps it in a substreams record, KArchive takes that record's size for the first file with data and gives each other file the size and offset of the one before it. Links and special files are ineligible under the shared input plan. Creating a 7z is work the user started: it has no entry count, size or time limit unless the caller sets one (`--max-entries` and the other `--max-*` options of `create`), it shows progress, and Stop or Ctrl+C ends it without publishing anything. Its header, estimated before writing, takes what it needs while that fits in the memory available, as an open the user starts reads it. Its stage keeps the free-space reserve of its volume, 256 MiB or a twentieth of a volume under 5 GiB, so a create that would fill the disk stops with the shortage and publishes nothing. Creation checks the inputs while reading, reopens and verifies the staged archive, then publishes exclusively at the chosen path, as a new ZIP is published, also on FAT and exFAT, which have no hard links. A failure before publication leaves the destination and inputs intact.
@@ -113,13 +117,13 @@ replacement data from being published without the archive's password.
 
 ## Self-extracting archives for Windows
 
-A self-extracting 7z is a Windows program with a 7z archive after it: run, it extracts the archive into a new folder beside itself (#120). ArcForge for Windows writes one when asked: choose **Self-extracting 7z archive** (`.exe`) as the type in New Archive's save panel, or type a name ending in `.exe` there, then LZMA2 or Store as for a 7z; the review offers no Password… for it, and the panel on macOS and Linux does not list the type. Or run
+A self-extracting 7z is a Windows program with a 7z archive after it: run, it extracts the archive into a new folder beside itself (#120). ArcForge for Windows writes one when asked: choose **Self-extracting 7z** in the list of formats in New Archive, or type a name ending in `.exe` on its page Save. The page Protection says that it has no password and offers 7z. New Archive on macOS and Linux does not list the format. Or run
 
 ```sh
 afc create Photos.exe Photos --format 7z --self-extracting
 ```
 
-Use `--level` and `--solid` as for a 7z. On Windows on Arm, New Archive asks which processor will run the archive after you choose the compression method. Choose **Arm64** for an Arm PC, including Windows 10 on Arm. Choose **x64** to share with Intel or AMD PCs. [Windows 11 on Arm](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation) can also run that version through emulation.
+Use `--level` and `--solid` as for a 7z. On Windows on Arm, New Archive has **Runs on** for the processor, under **Advanced** on the page Compression. Choose **Arm64** for an Arm PC, including Windows 10 on Arm. Choose **x64** to share with Intel or AMD PCs. [Windows 11 on Arm](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation) can also run that version through emulation.
 
 ```sh
 afc create Photos.exe Photos --format 7z --self-extracting=x64

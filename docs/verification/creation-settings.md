@@ -18,7 +18,7 @@ dictionary and thread choices. Turning off Solid clears the group size.
 | Threads | One per file. Different files can compress in parallel. | 1–4 per LZMA2 block. The default is 1. |
 | Solid data | Each file is independent. | Optional for both Copy and LZMA2. Set a grouping target from 1 to 268,435,456 bytes per block. The default with Solid on is 256 MiB. |
 | Output | One ZIP or one ZIP per input. ZIP64 permits large sizes and offsets. | One file for the selection. |
-| Volume size | Unavailable. A ZIP64 archive still occupies one file. | Unavailable. Solid blocks share one file. |
+| Volume size | From 64 KiB on: a split ZIP with volumes of up to 4,294,967,295 bytes, or [numbered files](../zip-browser.md#archives-in-volumes). | From 64 KiB on, in numbered files. |
 | Password | AES-256 protects contents. Names remain visible. | A password protects contents. **Encrypt names** also protects the listing. |
 
 Store has no encoder dictionary or compression level. A solid group contains

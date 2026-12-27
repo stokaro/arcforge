@@ -214,13 +214,14 @@ do {
     else { throw Failure("Finder offered an archive action for plain text files") }
     try click(compress)
     _ = try wait("The warm Compress command did not show both selected files") {
-        includesText("2 items selected.", in: app) ? button("Review Contents…", in: app) : nil
+        includesText("What goes into the archive?", in: app) && includesText("2 files, ", in: app)
+            ? button("Create", in: app) : nil
     }
     try capture("04-finder-compress-selection")
     let cancelCompress = try wait("New Archive did not offer Cancel") { button("Cancel", in: app) }
     try click(cancelCompress)
     _ = try wait("New Archive did not close") {
-        button("Review Contents…", in: app) == nil ? true : nil
+        button("Create", in: app) == nil ? true : nil
     }
     _ = try wait("ArcForge did not regain focus after New Archive closed") {
         workspace.frontmostApplication?.processIdentifier == process.processIdentifier ? true : nil
@@ -230,8 +231,16 @@ do {
         return bar.flatMap { tree($0).first { role($0) == "AXMenuBarItem" && title($0) == "Help" } }
     }
     try click(help)
-    let setup = try wait("Help did not offer Desktop Setup") {
-        tree(help).first { title($0) == "Desktop Setup…" && availableMenuItem($0) }
+    // macOS puts a search field on top of an open Help menu a moment later,
+    // and the items move down. A click at the first place would miss.
+    var place: CGPoint?
+    var steady = 0
+    let setup = try wait("Help did not offer Desktop Setup") { () -> AXUIElement? in
+        let item = tree(help).first { title($0) == "Desktop Setup…" && availableMenuItem($0) }
+        let now = item.flatMap(point)
+        steady = now != nil && now == place ? steady + 1 : 0
+        place = now
+        return steady >= 5 ? item : nil
     }
     try click(setup)
     let closeSetup = try wait("Desktop Setup did not report the packaged Finder Services") {

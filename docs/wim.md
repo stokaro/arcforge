@@ -46,6 +46,27 @@ Open any part. ArcForge looks for the others beside it by name: `install.swm`,
 named. A part that belongs to another image, or to another place in the set, is
 named and not used. A set cannot be saved or created.
 
+## Files whose data is in another WIM
+
+`wimlib-imagex capture --delta-from=base.wim` writes a WIM with only the data that
+`base.wim` does not have ([#1116](https://github.com/stokaro/arcforge/issues/1116)).
+The file does not say so, and it does not name the other WIM. ArcForge lists all
+files, says how many have no data here, and extracts the others. Those without
+data are left out with the reason, and the exit code is 11. To read them, name the
+other WIM with the option for a missing file. More than one can be needed:
+
+```sh
+afc extract new.wim --output new/ --sidecar base.wim=/images/base.wim
+afc list new.wim --sidecar base.wim=/images/2025.wim --sidecar base2.wim=/images/2026.wim
+```
+
+The names before `=` are always `base.wim`, `base2.wim` and so on, whatever the
+files are called. The data is compared with the SHA-1 in the new WIM, so a wrong
+base gives no wrong files. The app shows the warning, and has no way to choose the
+other WIM yet. With the other WIM chosen, the archive cannot be changed. Without it,
+a save works: it copies what the file has, and the new WIM is based on the same other
+WIM as before.
+
 ## Extract
 
 Extraction writes files and folders through the same placement, name and
@@ -71,7 +92,7 @@ large ESD can then take much longer.
 
 ## Create
 
-Choose **WIM image** in New Archive, or use the command line:
+Choose **WIM** in the list of formats in New Archive, or use the command line:
 
 ```sh
 afc create Documents.wim Documents/

@@ -176,15 +176,13 @@ impl ArchiveWorkspace {
             return Ok(true);
         }
         if self.new_archive.is_none() {
-            self.dispatch_command(super::WorkspaceCommand::NewArchive, context);
-            if self.new_archive.is_none() {
-                return Err("New Archive did not start for the editor workflow".into());
-            }
             let inputs = saved_copy.with_file_name(EDITOR_INPUTS);
-            self.capture_plan_inputs(
+            self.open_assistant(
                 vec![inputs.join("Documents"), inputs.join("README.txt")],
+                &saved_copy.with_file_name(""),
                 context,
-            );
+            )?;
+            self.create_from_assistant(EDITOR_SOURCE, context)?;
         }
         Ok(false)
     }
@@ -813,7 +811,7 @@ mod editor_capture_tests {
     }
 
     #[test]
-    fn editor_creation_answers_the_destination_on_the_frame_after_preflight() {
+    fn editor_creation_waits_for_the_new_archive() {
         let directory = tempfile::tempdir().unwrap();
         let inputs = directory.path().join(super::EDITOR_INPUTS);
         fs::create_dir_all(inputs.join("Documents")).unwrap();
@@ -829,36 +827,17 @@ mod editor_capture_tests {
                 .prepare_editor_creation(&context, &capture_copy)
                 .unwrap()
         );
-        crate::tests::finish_job(&mut workspace);
-        assert!(!workspace.capture_creation_destination(
-            super::Scene::EditorCreated,
-            true,
-            &capture_copy,
-            &context,
-        ));
-        crate::tests::finish_job(&mut workspace);
-        assert!(
-            workspace.native_picker_pending(),
-            "ZIP preflight should ask for a destination"
-        );
         assert!(!archive.exists());
-
-        workspace.capture_creation_destination(
-            super::Scene::EditorCreated,
-            true,
-            &capture_copy,
-            &context,
-        );
-        assert!(
-            !workspace.native_picker_pending(),
-            "the capture should consume the picker request"
-        );
-        crate::tests::finish_job(&mut workspace);
-        assert!(
-            workspace
-                .prepare_editor_creation(&context, &capture_copy)
-                .unwrap()
-        );
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            workspace.service_native_picker(&crate::tests::NoNativeParent, &context);
+            crate::tests::finish_job(&mut workspace);
+            let done = workspace.prepare_editor_creation(&context, &capture_copy);
+            if done.unwrap() {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline);
+        }
         assert_eq!(
             workspace.document.as_ref().unwrap().snapshot.path(),
             archive

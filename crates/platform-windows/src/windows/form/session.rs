@@ -7,27 +7,29 @@ use std::rc::Rc;
 use arcforge_form::{Form, FormEvent, Order};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateFontIndirectW, DeleteObject, FW_BOLD, GetMonitorInfoW, GetObjectW, HFONT, LOGFONTW,
-    MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+    CreateFontIndirectW, DeleteObject, FW_BOLD, FW_NORMAL, GetMonitorInfoW, GetObjectW, HFONT,
+    LOGFONTW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
 use windows_sys::Win32::UI::Controls::{
     BST_CHECKED, CDDS_PREPAINT, CDRF_DODEFAULT, CDRF_NOTIFYITEMDRAW, HDM_GETFOCUSEDITEM,
-    ICC_LISTVIEW_CLASSES, ICC_STANDARD_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx,
-    LVIS_SELECTED, LVN_ITEMCHANGED, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR, NMLISTVIEW, NMLVCUSTOMDRAW,
+    ICC_BAR_CLASSES, ICC_LISTVIEW_CLASSES, ICC_STANDARD_CLASSES, INITCOMMONCONTROLSEX,
+    InitCommonControlsEx, LVIS_SELECTED, LVN_ITEMCHANGED, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR,
+    NMLISTVIEW, NMLVCUSTOMDRAW,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    EnableWindow, GetFocus, GetKeyState, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_F, VK_MENU, VK_NEXT,
-    VK_PRIOR, VK_RETURN, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
+    EnableWindow, GetFocus, GetKeyState, VK_CONTROL, VK_DELETE, VK_DOWN, VK_ESCAPE, VK_F, VK_MENU,
+    VK_NEXT, VK_PRIOR, VK_RETURN, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BM_GETCHECK, BN_CLICKED, BS_DEFPUSHBUTTON, CB_GETCURSEL, CB_GETDROPPEDSTATE, CBN_CLOSEUP,
-    CBN_SELCHANGE, CBN_SELENDOK, CreateDialogIndirectParamW, DS_CENTER, DS_CONTROL, DS_MODALFRAME,
-    DestroyWindow, EN_CHANGE, EN_KILLFOCUS, ES_AUTOHSCROLL, GetNextDlgTabItem, GetWindowRect,
-    IDCANCEL, IDCLOSE, IDOK, IsIconic, MSG, PostMessageW, PostQuitMessage, SW_SHOW, SWP_NOACTIVATE,
-    SWP_NOZORDER, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, UIS_CLEAR,
-    UISF_HIDEFOCUS, WM_CHANGEUISTATE, WM_GETFONT, WM_KEYDOWN, WM_MOUSEWHEEL, WM_NEXTDLGCTL,
-    WM_SETFONT, WM_SYSCOLORCHANGE, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_EX_CLIENTEDGE,
-    WS_GROUP, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_THICKFRAME, WS_VISIBLE, WS_VSCROLL,
+    BM_GETCHECK, BM_SETSTYLE, BN_CLICKED, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CB_GETCURSEL,
+    CB_GETDROPPEDSTATE, CBN_CLOSEUP, CBN_SELCHANGE, CBN_SELENDOK, CreateDialogIndirectParamW,
+    DM_SETDEFID, DS_CENTER, DS_CONTROL, DS_MODALFRAME, DestroyWindow, EN_CHANGE, EN_KILLFOCUS,
+    ES_AUTOHSCROLL, GetNextDlgTabItem, GetWindowRect, IDCANCEL, IDCLOSE, IDOK, IsIconic, MSG,
+    PostMessageW, PostQuitMessage, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow,
+    SetTimer, SetWindowPos, ShowWindow, UIS_CLEAR, UISF_HIDEFOCUS, WM_CHANGEUISTATE, WM_GETFONT,
+    WM_KEYDOWN, WM_MOUSEWHEEL, WM_NEXTDLGCTL, WM_SETFONT, WM_SYSCOLORCHANGE, WS_CAPTION, WS_CHILD,
+    WS_CLIPCHILDREN, WS_EX_CLIENTEDGE, WS_GROUP, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_THICKFRAME,
+    WS_VISIBLE, WS_VSCROLL,
 };
 
 use super::contents::{Rows, Shown};
@@ -35,9 +37,10 @@ use super::controls::{BUTTON, Builder, Control, EDIT, Ruler, STATIC};
 use super::dark;
 use super::list::Pages;
 use super::messages::{frame_proc, pane_proc};
+use super::password::PasswordControls;
 use super::rows::{Kind, Part, RowControls};
 use super::table::{Notice, TableControls};
-use super::{Link, SS_NOPREFIX, WM_MAIL};
+use super::{Link, SS_EDITCONTROL, SS_NOPREFIX, WM_MAIL};
 use crate::OwnerWindow;
 use crate::form_sync::Echo;
 use crate::windows::dialog_template::Template;
@@ -56,12 +59,30 @@ pub(super) const PAGES: usize = 103;
 pub(super) const ROWS: usize = 1000;
 pub(super) const ACCEPT: usize = IDOK as usize;
 pub(super) const CLOSE: usize = IDCLOSE as usize;
+/// The buttons of an assistant between its pages.
+pub(super) const BACK: usize = 110;
+pub(super) const NEXT: usize = 111;
 const CANCEL: usize = IDCANCEL as usize;
 
 /// Window sizes in dialog units, without the frame.
 const SIZE_PAGES: [u16; 2] = [430, 270];
 const SIZE_TABLE: [u16; 2] = [470, 280];
 const SIZE_PAGE: [u16; 2] = [350, 370];
+const SIZE_STEPS: [u16; 2] = [480, 310];
+
+/// What an assistant has besides its pages. Other windows hide it.
+pub(super) struct Steps {
+    /// The question of the page, over the pane.
+    pub(super) question: Cell<Control>,
+    /// The line beside the buttons.
+    pub(super) status: Cell<Control>,
+    pub(super) back: Cell<Control>,
+    pub(super) next: Cell<Control>,
+    /// The work has begun, and the keyboard is on the status until it is
+    /// over. Then it goes back to `before`.
+    pub(super) waits: Cell<bool>,
+    pub(super) before: Cell<Control>,
+}
 
 /// The state of the window. Window messages come back into it at any call
 /// that sends one, so shared parts are copied out of their cells first.
@@ -86,8 +107,15 @@ pub(super) struct Session<'a> {
     pub(super) pages: Cell<Pages>,
     pub(super) accept: Cell<Control>,
     pub(super) close: Cell<Control>,
+    pub(super) steps: Steps,
+    /// The ID of the button that Return presses, zero before there is one.
+    default: Cell<usize>,
+    /// What was typed in the password fields of a page that is not shown.
+    pub(super) kept_password: RefCell<super::password::Kept>,
     pub(super) font: Cell<HFONT>,
     pub(super) bold: Cell<HFONT>,
+    /// The font of the question over a page.
+    pub(super) large: Cell<HFONT>,
     /// The control that had the focus after the last message.
     focused: Cell<Control>,
     /// The search text that the window shows the results of.
@@ -147,8 +175,19 @@ impl<'a> Session<'a> {
             pages: Cell::new(Pages::NONE),
             accept: Cell::new(Control::NONE),
             close: Cell::new(Control::NONE),
+            steps: Steps {
+                question: Cell::new(Control::NONE),
+                status: Cell::new(Control::NONE),
+                back: Cell::new(Control::NONE),
+                next: Cell::new(Control::NONE),
+                waits: Cell::new(false),
+                before: Cell::new(Control::NONE),
+            },
+            default: Cell::new(0),
+            kept_password: RefCell::default(),
             font: Cell::new(null_mut()),
             bold: Cell::new(null_mut()),
+            large: Cell::new(null_mut()),
             focused: Cell::new(Control::NONE),
             query: RefCell::default(),
             scroll: Cell::new(0),
@@ -197,7 +236,7 @@ impl<'a> Session<'a> {
         Ruler::new(self.dialog.get(), self.font.get(), self.bold.get())
     }
 
-    fn tell(&self, event: FormEvent) {
+    pub(super) fn tell(&self, event: FormEvent) {
         if event.is_text() {
             self.sent_edits.set(self.sent_edits.get() + 1);
         }
@@ -213,13 +252,14 @@ impl<'a> Session<'a> {
     pub(super) fn open(&self, modal: bool, points: u16) -> Result<(), String> {
         let classes = INITCOMMONCONTROLSEX {
             dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32,
-            dwICC: ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES,
+            dwICC: ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES | ICC_BAR_CLASSES,
         };
         // SAFETY: Registers system classes from an initialized structure.
         if unsafe { InitCommonControlsEx(&raw const classes) } == 0 {
             return Err("Windows could not load the list control".into());
         }
         self.create(points)?;
+        self.accept_files();
         self.refresh()?;
         self.center();
 
@@ -255,7 +295,9 @@ impl<'a> Session<'a> {
     fn create(&self, points: u16) -> Result<(), String> {
         let _quiet = self.quiet();
         let form = self.form();
-        let size = if form.pages.len() > 1 {
+        let size = if form.assistant.is_some() {
+            SIZE_STEPS
+        } else if form.pages.len() > 1 {
             SIZE_PAGES
         } else if form.is_table() {
             SIZE_TABLE
@@ -303,6 +345,9 @@ impl<'a> Session<'a> {
             .set(frame.add(EDIT, "", field, WS_EX_CLIENTEDGE));
         frame.add(STATIC, "Pages", 0, 0);
         self.pages.set(Pages::add(&mut frame));
+        let question = frame.add(STATIC, "", SS_NOPREFIX | SS_EDITCONTROL, 0);
+        question.send(WM_SETFONT, self.large.get() as usize, 0);
+        self.steps.question.set(question);
 
         let style = WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_CLIPCHILDREN | DS_CONTROL as u32;
         let pane = Template::with_font("", [1, 1], 0, style, points);
@@ -322,6 +367,14 @@ impl<'a> Session<'a> {
         self.pane.set(pane);
         dark::dress_scroller(pane, self.dark.get());
 
+        self.steps
+            .status
+            .set(frame.add(STATIC, "", SS_NOPREFIX | SS_EDITCONTROL, 0));
+        let button = WS_TABSTOP | WS_GROUP;
+        frame.next_id = BACK;
+        self.steps.back.set(frame.add(BUTTON, "", button, 0));
+        frame.next_id = NEXT;
+        self.steps.next.set(frame.add(BUTTON, "", button, 0));
         frame.next_id = ACCEPT;
         self.accept
             .set(frame.add(BUTTON, "", WS_TABSTOP | WS_GROUP, 0));
@@ -385,7 +438,13 @@ impl<'a> Session<'a> {
             description.lfWeight = FW_BOLD as i32;
             CreateFontIndirectW(&raw const description)
         };
-        let before = self.bold.replace(bold);
+        // The question of a page is a third larger, as the main instruction
+        // of a task dialog.
+        description.lfWeight = FW_NORMAL as i32;
+        description.lfHeight = description.lfHeight * 4 / 3;
+        // SAFETY: As above.
+        let large = unsafe { CreateFontIndirectW(&raw const description) };
+        let before = [self.bold.replace(bold), self.large.replace(large)];
         let pane = Control(self.pane.get());
         let controls = dialog.children().into_iter().chain(pane.children());
         for control in controls {
@@ -398,9 +457,13 @@ impl<'a> Session<'a> {
                 row.label.send(WM_SETFONT, bold as usize, 1);
             }
         }
-        if !before.is_null() {
+        self.steps
+            .question
+            .get()
+            .send(WM_SETFONT, large as usize, 1);
+        for font in before.into_iter().filter(|font| !font.is_null()) {
             // SAFETY: No control uses the old font anymore.
-            unsafe { DeleteObject(before) };
+            unsafe { DeleteObject(font) };
         }
     }
 
@@ -446,6 +509,9 @@ impl<'a> Session<'a> {
         let pages = self.pages.get().0;
         if search.is_shown() && self.accept_key().is_some() {
             self.focus(search);
+        } else if self.form().assistant.is_some() {
+            // The list of files, where Delete and the arrow keys work.
+            self.focus_contents();
         } else if pages.is_shown() {
             self.focus(pages);
         } else {
@@ -456,8 +522,7 @@ impl<'a> Session<'a> {
     /// The first control of the page that is on.
     fn focus_contents(&self) {
         let rows = self.rows();
-        let mut controls = rows.controls.iter().map(|row| row.control);
-        let first = controls.find(|control| control.exists() && control.is_enabled());
+        let first = rows.controls.iter().find_map(RowControls::first_field);
         self.focus(first.unwrap_or(self.close.get()));
     }
 
@@ -501,7 +566,9 @@ impl<'a> Session<'a> {
                 self.search.get().select([0, u32::MAX]);
                 true
             }
+            VK_RETURN if down(VK_CONTROL) && !modified => self.start(),
             VK_RETURN if !down(VK_CONTROL) && !modified => self.enter(target),
+            VK_DELETE if !down(VK_CONTROL) && !modified => self.delete(target),
             // The list of a table window follows the arrow keys while the
             // user types.
             VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT if !down(VK_CONTROL) && !modified => {
@@ -578,10 +645,51 @@ impl<'a> Session<'a> {
         self.tell(FormEvent::Sort { row, order });
     }
 
+    /// The Delete key in a list whose button takes a row away.
+    fn delete(&self, target: Control) -> bool {
+        let mut pressed = None;
+        self.each_table(|row, list, table| {
+            let button = table.delete.filter(|_| list.list == target);
+            let is_on = |key| table.buttons.iter().any(|it| it.key == key && it.enabled);
+            if let Some(button) = button.filter(|key| is_on(*key)) {
+                pressed = Some(FormEvent::TableButton {
+                    row: row.key,
+                    button,
+                    item: list.selected(),
+                });
+            }
+        });
+        let Some(event) = pressed else {
+            return false;
+        };
+        self.flush_selections();
+        self.tell(event);
+        true
+    }
+
     /// Return in a field. Elsewhere it presses the default button, which is
     /// for the dialog manager.
     fn enter(&self, target: Control) -> bool {
         let rows = self.rows();
+        // In an assistant every field goes on, and a list does too.
+        let field = rows.find(target).is_some_and(|(row, part)| {
+            matches!(row.kind, Kind::Text(_))
+                || matches!(
+                    (&row.kind, part),
+                    (Kind::Password(_), Part::Main | Part::Repeat)
+                )
+                || part == Part::Detail
+        });
+        if let Some(assistant) = self.form().assistant.as_ref().filter(|_| field) {
+            match (rows.find(target), assistant.enter) {
+                (Some((row, _)), Some((typed, button))) if row.key == typed => {
+                    self.finish(row);
+                    self.tell(FormEvent::Press { row: button });
+                }
+                _ => self.press_default(),
+            }
+            return true;
+        }
         match rows.find(target) {
             Some((row, Part::Main)) if matches!(row.kind, Kind::Text(_)) => self.finish(row),
             // A field with several lines would look for a default button in
@@ -736,6 +844,11 @@ impl<'a> Session<'a> {
             }
             return;
         };
+        self.go_to(page);
+    }
+
+    /// Open a page. The workspace hears of it after it is on screen.
+    pub(super) fn go_to(&self, page: usize) {
         {
             let _quiet = self.quiet();
             self.search.get().set_text("");
@@ -746,6 +859,38 @@ impl<'a> Session<'a> {
         }
         if other {
             self.tell(FormEvent::Page(page));
+        }
+    }
+
+    /// Give Return to the button with this ID, and its look.
+    pub(super) fn set_default(&self, id: usize) {
+        if self.default.replace(id) == id {
+            return;
+        }
+        Control(self.dialog.get()).send(DM_SETDEFID, id, 0);
+        // The dialog manager moves the look of the default button only along
+        // with the focus.
+        for (button, its) in [
+            (self.steps.next.get(), NEXT),
+            (self.accept.get(), ACCEPT),
+            (self.close.get(), CLOSE),
+        ] {
+            let style = if its == id {
+                BS_DEFPUSHBUTTON
+            } else {
+                BS_PUSHBUTTON
+            };
+            button.send(BM_SETSTYLE, style as usize, 1);
+        }
+    }
+
+    /// End the editing of the field with the keyboard, as leaving it does.
+    pub(super) fn finish_focused(&self) {
+        // SAFETY: Reads this thread's focus.
+        let focus = Control(unsafe { GetFocus() });
+        let rows = self.rows();
+        if let Some((row, _)) = rows.find(focus) {
+            self.finish(row);
         }
     }
 
@@ -761,6 +906,9 @@ impl<'a> Session<'a> {
             return;
         }
         match (id, code) {
+            (ACCEPT, BN_CLICKED) if self.start() => return,
+            (BACK, BN_CLICKED) => return self.step(-1),
+            (NEXT, BN_CLICKED) => return self.step(1),
             (ACCEPT, BN_CLICKED) => return self.choose(),
             (CLOSE, BN_CLICKED) => return self.close(),
             (CANCEL, BN_CLICKED) => return self.escape(),
@@ -777,7 +925,33 @@ impl<'a> Session<'a> {
                 echo.borrow_mut().send(on);
                 self.tell(FormEvent::Toggle { row: key, on });
             }
-            (Kind::Button, _, BN_CLICKED) => self.tell(FormEvent::Press { row: key }),
+            (Kind::Button | Kind::Note { .. }, _, BN_CLICKED) => {
+                self.tell(FormEvent::Press { row: key });
+            }
+            (Kind::Disclosure(echo), _, BN_CLICKED) => {
+                let on = control.send(BM_GETCHECK, 0, 0) == BST_CHECKED as isize;
+                echo.borrow_mut().send(on);
+                self.tell(FormEvent::Toggle { row: key, on });
+            }
+            // The arrow keys press the button that they reach.
+            (Kind::Radio { selected, .. }, Part::Option(option), BN_CLICKED) => {
+                if selected.borrow_mut().send(Some(option)) {
+                    self.tell(FormEvent::Choose { row: key, option });
+                }
+            }
+            (Kind::Password(password), Part::Main | Part::Repeat, EN_CHANGE) => {
+                self.password_typed(key, password);
+            }
+            (Kind::Password(password), Part::Reveal, BN_CLICKED) => password.reveal(),
+            (Kind::Password(password), Part::Suggest, BN_CLICKED) => {
+                let filled = {
+                    let _quiet = self.quiet();
+                    password.suggest()
+                };
+                if filled {
+                    self.password_typed(key, password);
+                }
+            }
             (Kind::Table(table), Part::Button(button), BN_CLICKED) => {
                 self.flush_selections();
                 self.tell(FormEvent::TableButton {
@@ -809,6 +983,36 @@ impl<'a> Session<'a> {
             (Kind::Text(_), _, EN_KILLFOCUS) => self.finish(row),
             (Kind::Text(_), _, EN_CHANGE) if self.form().is_live(key) => self.finish(row),
             _ => {}
+        }
+    }
+
+    fn password_typed(&self, row: u16, password: &PasswordControls) {
+        if let Some(entry) = password.entry() {
+            password.line.repaint();
+            self.tell(FormEvent::Password { row, entry });
+        }
+    }
+
+    /// The user moved a slider.
+    pub(super) fn slide(&self, slider: Control) {
+        let rows = self.rows();
+        if let Some((row, _)) = rows.find(slider)
+            && let Kind::Scale { selected, .. } = &row.kind
+            && let Some(option) = row.position()
+            && selected.borrow_mut().send(option)
+        {
+            self.tell(FormEvent::Choose {
+                row: row.key,
+                option,
+            });
+        }
+    }
+
+    /// Files were dropped on the window.
+    pub(super) fn files_dropped(&self, files: Vec<std::path::PathBuf>) {
+        if self.form().assistant.is_some() && !files.is_empty() {
+            self.finish_focused();
+            self.tell(FormEvent::Files(files));
         }
     }
 
@@ -844,6 +1048,11 @@ impl<'a> Session<'a> {
             (Control(header.hwndFrom), header.code)
         };
         if from == self.pages.get().0 {
+            if code == NM_CUSTOMDRAW && self.form().assistant.is_some() {
+                // SAFETY: This code of a list comes with an NMLVCUSTOMDRAW.
+                let draw = unsafe { &*(lparam as *const NMLVCUSTOMDRAW) };
+                return Some(self.draw_step(from, draw) as isize);
+            }
             if code == NM_CUSTOMDRAW && self.dark.get() {
                 // SAFETY: This code of a list comes with an NMLVCUSTOMDRAW.
                 let draw = unsafe { &mut *(lparam as *mut NMLVCUSTOMDRAW) };
@@ -868,7 +1077,7 @@ impl<'a> Session<'a> {
         if code == NM_CUSTOMDRAW
             && self.dark.get()
             && let Some((row, _)) = rows.find(from)
-            && matches!(row.kind, Kind::Toggle(_))
+            && matches!(row.kind, Kind::Toggle(_) | Kind::Radio { .. })
         {
             // SAFETY: This code comes with an NMCUSTOMDRAW.
             let draw = unsafe { &*(lparam as *const NMCUSTOMDRAW) };
@@ -981,13 +1190,8 @@ impl<'a> Session<'a> {
 
     /// Close the window. Leaving a field ends its editing, and so does this.
     pub(super) fn close(&self) {
-        // SAFETY: Reads this thread's focus.
-        let focus = Control(unsafe { GetFocus() });
-        let rows = self.rows();
-        if !self.closing.get()
-            && let Some((row, _)) = rows.find(focus)
-        {
-            self.finish(row);
+        if !self.closing.get() {
+            self.finish_focused();
         }
         self.leave();
     }
@@ -999,6 +1203,12 @@ impl<'a> Session<'a> {
         }
         // For good: the controls that go away have nothing to say.
         std::mem::forget(self.quiet());
+        for row in &self.rows().controls {
+            if let Kind::Password(password) = &row.kind {
+                password.clear();
+            }
+        }
+        self.kept_password.take();
         // Windows activates the owner next, which has to be on by then.
         self.free_owner();
         // SAFETY: Destroys this thread's own window.
@@ -1027,10 +1237,11 @@ impl<'a> Session<'a> {
 impl Drop for Session<'_> {
     fn drop(&mut self) {
         self.leave();
-        let bold = self.bold.get();
-        if !bold.is_null() {
-            // SAFETY: The controls that used the font are gone.
-            unsafe { DeleteObject(bold) };
+        for font in [self.bold.get(), self.large.get()] {
+            if !font.is_null() {
+                // SAFETY: The controls that used the font are gone.
+                unsafe { DeleteObject(font) };
+            }
         }
     }
 }

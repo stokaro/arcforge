@@ -2024,7 +2024,7 @@ fn xz_index_totals(index: &[u8], each: &mut dyn FnMut(u64, u64)) -> Option<(u64,
     {
         return None;
     }
-    let (records, mut at) = xz_integer(&body[1..])?;
+    let (records, mut at) = xz_integer(body.get(1..)?)?;
     at += 1;
     let (mut uncompressed, mut blocks) = (0_u64, 0_u64);
     for _ in 0..records {

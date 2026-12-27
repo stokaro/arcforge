@@ -15,7 +15,6 @@
 //! is still in the operating system. The decoder thread then ends at its
 //! next check or write and closes its handle of the file.
 
-use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -23,7 +22,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use super::super::source::ReadMeter;
+use super::super::source::{ReadMeter, SourceFile};
 use super::super::stream::{
     DecodeBudget, Decoded, Point, Points, StreamFailure, StreamFormat, decode_part, decode_with,
 };
@@ -96,6 +95,21 @@ pub(in crate::archive) struct ReadBudget {
 }
 
 impl ReadBudget {
+    /// The same limits for a decoder.
+    fn decoding(&self) -> DecodeBudget<'_> {
+        DecodeBudget {
+            max_output: u64::MAX,
+            output_limit: "decoded archive bytes",
+            max_input: self.max_read,
+            input_limit: &self.read_limit,
+            deadline: self.deadline,
+            time_limit: &self.time_limit,
+            cancel: &self.cancel,
+            memory: self.memory,
+            recorded_size: self.recorded_size,
+        }
+    }
+
     fn check(&self) -> Result<(), ArchiveError> {
         self.cancel.check()?;
         if self
@@ -111,7 +125,7 @@ impl ReadBudget {
 /// A raw TAR file. Seeks pass data without reading it, so listing reads
 /// only headers. Every read names its offset, so a seek costs no call.
 pub(in crate::archive) struct FileInput {
-    file: File,
+    file: SourceFile,
     length: u64,
     position: u64,
     read: u64,
@@ -145,12 +159,12 @@ const HEADER_AHEAD: u64 = 64 * 1024;
 
 impl FileInput {
     pub(in crate::archive) fn new(
-        file: File,
+        file: impl Into<SourceFile>,
         length: u64,
         budget: ReadBudget,
     ) -> Result<Self, ArchiveError> {
         Ok(Self {
-            file,
+            file: file.into(),
             length,
             position: 0,
             read: 0,
@@ -184,9 +198,9 @@ impl FileInput {
 
     /// Read into `buffer` from the file at `at`. Returns the bytes read,
     /// fewer only where the system reads fewer, and 0 at the file's end.
-    fn read_file(file: &File, at: u64, buffer: &mut [u8]) -> io::Result<usize> {
+    fn read_file(file: &SourceFile, at: u64, buffer: &mut [u8]) -> io::Result<usize> {
         loop {
-            match read_at(file, buffer, at) {
+            match file.read_at(buffer, at) {
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 result => return result,
             }
@@ -244,25 +258,6 @@ impl FileInput {
         self.position = offset;
         Ok(())
     }
-}
-
-/// Read at `offset` without moving a position another reader relies on.
-#[cfg(unix)]
-fn read_at(file: &File, buffer: &mut [u8], offset: u64) -> io::Result<usize> {
-    std::os::unix::fs::FileExt::read_at(file, buffer, offset)
-}
-
-/// Read at `offset`. Windows moves the handle's position too, which no
-/// reader of this handle relies on.
-#[cfg(windows)]
-fn read_at(file: &File, buffer: &mut [u8], offset: u64) -> io::Result<usize> {
-    std::os::windows::fs::FileExt::seek_read(file, buffer, offset)
-}
-
-#[cfg(not(any(unix, windows)))]
-fn read_at(mut file: &File, buffer: &mut [u8], offset: u64) -> io::Result<usize> {
-    file.seek(SeekFrom::Start(offset))?;
-    file.read(buffer)
 }
 
 impl TarInput for FileInput {
@@ -353,6 +348,12 @@ const WAIT_STEP: Duration = Duration::from_millis(20);
 /// Decoded bytes one skip passes: 16 chunks, a few milliseconds of decoding.
 const SKIP_STEP: u64 = 1024 * 1024;
 
+#[cfg(test)]
+thread_local! {
+    /// The decoder threads that this thread has started.
+    pub(in crate::archive) static THREADS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 enum Message {
     Data(Chunk),
     /// The decode ended: its result, which covers the outer stream's check.
@@ -409,6 +410,30 @@ impl Write for PipeWriter {
     }
 }
 
+/// Keeps up to `most` decoded bytes, and ends the decode after them.
+struct ShortWriter {
+    bytes: Vec<u8>,
+    most: usize,
+}
+
+impl Write for ShortWriter {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let taken = bytes.len().min(self.most - self.bytes.len());
+        if taken == 0 && !bytes.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "the archive reader stopped",
+            ));
+        }
+        self.bytes.extend_from_slice(&bytes[..taken]);
+        Ok(taken)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 /// Counts what the decoder read from the file.
 struct Counted<R> {
     file: R,
@@ -451,7 +476,7 @@ pub(in crate::archive) struct PipeInput {
 impl PipeInput {
     /// Start decoding an open file from its start.
     pub(in crate::archive) fn spawn(
-        file: File,
+        file: impl Into<SourceFile>,
         format: StreamFormat,
         budget: &ReadBudget,
         dictionary_window: Option<u64>,
@@ -461,7 +486,7 @@ impl PipeInput {
 
     /// As [`Self::spawn`], adding each compressed read to `meter` as well.
     pub(in crate::archive) fn spawn_metered(
-        file: File,
+        file: impl Into<SourceFile>,
         format: StreamFormat,
         budget: &ReadBudget,
         dictionary_window: Option<u64>,
@@ -473,13 +498,14 @@ impl PipeInput {
     /// Start decoding an open file at `from`, or at its start without one,
     /// and note in `points` where later decodes can start.
     pub(in crate::archive) fn spawn_part(
-        mut file: File,
+        file: impl Into<SourceFile>,
         format: StreamFormat,
         budget: &ReadBudget,
         dictionary_window: Option<u64>,
         (from, points): (Option<Point>, Option<Arc<Points>>),
         meter: Option<&ReadMeter>,
     ) -> Result<Self, ArchiveError> {
+        let mut file = file.into();
         let (start, output) = from.as_ref().map_or((0, 0), |at| (at.input, at.output));
         file.seek(SeekFrom::Start(start))?;
         #[cfg(test)]
@@ -510,6 +536,52 @@ impl PipeInput {
         Self::spawn_decoder(file, budget, meter, move |input, sink, budget| {
             decode_with(format, input, sink, budget, None, None, &mut |_| {})
         })
+    }
+
+    /// Decode a short stream on this thread, up to `most` bytes of it. A thread
+    /// takes longer to start than such a stream takes to decode.
+    pub(in crate::archive) fn decode_short(
+        file: impl Read,
+        format: StreamFormat,
+        budget: &ReadBudget,
+        most: usize,
+    ) -> Self {
+        let read = Arc::new(AtomicU64::new(0));
+        let mut input = Counted {
+            file,
+            read: Arc::clone(&read),
+            meter: None,
+        };
+        let mut sink = ShortWriter {
+            bytes: Vec::new(),
+            most,
+        };
+        let budget = budget.clone();
+        let result = decode_with(
+            format,
+            &mut input,
+            &mut sink,
+            &budget.decoding(),
+            None,
+            None,
+            &mut |_| {},
+        );
+        Self {
+            receiver: None,
+            thread: None,
+            chunk: Chunk {
+                bytes: sink.bytes,
+                sum: None,
+            },
+            at: 0,
+            position: 0,
+            started: 0,
+            sums: false,
+            sum: None,
+            ended: Some(result),
+            read,
+            budget,
+        }
     }
 
     /// Start `decoder` on its own thread: it reads the bytes of `file`,
@@ -549,12 +621,9 @@ impl PipeInput {
         let counter = Arc::clone(&read);
         // The thread stops when the caller cancels, or at its next write
         // once this input is dropped and the channel is closed.
-        let cancel = budget.cancel.clone();
-        let max_input = budget.max_read;
-        let input_limit = budget.read_limit.clone();
-        let deadline = budget.deadline;
-        let time_limit = budget.time_limit.clone();
-        let (memory, recorded_size) = (budget.memory, budget.recorded_size);
+        let limits = budget.clone();
+        #[cfg(test)]
+        THREADS.set(THREADS.get() + 1);
         let thread = thread::Builder::new()
             .name("archive-decode".into())
             .spawn(move || {
@@ -568,21 +637,7 @@ impl PipeInput {
                     read: counter,
                     meter,
                 };
-                let result = decoder(
-                    &mut input,
-                    &mut writer,
-                    &DecodeBudget {
-                        max_output: u64::MAX,
-                        output_limit: "decoded archive bytes",
-                        max_input,
-                        input_limit: &input_limit,
-                        deadline,
-                        time_limit: &time_limit,
-                        cancel: &cancel,
-                        memory,
-                        recorded_size,
-                    },
-                );
+                let result = decoder(&mut input, &mut writer, &limits.decoding());
                 // Bytes decoded before a failure still reach the reader, so
                 // the members before the damage read and check normally.
                 let _ = writer.send();
