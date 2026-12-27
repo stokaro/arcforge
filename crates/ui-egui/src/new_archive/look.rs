@@ -3,6 +3,7 @@
 //! the archive does not keep.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use arcforge_core::archive::credentials::{CredentialId, CredentialKey, RememberedPasswords};
 use arcforge_core::archive::{
@@ -64,7 +65,7 @@ impl Question for PresetLook {
 /// nothing waits for it, and another format does not ask again.
 pub(crate) struct Attributes {
     pub(super) plan: CreationPlan,
-    pub(super) sources: Vec<PathBuf>,
+    pub(super) sources: Arc<Vec<PathBuf>>,
     pub(super) filter: Option<FilterRules>,
     pub(super) gitignore: bool,
 }

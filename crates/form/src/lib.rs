@@ -630,15 +630,9 @@ impl Table {
     /// A word finds an extension with and without its dot: ".xz" and "xz"
     /// find the same rows.
     pub fn matching(&self, query: &str) -> Vec<usize> {
-        let words: Vec<String> = words(query)
-            .into_iter()
-            .map(|word| match word.strip_prefix('.') {
-                Some(rest) if !rest.is_empty() => rest.to_owned(),
-                _ => word,
-            })
-            .collect();
+        let query = TableQuery::new(query);
         let mut shown: Vec<usize> = (0..self.rows.len())
-            .filter(|&index| self.rows[index].matches(&words))
+            .filter(|&index| query.finds(&self.rows[index]))
             .collect();
         if let Some(order) = self.order {
             self.sort(&mut shown, order);
@@ -712,6 +706,29 @@ fn sort_key(text: &str) -> Vec<SortPart> {
         }
     }
     parts
+}
+
+/// The text of a search field of a table, for rows that it finds before a
+/// table has them.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct TableQuery(Vec<String>);
+
+impl TableQuery {
+    pub fn new(query: &str) -> Self {
+        let words = words(query).into_iter();
+        Self(
+            words
+                .map(|word| match word.strip_prefix('.') {
+                    Some(rest) if !rest.is_empty() => rest.to_owned(),
+                    _ => word,
+                })
+                .collect(),
+        )
+    }
+
+    pub fn finds(&self, row: &TableRow) -> bool {
+        row.matches(&self.0)
+    }
 }
 
 impl TableRow {

@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::ptr::null_mut;
 
-use arcforge_form::{Column, Control as Value, Page, Row, Table, TableButton};
+use arcforge_form::{Assistant, Column, Control as Value, Page, Row, Table, TableButton};
 use windows_sys::Win32::UI::Controls::{
     BST_CHECKED, BST_UNCHECKED, EM_SETCUEBANNER, LIM_SMALL, LoadIconMetric, TBM_SETPOS,
     TBM_SETRANGEMAX, TBS_AUTOTICKS, TBS_HORZ,
@@ -99,9 +99,25 @@ pub(super) struct RowTexts {
     pub(super) buttons: Vec<String>,
 }
 
+fn around(assistant: &Assistant) -> [MenuItem; 3] {
+    [&assistant.back, &assistant.forward, &assistant.finish].map(|title| keyed(title))
+}
+
+/// Back, Next and Create with their access keys. They have them before the
+/// page, so they are the same on every page.
+pub(super) fn button_texts(assistant: &Assistant) -> [String; 3] {
+    let mut texts = menu_texts(&around(assistant)).into_iter();
+    std::array::from_fn(|_| texts.next().flatten().unwrap_or_default())
+}
+
 /// Give each control of the page an access key, as Windows dialogs do.
-pub(super) fn texts(page: &Page, accept: Option<u16>) -> Vec<RowTexts> {
-    let mut items = Vec::new();
+pub(super) fn texts(
+    page: &Page,
+    accept: Option<u16>,
+    assistant: Option<&Assistant>,
+) -> Vec<RowTexts> {
+    let mut items: Vec<_> = assistant.map(around).into_iter().flatten().collect();
+    let taken = items.len();
     for row in &page.rows {
         match &row.control {
             Value::Heading | Value::Note { button: None, .. } => {}
@@ -126,6 +142,7 @@ pub(super) fn texts(page: &Page, accept: Option<u16>) -> Vec<RowTexts> {
     }
     let mut marked = menu_texts(&items)
         .into_iter()
+        .skip(taken)
         .map(Option::unwrap_or_default);
     let mut next = || marked.next().unwrap_or_default();
     page.rows

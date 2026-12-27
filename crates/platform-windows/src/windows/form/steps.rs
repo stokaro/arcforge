@@ -22,7 +22,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{UISF_HIDEFOCUS, WM_GETFONT, WM
 
 use super::controls::{Control, wide};
 use super::dark;
-use super::rows::{Kind, RowControls, enable};
+use super::rows::{Kind, RowControls, button_texts, enable};
 use super::session::{ACCEPT, NEXT, Session};
 use crate::system_contrast_colors;
 
@@ -77,9 +77,10 @@ impl Session<'_> {
         let question = form.pages.get(page).map_or("", |page| &page.question);
         moves |= steps.question.get().set_text(question);
         moves |= steps.status.get().set_text(&assistant.status);
-        moves |= steps.back.get().set_text(&assistant.back);
-        moves |= steps.next.get().set_text(&assistant.forward);
-        moves |= self.accept.get().set_text(&assistant.finish);
+        let [back, forward, finish] = button_texts(assistant);
+        moves |= steps.back.get().set_text(&back);
+        moves |= steps.next.get().set_text(&forward);
+        moves |= self.accept.get().set_text(&finish);
         moves |= self.close.get().set_text("Cancel");
         self.accept.get().show(true);
         let last = page + 1 >= form.pages.len();

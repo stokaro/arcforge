@@ -3,15 +3,16 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use arcforge_core::archive::{
     ArchiveError, CancellationToken, InputAction, InputPlan, PlannedInput, ZipInputMetadata,
     ZipInputPermissions, ZipInputTime, escape_display,
 };
-use arcforge_form::TableRow;
+use arcforge_form::{TableQuery, TableRow};
 
 use super::CreationPlan;
-use super::aside::check;
+use super::aside::{Question, check};
 use crate::open_failure::group_digits;
 use crate::{display, forms, native_path};
 
@@ -74,6 +75,30 @@ pub(super) enum View {
 
 impl View {
     pub(super) const ALL: [Self; 3] = [Self::Chosen, Self::All, Self::LeftOut];
+
+    /// Whether a file of the plan is in the view. The chosen items are not
+    /// all in a plan.
+    fn has(self, item: &PlannedInput) -> bool {
+        match self {
+            Self::Chosen => false,
+            Self::All => item.action == InputAction::Add,
+            Self::LeftOut => matches!(item.action, InputAction::Skip { .. }),
+        }
+    }
+
+    fn row(self, item: &PlannedInput, key: u32, zip: bool) -> TableRow {
+        let third = match &item.action {
+            InputAction::Skip { reason } => sentence(&reason.to_string()),
+            _ => kind(item),
+        };
+        TableRow {
+            key,
+            cells: vec![name(item), size(item), third],
+            detail: detail(item, zip),
+            enabled: true,
+            ..TableRow::default()
+        }
+    }
 }
 
 impl Contents {
@@ -114,7 +139,6 @@ impl Contents {
                     .get_or_insert_with(|| [item.path.clone(), link.target.clone()]);
             }
             let packed = item.action == InputAction::Add;
-            let detail = detail(item, zip);
             if packed {
                 if item.directory {
                     self.folders += 1;
@@ -125,22 +149,12 @@ impl Contents {
             }
             if let InputAction::Skip { reason } = &item.action {
                 self.problems += usize::from(reason.is_problem());
-                self.left_out.add(|key| TableRow {
-                    key,
-                    cells: vec![name(item), size(item), sentence(&reason.to_string())],
-                    detail: detail.clone(),
-                    enabled: true,
-                    ..TableRow::default()
-                });
             }
-            if packed {
-                self.all.add(|key| TableRow {
-                    key,
-                    cells: vec![name(item), size(item), kind(item)],
-                    detail: detail.clone(),
-                    enabled: true,
-                    ..TableRow::default()
-                });
+            if View::LeftOut.has(item) {
+                self.left_out.add(|key| View::LeftOut.row(item, key, zip));
+            }
+            if View::All.has(item) {
+                self.all.add(|key| View::All.row(item, key, zip));
             }
             let Some(source) = item.source.as_deref() else {
                 continue;
@@ -155,7 +169,7 @@ impl Contents {
                 let (root, chosen) = chosen;
                 if root == source {
                     chosen.kind = kind(item);
-                    chosen.detail = detail;
+                    chosen.detail = detail(item, zip);
                 } else if packed {
                     chosen.items += 1;
                 }
@@ -203,57 +217,133 @@ impl Contents {
         }
     }
 
-    /// The rows of a view. Before the first plan the chosen items have only
-    /// their names.
+    /// The first rows of a view. Before the first plan the chosen items have
+    /// only their names.
     pub(super) fn rows(&self, view: View, sources: &[PathBuf]) -> Vec<TableRow> {
         match view {
             View::All => self.all.rows.clone(),
             View::LeftOut => self.left_out.rows.clone(),
-            View::Chosen => sources
-                .iter()
-                .take(SHOWN)
-                .map(|source| {
-                    let chosen = self.chosen.get(source);
-                    let known = chosen.filter(|chosen| !chosen.kind.is_empty());
-                    let kind = known.map_or_else(String::new, |chosen| match chosen.items {
-                        0 => chosen.kind.clone(),
-                        items => format!(
-                            "{}, {}",
-                            chosen.kind,
-                            counted(items as u64, "item", "items")
-                        ),
-                    });
-                    TableRow {
-                        key: key(source),
-                        cells: vec![
-                            source.file_name().map_or_else(
-                                || native_path::bounded(source),
-                                |name| native_path::bounded(Path::new(name)),
-                            ),
-                            known.map_or_else(String::new, |chosen| {
-                                display::format_bytes(chosen.bytes)
-                            }),
-                            kind,
-                        ],
-                        detail: known.map_or_else(
-                            || native_path::display(source),
-                            |chosen| chosen.detail.clone(),
-                        ),
-                        enabled: true,
-                        ..TableRow::default()
-                    }
-                })
-                .collect(),
+            View::Chosen => {
+                let sources = sources.iter().take(SHOWN);
+                sources.map(|source| self.chosen_row(source)).collect()
+            }
         }
+    }
+
+    fn chosen_row(&self, source: &Path) -> TableRow {
+        let chosen = self.chosen.get(source);
+        let known = chosen.filter(|chosen| !chosen.kind.is_empty());
+        let kind = known.map_or_else(String::new, |chosen| match chosen.items {
+            0 => chosen.kind.clone(),
+            items => format!(
+                "{}, {}",
+                chosen.kind,
+                counted(items as u64, "item", "items")
+            ),
+        });
+        TableRow {
+            key: key(source),
+            cells: vec![
+                source.file_name().map_or_else(
+                    || native_path::bounded(source),
+                    |name| native_path::bounded(Path::new(name)),
+                ),
+                known.map_or_else(String::new, |chosen| display::format_bytes(chosen.bytes)),
+                kind,
+            ],
+            detail: known.map_or_else(
+                || native_path::display(source),
+                |chosen| chosen.detail.clone(),
+            ),
+            enabled: true,
+            ..TableRow::default()
+        }
+    }
+
+    /// The page has only the first rows of a view, so it needs a search.
+    pub(super) fn is_long(&self, view: View) -> bool {
+        self.count(view) > SHOWN
     }
 
     /// Why the list is shorter than its number, or nothing.
     pub(super) fn shortened(&self, view: View) -> Option<String> {
-        let count = self.count(view);
-        (count > SHOWN).then(|| {
-            let [shown, count] = [SHOWN, count].map(|number| group_digits(number as u64));
-            format!("The list shows the first {shown} of {count}.")
+        self.is_long(view).then(|| {
+            let shown = shown_of(self.count(view));
+            format!("{shown} The search finds the others.")
         })
+    }
+}
+
+fn shown_of(count: usize) -> String {
+    let [shown, count] = [SHOWN, count].map(|number| group_digits(number as u64));
+    format!("The list shows the first {shown} of {count}.")
+}
+
+/// What the search over a long list finds, in all of its rows.
+pub(super) struct ListSearch {
+    pub contents: Arc<Contents>,
+    pub plan: Option<CreationPlan>,
+    pub sources: Arc<Vec<PathBuf>>,
+    pub view: View,
+    pub query: String,
+    pub zip: bool,
+}
+
+impl ListSearch {
+    /// Whether this looks for `query` in the list that is on screen.
+    pub(super) fn is_for(&self, contents: &Arc<Contents>, view: View, query: &str) -> bool {
+        Arc::ptr_eq(&self.contents, contents) && self.view == view && self.query == query
+    }
+}
+
+impl Question for ListSearch {
+    type Answer = Found;
+    const THREAD: &'static str = "arcforge-list-search";
+
+    fn answer(&self, cancel: &CancellationToken) -> Found {
+        let query = TableQuery::new(&self.query);
+        let mut found = Found::default();
+        let mut add = |row: TableRow| {
+            if query.finds(&row) {
+                found.count += 1;
+                if found.rows.len() < SHOWN {
+                    found.rows.push(row);
+                }
+            }
+        };
+        if self.view == View::Chosen {
+            for source in self.sources.iter() {
+                if cancel.is_cancelled() {
+                    break;
+                }
+                add(self.contents.chosen_row(source));
+            }
+        } else if let Some(plan) = &self.plan {
+            let mut key = 0;
+            plan.for_each(&mut |plan| {
+                for item in plan.items.iter().filter(|item| self.view.has(item)) {
+                    if cancel.is_cancelled() {
+                        break;
+                    }
+                    add(self.view.row(item, key, self.zip));
+                    key = key.saturating_add(1);
+                }
+            });
+        }
+        found
+    }
+}
+
+/// The rows that a search found, no more than a list has.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Found {
+    pub rows: Vec<TableRow>,
+    count: usize,
+}
+
+impl Found {
+    pub(super) fn shortened(&self) -> Option<String> {
+        (self.count > SHOWN).then(|| shown_of(self.count))
     }
 }
 

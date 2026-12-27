@@ -1110,3 +1110,58 @@ fn new_archive_from_outside_is_the_only_window() {
     assert!(drawn.workspace.document.is_some());
     assert_ne!(drawn.workspace.portable_window_title(), title);
 }
+
+impl Drawn {
+    /// The name of the element of the window that has the keyboard.
+    fn window_focus(&mut self) -> String {
+        let tree = self.window_frame(Vec::new());
+        let node = tree.nodes.iter().find(|(id, _)| *id == tree.focus);
+        let label = node.and_then(|(_, node)| node.label());
+        label.unwrap_or_default().to_owned()
+    }
+
+    fn window_key(&mut self, key: Key) -> String {
+        self.window_frame(vec![key_event(key, Modifiers::NONE)]);
+        self.window_focus()
+    }
+}
+
+/// Tab reaches the page, then the buttons as they stand, then the steps. The
+/// keyboard starts on the page, also on the next one.
+#[test]
+fn the_keyboard_goes_over_the_page_the_buttons_and_the_steps() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut drawn = Drawn::new_archive(folder.path());
+    assert_eq!(drawn.window_focus(), "Files");
+    let mut order = Vec::new();
+    for _ in 0..40 {
+        let at = drawn.window_key(Key::Tab);
+        if at == "Files" {
+            break;
+        }
+        order.push(at);
+    }
+    let around = ["Cancel", "Next", "Create", "Steps"];
+    let at = order.windows(4).position(|names| names == around);
+    let at = at.unwrap_or_else(|| panic!("{order:?}"));
+    assert!(order[..at].iter().any(|name| name == "Add Files…"));
+    assert_eq!(order[at + 4], "Chosen", "and the page again: {order:?}");
+
+    // Return in the list goes on. On a radio button it does too, and
+    // chooses nothing.
+    assert_eq!(drawn.window_key(Key::Enter), "Send it to anyone");
+    assert_eq!(drawn.window_key(Key::ArrowDown), "As small as possible");
+    assert_eq!(drawn.window_key(Key::Enter), "Compression");
+    assert_eq!(drawn.form().page, drawn.page_of(Step::Compression));
+    assert_eq!(
+        drawn.chosen(Step::Purpose, key::PURPOSE),
+        "As small as possible"
+    );
+
+    // Somebody who moves in the steps stays there.
+    let tree = drawn.window_frame(Vec::new());
+    let steps = node_named(&tree, "Steps", egui::accesskit::Role::TabList);
+    drawn.window_frame(vec![asks(steps, egui::accesskit::Action::Focus)]);
+    assert_eq!(drawn.window_key(Key::ArrowDown), "Steps");
+    assert_eq!(drawn.form().page, drawn.page_of(Step::Compression));
+}

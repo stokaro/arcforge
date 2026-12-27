@@ -28,7 +28,7 @@ use std::task::{Context as TaskContext, Poll, Waker};
 
 use arcforge_core::archive::post_action::SourceAction;
 use arcforge_core::archive::preset::{
-    CreatePreset, NamePattern, PasswordPolicy, proposed_archive_name,
+    CreatePreset, NamePattern, PasswordPolicy, PresetSetting, proposed_archive_name,
 };
 use arcforge_core::archive::{
     ArchiveError, ArchivePassword, BatchOutput, CreateBatchPlan, CreateFormat, CreatePhase,
@@ -55,6 +55,7 @@ use super::preset_use::{FollowUp, Used};
 use super::{ArchiveWorkspace, PickerRepaint, PresetChoice, native_path};
 use aside::Aside;
 pub(crate) use contents::Contents;
+use contents::ListSearch;
 use draft::Draft;
 pub(crate) use kinds::ArchiveKind;
 use look::{Attributes, PresetFindings, PresetLook};
@@ -186,7 +187,7 @@ enum Stage {
 /// What the plan of the files depends on. Another one means another plan.
 #[derive(Clone, Debug, PartialEq)]
 struct PlanKey {
-    sources: Vec<PathBuf>,
+    sources: Arc<Vec<PathBuf>>,
     /// One output for each item, of this type.
     each: Option<BatchOutput>,
     /// Only a ZIP has write limits.
@@ -252,7 +253,9 @@ pub(super) struct NewArchive {
     view: pages::View,
     draft: Draft,
     write_profile: ZipWriteProfile,
-    sources: Vec<PathBuf>,
+    /// Shared, so that the same list is known as the same at once: there can
+    /// be very many, and each frame asks.
+    sources: Arc<Vec<PathBuf>>,
     /// The user wants an archive without files, to fill it later.
     empty: bool,
     /// The answers as they were when Create was pressed, from then until the
@@ -268,7 +271,9 @@ pub(super) struct NewArchive {
     late: Vec<Late>,
     inputs: Option<CreationPlan>,
     summary: PlanSummary,
-    contents: Contents,
+    contents: Arc<Contents>,
+    /// What the search over a long list of files finds.
+    found_files: Option<Aside<ListSearch>>,
     /// What the files have that no archive keeps.
     attributes: Option<Aside<Attributes>>,
     /// The folder of the preset and its password are still to be looked at.
@@ -283,6 +288,9 @@ pub(super) struct NewArchive {
     /// Why there is no plan for `planned`, and whether other ZIP write
     /// limits can help.
     refused: Option<(String, bool)>,
+    /// The files and the name pattern of a preset that gives them no names,
+    /// and why.
+    pattern_refused: Option<(Arc<Vec<PathBuf>>, NamePattern, String)>,
     /// Create was pressed before the plan was ready.
     create_when_ready: bool,
     /// Why the last attempt did not start or failed.
@@ -415,8 +423,54 @@ impl NewArchive {
             names: format.stored_names(),
             filter: self.draft.filter.clone(),
             gitignore: self.draft.gitignore,
-            name_pattern: self.draft.name_pattern.clone(),
+            name_pattern: self
+                .draft
+                .name_pattern
+                .clone()
+                .filter(|_| self.refused_pattern().is_none()),
         }
+    }
+
+    /// Why the names that the preset makes for these files cannot be used.
+    /// The files are planned with the usual names then.
+    fn refused_pattern(&self) -> Option<&str> {
+        let (sources, pattern, reason) = self.pattern_refused.as_ref()?;
+        let same = *sources == self.sources && Some(pattern) == self.draft.name_pattern.as_ref();
+        same.then_some(reason.as_str())
+    }
+
+    /// The name that the preset makes for one archive, or why it makes none.
+    fn preset_name(&self) -> Option<Result<String, String>> {
+        let pattern = self.draft.name_pattern.as_ref()?;
+        let plan = arcforge_core::archive::preset::resolve_create(
+            &arcforge_core::archive::preset::CreateRequest {
+                explicit: CreatePreset {
+                    format: Some(self.draft.kind.preset(self.draft.rar)),
+                    name_pattern: Some(pattern.clone()),
+                    ..CreatePreset::default()
+                },
+                inputs: &self.sources,
+                ..Default::default()
+            },
+            &Settings::default(),
+        );
+        if let Some(name) = plan.suggested_name {
+            return Some(Ok(name));
+        }
+        let problem = plan
+            .static_problems()
+            .iter()
+            .find(|problem| problem.setting == PresetSetting::NamePattern);
+        problem.map(|problem| Err(problem.reason.clone()))
+    }
+
+    /// Why the archive does not have the name that the preset says.
+    fn pattern_problem(&self) -> Option<String> {
+        if self.draft.each() {
+            return self.refused_pattern().map(str::to_owned);
+        }
+        let own = self.draft.name.is_some();
+        self.preset_name().filter(|_| !own)?.err()
     }
 
     /// There is something to plan that the last plan does not cover.
@@ -475,6 +529,9 @@ impl NewArchive {
         if self.sources.is_empty() && !self.empty {
             return at(Step::Files, "Add files or folders first.".into());
         }
+        if let Some(text) = self.no_empty_archive() {
+            return at(Step::Files, text.into());
+        }
         if !self.needs_plan() {
             if let Some((refused, _)) = &self.refused {
                 return at(Step::Files, refused.clone());
@@ -524,6 +581,18 @@ impl NewArchive {
         None
     }
 
+    /// Why the archive needs files, when it has none.
+    fn no_empty_archive(&self) -> Option<&'static str> {
+        let needs = self.sources.is_empty() && self.draft.kind == ArchiveKind::Cab;
+        needs.then_some("A CAB cannot be empty. Add files or folders first.")
+    }
+
+    /// The size of a part on the page is none, or no part can have it.
+    fn size_is_wrong(&self) -> bool {
+        let own = self.view.own_size.as_ref();
+        own.is_some_and(|(_, reason)| reason.is_some()) || self.draft.size_problem().is_some()
+    }
+
     /// The archive has other files beside it.
     fn in_parts(&self) -> bool {
         self.draft.part_size().is_some() || self.draft.spare().is_some()
@@ -548,6 +617,7 @@ impl NewArchive {
     #[cfg(test)]
     fn wait_for_answers(&mut self) {
         self.room.iter_mut().for_each(Aside::wait);
+        self.found_files.iter_mut().for_each(Aside::wait);
         self.look.iter_mut().for_each(Aside::wait);
         self.attributes.iter_mut().for_each(Aside::wait);
     }
@@ -570,6 +640,32 @@ impl NewArchive {
             };
             self.attributes = Some(Aside::ask(question, context));
         }
+    }
+
+    /// Look for what the user typed over a long list. The page has only its
+    /// first rows.
+    fn search_the_list(&mut self, context: &egui::Context) {
+        if let Some(found) = &mut self.found_files {
+            found.poll();
+        }
+        let (view, query) = (self.view.list, self.view.search.as_str());
+        if query.trim().is_empty() || !self.contents.is_long(view) {
+            self.found_files = None;
+            return;
+        }
+        let asked = self.found_files.as_ref().map(Aside::question);
+        if asked.is_some_and(|it| it.is_for(&self.contents, view, query)) {
+            return;
+        }
+        let question = ListSearch {
+            contents: self.contents.clone(),
+            plan: self.inputs.clone(),
+            sources: self.sources.clone(),
+            view,
+            query: query.to_owned(),
+            zip: self.draft.kind == ArchiveKind::Zip,
+        };
+        self.found_files = Some(Aside::ask(question, context));
     }
 
     /// Take what the preset needs and the system has.
@@ -681,23 +777,9 @@ impl NewArchive {
         if let Some(name) = &self.draft.name {
             return name.clone();
         }
-        let format = self.draft.kind.preset(self.draft.rar);
-        let suggested = self.draft.name_pattern.as_ref().and_then(|pattern| {
-            arcforge_core::archive::preset::resolve_create(
-                &arcforge_core::archive::preset::CreateRequest {
-                    explicit: CreatePreset {
-                        format: Some(format),
-                        name_pattern: Some(pattern.clone()),
-                        ..CreatePreset::default()
-                    },
-                    inputs: &self.sources,
-                    ..Default::default()
-                },
-                &Settings::default(),
-            )
-            .suggested_name
-        });
+        let suggested = self.preset_name().and_then(Result::ok);
         let name = suggested.unwrap_or_else(|| {
+            let format = self.draft.kind.preset(self.draft.rar);
             let extension = format.extension();
             if self.sources.is_empty() {
                 format!("Archive.{extension}")
@@ -850,6 +932,7 @@ impl NewArchive {
             && !self.looking()
             && !self.room.as_ref().is_some_and(Aside::is_waiting)
             && !self.attributes.as_ref().is_some_and(Aside::is_waiting)
+            && !self.found_files.as_ref().is_some_and(Aside::is_waiting)
             && (self.sources.is_empty() || !self.needs_plan())
     }
 
@@ -1047,9 +1130,10 @@ fn alert(
 
 impl NewArchive {
     fn add_sources(&mut self, paths: Vec<PathBuf>) {
-        self.sources.extend(paths);
-        self.sources.sort();
-        self.sources.dedup();
+        let sources = Arc::make_mut(&mut self.sources);
+        sources.extend(paths);
+        sources.sort();
+        sources.dedup();
         self.empty = false;
         self.view.list = Default::default();
         self.problem = None;
@@ -1297,6 +1381,7 @@ impl ArchiveWorkspace {
         if let Some(creation) = &mut self.new_archive {
             creation.look_at_the_room(context);
             creation.look_at_the_attributes(context);
+            creation.search_the_list(context);
         }
         self.say_what_was_left_behind();
         match &mut self.new_archive {
@@ -1390,7 +1475,7 @@ impl ArchiveWorkspace {
             return;
         }
         let task = Task::PlanCreation {
-            sources: key.sources.clone(),
+            sources: key.sources.to_vec(),
             separate: key.each,
             unlimited: key.limits.is_none(),
             links: key.links,
@@ -1480,7 +1565,7 @@ impl ArchiveWorkspace {
         creation.stage = Stage::Open;
         creation.planned = creation.planning.take();
         creation.refused = None;
-        creation.contents = contents;
+        creation.contents = Arc::new(contents);
         creation.inputs = Some(inputs);
         creation.summary = summary;
         self.status = format!("New archive: {}.", creation.contents.summary());
@@ -1498,6 +1583,14 @@ impl ArchiveWorkspace {
             self.cancel_new_archive();
             return;
         }
+        // The usual names always work, and the page Save says why it has them.
+        if let (Some(key), ArchiveError::InvalidDestination(reason)) = (&planned, error)
+            && let (Some(_), Some(pattern)) = (key.each, &key.name_pattern)
+        {
+            creation.pattern_refused = Some((key.sources.clone(), pattern.clone(), reason.clone()));
+            creation.planned = None;
+            return;
+        }
         let limited = matches!(error, ArchiveError::LimitExceeded(_))
             && planned.as_ref().is_some_and(|key| key.limits.is_some());
         let text = if limited {
@@ -1508,7 +1601,7 @@ impl ArchiveWorkspace {
         creation.planned = planned;
         creation.inputs = None;
         creation.summary = PlanSummary::default();
-        creation.contents = Contents::default();
+        creation.contents = Arc::default();
         creation.refused = Some((text, limited));
         self.status = "The files for the new archive could not be read.".into();
     }
@@ -1803,7 +1896,7 @@ impl ArchiveWorkspace {
         // that writes either waits for it, and the window's worker stays
         // free (#46).
         let mut claims = arcforge_core::jobs::Claims::default().write(&destination);
-        for source in &sources {
+        for source in sources.iter() {
             claims = claims.read(source);
         }
         let label = super::archive_label(&destination);
@@ -2071,7 +2164,11 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn cancel_new_archive(&mut self) {
-        self.new_archive = None;
+        let creation = self.new_archive.take();
+        // Nobody waits for the files or for the check anymore.
+        if creation.is_some_and(|it| it.planning() || it.checking()) {
+            self.cancel_worker();
+        }
         self.status = "New Archive canceled.".into();
     }
 

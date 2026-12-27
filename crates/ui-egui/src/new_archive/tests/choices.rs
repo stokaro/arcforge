@@ -5,6 +5,7 @@ use arcforge_core::archive::InputExtras;
 use arcforge_core::archive::credentials::{
     CredentialId, CredentialKey, MemoryStore, RememberedPasswords, StoreKind,
 };
+use arcforge_core::archive::post_action::PostActionPlan;
 use arcforge_core::archive::preset::{DestinationPolicy, Preset, PresetFormat};
 use arcforge_core::archive::sevenz::SevenZipWriteOptions;
 
@@ -246,4 +247,242 @@ fn what_the_archive_does_not_keep_is_said_afterward_when_it_was_not_known() {
             "“notes.txt.7z” was created. Some files belong to other users. The archive does not keep who owns them."
         )
     );
+}
+
+/// The reason stands beside the text that it is about, and no line on the
+/// page goes on with another size.
+#[test]
+fn a_size_that_is_refused_says_why_beside_it() {
+    let mut window = Window::open(&["notes.txt"]);
+    window.choose(Step::Parts, key::PARTS, "Several parts");
+    window.choose(Step::Parts, key::PART_SIZE, "Another size");
+    let details = |window: &mut Window, text: &str| {
+        window.text(Step::Parts, key::OWN_SIZE, text);
+        let [size, own] =
+            [key::PART_SIZE, key::OWN_SIZE].map(|row| window.row(Step::Parts, row).detail);
+        (size, own, window.status())
+    };
+    for text in ["10", "10 GB", "abc"] {
+        let (size, own, status) = details(&mut window, text);
+        assert_eq!(size, "", "{text}");
+        assert!(!own.is_empty() && own != "A number and MB or GB.", "{text}");
+        assert_eq!(own, status, "{text}");
+        assert_eq!(window.state(Step::Parts), "Size not possible", "{text}");
+    }
+    let (size, own, status) = details(&mut window, "250 MB");
+    assert_eq!(size, "All files fit into one part.");
+    assert_eq!(
+        (own.as_str(), status.as_str()),
+        ("A number and MB or GB.", "")
+    );
+}
+
+#[test]
+fn the_summary_says_what_happens_to_the_files_and_what_is_missing() {
+    let mut window = Window::open(&["notes.txt", "data.csv"]);
+    window.choose(Step::Purpose, key::PURPOSE, "A backup that can be repaired");
+    window.choose(Step::Parts, key::PARTS, "Several parts");
+    window.choose(Step::Parts, key::SPARE, "10% of the parts");
+    window.choose(Step::Protection, key::PROTECT, "A password for the files");
+    let summary = |window: &mut Window| window.row(Step::Save, key::SUMMARY).label;
+    let after = |window: &mut Window, plan| {
+        window.workspace.new_archive.as_mut().unwrap().draft.after = plan;
+    };
+    let text = summary(&mut window);
+    assert!(text.contains("The password is still missing."), "{text}");
+    assert!(!text.contains("Protected"), "{text}");
+    assert!(text.ends_with("Spare parts: 10% of the parts."), "{text}");
+    window.password(same("tree frog"));
+    let trash = PostActionPlan {
+        sources: SourceAction::Trash,
+        notify: true,
+        ..PostActionPlan::default()
+    };
+    after(&mut window, trash);
+    let text = summary(&mut window);
+    assert!(text.contains("Protected with a password."), "{text}");
+    let end = if cfg!(windows) {
+        "Afterward the packed files go to the Recycle Bin and a notification comes."
+    } else {
+        "Afterward the packed files go to the Trash and a notification comes."
+    };
+    assert!(text.ends_with(end), "{text}");
+    let moved = PostActionPlan {
+        sources: SourceAction::Move {
+            folder: "/archive/packed".into(),
+        },
+        ..PostActionPlan::default()
+    };
+    after(&mut window, moved);
+    let text = summary(&mut window);
+    assert!(
+        text.ends_with("Afterward the packed files move to packed."),
+        "{text}"
+    );
+}
+
+/// RAR 5 has what the old version has not.
+#[test]
+fn what_a_rar_4_in_parts_has_not_is_not_said_of_every_rar() {
+    let mut window = Window::open(&["notes.txt"]);
+    window.kind("RAR");
+    window.choose(Step::Parts, key::RECOVERY, "3%");
+    window.choose(Step::Parts, key::PARTS, "Several parts");
+    window.toggle(Step::Compression, key::ADVANCED, true);
+    window.choose(Step::Compression, key::RAR, "RAR 4");
+    let note = window.row(Step::Purpose, key::UNUSED).label;
+    assert_eq!(
+        note,
+        "A RAR 4 in parts has no recovery data. This choice is not used."
+    );
+}
+
+#[test]
+fn only_a_choice_that_somebody_made_is_named_as_not_used() {
+    let mut window = Window::open(&["notes.txt"]);
+    window.choose(Step::Purpose, key::PURPOSE, "As small as possible");
+    window.kind("ZIP");
+    assert!(window.find(Step::Purpose, key::UNUSED).is_none());
+    window.choose(Step::Purpose, key::PURPOSE, "Send it to anyone");
+    assert_eq!(window.state(Step::Compression), "Normal");
+    window.kind("7z");
+    window.toggle(Step::Compression, key::ADVANCED, true);
+    window.toggle(Step::Compression, key::SOLID, true);
+    window.kind("ZIP");
+    let note = window.row(Step::Purpose, key::UNUSED).label;
+    assert!(note.contains("no solid compression"), "{note}");
+}
+
+#[test]
+fn the_folder_of_the_preset_stays_one_of_the_choices() {
+    let mut window = with_preset("Pack", |folder| CreatePreset {
+        after: Some(PostActionPlan {
+            sources: SourceAction::Move {
+                folder: folder.join("packed"),
+            },
+            ..PostActionPlan::default()
+        }),
+        ..CreatePreset::default()
+    });
+    start_with_preset(&mut window, "notes.txt");
+    window.settle();
+    // The page shows this row on a desktop with a Trash.
+    let choose = |window: &mut Window, title: &str| {
+        let row = window.creation().after_rows().remove(0);
+        let Control::Choice { options, selected } = row.control else {
+            panic!("a pop-up");
+        };
+        let option = options.iter().position(|option| option == title);
+        window.send(FormEvent::Choose {
+            row: key::SOURCES,
+            option: option.unwrap_or_else(|| panic!("no {title} in {options:?}")),
+        });
+        options[selected].clone()
+    };
+    let before = choose(&mut window, "Leave them where they are");
+    assert_eq!(before, "Move to packed");
+    let before = choose(&mut window, "Move to packed");
+    assert_eq!(before, "Leave them where they are");
+    let folder = window.path("packed");
+    assert_eq!(window.draft().after.sources, SourceAction::Move { folder });
+}
+
+#[test]
+fn cancel_stops_the_reading_of_the_files() {
+    let mut window = Window::new();
+    window.write("notes.txt", b"notes");
+    window
+        .workspace
+        .dispatch_command(WorkspaceCommand::NewArchive, &window.context);
+    window.send(FormEvent::Files(vec![window.path("notes.txt")]));
+    let context = window.context.clone();
+    window.workspace.service_creation(&NoNativeParent, &context);
+    assert!(window.workspace.current.is_some(), "it reads them");
+    window.send(FormEvent::Closed);
+    assert!(window.workspace.current.is_none(), "nobody waits for it");
+    assert_eq!(window.workspace.status, "New Archive canceled.");
+}
+
+#[test]
+fn a_cab_without_files_says_so_before_create() {
+    let mut window = Window::new();
+    window
+        .workspace
+        .dispatch_command(WorkspaceCommand::NewArchive, &window.context);
+    window.press(Step::Files, key::EMPTY);
+    window.kind("CAB");
+    assert!(!window.can_create());
+    assert_eq!(
+        window.status(),
+        "A CAB cannot be empty. Add files or folders first."
+    );
+    window.kind("ZIP");
+    assert_eq!(window.status(), "Choose a folder for the archive.");
+}
+
+/// The page has the first 1,000 rows of a list. The search looks in all.
+#[test]
+fn the_search_finds_files_that_a_long_list_does_not_show() {
+    let mut window = Window::new();
+    for number in 0..1200 {
+        window.write(&format!("many/{number}.txt"), b"");
+    }
+    window
+        .workspace
+        .dispatch_command(WorkspaceCommand::NewArchive, &window.context);
+    let files = (0..1200).map(|number| window.path(&format!("many/{number}.txt")));
+    window.send(FormEvent::Files(files.collect()));
+    window.settle();
+    let table = |window: &mut Window| {
+        let row = window.row(Step::Files, key::FILES);
+        let Control::Table(table) = row.control else {
+            panic!("a list");
+        };
+        (row.detail, table)
+    };
+    let search = |window: &mut Window, text: &str| {
+        window.send(FormEvent::Search {
+            row: key::FILES,
+            text: text.into(),
+        });
+        window.settle();
+    };
+    let last = window.creation().sources.last().unwrap().clone();
+    let name = last.file_name().unwrap().to_string_lossy().into_owned();
+    for view in [contents::View::Chosen, contents::View::All] {
+        let filter = contents::View::ALL.iter().position(|it| *it == view);
+        window.send(FormEvent::Filter {
+            row: key::FILES,
+            filter: filter.unwrap(),
+        });
+        search(&mut window, "");
+        let (detail, list) = table(&mut window);
+        assert_eq!(
+            detail,
+            "The list shows the first 1,000 of 1,200. The search finds the others."
+        );
+        assert_eq!(list.rows.len(), 1000);
+        assert!(!list.rows.iter().any(|row| row.cells[0].ends_with(&name)));
+        search(&mut window, &name);
+        let (detail, list) = table(&mut window);
+        assert_eq!(detail, "");
+        assert!(list.rows.iter().any(|row| row.cells[0].ends_with(&name)));
+        assert_eq!(list.matching(&name).len(), list.rows.len());
+    }
+    // What was found can be removed.
+    window.send(FormEvent::Filter {
+        row: key::FILES,
+        filter: 0,
+    });
+    window.settle();
+    window.send(FormEvent::TableButton {
+        row: key::FILES,
+        button: button::REMOVE,
+        item: Some(contents::key(&last)),
+    });
+    window.settle();
+    assert!(!window.creation().sources.contains(&last));
+    // A short list needs no search.
+    let window = &mut Window::open(&["notes.txt"]);
+    assert!(table(window).1.search.is_none());
 }

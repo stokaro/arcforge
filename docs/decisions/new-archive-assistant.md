@@ -43,8 +43,15 @@ cannot be packed, the button is **Create Anyway**.
 | Return | Continue, on the last page Create |
 | Command-Return, Ctrl+Enter | Create, on every page |
 | Escape | Cancel |
-| Tab, arrow keys | Reach the list of steps and move in it |
+| Tab | Every control |
+| Arrow keys, in the list of steps | Another page |
+| Alt with a letter, on Windows | A button or a control of the page |
 | Delete, in the list of files | Remove the item |
+
+On Linux, where ArcForge draws the window, Tab goes over the page, then the
+buttons as they stand, then the list of steps. The keyboard starts in the first
+field of a page, on Files in the list. Return presses a button that has the
+keyboard, and goes on from anything else, also from a radio button.
 
 The buttons are Cancel, Back, Continue and Create. Windows and Linux say
 **Next** where macOS says **Continue**, as their own assistants do.
@@ -63,7 +70,9 @@ what Git ignores. Without files the page also offers **Start Empty**, for an
 archive that is filled later.
 
 The lists show the first 1,000 rows and say how many there are. The archive
-gets all of them.
+gets all of them. A longer list has a search field over it, which looks in all
+rows, so that any item can be found and removed. The worker makes the lists,
+and a thread of its own answers the search.
 
 ### Purpose
 
@@ -147,8 +156,11 @@ whether a notification comes. A name that no file can have is refused on the
 page, also when only the names of the parts would be too long. With one archive
 for each item all names are looked at before the first one is written. When
 some are taken there is one question for all of them, "3 names are taken.",
-with **Use Free Names** or Cancel. Nothing is replaced. **Summary** says all of
-it in sentences. **Save as
+with **Use Free Names** or Cancel. Nothing is replaced. The preset can have a
+pattern for names. When that gives no name that a file can have, or the same
+name twice, the page says why and proposes the usual names. **Summary** says all
+of it in sentences, also what happens to the packed files afterward, and that a
+password is still missing. **Save as
 Preset…** keeps the choices.
 
 A WIM in parts is one file before it is cut. Its disk needs room for that
@@ -178,6 +190,8 @@ A change of the format keeps what the new one has too. The compression keeps
 its meaning, not its number: Normal stays Normal, and the smallest stays the
 smallest. What does not fit is kept and not used, and the Purpose page and
 the summary name it: "ZIP has no recovery data. This choice is not used."
+Only what a person chose is named, not what came with a purpose or with the last
+archive.
 Back at RAR it is used again. A password is not dropped in silence.
 It stays, Create is off, and the Protection page asks for a format that has
 one or for **No password**.

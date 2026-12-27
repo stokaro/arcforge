@@ -872,7 +872,10 @@ fn the_parts_page_explains_what_a_format_has_not() {
     // The choice waits for a format that has it, and the pages say so.
     assert_eq!(window.draft().recovery(), None);
     let unused = window.row(Step::Purpose, key::UNUSED).label;
-    assert_eq!(unused, "RAR has no recovery data. This choice is not used.");
+    assert_eq!(
+        unused,
+        "A RAR 4 in parts has no recovery data. This choice is not used."
+    );
     assert_eq!(
         way_out(&window.row(Step::Parts, key::NO_RECOVERY)),
         "Use RAR 5"
@@ -1145,7 +1148,7 @@ fn more_parts_than_a_split_zip_can_number_are_refused_on_the_page() {
     assert!(window.can_create());
     window.choose(Step::Parts, key::PART_SIZE, "Another size");
     window.text(Step::Parts, key::OWN_SIZE, "64 KiB");
-    let reason = window.row(Step::Parts, key::PART_SIZE).detail;
+    let reason = window.row(Step::Parts, key::OWN_SIZE).detail;
     assert!(reason.starts_with("These files need at least"), "{reason}");
     assert!(reason.contains("at most 65,535"), "{reason}");
     assert!(!window.can_create());
@@ -1832,7 +1835,7 @@ fn changes() -> Vec<Change> {
             it.draft.after.sources = SourceAction::Trash;
         }),
         ("the filter", |it| it.draft.gitignore = true),
-        ("the files", |it| it.sources.clear()),
+        ("the files", |it| it.sources = Default::default()),
         ("the plan", |it| {
             it.inputs = None;
             it.planned = None;
@@ -1845,7 +1848,7 @@ fn changes() -> Vec<Change> {
             it.draft = Draft::default();
             it.typed = Typed::Nothing;
             it.stored = None;
-            it.sources.clear();
+            it.sources = Default::default();
             it.inputs = None;
             it.view = Default::default();
         }),

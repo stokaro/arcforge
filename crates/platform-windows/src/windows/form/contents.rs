@@ -152,7 +152,7 @@ impl Session<'_> {
             moves = true;
         }
         let rows = self.rows();
-        let texts = texts(contents, accept);
+        let texts = texts(contents, accept, form.assistant.as_ref());
         let filter = if table_window { query.as_str() } else { "" };
         {
             let ruler = self.ruler();
@@ -316,7 +316,9 @@ impl Session<'_> {
         let mut in_frame = builder(self.dialog.get(), PAGES + 1);
         let accept = self.accept_key();
         let mut controls = Vec::new();
-        for (row, texts) in page.rows.iter().zip(&texts(page, accept)) {
+        let form = self.form();
+        let texts = texts(page, accept, form.assistant.as_ref());
+        for (row, texts) in page.rows.iter().zip(&texts) {
             let frame = table_window.then_some(&mut in_frame);
             let built = RowControls::build(&mut in_pane, frame, row, texts, accept);
             match &built.kind {

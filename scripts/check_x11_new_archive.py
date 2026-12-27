@@ -11,6 +11,9 @@ import zipfile
 
 from gi.repository import GLib
 import pyatspi
+import Xlib.display
+import Xlib.protocol.event
+import Xlib.X
 
 from check_wayland_archive_go import editor_values, keys, wait, walk
 from check_wayland_window_captions import capture
@@ -20,6 +23,20 @@ from check_x11_document_windows import visible_windows
 
 TITLE = "New Archive"
 PASSWORD = "A password for the files"
+
+
+def close_window(window):
+    """Ask the window manager to close it, as a click on its close button does."""
+    server = Xlib.display.Display()
+    root = server.screen().root
+    message = Xlib.protocol.event.ClientMessage(
+        window=server.create_resource_object("window", int(window)),
+        client_type=server.intern_atom("_NET_CLOSE_WINDOW"),
+        data=(32, [Xlib.X.CurrentTime, 2, 0, 0, 0]),
+    )
+    root.send_event(message, event_mask=Xlib.X.SubstructureRedirectMask | Xlib.X.SubstructureNotifyMask)
+    server.sync()
+    server.close()
 
 
 def run(application, output, source):
@@ -194,6 +211,32 @@ def run(application, output, source):
         assert set(place.iterdir()) == {place / "work.txt", taken, free}
         keys("alt+F4")
         ended()
+        passed()
+
+        step("Closing the archive window asks before the answers of a person are lost")
+        place = folder("closing")
+        start()
+        archive_window = wait("the empty archive window", lambda: next(iter(windows()), None))
+        time.sleep(3)
+        forward("--compress", "--", place / "work.txt")
+        window = wait("the window of New Archive", lambda: next(
+            (window for window, title in windows().items() if title == TITLE), None))
+        press("Compression, ", "page tab")
+        press("Purpose, ", "page tab")
+        press("As small as possible", "radio button")
+        wait("the answer", lambda: named("Purpose, 7z", "page tab"))
+        close_window(archive_window)
+        wait("the question", lambda: active_dialog(window))
+        capture(output, "04-closing-the-archive-window")
+        keys("Escape")
+        wait("New Archive again", lambda: active_window() == window)
+        time.sleep(1)
+        assert named("Purpose, 7z", "page tab"), "the answers are gone"
+        close_window(archive_window)
+        wait("the question", lambda: active_dialog(window))
+        keys("alt+d")
+        ended()
+        assert set(place.iterdir()) == {place / "work.txt"}
         passed()
         report["status"] = "passed"
     except Exception as error:

@@ -23,12 +23,13 @@ use arcforge_core::archive::{
 use arcforge_core::settings::ZipWriteProfile;
 use arcforge_form::{
     Assistant, Control, Form, FormEvent, NewPassword, Page, PasswordEntry, RadioOption, Row,
-    Secret, Suggestion, Table, TableRow,
+    Search, Secret, Suggestion, Table, TableRow,
 };
 
 use super::contents::{self, View as Files, counted};
 use super::kinds::{ArchiveKind, Purpose};
 use super::parts::{self, Missing, WayOut};
+use super::place::check_name;
 use super::room::Room;
 use super::{Draft, Late, NewArchive, Stage, Typed, platform_case};
 use crate::forms::rows::{binary_size, column, press, row, table_button};
@@ -99,6 +100,8 @@ impl Step {
 pub(super) struct View {
     pub step: Step,
     pub list: Files,
+    /// What the user typed over a long list.
+    pub search: String,
     pub selected: Option<u32>,
     leave_out: bool,
     advanced: bool,
@@ -169,6 +172,7 @@ pub(crate) mod key {
     pub const PRESET_NAME: u16 = 70;
     pub const ROOM: u16 = 71;
     pub const NO_FOLDER: u16 = 72;
+    pub const NO_PATTERN: u16 = 73;
 }
 
 /// The buttons under the list of files.
@@ -303,6 +307,9 @@ impl NewArchive {
                 "Password"
             }
             .into(),
+            Step::Parts if draft.part_size().is_some() && self.size_is_wrong() => {
+                "Size not possible".into()
+            }
             Step::Parts => match draft.part_size() {
                 Some(size) => format!("Parts of {}", size_name(draft, size)),
                 None => "One file".into(),
@@ -334,6 +341,9 @@ impl NewArchive {
             let left = counted(self.contents.problems as u64, "item", "items");
             return format!("{left} cannot be packed.");
         }
+        if self.pattern_problem().is_some() {
+            return "The archive has its usual name, not the one of the preset.".into();
+        }
         String::new()
     }
 
@@ -362,7 +372,20 @@ impl NewArchive {
 
     fn files_table(&self) -> Row {
         let list = self.view.list;
-        let rows = self.contents.rows(list, &self.sources);
+        let found = self.found_files.as_ref().and_then(|it| it.answer());
+        // While nothing is found yet, the window looks in the first rows.
+        let rows = found.map_or_else(
+            || self.contents.rows(list, &self.sources),
+            |found| found.rows.clone(),
+        );
+        let more = match found {
+            Some(found) => found.shortened(),
+            None => self.contents.shortened(list),
+        };
+        let search = self.contents.is_long(list).then(|| Search {
+            hint: "Find a file".into(),
+            text: self.view.search.clone(),
+        });
         let selected = self
             .view
             .selected
@@ -399,7 +422,7 @@ impl NewArchive {
         let mut table = row(
             key::FILES,
             "Files",
-            self.contents.shortened(list).unwrap_or_default(),
+            more.unwrap_or_default(),
             Control::Table(Table {
                 columns: vec![
                     column("Name", widths[0]),
@@ -407,6 +430,7 @@ impl NewArchive {
                     column(third, widths[2]),
                 ],
                 shows_detail: selected.is_some(),
+                search,
                 rows,
                 selected,
                 filters,
@@ -440,6 +464,9 @@ impl NewArchive {
 
     fn files_rows(&self, workspace: &ArchiveWorkspace) -> Vec<Row> {
         let mut rows = vec![self.files_table()];
+        if let Some(text) = self.no_empty_archive().filter(|_| self.empty) {
+            rows.push(note(key::EMPTY, true, text, None));
+        }
         if self.sources.is_empty() && !self.empty {
             rows.push(note(
                 key::EMPTY,
@@ -548,7 +575,7 @@ impl NewArchive {
                 Some(format!("Use {}", ArchiveKind::Tar(Some(stream)).name())),
             ));
         }
-        if let Some(text) = unused_sentence(draft.kind, &draft.unused()) {
+        if let Some(text) = unused_sentence(draft) {
             rows.push(note(key::UNUSED, false, text, None));
         }
         let presets = workspace.creation_preset_names();
@@ -969,21 +996,26 @@ impl NewArchive {
                 .collect();
             options.push((None, "Another size".into()));
             let known = options.iter().any(|(it, _)| *it == Some(size)) && own.is_none();
+            // Beside the text that it is about, and nowhere else.
+            let problem = own
+                .and_then(|(_, reason)| reason.clone())
+                .or_else(|| self.parts_problem());
             rows.push(row(
                 key::PART_SIZE,
                 "Size of a part",
-                self.parts_sentence(),
+                if known || problem.is_none() {
+                    self.parts_sentence()
+                } else {
+                    String::new()
+                },
                 choice(options, &known.then_some(size), |_| String::new()),
             ));
             if !known {
-                let (text, reason) = own.cloned().unwrap_or_else(|| {
-                    let reason = draft.size_problem().map(|it| contents::sentence(&it));
-                    (size_name(draft, size), reason)
-                });
+                let text = own.map_or_else(|| size_name(draft, size), |(text, _)| text.clone());
                 rows.push(row(
                     key::OWN_SIZE,
                     "Another size",
-                    reason.unwrap_or_else(|| "A number and MB or GB.".into()),
+                    problem.unwrap_or_else(|| "A number and MB or GB.".into()),
                     Control::Text {
                         value: text,
                         hint: "250 MB".into(),
@@ -1057,10 +1089,7 @@ impl NewArchive {
     /// How many parts there will be, and their names, or why there cannot be
     /// so many.
     fn parts_sentence(&self) -> String {
-        // A size that is not allowed is said under the size.
-        if self.draft.size_problem().is_none()
-            && let Some(problem) = self.parts_problem()
-        {
+        if let Some(problem) = self.parts_problem() {
             return problem;
         }
         let options = self.draft.options();
@@ -1121,25 +1150,33 @@ impl NewArchive {
                 key::NAME,
                 false,
                 match &draft.name_pattern {
-                    Some(pattern) => format!(
+                    Some(pattern) if self.refused_pattern().is_none() => format!(
                         "Each archive is named after its item, as “{}”.",
                         escape_display(pattern.as_str())
                     ),
-                    None => "Each archive is named after its item.".into(),
+                    _ => "Each archive is named after its item.".into(),
                 },
                 None,
             ));
         } else {
+            let problem = check_name(&self.name(), self.in_parts()).err();
             rows.push(row(
                 key::NAME,
                 "Name",
-                "",
+                problem.unwrap_or_default(),
                 Control::Text {
                     value: self.name(),
                     hint: self.name(),
                     live: false,
                 },
             ));
+        }
+        if let (Some(reason), Some(pattern)) = (self.pattern_problem(), &draft.name_pattern) {
+            let pattern = escape_display(pattern.as_str());
+            let text = format!(
+                "The preset names archives “{pattern}”, and that gives no name for these files: {reason}. The usual name is used."
+            );
+            rows.push(note(key::NO_PATTERN, true, text, None));
         }
         if let Some(folder) = self.missing_folder() {
             rows.push(note(key::NO_FOLDER, true, folder_is_gone(folder), None));
@@ -1236,7 +1273,7 @@ impl NewArchive {
         rows
     }
 
-    fn after_rows(&self) -> Vec<Row> {
+    pub(super) fn after_rows(&self) -> Vec<Row> {
         let after = &self.draft.after;
         let mut sources = vec![
             (SourceAction::Keep, "Leave them where they are".to_owned()),
@@ -1245,11 +1282,9 @@ impl NewArchive {
                 platform_case(relocation::MOVE_TO_TRASH),
             ),
         ];
-        if let SourceAction::Move { folder } = &after.sources {
-            sources.push((
-                after.sources.clone(),
-                format!("Move to {}", folder_name(folder)),
-            ));
+        if let Some(SourceAction::Move { folder }) = self.move_target() {
+            let title = format!("Move to {}", folder_name(&folder));
+            sources.push((SourceAction::Move { folder }, title));
         }
         let mut rows = vec![
             row(
@@ -1348,6 +1383,7 @@ impl NewArchive {
         text.push_str(match (draft.protected(), draft.hide_names) {
             _ if !self.has(EditionFeature::ProtectedArchives) => "",
             (false, _) => " No password.",
+            _ if self.password_obstacle().is_some() => " The password is still missing.",
             (true, false) => " Protected with a password.",
             (true, true) => " Protected with a password, names hidden.",
         });
@@ -1357,6 +1393,9 @@ impl NewArchive {
         if let Some(share) = draft.recovery() {
             text.push_str(&format!(" {share}% recovery data."));
         }
+        if let Some(share) = draft.spare() {
+            text.push_str(&format!(" Spare parts: {}.", spare_name(Some(&share))));
+        }
         let left = self.contents.count(Files::LeftOut);
         if left != 0 && !self.needs_plan() {
             let (count, are) = (left as u64, if left == 1 { "is" } else { "are" });
@@ -1365,14 +1404,72 @@ impl NewArchive {
                 counted(count, "item", "items")
             ));
         }
-        if let Some(unused) = unused_sentence(draft.kind, &draft.unused()) {
+        if let Some(unused) = unused_sentence(draft) {
             text.push(' ');
             text.push_str(&unused);
         }
         if let Some(extras) = self.extras().filter(|_| !self.sources.is_empty()) {
             text.push_str(&left_behind(extras));
         }
+        text.push_str(&self.afterward());
         text
+    }
+
+    /// What happens when the archive is there. The files that go away matter
+    /// most, so they come first.
+    fn afterward(&self) -> String {
+        let after = &self.draft.after;
+        if !self.has(EditionFeature::Automation) {
+            return String::new();
+        }
+        let files = match &after.sources {
+            SourceAction::Keep => None,
+            SourceAction::Trash if cfg!(windows) => {
+                Some("the packed files go to the Recycle Bin".to_owned())
+            }
+            SourceAction::Trash => Some("the packed files go to the Trash".to_owned()),
+            SourceAction::Move { folder } => {
+                Some(format!("the packed files move to {}", folder_name(folder)))
+            }
+        };
+        let manager = if cfg!(target_os = "macos") {
+            "Finder shows the archive"
+        } else if cfg!(windows) {
+            "File Explorer shows the archive"
+        } else {
+            "the file manager shows the archive"
+        };
+        let programs = after.programs.len() as u64;
+        let ends = if programs == 1 { "runs" } else { "run" };
+        let steps: Vec<_> = [
+            files,
+            after.reveal.then(|| manager.to_owned()),
+            after.notify.then(|| "a notification comes".to_owned()),
+            (programs != 0).then(|| format!("{} {ends}", counted(programs, "program", "programs"))),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        match steps.as_slice() {
+            [] => String::new(),
+            [one] => format!(" Afterward {one}."),
+            [first @ .., last] => format!(" Afterward {} and {last}.", first.join(", ")),
+        }
+    }
+
+    /// The folder that the packed files can go to: the one of the preset,
+    /// also when another choice is on.
+    fn move_target(&self) -> Option<SourceAction> {
+        let of_preset = self
+            .preset
+            .as_ref()
+            .and_then(|used| used.values.after.as_ref())
+            .map(|plan| &plan.sources);
+        [Some(&self.draft.after.sources), of_preset]
+            .into_iter()
+            .flatten()
+            .find(|sources| matches!(sources, SourceAction::Move { .. }))
+            .cloned()
     }
 }
 
@@ -1414,8 +1511,9 @@ pub(super) fn left_behind(extras: InputExtras) -> String {
 }
 
 /// "ZIP has no parts and no recovery data. These choices are not used."
-fn unused_sentence(kind: ArchiveKind, unused: &[&str]) -> Option<String> {
-    let list = match unused {
+fn unused_sentence(draft: &Draft) -> Option<String> {
+    let unused = draft.unused();
+    let list = match unused.as_slice() {
         [] => return None,
         [one] => format!("no {one}"),
         [first @ .., last] => {
@@ -1429,7 +1527,13 @@ fn unused_sentence(kind: ArchiveKind, unused: &[&str]) -> Option<String> {
         "These choices are not used."
     };
     let list = list.replace("no one archive for each item", "one archive for all items");
-    Some(format!("{} has {list}. {used}", kind.name()))
+    // RAR 5 has what the old version has not.
+    let name = match (draft.kind, draft.rar, draft.part_size()) {
+        (ArchiveKind::Rar, RarVersion::Rar4, Some(_)) => "A RAR 4 in parts".into(),
+        (ArchiveKind::Rar, RarVersion::Rar4, None) => "RAR 4".into(),
+        _ => draft.kind.name(),
+    };
+    Some(format!("{name} has {list}. {used}"))
 }
 
 fn spare_name(share: Option<&RarRecoveryVolumes>) -> String {
@@ -1528,6 +1632,7 @@ impl ArchiveWorkspace {
             FormEvent::Page(_)
                 | FormEvent::Finish
                 | FormEvent::Filter { .. }
+                | FormEvent::Search { .. }
                 | FormEvent::Select {
                     row: key::FILES,
                     ..
@@ -1555,6 +1660,13 @@ impl ArchiveWorkspace {
                 filter,
             } => {
                 creation.view.list = Files::ALL.get(filter).copied().unwrap_or_default();
+                creation.view.selected = None;
+            }
+            FormEvent::Search {
+                row: key::FILES,
+                text,
+            } => {
+                creation.view.search = text;
                 creation.view.selected = None;
             }
             FormEvent::Select {
@@ -1746,7 +1858,7 @@ impl NewArchive {
         let Some(at) = at.filter(|_| self.view.list == Files::Chosen) else {
             return;
         };
-        self.sources.remove(at);
+        Arc::make_mut(&mut self.sources).remove(at);
         let next = self.sources.get(at).or(self.sources.last());
         self.view.selected = next.map(|source| contents::key(source));
         self.problem = None;
@@ -1931,7 +2043,11 @@ impl NewArchive {
             key::SOURCES => match option {
                 0 => draft.after.sources = SourceAction::Keep,
                 1 => draft.after.sources = SourceAction::Trash,
-                _ => {}
+                _ => {
+                    if let Some(target) = self.move_target() {
+                        self.draft.after.sources = target;
+                    }
+                }
             },
             _ => {}
         }

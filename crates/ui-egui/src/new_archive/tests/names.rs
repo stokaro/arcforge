@@ -1,5 +1,7 @@
 //! The name and the place of a new archive.
 
+use arcforge_core::archive::preset::PresetFormat;
+
 use super::*;
 
 #[cfg(unix)]
@@ -105,4 +107,62 @@ fn one_taken_name_of_several_archives_is_one_name() {
     let asked = window.asked().last().cloned().unwrap();
     assert_eq!(asked.question, "1 name is taken.");
     assert!(asked.detail.contains("“notes.txt (1).zip”"), "{asked:?}");
+}
+
+/// The usual name is proposed, and the page says that it is not the one of
+/// the preset.
+#[test]
+fn a_name_pattern_that_gives_no_name_is_said_on_the_page() {
+    let pattern = NamePattern::parse("Sent-to-the-office-{name}").unwrap();
+    let mut window = Window::new();
+    let long = "n".repeat(240);
+    for (name, works) in [("short", true), (&*long, false)] {
+        window.start(&[name]);
+        let creation = window.workspace.new_archive.as_mut().unwrap();
+        assert_eq!(
+            creation.draft.kind.preset(creation.draft.rar),
+            PresetFormat::Zip
+        );
+        creation.draft.name_pattern = Some(pattern.clone());
+        window.settle();
+        let name_field = window.row(Step::Save, key::NAME).control;
+        let Control::Text { value, .. } = name_field else {
+            panic!("the name");
+        };
+        assert_eq!(value.starts_with("Sent-to-the-office-"), works);
+        let note = window.find(Step::Save, key::NO_PATTERN);
+        assert_eq!(note.is_none(), works);
+        if let Some(note) = note {
+            assert!(note.label.contains("255 bytes"), "{}", note.label);
+            assert!(
+                window.status().contains("usual name"),
+                "{}",
+                window.status()
+            );
+        }
+        assert!(window.can_create());
+        window.send(FormEvent::Closed);
+    }
+}
+
+#[test]
+fn a_pattern_that_gives_two_archives_one_name_gives_way_to_the_usual_names() {
+    let mut window = Window::new();
+    window.write("one/notes.txt", b"notes");
+    window.write("two/notes.txt", b"notes");
+    window
+        .workspace
+        .dispatch_command(WorkspaceCommand::NewArchive, &window.context);
+    let files = ["one/notes.txt", "two/notes.txt"].map(|name| window.path(name));
+    window.send(FormEvent::Files(files.to_vec()));
+    let creation = window.workspace.new_archive.as_mut().unwrap();
+    creation.draft.name_pattern = Some(NamePattern::parse("Sent-{name}").unwrap());
+    creation.draft.each = true;
+    window.settle();
+    assert!(window.can_create(), "{}", window.status());
+    let note = window.row(Step::Save, key::NO_PATTERN).label;
+    assert!(note.contains("the same output name"), "{note}");
+    window.create();
+    assert!(window.path("one/notes.txt.zip").exists());
+    assert!(window.path("one/notes.txt (2).zip").exists());
 }

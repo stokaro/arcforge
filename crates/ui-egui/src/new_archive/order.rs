@@ -91,7 +91,7 @@ pub(super) struct Order {
     /// What the progress line calls the output.
     pub output: &'static str,
     pub inputs: CreationPlan,
-    pub sources: Vec<PathBuf>,
+    pub sources: Arc<Vec<PathBuf>>,
     folder: PathBuf,
     /// The name of the new file. `None` for one archive for each item.
     name: Option<String>,

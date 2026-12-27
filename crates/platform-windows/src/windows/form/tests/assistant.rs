@@ -508,6 +508,38 @@ fn form_password_counts_when_both_fields_are_the_same() {
     shown.nothing();
 }
 
+/// Alt and a letter reach the buttons on every page, and no control of a page
+/// has the same letter.
+#[test]
+fn form_back_next_and_create_have_access_keys() {
+    let key = |words: &str| {
+        let mut letters = words.chars();
+        while let Some(letter) = letters.next() {
+            match (letter, letters.clone().next()) {
+                ('&', Some('&')) => drop(letters.next()),
+                ('&', key) => return key.map(|key| key.to_ascii_lowercase()),
+                _ => {}
+            }
+        }
+        None
+    };
+    for page in 0..on(0).pages.len() {
+        let shown = Shown::new(on(page));
+        let titles = [BACK, NEXT, ACCEPT].map(|id| text(shown.item(id)));
+        assert_eq!(titles, ["&Back", "&Next", "&Create"]);
+        let controls = super::children(shown.pane()).into_iter();
+        let mut used: Vec<_> = controls
+            .filter(|&control| visible(control))
+            .filter_map(|control| key(&text(control)))
+            .chain(['b', 'n', 'c'])
+            .collect();
+        let all = used.len();
+        used.sort_unstable();
+        used.dedup();
+        assert_eq!(used.len(), all, "page {page}: {used:?}");
+    }
+}
+
 /// The window closed while the archive was written, and opens again.
 #[test]
 fn form_a_new_window_has_the_password_that_was_entered() {
