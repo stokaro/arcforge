@@ -988,6 +988,79 @@ fn parts_of_an_earlier_archive_are_named_before_anything_is_written() {
     assert!(window.path("notes.txt.part02.rar").exists());
 }
 
+/// Records what it shows in the file manager.
+#[derive(Default)]
+struct Shows(Mutex<Vec<PathBuf>>);
+
+impl crate::Desktop for Shows {
+    fn reveal(&self, path: &Path) -> Result<(), String> {
+        self.0.lock().unwrap().push(path.to_owned());
+        Ok(())
+    }
+
+    fn system(&self) -> String {
+        "TestOS".into()
+    }
+
+    fn trash(&self, _: Option<raw_window_handle::RawWindowHandle>) -> crate::TrashFile {
+        Box::new(|_| Err("no Trash in tests".into()))
+    }
+}
+
+/// Once the parts have their names the archive is there, whatever happens
+/// after that. The result says so and shows it, and nothing is moved.
+#[test]
+fn an_archive_that_was_not_opened_is_there_all_the_same() {
+    for (reason, said) in [
+        (
+            ArchiveError::Cancelled,
+            "It was not opened, because you canceled that. The packed files stay where they are.",
+        ),
+        (
+            ArchiveError::Io("the disk is gone".into()),
+            "It could not be opened. Archive I/O failed: the disk is gone. The packed files stay where they are.",
+        ),
+    ] {
+        let mut window = Window::open(&["notes.txt"]);
+        let desktop = Arc::new(Shows::default());
+        window.workspace.set_desktop(desktop.clone());
+        let creation = window.workspace.new_archive.as_mut().unwrap();
+        creation.draft.after.sources = SourceAction::Trash;
+        creation.stage = Stage::Writing;
+        let Some(CreationPlan::Combined(inputs)) = creation.inputs.clone() else {
+            panic!("one archive");
+        };
+        let path = window.path("Shots.zip");
+        let created = arcforge_core::archive::create_archive(
+            &inputs,
+            &path,
+            &CreateOptions::default(),
+            &arcforge_core::archive::StreamLimits::user_started(),
+            &arcforge_core::archive::CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        window
+            .workspace
+            .creation_finished(created.report, &path, ViewMode::List, Err(reason));
+        window.settle();
+        let asked = window.asked().last().cloned().unwrap();
+        assert_eq!(asked.question, "“Shots.zip” was created.");
+        assert_eq!(asked.detail, said);
+        assert!(window.workspace.status.starts_with("Created Shots.zip"));
+        assert!(window.workspace.error.is_none());
+        window.answer(&asked.labels[0]);
+        assert!(window.workspace.new_archive.is_none());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while desktop.0.lock().unwrap().is_empty() {
+            assert!(std::time::Instant::now() < deadline, "it was not shown");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(*desktop.0.lock().unwrap(), [path]);
+        assert!(window.path("notes.txt").exists());
+    }
+}
+
 /// Every format but the self-extracting one is written in parts, and the new
 /// archive opens from them.
 #[test]

@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Waker};
 
+use arcforge_core::archive::post_action::SourceAction;
 use arcforge_core::archive::preset::{
     CreatePreset, NamePattern, PasswordPolicy, proposed_archive_name,
 };
@@ -101,10 +102,12 @@ impl CreationPlan {
 
 struct BatchResult {
     /// The alert's title, which names what was written.
-    title: &'static str,
+    title: String,
     paths: Vec<String>,
     message: String,
     warning: bool,
+    /// The one new archive, which is there and not open.
+    reveal: Option<PathBuf>,
 }
 
 /// `text` in Windows sentence case: every word after the first that is
@@ -807,10 +810,14 @@ impl NewArchive {
                     .collect::<Vec<_>>()
                     .join("\n");
                 let mut detail = result.message.clone();
-                if !scroll {
+                if !scroll && !rows.is_empty() {
                     let _ = write!(detail, "\n\n{rows}");
                 }
                 let mut actions = Vec::new();
+                if result.reveal.is_some() {
+                    let key = if cfg!(windows) { 'l' } else { 'F' };
+                    actions.push((super::open_failure::reveal_label().to_owned(), key));
+                }
                 if pages > 1 {
                     let _ = write!(detail, "\n\nPage {} of {pages}", self.batch_page + 1);
                     let (label, key) = if self.batch_page + 1 == pages {
@@ -821,9 +828,9 @@ impl NewArchive {
                     actions.push((platform_case(label), key));
                 }
                 Some(alert(
-                    platform_case(result.title),
+                    result.title.clone(),
                     detail,
-                    scroll.then_some(rows),
+                    (scroll && !rows.is_empty()).then_some(rows),
                     actions,
                     if result.warning {
                         AlertKind::Warning
@@ -1450,7 +1457,7 @@ impl ArchiveWorkspace {
         };
         creation.alert = None;
         if creation.stage == Stage::BatchResult {
-            self.close_batch_result(answer);
+            self.close_batch_result(answer, context);
             return;
         }
         if creation.stage != Stage::Taken {
@@ -1483,10 +1490,25 @@ impl ArchiveWorkspace {
         }
     }
 
-    fn close_batch_result(&mut self, answer: NativeAlertAnswer) {
+    fn close_batch_result(&mut self, answer: NativeAlertAnswer, context: &egui::Context) {
         let Some(creation) = &mut self.new_archive else {
             return;
         };
+        let reveal = creation.batch_result.as_mut().map(|it| it.reveal.take());
+        if let Some(path) = reveal.flatten() {
+            self.new_archive = None;
+            if let (NativeAlertAnswer::Action(_), Some(desktop)) =
+                (&answer, self.help.desktop.clone())
+            {
+                self.on_helper_thread("arcforge-reveal", context, move || {
+                    desktop.reveal(&path).map_err(|error| {
+                        let name = super::archive_label(&path);
+                        format!("“{name}” could not be shown: {error}")
+                    })
+                });
+            }
+            return;
+        }
         if let NativeAlertAnswer::Action(_) = answer {
             let paths = creation
                 .batch_result
@@ -1981,13 +2003,40 @@ impl ArchiveWorkspace {
         self.new_archive = Some(NewArchive {
             stage: Stage::BatchResult,
             batch_result: Some(BatchResult {
-                title: match output {
+                title: platform_case(match output {
                     BatchOutput::Zip => "New ZIP Archives",
                     BatchOutput::Stream(_) => "New Compressed Files",
-                },
+                }),
                 paths,
                 message,
                 warning,
+                reveal: None,
+            }),
+            ..NewArchive::default()
+        });
+    }
+
+    /// The new archive has its name, and was not opened after that. `moves`
+    /// says that its files were to go away then.
+    fn show_unopened_archive(&mut self, path: &Path, reason: &ArchiveError, moves: bool) {
+        let mut message = match reason {
+            ArchiveError::Cancelled => "It was not opened, because you canceled that.".to_owned(),
+            reason => format!(
+                "It could not be opened. {}",
+                contents::sentence(&native_path::archive_error(reason))
+            ),
+        };
+        if moves {
+            message.push_str(" The packed files stay where they are.");
+        }
+        self.new_archive = Some(NewArchive {
+            stage: Stage::BatchResult,
+            batch_result: Some(BatchResult {
+                title: format!("“{}” was created.", super::archive_label(path)),
+                paths: Vec::new(),
+                message,
+                warning: !matches!(reason, ArchiveError::Cancelled),
+                reveal: self.help.desktop.is_some().then(|| path.to_path_buf()),
             }),
             ..NewArchive::default()
         });
@@ -2031,11 +2080,9 @@ impl ArchiveWorkspace {
                 }
                 self.error = (!warnings.is_empty()).then(|| warnings.join(" "));
             }
-            Err(error) => {
-                self.error = Some(format!(
-                    "The new archive could not be shown. {}",
-                    native_path::archive_error(&error)
-                ));
+            Err(reason) => {
+                let moves = creation.is_some_and(|it| it.draft.after.sources != SourceAction::Keep);
+                self.show_unopened_archive(path, &reason, moves);
             }
             Ok(_) => {}
         }
