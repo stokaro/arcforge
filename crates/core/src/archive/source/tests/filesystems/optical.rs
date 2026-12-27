@@ -338,6 +338,16 @@ fn a_file_that_iso_9660_has_a_part_of_gets_its_data_from_udf() {
             assert!(doc.session.damage().is_none());
         }
     }
+    // Such a file with another name in UDF can be any empty one.
+    let mut data = image(BRIDGE);
+    enlarge(&mut data, 23, LOST);
+    iso_record(&mut data, b"README.TXT;1", None, 0);
+    let name = [&b"NM\x0f\x01\0"[..], b"README.txt"].concat();
+    let at = data.windows(15).position(|w| w == name).unwrap();
+    data[at + 14] = b'c';
+    let doc = open(&large(&data), &budget(), None).unwrap();
+    let row = doc.entry(entry(&doc, "README.txc")).unwrap();
+    assert!(row.warnings[0].contains("is empty"), "{:?}", row.warnings);
     // The compressed files of a bridge disc are read as before.
     let doc = opened(&f, "both", BOTH);
     assert_eq!(doc.capabilities().format.id, "iso9660");
@@ -361,6 +371,62 @@ fn a_file_that_iso_9660_has_a_part_of_gets_its_data_from_udf() {
         "{:?}",
         doc.warnings
     );
+}
+
+/// hdiutil stores the largest size that ISO 9660 can say for a larger file.
+#[cfg(unix)]
+#[test]
+fn a_file_with_the_largest_size_of_iso_9660_is_compared_with_udf() {
+    use std::os::unix::fs::FileExt as _;
+    let f = Folder::new();
+    // The blocks that are not zero, and where each one is.
+    let packed = image(optical!("hdiutil-large.sp"));
+    let number = |at: usize| u64::from_le_bytes(packed[at..at + 8].try_into().unwrap());
+    let path = f.write("large.iso", b"");
+    let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+    file.set_len(number(0)).unwrap();
+    let mut at = 8;
+    while at < packed.len() {
+        let len = u32::from_le_bytes(packed[at + 8..at + 12].try_into().unwrap()) as usize;
+        let block = &packed[at + 12..at + 12 + len];
+        file.write_all_at(block, number(at)).unwrap();
+        at += 12 + len;
+    }
+    let sizes = |doc: &ArchiveSnapshot| {
+        let mut sizes: Vec<_> = (doc.entries.iter())
+            .map(|row| (row.name.display.to_lowercase(), row.size))
+            .collect();
+        sizes.sort();
+        sizes
+    };
+    let wanted = [
+        ("exact.img", 4 << 30),
+        ("large.img", 4300 << 20),
+        ("small.txt", 20),
+    ];
+    let wanted = wanted.map(|(name, size)| (name.to_owned(), size));
+    for (view, count) in [(None, false), (Some("iso9660"), true), (Some("udf"), false)] {
+        let doc = open(&path, &budget(), view).unwrap();
+        assert_eq!(sizes(&doc), wanted, "{view:?}");
+        assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+        let fact = fact(&doc, "Files from UDF");
+        assert_eq!(fact.is_some_and(|fact| fact.starts_with("2, ")), count);
+    }
+    // Without UDF the size is a sign by itself.
+    let mut start = vec![0; 2 << 20];
+    let read = std::fs::File::open(&path).unwrap();
+    read.read_exact_at(&mut start, 0).unwrap();
+    without_udf(&mut start);
+    file.write_all_at(&start, 0).unwrap();
+    let doc = open(&path, &budget(), None).unwrap();
+    assert_eq!(doc.capabilities().format.id, "iso9660");
+    let cut = doc.entries.iter().filter(|row| {
+        row.warnings
+            .iter()
+            .any(|warning| warning.contains("largest size"))
+    });
+    assert_eq!(cut.count(), 2);
+    assert!(doc.session.damage().unwrap().contains("can be cut"));
 }
 
 /// The part of a large file that ISO 9660 has can be in an image that was cut.

@@ -842,16 +842,17 @@ of them, Info names the others, and **Open As** offers them (`iso9660`, `udf`,
   read.
 
 ISO 9660 has 32 bits for the size of a file in one part. `genisoimage
--allow-limited-size` stores only these bits of a larger size, so the size in that
-tree is too small without a sign, and UDF has the right one. ArcForge compares the
+-allow-limited-size` stores only these bits of a larger size, and `hdiutil
+makehybrid` stores the largest number that fits. So the size in that tree is too small
+without a sign, and UDF has the right one. ArcForge compares the
 two. A file that starts at the same place in UDF and is larger there by a multiple of
-4 GiB gets its data and size from there, also with `--open-as iso9660`, and Info says
+4 GiB, or than the largest size, gets its data and size from there, also with `--open-as iso9660`, and Info says
 so. Any other difference is no sign of a lost part: xorriso changes the files of a
 bridge disc in the ISO tree and leaves the old ones in UDF, so the file of ISO 9660
 stays. When the data cannot be taken from UDF, as for a file that zisofs compressed,
 the file is **Not read** and names `--open-as udf`. When
 the UDF tree is damaged, a warning says so and names the files that can be cut:
-those with more than 4 GiB of free space behind their data.
+those with the largest size, or with more than 4 GiB of free space behind their data.
 
 ### Damaged and cut images (#1104)
 
@@ -927,7 +928,9 @@ a disc, zisofs2 files, a bridge disc with zisofs files and KOI8-R names, and rea
 isoinfo. On macOS, `hdiutil
 makehybrid` writes Joliet and UDF 1.02 and 1.50 images, and `newfs_udf`
 formats UDF 2.01, 2.50 and 2.60 volumes that the system driver fills
-through a temporary mount. The checks then read every image with another
+through a temporary mount. [large.py](../research/optical-fixtures/large.py)
+makes a `makehybrid` disc of 9 GB with files over 4 GiB and keeps only its blocks
+that are not zero. The checks then read every image with another
 reader and compare paths and bytes: bsdtar 3.7.4 for ISO 9660,
 [libudfread](https://code.videolan.org/videolan/libudfread) 1.1.2 for
 UDF 1.02 to 2.01 (through the small [lister](../research/optical-fixtures/udfls.c)),
