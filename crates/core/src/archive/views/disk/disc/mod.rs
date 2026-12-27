@@ -24,6 +24,7 @@ use super::super::super::source::{
     SidecarReference,
 };
 use super::super::index::{Index, Piece, Ranges, Span, bad};
+use super::filesystem::apart;
 use super::image::{Mapping, Stride};
 use crate::archive::{
     ArchiveError, ArchiveLimits, CancellationToken, FormatDetail, OpenProgressSink,
@@ -276,6 +277,7 @@ pub(super) fn publish(
         }
     }
     ix.fact("Tracks", tracks.len().to_string());
+    correct_places(ix, whole, &mut tracks)?;
     join_gaps(ix, &mut tracks)?;
     let mut claimed = Ranges::default();
     for t in &tracks {
@@ -287,6 +289,38 @@ pub(super) fn publish(
     for t in tracks {
         let cdg = format == CUE && t.subchannel;
         add(ix, whole, t, cdg)?;
+    }
+    Ok(())
+}
+
+/// The gap between two sessions is often not in an image, and a CUE sheet does
+/// not say it. A raw sector has its place on the disc, so a track can be later
+/// than the lengths of the ones before it say.
+fn correct_places(
+    ix: &mut Index<'_>,
+    whole: Span,
+    tracks: &mut [Track],
+) -> Result<(), ArchiveError> {
+    let mut missing = 0;
+    for track in tracks {
+        track.lba += missing;
+        if !matches!(track.layout, Layout::Mode1 | Layout::Mode2) || track.sectors == 0 {
+            continue;
+        }
+        // Two sectors have to agree, as the first one can be damaged.
+        let mut places = [None; 2];
+        for (index, place) in (0..track.sectors.min(2)).zip(&mut places) {
+            let at = track.at + index * track.pitch();
+            let head = apart(whole.part(at, 16).and_then(|place| ix.read(place)))?;
+            let address = head.ok().filter(|head| sector::is_synced(head));
+            let address = address.and_then(|head| sector::address(&head));
+            *place = address.and_then(|address| u64::from(address).checked_sub(LEAD_IN + index));
+        }
+        let place = places[0].filter(|_| track.sectors == 1 || places[0] == places[1]);
+        if let Some(later) = place.and_then(|place| place.checked_sub(track.lba)) {
+            missing += later;
+            track.lba += later;
+        }
     }
     Ok(())
 }

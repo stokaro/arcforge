@@ -629,8 +629,12 @@ fn a_later_session_in_the_same_image_opens() {
     data.extend(image(SESSION));
     let doc = open(&f.write("disc", &data), &budget(), None).unwrap();
     check("disc", &doc, true);
-    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
     assert!(fact(&doc, "Sessions").unwrap().starts_with("2. "));
+    // It has no file of the first session.
+    let [warning] = &doc.warnings[..] else {
+        panic!("{:?}", doc.warnings);
+    };
+    assert!(warning.contains("--open-as disc-sessions"), "{warning}");
 }
 
 /// An extended attribute record is in front of the data, and the place of the
@@ -1104,11 +1108,72 @@ fn a_session_without_its_list_of_files_is_mentioned() {
     let doc = open(&path, &budget(), None).unwrap();
     assert_eq!(doc.entries.len(), opened(&f, "one", PLAIN).entries.len());
     assert!(fact(&doc, "Sessions").is_none());
-    assert!(
-        doc.warnings.iter().any(|w| w.contains("Another session")),
-        "{:?}",
-        doc.warnings
-    );
+    let other = fact(&doc, "Other volume").unwrap();
+    let start = format!("sector {}.", one.len() / 2048);
+    assert!(other.contains(&start), "{other}");
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+}
+
+/// A sector of a CD with its place on the disc.
+fn raw_sector(place: usize, data: &[u8]) -> Vec<u8> {
+    let bcd = |n: usize| (n / 10 * 16 + n % 10) as u8;
+    let frame = place + 150;
+    let mut sector = vec![0; 2352];
+    sector[1..11].fill(0xff);
+    sector[12..16].copy_from_slice(&[bcd(frame / 4500), bcd(frame / 75 % 60), bcd(frame % 75), 1]);
+    sector[16..2064].copy_from_slice(data);
+    let mut check = 0u32;
+    for byte in &sector[..2064] {
+        check ^= u32::from(*byte);
+        for _ in 0..8 {
+            check = check >> 1 ^ if check & 1 == 1 { 0xd801_8001 } else { 0 };
+        }
+    }
+    sector[2064..2068].copy_from_slice(&check.to_le_bytes());
+    sector
+}
+
+/// A copy of a disc can have all sessions in one track, and it can leave out
+/// what is between them.
+#[test]
+fn the_sessions_in_raw_sectors_and_behind_a_sheet_are_found() {
+    let f = Folder::new();
+    for (tool, packed) in SESSIONS {
+        let data = image(packed);
+        let raw = |from: usize, end: usize| -> Vec<u8> {
+            let sectors = data[from * 2048..end * 2048].chunks(2048);
+            (from..)
+                .zip(sectors)
+                .flat_map(|(place, data)| raw_sector(place, data))
+                .collect()
+        };
+        let count = data.len() / 2048;
+        let last = |path: &Path, session: usize| {
+            let disc = open(path, &budget(), None).unwrap();
+            let doc = nested(&disc, disc.entries.last().unwrap().id, &budget(), None).unwrap();
+            after_session(&doc, session);
+            assert!(doc.warnings.is_empty(), "{tool}: {:?}", doc.warnings);
+        };
+        last(&f.write("alone.bin", &raw(0, count)), 3);
+        f.write("disc.iso", &data);
+        for (file, mode) in [("alone.bin", "MODE1/2352"), ("disc.iso", "MODE1/2048")] {
+            let sheet =
+                format!("FILE \"{file}\" BINARY\n  TRACK 01 {mode}\n    INDEX 01 00:00:00\n");
+            last(&f.write("disc.cue", sheet.as_bytes()), 3);
+        }
+        // The first session ends before the next one starts.
+        let size = 16 * 2048 + 80;
+        let end = u32::from_le_bytes(data[size..size + 4].try_into().unwrap()) as usize;
+        assert!(end < STARTS[1]);
+        let short = [raw(0, end), raw(STARTS[1], STARTS[2])].concat();
+        last(&f.write("short.bin", &short), 2);
+        let sheet = format!(
+            "FILE \"short.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n  TRACK 02 MODE1/2352\n    INDEX 01 00:{:02}:{:02}\n",
+            end / 75,
+            end % 75
+        );
+        last(&f.write("short.cue", sheet.as_bytes()), 2);
+    }
 }
 
 /// The tracks of a CUE sheet have the sessions in files of their own.

@@ -930,11 +930,21 @@ afc extract disc.iso --inner 0 --open-as disc-sessions --output before
 ```
 
 - A session is taken when its top folder is at the place that its descriptor names,
-  counted from the start of the disc. When it is not there, as in a cut image or in
-  two images that were joined, the session before it opens, with a warning.
+  counted from the start of the disc. When it is not there, as in a cut image, the
+  session before it opens, with a warning.
+- A session can be written without the files of the earlier ones. When the last one has
+  no data in front of its own start, a warning says how to open the others.
+- An ISO image behind another one, as in a partition of its own, counts from its own
+  start and is no session. Info has its place.
 - UDF belongs to the first session, so a disc with several opens as ISO 9660.
 - In a CUE sheet, an NRG or an MDS image each session has a track of its own. The last
-  data track has the files of all of them.
+  data track has the files of all of them. A track can also hold several sessions, as in
+  a sheet with one track.
+- A copy can leave out the sectors between two sessions. Raw sectors have their place on
+  the disc, and a track starts at the place that its first two sectors agree on.
+- xorriso can write sessions to a medium that is overwritten, such as a hard disk. It
+  puts the newest list at the start, which is the one that opens. The earlier sessions of
+  such an image are not offered.
 - An image of one later session alone names the files whose data is not in it.
 
 [sessions.py](../research/optical-fixtures/sessions.py) makes the samples with

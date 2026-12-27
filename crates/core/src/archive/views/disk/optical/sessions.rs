@@ -3,6 +3,7 @@
 //! of its time, which names the data in the earlier ones, and all places count
 //! from the start of the disc.
 use super::super::super::index::{Index, Piece, Span, bad, le16, le32};
+use super::super::filesystem::apart;
 use super::{FIRST, SECTOR};
 use crate::archive::{ArchiveError, FormatDetail};
 
@@ -10,10 +11,12 @@ use crate::archive::{ArchiveError, FormatDetail};
 const MOST: usize = 99;
 
 pub(super) struct Sessions {
-    /// The sector where each one starts.
+    /// The sector where each one starts, counted from the start of the image.
     pub starts: Vec<u64>,
-    /// Where another volume starts whose list of files is not there.
+    /// Where another session starts whose list of files is not there.
     pub lost: Option<u64>,
+    /// Where another volume starts that counts from its own start.
+    pub other: Option<u64>,
 }
 
 impl Sessions {
@@ -21,11 +24,10 @@ impl Sessions {
         let mut found = Self {
             starts: vec![0],
             lost: None,
+            other: None,
         };
-        // A track of a disc image has the place of its session already.
-        if ix.disc_sector().is_some() {
-            return Ok(found);
-        }
+        // A track of a disc image starts there on the disc.
+        let base = ix.disc_sector().unwrap_or(0);
         while found.starts.len() < MOST {
             let last = found.last();
             let Some(volume) = primary(ix, whole, last)? else {
@@ -34,17 +36,24 @@ impl Sessions {
             let size = (le32(&volume, 80) * le16(&volume, 128)).div_ceil(SECTOR);
             let mut next = search(ix, whole, last + size.max(FIRST + 1))?;
             // The size of a later one can count from the start of the disc.
-            if next.is_none() && last != 0 && size > last + FIRST {
-                next = search(ix, whole, size)?;
+            let end = size.saturating_sub(base);
+            if next.is_none() && last != 0 && end > last + FIRST {
+                next = search(ix, whole, end)?;
             }
             let Some(next) = next else {
                 break;
             };
-            if !has_files(ix, whole, next)? {
-                found.lost = Some(next);
-                break;
+            match place(ix, whole, base, next)? {
+                Place::Session => found.starts.push(next),
+                Place::Lost => {
+                    found.lost = Some(next);
+                    break;
+                }
+                Place::Other => {
+                    found.other = Some(next);
+                    break;
+                }
             }
-            found.starts.push(next);
         }
         Ok(found)
     }
@@ -58,13 +67,19 @@ impl Sessions {
     }
 }
 
+/// Read a part of the image. A sector between two sessions of a raw disc can
+/// have no data, which is no error here.
+fn look(ix: &mut Index<'_>, place: Span) -> Result<Option<Vec<u8>>, ArchiveError> {
+    Ok(apart(ix.read(place))?.ok())
+}
+
 /// The primary descriptor of the session that starts at a sector.
 fn primary(ix: &mut Index<'_>, whole: Span, start: u64) -> Result<Option<Vec<u8>>, ArchiveError> {
     let Ok(place) = whole.part((start + FIRST) * SECTOR, SECTOR) else {
         return Ok(None);
     };
-    let volume = ix.read(place)?;
-    Ok(super::primary(&volume).map(|_| volume))
+    let volume = look(ix, place)?;
+    Ok(volume.filter(|volume| super::primary(volume).is_some()))
 }
 
 /// The sector where another session starts, from the sector `end` on.
@@ -73,32 +88,43 @@ fn search(ix: &mut Index<'_>, whole: Span, end: u64) -> Result<Option<u64>, Arch
     const SEARCHED: u64 = 16_384;
     let last = (whole.len / SECTOR).min(end.saturating_add(SEARCHED));
     for sector in end..last {
-        let mark = ix.read(whole.part(sector * SECTOR, 7)?)?;
-        if super::primary(&mark).is_some() {
+        let mark = look(ix, whole.part(sector * SECTOR, 7)?)?;
+        if mark.is_some_and(|mark| super::primary(&mark).is_some()) {
             return Ok(sector.checked_sub(FIRST));
         }
     }
     Ok(None)
 }
 
-/// Whether the top folder is in the image at its place on the disc. Its first
-/// record names that place. An image that was put behind another one counts
-/// from its own start.
-fn has_files(ix: &mut Index<'_>, whole: Span, start: u64) -> Result<bool, ArchiveError> {
+/// What a volume behind the first one is.
+enum Place {
+    Session,
+    /// A session whose top folder is not in the image.
+    Lost,
+    /// An image that was put behind another one, as in a partition, counts
+    /// from its own start.
+    Other,
+}
+
+/// Look for the top folder of the volume at `start`. Its first record names the
+/// same place on the disc.
+fn place(ix: &mut Index<'_>, whole: Span, base: u64, start: u64) -> Result<Place, ArchiveError> {
     let Some(volume) = primary(ix, whole, start)? else {
-        return Ok(false);
+        return Ok(Place::Other);
     };
-    let (extent, at) = (le32(&volume, 158), le32(&volume, 158) * le16(&volume, 128));
+    let extent = le32(&volume, 158);
+    let Some(at) = (extent * le16(&volume, 128))
+        .checked_sub(base * SECTOR)
+        .filter(|at| at / SECTOR >= start)
+    else {
+        return Ok(Place::Other);
+    };
     let Ok(place) = whole.part(at, 34) else {
-        return Ok(false);
+        return Ok(Place::Lost);
     };
-    let first = ix.read(place)?;
-    Ok(
-        at / SECTOR >= start
-            && first[0] >= 34
-            && le32(&first, 2) == extent
-            && first[32..] == [1, 0],
-    )
+    let sound = look(ix, place)?
+        .is_some_and(|first| first[0] >= 34 && le32(&first, 2) == extent && first[32..] == [1, 0]);
+    Ok(if sound { Place::Session } else { Place::Lost })
 }
 
 pub(in super::super) fn has_sessions(

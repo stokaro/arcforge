@@ -114,6 +114,8 @@ pub(super) fn read(
     facts(walk.ix, &set, &tree);
     walk.report();
     let is_session = walk.session;
+    let start = set.sessions.last() + if walk.disc.is_some() { base } else { 0 };
+    let stands_alone = walk.earliest >= walk.volume.at + start * SECTOR;
     if set.sessions.are_several() {
         let count = set.sessions.starts.len();
         ix.fact(
@@ -122,11 +124,25 @@ pub(super) fn read(
                 "{count}. This is the last one. Open As shows the disc after each earlier one."
             ),
         );
+        if stands_alone {
+            ix.note(
+                "The disc has several sessions, and no file of the last one is from an earlier one. Those can have other files. Open As shows them (--open-as disc-sessions)."
+                    .into(),
+            );
+        }
     }
     if let Some(sector) = set.sessions.lost.filter(|_| !is_session) {
         ix.note(format!(
-            "Another session of the disc follows at sector {sector}, and its list of files is not at its place. ArcForge shows the one before, so files that were added or changed later are missing or old."
+            "Another session of the disc follows at sector {sector}, and its list of files is not in the image. ArcForge shows the one before, so files that were added or changed later are missing or old."
         ));
+    }
+    if let Some(sector) = set.sessions.other {
+        ix.fact(
+            "Other volume",
+            format!(
+                "Another ISO 9660 image starts at sector {sector}. Its files are not in this list."
+            ),
+        );
     }
     if !set.terminated {
         ix.warnings
@@ -232,6 +248,8 @@ struct Walk<'a, 'b> {
     completed: u64,
     /// Empty files that UDF does not have under the same path.
     empty: Vec<EntryId>,
+    /// Where the data of a file starts that is the first one on the disc.
+    earliest: u64,
     /// Where data starts and ends, with the entry when its size can be wrong.
     extents: Vec<(u64, u64, Option<EntryId>)>,
 }
@@ -385,6 +403,7 @@ impl<'a, 'b> Walk<'a, 'b> {
             twins: Twins::default(),
             completed: 0,
             empty: Vec::new(),
+            earliest: u64::MAX,
             extents: Vec::new(),
         };
         let root = |volume: &[u8]| volume[156..190].to_vec();
@@ -942,6 +961,7 @@ impl<'a, 'b> Walk<'a, 'b> {
             Some(Piece::Source(span)) => Some(span.at),
             _ => None,
         };
+        self.earliest = self.earliest.min(start.unwrap_or(u64::MAX));
         let mut item = self.item(record, &rock, &folder.path, file.name, kind)?;
         if kind == Kind::File
             && let Some(done) = self.complete(&mut item, &file.parts, size, rock.zisofs.is_some())
