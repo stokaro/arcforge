@@ -410,11 +410,17 @@ pub fn create_archive_batch_encrypted(
         .iter()
         .filter(|archive| archive.filename.is_some())
         .count();
-    let skipped = plan
+    let mut skipped = plan
         .archives()
         .iter()
         .map(|archive| archive.summary.skipped)
         .sum();
+    let mut left_out: Vec<_> = plan
+        .archives()
+        .iter()
+        .filter(|planned| planned.filename.is_none())
+        .flat_map(|planned| planned.inputs.preview().left_out())
+        .collect();
     let mut reports = Vec::<CreateReport>::with_capacity(total);
     let mut remaining = limits.clone();
     for (archive, (name, inputs)) in plan
@@ -427,52 +433,68 @@ pub fn create_archive_batch_encrypted(
             progress(CreateBatchProgress {
                 archive: archive + 1,
                 total,
-                current,
+                current: super::within_plan(current),
             });
         };
-        let result = if options.volumes.is_some() {
-            create_parts(
-                inputs,
-                &target,
-                name,
-                options,
-                encryption,
-                &remaining,
-                started,
-                cancel,
-                &mut report,
-            )
-        } else {
-            target
-                .sibling(name)
-                .and_then(|output| match &options.format {
-                    CreateFormat::Stream(stream) => create_stream_at(
-                        inputs,
-                        &output,
-                        stream,
-                        options.skip_problems,
-                        cancel,
-                        &mut report,
-                    )
-                    .map(|created| (created.report, 0)),
-                    _ => create_zip_at(
-                        inputs,
-                        &output,
-                        options,
-                        encryption,
-                        &remaining,
-                        started,
-                        cancel,
-                        &mut report,
-                    )
-                    .map(|(created, bytes_read)| (created.report, bytes_read)),
-                })
+        let again = CreateOptions {
+            skip_problems: true,
+            ..options.clone()
         };
+        let stored = options.format.stored_items();
+        let skip_problems = options.skip_problems;
+        let result = inputs.write_with(stored, skip_problems, cancel, &mut |inputs, is_again| {
+            let options = if is_again { &again } else { options };
+            if options.volumes.is_some() {
+                return create_parts(
+                    inputs,
+                    &target,
+                    name,
+                    options,
+                    encryption,
+                    &remaining,
+                    started,
+                    cancel,
+                    &mut report,
+                );
+            }
+            let output = target.sibling(name)?;
+            match &options.format {
+                CreateFormat::Stream(stream) => create_stream_at(
+                    inputs,
+                    &output,
+                    stream,
+                    options.skip_problems,
+                    cancel,
+                    &mut report,
+                )
+                .map(|created| (created.report, 0)),
+                _ => create_zip_at(
+                    inputs,
+                    &output,
+                    options,
+                    encryption,
+                    &remaining,
+                    started,
+                    cancel,
+                    &mut report,
+                )
+                .map(|(created, bytes_read)| (created.report, bytes_read)),
+            }
+        });
         match result {
-            Ok((mut report, bytes_read)) => {
-                report.describe(inputs.preview(), &options.format);
+            Ok(((mut report, bytes_read), written, changes)) => {
+                report.describe(written.preview(), &options.format, changes);
                 remaining.max_read_bytes -= bytes_read;
                 reports.push(report);
+            }
+            // An archive without its only input is not there, and the others
+            // are.
+            Err(ArchiveError::InputUnavailable { .. })
+                if total > 1
+                    && let Some(mut gone) = missing(inputs) =>
+            {
+                skipped += gone.len();
+                left_out.append(&mut gone);
             }
             Err(cause) if reports.is_empty() => return Err(cause),
             Err(cause) => {
@@ -489,14 +511,25 @@ pub fn create_archive_batch_encrypted(
         output: plan.output,
         archives: reports,
         skipped,
-        left_out: plan
-            .archives()
-            .iter()
-            .filter(|planned| planned.filename.is_none())
-            .flat_map(|planned| planned.inputs.preview().left_out())
-            .collect(),
+        left_out,
         destination_verified: target.verify_parent().is_ok(),
     })
+}
+
+/// What an output was to be written from, if it could not be because all of it
+/// is gone or does not hold still.
+fn missing(inputs: &NewArchiveInputs) -> Option<Vec<LeftOut>> {
+    let happened = inputs.live()?.take();
+    let reason = happened.left_out.into_values().next()?;
+    let files = inputs.preview().items.iter();
+    let left_out: Vec<_> = files
+        .filter(|item| item.staged().is_some())
+        .map(|item| LeftOut {
+            path: item.path.clone(),
+            reason: reason.clone(),
+        })
+        .collect();
+    (!left_out.is_empty()).then_some(left_out)
 }
 
 /// Write one of the outputs in parts. Returns its report and the bytes read

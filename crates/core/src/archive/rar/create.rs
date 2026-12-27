@@ -47,7 +47,9 @@ use same_file::Handle;
 use super::super::destination::DestinationParent;
 use super::super::free_space::{SpaceChecked, SpaceWatch};
 use super::super::inputs::InputStamp;
-use super::super::provider::{StagingZip, VerifiedFile, check_zip_destination, verify_directory};
+use super::super::provider::{
+    StagingZip, VerifiedFile, changed, check_zip_destination, verify_directory,
+};
 use super::super::registry::{
     ArchivePlacement, ArchiveProvider, ProviderSource, hold_published, snapshot_id,
 };
@@ -353,13 +355,6 @@ impl Shared {
                 Err(self.fail(changed(input)))
             }
         }
-    }
-}
-
-fn changed(input: &StagedInput) -> ArchiveError {
-    ArchiveError::InputUnavailable {
-        path: input.source.to_string_lossy().into_owned(),
-        reason: "changed after it was added; add it again to save its current content".into(),
     }
 }
 

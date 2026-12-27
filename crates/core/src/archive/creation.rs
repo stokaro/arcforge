@@ -24,6 +24,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use super::extraction::portable_collision_key;
 use super::rar::RarWriteOptions;
 use super::sevenz::SevenZipWriteOptions;
 use super::stream::{StreamFormat, StreamWriteOptions};
@@ -154,6 +155,9 @@ pub enum ItemLimits {
     Ustar,
     /// A cabinet has no records of folders, and paths of 255 bytes.
     Cabinet,
+    /// The program of a self-extracting archive unpacks on Windows and
+    /// refuses names that differ only in case.
+    SelfExtracting,
 }
 
 impl ItemLimits {
@@ -194,9 +198,29 @@ impl ItemLimits {
                 );
                 problems
             }
+            Self::SelfExtracting => {
+                let mut taken = BTreeSet::new();
+                let mut left_out: Option<&str> = None;
+                written()
+                    .filter(|(_, item)| {
+                        let above = left_out.is_some_and(|folder| item.path.starts_with(folder));
+                        let path = item.path.trim_end_matches('/');
+                        if !above && taken.insert(portable_collision_key(path)) {
+                            return false;
+                        }
+                        if !above && item.directory {
+                            left_out = Some(&item.path);
+                        }
+                        true
+                    })
+                    .map(|(at, _)| (at, ONE_PER_CASE.to_owned()))
+                    .collect()
+            }
         }
     }
 }
+
+const ONE_PER_CASE: &str = "it, or a folder above it, differs from another name only in upper and lower case, and the program that unpacks the archive on Windows refuses that";
 
 /// What a format can hold of a plan. Formats with the same rules share a plan.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -282,6 +306,7 @@ impl CreateFormat {
                     ItemLimits::Ustar
                 }
                 Self::Cab => ItemLimits::Cabinet,
+                _ if self.self_extracting() => ItemLimits::SelfExtracting,
                 _ => ItemLimits::None,
             },
         }
@@ -733,17 +758,37 @@ pub fn create_archive_files(
     } else {
         create_one_file
     };
-    let mut created = create(
-        inputs,
-        destination,
-        options,
-        encryption,
-        limits,
+    // The files that were there are packed, also when others are gone.
+    let again = CreateOptions {
+        skip_problems: true,
+        ..options.clone()
+    };
+    let (mut created, written, changes) = inputs.write_with(
+        options.format.stored_items(),
+        options.skip_problems,
         cancel,
-        progress,
+        &mut |inputs, is_again| {
+            create(
+                inputs,
+                destination,
+                if is_again { &again } else { options },
+                encryption,
+                limits,
+                cancel,
+                &mut |sample| progress(within_plan(sample)),
+            )
+        },
     )?;
-    created.report.describe(inputs.preview(), &options.format);
+    (created.report).describe(written.preview(), &options.format, changes);
     Ok(created)
+}
+
+/// A file that grew gives more bytes than were planned.
+fn within_plan(mut sample: CreateProgress) -> CreateProgress {
+    if matches!(sample.phase, CreatePhase::Writing | CreatePhase::Verifying) {
+        sample.bytes_done = sample.bytes_done.min(sample.bytes_total);
+    }
+    sample
 }
 
 impl From<CreatedArchive> for CreatedFiles {

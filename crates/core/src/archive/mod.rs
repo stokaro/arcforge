@@ -187,8 +187,8 @@ pub(crate) use folder::may_save;
 pub use free_space::{FREE_SPACE_RESERVE, check_room_in};
 pub use input_extras::InputExtras;
 pub use inputs::{
-    ArchiveItem, InputAction, InputLimits, InputNames, InputPlan, InputRequest, InputSkip,
-    KeepReason, LinkWarning, MAX_CLASSIC_FILE_BYTES, NO_STAGED_FILES, NewArchiveInputs,
+    ArchiveItem, ChangedInputs, InputAction, InputLimits, InputNames, InputPlan, InputRequest,
+    InputSkip, KeepReason, LinkWarning, MAX_CLASSIC_FILE_BYTES, NO_STAGED_FILES, NewArchiveInputs,
     PlanSummary, PlannedInput, PlannedLink, StagedFiles, StagedInput, UpdateMode,
     plan_filtered_archive_inputs, plan_inputs, plan_named_inputs, plan_new_archive_inputs,
 };

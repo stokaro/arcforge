@@ -20,15 +20,18 @@ fn planned_then(
 }
 
 fn is_reported(result: Result<CreatedArchive, ArchiveError>, files: &[PathBuf], case: &str) {
-    let error = result.expect_err(case);
-    assert!(
-        matches!(
-            &error,
-            ArchiveError::InputUnavailable { path, reason }
-                if files.iter().any(|file| file == Path::new(path)) && reason.starts_with("changed after it was added")
-        ),
-        "{case}: {error:?}"
-    );
+    let report = result
+        .unwrap_or_else(|error| panic!("{case}: {error}"))
+        .report;
+    let changed: Vec<_> = report.changed().collect();
+    assert_eq!(changed.len(), files.len(), "{case}: {changed:?}");
+    for file in files {
+        let name = file.file_name().unwrap().to_str().unwrap();
+        assert!(
+            changed.iter().any(|path| path.ends_with(name)),
+            "{case}: {changed:?}"
+        );
+    }
 }
 
 /// A folder with a file in it, and a file beside it, both just written. The
@@ -94,7 +97,6 @@ fn a_file_that_changes_while_the_archive_is_made_is_reported_on_a_network_volume
                 fs::write(file, data).unwrap();
             });
             is_reported(result, std::slice::from_ref(file), case);
-            assert!(!output.exists(), "{case}");
         }
     }
 }

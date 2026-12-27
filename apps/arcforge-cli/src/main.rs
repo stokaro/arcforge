@@ -33,19 +33,20 @@ use std::time::Instant;
 use arcforge_core::archive::post_action::{PostActionOperation, PreparedPostActions};
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot,
-    CancellationToken, ChangedName, ChecksumCheckError, ChecksumList, ChecksumListFile, EntryId,
-    ExtractionLimits, ExtractionOptions, ExtractionPreview, ExtractionReport, ExtractionSelection,
-    ExtractionStatus, FilenamePolicy, InputAction, InputFilter, InputLimits, InputPlan,
-    InputRequest, IntegrityMode, InventoryError, ListingLimits, ListingRequest, ListingScope,
-    MemoryLimit, MetadataAction, MetadataPolicy, MetadataScope, NameChoice, NameProblem, NameState,
-    NewFolders, OpenRequest, OutputAction, PasswordChange, PlanSummary, Publication, RenameTarget,
-    RewriteMetadataPreview, SaveTarget, SidecarPolicy, SidecarReference, StagedFiles, StreamLimits,
-    StreamedExtraction, TraversalBudget, archive_properties, builtin_registry, check_apple_double,
-    container_listing, diagnose_open, entry_properties, escape_display, escape_message,
-    export_entry, export_listing_with_progress, extract_archive_streaming, extract_archive_with,
-    plan_copy, plan_inputs, plan_move, plan_new_folder, plan_rename, preview_archive_rewrite,
-    preview_entry, preview_extraction_with_progress, scan_entries_with_progress,
-    supports_zip_removal, write_archive_inventory,
+    CancellationToken, ChangedInputs, ChangedName, ChecksumCheckError, ChecksumList,
+    ChecksumListFile, EntryId, ExtractionLimits, ExtractionOptions, ExtractionPreview,
+    ExtractionReport, ExtractionSelection, ExtractionStatus, FilenamePolicy,
+    InputAction, InputFilter, InputLimits, InputPlan, InputRequest, IntegrityMode, InventoryError,
+    ItemNote, ListingLimits, ListingRequest, ListingScope, MemoryLimit, MetadataAction,
+    MetadataPolicy, MetadataScope, NameChoice, NameProblem, NameState, NewFolders, NoteKind,
+    OpenRequest, OutputAction, PasswordChange, PlanSummary, Publication, RenameTarget,
+    RewriteMetadataPreview, SaveTarget, SavedArchive, SidecarPolicy, SidecarReference, StagedFiles,
+    StreamLimits, StreamedExtraction, TraversalBudget, archive_properties, builtin_registry,
+    check_apple_double, container_listing, diagnose_open, entry_properties, escape_display,
+    escape_message, export_entry, export_listing_with_progress, extract_archive_streaming,
+    extract_archive_with, plan_copy, plan_inputs, plan_move, plan_new_folder,
+    plan_rename, preview_archive_rewrite, preview_entry, preview_extraction_with_progress,
+    scan_entries_with_progress, supports_zip_removal, write_archive_inventory,
 };
 use arcforge_core::{
     ArchiveOperation, Command as CoreCommand, CommandResult, diagnostics, execute,
@@ -289,16 +290,17 @@ fn dispatch(command: Command, stdout: &mut dyn Write) -> Output {
         Some(after) => after.finish(output),
         None => output,
     };
-    // An extraction or an export that left out what it cannot read has a
-    // result, which belongs on stdout as that of any other.
-    let writes = matches!(
-        operation,
-        ArchiveOperation::Extract | ArchiveOperation::ExportMessage
-    );
-    if writes {
-        with_result(output, &["Warning: "], stdout)
-    } else {
-        output
+    // An extraction or an export that left out what it cannot read, or an
+    // update that left out what it cannot add, has a result, which belongs on
+    // stdout as that of any other.
+    match operation {
+        Operation::Extract | Operation::ExportMessage => {
+            with_result(output, &["Warning: "], stdout)
+        }
+        Operation::Update => {
+            with_result(output, &["Warning: ", "Skipped: ", "Changed: "], stdout)
+        }
+        _ => output,
     }
 }
 
@@ -489,48 +491,113 @@ fn update_archive(
     {
         return archive_error(error, options.json);
     }
-    let mut removed = BTreeSet::new();
-    let mut files = StagedFiles::new();
-    let mut new_folders = NewFolders::new();
-    plan.stage(&mut removed, &mut files, &mut new_folders);
-    let edits = ArchiveEdits {
-        removed: &removed,
-        new_folders: &new_folders,
-        files: &files,
-        ..no_edits
-    };
-    if options.dry_run {
-        return match options.rewrite_preview(snapshot, edits, cancel) {
-            Ok(rewrite) => {
-                update_plan_output(snapshot, &plan, &summary, Some(rewrite), options.json)
+    let mut plan = plan;
+    let mut changes = ChangedInputs::default();
+    let saved = loop {
+        let mut removed = BTreeSet::new();
+        let mut files = StagedFiles::new();
+        let mut new_folders = NewFolders::new();
+        plan.stage(&mut removed, &mut files, &mut new_folders);
+        let edits = ArchiveEdits {
+            removed: &removed,
+            new_folders: &new_folders,
+            files: &files,
+            ..no_edits
+        };
+        if options.dry_run {
+            return match options.rewrite_preview(snapshot, edits, cancel) {
+                Ok(rewrite) => {
+                    update_plan_output(snapshot, &plan, &summary, Some(rewrite), options.json)
+                }
+                Err(error) => {
+                    filename_commands::save_operation_error(snapshot, error, options.json)
+                }
+            };
+        }
+        let error = match options.save_edits(snapshot, edits, cancel) {
+            Ok(saved) => break Some(saved),
+            Err(error) => error,
+        };
+        // A save that the user reviewed is not changed.
+        let next = if options.skip_problems && options.expected_rewrite.is_none() {
+            plan.after_change(&error, &mut changes, cancel)
+        } else {
+            Ok(None)
+        };
+        plan = match next {
+            Ok(Some(next)) => next,
+            Ok(None) => {
+                return filename_commands::save_operation_error(snapshot, error, options.json);
             }
-            Err(error) => filename_commands::save_operation_error(snapshot, error, options.json),
+            Err(error) => return archive_error(error, options.json),
+        };
+        if !plan.changes_archive() {
+            break None;
+        }
+    };
+    update_saved(&plan, &changes, saved.as_ref(), options.json)
+}
+
+/// What `update` did, with what it could not add or found changed.
+fn update_saved(
+    plan: &InputPlan,
+    changes: &ChangedInputs,
+    saved: Option<&SavedArchive>,
+    json: bool,
+) -> Output {
+    let summary = plan.summary();
+    let left_out: Vec<_> = plan.left_out().collect();
+    let notes: Vec<_> = changes
+        .paths()
+        .map(|path| ItemNote {
+            path: path.to_owned(),
+            note: NoteKind::Changed,
+        })
+        .collect();
+    let code = create::exit_code(left_out.is_empty() && notes.is_empty());
+    if json {
+        let mut data = serde_json::json!({
+            "changed": saved.is_some(),
+            "summary": summary,
+            "left_out": left_out,
+            "notes": notes,
+        });
+        if let Some(saved) = saved {
+            data["report"] = serde_json::json!(saved.report);
+        }
+        return Output {
+            code,
+            ..json_output(serde_json::json!({"kind": "update", "data": data}))
         };
     }
-    match options.save_edits(snapshot, edits, cancel) {
-        Ok(saved) if options.json => json_output(serde_json::json!({
-            "kind": "update",
-            "data": {"changed": true, "summary": summary, "report": saved.report},
-        })),
-        Ok(saved) => {
-            let report = &saved.report;
-            Output {
-                code: 0,
-                text: saved_text(
-                    format!(
-                        "Saved {} ({} added, {} replaced, {} deleted, {} folders added).",
-                        escape_display(&report.destination),
-                        report.files_added,
-                        report.files_replaced,
-                        report.entries_removed,
-                        report.folders_added + report.folders_created,
-                    ),
-                    &saved,
-                ),
-            }
-        }
-        Err(error) => filename_commands::save_operation_error(snapshot, error, options.json),
-    }
+    let missing = create::left_out_lines(left_out.iter(), notes.iter());
+    let Some(saved) = saved else {
+        return Output {
+            code,
+            text: format!(
+                "{missing}Nothing to change; no archive was written. {}\n",
+                summary_text(&summary)
+            ),
+        };
+    };
+    let report = &saved.report;
+    let mut text = saved_text(
+        format!(
+            "Saved {} ({} added, {} replaced, {} deleted, {} folders added).",
+            escape_display(&report.destination),
+            report.files_added,
+            report.files_replaced,
+            report.entries_removed,
+            report.folders_added + report.folders_created,
+        ),
+        saved,
+    );
+    text.push_str(&missing);
+    text.push_str(&create::missing_line(
+        left_out.len(),
+        "The archive was saved",
+    ));
+    Output { code, text }
 }
 
 fn update_plan_output(
@@ -600,6 +667,18 @@ fn plan_rows(
     if !problems_only {
         text.push_str(&summary_text(summary));
         text.push('\n');
+        if let Some((count, name)) = plan.composed_names() {
+            let names = if count == 1 {
+                "1 name is".to_owned()
+            } else {
+                format!("{count} names are")
+            };
+            let _ = writeln!(
+                text,
+                "{names} stored with composed accents, such as “{}”. macOS takes both forms for the same name.",
+                escape_display(name)
+            );
+        }
     }
     text
 }

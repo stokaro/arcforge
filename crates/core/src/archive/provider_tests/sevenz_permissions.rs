@@ -150,8 +150,11 @@ fn every_entry_of_a_new_7z_has_its_attributes() {
     unlock(&tree);
 }
 
-/// An archive as 7-Zip writes one on Windows, or on Unix with `modes`.
-fn written_by_others(path: &Path, entries: &[(&str, Option<&[u8]>, Option<u32>)]) {
+/// The name of an entry, its data unless it is a folder, and its attributes.
+type Written<'a> = (&'a str, Option<&'a [u8]>, Option<u32>);
+
+/// An archive as 7-Zip writes one on Windows, or on Unix with modes.
+fn written_by_others(path: &Path, entries: &[Written<'_>]) {
     let mut writer = ArchiveWriter::new(File::create(path).unwrap()).unwrap();
     for (name, data, attributes) in entries {
         let mut record = if data.is_some() {
@@ -280,8 +283,8 @@ fn a_conversion_to_7z_keeps_the_permissions() {
     );
 }
 
-/// The same rules as for a ZIP: no privileged bits, no write access for
-/// others, and folders that their owner can use.
+/// The same rules as for a ZIP: the permissions of the archive without the
+/// privileged bits, and less the umask if they are not to be exact.
 #[cfg(unix)]
 #[test]
 fn an_extraction_restores_the_permissions_of_a_7z() {
@@ -348,21 +351,27 @@ fn an_extraction_restores_the_permissions_of_a_7z() {
         );
         (modes, report)
     };
+    let usual = super::usual_permissions::usual;
+    let (file, folder) = (usual(0o666), usual(0o777));
     let (modes, report) = extract("restored", true);
-    let private = [0o600, 0o700];
-    assert_eq!(
-        modes,
-        [
-            0o755, 0o755, 0o400, private[0], 0o444, private[1], private[0]
-        ]
-    );
+    assert_eq!(modes, [0o555, 0o775, 0o400, file, 0o444, folder, file]);
     assert_eq!(report.metadata.unwrap().permissions_restored, 4);
     let (modes, report) = extract("default", false);
     assert_eq!(
         modes,
         [
-            private[1], private[0], private[0], private[0], private[0], private[1], private[0]
+            usual(0o555),
+            usual(0o775),
+            0o400,
+            file,
+            usual(0o444),
+            folder,
+            file
         ]
     );
     assert!(report.metadata.is_none());
+    for output in ["restored", "default"] {
+        let folder = place.directory.join(output).join("bin");
+        fs::set_permissions(folder, fs::Permissions::from_mode(0o755)).unwrap();
+    }
 }

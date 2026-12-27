@@ -655,3 +655,46 @@ fn inputs_inside_another_input_go_with_it() {
     assert_eq!(report.steps[0].sources.len(), 2);
     assert_eq!(census(&folder.at("trash")), before);
 }
+
+/// The archive has a file that changed after the review as it was read. Its
+/// source stays, because nobody looked at that version (#1154).
+#[test]
+fn an_input_that_changed_before_it_was_packed_is_kept() {
+    for (name, format) in every_format() {
+        let folder = Folder::new();
+        let host = FakeHost::new(&folder);
+        let sources = inputs_of(&folder, &format);
+        let letter = folder.at("in/letter.txt");
+        let archive = folder.at("out").join(&name);
+        let prepared = PreparedPostActions::for_inputs(
+            &trash_plan(),
+            PostActionOperation::Create,
+            &sources,
+            std::slice::from_ref(&archive),
+            &archive,
+            &host,
+        )
+        .unwrap();
+        let inputs = plan_inputs(&sources);
+        fs::write(&letter, b"another letter, written after the review").unwrap();
+        let options = CreateOptions {
+            format,
+            ..CreateOptions::default()
+        };
+        let created = write_archive(&inputs, &archive, &options, None);
+        assert_eq!(created.report.changed().count(), 1, "{name}");
+        let mut actions = prepared.after_writing(vec![WrittenArchive::new(
+            created.snapshot,
+            ArchivedInputs::new(inputs.preview()).unwrap(),
+        )]);
+        let report = run(&mut actions, &host);
+        assert_eq!(kept(&report, &letter).0, KeptReason::Changed, "{name}");
+        assert!(letter.exists(), "{name}");
+        // Its neighbors are not affected.
+        assert_eq!(
+            folder.at("trash/Project").exists(),
+            sources.len() > 1,
+            "{name}"
+        );
+    }
+}

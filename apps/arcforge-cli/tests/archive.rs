@@ -2475,7 +2475,7 @@ fn update_stops_at_paths_it_cannot_add_unless_told_to_skip_them() {
     assert_eq!(error["data"]["error"]["kind"], "input_problems");
     assert!(!output.exists());
 
-    let saved = success(update(
+    let saved = incomplete(update(
         &source,
         &paths,
         &["--json", "--skip-problems", "--output", output_path],

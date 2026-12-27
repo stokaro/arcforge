@@ -1727,7 +1727,7 @@ fn a_large_file_that_does_not_compress_is_sampled_then_stored_and_verified() {
 }
 
 #[test]
-fn a_file_that_changes_after_review_stops_the_rar_and_leaves_nothing() {
+fn a_file_that_changes_after_review_is_packed_as_it_is_and_leaves_nothing_else() {
     let scratch = Scratch::new();
     let (root, _) = sample_folder(&scratch, false);
     let inputs = plan(std::slice::from_ref(&root));
@@ -1741,16 +1741,17 @@ fn a_file_that_changes_after_review_stops_the_rar_and_leaves_nothing() {
         &CancellationToken::new(),
         &mut |_| {},
     );
-    assert!(
-        matches!(result, Err(ArchiveError::InputUnavailable { ref path, .. }) if path.ends_with("readings.csv")),
-        "{result:?}"
-    );
-    assert!(!destination.exists());
-    let left: Vec<_> = fs::read_dir(&scratch.0)
+    let created = result.unwrap();
+    let changed: Vec<_> = created.report.changed().collect();
+    assert_eq!(changed, ["Field Notes/readings.csv"]);
+    let extracted: BTreeSet<_> = extract_all(&created.snapshot).into_iter().collect();
+    assert!(extracted.contains(&("Field Notes/readings.csv".to_owned(), sha256(b"changed"))));
+    let mut left: Vec<_> = fs::read_dir(&scratch.0)
         .unwrap()
         .map(|entry| entry.unwrap().file_name())
         .collect();
-    assert_eq!(left, [std::ffi::OsString::from("Field Notes")]);
+    left.sort();
+    assert_eq!(left, ["Field Notes", "new.rar"]);
 }
 
 #[test]

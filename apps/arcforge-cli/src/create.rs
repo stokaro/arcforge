@@ -442,9 +442,9 @@ fn combined(request: &Request, output: &Path) -> Output {
     shown
 }
 
-/// 11 when the new archive misses something that was asked for, as for an
+/// 11 when the archive misses something that was asked for, as for an
 /// extraction.
-fn exit_code(complete: bool) -> u8 {
+pub(super) fn exit_code(complete: bool) -> u8 {
     if complete {
         0
     } else {
@@ -454,7 +454,7 @@ fn exit_code(complete: bool) -> u8 {
 
 /// A line for each item that is not in the archive, and for each that is
 /// there in another way than on disk.
-fn left_out_lines<'a>(
+pub(super) fn left_out_lines<'a>(
     left_out: impl Iterator<Item = &'a LeftOut>,
     notes: impl Iterator<Item = &'a ItemNote>,
 ) -> String {
@@ -479,7 +479,7 @@ fn left_out_lines<'a>(
 }
 
 /// "The archive was created without 7 items.", if some are missing.
-fn missing_line(left_out: usize, archives: &str) -> String {
+pub(super) fn missing_line(left_out: usize, archives: &str) -> String {
     let items = match left_out {
         0 => return String::new(),
         1 => "1 item".to_owned(),

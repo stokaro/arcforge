@@ -80,16 +80,22 @@ fn formats() -> [(&'static str, CreateFormat); 8] {
             "a.7z",
             CreateFormat::SevenZip(SevenZipWriteOptions::level(1)),
         ),
-        ("pax.tar", CreateFormat::Tar(TarWriteOptions {
-            variant: TarVariant::Pax,
-            compression: None,
-        })),
+        (
+            "pax.tar",
+            CreateFormat::Tar(TarWriteOptions {
+                variant: TarVariant::Pax,
+                compression: None,
+            }),
+        ),
         ("ustar.tar", CreateFormat::Tar(USTAR)),
         ("a.rar", CreateFormat::Rar(RarWriteOptions::default())),
-        ("old.rar", CreateFormat::Rar(RarWriteOptions {
-            version: RarVersion::Rar4,
-            ..RarWriteOptions::default()
-        })),
+        (
+            "old.rar",
+            CreateFormat::Rar(RarWriteOptions {
+                version: RarVersion::Rar4,
+                ..RarWriteOptions::default()
+            }),
+        ),
         ("a.wim", CreateFormat::Wim(WimWriteOptions::default())),
         ("a.cab", CreateFormat::Cab),
     ]
@@ -220,7 +226,10 @@ fn what_ustar_and_cab_cannot_hold_stays_out_with_a_reason() {
         expected.sort_unstable();
         assert_eq!(found, expected, "{name}");
         for item in &report.left_out {
-            assert!(matches!(item.reason, InputSkip::NotStorable { .. }), "{name}");
+            assert!(
+                matches!(item.reason, InputSkip::NotStorable { .. }),
+                "{name}"
+            );
         }
     }
     let (report, _) = create_tar_report(
@@ -250,7 +259,10 @@ fn times(path: &Path) -> BTreeMap<String, Option<i64>> {
         .filter(|entry| !entry.is_directory)
         .map(|entry| {
             let time = entry.modified_time;
-            (entry.name.display.clone(), time.utc_seconds.or(time.dos_seconds))
+            (
+                entry.name.display.clone(),
+                time.utc_seconds.or(time.dos_seconds),
+            )
         })
         .collect()
 }
@@ -267,7 +279,10 @@ fn a_time_that_the_format_cannot_hold_is_noted() {
     write(&root.join("y1960"), Y1960);
     write(&root.join("y2040"), Y2040);
     write(&root.join("y2300"), Y2300);
-    if fs::metadata(root.join("y2300")).unwrap().modified().unwrap()
+    if fs::metadata(root.join("y2300"))
+        .unwrap()
+        .modified()
+        .unwrap()
         != UNIX_EPOCH + Duration::from_secs(Y2300 as u64)
     {
         return; // The disk of the test does not hold the time itself.

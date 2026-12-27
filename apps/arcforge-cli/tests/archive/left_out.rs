@@ -117,3 +117,57 @@ fn separate_archives_name_the_input_that_has_none() {
         serde_json::json!([])
     );
 }
+
+#[test]
+fn an_update_without_an_input_ends_with_11_and_names_it() {
+    let fixture = Fixture::new();
+    let archive = fixture.0.join("a.zip");
+    let (first, second) = (fixture.0.join("first"), fixture.0.join("second"));
+    fs::write(&first, b"first").unwrap();
+    fs::write(&second, b"second").unwrap();
+    let gone = fixture.0.join("gone.txt");
+    let (code, _, error) = create(&[], &[&archive, &first]);
+    assert_eq!(code, Some(0), "{error}");
+    let update = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_afc"))
+            .arg("update")
+            .arg(&archive)
+            .args([&second, &gone])
+            .args(args)
+            .output()
+            .unwrap();
+        let text = |bytes| String::from_utf8(bytes).unwrap();
+        (
+            output.status.code(),
+            text(output.stdout),
+            text(output.stderr),
+        )
+    };
+    let before = fs::read(&archive).unwrap();
+    assert_eq!(update(&["--in-place"]).0, Some(4));
+    assert_eq!(fs::read(&archive).unwrap(), before);
+
+    let copy = fixture.0.join("copy.zip");
+    let copied = copy.to_str().unwrap();
+    let (code, text, error) = update(&["--skip-problems", "-o", copied]);
+    assert_eq!(code, Some(11), "{error}");
+    assert!(text.starts_with("Saved "), "{text}");
+    assert!(
+        text.contains("\nSkipped: gone.txt (does not exist)\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("The archive was saved without 1 item."),
+        "{text}"
+    );
+    let (code, text, _) = update(&["--skip-problems", "--in-place", "--json"]);
+    assert_eq!(code, Some(11));
+    let document: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let data = &document["data"];
+    assert_eq!(data["left_out"][0]["path"], "gone.txt");
+    assert_eq!(data["notes"], serde_json::json!([]));
+    assert_eq!(
+        (&data["changed"], &data["report"]["files_added"]),
+        (&true.into(), &1.into())
+    );
+}

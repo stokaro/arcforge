@@ -72,9 +72,10 @@ impl ArchivedInputs {
                 (InputAction::Add, Some(input)) if input.link.is_some() => {
                     Placed::Left("is a link, which is not compared with the archive".into())
                 }
+                // A file that changed since is not what was planned, and stays.
                 (InputAction::Add | InputAction::Replace { .. }, Some(input)) => Placed::Written {
                     path,
-                    input: Box::new(input.clone()),
+                    input: Box::new(input.unchanging()),
                 },
                 (InputAction::Merge, _) => Placed::Merged { path },
                 (InputAction::Keep { reason }, _) => Placed::Left(format!(

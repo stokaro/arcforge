@@ -92,6 +92,9 @@ pub(super) enum Sizes {
 pub(super) struct Record<'a> {
     /// With a `/` at its end for a folder.
     pub name: &'a str,
+    /// The bytes to store instead, when they are not UTF-8. Nothing says
+    /// their encoding.
+    pub raw_name: Option<&'a [u8]>,
     pub folder: bool,
     pub compression: CreateCompression,
     pub time: EntryTime,
@@ -351,7 +354,8 @@ impl Head {
         if matches!(compression, CreateCompression::Lzma { .. }) {
             flags |= END_MARKER;
         }
-        if !record.name.is_ascii() || !record.comment.is_ascii() {
+        let name = record.raw_name.unwrap_or(record.name.as_bytes());
+        if record.raw_name.is_none() && (!record.name.is_ascii() || !record.comment.is_ascii()) {
             flags |= UTF8_FLAG;
         }
         if !fits(record.name, record.comment) {
@@ -364,7 +368,7 @@ impl Head {
                 .size
                 .is_some_and(|size| size.saturating_add(added) > MAX_CLASSIC_FILE_BYTES);
         Ok(Self {
-            name: record.name.as_bytes().into(),
+            name: name.into(),
             comment: record.comment.as_bytes().into(),
             folder: record.folder,
             method: if encrypted { AES_METHOD } else { method },

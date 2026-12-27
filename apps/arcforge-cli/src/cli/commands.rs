@@ -748,7 +748,8 @@ pub(crate) struct Update {
     pub mode: Option<UpdateMode>,
     /// Continue without the inputs that cannot be added
     ///
-    /// Without it nothing is saved when an input has a problem.
+    /// Without it nothing is saved when an input has a problem or changes
+    /// while it is read. The command names what is missing and ends with 11.
     #[arg(long)]
     pub skip_problems: bool,
     #[command(flatten)]

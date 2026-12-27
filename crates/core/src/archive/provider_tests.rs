@@ -28,6 +28,7 @@ mod add_files;
 mod archive_comment;
 mod archives_in_parts;
 mod byte_splits;
+mod changing_inputs;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod compound;
 mod container;
@@ -38,6 +39,7 @@ mod creation;
 mod damaged_extraction;
 mod decoded_cache;
 mod direct_mode;
+mod disk_names;
 mod editions;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod edits_of_new_zips;

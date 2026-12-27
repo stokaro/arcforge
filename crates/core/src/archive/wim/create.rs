@@ -8,7 +8,6 @@ use std::time::SystemTime;
 use same_file::Handle;
 
 use super::super::destination::DestinationParent;
-use super::super::extraction::portable_collision_key;
 use super::super::provider::{
     SourceStamp, StagingZip, check_zip_destination, copy_verified, verify_directory,
 };
@@ -69,8 +68,8 @@ impl<'a> Plan<'a> {
             folders: Vec::new(),
             bytes: 0,
         };
-        // Folders by their path without a slash, and every name in them as
-        // Windows compares names.
+        // Folders by their path without a slash. Names that differ only in
+        // case are two names, as wimlib stores them.
         let mut folders: HashMap<String, usize> = HashMap::from([(String::new(), 0)]);
         let mut taken: HashSet<String> = HashSet::new();
         for (path, input) in inputs.staged() {
@@ -128,11 +127,11 @@ impl<'a> Plan<'a> {
 }
 
 fn take(taken: &mut HashSet<String>, path: &str) -> Result<(), ArchiveError> {
-    if taken.insert(portable_collision_key(path)) {
+    if taken.insert(path.to_owned()) {
         Ok(())
     } else {
         Err(ArchiveError::Unsupported(format!(
-            "“{path}” and another name differ only in case, which one folder of Windows cannot have"
+            "two inputs have the name “{path}” in the archive"
         )))
     }
 }

@@ -393,6 +393,7 @@ fn record<'a>(
         .unwrap_or(if folder { 0o755 } else { 0o644 });
     Record {
         name,
+        raw_name: None,
         folder,
         compression: entry.compression,
         time: match entry.modified {
@@ -853,6 +854,7 @@ mod tests {
     fn record(name: &str, compression: CreateCompression) -> Record<'_> {
         Record {
             name,
+            raw_name: None,
             folder: false,
             compression,
             time: EntryTime::EARLIEST,

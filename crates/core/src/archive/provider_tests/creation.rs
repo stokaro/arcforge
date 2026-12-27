@@ -228,7 +228,7 @@ fn creation_marks_windows_read_only_inputs_with_portable_zip_permissions() {
 }
 
 #[test]
-fn create_refuses_a_permission_change_after_metadata_review() {
+fn a_permission_change_after_metadata_review_is_stored_and_named() {
     let cases: &[bool] = if cfg!(unix) { &[false, true] } else { &[false] };
     for &directory in cases {
         let scratch = scratch();
@@ -261,12 +261,10 @@ fn create_refuses_a_permission_change_after_metadata_review() {
         );
         fs::set_permissions(&source, permissions).unwrap();
 
-        let error = result.expect_err("the previewed permissions must remain valid");
-        assert!(
-            matches!(&error, ArchiveError::InputUnavailable { reason, .. } if reason.contains("permissions")),
-            "{error}"
-        );
-        assert!(!destination.exists());
+        let created = result.unwrap();
+        assert_eq!(created.report.changed().count(), 1);
+        let mode = created.snapshot.entries[0].posix_permissions.unwrap();
+        assert_eq!(mode & 0o222, 0, "{mode:o}");
     }
 }
 
@@ -436,7 +434,7 @@ fn creates_an_empty_archive_and_refuses_to_overwrite() {
 }
 
 #[test]
-fn changed_input_and_cancellation_leave_the_destination_absent() {
+fn a_changed_input_is_packed_as_it_is_and_cancellation_leaves_the_destination_absent() {
     let scratch = scratch();
     let input = scratch.directory.join("payload");
     write_file(&input, &[42; 160_000], None);
@@ -455,8 +453,12 @@ fn changed_input_and_cancellation_leave_the_destination_absent() {
     let staged = plan();
     let changed = [7; 100_000];
     fs::write(&input, changed).unwrap();
-    let failed = create_archive(&staged, &output, &options, &limits, &cancel, &mut |_| {});
-    assert!(matches!(failed, Err(ArchiveError::InputUnavailable { .. })));
+    let created =
+        create_archive(&staged, &output, &options, &limits, &cancel, &mut |_| {}).unwrap();
+    assert_eq!(created.report.changed().collect::<Vec<_>>(), ["payload"]);
+    assert_eq!(created.snapshot.entries[0].size, changed.len() as u64);
+    drop(created);
+    fs::remove_file(&output).unwrap();
     let stopped = create_archive(
         &plan(),
         &output,
@@ -501,7 +503,7 @@ fn replace_folder_with_links(root: &Path) -> std::io::Result<()> {
 }
 
 #[test]
-fn a_folder_replaced_after_planning_stops_the_creation() {
+fn a_folder_replaced_after_planning_is_named() {
     let tar = CreateFormat::Tar(TarWriteOptions {
         variant: TarVariant::Pax,
         compression: None,
@@ -562,14 +564,13 @@ fn a_folder_replaced_after_planning_stops_the_creation() {
                 continue;
             }
             replaced.unwrap();
+            let report = result.unwrap().report;
+            let changed: Vec<_> = report.changed().collect();
             assert!(
-                matches!(
-                    &result,
-                    Err(ArchiveError::InputUnavailable { path, .. }) if path.ends_with("a")
-                ),
-                "{name} after {replaced_after}: {result:?}"
+                changed.contains(&"root/a/"),
+                "{name} after {replaced_after}: {changed:?}"
             );
-            assert!(!output.exists());
+            assert_eq!(report.files, 3, "{name} after {replaced_after}");
         }
     }
 }

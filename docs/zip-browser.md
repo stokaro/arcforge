@@ -1894,8 +1894,8 @@ Save also edits RAR archives: see [Editing RAR archives](#editing-rar-archives).
 
 The first command previews the planned names, directories, skipped inputs,
 and the modification time and projected ZIP mode for each file or folder to be written.
-Path arguments retain their native representation. The writer uses portable
-ZIP names in NFC and includes empty directories. The plan lists conflicts
+Path arguments retain their native representation. The writer uses
+[the names of the disk](#names-in-a-new-archive) and includes empty directories. The plan lists conflicts
 before writing and returns a typed blocker under `data.blocked` in JSON.
 Choose a fresh output filename without a trailing separator or dot path
 component. A file that appears at that name before publication keeps its bytes. Problems stop creation unless `--skip-problems` is supplied
@@ -2020,9 +2020,70 @@ does. With `--json` they are in `report.left_out`, each with its `path` and
 and `left_out` beside `archives` has the inputs without an archive. The window
 names the first problem when the archive is done, and Activity has all of them.
 
+`afc update --skip-problems` names what it could not add in the same way, in
+`left_out` beside `report`, and ends with 11.
+
 What an `--exclude` pattern, another filter or a `.gitignore` file leaves out is
 the choice of the user. It counts in `report.skipped` and does not change the
 exit code.
+
+#### Names in a new archive
+
+A new archive has the names that the disk has
+([#1155](https://github.com/stokaro/arcforge/issues/1155)).
+
+- **Accents.** A name with accents has two Unicode forms: composed (NFC, one
+  character `é`) and decomposed (NFD, `e` and an accent). Linux and Windows take
+  them for two names, so the name is stored as it is. macOS takes them for one
+  name, and there every name is stored composed, as other systems expect it.
+  `create --dry-run` says how many names change by that, in `summary.composed`
+  with `--json`.
+- **Upper and lower case.** A folder on Linux can have `xt_MARK.h` and `xt_mark.h`,
+  as the source of the Linux kernel does. Both are packed, and a warning says
+  that only one of them can exist in a folder on macOS and Windows. An extraction
+  there gives the second one [another name](#names-the-destination-cannot-use).
+  A self-extracting 7z holds only the first one, because its program refuses such
+  a pair; the second one is a problem that `--skip-problems` leaves out.
+- **Names that are not UTF-8** exist on Linux
+  ([#1156](https://github.com/stokaro/arcforge/issues/1156)). A ZIP and a TAR get
+  the bytes as they are. A PAX TAR says so with `hdrcharset=BINARY`. Other formats
+  have only text: they get the name read as Windows-1252, with a `_` at the end
+  when that name is taken, and the report names each one in `report.notes` with
+  the kind `name_readable`. Adding files to an archive still refuses such a name,
+  and so does a link with such a target.
+
+Two selected inputs with the same name from different folders are still a
+problem.
+
+#### Files that change while they are packed
+
+One file that something still writes to, such as a log, does not cost the
+others ([#1154](https://github.com/stokaro/arcforge/issues/1154)). tar, 7-Zip
+and RAR write the archive then, too.
+
+- A file that is not as it was in the review is stored as it is when its turn
+  comes, with its size, time and permissions then.
+- One that grows while it is read is stored up to the length that it had when
+  it was opened. One that gets shorter, or that another file replaces, is read
+  once more. If it changes again, it is left out.
+- One that is gone is left out.
+- Formats that need the sizes of all files before the first byte, which are RAR,
+  WIM, CAB and a solid 7z, start again when a file changes, at most four times.
+  Files up to 256 MiB that changed are copied to a private folder first, so that
+  they hold still. The copies are removed after that.
+
+The size, the checksum and the bytes of each file in the archive always belong
+together. The report names each file that changed in `report.notes` with the kind
+`changed`, and each that is missing in `report.left_out`. `afc create` ends with
+11, and the window has the lines in Activity. A
+[post-action](post-actions.md) that deletes or moves the packed files leaves a
+file that changed where it is.
+
+A save into an archive that exists is strict: a file that changed after the
+review stops it, and nothing is written. With `afc update --skip-problems` the
+save is done again with the files as they are then, under the rules above. A
+file that cannot be added is left out, and an entry that it was to replace
+stays.
 
 #### Links in created archives
 
@@ -2062,12 +2123,10 @@ ArcForge never follows a link while it creates an archive:
   read. A selected item that is a link is stored as that link.
 - Only the text of the target is stored. Right before the writer stores it,
   it reads the link again the same way and compares the link's identity,
-  time and target with the review. A link replaced by a file, a folder or
-  another link, or given a new target, stops the creation as a changed file
-  does ("is no longer a link", "was replaced by another link after it was
-  added", "changed after it was added; add it again to save its current
-  content"); the stage is removed and nothing is published.
-- The target is stored in Unicode NFC with `/` between its parts, as names
+  time and target with the review. A link with a new target is stored with it,
+  and one that is no longer a link is left out. The report names both, as for
+  [a file that changes](#files-that-change-while-they-are-packed).
+- The target is stored with `/` between its parts, on macOS in Unicode NFC, as names
   are; a Windows target's `\` becomes `/`. A target that is not valid
   Unicode, holds a NUL or another control character, or is longer than the
   path limits is a problem, as an unreadable file is. On Windows so is a
@@ -2530,7 +2589,7 @@ review expired. Choose **Save** again to review a fresh write.
 
 The CLI `update` command takes the archive, then one or more files and folders, an optional `--to FOLDER` (created if missing; `/` or nothing is the root) and `--mode`. `add`, the default, adds new items and replaces files the archive already has. `update` adds new items but replaces only files whose archive copy is older. `freshen` only replaces older copies and adds nothing. `sync` takes one folder and makes `--to FOLDER` match it: it adds new items, replaces every file whose size or time differs, and deletes items the disk folder does not have, only inside that folder, and only where the folder that would hold them on disk was read. A `--to` folder that does not exist is created only when something goes into it. `--dry-run` prints the plan, one line per item with what will happen and why, and changes nothing. A folder is added with its contents. A folder that already exists is merged, and the items inside it are planned one by one. The input budget also bounds directory enumeration. The scan stops at the first child beyond the remaining budget or when canceled, before returning a plan.
 
-Names come from the disk names in Unicode NFC. On macOS and Linux a name that only Windows does not allow, such as `What's new?.txt`, is added as it is, where the archive format can store it (see [Names a format cannot store](#names-a-format-cannot-store)). A disk name that differs from an archive item only in Unicode form matches it and keeps the archive's spelling; one that differs in case is skipped, so the archive never holds two items that differ only in case. Symbolic links are not followed or stored (only a new ZIP or TAR stores them, see [Links in created archives](#links-in-created-archives)), devices, pipes and sockets are skipped, and a macOS package is added as a folder with its contents. Inputs that cannot be added as asked are problems: a missing or unreadable path, a name that is not Unicode or that the archive cannot hold, a file where the archive has a folder or the other way round, two inputs with one archive name, a file above the size limit, and an archive copy that is encrypted, a link, has several entries with that name or a name that needs a reading decision. Problems stop the save before anything is written; `--skip-problems` saves the other changes. Links, special files and Freshen's new files are skipped without stopping it.
+Names come from the disk names, on macOS in Unicode NFC. On macOS and Linux a name that only Windows does not allow, such as `What's new?.txt`, is added as it is, where the archive format can store it (see [Names a format cannot store](#names-a-format-cannot-store)). A disk name that differs from an archive item only in Unicode form matches it and keeps the archive's spelling; one that differs in case is skipped, so adding files never makes two items that differ only in case. [A new archive](#names-in-a-new-archive) has both. Symbolic links are not followed or stored (only a new ZIP or TAR stores them, see [Links in created archives](#links-in-created-archives)), devices, pipes and sockets are skipped, and a macOS package is added as a folder with its contents. Inputs that cannot be added as asked are problems: a missing or unreadable path, a name that is not Unicode or that the archive cannot hold, a file where the archive has a folder or the other way round, two inputs with one archive name, a file above the size limit, and an archive copy that is encrypted, a link, has several entries with that name or a name that needs a reading decision. Problems stop the save before anything is written; `--skip-problems` saves the other changes. Links, special files and Freshen's new files are skipped without stopping it.
 
 The planner reads each child relative to the open directory that supplied its
 name, without following links. It checks the directory again after scanning
@@ -2550,8 +2609,9 @@ The plan does not copy the files. Create and Save open each one again without
 following a link and require the same identity, size, modification time and
 permission evidence before and after reading. On Linux and macOS the inode
 change time must also stay the same while the file is read. A changed input
-stops the write before publication. Review it again to use the current file and
-its permissions. For a disk folder, publication checks its identity and
+stops a save before publication. Review it again to use the current file and
+its permissions, or save with `--skip-problems`. A new archive is
+[written nevertheless](#files-that-change-while-they-are-packed). For a disk folder, publication checks its identity and
 permissions and writes the reviewed modification time. Staging an archive
 inside the selected folder can itself change that folder's live time.
 On Windows, ArcForge records the volume serial number and 128-bit file ID
