@@ -13,6 +13,8 @@ use super::plan::shown;
 use super::report::KeptReason;
 use super::work::Work;
 use crate::archive::inputs::InputStamp;
+use crate::archive::source::open_regular;
+use crate::archive::stamp::FileMark;
 use crate::archive::{ArchiveError, ArchiveSnapshot};
 
 const CHUNK: usize = 1024 * 1024;
@@ -119,6 +121,9 @@ pub(super) struct Source {
     pub path: PathBuf,
     /// A folder comes before what it holds; the source itself is first.
     pub items: Vec<Item>,
+    /// For an archive, whose content has no digest: what finds it again when
+    /// the system gave it another identity.
+    pub mark: Option<FileMark>,
 }
 
 impl Source {
@@ -131,6 +136,10 @@ impl Source {
                     stamp,
                     kind: ItemKind::File { digest: None },
                 }],
+                // One that cannot be read now is kept if it is needed.
+                mark: open_regular(&path)
+                    .ok()
+                    .and_then(|file| FileMark::of(&file).ok()),
                 path,
             }),
             Ok(_) => Err(format!(
@@ -210,6 +219,12 @@ impl Source {
         if item.stamp != stamp {
             return changed("has changed");
         }
+        if digest.is_none() && !stamp.has_identity_of(item.stamp) {
+            let same = |mark: &FileMark| open_regular(path).is_ok_and(|file| mark.is_like(&file));
+            if !self.mark.as_ref().is_some_and(same) {
+                return changed("has changed");
+            }
+        }
         // A rename, a new hard link or new permissions also change this
         // time. So does a write that puts the old size and modification
         // time back, and only the content tells them apart. It also decides
@@ -247,7 +262,7 @@ pub(super) fn digest_of(
     work: &mut Work<'_>,
 ) -> Result<Sha256Digest, Kept> {
     let read = |error: io::Error| unreadable(path, &error);
-    let mut file = crate::archive::source::open_regular(path).map_err(read)?;
+    let mut file = open_regular(path).map_err(read)?;
     let same = |file: &fs::File| -> io::Result<bool> {
         let metadata = cap_std::fs::Metadata::from_just_metadata(file.metadata()?);
         Ok(InputStamp::from_file(file, &metadata)? == stamp)

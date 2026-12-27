@@ -429,6 +429,7 @@ fn copy(source: &Source, destination: &Path, work: &mut Work<'_>) -> Result<Sour
     let mut copy = Source {
         path: destination.to_owned(),
         items: Vec::with_capacity(source.items.len()),
+        mark: None,
     };
     let done = copy_items(source, &partial, &mut copy.items, work).and_then(|()| {
         // The copy must be what was copied, and the source must still be
