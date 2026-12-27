@@ -4,15 +4,16 @@ use super::super::registry::{ArchiveSession, EntryAccess};
 use super::super::source::SourceWindow;
 use super::super::source::{ImageOrigin, ReadSource, SourceIdentity, SourceSlice};
 use super::super::{
-    ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken, DownloadMark, EntryId,
-    EntryStream, FilenamePolicy, FormatDetail, OpenPhase, OpenProgress, OpenProgressSink,
+    ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken, DownloadMark,
+    EntryId, EntryStream, FilenamePolicy, FormatDetail, OpenPhase, OpenProgress, OpenProgressSink,
     ProviderMetadataProperties, SkipReason, StreamLimits, StreamProgress, StreamTotals,
     StreamedEntry,
 };
-use super::index::{Item, Piece, bad};
+use super::index::{Item, Piece, bad, note_repeated};
+use super::names::Names;
 use std::io::Write;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 #[derive(Debug)]
 pub(super) struct Session {
@@ -23,11 +24,23 @@ pub(super) struct Session {
     pub format: String,
     pub read: u64,
     pub items: Vec<Item>,
+    /// What reads the names again in another encoding, when some need one.
+    pub renamed: Option<Renamed>,
     pub info: Vec<FormatDetail>,
+    /// See [`super::index::Index::note`].
+    pub notes: Vec<String>,
     /// See [`super::index::Index::damage`].
     pub damage: Option<String>,
     /// See [`super::index::Index::doubt`].
     pub doubt: bool,
+}
+
+/// The entries as they were listed, and the names among them that need an
+/// encoding.
+#[derive(Debug)]
+pub(super) struct Renamed {
+    pub names: Names,
+    pub entries: Vec<ArchiveEntry>,
 }
 
 /// A sentence as a clause, to follow a colon.
@@ -72,9 +85,27 @@ impl Session {
     }
 }
 impl ArchiveSession for Session {
+    fn target_from_top<'a>(&self, target: &'a str) -> Option<&'a str> {
+        super::disk::target_from_top(&self.format, target)
+    }
     fn extraction_note(&self, id: EntryId) -> Option<&'static str> {
         let copy = matches!(self.item(id).ok()?.parts.as_slice(), [Piece::Disk(_)]);
         (copy && self.format == super::disk::SNAPSHOTS).then_some(super::disk::COPY_NOTE)
+    }
+    fn reinterpret(
+        &self,
+        policy: &FilenamePolicy,
+        cancel: &CancellationToken,
+        _progress: &OpenProgressSink,
+    ) -> Result<Vec<ArchiveEntry>, ArchiveError> {
+        policy.validate().map_err(ArchiveError::Unsupported)?;
+        let renamed = self.renamed.as_ref().ok_or_else(|| {
+            ArchiveError::Unsupported("the names of this volume say their encoding".into())
+        })?;
+        let mut entries = renamed.entries.clone();
+        renamed.names.apply(&mut entries, policy);
+        note_repeated(&mut entries, || cancel.check())?;
+        Ok(entries)
     }
     fn copy_workspace(&self, id: EntryId) -> Result<u64, ArchiveError> {
         Ok(self.item(id)?.workspace)
@@ -105,12 +136,14 @@ impl ArchiveSession for Session {
         if let [Piece::Disk(map)] = self.item(id)?.parts.as_slice() {
             self.check()?;
             // The tracks of a CUE sheet or an MDS descriptor are in the
-            // files it names, which only the session's own source joins.
-            let backing = if super::disk::is_disc_set(&self.format) {
-                &self.source
-            } else {
-                parent
-            };
+            // files it names, which only the session's own source joins. A
+            // virtual disk can need other files, too.
+            let backing =
+                if super::disk::is_disc_set(&self.format) || super::disk::is_linked(&self.format) {
+                    &self.source
+                } else {
+                    parent
+                };
             let tracks = self.items.iter().enumerate().filter_map(|(id, item)| {
                 match item.parts.as_slice() {
                     [Piece::Disk(other)] => Some((id as EntryId, other)),
@@ -127,7 +160,10 @@ impl ArchiveSession for Session {
         Ok(None)
     }
     fn entry_window(&self, id: EntryId) -> Result<Option<SourceWindow>, ArchiveError> {
-        if super::disk::is_table(&self.format) || super::mac::stores_forks(&self.format) {
+        if super::disk::is_table(&self.format)
+            || self.format == super::disk::BOOT
+            || super::mac::stores_forks(&self.format)
+        {
             self.check()?;
             if let [Piece::Source(span)] = self.item(id)?.parts.as_slice() {
                 return Ok(Some(SourceWindow::new(span.at, span.len)?));
@@ -138,7 +174,7 @@ impl ArchiveSession for Session {
     fn is_disk_part(&self, id: EntryId) -> bool {
         use super::disk;
         disk::is_table(&self.format)
-            || self.format == disk::RAW
+            || matches!(self.format.as_str(), disk::RAW | disk::BOOT)
             || self.record(id).is_ok_and(|item| {
                 matches!(item.parts.as_slice(), [Piece::Disk(_) | Piece::Udif(_)])
             })
@@ -164,6 +200,9 @@ impl ArchiveSession for Session {
     }
     fn contents_in_doubt(&self) -> bool {
         self.doubt
+    }
+    fn found_while_reading(&self) -> Vec<String> {
+        self.notes.clone()
     }
     fn unlisted_part(&self) -> Option<String> {
         self.damage().or_else(|| {
@@ -213,7 +252,10 @@ impl ArchiveSession for Session {
                 "ArcForge checked the logical block map. The image provides no checksum for the contents of the guest disk."
             }
             format if super::disk::is_table(format) => {
-                "Partition bounds and overlaps were checked. GPT also checks both headers, both arrays and their checksums. File contents have no partition-level checksum."
+                "Partition bounds and overlaps were checked. A GUID partition table also has a checksum of its header and one of its entries, which were checked in the copy that is shown. A warning says what is wrong with the other copy. File contents have no partition-level checksum."
+            }
+            super::disk::BOOT => {
+                "The checksum of the boot catalog was checked. The boot images have no checksum."
             }
             "hfs" => {
                 "Opening checks the B-tree nodes and counts, folder valences, the volume's file and folder counts and that every extent is in allocated blocks. HFS keeps no checksum for file contents."
@@ -226,6 +268,12 @@ impl ArchiveSession for Session {
             }
             "apfs-snapshots" => {
                 "Opening checks the snapshot records and each snapshot's superblock. Opening a snapshot checks its files."
+            }
+            "ext2" | "ext3" | "ext4" => {
+                "Opening checks the inode, the names and the file map of every item that a folder names, with their checksums where the volume has them, and that no two of these items have the same blocks. Inodes that no folder names are not looked at. The file system keeps no checksum of file contents."
+            }
+            "ntfs" => {
+                "Opening checks the file records and index blocks of every item that a folder names, with their update sequence, and that no two of these items have the same clusters. Records that no folder names are not looked at. The file system keeps no checksum of file contents."
             }
             format if super::disk::is_volume(format) => {
                 "Volume layout, directory records and file allocation are checked. The filesystem does not verify the contents of ordinary files."
@@ -355,18 +403,25 @@ impl ArchiveSession for Session {
         self.check()?;
         Ok(Box::new(Reader {
             session: self,
+            source_checked: started,
             limits: limits.clone(),
             cancel: cancel.clone(),
             started,
             totals: StreamTotals::default(),
             failed: None,
             entry_error: false,
+            blocks: super::disk::Blocks::default(),
+            plan: Plan::default(),
         }))
     }
 }
 
+/// How long a stream goes on without looking at the file behind the source.
+const SOURCE_CHECKS: Duration = Duration::from_millis(100);
+
 struct Reader<'a> {
     session: &'a Session,
+    source_checked: Instant,
     limits: StreamLimits,
     cancel: CancellationToken,
     started: Instant,
@@ -374,6 +429,61 @@ struct Reader<'a> {
     failed: Option<ArchiveError>,
     /// The last failure is in the data of one entry.
     entry_error: bool,
+    blocks: super::disk::Blocks,
+    plan: Plan,
+}
+
+/// The entries with compressed blocks that are copied next, and how far these
+/// blocks were looked up.
+#[derive(Default)]
+struct Plan {
+    entries: Vec<EntryId>,
+    /// The entry that is copied after the current one.
+    next: usize,
+    /// The entry and its piece where the search for blocks goes on.
+    seen: (usize, usize),
+}
+
+impl Plan {
+    /// How many planned entries can be left out before the plan is dropped.
+    const SKIPPED: usize = 4096;
+
+    fn has_blocks(item: &Item) -> bool {
+        item.parts
+            .iter()
+            .any(|part| matches!(part, Piece::Packed(_)))
+    }
+
+    /// Go on with `entry`. The result says whether it is a part of the plan.
+    fn start(&mut self, entry: EntryId) -> bool {
+        let rest = self.entries.get(self.next..).unwrap_or_default();
+        let skipped = rest.iter().take(Self::SKIPPED).position(|id| *id == entry);
+        if let Some(skipped) = skipped {
+            self.next += skipped + 1;
+            self.seen = self.seen.max((self.next - 1, 0));
+        } else {
+            self.entries = vec![entry];
+            self.next = 1;
+            self.seen = (0, 0);
+        }
+        skipped.is_some()
+    }
+
+    /// The next compressed block that a planned entry needs.
+    fn block(&mut self, session: &Session) -> Option<super::disk::Block> {
+        loop {
+            let entry = *self.entries.get(self.seen.0)?;
+            let parts = session.item(entry).map_or(&[][..], |item| &item.parts);
+            match parts.get(self.seen.1) {
+                Some(Piece::Packed(block)) => {
+                    self.seen.1 += 1;
+                    return Some(*block);
+                }
+                Some(_) => self.seen.1 += 1,
+                None => self.seen = (self.seen.0 + 1, 0),
+            }
+        }
+    }
 }
 impl Reader<'_> {
     fn check(&self) -> Result<(), ArchiveError> {
@@ -383,6 +493,17 @@ impl Reader<'_> {
         self.cancel.check()?;
         if self.started.elapsed() >= self.limits.operation_timeout {
             return Err(ArchiveError::LimitExceeded("object stream time".into()));
+        }
+        Ok(())
+    }
+
+    /// Check that the source is the file that was opened. That opens its path
+    /// again, which takes longer than a small entry. The check at the end of
+    /// the stream covers what is read between two checks.
+    fn check_source(&mut self) -> Result<(), ArchiveError> {
+        if self.source_checked.elapsed() >= SOURCE_CHECKS {
+            self.session.check()?;
+            self.source_checked = Instant::now();
         }
         Ok(())
     }
@@ -421,7 +542,12 @@ impl Reader<'_> {
         let item = session.item(entry)?;
         let mut planned = self.totals;
         self.budget(&mut planned, item)?;
-        session.check()?;
+        self.check_source()?;
+        // Folders and links come when the caller wants them, and take nothing
+        // from the plan.
+        if Plan::has_blocks(item) && !self.plan.start(entry) {
+            self.blocks.restart();
+        }
         let mut written = 0;
         let mut output = Output {
             entry,
@@ -442,7 +568,18 @@ impl Reader<'_> {
                         reason, damaged, ..
                     } => return Err(not_read(reason, *damaged)),
                     Piece::Packed(block) => {
-                        block.copy(session.source.as_ref(), &mut self.totals, &mut output)?
+                        let work = super::disk::Work {
+                            cancel: &self.cancel,
+                            deadline: output.deadline,
+                            memory: self.limits.decoder_memory,
+                        };
+                        let source = session.source.as_ref();
+                        self.blocks
+                            .prepare(source, work, &mut || self.plan.block(session));
+                        block.copy(source, &mut self.blocks, &mut self.totals, &mut output)?
+                    }
+                    Piece::Ntfs(packed) => {
+                        packed.copy(session.source.as_ref(), &mut self.totals, &mut output)?
                     }
                     Piece::BinHex(fork) => {
                         fork.copy(session.source.as_ref(), &mut self.totals, &mut output)?
@@ -563,7 +700,7 @@ impl Reader<'_> {
         self.totals.bytes_written += written;
         result?;
         self.check()?;
-        session.check()?;
+        self.check_source()?;
         self.totals.entries += 1;
         Ok(StreamedEntry {
             entry_id: entry,
@@ -585,8 +722,13 @@ impl EntryStream for Reader<'_> {
         let mut totals = self.totals;
         let result = (|| {
             self.check()?;
+            self.plan = Plan::default();
             for entry in entries {
-                self.budget(&mut totals, self.session.item(entry)?)?;
+                let item = self.session.item(entry)?;
+                self.budget(&mut totals, item)?;
+                if Plan::has_blocks(item) {
+                    self.plan.entries.push(entry);
+                }
             }
             self.session.check()
         })();
@@ -594,6 +736,16 @@ impl EntryStream for Reader<'_> {
             self.failed = Some(e.clone());
         }
         result
+    }
+    fn will_read(&mut self, entries: &mut dyn Iterator<Item = EntryId>) {
+        self.blocks.restart();
+        let session = self.session;
+        self.plan = Plan {
+            entries: entries
+                .filter(|id| session.item(*id).is_ok_and(Plan::has_blocks))
+                .collect(),
+            ..Plan::default()
+        };
     }
     fn copy_entry(
         &mut self,

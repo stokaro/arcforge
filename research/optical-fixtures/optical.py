@@ -7,6 +7,11 @@ It writes the ISO 9660, Rock Ridge, Joliet and UDF 1.02 bridge images.
 images; newfs_udf formats UDF 2.01, 2.50 and 2.60 volumes and the system
 UDF driver writes the same tree into them through a temporary mount.
 
+`writers OUT` runs in Debian. It writes the tree with bsdtar, with makefs, for
+a Mac and a PC with genisoimage, as the later session of a disc, with zisofs2,
+as a bridge disc with the zisofs files of zisofs-tools, and with names in
+KOI8-R, and reads each image back with xorriso or isoinfo.
+
 `pack DIR` compresses the images into tests/fixtures/disk.
 
 genisoimage records the current time in its volume descriptors, so its
@@ -252,6 +257,93 @@ def check(folder):
                   "libudfread" if udf else "bsdtar")
 
 
+def hybrid(out, work):
+    """An image with ISO 9660, Joliet and HFS+ from macOS. Its directory of 60
+    files fills more than one sector, where hdiutil pads the records."""
+    src = work / "Station"
+    (src / "Many").mkdir(parents=True)
+    (src / "Docs/Много").mkdir(parents=True)
+    (src / "Guide.txt").write_text("Read the field notes.\n")
+    (src / "Docs/Много/élève.txt").write_text("Blue notes.\n")
+    (src / "link").symlink_to("Guide.txt")
+    for n in range(60):
+        (src / f"Many/file number {n:05}.txt").write_text(f"file {n}\n")
+    for path in [*src.rglob("*"), src]:
+        os.utime(path, (1767225600, 1767225600), follow_symlinks=False)
+    run("hdiutil", "makehybrid", "-quiet", "-iso", "-joliet", "-hfs",
+        "-default-volume-name", "STATION", "-o", out / "hdiutil-hybrid.iso", src)
+
+
+def extracted(image, target):
+    """The tree as xorriso reads it, without the folder for moved ones, which
+    it shows in both places."""
+    subprocess.run(["xorriso", "-osirrox", "on:auto_chmod_on", "-indev", image, "-extract", "/",
+                    target], check=True, stderr=subprocess.DEVNULL)
+    folders, files, links = listed_tree(target)
+    files = {name: data for name, data in files.items() if "rr_moved" not in name}
+    return {name for name in folders if "rr_moved" not in name}, files, links
+
+
+def writers(out, work):
+    src = work / "Files"
+    tree(src)
+    env = dict(os.environ, SOURCE_DATE_EPOCH=str(STAMP), LC_ALL="C.UTF-8")
+    # libarchive gives files without data the block -16.
+    run("bsdtar", "-c", "--format", "iso9660", "--uid", "0", "--gid", "0", "--options",
+        "volume-id=BSDTAR", "-f", out / "bsdtar.iso", "-C", src, ".", env=env)
+    # makefs calls its folder for moved ones ".rr_moved" and does not mark them.
+    run("/usr/sbin/makefs", "-t", "cd9660", "-T", str(STAMP), "-o", "rockridge,label=MAKEFS",
+        out / "makefs.iso", src, env=env)
+    run("genisoimage", "-quiet", "-hfs", "-R", "-V", "MACPC", "-o", out / "mac-pc.iso", src, env=env)
+    # A session that is to be written at sector 1000 of a disc.
+    run("genisoimage", "-quiet", "-R", "-J", "-joliet-long", "-C", "0,1000", "-V", "SESSION",
+        "-o", out / "later-session.iso", src, env=env)
+    folders, files = expected(link=True)
+    target = files.pop(LINK[0])
+    for name in ("bsdtar.iso", "makefs.iso", "mac-pc.iso"):
+        assert extracted(out / name, work / name) == (folders, files, {LINK[0]: target}), name
+    for name, data in files.items():
+        # isoinfo does not follow the link to a moved folder.
+        if name.startswith("A/"):
+            continue
+        found = run("isoinfo", "-N", "1000", "-R", "-i", out / "later-session.iso",
+                    "-x", f"/{name}", capture_output=True).stdout
+        assert found == data, name
+    packed = work / "Compressed"
+    for name, data in compressed().items():
+        (packed / name).parent.mkdir(parents=True, exist_ok=True)
+        (packed / name).write_bytes(data)
+    run("xorriso", "-zisofs", "version_2=on:block_size=64k", "-outdev", out / "zisofs2.iso",
+        "-volid", "ZISOFS2", "-map", packed, "/", "-set_filter_r", "--zisofs", "/", "--",
+        "-commit", env=env)
+    assert extracted(out / "zisofs2.iso", work / "zisofs2") == ({"Data"}, compressed(), {})
+    # A bridge disc with compressed files, which UDF shows as they are stored.
+    run("mkzftree", packed, work / "Stored")
+    (work / "Stored/Plain.txt").write_bytes(b"Not compressed.\n" * 200)
+    for path in (work / "Stored").rglob("*"):
+        os.utime(path, (STAMP, STAMP))
+    run("genisoimage", "-quiet", "-R", "-z", "-udf", "-V", "BOTH", "-o",
+        out / "bridge-zisofs.iso", work / "Stored", env=env)
+    folders, files, links = extracted(out / "bridge-zisofs.iso", work / "bridge")
+    assert files.pop("Plain.txt") == b"Not compressed.\n" * 200
+    assert files == compressed()
+    old = os.fsencode(work / "Old")
+    os.makedirs(os.path.join(old, "Письма".encode("koi8-r")))
+    names = ["Письма/Привет.txt", "Readme.txt"]
+    for name in names:
+        path = os.path.join(old, name.encode("koi8-r"))
+        with open(path, "wb") as file:
+            file.write(name.encode())
+        os.utime(path, (STAMP, STAMP))
+    run("genisoimage", "-quiet", "-R", "-input-charset", "iso8859-1", "-output-charset",
+        "iso8859-1", "-V", "KOI8", "-o", out / "koi8.iso", old, env=dict(env, LC_ALL="C"))
+    found = run("isoinfo", "-R", "-f", "-i", out / "koi8.iso", capture_output=True,
+                env=dict(env, LC_ALL="C")).stdout
+    assert all(b"/" + name.encode("koi8-r") + b"\n" in found for name in names), found
+    for image in sorted(out.glob("*.iso")):
+        print(image.name, image.stat().st_size, hashlib.sha256(image.read_bytes()).hexdigest())
+
+
 def pack(folder):
     """Compress each image to tests/fixtures/disk/optical-NAME.gz."""
     target = HERE.parents[1] / "tests" / "fixtures" / "disk"
@@ -264,7 +356,8 @@ def pack(folder):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["linux", "macos", "check", "mounted", "pack"])
+    parser.add_argument("action", choices=["linux", "macos", "hybrid", "writers", "check",
+                                           "mounted", "pack"])
     parser.add_argument("folder", type=Path)
     args = parser.parse_args()
     args.folder.mkdir(parents=True, exist_ok=True)
@@ -272,7 +365,8 @@ def main():
         {"check": check, "mounted": mounted, "pack": pack}[args.action](args.folder)
         return
     with tempfile.TemporaryDirectory() as work:
-        (linux if args.action == "linux" else macos)(args.folder, Path(work))
+        make = {"linux": linux, "macos": macos, "hybrid": hybrid, "writers": writers}
+        make[args.action](args.folder, Path(work))
 
 
 if __name__ == "__main__":

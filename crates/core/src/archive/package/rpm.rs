@@ -543,10 +543,10 @@ pub(super) fn open(opening: &Opening<'_>) -> Result<Contents, ArchiveError> {
     };
     let length = match recorded {
         Some(recorded) if recorded < rest => {
-            contents
-                .warnings
-                .push("Data that is not part of the package follows its payload.".into());
-            contents.unlisted = Some("data that is no part of the package follows it".into());
+            contents.other_data(
+                "Data that is not part of the package follows its payload.".into(),
+                "data that is no part of the package follows it".into(),
+            );
             recorded
         }
         Some(recorded) if recorded > rest => {
@@ -740,7 +740,7 @@ fn read_payload(
     };
     let decoded = !part.is_stored();
     let mut input = opening.open(&part)?;
-    let listing = cpio::list(opening, input.input(), decoded, Some(&sizes))?;
+    let listing = cpio::list(opening, input.input(), decoded, Some(&sizes), false)?;
     contents.fact("CPIO layout", cpio::layouts(&listing.members));
     note_end(contents, &listing, "payload");
     part.end = listing.end;

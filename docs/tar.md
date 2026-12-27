@@ -479,7 +479,8 @@ so a compressed TAR is decoded once.
 
 A path that `tar -r` or `tar -u` appended again is extracted from its latest
 member, as `tar -x` leaves it, and the earlier members with that path are
-skipped with `superseded`. Selecting one copy extracts that copy. Names that
+skipped with `superseded`. A folder that comes again is one folder, and is not
+reported. Selecting one copy extracts that copy. Names that
 differ only in case or Unicode normalization are still refused.
 
 Member paths and replacements follow the shared rules as well

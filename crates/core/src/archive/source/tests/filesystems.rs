@@ -4,9 +4,12 @@ mod apple;
 mod compressed;
 mod discs;
 mod ext;
+mod fat;
 mod hfs;
+mod names;
 mod ntfs;
 mod optical;
+mod squashfs;
 use super::*;
 use std::io::Read as _;
 
@@ -88,10 +91,9 @@ fn the_partition_to_filesystem_path_needs_no_spool_or_extra_sector() {
     data[1048576 + 19..1048576 + 21].copy_from_slice(&2881u16.to_le_bytes());
     replace(&path, &data);
     let disk = open(&path, &budget, None).unwrap();
-    assert!(matches!(
-        nested(&disk, 0, &budget, Some(0)),
-        Err(ArchiveError::InvalidArchive(_))
-    ));
+    let volume = nested(&disk, 0, &budget, Some(0)).unwrap();
+    verify_fat(&volume);
+    assert!(volume.warnings[0].contains("shorter than its volume"));
 }
 
 /// Observe every physical read below the image mapper. No host window is
@@ -174,22 +176,18 @@ fn mapped_partition_reads_stay_inside_the_volume_even_with_an_extra_physical_sec
         assert_eq!((window.start(), window.len()), (START, SIZE));
         assert!(trace.reads.swap(0, Ordering::Relaxed) > 0);
         *trace.allowed.lock().unwrap() = window;
-        let result = nested(&disk, 0, &budget, Some(0));
+        let volume = nested(&disk, 0, &budget, Some(0)).unwrap();
         assert!(trace.reads.swap(0, Ordering::Relaxed) > 0);
-        if sectors == 2880 {
-            let volume = result.unwrap();
-            let layers = &volume.location.as_ref().unwrap().layers;
-            assert_eq!(layers.len(), 2);
-            let entry = layers[1].entry.as_ref().unwrap();
-            assert_eq!(entry.entry_id, 0);
-            assert_eq!(entry.parent_snapshot, disk.id);
-            assert_eq!(entry.parent_revision, disk.metadata_revision);
-            drop(disk);
-            verify_fat(&volume);
-            assert!(trace.reads.load(Ordering::Relaxed) > 0);
-        } else {
-            assert!(matches!(result, Err(ArchiveError::InvalidArchive(_))));
-        }
+        let layers = &volume.location.as_ref().unwrap().layers;
+        assert_eq!(layers.len(), 2);
+        let entry = layers[1].entry.as_ref().unwrap();
+        assert_eq!(entry.entry_id, 0);
+        assert_eq!(entry.parent_snapshot, disk.id);
+        assert_eq!(entry.parent_revision, disk.metadata_revision);
+        drop(disk);
+        verify_fat(&volume);
+        assert!(trace.reads.load(Ordering::Relaxed) > 0);
+        assert_eq!(volume.warnings.is_empty(), sectors == 2880);
         assert_eq!(fs::read(path).unwrap(), data);
     }
 }
@@ -205,41 +203,6 @@ fn invalid(data: &[u8], reason: &str) {
         Err(e) => panic!("expected {reason}, got {e:?}"),
         Ok(d) => panic!("{} accepted {reason}", d.capabilities().format.id),
     }
-}
-
-#[test]
-fn fat_rejects_bad_geometry_shared_or_looped_clusters_and_damaged_names() {
-    let original = image(FAT12);
-    invalid(&original[..original.len() - 1], "length");
-    for (offset, change, reason) in [
-        (13, 0, "cluster"),
-        (512 + 3, 2, "copies"),
-        (16960 + 13, 1, "checksum"),
-        (17088 + 26, 4, "short"),
-        (17024 + 28, 0, "empty"),
-        (17024 + 29, 20, "short"),
-        (9792 + 26, 0, "cluster"),
-        (16928 + 26, 2, "parent"),
-    ] {
-        let mut data = original.clone();
-        data[offset] = change;
-        invalid(&data, reason);
-    }
-    // A second name references the same complete 12 bytes. Keep
-    // file length consistent so only the ownership check can reject it.
-    let mut alias = original.clone();
-    alias[17088 + 26..17088 + 32].copy_from_slice(&original[17024 + 26..17024 + 32]);
-    invalid(&alias, "overlap");
-    // Link cluster 2 to itself in both FAT12 copies.
-    let mut data = original.clone();
-    for at in [512 + 3, 5120 + 3] {
-        data[at] = 2;
-        data[at + 1] &= 0xf0;
-    }
-    invalid(&data, "overlap");
-    let mut data = image(FAT32);
-    data[44..48].copy_from_slice(&0xfffffffeu32.to_le_bytes());
-    invalid(&data, "cluster");
 }
 
 const XF: &[u8] = include_bytes!("../../../../../../tests/fixtures/disk/exfat.img.gz");
@@ -318,7 +281,7 @@ fn exfat_checks_both_boot_regions_allocation_names_and_directory_lengths() {
         (NOTE + 66, 1, "set checksum"),
         (2 << 20, 16, "unallocated"),
         ((2 << 20) + 4096, 1, "up-case"),
-        ((1 << 20) + 7 * 4, 14, "overlap"),
+        ((1 << 20) + 7 * 4, 14, "leads back"),
     ] {
         let mut b = source.clone();
         b[at] ^= bit;
@@ -379,6 +342,19 @@ fn a_tar_member_name_does_not_identify_a_volume() {
                 .id,
             "tar-ustar"
         );
+    }
+}
+
+#[test]
+fn an_exfat_volume_that_was_not_unmounted_opens_with_a_warning() {
+    let f = Folder::new();
+    let mut b = image(XF);
+    b[106] = 2;
+    let doc = open(&f.write("volume", &b), &budget(), None).unwrap();
+    assert_eq!(doc.warnings.len(), 1);
+    assert!(doc.warnings[0].contains("Not unmounted cleanly"));
+    for row in doc.entries.iter().filter(|row| !row.is_directory) {
+        read_entry(&doc, row.id).unwrap();
     }
 }
 

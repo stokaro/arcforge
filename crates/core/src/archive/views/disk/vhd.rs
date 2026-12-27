@@ -1,7 +1,7 @@
 //! Big-endian VHD 1.0. Validate both copies of the footer before
 //! trusting a dynamic block allocation table.
 use super::super::index::Ranges;
-use super::{ArchiveError, Index, Mapping, Span, bad, be32, be64};
+use super::{ArchiveError, Guest, Index, Mapping, Span, bad, be32, be64};
 
 fn valid(data: &[u8], field: usize) -> bool {
     let sum = data[..field]
@@ -12,12 +12,12 @@ fn valid(data: &[u8], field: usize) -> bool {
     u64::from(!sum) == be32(data, field)
 }
 
-pub(super) fn read(ix: &mut Index<'_>, image: Span, first: &[u8]) -> Result<(), ArchiveError> {
+pub(super) fn read(ix: &mut Index<'_>, image: Span, first: &[u8]) -> Result<Guest, ArchiveError> {
     if image.len < 1024 || !image.len.is_multiple_of(512) {
         return Err(bad("short VHD footer"));
     }
     let body = image.part(0, image.len - 512)?;
-    let f = ix.read(image.part(body.end(), 512)?)?;
+    let f = ix.read(image.part(body.len, 512)?)?;
     if &f[..8] != b"conectix" || !valid(&f, 64) {
         return Err(bad("invalid VHD footer or checksum"));
     }
@@ -38,7 +38,11 @@ pub(super) fn read(ix: &mut Index<'_>, image: Span, first: &[u8]) -> Result<(), 
             }
             let mut map = Mapping::new();
             map.data(ix, body)?;
-            map.publish(ix, size, "VHD 1.0 fixed")
+            Ok(Guest {
+                map,
+                size,
+                variant: "VHD 1.0 fixed",
+            })
         }
         3 => {
             if first != f {
@@ -55,7 +59,7 @@ pub(super) fn read(ix: &mut Index<'_>, image: Span, first: &[u8]) -> Result<(), 
     }
 }
 
-fn dynamic(ix: &mut Index<'_>, body: Span, offset: u64, size: u64) -> Result<(), ArchiveError> {
+fn dynamic(ix: &mut Index<'_>, body: Span, offset: u64, size: u64) -> Result<Guest, ArchiveError> {
     if offset < 512 || !offset.is_multiple_of(512) {
         return Err(bad("invalid VHD header offset"));
     }
@@ -109,7 +113,11 @@ fn dynamic(ix: &mut Index<'_>, body: Span, offset: u64, size: u64) -> Result<(),
         }
         Ok(())
     })?;
-    map.publish(ix, size, "VHD 1.0 dynamic")
+    Ok(Guest {
+        map,
+        size,
+        variant: "VHD 1.0 dynamic",
+    })
 }
 
 /// Sector bits run from the high bit down. Keep a long empty or full

@@ -47,6 +47,7 @@ window says that ArcForge Unpacker Free does not open a gzip file alone.
 | RAR, 7z, TAR without gzip, TAR with bzip2, xz, Zstandard or another compression, and a gzip file without a TAR archive in it | The window says which format the file is in and that ArcForge Unpacker Free does not open it. The same applies to a dropped file, to Open As and to an archive inside another one. |
 | Encrypted ZIP archives | The window says that the archive is encrypted. There is no password prompt, and no password is remembered. |
 | Encrypted PDF files | The preview says that this edition does not open them. Hex shows their bytes. |
+| TIFF pictures with LZMA or Zstandard compression | The preview says that it cannot show this kind of TIFF. Hex shows their bytes. Few programs write such files. |
 | New Archive, Add Files, Add Folder, New Folder, Delete, Rename, moving entries, Edit Comment, Save, Save As, Convert Filenames to UTF-8, Portable Cleanup, Repair Archive and Rebuild Volumes | No menu item, toolbar button, shortcut or drop does these. A file dropped on an open archive opens as an archive and is not added. |
 | Rename, Move To and Move to Trash for the archive file | Finder does these. |
 | Copy and Paste of files between an archive and Finder or another window | Extract Selected writes the selected files and folders into a folder. Paste in an empty window still opens an archive. |

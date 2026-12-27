@@ -22,6 +22,7 @@ SHA-256.
   pdf                stored attachments checked with Poppler pdfdetach
   ihex, uefi        7-Zip payloads and physical records from the data-only examples
   mbr, gpt, apm, raw-disk  fixed sector ranges reported by sfdisk and mmls
+  el-torito        places that xorriso reported, with the lengths of the files
   fat, exfat, ntfs, ext2/3/4  generator data checked by 7-Zip or icat
   vdi, vhd, vhdx, vmdk, qcow, qcow2  qemu-img round trip to a common raw disk
   dmg       hdiutil and diskutil round trips to the partitioned FAT disk
@@ -665,13 +666,26 @@ def read_dmg(fixture):
     ]
 
 
-def read_virtual_disk():
+def read_boot_images(data):
+    """The places are what xorriso reported. The BIOS image is the file of
+    6,000 bytes that the generator put there."""
+    record = json.loads((ROOT / "tests/fixtures/disk/tables/tables.json").read_text())
+    rows = []
+    for image in record["isohybrid.iso"]["boot"]:
+        size = 6000 if image["platform"] == "BIOS" else image["loaded"]
+        rows.append(entry(f"Boot image {image['number']} - {image['platform']}.img", "file",
+                          data[image["at"]:image["at"] + size]))
+    return {"name": "xorriso", "version": "1.5.6"}, rows
+
+
+def read_virtual_disk(fixture):
     """Rebuild the guest independently of the block allocation tables."""
     with gzip.open(ROOT / "tests/fixtures/disk/journal.img.gz", "rb") as source:
         disk = source.read(8 << 20)
     assert len(disk) == (2048 + 2880 + 8) * 512
     disk = disk.ljust((8 << 20) - 512, b"\0") + bytes(range(256)) * 2
-    return {"name": "qemu-img", "version": "11.0.3"}, [entry("Logical disk.img", "file", disk)]
+    version = "10.0.13" if "/linked/" in fixture["source"] else "11.0.3"
+    return {"name": "qemu-img", "version": version}, [entry("Logical disk.img", "file", disk)]
 
 
 def read_filesystem(fixture):
@@ -683,6 +697,21 @@ def read_filesystem(fixture):
     note = b"Blue notes.\n"
     palette = bytes(range(256))
     family = fixture["format"]
+    if "/disk/squashfs/" in fixture["source"]:
+        sys.path.insert(0, str(ROOT / "research/disk-fixtures"))
+        import squashfs
+
+        tree = squashfs.content()
+        for path in ("Code.bin", "Guide.txt"):
+            add(path, tree[path])
+        add("Notes")
+        for path in ("Blue.txt", "Empty", "Lines.txt"):
+            add(f"Notes/{path}", tree[f"Notes/{path}"])
+        files.append(entry("Notes/Link", "symlink"))
+        for path, content in (("Noise.bin", "Noise.bin"), ("Same.txt", "Blue.txt"),
+                              ("Sparse.bin", "Sparse.bin")):
+            add(f"Notes/{path}", tree[f"Notes/{content}"])
+        return {"name": "unsquashfs", "version": "4.6.1"}, files
     if family in ("squashfs", "cramfs"):
         add("Guide.txt", b"Read the field notes.\n")
         add("Notes")
@@ -1389,7 +1418,7 @@ def expectations(fixture, manifest, scratch):
     elif format_id == "dmg":
         reader, entries = read_dmg(fixture)
     elif format_id in ("vdi", "vhd", "vhdx", "vmdk", "qcow", "qcow2"):
-        reader, entries = read_virtual_disk()
+        reader, entries = read_virtual_disk(fixture)
     elif format_id in ("fat", "exfat", "ntfs", "ext2", "ext3", "ext4", "cramfs", "squashfs"):
         reader, entries = read_filesystem(fixture)
     elif format_id in ("iso9660", "udf"):
@@ -1398,6 +1427,8 @@ def expectations(fixture, manifest, scratch):
         reader, entries = read_disc(fixture)
     elif format_id in ("mbr", "gpt", "apm", "raw-disk"):
         reader, entries = read_partitions(fixture, data)
+    elif format_id == "el-torito":
+        reader, entries = read_boot_images(data)
     elif format_id in ("hfsplus", "hfsx", "apfs"):
         reader, entries = read_apple(fixture, data)
     elif format_id == "apfs-snapshots":

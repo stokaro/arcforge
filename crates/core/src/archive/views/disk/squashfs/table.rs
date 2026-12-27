@@ -1,11 +1,12 @@
 //! SquashFS metadata references combine a physical block position and an
 //! offset in its decompressed bytes. Preserve both when joining the tables.
-use super::super::packed;
-use super::{ArchiveError, Index, Span, bad, le16, wide};
+use super::super::decoder::Decoder;
+use super::{ABSENT, ArchiveError, Codec, HEADER, Index, Span, bad, le16, le64};
 use std::collections::BTreeMap;
 
-const PAGE: u64 = 8192;
+pub(super) const PAGE: u64 = 8192;
 
+/// Metadata blocks that follow each other.
 #[derive(Default)]
 pub(super) struct Table {
     pub data: Vec<u8>,
@@ -25,20 +26,51 @@ impl Table {
         }
         Ok(i)
     }
+}
 
-    pub fn read(ix: &mut Index<'_>, area: Span) -> Result<Self, ArchiveError> {
-        let mut table = Self::default();
+/// A table whose blocks a list of pointers names.
+pub(super) struct Lookup {
+    pub data: Vec<u8>,
+    /// Where its first block is, or [`ABSENT`].
+    pub first: u64,
+}
+
+impl Lookup {
+    pub fn empty() -> Self {
+        Self {
+            data: Vec::new(),
+            first: ABSENT,
+        }
+    }
+}
+
+/// Reads metadata blocks with the one compressor of the image.
+pub(super) struct Blocks {
+    codec: Codec,
+    decoder: Decoder,
+}
+
+impl Blocks {
+    pub fn new(codec: Codec) -> Self {
+        Self {
+            codec,
+            decoder: Decoder::default(),
+        }
+    }
+
+    pub fn table(&mut self, ix: &mut Index<'_>, area: Span) -> Result<Table, ArchiveError> {
+        let mut table = Table::default();
         let mut at = area.at;
         while at < area.end() {
             let relative = at - area.at;
-            let (page, end) = block(ix, area, at)?;
+            let (page, end) = self.block(ix, area, at)?;
             if end < area.end() && page.len() != PAGE as usize {
                 return Err(bad("short SquashFS metadata block"));
             }
             ix.retain(128 + page.len() as u64)?;
             table
                 .data
-                .try_reserve_exact(page.len())
+                .try_reserve(page.len())
                 .map_err(|_| bad("SquashFS metadata size"))?;
             table.blocks.insert(relative, table.data.len());
             table.data.extend_from_slice(&page);
@@ -46,97 +78,85 @@ impl Table {
         }
         Ok(table)
     }
-}
 
-/// Read the lookup table ending at this boundary, then move the boundary
-/// back to the first block it describes. Index pages must be contiguous.
-pub(super) fn indexed(
-    ix: &mut Index<'_>,
-    end: &mut u64,
-    index: u64,
-    bytes: u64,
-) -> Result<Vec<u8>, ArchiveError> {
-    if bytes == 0 {
-        if index != *end && index != u64::MAX {
-            return Err(bad("incorrect empty SquashFS table"));
+    /// The `bytes` of a table whose list of blocks starts at `index`.
+    pub fn lookup(
+        &mut self,
+        ix: &mut Index<'_>,
+        used: Span,
+        index: u64,
+        bytes: u64,
+    ) -> Result<Lookup, ArchiveError> {
+        if bytes == 0 {
+            return Ok(Lookup::empty());
         }
-        return Ok(Vec::new());
-    }
-    let count = bytes.div_ceil(PAGE);
-    if index < 96 || index.checked_add(count * 8) != Some(*end) {
-        return Err(bad("invalid SquashFS lookup index"));
-    }
-    let pointers = ix.read(Span {
-        at: index,
-        len: count * 8,
-    })?;
-    let first = wide(&pointers, 0);
-    if first < 96 || first >= index || count > (index - first) / 3 {
-        return Err(bad("invalid SquashFS lookup block start"));
-    }
-    ix.retain(bytes + count * 8)?;
-    let mut result = Vec::new();
-    result
-        .try_reserve_exact(bytes as usize)
-        .map_err(|_| bad("SquashFS lookup table size"))?;
-    let mut at = first;
-    for pointer in pointers.as_chunks::<8>().0 {
-        if wide(pointer, 0) != at {
-            return Err(bad("noncontiguous SquashFS lookup blocks"));
+        let count = bytes.div_ceil(PAGE);
+        let list = used
+            .table(index, count, 8)
+            .map_err(|_| bad("invalid SquashFS lookup index"))?;
+        if count > index / 3 {
+            return Err(bad("invalid SquashFS lookup index"));
         }
-        let (page, next) = block(ix, Span::whole(index), at)?;
-        if page.len() as u64 != (bytes - result.len() as u64).min(PAGE) {
-            return Err(bad("wrong SquashFS lookup block length"));
+        let pointers = ix.read(list)?;
+        ix.retain(bytes)?;
+        let mut data = Vec::new();
+        data.try_reserve_exact(bytes as usize)
+            .map_err(|_| bad("SquashFS lookup table size"))?;
+        for pointer in pointers.as_chunks::<8>().0 {
+            let at = le64(pointer, 0);
+            if at < HEADER || at >= index {
+                return Err(bad("invalid SquashFS lookup block start"));
+            }
+            let (page, _) = self.block(ix, Span::whole(index), at)?;
+            if page.len() as u64 != (bytes - data.len() as u64).min(PAGE) {
+                return Err(bad("wrong SquashFS lookup block length"));
+            }
+            data.extend_from_slice(&page);
         }
-        result.extend_from_slice(&page);
-        at = next;
+        Ok(Lookup {
+            data,
+            first: le64(&pointers, 0),
+        })
     }
-    if at != index {
-        return Err(bad("invalid SquashFS lookup length"));
-    }
-    *end = first;
-    Ok(result)
-}
 
-fn block(ix: &mut Index<'_>, area: Span, at: u64) -> Result<(Vec<u8>, u64), ArchiveError> {
-    let header = ix.read(area.part(at - area.at, 2)?)?;
-    let size = le16(&header, 0);
-    let len = size & 0x7fff;
-    if len == 0 || len > PAGE {
-        return Err(bad("invalid SquashFS metadata length"));
+    fn block(
+        &mut self,
+        ix: &mut Index<'_>,
+        area: Span,
+        at: u64,
+    ) -> Result<(Vec<u8>, u64), ArchiveError> {
+        let header = ix.read(area.part(at - area.at, 2)?)?;
+        let size = le16(&header, 0);
+        let len = size & 0x7fff;
+        if len == 0 || len > PAGE {
+            return Err(bad("invalid SquashFS metadata length"));
+        }
+        let span = area.part(at - area.at + 2, len)?;
+        let stored = size & 0x8000 != 0;
+        let scratch = if stored {
+            PAGE
+        } else {
+            len + PAGE + self.codec.workspace(PAGE)
+        };
+        ix.with_scratch(scratch, |ix| {
+            let bytes = ix.read(span)?;
+            if stored {
+                return Ok((bytes, span.end()));
+            }
+            if ix.remaining_decode() == 0 {
+                return Err(ArchiveError::LimitExceeded(
+                    "SquashFS metadata output".into(),
+                ));
+            }
+            let mut page = Vec::new();
+            let used = self
+                .decoder
+                .decode(self.codec, &bytes, &mut page, PAGE as usize)?;
+            ix.decoded_metadata(page.len() as u64)?;
+            if page.is_empty() || used != bytes.len() {
+                return Err(bad("invalid SquashFS metadata block"));
+            }
+            Ok((page, span.end()))
+        })
     }
-    let span = area.part(at - area.at + 2, len)?;
-    let stored = size & 0x8000 != 0;
-    let scratch = if stored {
-        PAGE
-    } else {
-        len + PAGE + packed::WORKSPACE
-    };
-    ix.with_scratch(scratch, |ix| {
-        let bytes = ix.read(span)?;
-        if stored {
-            return Ok((bytes, span.end()));
-        }
-        let max = PAGE.min(ix.remaining_decode());
-        if max == 0 {
-            return Err(ArchiveError::LimitExceeded(
-                "SquashFS metadata output".into(),
-            ));
-        }
-        let mut page = Vec::with_capacity(max as usize);
-        let result = packed::inflate(
-            &bytes,
-            &mut page,
-            PAGE,
-            max,
-            ix.cancellation(),
-            ix.deadline(),
-        );
-        ix.decoded_metadata(page.len() as u64)?;
-        result?;
-        if page.is_empty() {
-            return Err(bad("empty SquashFS metadata block"));
-        }
-        Ok((page, span.end()))
-    })
 }

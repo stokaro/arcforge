@@ -322,6 +322,10 @@ pub struct ExtractionReport {
     /// and `..` parts.
     #[serde(skip_serializing_if = "is_zero")]
     pub relative_paths: u64,
+    /// How many links that lead to a path from the top of a file system were
+    /// written as relative links to the same place below the destination.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub relative_links: u64,
     /// Where each entry was written, below the destination: files, links and
     /// folders that have an entry. Not in the JSON form, which names the
     /// outputs that differ from the archive.
@@ -1305,15 +1309,16 @@ fn selected_ids(
 }
 
 /// The selected entries a later selected entry with the same path replaces,
-/// in an archive whose later entries replace earlier ones.
+/// in an archive whose later entries replace earlier ones. Each has whether both
+/// are folders, which is one folder that comes again, and nothing that is left out.
 fn superseded(
     snapshot: &ArchiveSnapshot,
     ids: &BTreeSet<EntryId>,
     limits: &ExtractionLimits,
     cancel: &CancellationToken,
     started: Instant,
-) -> Result<HashSet<EntryId>, ArchiveError> {
-    let mut superseded = HashSet::new();
+) -> Result<HashMap<EntryId, bool>, ArchiveError> {
+    let mut superseded = HashMap::new();
     if !snapshot.session.later_entries_replace() {
         return Ok(superseded);
     }
@@ -1323,8 +1328,13 @@ fn superseded(
         let entry = entry_by_id(snapshot, id)?;
         let path = entry.name.display.trim_end_matches('/');
         if let Some(earlier) = latest.insert(path, id) {
-            superseded.insert(earlier);
+            superseded.insert(earlier, false);
         }
+    }
+    for (id, same_folder) in &mut superseded {
+        let entry = entry_by_id(snapshot, *id)?;
+        let last = latest[entry.name.display.trim_end_matches('/')];
+        *same_folder = entry.is_directory && entry_by_id(snapshot, last)?.is_directory;
     }
     Ok(superseded)
 }
@@ -1678,7 +1688,7 @@ fn build_plan(
         PlanNames::OwnFirst => {
             let paths = ids
                 .iter()
-                .filter(|id| !superseded.contains(id))
+                .filter(|id| !superseded.contains_key(id))
                 .filter_map(|&id| snapshot.entry(id))
                 .filter(|entry| !(layout.flatten && entry.kind == EntryKind::Directory))
                 .map(|entry| {
@@ -1741,7 +1751,7 @@ fn build_plan(
             && apple_double_describes(archived).is_some();
         if let Names::InOrder(order) = &mut names {
             order::detach(order, &mut nodes, layout.rules, (archived, directory));
-            if (superseded.contains(&id)
+            if (superseded.contains_key(&id)
                 || snapshot.session.extraction_skip(id) == Some(SkipReason::LinkUnresolved))
                 && takes_a_name(snapshot, entry, layout.apple_double, limits)
             {
@@ -1755,12 +1765,14 @@ fn build_plan(
                 unwritten.insert(id);
             }
         }
-        if superseded.contains(&id) {
-            plan.skipped.push(SkippedOutput {
-                entry_id: Some(id),
-                path: entry.name.display.clone(),
-                reason: SkipReason::Superseded,
-            });
+        if let Some(&same_folder) = superseded.get(&id) {
+            if !same_folder {
+                plan.skipped.push(SkippedOutput {
+                    entry_id: Some(id),
+                    path: entry.name.display.clone(),
+                    reason: SkipReason::Superseded,
+                });
+            }
             continue;
         }
         if let Some(reason) = snapshot.session.extraction_skip(id) {
@@ -3766,10 +3778,10 @@ fn preview_selected(
                 entries.push(ExtractionMetadataItem {
                     entry_id: entry.entry_id,
                     path: entry.path.clone(),
-                    metadata: ExtractionEntryMetadata::from_entry(entry_by_id(
-                        snapshot,
-                        entry.entry_id,
-                    )?),
+                    metadata: ExtractionEntryMetadata::from_entry(
+                        entry_by_id(snapshot, entry.entry_id)?,
+                        snapshot.session.restores_local_times(),
+                    ),
                 });
             }
         }
@@ -4154,7 +4166,10 @@ fn directory_needs_staging(
     options.preserve_metadata
         && entry
             .and_then(|id| snapshot.entry(id))
-            .is_some_and(|entry| ExtractionEntryMetadata::from_entry(entry).has_restorable_fields())
+            .is_some_and(|entry| {
+                ExtractionEntryMetadata::from_entry(entry, snapshot.session.restores_local_times())
+                    .has_restorable_fields()
+            })
 }
 
 /// The folders with metadata of a new destination below `parent` that
@@ -4764,6 +4779,7 @@ fn extract_selected<'s>(
         kept_both: Vec::new(),
         changed_names: Vec::new(),
         relative_paths: 0,
+        relative_links: 0,
         outputs: Vec::new(),
         skipped: plan.skipped.clone(),
         damage: None,
@@ -5140,7 +5156,12 @@ impl<'p> Output<'_, 'p> {
         let restore = self
             .options
             .preserve_metadata
-            .then(|| ExtractionEntryMetadata::from_entry(archived))
+            .then(|| {
+                ExtractionEntryMetadata::from_entry(
+                    archived,
+                    self.snapshot.session.restores_local_times(),
+                )
+            })
             .filter(|metadata| metadata.has_restorable_fields());
         let placed =
             self.placer
@@ -5193,7 +5214,12 @@ impl<'p> Output<'_, 'p> {
         let restore = self
             .options
             .preserve_metadata
-            .then(|| ExtractionEntryMetadata::from_entry(archived))
+            .then(|| {
+                ExtractionEntryMetadata::from_entry(
+                    archived,
+                    self.snapshot.session.restores_local_times(),
+                )
+            })
             .filter(|metadata| metadata.has_restorable_fields());
         // A hard link or copy may name this file: keep its identity.
         let track = self.links.is_source(entry.entry_id);

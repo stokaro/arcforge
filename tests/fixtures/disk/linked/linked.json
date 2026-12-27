@@ -1,0 +1,70 @@
+{
+  "packed.qcow": {
+    "size": 8388608,
+    "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"
+  },
+  "twice.qcow": {
+    "size": 3145728,
+    "sha256": "7c0ddd4876accf7cc418ecc011ba30a4edd89e857f3d19dcb68e3ade4c9af36a"
+  },
+  "zlib.qcow2": {
+    "size": 8388608,
+    "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"
+  },
+  "zstd.qcow2": {
+    "size": 8388608,
+    "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"
+  },
+  "wide.qcow2": {
+    "size": 8388608,
+    "sha256": "1cbc494dde51e8e892c5eeed2c9cfccbd36f13342bf3fc31b70007f09c1ee3fc"
+  },
+  "counts.qcow2": {
+    "size": 8388608,
+    "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"
+  },
+  "snapshots.qcow2": {
+    "size": 8388608,
+    "sha256": "2e9185e55812c555ccbcdc0e2275f5abc53c96366523a6c70a104911ec9d5319"
+  },
+  "outside.qcow2": {
+    "size": 8388608,
+    "sha256": "a3a582fcc8eb06724682801787e30c14f5caf5aa364ee53a6a7b56da57e8513f"
+  },
+  "loose.qcow2": {
+    "size": 8388608,
+    "sha256": "0416970a4b4996e600047ccfea10cfccbcb56ba3e9beb07165cbc161879f022d"
+  },
+  "middle.qcow2": {
+    "size": 8388608,
+    "sha256": "38e8a4338ccd9489a186eaf5e93b68c30724a0000c70c108487ce8b9b0a0d919"
+  },
+  "top.qcow2": {
+    "size": 9437184,
+    "sha256": "8b00a8bac5fc1dbf323deb3426f13f24a1be7bf964695809f782612bd8be2f0e"
+  },
+  "stream.vmdk": {
+    "size": 8388608,
+    "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"
+  },
+  "appliance.vmdk": {
+    "size": 8388608,
+    "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"
+  },
+  "flat.vmdk": {
+    "size": 8388608,
+    "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"
+  },
+  "split.vmdk": {
+    "size": 8388608,
+    "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"
+  },
+  "child.vmdk": {
+    "size": 8388608,
+    "sha256": "103562221bc3f507f09afa2627683a21e5f259b877efd9ce61b775eb3c6700f2"
+  },
+  "server.vmdk": {
+    "size": 8388608,
+    "sha256": "410ba41eeb0a5bf995713e2bb4075f07d47178b75d82e71eb81e0de70571f72c"
+  }
+}

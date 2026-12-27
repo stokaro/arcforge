@@ -507,6 +507,24 @@ impl ArchiveSnapshot {
         self.cautions.push(caution);
     }
 
+    /// Take over what the archives around this one have to say about their
+    /// data, which this one is made of. `parent` is the next one.
+    fn with_notes_of(mut self, parent: &Self) -> Self {
+        let layer = parent.location.as_ref().map_or_else(
+            || parent.source.clone(),
+            |location| location.nesting_path(" › "),
+        );
+        let mut own = parent.session.cautions();
+        own.extend(parent.session.found_while_reading());
+        let own = own.into_iter().map(|note| format!("In “{layer}”: {note}"));
+        for note in parent.cautions.iter().cloned().chain(own) {
+            if !self.cautions.contains(&note) {
+                self.add_caution(note);
+            }
+        }
+        self
+    }
+
     /// This snapshot read from `origin` at `location`.
     fn with_origin(
         mut self,
@@ -559,6 +577,7 @@ impl ArchiveSnapshot {
     fn with_origin_of(mut self, other: &Self) -> Self {
         self.location.clone_from(&other.location);
         self.origin.clone_from(&other.origin);
+        self.cautions.clone_from(&other.cautions);
         if Arc::ptr_eq(&self.session, &other.session) {
             // The same bytes: what reading the members found still holds.
             self.apple_double_state = other.apple_double_state.clone();
@@ -1063,8 +1082,13 @@ impl CancellationToken {
                 .is_some_and(|parent| parent.is_cancelled())
     }
 
-    /// The flag itself, for a reader library that observes its own token.
-    pub(crate) fn shared_flag(&self) -> Arc<AtomicBool> {
+    /// The flag itself, for a library that has a token of its own and can
+    /// watch a flag. It becomes true when this token is canceled, and nobody
+    /// should set it back to false.
+    ///
+    /// A token made with [`CancellationToken::child`] has its own flag, which
+    /// stays false when only the parent is canceled.
+    pub fn shared_flag(&self) -> Arc<AtomicBool> {
         Arc::clone(&self.flag)
     }
 

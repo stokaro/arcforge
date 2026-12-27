@@ -1,11 +1,11 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
-exclude = ["vendor/accesskit_macos", "vendor/eframe", "vendor/hayro-font", "vendor/hayro-syntax", "vendor/lzma-rust2", "vendor/smithay-clipboard", "vendor/zip"]
+exclude = ["vendor/accesskit_macos", "vendor/eframe", "vendor/lzma-rust2", "vendor/smithay-clipboard", "vendor/zip"]
 default-members = ["apps/arcforge", "apps/arcforge-cli"]
 
 [workspace.package]
-version = "0.3.0-dev"
+version = "0.4.0-dev"
 edition = "2024"
 rust-version = "1.100.1"
 license = "MIT"
@@ -16,17 +16,17 @@ repository = "https://github.com/stokaro/arcforge"
 # other, so they are released together (docs/development.md#publishing-on-cratesio).
 # Cargo refuses a build where a version here differs from the crate's own.
 # arcforge-asar has a version of its own (docs/development.md#a-crate-with-its-own-version).
-arcforge-core = { path = "crates/core", version = "=0.3.0-dev" }
+arcforge-core = { path = "crates/core", version = "=0.4.0-dev" }
 arcforge-sdk = { path = "crates/sdk" }
 arcforge-ui-egui = { path = "crates/ui-egui" }
 arcforge-platform-macos = { path = "crates/platform-macos" }
 arcforge-platform-windows = { path = "crates/platform-windows" }
-arcforge-platform-fs = { path = "crates/platform-fs", version = "=0.3.0-dev" }
+arcforge-platform-fs = { path = "crates/platform-fs", version = "=0.4.0-dev" }
 arcforge-form = { path = "crates/form" }
 arcforge-save-name = { path = "crates/save-name" }
-arcforge-quantum = { path = "crates/quantum", version = "=0.3.0-dev" }
+arcforge-quantum = { path = "crates/quantum", version = "=0.4.0-dev" }
 arcforge-asar = { path = "crates/asar", version = "0.1.0" }
-arcforge-sfx = { path = "crates/sfx-windows", version = "=0.3.0-dev" }
+arcforge-sfx = { path = "crates/sfx-windows", version = "=0.4.0-dev" }
 arcforge-platform-linux = { path = "crates/platform-linux" }
 # The published libraries (core and the crates it needs) name the lowest
 # version of another project's crate, never an exact one, so that a program
@@ -35,7 +35,12 @@ html5gum = { version = "0.9.2", default-features = false }
 pulldown-cmark = { version = "0.13.6", default-features = false }
 egui = { version = "=0.38.1", default-features = false, features = ["default_fonts"] }
 eframe = { version = "=0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "system_fonts", "wayland", "x11"] }
-image = { version = "=0.25.10", default-features = false, features = ["bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "tga", "tiff", "webp"] }
+image = { version = "=0.25.10", default-features = false, features = ["png"] }
+# Pictures and PDF pages for previews, libraries that ArcForge shares with other programs. Only the
+# desktop crates use them. All three are at the same commit.
+uturis-base = { git = "https://github.com/stokaro/uturis", rev = "1d0c60c93c4e2da6953eb9c3a3038af279263d46" }
+uturis-pdf = { git = "https://github.com/stokaro/uturis", rev = "1d0c60c93c4e2da6953eb9c3a3038af279263d46", default-features = false }
+uturis-picture = { git = "https://github.com/stokaro/uturis", rev = "1d0c60c93c4e2da6953eb9c3a3038af279263d46", default-features = false }
 rfd = { version = "=0.18.0", default-features = false, features = ["xdg-portal", "wayland", "common-controls-v6"] }
 raw-window-handle = "=0.6.2"
 # The clipboard of egui under Wayland; its local copy also reports dropped files.
@@ -157,7 +162,3 @@ eframe = { path = "vendor/eframe" }
 winit = { git = "https://github.com/stokaro/winit", rev = "5250787f917ac57b1398670d874e0d2fe77ed8be" }
 # Files dropped from other applications under Wayland, on the clipboard's data device (#55).
 smithay-clipboard = { path = "vendor/smithay-clipboard" }
-# Limits, cancellation and a build without ciphers for PDF previews. See docs/reference/pdf-renderer.md.
-hayro-syntax = { path = "vendor/hayro-syntax" }
-# Installed fonts for the text of PDF previews (#1015). See docs/reference/pdf-renderer.md.
-hayro-font = { path = "vendor/hayro-font" }

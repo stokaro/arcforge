@@ -122,6 +122,7 @@ impl Directory {
             details,
         }
         .publish(ix, parts)
+        .map(drop)
     }
 }
 

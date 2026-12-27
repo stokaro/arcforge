@@ -46,6 +46,8 @@ pub(super) fn windows_scene(scene: &str) -> bool {
                 | "160-apfs-snapshots"
                 | "161-mac-binhex"
                 | "95-split-zip-info"
+                | super::previews::PICTURE_SCENE
+                | super::previews::PDF_SCENE
                 // The title names the archive inside another and its chain.
                 | "116-nested-archive"
                 | "130-nested-child-staged"
@@ -128,6 +130,8 @@ pub(super) fn linux_scene(scene: &str) -> bool {
                 | "62-zoomed-workspace"
                 | "63-restored-workspace"
                 | "41-dark-staged-changes"
+                | super::previews::PICTURE_SCENE
+                | super::previews::PDF_SCENE
         )
         && isolated_x11()
 }

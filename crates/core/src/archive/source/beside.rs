@@ -8,10 +8,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::{
-    ImageOrigin, PartSource, Parts, ReadSource, Siblings, SidecarAccess, SidecarKind,
-    SidecarReference, SourceIdentity, SourceLayer,
+    FileKey, ImageOrigin, PartFile, PartSource, Parts, ReadSource, Siblings, SidecarAccess,
+    SidecarKind, SidecarReference, SourceIdentity, SourceLayer,
 };
-use crate::archive::ArchiveError;
+use crate::archive::{ArchiveError, EntryId};
 
 /// The name of the innermost file that a source is.
 pub(in crate::archive) fn name_of(source: &dyn ReadSource) -> String {
@@ -27,6 +27,13 @@ pub(in crate::archive) fn name_of(source: &dyn ReadSource) -> String {
         })
         .unwrap_or_default();
     path.rsplit(['/', '\\']).next().unwrap_or(path).to_owned()
+}
+
+/// A file that was found, and what it is in a folder or in an archive.
+pub(in crate::archive) struct Neighbor {
+    pub source: Arc<dyn ReadSource>,
+    pub file: Option<Arc<PartFile>>,
+    pub entry: Option<EntryId>,
 }
 
 /// Where the other files of a set are.
@@ -125,6 +132,75 @@ impl<'a> Beside<'a> {
         {
             return Ok(source);
         }
+        let selected = self.selected_key();
+        self.find_beside(kind, path, selected.as_slice())
+            .map(|found| found.source)
+    }
+
+    /// The folder where the paths of [`Self::find`] start for the file that
+    /// was opened.
+    pub fn folder(&self) -> Vec<String> {
+        match self {
+            Self::Archive(siblings) => siblings.folder(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The file that was opened, as a neighbor of the others.
+    pub fn itself(&self, source: Arc<dyn ReadSource>) -> Neighbor {
+        Neighbor {
+            source,
+            file: self.parts().and_then(|p| p.files().first().cloned()),
+            entry: match self {
+                Self::Archive(siblings) => Some(siblings.itself()),
+                _ => None,
+            },
+        }
+    }
+
+    /// The identity of the file that the user opened.
+    pub fn selected_key(&self) -> Option<FileKey> {
+        match self {
+            Self::Folder { access, .. } => Some(access.selected),
+            _ => None,
+        }
+    }
+
+    /// Whether the user chose a file for `name`.
+    pub fn is_chosen(&self, name: &str) -> bool {
+        let name = SidecarReference::Derived(name.into());
+        matches!(self, Self::Folder { access, .. }
+            if access.resolver.policy().chosen_path(&name).is_some())
+    }
+
+    /// The file at `path` from the folder of the file that the user opened, or
+    /// from the root of the archive around it. It must not be one of `chain`.
+    /// A path of one part can also be a whole path that the user chose a file
+    /// for.
+    pub fn find(
+        &mut self,
+        kind: SidecarKind,
+        path: &[String],
+        chain: &[FileKey],
+    ) -> Result<Neighbor, ArchiveError> {
+        if let Self::Archive(siblings) = self
+            && let Some((entry, source)) = siblings.open_at(&path.join("/"))?
+        {
+            return Ok(Neighbor {
+                source,
+                file: None,
+                entry: Some(entry),
+            });
+        }
+        self.find_beside(kind, path, chain)
+    }
+
+    fn find_beside(
+        &mut self,
+        kind: SidecarKind,
+        path: &[String],
+        chain: &[FileKey],
+    ) -> Result<Neighbor, ArchiveError> {
         let mut actual: Vec<String> = Vec::with_capacity(path.len());
         for part in path {
             let names = self.names(&actual)?;
@@ -147,8 +223,12 @@ impl<'a> Beside<'a> {
             [name] => SidecarReference::Derived(name.into()),
             _ => SidecarReference::Below(actual),
         };
-        let file = parts.resolve(kind, reference, &[access.selected], &access.budget)?;
-        Ok(Arc::new(PartSource::new(Arc::clone(parts), file)))
+        let file = parts.resolve(kind, reference, chain, &access.budget)?;
+        Ok(Neighbor {
+            source: Arc::new(PartSource::new(Arc::clone(parts), Arc::clone(&file))),
+            file: Some(file),
+            entry: None,
+        })
     }
 }
 
@@ -162,8 +242,9 @@ pub(in crate::archive) struct SetSource {
     /// Those of the file the set was opened from.
     identity: SourceIdentity,
     origin: Option<Arc<ImageOrigin>>,
-    /// Whether the files after the first are no parts of the archive.
-    companions: bool,
+    /// How many of the first files are the archive. The others are no parts of
+    /// it.
+    own: usize,
 }
 
 impl SetSource {
@@ -185,15 +266,18 @@ impl SetSource {
             length: 0,
             identity: selected.identity().clone(),
             origin,
-            companions: false,
+            own: usize::MAX,
         })
     }
 
-    /// A set whose first file is the whole archive. The others only lie
-    /// beside it, so a move or a save of the archive leaves them alone.
-    pub fn with_companions(selected: &Arc<dyn ReadSource>) -> Result<Self, ArchiveError> {
+    /// A set whose first `own` files are the whole archive. The others only
+    /// lie beside it, so a move or a save of the archive leaves them alone.
+    pub fn with_companions(
+        selected: &Arc<dyn ReadSource>,
+        own: usize,
+    ) -> Result<Self, ArchiveError> {
         Ok(Self {
-            companions: true,
+            own,
             ..Self::new(selected)?
         })
     }
@@ -201,7 +285,7 @@ impl SetSource {
     /// The same set with its first file under another name.
     pub fn rebound(&self, first: Arc<dyn ReadSource>) -> Result<Self, ArchiveError> {
         let mut set = Self {
-            companions: self.companions,
+            own: self.own,
             ..Self::new(&first)?
         };
         set.push(first)?;
@@ -213,11 +297,7 @@ impl SetSource {
 
     /// The files that the archive is made of.
     fn own_files(&self) -> &[Arc<dyn ReadSource>] {
-        if self.companions {
-            &self.files[..self.files.len().min(1)]
-        } else {
-            &self.files
-        }
+        &self.files[..self.files.len().min(self.own)]
     }
 
     /// Add a file and return where it starts.

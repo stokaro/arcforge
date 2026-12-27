@@ -218,7 +218,7 @@ pub(super) fn read(ix: &mut Index<'_>, image: Span, head: &[u8]) -> Result<(), A
     // macOS 27 writes 0 of 0 instead.
     if !matches!((be32(&t, 56), be32(&t, 60)), (1, 1) | (0, 0)) || be64(&t, 16) != 0 {
         return Err(ArchiveError::Unsupported(
-            "ArcForge cannot open a segmented DMG. Choose a single image.".into(),
+            "ArcForge does not read a DMG in several segments.".into(),
         ));
     }
     if be32(&t, 12) != 1

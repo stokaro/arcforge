@@ -145,6 +145,19 @@ impl Entry {
         Ok(out)
     }
 
+    /// Where the data starts in the image, also when its end is missing.
+    pub fn start(&self, volume: &Volume) -> Option<u64> {
+        let (width, map) = match self.flags & 7 {
+            0 => (8, self.map),
+            1 => (16, le16(self.area.get(..16)?, 8)),
+            _ => return None,
+        };
+        let first = self.area.get(..width)?;
+        let recorded = le32(first, 0) >> 30 == 0;
+        let place = volume.spans(map, le32(first, 4), 1).ok()?;
+        place.first().filter(|_| recorded).map(|span| span.at)
+    }
+
     /// Physical extents of a metadata file: byte length and block.
     pub fn extents(
         &self,
@@ -191,6 +204,10 @@ impl Entry {
         Ok(out)
     }
 
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+
     pub fn mode(&self, kind: Kind) -> u32 {
         let kind = match (kind, self.kind) {
             (Kind::Directory, _) => 0x4000,
@@ -228,9 +245,9 @@ pub(super) struct Identifier {
     pub hidden: bool,
 }
 
-/// The live file identifiers of a directory, without its parent entry.
-pub(super) fn identifiers(data: &[u8]) -> Result<Vec<Identifier>, ArchiveError> {
-    let mut out = Vec::new();
+/// The live file identifiers of a directory, without its parent entry, up to
+/// the first one that is damaged.
+pub(super) fn identifiers(data: &[u8], out: &mut Vec<Identifier>) -> Result<(), ArchiveError> {
     let mut i = 0;
     while i < data.len() {
         let d = &data[i..];
@@ -258,23 +275,21 @@ pub(super) fn identifiers(data: &[u8]) -> Result<Vec<Identifier>, ArchiveError> 
             hidden: chars & 1 != 0,
         });
     }
-    Ok(out)
+    Ok(())
 }
 
-/// OSTA compressed Unicode: 8-bit or 16-bit code units after an ID byte.
+/// OSTA compressed Unicode: 8-bit or 16-bit code units after an ID byte. A
+/// writer that cuts a name can leave half of a character.
 pub(super) fn cs0(b: &[u8]) -> Result<String, ArchiveError> {
     let (&id, units) = b.split_first().ok_or_else(|| bad("empty UDF name"))?;
     match id {
         8 | 254 => Ok(units.iter().map(|&c| char::from(c)).collect()),
-        16 | 255 if units.len().is_multiple_of(2) => char::decode_utf16(
-            units
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|&c| u16::from_be_bytes(c)),
-        )
-        .collect::<Result<String, _>>()
-        .map_err(|_| bad("invalid UTF-16 UDF name")),
+        16 | 255 => {
+            let units = units.as_chunks::<2>().0.iter();
+            Ok(char::decode_utf16(units.map(|&c| u16::from_be_bytes(c)))
+                .map(|unit| unit.unwrap_or(char::REPLACEMENT_CHARACTER))
+                .collect())
+        }
         _ => Err(bad("invalid UDF name compression")),
     }
 }

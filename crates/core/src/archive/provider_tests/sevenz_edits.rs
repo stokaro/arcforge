@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use super::add_files::write_file;
 use super::sevenz_codecs::{FIXTURE_PASSWORD, contents, password, sevenz_fixture, sha256};
+use super::sevenz_coders;
 use super::*;
 
 const TEXT_02: &str = "47ef817633a9029e6eacfd99a7ea289f1e0179ee533ef4b699a03107239b06c7";
@@ -231,9 +232,7 @@ fn a_password_can_hide_7z_names_and_then_be_removed() {
 fn a_password_change_cannot_carry_an_undecodable_block_into_a_7z() {
     use crate::archive::PasswordChange;
 
-    let archive = sevenz_fixture(include_str!(
-        "../../../../../tests/fixtures/7zip-26.06-bcj2.hex"
-    ));
+    let archive = TempArchive::new(&sevenz_coders::file("lz4.7z"));
     let source = archive.open();
     let before = fs::read(&archive.path).unwrap();
     let destination = archive.directory.join("sealed.7z");
@@ -302,6 +301,42 @@ fn a_solid_block_that_loses_a_file_is_coded_again_with_the_rest() {
     );
 }
 
+/// A save writes none of these coders itself. What stays of a block is unpacked,
+/// checked, and packed in the way that a save writes.
+#[test]
+fn what_stays_of_a_block_with_other_coders_is_coded_again() {
+    for (name, _, filters) in sevenz_coders::CASES {
+        let secret = Some(sevenz_coders::PASSWORD);
+        let archive = TempArchive::new(&sevenz_coders::file(name));
+        let before = fs::read(&archive.path).unwrap();
+        let source = reopen(&archive.path, secret).unwrap();
+        let destination = archive.directory.join("saved.7z");
+        let saved = Change::default()
+            .remove(1)
+            .save_to(&source, &destination)
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let program = sha256(&sevenz_coders::file("program.bin"));
+        let left = pairs(&[("program.bin", &program)]);
+        assert_eq!(contents(&saved.snapshot), left, "{name}");
+        let reopened = reopen(&destination, secret).unwrap();
+        assert_eq!(contents(&reopened), left, "{name}");
+        let encrypted = name.contains("aes") || name.contains("names");
+        assert_eq!(reopened.entries[0].encrypted, encrypted, "{name}");
+        // Its filter stays where a save can write it.
+        let details = entry_properties(&reopened, &reopened.entries[0]).format_details;
+        let kept = details.iter().find(|detail| detail.label == "Filter");
+        let expected = match filters {
+            Some(("Filter", "BCJ2" | "BCJ x86")) => Some("BCJ x86"),
+            _ => None,
+        };
+        // A block with one file is copied as it is.
+        if !name.contains("files") && !name.contains("small") && !name.contains("swap4") {
+            assert_eq!(kept.map(|detail| detail.value.as_str()), expected, "{name}");
+        }
+        assert_eq!(fs::read(&archive.path).unwrap(), before);
+    }
+}
+
 /// A link stores its target as its data, which a save keeps under the new name,
 /// also in a block that is coded again.
 #[test]
@@ -338,9 +373,7 @@ fn a_renamed_link_keeps_its_target() {
 #[test]
 fn a_block_that_keeps_its_files_is_copied_as_it_is_coded() {
     // ArcForge does not decode BCJ2, so a rename can only copy its block.
-    let archive = sevenz_fixture(include_str!(
-        "../../../../../tests/fixtures/7zip-26.06-bcj2.hex"
-    ));
+    let archive = TempArchive::new(&sevenz_coders::file("lz4.7z"));
     let before = fs::read(&archive.path).unwrap();
     let source = archive.open();
     let files: Vec<_> = source
@@ -372,7 +405,7 @@ fn a_block_that_keeps_its_files_is_copied_as_it_is_coded() {
         .save_to(&source, &refused)
         .unwrap_err();
     assert!(
-        matches!(&error, ArchiveError::Unsupported(reason) if reason.contains("BCJ2")),
+        matches!(&error, ArchiveError::Unsupported(reason) if reason.contains("LZ4")),
         "{error:?}"
     );
     assert_eq!(files_in(&archive.directory), ["fixture.zip", "renamed.7z"]);

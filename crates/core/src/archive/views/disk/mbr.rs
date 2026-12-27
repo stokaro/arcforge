@@ -11,6 +11,17 @@ struct Entry {
 }
 
 impl Entry {
+    /// A partition of a hybrid image, where the first one is often the whole
+    /// image.
+    fn of_hybrid(slot: &[u8]) -> Option<Self> {
+        let (first, count) = (le32(slot, 8), le32(slot, 12));
+        (slot[4] != 0xee && count != 0).then_some(Self {
+            kind: slot[4],
+            first,
+            count,
+        })
+    }
+
     fn parse(slot: &[u8]) -> Result<Option<Self>, ArchiveError> {
         if slot == [0; 16] {
             return Ok(None);
@@ -33,7 +44,13 @@ impl Entry {
         matches!(self.kind, 0x05 | 0x0f | 0x85)
     }
 
-    fn publish(&self, ix: &mut Index<'_>, number: u64, span: Span) -> Result<(), ArchiveError> {
+    fn publish(
+        &self,
+        ix: &mut Index<'_>,
+        number: u64,
+        span: Span,
+        missing: Option<&'static str>,
+    ) -> Result<(), ArchiveError> {
         Partition {
             number,
             span,
@@ -41,6 +58,7 @@ impl Entry {
             sector: ix.logical_sector().unwrap_or(512),
             label: "",
             original: b"",
+            missing,
         }
         .publish(ix, vec![])
     }
@@ -51,7 +69,12 @@ pub(super) fn read(ix: &mut Index<'_>, image: Span, head: &[u8]) -> Result<(), A
     if !image.len.is_multiple_of(sector) {
         return Err(bad("incomplete MBR sector"));
     }
-    super::gpt::check_legacy(ix, image)?;
+    if super::gpt::is_present(ix, image)? {
+        ix.warnings.push(
+            "The image has a GUID partition table, too, which can be older. Open As shows it."
+                .into(),
+        );
+    }
     ix.fact("Sector size", sector.to_string());
     ix.fact("Disk signature", format!("{:08X}", le32(head, 440)));
     let mut primaries = Ranges::default();
@@ -67,13 +90,73 @@ pub(super) fn read(ix: &mut Index<'_>, image: Span, head: &[u8]) -> Result<(), A
                 return Err(bad("multiple extended partitions"));
             }
         } else {
-            slot.publish(ix, i as u64 + 1, span)?;
+            slot.publish(ix, i as u64 + 1, span, None)?;
         }
     }
     if let Some(container) = extended {
         chain(ix, container)?;
     }
     Ok(())
+}
+
+/// The table of an image that a file system starts, such as an ISO image that
+/// also starts from a USB stick.
+pub(super) fn read_hybrid(
+    ix: &mut Index<'_>,
+    image: Span,
+    head: &[u8],
+) -> Result<(), ArchiveError> {
+    let sector = ix.logical_sector().unwrap_or(512);
+    ix.fact("Sector size", sector.to_string());
+    ix.fact("Disk signature", format!("{:08X}", le32(head, 440)));
+    let mut cut = 0;
+    for (i, slot) in head[446..510].as_chunks::<16>().0.iter().enumerate() {
+        let Some(slot) = Entry::of_hybrid(slot) else {
+            continue;
+        };
+        let number = i as u64 + 1;
+        let mut span = Span {
+            at: slot.first * sector,
+            len: slot.count * sector,
+        };
+        let behind = span.end().saturating_sub(image.len);
+        if behind != 0 && padding(ix, image, span)? {
+            span = image.part(span.at, span.len - behind)?;
+            ix.warnings.push(format!(
+                "Partition {number} goes on for {behind} bytes behind the end of the image. That is space that fills up a USB stick, and the disc is whole."
+            ));
+        }
+        let missing = (span.end() > image.len).then_some(super::CUT);
+        cut += u64::from(missing.is_some());
+        slot.publish(ix, number, span, missing)?;
+    }
+    super::cut_partitions(ix, cut);
+    Ok(())
+}
+
+/// Whether the part of a partition behind the end of the image is only what
+/// fills up its last cylinder: the partition is the whole disc, and all that
+/// the disc says it has is there.
+fn padding(ix: &mut Index<'_>, image: Span, span: Span) -> Result<bool, ArchiveError> {
+    /// The largest cylinder that a BIOS knows, of 255 heads and 63 sectors.
+    const CYLINDER: u64 = 255 * 63 * 512;
+    const DISC: u64 = 32 << 10;
+    if span.at > DISC || span.end() - image.len >= CYLINDER || image.len < DISC + 2048 {
+        return Ok(false);
+    }
+    let volume = ix.read(image.part(DISC, 2048)?)?;
+    Ok(&volume[1..6] == b"CD001" && le32(&volume, 80) * 2048 <= image.len)
+}
+
+/// Whether there is a table with more than the entry that protects a GPT.
+pub(super) fn is_present(head: &[u8], sectors: u64) -> bool {
+    head.len() >= 512
+        && head[510..512] == [0x55, 0xaa]
+        && head[446..510]
+            .as_chunks::<16>()
+            .0
+            .iter()
+            .any(|slot| Entry::of_hybrid(slot).is_some_and(|slot| slot.first < sectors))
 }
 
 fn chain(ix: &mut Index<'_>, container: Span) -> Result<(), ArchiveError> {
@@ -101,7 +184,7 @@ fn chain(ix: &mut Index<'_>, container: Span) -> Result<(), ArchiveError> {
         }
         let span = blocks(link, data.first, data.count, sector)?;
         used.add(span)?;
-        data.publish(ix, number, span)?;
+        data.publish(ix, number, span, None)?;
         number += 1;
         let Some(next) = Entry::parse(&bytes[462..478])? else {
             return Ok(());

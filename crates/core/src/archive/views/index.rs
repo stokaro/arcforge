@@ -11,10 +11,11 @@ use super::super::derived::entry;
 use super::super::registry::{ArchiveContents, OpenedArchive};
 use super::super::source::{HostFile, ImageOrigin, ReadMeter, ReadSource};
 use super::super::{
-    ArchiveEntry, ArchiveError, ArchiveLimits, CancellationToken, EntryId, FormatDetail, OpenPhase,
-    OpenProgress, OpenProgressSink,
+    ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, CancellationToken, EntryId,
+    EntryKind, FilenamePolicy, FormatDetail, OpenPhase, OpenProgress, OpenProgressSink,
 };
-use super::session::Session;
+use super::names::Names;
+use super::session::{Renamed, Session};
 use sha2::{Digest, Sha256};
 
 pub(super) fn bad(reason: &str) -> ArchiveError {
@@ -117,6 +118,8 @@ pub(super) enum Piece {
     Disk(Arc<super::disk::Mapping>),
     Udif(Arc<super::disk::Udif>),
     Packed(super::disk::Block),
+    /// The data of a file that NTFS or Windows compressed on its volume.
+    Ntfs(Box<super::disk::NtfsPacked>),
     /// Text-encoded bytes of the source, decoded as they are read: a MIME
     /// part in base64 or quoted-printable.
     Transfer(super::mail::Transfer),
@@ -141,6 +144,12 @@ pub(super) struct Item {
     pub input: u64,
     pub discarded: u64,
     pub workspace: u64,
+}
+
+/// What [`Index::aside`] found.
+pub(super) struct Aside {
+    pub items: Vec<(ArchiveEntry, Item)>,
+    pub damage: Option<String>,
 }
 
 /// Preserve the original name bytes alongside this single, portable
@@ -189,19 +198,27 @@ pub(super) struct Index<'a> {
     metadata_read: u64,
     retained: u64,
     decoded: u64,
-    memory: Option<super::super::source::Reservation>,
+    /// The need up to which the free memory does not have to be measured.
+    measured: u64,
+    /// Whether the traversal counts the buffers of [`Self::with_scratch`].
+    books_scratch: bool,
     hash: Sha256,
     entries: Vec<ArchiveEntry>,
     items: Vec<Item>,
     total: u64,
     pub info: Vec<FormatDetail>,
     pub warnings: Vec<String>,
+    /// Warnings that the files of an extraction need as well.
+    notes: Vec<String>,
     /// The first damage of the file itself, as a sentence that names no entry
     /// or an entry that is listed all the same: see [`Self::damaged`].
     pub damage: Option<String>,
     /// Whether the damage can have changed what a listed entry holds, with
     /// nothing that says so when the entry is read.
     pub doubt: bool,
+    /// How to read names whose encoding the file does not say.
+    pub policy: FilenamePolicy,
+    names: Names,
     /// Bytes that were read ahead, and where they are: see
     /// [`Self::read_in_order`].
     ahead: Option<(u64, Vec<u8>)>,
@@ -238,7 +255,8 @@ impl<'a> Index<'a> {
             metadata_read: 0,
             retained: 0,
             decoded: 0,
-            memory: None,
+            measured: 0,
+            books_scratch: false,
             hash: Sha256::new().chain_update(source.len().to_le_bytes()),
             mark_path,
             input: None,
@@ -249,10 +267,21 @@ impl<'a> Index<'a> {
             total: 0,
             info: Vec::new(),
             warnings: Vec::new(),
+            notes: Vec::new(),
             damage: None,
             doubt: false,
+            policy: FilenamePolicy::default(),
+            names: Names::default(),
             ahead: None,
         }
+    }
+
+    /// Warn about something that is no damage and that also matters to those
+    /// who only see the extracted files, such as a volume that was in use. An
+    /// extraction and a test repeat it.
+    pub fn note(&mut self, sentence: String) {
+        self.notes.push(sentence.clone());
+        self.warnings.push(sentence);
     }
 
     /// Say that the file is damaged, so that the list lacks something. A test
@@ -291,6 +320,24 @@ impl<'a> Index<'a> {
             map.retained(),
         );
         Span::whole(self.source.len())
+    }
+
+    /// Read from another file of the set, under the same limits.
+    pub(super) fn read_other(
+        &mut self,
+        source: &Arc<dyn ReadSource>,
+        span: Span,
+    ) -> Result<Vec<u8>, ArchiveError> {
+        let own = std::mem::replace(&mut self.source, Arc::clone(source));
+        let bytes = self.read(span);
+        self.source = own;
+        bytes
+    }
+
+    /// Go on with the whole set, whose first file is the one read so far.
+    pub(super) fn replace_source(&mut self, source: Arc<dyn ReadSource>) {
+        self.hash.update(source.len().to_le_bytes());
+        self.source = source;
     }
 
     pub(super) fn disc_input(&self) -> Arc<dyn ReadSource> {
@@ -338,20 +385,34 @@ impl<'a> Index<'a> {
             .retained
             .checked_add(n)
             .ok_or_else(|| bad("index size overflow"))?;
-        self.limits.decoder_memory.check(self.retained)?;
-        if let Some(held) = &mut self.memory {
-            held.grow(self.retained.saturating_sub(held.bytes()))?;
-        }
-        Ok(())
+        self.limits
+            .decoder_memory
+            .check_growing(self.retained, &mut self.measured)
     }
 
-    /// Keep a high-water reservation for the live tables and decoder
-    /// scratch until a compressed file system finishes opening.
-    pub(super) fn track_memory(&mut self) -> Result<(), ArchiveError> {
-        if let Some(b) = &self.meter.traversal {
-            self.memory = Some(b.reserve_memory(self.retained)?);
-        }
-        Ok(())
+    /// Give back what was retained for tables that are gone.
+    pub fn release(&mut self, n: u64) {
+        self.retained = self.retained.saturating_sub(n);
+    }
+
+    /// Count `n` bytes of a list while `f` makes it. [`Self::add`] counts what
+    /// stays.
+    pub fn with_list<T>(
+        &mut self,
+        n: u64,
+        f: impl FnOnce(&mut Self) -> Result<T, ArchiveError>,
+    ) -> Result<T, ArchiveError> {
+        self.retain(n)?;
+        let result = f(self);
+        self.release(n);
+        result
+    }
+
+    /// Count the buffers of a decoder in the traversal, too. What the list
+    /// keeps is not one of them: it grows with the archive, and only the
+    /// memory of the computer limits it.
+    pub(super) fn book_scratch(&mut self) {
+        self.books_scratch = true;
     }
 
     pub(super) fn remaining_decode(&self) -> u64 {
@@ -380,6 +441,10 @@ impl<'a> Index<'a> {
         n: u64,
         f: impl FnOnce(&mut Self) -> Result<T, ArchiveError>,
     ) -> Result<T, ArchiveError> {
+        let _held = match &self.meter.traversal {
+            Some(budget) if self.books_scratch => Some(budget.reserve_memory(n)?),
+            _ => None,
+        };
         self.retain(n)?;
         let result = f(self);
         self.retained -= n;
@@ -434,7 +499,7 @@ impl<'a> Index<'a> {
         }
         self.limits
             .decoder_memory
-            .check(self.retained.saturating_add(span.len))?;
+            .check_growing(self.retained.saturating_add(span.len), &mut self.measured)?;
         let bytes = self.read_span(span)?;
         self.metadata_read += span.len;
         Ok(bytes)
@@ -578,6 +643,13 @@ impl<'a> Index<'a> {
                     workspace = workspace.max(block.memory());
                     block.len()
                 }
+                Piece::Ntfs(packed) => {
+                    input = input
+                        .checked_add(packed.stored())
+                        .ok_or_else(|| bad("compressed length overflow"))?;
+                    workspace = workspace.max(packed.memory());
+                    packed.len()
+                }
                 Piece::RichText(body) => {
                     let span = body.source;
                     Span::whole(self.source.len()).part(span.at, span.len)?;
@@ -624,6 +696,7 @@ impl<'a> Index<'a> {
                     image.len()
                 }
                 Piece::Disk(map) => {
+                    workspace = workspace.max(map.workspace());
                     input = input
                         .checked_add(map.stored_bytes(self.source.as_ref(), 0, map.len))
                         .ok_or_else(|| bad("entry size overflow"))?;
@@ -677,6 +750,7 @@ impl<'a> Index<'a> {
             Piece::Transfer(transfer) => Some(transfer.encoding.name()),
             Piece::RichText(_) => Some("LZFu"),
             Piece::StuffIt(fork) => Some(fork.codec()),
+            Piece::Ntfs(packed) => Some(packed.codec()),
             _ => None,
         }) {
             row.container.codec = Some(encoding.into());
@@ -705,13 +779,122 @@ impl<'a> Index<'a> {
         Ok(id)
     }
 
+    /// Take out everything listed so far, with what was said about it.
+    fn take(&mut self) -> Vec<(ArchiveEntry, Item)> {
+        self.total = 0;
+        self.names = Names::default();
+        self.info.clear();
+        self.warnings.clear();
+        self.notes.clear();
+        self.damage = None;
+        self.doubt = false;
+        self.entries.drain(..).zip(self.items.drain(..)).collect()
+    }
+
+    /// List something only to look at it, and take it out again.
+    pub fn aside(
+        &mut self,
+        list: impl FnOnce(&mut Self) -> Result<(), ArchiveError>,
+    ) -> Result<Aside, ArchiveError> {
+        let (source, input) = (Arc::clone(&self.source), self.input.clone());
+        let (map, retained) = (self.payload_map_bytes, self.retained);
+        let result = list(self);
+        let damage = self.damage.take();
+        let items = self.take();
+        (self.source, self.input, self.payload_map_bytes) = (source, input, map);
+        self.retained = retained;
+        result.map(|()| Aside { items, damage })
+    }
+
+    /// Take out everything listed so far. The result is the name and size of
+    /// the entry whose data starts at each of the `places`, in one piece.
+    pub fn take_files_at(&mut self, places: &[u64]) -> Vec<Option<(String, u64)>> {
+        let mut found = vec![None; places.len()];
+        for (row, item) in self.take() {
+            // The size of a part that is cut off is known, too.
+            let (at, len) = match item.parts.as_slice() {
+                [Piece::Source(span)] => (span.at, span.len),
+                [
+                    Piece::NotRead {
+                        size: Some(len), ..
+                    },
+                ] => (row.local_header_offset, *len),
+                _ => continue,
+            };
+            if let Some(n) = places.iter().position(|place| *place == at) {
+                found[n].get_or_insert((row.name.display, len));
+            }
+        }
+        found
+    }
+
+    /// Say which folder an entry is in. A reader of names that need an
+    /// encoding does so for each entry.
+    pub fn place(&mut self, id: EntryId, folder: Option<EntryId>) -> Result<(), ArchiveError> {
+        self.retain(Names::ENTRY)?;
+        self.names.place(id, folder);
+        Ok(())
+    }
+
+    /// The name of entry `id` is `raw` in an encoding that the file does not
+    /// say. `shape` makes the shown name of the text, and `dos` says that DOS
+    /// or Windows wrote it.
+    pub fn undeclared(
+        &mut self,
+        id: EntryId,
+        raw: Vec<u8>,
+        shape: super::names::Shape,
+        dos: bool,
+    ) -> Result<(), ArchiveError> {
+        self.retain(128 + raw.len() as u64)?;
+        self.names.store(id, raw, shape, dos);
+        Ok(())
+    }
+
     /// The length of the bytes that are read.
     pub fn source_len(&self) -> u64 {
         self.source.len()
     }
 
+    /// How many entries are listed so far.
+    pub fn count(&self) -> u64 {
+        self.entries.len() as u64
+    }
+
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+
+    /// Say that an entry of this index is not read after all: a folder that
+    /// holds more than the list can show, or a file that something found
+    /// later contradicts. The first reason of an entry stays.
+    pub(super) fn not_read(
+        &mut self,
+        id: EntryId,
+        reason: String,
+        damaged: bool,
+    ) -> Result<(), ArchiveError> {
+        self.retain(3 * reason.len() as u64)?;
+        let item = &mut self.items[id as usize];
+        if matches!(item.parts.as_slice(), [Piece::NotRead { .. }]) {
+            return Ok(());
+        }
+        let row = &mut self.entries[id as usize];
+        let size = (row.kind == EntryKind::File).then_some(item.size);
+        item.parts = vec![Piece::NotRead {
+            reason: reason.clone(),
+            size,
+            damaged,
+        }];
+        (item.input, item.discarded, item.workspace) = (0, 0, 0);
+        item.details
+            .push(FormatDetail::new("Not read", reason.clone()));
+        row.warnings.push(reason);
+        row.container.size = size;
+        row.container.codec = None;
+        row.container.packed_size = None;
+        row.compressed_size = 0;
+        Ok(())
     }
 
     /// Only IDs returned by this index can refer to an entry being built.
@@ -731,21 +914,20 @@ impl<'a> Index<'a> {
         origin: Arc<ImageOrigin>,
         format: &str,
     ) -> Result<OpenedArchive, ArchiveError> {
-        let mut first = BTreeMap::new();
-        for i in 0..self.entries.len() {
-            self.check()?;
-            let other = *first
-                .entry(self.entries[i].name.display.clone())
-                .or_insert(i);
-            if other != i {
-                let warning =
-                    |id| format!("This path also occurs at entry {id}. Choose the entry by ID.");
-                if self.entries[other].warnings.is_empty() {
-                    self.entries[other].warnings.push(warning(i));
-                }
-                self.entries[i].warnings.push(warning(other));
-            }
-        }
+        let renamed = if self.names.is_empty() {
+            None
+        } else {
+            self.retain((self.entries.len() * size_of::<ArchiveEntry>()) as u64)?;
+            let renamed = Renamed {
+                names: std::mem::take(&mut self.names),
+                entries: self.entries.clone(),
+            };
+            renamed.names.apply(&mut self.entries, &self.policy);
+            Some(renamed)
+        };
+        let cancel = self.cancel;
+        note_repeated(&mut self.entries, || cancel.check())?;
+        self.check()?;
         let count = self.entries.len() as u64;
         self.progress.finish(OpenProgress::entries(
             OpenPhase::Listing,
@@ -758,7 +940,10 @@ impl<'a> Index<'a> {
         Ok(OpenedArchive {
             format: format.into(),
             metadata_revision: format!("{:x}", self.hash.finalize()),
-            disabled: Vec::new(),
+            disabled: match &renamed {
+                Some(_) => Vec::new(),
+                None => vec![ArchiveCapability::ReinterpretNames],
+            },
             contents: ArchiveContents {
                 entries: self.entries,
                 compressed_size: input.len(),
@@ -774,10 +959,35 @@ impl<'a> Index<'a> {
                 format: format.into(),
                 read: self.meter.total(),
                 items: self.items,
+                renamed,
                 info: self.info,
+                notes: self.notes,
                 damage: self.damage,
                 doubt: self.doubt,
             }),
         })
     }
+}
+
+/// Say which paths occur more than once.
+pub(super) fn note_repeated(
+    entries: &mut [ArchiveEntry],
+    check: impl Fn() -> Result<(), ArchiveError>,
+) -> Result<(), ArchiveError> {
+    let mut first = BTreeMap::new();
+    for i in 0..entries.len() {
+        if i % 1024 == 0 {
+            check()?;
+        }
+        let other = *first.entry(entries[i].name.display.clone()).or_insert(i);
+        if other != i {
+            let warning =
+                |id| format!("This path also occurs at entry {id}. Choose the entry by ID.");
+            if entries[other].warnings.is_empty() {
+                entries[other].warnings.push(warning(i));
+            }
+            entries[i].warnings.push(warning(other));
+        }
+    }
+    Ok(())
 }

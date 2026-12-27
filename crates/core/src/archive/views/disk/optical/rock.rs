@@ -1,8 +1,9 @@
 //! System Use Sharing Protocol entries (IEEE P1281) and the Rock Ridge
 //! entries (IEEE P1282) that ArcForge reads: POSIX names, modes, owners,
 //! times, symbolic links, device numbers, deep-directory relocation and
-//! zisofs compression. Sparse files are refused.
-use super::super::super::index::{Index, Span, bad, le32};
+//! zisofs compression. Sparse files are only recognized.
+use super::super::super::index::{Index, Span, bad, le32, le64};
+use super::super::filesystem::apart;
 use super::moment;
 use crate::archive::ArchiveError;
 
@@ -18,7 +19,14 @@ pub(super) struct Rock {
     pub device: Option<(u32, u32)>,
     pub child: Option<u64>,
     pub relocated: bool,
+    /// The ".." record of a moved folder has the place of its real parent.
+    pub parent: bool,
+    pub sparse: bool,
     pub zisofs: Option<Zisofs>,
+    /// An entry is wrong. What was read before it is there.
+    pub damaged: bool,
+    /// That entry is a part of the link.
+    pub link_damaged: bool,
     link_open: bool,
     component_open: bool,
     name_open: bool,
@@ -26,6 +34,8 @@ pub(super) struct Rock {
 
 #[derive(Clone, Copy)]
 pub(super) struct Zisofs {
+    /// The method is zlib.
+    pub known: bool,
     pub size: u64,
     pub header: u64,
     pub block: u64,
@@ -46,7 +56,28 @@ pub(super) fn sharing(record: &[u8]) -> Option<usize> {
         .then(|| usize::from(a[6]))
 }
 
+/// How many bytes to skip when the mark for that is damaged: none, as in all
+/// known images. `None` when nothing else in the record is an entry.
+pub(super) fn traces(record: &[u8]) -> Option<usize> {
+    let known: [(&[u8; 2], &[u8]); 4] = [
+        (b"PX", &[36, 44]),
+        (b"TF", &[26, 33, 47]),
+        (b"RR", &[5]),
+        (b"CE", &[28]),
+    ];
+    area(record)
+        .windows(4)
+        .any(|entry| {
+            known.iter().any(|(name, lengths)| {
+                entry.starts_with(*name) && lengths.contains(&entry[2]) && entry[3] == 1
+            })
+        })
+        .then_some(0)
+}
+
 impl Rock {
+    /// Read the entries of a record. An error that belongs to one of them is
+    /// noted, and the ones before it are kept.
     pub fn parse(
         ix: &mut Index<'_>,
         volume: Span,
@@ -56,10 +87,25 @@ impl Rock {
         skip: usize,
     ) -> Result<Self, ArchiveError> {
         let mut rock = Self::default();
+        let done = apart(rock.areas(ix, volume, block, base, record, skip))?;
+        rock.damaged = done.is_err();
+        rock.link_damaged |= rock.link_open;
+        Ok(rock)
+    }
+
+    fn areas(
+        &mut self,
+        ix: &mut Index<'_>,
+        volume: Span,
+        block: u64,
+        base: u64,
+        record: &[u8],
+        skip: usize,
+    ) -> Result<(), ArchiveError> {
         let mut bytes = area(record).get(skip..).unwrap_or(&[]).to_vec();
         let mut hops = 0;
         loop {
-            let next = rock.entries(&bytes)?;
+            let next = self.entries(&bytes)?;
             let Some((at, offset, len)) = next else {
                 break;
             };
@@ -75,18 +121,25 @@ impl Rock {
                 .ok_or_else(|| bad("SUSP continuation offset overflow"))?;
             bytes = ix.read(volume.part(start, len)?)?;
         }
-        if rock.link_open || rock.name_open {
+        if self.link_open || self.name_open {
             return Err(bad("incomplete Rock Ridge name or link"));
         }
-        Ok(rock)
+        Ok(())
     }
 
     /// Read one area; return the continuation area it points to.
     fn entries(&mut self, mut a: &[u8]) -> Result<Option<(u64, u64, u64)>, ArchiveError> {
         let mut next = None;
-        while a.len() >= 4 {
+        loop {
+            // macOS puts a zero byte behind an entry of an odd length.
+            let pad = a.iter().take_while(|byte| **byte == 0).count();
+            a = &a[pad..];
+            if a.len() < 4 {
+                break;
+            }
             let len = usize::from(a[2]);
             if len < 4 || len > a.len() {
+                self.link_damaged |= a.starts_with(b"SL");
                 return Err(bad("invalid SUSP entry length"));
             }
             let (entry, rest) = a.split_at(len);
@@ -110,22 +163,27 @@ impl Rock {
                     }
                     self.name_open = flags & 1 != 0;
                 }
-                b"SL" if !d.is_empty() => self.symbolic(d)?,
+                b"SL" if !d.is_empty() => {
+                    let done = self.symbolic(d);
+                    self.link_damaged |= done.is_err();
+                    done?;
+                }
                 b"TF" if !d.is_empty() => self.times(d),
                 b"CL" if d.len() >= 8 => self.child = Some(le32(d, 0)),
                 b"RE" => self.relocated = true,
-                b"ZF" if d.len() >= 12 && &d[..2] == b"pz" => {
+                b"PL" => self.parent = true,
+                // The second version of zisofs has other methods, and sizes of
+                // 64 bits.
+                b"ZF" | b"Z2" if d.len() >= 12 => {
+                    let wide = entry[3] == 2;
                     self.zisofs = Some(Zisofs {
+                        known: matches!(&d[..2], b"pz" | b"PZ"),
                         header: u64::from(d[2]) * 4,
                         block: 1 << d[3].min(30),
-                        size: le32(d, 4),
+                        size: if wide { le64(d, 4) } else { le32(d, 4) },
                     });
                 }
-                b"SF" => {
-                    return Err(ArchiveError::Unsupported(
-                        "ArcForge does not read Rock Ridge sparse files.".into(),
-                    ));
-                }
+                b"SF" => self.sparse = true,
                 _ => {}
             }
         }

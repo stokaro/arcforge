@@ -627,6 +627,30 @@ first. The observer answers Cancel. The capture then closes the options and
 gives the setting its default again. `Extracted Notes` must hold only what
 scene 99 wrote, and the ZIP must be unchanged.
 
+## Previews of damaged files
+
+Scenes **188** and **189** follow scene 171 on every system (#1122, #1129).
+They open `Ferry trip.zip`, which the harness writes after scene 111 from two
+files in `tests/fixtures/previews`.
+[`scripts/generate_preview_fixtures.py`](../scripts/generate_preview_fixtures.py)
+draws both. The scenes select an entry as a click on its row does and show the
+Preview part of the Inspector, where a person sees a file first on each system.
+
+Scene **188** selects `Harbor.jpg`, a picture of 480 × 320 pixels. The file ends
+after two thirds of the rows. The Inspector shows the rows that are there, a
+gray area for the rest, and the line "The file ends too early: N rows are
+missing." above the picture. The validator requires the size of the picture and
+90 to 120 missing rows, because the last blocks may count or not.
+
+Scene **189** selects `Boarding passes.pdf`. It has three pages, and the object
+of the second one is not in the file. The pages are low like tickets, so the
+Inspector has room for two of them, and in a high window for all three. The
+readiness record `damaged_preview` holds the number of pages, and in `pages` an
+entry for each page that is on the screen: `null` if it is drawn, or the reason
+that stands in its place. The validator requires three pages, the first one
+drawn and the reason for the second. If the third is on the screen, it must be
+drawn. Both scenes send no key or mouse input, and the ZIP must be unchanged.
+
 ## Archive conversion review
 
 Scene **119** opens the commented `workspace-demo.zip` and dispatches

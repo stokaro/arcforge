@@ -4,9 +4,9 @@ version = 4
 
 [[package]]
 name = "ab_glyph"
-version = "0.2.32"
+version = "0.2.33"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "01c0457472c38ea5bd1c3b5ada5e368271cb550be7a4ca4a0b4634e9913f6cc2"
+checksum = "b197ad61b81eb8cd7e6feaab2e6c3bbca6c3a6f0ab37555c193658a7ff2bffe9"
 dependencies = [
  "ab_glyph_rasterizer",
  "owned_ttf_parser",
@@ -273,7 +273,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge"
-version = "0.3.0-dev"
+version = "0.4.0-dev"
 dependencies = [
  "arboard",
  "arcforge-core",
@@ -293,7 +293,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-alert-gtk"
-version = "0.3.0-dev"
+version = "0.4.0-dev"
 dependencies = [
  "arcforge-save-name",
  "gdk4-wayland",
@@ -317,7 +317,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-cli"
-version = "0.3.0-dev"
+version = "0.4.0-dev"
 dependencies = [
  "anstyle-query",
  "arcforge-core",
@@ -343,7 +343,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-core"
-version = "0.3.0-dev"
+version = "0.4.0-dev"
 dependencies = [
  "aes",
  "arcforge-asar",
@@ -396,7 +396,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-ffi"
-version = "0.3.0-dev"
+version = "0.4.0-dev"
 dependencies = [
  "arcforge-sdk",
  "tempfile",
@@ -404,7 +404,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-form"
-version = "0.3.0-dev"
+version = "0.4.0-dev"
 dependencies = [
  "zeroize",
 ]
@@ -418,7 +418,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-platform-fs"
-version = "0.3.0-dev"
+version = "0.4.0-dev"
 dependencies = [
  "async-io",
  "futures-lite",
@@ -435,7 +435,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-platform-linux"
-version = "0.3.0-dev"
+version = "0.4.0-dev"
 dependencies = [
  "arcforge-platform-fs",
  "arcforge-save-name",
@@ -456,7 +456,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-platform-macos"
-version = "0.3.0-dev"
+version = "0.4.0-dev"
 dependencies = [
  "arcforge-form",
  "arcforge-save-name",
@@ -476,7 +476,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-platform-windows"
-version = "0.3.0-dev"
+version = "0.4.0-dev"
 dependencies = [
  "arcforge-form",
  "arcforge-save-name",
@@ -492,7 +492,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-preview-windows"
-version = "0.3.0-dev"
+version = "0.4.0-dev"
 dependencies = [
  "arcforge-core",
  "serde_json",
@@ -502,14 +502,14 @@ dependencies = [
 
 [[package]]
 name = "arcforge-quantum"
-version = "0.3.0-dev"
+version = "0.4.0-dev"
 dependencies = [
  "sha2 0.10.9",
 ]
 
 [[package]]
 name = "arcforge-quicklook-macos"
-version = "0.3.0-dev"
+version = "0.4.0-dev"
 dependencies = [
  "arcforge-core",
  "block2 0.6.2",
@@ -548,11 +548,11 @@ dependencies = [
 
 [[package]]
 name = "arcforge-save-name"
-version = "0.3.0-dev"
+version = "0.4.0-dev"
 
 [[package]]
 name = "arcforge-sdk"
-version = "0.3.0-dev"
+version = "0.4.0-dev"
 dependencies = [
  "arcforge-core",
  "crc32fast",
@@ -562,7 +562,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-sfx"
-version = "0.3.0-dev"
+version = "0.4.0-dev"
 dependencies = [
  "crc32fast",
  "sevenz-rust2",
@@ -571,7 +571,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-share-macos"
-version = "0.3.0-dev"
+version = "0.4.0-dev"
 dependencies = [
  "block2 0.6.2",
  "dispatch2",
@@ -582,7 +582,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-shortcuts-macos"
-version = "0.3.0-dev"
+version = "0.4.0-dev"
 dependencies = [
  "arcforge-core",
  "arcforge-sdk",
@@ -594,7 +594,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-spotlight-macos"
-version = "0.3.0-dev"
+version = "0.4.0-dev"
 dependencies = [
  "arcforge-core",
  "tempfile",
@@ -602,21 +602,20 @@ dependencies = [
 
 [[package]]
 name = "arcforge-ui-egui"
-version = "0.3.0-dev"
+version = "0.4.0-dev"
 dependencies = [
  "accesskit_consumer",
  "arcforge-core",
  "arcforge-form",
  "arcforge-platform-fs",
  "arcforge-save-name",
+ "crc32fast",
  "dirs",
  "egui",
  "flate2",
- "fontique",
- "hayro",
- "hayro-font",
  "image",
  "jiff",
+ "memchr",
  "open",
  "png",
  "raw-window-handle",
@@ -627,8 +626,10 @@ dependencies = [
  "tiff",
  "two-face",
  "unicode-segmentation",
+ "uturis-base",
+ "uturis-pdf",
+ "uturis-picture",
  "zeroize",
- "zune-jpeg",
 ]
 
 [[package]]
@@ -661,9 +662,9 @@ checksum = "76a2e8124351fda1ef8aaaa3bbd7ebbcb486bbcd4225aca0aa0d84bb2db8fecb"
 
 [[package]]
 name = "arrayvec"
-version = "0.7.8"
+version = "0.7.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d3fb67a6e08acf24fdeccbac2cb6ac4305825bd1f117462e0e6f2f193345ad56"
+checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
 name = "as-raw-xcb-connection"
@@ -2015,6 +2016,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "caf1079563223d5d59d83c85886a56e586cfd5c1a26292e971a0fa266531ac5a"
 
 [[package]]
+name = "fax"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "70ed8646f3993cad0585c6669ffba6f7e5440a0bfb0a1f16600cae33ce7cf307"
+
+[[package]]
 name = "fdeflate"
 version = "0.3.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2772,22 +2779,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "hayro"
-version = "0.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6bedb47ffdb2c83fcd15defb207cec51560fdc3bb00a69b971d367bb0756a4c5"
-dependencies = [
- "ab_glyph_rasterizer",
- "bytemuck",
- "fearless_simd",
- "hayro-interpret",
- "kurbo",
- "pic-scale",
- "rustc-hash 2.1.3",
- "vello_cpu",
-]
-
-[[package]]
 name = "hayro-ccitt"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2801,38 +2792,6 @@ checksum = "06be914cba56425c59b792fcfbb8af6ffa1e9c75c8bdb0fbca56037459c182e3"
 dependencies = [
  "brotli 8.0.4",
  "hayro-postscript",
-]
-
-[[package]]
-name = "hayro-font"
-version = "0.6.0"
-dependencies = [
- "bitflags 2.13.2",
- "hayro-cmap",
- "hayro-syntax",
- "kurbo",
- "phf 0.13.1",
- "rustc-hash 2.1.3",
- "siphasher",
- "skrifa 0.50.0",
-]
-
-[[package]]
-name = "hayro-interpret"
-version = "0.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dfbe7770c59913e595be4ac3b3b05b1330d3dd9a36506f79aa38f6d42bf87d5b"
-dependencies = [
- "bitflags 2.13.2",
- "hayro-cmap",
- "hayro-font",
- "hayro-postscript",
- "hayro-syntax",
- "kurbo",
- "moxcms",
- "rustc-hash 2.1.3",
- "siphasher",
- "smallvec",
 ]
 
 [[package]]
@@ -2859,21 +2818,6 @@ name = "hayro-postscript"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bc2d80da85f31c3fdc0366431f44cfd645a9da1e242ed1f4a61f213d9765660f"
-
-[[package]]
-name = "hayro-syntax"
-version = "0.10.0"
-dependencies = [
- "hayro-ccitt",
- "hayro-jbig2",
- "hayro-jpeg2000",
- "memchr",
- "miniz_oxide 0.8.9",
- "rustc-hash 2.1.3",
- "smallvec",
- "zlib-rs",
- "zune-jpeg",
-]
 
 [[package]]
 name = "heck"
@@ -3202,9 +3146,9 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "kurbo"
-version = "0.13.1"
+version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4b60dfc32f652b926df6192e55525b16d186c69d47876c3ead4da5cc9f8450e2"
+checksum = "d81955189231c3ba88324091588384f55ff31b2b651958892675a852cc0237ed"
 dependencies = [
  "arrayvec",
  "euclid",
@@ -3338,6 +3282,9 @@ name = "lzma-rust2"
 version = "0.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20067898f0c218545f6e00c366a15d9e266ef4214de13dd68923f4d57a62ce9f"
+dependencies = [
+ "sha2 0.11.3",
+]
 
 [[package]]
 name = "lzxd"
@@ -3979,9 +3926,9 @@ dependencies = [
 
 [[package]]
 name = "owned_ttf_parser"
-version = "0.25.1"
+version = "0.25.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "36820e9051aca1014ddc75770aab4d68bc1e9e632f0f5627c4086bc216fb583b"
+checksum = "9940e65afd456f5d960fb31337ddc19f3ab0d29683527145bde9b68d6a1cf17f"
 dependencies = [
  "ttf-parser",
 ]
@@ -5214,7 +5161,7 @@ version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b63feaf3343d35b6ca4d50483f94843803b0f51634937cc2ec519fc32232bc52"
 dependencies = [
- "fax",
+ "fax 0.2.7",
  "flate2",
  "half",
  "quick-error",
@@ -5485,6 +5432,106 @@ name = "unicode-width"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
+
+[[package]]
+name = "uturis-base"
+version = "0.0.0"
+source = "git+https://github.com/stokaro/uturis?rev=1d0c60c93c4e2da6953eb9c3a3038af279263d46#1d0c60c93c4e2da6953eb9c3a3038af279263d46"
+
+[[package]]
+name = "uturis-hayro"
+version = "0.10.0"
+source = "git+https://github.com/stokaro/uturis?rev=1d0c60c93c4e2da6953eb9c3a3038af279263d46#1d0c60c93c4e2da6953eb9c3a3038af279263d46"
+dependencies = [
+ "ab_glyph_rasterizer",
+ "bytemuck",
+ "fearless_simd",
+ "kurbo",
+ "pic-scale",
+ "rustc-hash 2.1.3",
+ "uturis-hayro-interpret",
+ "vello_cpu",
+]
+
+[[package]]
+name = "uturis-hayro-font"
+version = "0.6.0"
+source = "git+https://github.com/stokaro/uturis?rev=1d0c60c93c4e2da6953eb9c3a3038af279263d46#1d0c60c93c4e2da6953eb9c3a3038af279263d46"
+dependencies = [
+ "bitflags 2.13.2",
+ "hayro-cmap",
+ "kurbo",
+ "phf 0.13.1",
+ "rustc-hash 2.1.3",
+ "siphasher",
+ "skrifa 0.50.0",
+ "uturis-hayro-syntax",
+]
+
+[[package]]
+name = "uturis-hayro-interpret"
+version = "0.10.0"
+source = "git+https://github.com/stokaro/uturis?rev=1d0c60c93c4e2da6953eb9c3a3038af279263d46#1d0c60c93c4e2da6953eb9c3a3038af279263d46"
+dependencies = [
+ "bitflags 2.13.2",
+ "hayro-cmap",
+ "hayro-postscript",
+ "kurbo",
+ "moxcms",
+ "rustc-hash 2.1.3",
+ "siphasher",
+ "smallvec",
+ "uturis-hayro-font",
+ "uturis-hayro-syntax",
+]
+
+[[package]]
+name = "uturis-hayro-syntax"
+version = "0.10.0"
+source = "git+https://github.com/stokaro/uturis?rev=1d0c60c93c4e2da6953eb9c3a3038af279263d46#1d0c60c93c4e2da6953eb9c3a3038af279263d46"
+dependencies = [
+ "hayro-ccitt",
+ "hayro-jbig2",
+ "hayro-jpeg2000",
+ "memchr",
+ "miniz_oxide 0.8.9",
+ "rustc-hash 2.1.3",
+ "smallvec",
+ "zlib-rs",
+ "zune-jpeg",
+]
+
+[[package]]
+name = "uturis-pdf"
+version = "0.0.0"
+source = "git+https://github.com/stokaro/uturis?rev=1d0c60c93c4e2da6953eb9c3a3038af279263d46#1d0c60c93c4e2da6953eb9c3a3038af279263d46"
+dependencies = [
+ "fontique",
+ "skrifa 0.50.0",
+ "uturis-base",
+ "uturis-hayro",
+ "uturis-hayro-font",
+ "uturis-hayro-syntax",
+]
+
+[[package]]
+name = "uturis-picture"
+version = "0.0.0"
+source = "git+https://github.com/stokaro/uturis?rev=1d0c60c93c4e2da6953eb9c3a3038af279263d46#1d0c60c93c4e2da6953eb9c3a3038af279263d46"
+dependencies = [
+ "fax 0.3.0",
+ "flate2",
+ "gif",
+ "image",
+ "image-webp",
+ "lzma-rust2",
+ "png",
+ "ruzstd",
+ "tiff",
+ "uturis-base",
+ "weezl",
+ "zune-jpeg",
+]
 
 [[package]]
 name = "uuid"
@@ -6374,7 +6421,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.3.0-dev"
+version = "0.4.0-dev"
 dependencies = [
  "arcforge-zip",
  "cbindgen",

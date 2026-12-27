@@ -47,19 +47,21 @@ fn a_guest_sector_can_contain_an_unrelated_cookie() {
 }
 
 #[test]
-fn qcow_spare_l1_entries_must_be_unmapped() {
+fn qcow_tables_behind_the_end_of_the_disk_are_not_part_of_it() {
     let mut data = image(V3);
     data[36..40].copy_from_slice(&2u32.to_be_bytes());
     let temp = Folder::new();
     let doc = open(&temp.write("spare", &data), &budget(), None).unwrap();
     assert!(read_entry(&doc, 0).unwrap() == disk());
+    // Older versions of QEMU kept the state of a machine there.
     data.copy_within(196608..196616, 196616);
-    refused(&data, "past", false);
+    let doc = open(&temp.write("spare", &data), &budget(), None).unwrap();
+    assert!(read_entry(&doc, 0).unwrap() == disk());
 }
 
 #[test]
 fn qcow_malformed_backing_names_are_distinct_from_a_missing_parent() {
-    for (offset, n) in [(0, 8), (128, 0), (u64::MAX, 8), (8, 1)] {
+    for (offset, n) in [(128, 2000), (u64::MAX, 8), (8, 1)] {
         let mut data = image(V3);
         data[8..16].copy_from_slice(&u64::to_be_bytes(offset));
         data[16..20].copy_from_slice(&u32::to_be_bytes(n));
@@ -118,7 +120,7 @@ fn monolithic_sparse_vmware_image_reads_the_same_file() {
 }
 
 #[test]
-fn vmdk_cross_checks_both_tables_and_rejects_other_extents() {
+fn vmdk_cross_checks_both_tables_and_needs_no_name() {
     let original = image(VMDK);
     let at = |s: &str| {
         original
@@ -128,17 +130,20 @@ fn vmdk_cross_checks_both_tables_and_rejects_other_extents() {
     };
     let mut b = original.clone();
     b[at("parentCID=") + 10] = b'1';
-    refused(&b, "parent", true);
+    refused(&b, "parent", false);
+    // The one extent is in the file itself, whatever name it had.
     let mut b = original.clone();
     let p = at("vmdk-sparse");
     b[p..p + 2].copy_from_slice(b"d/");
-    refused(&b, "extent", true);
-    let mut b = original.clone();
     b[72] = 1;
-    refused(&b, "unclean", true);
+    let temp = Folder::new();
+    let doc = open(&temp.write("renamed", &b), &budget(), None).unwrap();
+    assert!(read_entry(&doc, 0).unwrap() == disk());
+    assert!(doc.warnings.iter().any(|w| w.contains("not closed")));
     let mut b = original.clone();
     b[22 * 512] ^= 1;
-    refused(&b, "table", false);
+    let doc = open(&temp.write("copies", &b), &budget(), None).unwrap();
+    assert!(doc.warnings.iter().any(|w| w.contains("copies")));
     let mut b = original.clone();
     for slot in [22 * 512, 27 * 512] {
         b.copy_within(slot..slot + 4, slot + 64);
@@ -256,7 +261,8 @@ fn vmdk_parent_identifier_must_be_hex() {
 fn vmdk_extent_must_match_the_header_sector_count() {
     let mut b = image(VMDK);
     let at = b.windows(5).position(|s| s == b"16384").unwrap();
-    b[at + 4] = b'3';
+    // A grain less. Inside the last grain the size can differ.
+    b[at..at + 5].copy_from_slice(b"16256");
     refused(&b, "extent", false);
 }
 
@@ -436,20 +442,28 @@ fn vhd_validates_both_footers_header_and_all_allocated_ranges() {
 }
 
 #[test]
-fn qcow_refuses_incomplete_backing_chains_and_cross_links() {
+fn qcow_names_a_missing_backing_file_and_refuses_cross_links() {
     for sample in [QCOW, V2, V3] {
         let mut b = image(sample);
-        b[8..16].copy_from_slice(&128u64.to_be_bytes());
+        b[8..16].copy_from_slice(&2048u64.to_be_bytes());
         b[16..20].copy_from_slice(&8u32.to_be_bytes());
-        b[128..136].copy_from_slice(b"prev.img");
-        refused(&b, "backing", true);
+        b[2048..2056].copy_from_slice(b"prev.img");
+        let temp = Folder::new();
+        assert!(matches!(
+            open(&temp.write("disk", &b), &budget(), None),
+            Err(ArchiveError::MissingSidecar { reference, .. }) if reference == "prev.img"
+        ));
     }
     let mut b = image(V2);
     b.copy_within(16384..16392, 16392);
     refused(&b, "overlap", false);
+    // Reference counts are for programs that write.
     let mut b = image(V3);
     b[131072 + 8..131072 + 10].fill(0);
-    refused(&b, "reference", false);
+    let temp = Folder::new();
+    let doc = open(&temp.write("counts", &b), &budget(), None).unwrap();
+    assert!(read_entry(&doc, 0).unwrap() == disk());
+    assert!(doc.warnings.iter().any(|w| w.contains("reference counts")));
     let mut b = image(V2);
     b[40..48].copy_from_slice(&u64::MAX.to_be_bytes());
     refused(&b, "table", false);

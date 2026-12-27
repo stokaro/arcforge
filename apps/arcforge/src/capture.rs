@@ -1943,6 +1943,18 @@ fn scene_metadata(
                 "default_button": alert.default_button,
             });
         }
+        ReadyScene::DamagedPreview(preview) => {
+            value["archive_open"] = json!(true);
+            value["archive_name"] = json!(preview.archive_name);
+            value["snapshot_id"] = json!(preview.snapshot_id);
+            value["selected_entry_name"] = json!(preview.selected_entry);
+            value["preview_image_size"] = json!(preview.image_size);
+            value["damaged_preview"] = json!({
+                "note": preview.note,
+                "page_count": preview.page_count,
+                "pages": preview.pages,
+            });
+        }
         ReadyScene::ConversionReview { snapshot_id, alert } => {
             value["archive_open"] = json!(true);
             value["archive_name"] = json!("workspace-demo.zip");
@@ -2799,6 +2811,46 @@ mod tests {
         assert_eq!(value["snapshot_id"], "finder");
         assert_eq!(value["metadata_question"]["default_button"], "Leave Out");
         assert_eq!(value["metadata_question"]["actions"][1], "Keep as ._ Files");
+    }
+
+    #[test]
+    fn the_damaged_previews_record_the_note_and_the_place_of_each_page() {
+        use arcforge_ui_egui::native_capture::ReadyDamagedPreview;
+        let context = egui::Context::default();
+        let picture = ReadyDamagedPreview {
+            snapshot_id: "ferry".into(),
+            archive_name: "Ferry trip.zip".into(),
+            selected_entry: "Harbor.jpg".into(),
+            image_size: Some([480, 320]),
+            note: Some("The file ends too early: 104 rows are missing.".into()),
+            page_count: None,
+            pages: Vec::new(),
+        };
+        let document = ReadyDamagedPreview {
+            selected_entry: "Boarding passes.pdf".into(),
+            image_size: None,
+            note: None,
+            page_count: Some(3),
+            pages: vec![None, Some("This page cannot be shown.".into()), None],
+            ..picture.clone()
+        };
+        let ready = ReadyScene::DamagedPreview(picture);
+        let value = scene_metadata(Scene::DamagedPicture, &ready, &context, None);
+        assert_eq!(value["scene"], "188-damaged-picture");
+        assert_eq!(value["selected_entry_name"], "Harbor.jpg");
+        assert_eq!(value["preview_image_size"], json!([480, 320]));
+        assert_eq!(
+            value["damaged_preview"]["note"],
+            "The file ends too early: 104 rows are missing."
+        );
+        let ready = ReadyScene::DamagedPreview(document);
+        let value = scene_metadata(Scene::DamagedPdf, &ready, &context, None);
+        assert_eq!(value["scene"], "189-damaged-pdf");
+        assert_eq!(value["damaged_preview"]["page_count"], 3);
+        assert_eq!(
+            value["damaged_preview"]["pages"],
+            json!([null, "This page cannot be shown.", null])
+        );
     }
 
     #[test]
