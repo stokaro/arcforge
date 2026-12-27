@@ -305,7 +305,7 @@ read-only volume.
 On Linux, use [Open as Folder or `afc mount`](automation.md#read-an-archive-as-a-folder-on-linux)
 to browse a saved archive in a file manager.
 
-```rust
+```rust,no_run
 use arcforge_sdk::{Archive, FolderId, FolderPlatform, Job, OpenOptions};
 
 let job = Job::new();

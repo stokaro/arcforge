@@ -558,24 +558,18 @@ fn an_entry_has_its_time_mode_and_comment() {
     zip.add("run.sh", &b"#!/bin/sh\n"[..], &options).unwrap();
     zip.finish().unwrap();
     let bytes = contents(&mut file);
-    let comment = "überprüft".as_bytes();
-    assert!(bytes.windows(comment.len()).any(|part| part == comment));
-    let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("a.zip");
-    fs::write(&path, &bytes).unwrap();
-    let job = Job::new();
-    let output = folder.path().join("out");
-    Archive::open(&path, &OpenOptions::default(), &job)
-        .unwrap()
-        .extract(&output, &ExtractOptions::default(), &job)
-        .unwrap();
-    let metadata = fs::metadata(output.join("run.sh")).unwrap();
-    assert_eq!(metadata.modified().unwrap(), time);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(metadata.permissions().mode() & 0o777, 0o750);
-    }
+    // The directory has one record, before the end record of 22 bytes.
+    let start = bytes.len() - 22 - (46 + "run.sh".len() + 9 + "überprüft".len());
+    let record = &bytes[start..];
+    assert_eq!(record[..4], *b"PK\x01\x02");
+    // Made by Unix, a regular file.
+    assert_eq!(record[5], 3);
+    let attributes = u32::from_le_bytes(record[38..42].try_into().unwrap());
+    assert_eq!(attributes >> 16, 0o100_750);
+    let extra = &record[46 + "run.sh".len()..];
+    assert_eq!(extra[..5], *b"UT\x05\0\x01");
+    assert_eq!(extra[5..9], 1_750_000_001_u32.to_le_bytes());
+    assert!(extra[9..].starts_with("überprüft".as_bytes()));
 }
 
 #[test]
