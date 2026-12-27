@@ -513,9 +513,12 @@ fn open_part_or_file(
     let (offered, count) = (split_interpretation(&joined), joined.joined_parts());
     // Behind a complete archive no file is a part of it.
     let is_apart = end == End::Here
-        || alone.is_some()
-            && part.index > 0
-            && part.follows_a_whole_file(&aside, &joined, request)?;
+        || match &alone {
+            Some(alone) if part.index > 0 => {
+                part.follows_a_whole_file(&aside, alone.is_ok(), &joined, request)?
+            }
+            _ => false,
+        };
     let alone = match alone {
         Some(alone) if is_apart => {
             return alone.map(|alone| offer(beside_others(alone, count), Some(offered)));
@@ -617,6 +620,8 @@ impl Part {
     /// The most that is read or decoded to find an end.
     const LOOKED_AT: u64 = 64 << 20;
     const DECODED: u64 = 1 << 30;
+    /// Readers of archives that have their list or a mark at the end.
+    const WITH_END: [&'static str; 4] = ["zip-rs", "sevenz-rust2", "tar-rs", "rars"];
 
     fn of(joined: &super::JoinedSource, split: &super::SplitName) -> Self {
         Self::at(
@@ -660,8 +665,7 @@ impl Part {
         }
         match alone.capabilities().provider.as_str() {
             STREAM_PROVIDER => return self.end_of_stream(alone, joined, request),
-            // The list is at the end, or opening goes through all of the file.
-            "zip-rs" | "sevenz-rust2" | "tar-rs" | "rars" => return Ok(End::Here),
+            provider if Self::WITH_END.contains(&provider) => return Ok(End::Here),
             _ => {}
         }
         let end = alone
@@ -796,10 +800,13 @@ impl Part {
     }
 
     /// Whether the first file of the set is a complete archive, so that the
-    /// others are files of their own.
+    /// others are files of their own. This one is an archive or not: a disk
+    /// image can have all of its files in the first part, and only empty space
+    /// in the others.
     fn follows_a_whole_file(
         self,
         open: &dyn Fn(&Path) -> Result<ArchiveSnapshot, ArchiveError>,
+        is_archive: bool,
         joined: &super::JoinedSource,
         request: &OpenRequest<'_>,
     ) -> Result<bool, ArchiveError> {
@@ -821,11 +828,14 @@ impl Part {
             Err(ArchiveError::Cancelled) => return Err(ArchiveError::Cancelled),
             Err(_) => return Ok(false),
         };
-        // Nothing says where these end, so the first part looks complete.
-        let has_end = !matches!(
-            first_file.capabilities().format.id.as_str(),
-            "cd-sectors" | "uefi" | "mbox"
-        );
+        let capabilities = first_file.capabilities();
+        let has_end = if is_archive {
+            // Nothing says where these end, so the first part looks complete.
+            !matches!(capabilities.format.id.as_str(), "cd-sectors" | "uefi" | "mbox")
+        } else {
+            let provider = capabilities.provider.as_str();
+            provider == STREAM_PROVIDER || Self::WITH_END.contains(&provider)
+        };
         Ok(has_end && first.end(&first_file, joined, request)? == End::Here)
     }
 

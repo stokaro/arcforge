@@ -393,6 +393,28 @@ fn a_set_with_a_damaged_item_is_joined() {
     }
 }
 
+/// All files of a disk image can be in its first part. The others are no
+/// archives then, and belong to it all the same.
+#[test]
+fn the_empty_end_of_an_image_belongs_to_it() {
+    use std::io::Read as _;
+    let mut image = Vec::new();
+    let packed = include_bytes!("../../../../../../tests/fixtures/disk/fat16.img.gz");
+    flate2::read::GzDecoder::new(&packed[..])
+        .read_to_end(&mut image)
+        .unwrap();
+    let folder = Folder::new();
+    let wanted = open(&folder.write("whole", &image), &budget(), None).unwrap();
+    let names = ["disk.001", "disk.002", "disk.003"];
+    for (name, part) in names.iter().zip(image.chunks(image.len().div_ceil(3))) {
+        folder.write(name, part);
+    }
+    for name in names {
+        let doc = open(&folder.0.join(name), &budget(), None).unwrap();
+        assert_eq!(paths(&doc), paths(&wanted), "{name}");
+    }
+}
+
 /// Numbers from one with three digits are also the names of the disks of a set.
 #[test]
 fn a_complete_archive_with_a_number_opens_alone() {
