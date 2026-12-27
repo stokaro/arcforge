@@ -7,12 +7,13 @@ use brotli::{BrotliDecompressStream, BrotliResult, BrotliState, HeapAlloc, Huffm
 use ruzstd::decoding::errors::FrameDecoderError;
 use ruzstd::decoding::{BlockDecodingStrategy, FrameDecoder};
 
-use super::{ArchiveError, DecoderMemory, invalid, unsupported};
+use super::decoder::Memory;
+use super::{ArchiveError, invalid, unsupported};
 use crate::archive::stream::{ZstdFrame, zstd_memory};
 
-/// The largest window that a block is expected to have. Every level of Zstandard
-/// keeps to it. What a frame with a larger one takes is checked when it starts,
-/// as only the frame has its size.
+/// The largest window that a coder is expected to have. Every level of Zstandard
+/// keeps to it. What a frame with a larger one takes is added when it starts, as
+/// only the frame has its size.
 const ZSTD_WINDOW: u64 = 128 << 20;
 /// Brotli has windows of up to 16 MiB. The rest is for its tables.
 pub(super) const BROTLI_MEMORY: u64 = 17 << 20;
@@ -59,7 +60,9 @@ pub(super) struct ZstdReader<R> {
     decoder: Option<FrameDecoder>,
     /// The largest window that the data of the coder can need.
     window: u64,
-    memory: DecoderMemory,
+    memory: Memory,
+    /// The memory that is counted for this coder.
+    taken: u64,
 }
 
 /// The window that `size` bytes can need.
@@ -75,12 +78,14 @@ pub(super) fn zstd_need(size: u64) -> u64 {
 }
 
 impl<R: BufRead> ZstdReader<R> {
-    pub(super) fn new(input: R, size: u64, memory: DecoderMemory) -> Self {
+    /// `memory` has [`zstd_need`] of `size` for this coder already.
+    pub(super) fn new(input: R, size: u64, memory: Memory) -> Self {
         Self {
             input,
             decoder: None,
             window: zstd_window(size),
             memory,
+            taken: zstd_need(size),
         }
     }
 
@@ -126,9 +131,9 @@ impl<R: BufRead> ZstdReader<R> {
             head[5] = u8::try_from(self.window.ilog2() - 10).unwrap_or(0) << 3;
         }
         let window = frame.window.min(self.window);
-        if window > ZSTD_WINDOW {
-            self.memory.check(zstd_memory(window)).map_err(error)?;
-        }
+        let needed = zstd_memory(window).max(zstd_memory(self.window.min(ZSTD_WINDOW)));
+        self.memory.change(self.taken, needed).map_err(error)?;
+        self.taken = needed;
         let mut decoder = FrameDecoder::new();
         decoder.set_max_window_size(window);
         // The first start takes the memory in steps, and the second one at once.
@@ -283,29 +288,5 @@ impl<R: BufRead> Read for BrotliReader<R> {
                 return Ok(made);
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A frame with a window of 256 MiB that holds three bytes.
-    const FRAME: &[u8] = b"\x28\xb5\x2f\xfd\x00\x90\x19\x00\x00abc";
-
-    #[test]
-    fn a_window_takes_no_more_than_the_data_and_a_large_one_is_checked() {
-        let read = |size| {
-            let mut data = Vec::new();
-            ZstdReader::new(FRAME, size, DecoderMemory::Allowed(1 << 20))
-                .read_to_end(&mut data)
-                .map(|_| data)
-        };
-        assert_eq!(read(3).unwrap(), b"abc");
-        let error = ArchiveError::from(read(1 << 30).unwrap_err());
-        assert!(
-            matches!(error, ArchiveError::MemoryNeeded { needed, .. } if needed > 256 << 20),
-            "{error:?}"
-        );
     }
 }

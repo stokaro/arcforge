@@ -4,7 +4,7 @@
 //! rules, and records that the parser skips are found: a save would lose
 //! them.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::rc::Rc;
@@ -14,10 +14,11 @@ use sevenz_rust2::Archive;
 use sha2::{Digest, Sha256};
 
 use super::aes::Password;
-use super::decoder::{PackedSource, Stage};
+use super::decoder::{Budget, PackedSource, Stage};
 use super::{
     BudgetReader, HEADER_BYTES, Header, SevenZipProvider, header_memory, header_memory_error,
-    header_need, invalid, layout, parser_memory, u32_field, u64_field, unsupported,
+    header_need, invalid, layout, metadata_budget, parser_memory, u32_field, u64_field,
+    unsupported,
 };
 use crate::archive::{
     ArchiveError, ArchiveLimits, ArchiveProvider, OpenPhase, OpenProgress, OpenProgressSink,
@@ -473,6 +474,10 @@ impl Read for HeaderReader<'_> {
 /// The packed streams of a header, and where the last read of them ended.
 struct HeaderSource<'a, 'b>(Rc<RefCell<(&'a mut HeaderReader<'b>, Option<u64>)>>);
 
+/// The most that the methods of a packed header may give each other in work
+/// that the user did not start. A header of that work has at most 2 MiB.
+const BETWEEN: u64 = 64 << 20;
+
 impl Clone for HeaderSource<'_, '_> {
     fn clone(&self) -> Self {
         Self(Rc::clone(&self.0))
@@ -488,6 +493,10 @@ impl PackedSource for HeaderSource<'_, '_> {
         let count = input.read(output)?;
         *end = Some(offset + count as u64);
         Ok(count)
+    }
+
+    fn check(&self) -> io::Result<()> {
+        self.0.borrow().0.input.check().map_err(io::Error::other)
     }
 }
 
@@ -598,7 +607,13 @@ fn decode(
     header_memory(limits).check(header_need(block.size, memory, limits))?;
     input.total = input.total.saturating_add(block.packed_size);
     let input = HeaderSource(Rc::new(RefCell::new((input, None))));
-    let mut decoder = Stage::new(&spec, &input, password, header_memory(limits), None)?;
+    let between = metadata_budget(limits).map_or(u64::MAX, |_| BETWEEN);
+    let budget = Budget::new(
+        &Rc::new(Cell::new(u64::MAX)),
+        &Rc::new(Cell::new(between)),
+        header_memory(limits),
+    );
+    let mut decoder = Stage::new(&spec, &input, password, &budget)?;
     let header = Pieces::read(&mut decoder, block.size).map_err(super::decoder_error)?;
     let crc = block.crc.or(file.has_crc.then_some(file.crc as u32));
     if crc.is_some_and(|crc| crc != header.crc) {

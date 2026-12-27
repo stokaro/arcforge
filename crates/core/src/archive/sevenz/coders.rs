@@ -5,7 +5,7 @@
 use sevenz_rust2::{Block, Coder, EncoderMethod};
 
 use super::forks::{BROTLI_MEMORY, zstd_need};
-use super::{ArchiveError, invalid, u32_field, unsupported};
+use super::{ArchiveError, invalid, unsupported};
 
 /// The most coders of a block. 7-Zip makes up to nine: BCJ2 with a method and
 /// AES for each of its streams.
@@ -56,52 +56,40 @@ pub(super) fn window(dictionary: u32, size: u64) -> u32 {
 
 impl Method {
     fn of(coder: &Coder) -> Result<Self, ArchiveError> {
+        // Some writers add bytes that say nothing, as py7zr does for PPMd.
         let method = match (coder.encoder_method_id(), coder.properties()) {
-            (EncoderMethod::ID_COPY, []) => Self::Stored,
-            (EncoderMethod::ID_LZMA, [properties, size @ ..]) if size.len() == 4 => {
-                let size = u32_field(size);
-                Self::Lzma {
-                    dictionary: size,
-                    properties: *properties,
-                }
-            }
-            (EncoderMethod::ID_LZMA2, [property @ 0..=39]) => {
+            (EncoderMethod::ID_COPY, _) => Self::Stored,
+            (EncoderMethod::ID_LZMA, [properties, a, b, c, d, ..]) => Self::Lzma {
+                dictionary: u32::from_le_bytes([*a, *b, *c, *d]),
+                properties: *properties,
+            },
+            (EncoderMethod::ID_LZMA2, [property @ 0..=39, ..]) => {
                 let property = u32::from(*property);
                 let size = (2 | (property & 1)) << (property / 2 + 11);
                 Self::Lzma2 { dictionary: size }
             }
             // 4 GiB less one byte, the largest LZMA2 dictionary.
-            (EncoderMethod::ID_LZMA2, [40]) => Self::Lzma2 {
+            (EncoderMethod::ID_LZMA2, [40, ..]) => Self::Lzma2 {
                 dictionary: u32::MAX,
             },
-            (EncoderMethod::ID_BZIP2, []) => Self::Bzip2,
-            (EncoderMethod::ID_DEFLATE, []) => Self::Deflate,
-            (EncoderMethod::ID_DEFLATE64, []) => Self::Deflate64,
-            (EncoderMethod::ID_PPMD, [order, memory @ ..])
-                if memory.len() == 4
-                    && (ppmd_rust::PPMD7_MIN_ORDER..=ppmd_rust::PPMD7_MAX_ORDER)
-                        .contains(&u32::from(*order))
+            (EncoderMethod::ID_BZIP2, _) => Self::Bzip2,
+            (EncoderMethod::ID_DEFLATE, _) => Self::Deflate,
+            (EncoderMethod::ID_DEFLATE64, _) => Self::Deflate64,
+            (EncoderMethod::ID_PPMD, [order, a, b, c, d, ..])
+                if (ppmd_rust::PPMD7_MIN_ORDER..=ppmd_rust::PPMD7_MAX_ORDER)
+                    .contains(&u32::from(*order))
                     && (ppmd_rust::PPMD7_MIN_MEM_SIZE..=ppmd_rust::PPMD7_MAX_MEM_SIZE)
-                        .contains(&u32_field(memory)) =>
+                        .contains(&u32::from_le_bytes([*a, *b, *c, *d])) =>
             {
                 Self::Ppmd {
                     order: u32::from(*order),
-                    memory: u32_field(memory),
+                    memory: u32::from_le_bytes([*a, *b, *c, *d]),
                 }
             }
             // The properties are the version and the level of the encoder.
             (EncoderMethod::ID_ZSTD, _) => Self::Zstd,
             (EncoderMethod::ID_BROTLI, _) => Self::Brotli,
-            (
-                EncoderMethod::ID_LZMA
-                | EncoderMethod::ID_LZMA2
-                | EncoderMethod::ID_COPY
-                | EncoderMethod::ID_BZIP2
-                | EncoderMethod::ID_DEFLATE
-                | EncoderMethod::ID_DEFLATE64
-                | EncoderMethod::ID_PPMD,
-                _,
-            ) => {
+            (EncoderMethod::ID_LZMA | EncoderMethod::ID_LZMA2 | EncoderMethod::ID_PPMD, _) => {
                 return Err(invalid("invalid compression properties"));
             }
             (id, _) => {
@@ -234,14 +222,11 @@ impl Filter {
             EncoderMethod::ID_BCJ_RISCV => Branch::RiscV,
             EncoderMethod::ID_DELTA => {
                 return Some(match coder.properties() {
-                    [distance] => Ok(Self::Delta {
+                    [distance, ..] => Ok(Self::Delta {
                         distance: u16::from(*distance) + 1,
                     }),
-                    _ => Err(invalid("invalid Delta filter properties")),
+                    [] => Err(invalid("invalid Delta filter properties")),
                 });
-            }
-            id::SWAP2 | id::SWAP4 if !coder.properties().is_empty() => {
-                return Some(Err(invalid("invalid Swap filter properties")));
             }
             id::SWAP2 => return Some(Ok(Self::Swap { unit: 2 })),
             id::SWAP4 => return Some(Ok(Self::Swap { unit: 4 })),
@@ -249,7 +234,7 @@ impl Filter {
         };
         let start = match coder.properties() {
             [] => 0,
-            start if start.len() == 4 => u32_field(start),
+            [a, b, c, d, ..] => u32::from_le_bytes([*a, *b, *c, *d]),
             _ => {
                 let name = Self::Branch { branch, start: 0 }.name();
                 return Some(Err(invalid(&format!("invalid {name} filter properties"))));
@@ -497,6 +482,22 @@ impl BlockDecoderSpec {
         total
     }
 
+    /// How many bytes the methods below other methods give in all.
+    pub(super) fn between(&self) -> u64 {
+        fn sum(node: &Node, below: bool) -> u64 {
+            let own = matches!(node.kind, Kind::Method { .. });
+            let inputs = node.inputs().iter().enumerate();
+            let rest = inputs.filter_map(|(index, input)| {
+                // The last stream of BCJ2 has no byte of the data.
+                let packed = own || matches!(node.kind, Kind::Bcj2(_)) && index == 3;
+                input.node().map(|node| sum(node, below || packed))
+            });
+            let given = if own && below { node.size } else { 0 };
+            rest.fold(given, u64::saturating_add)
+        }
+        sum(&self.root, false)
+    }
+
     /// How many bytes can be decoded ahead of the data that is given.
     pub(super) fn lookahead(&self) -> u64 {
         let mut total = 0_u64;
@@ -537,9 +538,6 @@ impl Graph<'_> {
         let kind = if id == EncoderMethod::ID_BCJ2 {
             if coder.num_in_streams() != 4 {
                 return Err(invalid("BCJ2 without four streams"));
-            }
-            if !coder.properties().is_empty() {
-                return Err(invalid("invalid BCJ2 properties"));
             }
             Kind::Bcj2([
                 self.input(first)?,
