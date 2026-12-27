@@ -27,7 +27,7 @@ use super::super::{
 use super::{
     Binding, BlockDecoderSpec, BlockLayout, BudgetReader, Session, SourceStamp,
     aes::Password,
-    decoder::{Allowance, PackedSource, Stage},
+    decoder::{Allowance, Budget, PackedSource, Stage},
     invalid, kind, unsupported,
 };
 
@@ -109,6 +109,10 @@ impl Session {
             totals: StreamTotals::default(),
             decoded: 0,
             decoded_remaining: Rc::new(Cell::new(limits.max_total_bytes)),
+            // Such bytes are packed ones for one method and data for another.
+            between_remaining: Rc::new(Cell::new(
+                limits.max_total_bytes.saturating_add(packed_limit),
+            )),
             failure: None,
             damaged_block: None,
             ended_damaged: false,
@@ -528,16 +532,18 @@ impl ArchiveSession for Session {
         // The packed bytes to the entry's end, in proportion to the block,
         // with one read chunk of slack: the packed limit and the read limit
         // hold them, and the read limit also the header read again.
-        let packed = if layout.size == 0 {
-            layout.packed_size
-        } else {
-            let share = u128::from(layout.packed_size) * u128::from(decoded.min(layout.size))
-                / u128::from(layout.size);
-            (share as u64)
-                .saturating_add(CHUNK_BYTES as u64)
-                .min(layout.packed_size)
+        let share = |bytes: u64| {
+            if layout.size == 0 {
+                return bytes;
+            }
+            let share =
+                u128::from(bytes) * u128::from(decoded.min(layout.size)) / u128::from(layout.size);
+            (share as u64).saturating_add(CHUNK_BYTES as u64).min(bytes)
         };
-        packed <= limits.max_preview_compressed_bytes
+        let packed = share(layout.packed_size);
+        let between = (layout.decoder.as_ref()).map_or(0, BlockDecoderSpec::between);
+        share(between) <= limits.max_preview_compressed_bytes
+            && packed <= limits.max_preview_compressed_bytes
             && self.opened_read.saturating_add(packed) <= limits.max_read_bytes
     }
 
@@ -706,15 +712,10 @@ impl<'a> BlockFiles<'a> {
         memory: DecoderMemory,
     ) -> Result<Self, ArchiveError> {
         let layout = &session.blocks[block];
-        let cursor = Cursor::start(
-            block,
-            layout,
-            input,
-            &Rc::new(Cell::new(u64::MAX)),
-            memory,
-            key,
-        )
-        .map_err(|error| Self::failure(layout, error))?;
+        let unlimited = Rc::new(Cell::new(u64::MAX));
+        let budget = Budget::new(&unlimited, &unlimited, memory);
+        let cursor = Cursor::start(block, layout, input, &budget, key)
+            .map_err(|error| Self::failure(layout, error))?;
         let mut files = Self {
             session,
             layout,
@@ -861,6 +862,10 @@ impl PackedSource for SharedInput {
         input.reader.borrow_mut().seek(SeekFrom::Start(offset))?;
         input.read(output)
     }
+
+    fn check(&self) -> io::Result<()> {
+        self.reader.borrow().check().map_err(io::Error::other)
+    }
 }
 
 struct Cursor {
@@ -879,19 +884,16 @@ impl Cursor {
         block_index: usize,
         layout: &BlockLayout,
         input: &SharedInput,
-        decoded_remaining: &Allowance,
-        memory: DecoderMemory,
+        budget: &Budget,
         password: Option<&Password>,
     ) -> Result<Self, ArchiveError> {
         let spec = layout.decoder.as_ref().map_err(Clone::clone)?;
-        // Checked before anything is allocated for the block's windows.
-        memory.check(spec.memory())?;
         #[cfg(test)]
         crate::archive::extraction::decode_passes::started();
         Ok(Self {
             block: block_index,
             next_entry: layout.first_entry,
-            decoder: Stage::new(spec, input, password, memory, Some(decoded_remaining))?,
+            decoder: Stage::new(spec, input, password, budget)?,
             block_crc: Hasher::new(),
             damaged: false,
         })
@@ -918,6 +920,8 @@ struct Entries<'a> {
     totals: StreamTotals,
     decoded: u64,
     decoded_remaining: Allowance,
+    /// The bytes that methods may still give to other methods.
+    between_remaining: Allowance,
     failure: Option<ArchiveError>,
     // The block whose decoder stopped at damage. The entries after it cannot
     // be read, and nothing decodes the start of the block again for each.
@@ -1032,8 +1036,11 @@ impl Entries<'_> {
                 block,
                 layout,
                 &self.input,
-                &self.decoded_remaining,
-                self.limits.decoder_memory,
+                &Budget::new(
+                    &self.decoded_remaining,
+                    &self.between_remaining,
+                    self.limits.decoder_memory,
+                ),
                 self.key.as_ref(),
             )?,
         };

@@ -796,6 +796,10 @@ impl ArchiveSession for PackageSession {
             .flatten()
     }
 
+    fn cautions(&self) -> Vec<String> {
+        self.contents.cautions.clone()
+    }
+
     fn damage(&self) -> Option<String> {
         self.contents.damage.clone()
     }

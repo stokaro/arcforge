@@ -372,6 +372,9 @@ pub(super) struct Contents {
     /// What the open checked and what a read or a test checks, in words.
     pub checks: Vec<String>,
     pub warnings: Vec<String>,
+    /// Those of the warnings that an extraction repeats: see
+    /// `ArchiveSession::cautions`.
+    pub cautions: Vec<String>,
     /// What is damaged, or missing from a cut file. The entries listed are
     /// read as they are.
     pub damage: Option<String>,
@@ -392,8 +395,26 @@ impl Contents {
     /// Note damage, keeping the first.
     pub(super) fn damaged(&mut self, reason: impl Into<String>) {
         let reason = reason.into();
-        self.warnings.push(sentence(&reason));
+        self.warn(sentence(&reason));
         self.damage.get_or_insert(reason);
+    }
+
+    /// Note data that is not listed, and `clause` for [`Self::unlisted`]. It is no
+    /// damage, but the user can miss something in it.
+    pub(super) fn other_data(&mut self, note: String, clause: String) {
+        if self.warn(note.clone()) {
+            self.cautions.push(note);
+        }
+        self.unlisted.get_or_insert(clause);
+    }
+
+    /// Add a warning, unless the last one says the same of the part before.
+    fn warn(&mut self, warning: String) -> bool {
+        let new = self.warnings.last() != Some(&warning);
+        if new {
+            self.warnings.push(warning);
+        }
+        new
     }
 
     pub(super) fn len(&self) -> u64 {

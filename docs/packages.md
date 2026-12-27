@@ -47,7 +47,8 @@ the member or part that holds it (`data.tar.xz`, `the payload`,
 member. Two entries with the same path stay two entries, listed and counted
 apart, and the second is marked in Info. Extraction writes the later one of a
 CPIO, a DEB, an RPM or a PKG, as their tools do when they write one after the
-other, and reports the earlier as superseded. In an AR or XAR archive, where
+other, and reports the earlier as superseded, unless it is a folder that comes
+again. In an AR or XAR archive, where
 two members of one name are different files, such as the objects of a
 library, extraction writes all of them and gives the later ones
 [new names](zip-browser.md#names-the-destination-cannot-use), such as
@@ -61,8 +62,31 @@ the system in a compressed one. Zeros can be between them. ArcForge lists all of
 them, in one list and in the order of the file, as Linux unpacks them
 ([#1117](https://github.com/stokaro/arcforge/issues/1117)). A folder that comes
 again is the same folder. Of files with one path, extraction writes the last one,
-as Linux does. Hard links belong to the archive that they are in. Info has the
-number of archives, and the compression of each kind of them.
+as Linux does. Hard links belong to the archive that they are in: when a later
+archive replaces one file of a set of hard links, the others keep the old data
+here, and probably not in Linux. Info has the number of archives, and the
+compression of each kind of them.
+
+A later archive can have a file below a link of an earlier one, such as
+`lib/new` with `lib` a link to `usr/lib`, and Linux writes it to `usr/lib/new`.
+The list shows it there, and Info shows how it is stored. The links are followed
+inside the archive only, 40 for one path at most, before anything is written. A
+path that leads out of the archive that way stays as it is.
+
+What follows an archive can be one of three things:
+
+- An archive, as it is or in a stream. When it is damaged further on, files are
+  missing, and the extraction says so.
+- What looks like an archive and cannot be read: a stream of gzip, bzip2, XZ,
+  Zstandard, LZ4 or LZMA that is damaged, one of LZO, which ArcForge does not read,
+  or data with parts of a CPIO in its first 16 MiB. The list and the extraction
+  name the format and say that files can be missing, and the exit code is 11.
+- Anything else, such as the boot settings of Linux or a text in a stream that
+  decodes well. The list and the extraction give a warning. When the end of such a
+  stream is known, ArcForge goes on behind it, and an archive behind other data that
+  has no end of its own counts as missed. A stream that is empty or has only zeros
+  is passed over without a word. LZMA and the old form of LZ4 have no check, so such
+  a stream is also searched for parts of a CPIO.
 
 ### Links to absolute paths
 

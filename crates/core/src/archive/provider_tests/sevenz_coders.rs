@@ -17,7 +17,7 @@ type Case = (
     Option<(&'static str, &'static str)>,
 );
 
-pub(super) const CASES: [Case; 17] = [
+pub(super) const CASES: [Case; 18] = [
     ("bcj2.7z", "lzma2", Some(("Filter", "BCJ2"))),
     ("bcj2-files.7z", "lzma2", Some(("Filter", "BCJ2"))),
     ("bcj2-bare.7z", "stored", Some(("Filter", "BCJ2"))),
@@ -25,6 +25,7 @@ pub(super) const CASES: [Case; 17] = [
     ("bcj2-names.7z", "lzma2", Some(("Filter", "BCJ2"))),
     ("ppmd.7z", "ppmd", None),
     ("ppmd-small.7z", "ppmd", None),
+    ("ppmd-py7zr.7z", "ppmd", None),
     ("deflate64.7z", "deflate64", None),
     ("swap2.7z", "lzma2", Some(("Filter", "Swap2"))),
     ("swap4.7z", "ppmd", Some(("Filter", "Swap4"))),
@@ -206,4 +207,116 @@ fn the_memory_of_a_block_is_that_of_all_its_coders() {
             "{name}"
         );
     }
+}
+
+/// Do `work` in a thread, and fail when it does not end by itself.
+fn in_time<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || sender.send(work()));
+    receiver
+        .recv_timeout(std::time::Duration::from_secs(60))
+        .expect("the work did not stop")
+}
+
+/// The archive of 2 KB unpacks to 400 GB that are thrown away before its first byte.
+#[test]
+fn a_block_that_gives_nothing_stops_with_cancel_time_and_limits() {
+    let read = |limits: StreamLimits, cancel: CancellationToken| {
+        let (_file, snapshot) = open(&file("skips.7z")).unwrap();
+        let mut stream = begin_stream(&snapshot, &limits, &cancel).unwrap();
+        let error = stream.copy_entry(0, &mut Vec::new(), &mut |_| {});
+        error.unwrap_err()
+    };
+    let cancel = CancellationToken::new();
+    let stop = cancel.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        stop.cancel();
+    });
+    let error = in_time(move || read(StreamLimits::user_started(), cancel));
+    assert_eq!(error, ArchiveError::Cancelled);
+    let short = StreamLimits {
+        operation_timeout: std::time::Duration::from_millis(500),
+        ..StreamLimits::user_started()
+    };
+    let error = in_time(move || read(short, CancellationToken::new()));
+    assert!(matches!(error, ArchiveError::LimitExceeded(_)), "{error:?}");
+    let small = StreamLimits {
+        max_total_bytes: 1 << 20,
+        max_read_bytes: 1 << 20,
+        ..StreamLimits::user_started()
+    };
+    let error = in_time(move || read(small, CancellationToken::new()));
+    assert!(
+        matches!(&error, ArchiveError::LimitExceeded(what) if what.contains("between two methods")),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn a_preview_that_starts_by_itself_leaves_such_a_block_alone() {
+    let (_file, snapshot) = open(&file("skips.7z")).unwrap();
+    assert!(
+        !snapshot
+            .session
+            .preview_within(0, &ArchiveLimits::default())
+    );
+    // The windows of its methods are too much together. With room for them, what
+    // they give each other is.
+    let limits = ArchiveLimits {
+        decoder_memory: DecoderMemory::Allowed(1 << 30),
+        ..ArchiveLimits::default()
+    };
+    let preview = move || preview_entry_payload(&snapshot, 0, &limits, &CancellationToken::new());
+    let error = in_time(preview).unwrap_err();
+    assert!(matches!(error, ArchiveError::LimitExceeded(_)), "{error:?}");
+    // Two methods that do their usual work are no reason to wait.
+    let (_file, snapshot) = open(&file("two-methods.7z")).unwrap();
+    assert!(
+        snapshot
+            .session
+            .preview_within(0, &ArchiveLimits::default())
+    );
+}
+
+/// Three frames, one in the other, have a window of 256 MiB each. 128 MiB of each are
+/// counted before its frame is read, and the rest of them when it is.
+#[test]
+fn the_windows_of_all_coders_count_together() {
+    let (_file, snapshot) = open(&file("windows.7z")).unwrap();
+    let read = |bytes| {
+        let limits = StreamLimits {
+            decoder_memory: DecoderMemory::Allowed(bytes),
+            ..StreamLimits::user_started()
+        };
+        let mut stream = begin_stream(&snapshot, &limits, &CancellationToken::new()).unwrap();
+        let result = stream.copy_entry(0, &mut Vec::new(), &mut |_| {});
+        match result.unwrap_err() {
+            ArchiveError::MemoryNeeded { needed, .. } => needed,
+            error => panic!("{error:?}"),
+        }
+    };
+    let ordinary = read(1 << 20);
+    let first = read(ordinary);
+    let extra = first - ordinary;
+    assert_eq!(extra, 128 << 20);
+    assert_eq!(read(first), first + extra);
+    assert_eq!(read(first + extra), first + 2 * extra);
+}
+
+#[test]
+fn a_link_that_py7zr_wrote_is_a_link() {
+    let (file, snapshot) = open(&file("link-py7zr.7z")).unwrap();
+    let link = &snapshot.entries[1];
+    assert_eq!(
+        (link.kind, &*link.name.display),
+        (EntryKind::Symlink, "link")
+    );
+    let target = Some("text.txt".to_owned());
+    assert!(
+        matches!(&link.link, Some(EntryLink::Symbolic { target: found, .. }) if *found == target)
+    );
+    let report = super::everyday::extract_all(&file);
+    assert!(report.is_complete(), "{report:?}");
+    assert_eq!(report.links_created, 1);
 }

@@ -294,8 +294,31 @@ def start_images(work):
     zeros = "head -c 1536 /dev/zero"
     work.run("initrd.img", f"({early}; {second}; {zeros}; {late} | gzip -n) > $A")
     work.run("initrd-late.img", f"({late} | gzip -n; {zeros}; {early}; {second} | xz --check=crc32) > $A")
-    for folder in ("early", "early2", "main"):
+    # A later archive has a file below a link of the first one, and no folder.
+    os.symlink("../usr", os.path.join(work.tree, "main/etc/up"))
+    work.write("more/bin/new", b"new\n")
+    work.write("more/etc/up/more", b"more\n")
+    work.settle()
+    pack = "cpio --quiet -o -H newc --reproducible -R 0:0"
+    work.run("initrd-links.img", f"({late}; (cd more; printf 'bin/new\\netc/up/more\\n' | {pack})) > $A")
+    for folder in ("early", "early2", "main", "more"):
         shutil.rmtree(os.path.join(work.tree, folder))
+
+
+def next_archives(work):
+    """#1117: what can follow an archive of such an image, in each format that Linux unpacks."""
+    work.write("next/etc/next", b"the next archive\n" * 8)
+    work.write("next/usr/lib/one.txt", b"one\n" * 30)
+    work.write("next/usr/lib/two.txt", b"two\n" * 30)
+    work.write("text", b"no archive\n" * 20)
+    work.settle()
+    programs = {"gz": "gzip -n9", "bz2": "bzip2 -9", "xz": "xz --check=crc32", "zst": "zstd -q --check -19",
+                "lz4": "lz4 -q -9", "legacy.lz4": "lz4 -q -l -9", "lzma": "xz --format=lzma", "lzo": "lzop -q -9"}
+    for suffix, program in programs.items():
+        work.run(f"next.{suffix}", f"(cd next; {CPIO}) | {program} > $A")
+        work.run(f"text.{suffix}", f"{program} < text > $A")
+    shutil.rmtree(os.path.join(work.tree, "next"))
+    os.remove(os.path.join(work.tree, "text"))
 
 
 def root_links(work):
@@ -362,6 +385,7 @@ def main():
     tars(work)
     volume_breaks(work)
     start_images(work)
+    next_archives(work)
     root_links(work)
     delta_image(work)
     shutil.rmtree(work.folder)

@@ -2,7 +2,7 @@
 //! [`BlockDecoderSpec`] says. Each asks the one below it for bytes when it needs
 //! them, all on one thread, so no two can wait for each other.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::io::{self, BufRead, BufReader, Read};
 use std::rc::Rc;
 
@@ -20,12 +20,36 @@ use super::{ArchiveError, DecoderMemory, decoder_error, invalid};
 /// are read by turns.
 pub(super) trait PackedSource: Clone {
     fn read_at(&self, offset: u64, output: &mut [u8]) -> io::Result<usize>;
+
+    /// Fail when the work was canceled or its time is over. A coder can work for
+    /// long on what another one gives, and read nothing.
+    fn check(&self) -> io::Result<()>;
+}
+
+/// Why a block is not read on: the first failure below its coders. The LZMA decoder
+/// passes on only the text of an error, so a cancel would look like damage.
+#[derive(Clone, Default)]
+struct Reason(Rc<RefCell<Option<ArchiveError>>>);
+
+impl Reason {
+    fn set(&self, error: io::Error) -> io::Error {
+        if error.kind() == io::ErrorKind::Interrupted {
+            return error;
+        }
+        io::Error::other(self.first(error.into()))
+    }
+
+    /// The first failure, when `error` came after one.
+    fn first(&self, error: ArchiveError) -> ArchiveError {
+        self.0.borrow_mut().get_or_insert(error).clone()
+    }
 }
 
 /// One packed stream.
 struct PackedReader<S> {
     source: S,
     next: Packed,
+    reason: Reason,
 }
 
 impl<S: PackedSource> Read for PackedReader<S> {
@@ -36,9 +60,8 @@ impl<S: PackedSource> Read for PackedReader<S> {
         if length == 0 {
             return Ok(0);
         }
-        let count = self
-            .source
-            .read_at(self.next.start, &mut output[..length])?;
+        let read = (self.source).read_at(self.next.start, &mut output[..length]);
+        let count = read.map_err(|error| self.reason.set(error))?;
         self.next.start += count as u64;
         self.next.size -= count as u64;
         Ok(count)
@@ -189,17 +212,72 @@ impl<S: PackedSource> Read for Decoder<S> {
     }
 }
 
-/// How many decoded bytes an operation may still make. It outlives the decoder of
-/// a block, and counts what is thrown away too.
+/// How many bytes an operation may still make. It outlives the decoder of a block,
+/// and counts what is thrown away too.
 pub(super) type Allowance = Rc<Cell<u64>>;
+
+/// What the coders of a block may make and take together.
+#[derive(Clone)]
+pub(super) struct Budget {
+    /// For the methods that unpack the data of the block.
+    pub data: Allowance,
+    /// For the methods that unpack what another method reads.
+    pub between: Allowance,
+    pub memory: Memory,
+    reason: Reason,
+}
+
+impl Budget {
+    pub(super) fn new(data: &Allowance, between: &Allowance, memory: DecoderMemory) -> Self {
+        Self {
+            data: Rc::clone(data),
+            between: Rc::clone(between),
+            memory: Memory {
+                policy: memory,
+                taken: Rc::default(),
+            },
+            reason: Reason::default(),
+        }
+    }
+}
+
+/// The memory that the coders of a block take, which counts together.
+#[derive(Clone)]
+pub(super) struct Memory {
+    policy: DecoderMemory,
+    taken: Rc<Cell<u64>>,
+}
+
+impl Memory {
+    /// Change what one coder takes from `before` to `now`.
+    pub(super) fn change(&self, before: u64, now: u64) -> Result<(), ArchiveError> {
+        let others = self.taken.get().saturating_sub(before);
+        let taken = others.saturating_add(now);
+        if now > before {
+            self.policy.check(taken)?;
+        }
+        self.taken.set(taken);
+        Ok(())
+    }
+}
+
+/// What the bytes of a stage count as.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Place {
+    /// They are the data of the block, or become it in a filter.
+    Data,
+    /// They are packed, for the method above.
+    Between,
+}
 
 /// A coder that gives the bytes the archive says it has, and no more.
 pub(super) struct Stage<S: PackedSource> {
+    source: S,
     decoder: Decoder<S>,
     left: u64,
-    /// Set for the methods that unpack the data of the block, and not for
-    /// those that unpack what another method reads.
-    allowance: Option<Allowance>,
+    reason: Reason,
+    /// Set for a method, which can make more bytes than it takes.
+    allowance: Option<(Place, Allowance)>,
 }
 
 impl<S: PackedSource> Stage<S> {
@@ -207,36 +285,37 @@ impl<S: PackedSource> Stage<S> {
         spec: &BlockDecoderSpec,
         source: &S,
         password: Option<&Password>,
-        memory: DecoderMemory,
-        allowance: Option<&Allowance>,
+        budget: &Budget,
     ) -> Result<Self, ArchiveError> {
-        Self::of(&spec.root, source, password, memory, allowance)
+        // Checked before anything is allocated for the windows of the block.
+        budget.memory.change(0, spec.memory())?;
+        Self::of(&spec.root, source, password, budget, Place::Data)
     }
 
     fn of(
         node: &Node,
         source: &S,
         password: Option<&Password>,
-        memory: DecoderMemory,
-        allowance: Option<&Allowance>,
+        budget: &Budget,
+        place: Place,
     ) -> Result<Self, ArchiveError> {
-        // Below a method, the bytes are packed ones again.
         let below = match node.kind {
-            Kind::Method { .. } => None,
-            _ => allowance,
+            Kind::Method { .. } => Place::Between,
+            _ => place,
         };
-        let open = |input: &Input, allowance: Option<&Allowance>| {
+        let open = |input: &Input, place: Place| {
             Ok::<_, ArchiveError>(match input {
                 Input::Packed(packed) => Source::Packed(BufReader::with_capacity(
                     BUFFER_BYTES,
                     PackedReader {
                         source: source.clone(),
                         next: *packed,
+                        reason: budget.reason.clone(),
                     },
                 )),
                 Input::Coder(node) => Source::Coder(BufReader::with_capacity(
                     BUFFER_BYTES,
-                    Box::new(Self::of(node, source, password, memory, allowance)?),
+                    Box::new(Self::of(node, source, password, budget, place)?),
                 )),
             })
         };
@@ -247,7 +326,8 @@ impl<S: PackedSource> Stage<S> {
                 Decoder::Aes(Box::new(Decrypted::new(input, properties, password)?))
             }
             Kind::Method { method, input } => {
-                Decoder::method(*method, node.size, memory, open(input, below)?)?
+                Decoder::method(*method, node.size, &budget.memory, open(input, below)?)
+                    .map_err(|error| budget.reason.first(error))?
             }
             Kind::Filter { filter, input } => Decoder::filter(*filter, open(input, below)?),
             Kind::Bcj2([main, call, jump, choices]) => {
@@ -256,23 +336,33 @@ impl<S: PackedSource> Stage<S> {
                     open(main, below)?,
                     open(call, below)?,
                     open(jump, below)?,
-                    open(choices, None)?,
+                    open(choices, Place::Between)?,
                 ];
                 Decoder::Bcj2(Box::new(Bcj2Reader::new(inputs, node.size)))
             }
         };
+        let allowance = match place {
+            Place::Data => &budget.data,
+            Place::Between => &budget.between,
+        };
         Ok(Self {
+            source: source.clone(),
             decoder,
             left: node.size,
-            allowance: allowance
-                .filter(|_| matches!(node.kind, Kind::Method { .. }))
-                .map(Rc::clone),
+            reason: budget.reason.clone(),
+            allowance: matches!(node.kind, Kind::Method { .. })
+                .then(|| (place, Rc::clone(allowance))),
         })
     }
 
     /// Check that the data ends where the archive says, for each coder of the
     /// block, and that they used all of the packed streams.
-    pub(super) fn finish(mut self) -> Result<(), ArchiveError> {
+    pub(super) fn finish(self) -> Result<(), ArchiveError> {
+        let reason = self.reason.clone();
+        self.finish_all().map_err(|error| reason.first(error))
+    }
+
+    fn finish_all(mut self) -> Result<(), ArchiveError> {
         if self.left != 0 {
             return Err(invalid("truncated entry payload"));
         }
@@ -333,7 +423,7 @@ impl<S: PackedSource> Decoder<S> {
     fn method(
         method: Method,
         size: u64,
-        memory: DecoderMemory,
+        memory: &Memory,
         input: Source<S>,
     ) -> Result<Self, ArchiveError> {
         Ok(match method {
@@ -358,7 +448,7 @@ impl<S: PackedSource> Decoder<S> {
             Method::Deflate64 => {
                 Self::Deflate64(Box::new(deflate64::Deflate64Decoder::with_buffer(input)))
             }
-            Method::Zstd => Self::Zstd(Box::new(ZstdReader::new(input, size, memory))),
+            Method::Zstd => Self::Zstd(Box::new(ZstdReader::new(input, size, memory.clone()))),
             Method::Brotli => Self::Brotli(Box::new(BrotliReader::new(input, size))),
             Method::Ppmd { order, memory } => {
                 let reader = ppmd_rust::Ppmd7Decoder::new(input, order, memory);
@@ -402,12 +492,18 @@ impl<S: PackedSource> Read for Stage<S> {
         if length == 0 {
             return Ok(0);
         }
-        if let Some(allowance) = &self.allowance {
+        self.source
+            .check()
+            .map_err(|error| self.reason.set(error))?;
+        if let Some((place, allowance)) = &self.allowance {
             let remaining = allowance.get();
             if remaining == 0 {
-                return Err(io::Error::other(ArchiveError::LimitExceeded(
-                    "7z decoded bytes, including solid prefix and filter lookahead".into(),
-                )));
+                let what = match place {
+                    Place::Data => "7z decoded bytes, including solid prefix and filter lookahead",
+                    Place::Between => "7z bytes between two methods of a block",
+                };
+                let limit = io::Error::other(ArchiveError::LimitExceeded(what.into()));
+                return Err(self.reason.set(limit));
             }
             length = length.min(usize::try_from(remaining).unwrap_or(usize::MAX));
         }
@@ -415,12 +511,150 @@ impl<S: PackedSource> Read for Stage<S> {
         // The decoder can produce bytes before detecting a damaged chunk.
         // Charge the full request on error because Read cannot report them.
         let made = result.as_ref().copied().unwrap_or(length) as u64;
-        if let Some(allowance) = &self.allowance {
+        if let Some((_, allowance)) = &self.allowance {
             allowance.set(allowance.get() - made);
         }
         if result.is_ok() {
             self.left -= made;
         }
-        result
+        result.map_err(|error| match error.kind() {
+            io::ErrorKind::Interrupted => error,
+            _ => io::Error::other(self.reason.first(decoder_error(error))),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write as _;
+
+    use super::*;
+
+    /// Gives a little of a packed stream, and is canceled then.
+    #[derive(Clone)]
+    struct Canceled(Rc<Vec<u8>>);
+
+    impl PackedSource for Canceled {
+        fn read_at(&self, offset: u64, output: &mut [u8]) -> io::Result<usize> {
+            let start = &self.0[..100];
+            let Some(rest) = start.get(offset as usize..).filter(|rest| !rest.is_empty()) else {
+                return Err(io::Error::other(ArchiveError::Cancelled));
+            };
+            let count = rest.len().min(output.len());
+            output[..count].copy_from_slice(&rest[..count]);
+            Ok(count)
+        }
+
+        fn check(&self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// What stops a coder comes through every other one as it is, and is not
+    /// taken for damage. The LZMA decoder makes an error of its own from it.
+    #[test]
+    fn a_cancel_below_a_coder_comes_through_it() {
+        let mut state = 7_u32;
+        let noise: Vec<u8> = (0..60_000)
+            .map(|_| {
+                state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                (state >> 16) as u8 & 0x3f
+            })
+            .collect();
+        let size = noise.len() as u64;
+        let deflate = {
+            let mut encoder = flate2::write::DeflateEncoder::new(Vec::new(), Default::default());
+            encoder.write_all(&noise).unwrap();
+            encoder.finish().unwrap()
+        };
+        let bzip2 = {
+            let mut encoder = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::fast());
+            encoder.write_all(&noise).unwrap();
+            encoder.finish().unwrap()
+        };
+        // One chunk of 256 bytes that is stored, and more to come.
+        let lzma2 = [&[1, 0, 255][..], &noise].concat();
+        let brotli = {
+            let mut encoder = brotli::CompressorReader::new(&noise[..], 4096, 3, 16);
+            let mut packed = Vec::new();
+            encoder.read_to_end(&mut packed).unwrap();
+            packed
+        };
+        // A frame with a raw block of 1000 bytes.
+        let zstd = [&b"\x28\xb5\x2f\xfd\x00\x50\x41\x1f\x00"[..], &noise].concat();
+        let (lzma, lzma_data) = {
+            let options = lzma_rust2::LzmaOptions {
+                dict_size: 1 << 16,
+                ..Default::default()
+            };
+            let mut encoder =
+                lzma_rust2::LzmaWriter::new_no_header(Vec::new(), &options, false).unwrap();
+            let method = Method::Lzma {
+                dictionary: options.dict_size,
+                properties: encoder.props(),
+            };
+            encoder.write_all(&noise).unwrap();
+            (method, encoder.finish().unwrap())
+        };
+        let (order, memory) = (6, 1 << 18);
+        let ppmd = Method::Ppmd { order, memory };
+        let ppmd_data = {
+            let mut encoder = ppmd_rust::Ppmd7Encoder::new(Vec::new(), order, memory).unwrap();
+            encoder.write_all(&noise).unwrap();
+            encoder.finish(false).unwrap()
+        };
+        let window = Method::Lzma2 {
+            dictionary: 1 << 16,
+        };
+        for (method, packed) in [
+            (Method::Stored, noise.clone()),
+            (Method::Deflate, deflate.clone()),
+            (Method::Deflate64, deflate),
+            (Method::Bzip2, bzip2),
+            (Method::Brotli, brotli),
+            (Method::Zstd, zstd),
+            (window, lzma2),
+            (lzma, lzma_data),
+            (ppmd, ppmd_data),
+        ] {
+            let packed_size = packed.len() as u64;
+            let source = Canceled(Rc::new(packed));
+            let stream = Input::Packed(Packed {
+                start: 0,
+                size: packed_size,
+            });
+            let inner = Node {
+                kind: Kind::Method {
+                    method: Method::Stored,
+                    input: stream,
+                },
+                size: packed_size,
+            };
+            let coded = Node {
+                kind: Kind::Method {
+                    method,
+                    input: Input::Coder(Box::new(inner)),
+                },
+                size,
+            };
+            let root = Node {
+                kind: Kind::Filter {
+                    filter: Filter::Branch {
+                        branch: Branch::X86,
+                        start: 0,
+                    },
+                    input: Input::Coder(Box::new(coded)),
+                },
+                size,
+            };
+            let endless = Rc::new(Cell::new(u64::MAX));
+            let budget = Budget::new(&endless, &endless, DecoderMemory::Available);
+            let spec = BlockDecoderSpec { root };
+            let result = Stage::new(&spec, &source, None, &budget).and_then(|mut stage| {
+                let read = io::copy(&mut stage, &mut io::sink());
+                read.map_err(decoder_error)
+            });
+            assert_eq!(result.unwrap_err(), ArchiveError::Cancelled, "{method:?}");
+        }
     }
 }
