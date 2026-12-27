@@ -144,7 +144,7 @@ const ZIP_DEPENDENCIES: &[Dependency] = &[
     },
     Dependency {
         name: "arcforge-lzma-rust2",
-        version: "0.27.0+arcforge",
+        version: "0.27.1+arcforge",
         features: &["std", "xz"],
     },
     Dependency {
@@ -387,7 +387,7 @@ pub const PROVIDERS: &[ProviderRecord] = &[
             },
             Dependency {
                 name: "arcforge-lzma-rust2",
-                version: "0.27.0+arcforge",
+                version: "0.27.1+arcforge",
                 features: &["std", "encoder", "lzip", "xz"],
             },
             Dependency {
@@ -684,7 +684,7 @@ const RAR_DEPENDENCIES: &[Dependency] = &[
 const OBJECT_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "arcforge-lzma-rust2",
-        version: "0.27.0+arcforge",
+        version: "0.27.1+arcforge",
         features: &["std", "xz"],
     },
     Dependency {
@@ -735,7 +735,7 @@ const DISK_DEPENDENCIES: &[Dependency] = &[
     },
     Dependency {
         name: "arcforge-lzma-rust2",
-        version: "0.27.0+arcforge",
+        version: "0.27.1+arcforge",
         features: &["std", "xz"],
     },
     Dependency {
@@ -806,7 +806,7 @@ const INSTALLER_DEPENDENCIES: &[Dependency] = &[
     },
     Dependency {
         name: "arcforge-lzma-rust2",
-        version: "0.27.0+arcforge",
+        version: "0.27.1+arcforge",
         features: &["std", "xz"],
     },
     Dependency {
@@ -876,7 +876,7 @@ const ENGINE_DEPENDENCIES: &[Dependency] = &[
     },
     Dependency {
         name: "arcforge-lzma-rust2",
-        version: "0.27.0+arcforge",
+        version: "0.27.1+arcforge",
         features: &["std", "xz"],
     },
     Dependency {
@@ -951,7 +951,7 @@ const STREAM_DEPENDENCIES: &[Dependency] = &[
     },
     Dependency {
         name: "arcforge-lzma-rust2",
-        version: "0.27.0+arcforge",
+        version: "0.27.1+arcforge",
         features: &["std", "encoder", "lzip", "xz"],
     },
     Dependency {
@@ -2422,7 +2422,7 @@ const MAIL_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Extraction keeps the part names and data. The message date shows in the listing but is not written to the files.",
+        "Extraction keeps the part names and data. The date of the message can be restored as the time of the files.",
     ),
 ];
 
@@ -2501,7 +2501,7 @@ const OUTLOOK_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Extraction keeps the names of folders and parts and the data. The date of a message shows in the listing but is not written to the files.",
+        "Extraction keeps the names of folders and parts and the data. The date of a message can be restored as the time of its files.",
     ),
 ];
 
@@ -2588,7 +2588,7 @@ const MAC_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "On macOS, extraction gives the file its resource fork and Finder information. Elsewhere they can be kept as a ._name file. The dates are shown, not written.",
+        "On macOS, extraction gives the file its resource fork and Finder information. Elsewhere they can be kept as a ._name file. Modification times can be restored, and those without a time zone are taken for the local time of this computer.",
     ),
 ];
 
@@ -2714,7 +2714,7 @@ const ARJ_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Modification times and safe permissions from Unix programs can be restored, as for TAR. DOS times have no time zone and are shown. DOS attributes are shown.",
+        "Modification times and safe permissions from Unix programs can be restored, as for TAR. DOS times have no time zone and are taken for the local time of this computer. DOS attributes are shown.",
     ),
 ];
 
@@ -2753,7 +2753,7 @@ const ACE_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Extraction keeps the paths and the data. Times have no time zone and are shown. DOS attributes are shown.",
+        "Extraction keeps the paths and the data. Times can be restored. They have no time zone and are taken for the local time of this computer. DOS attributes are shown.",
     ),
 ];
 
@@ -2792,7 +2792,7 @@ const ARC_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Extraction keeps the paths and the data. DOS times have no time zone and are shown. The format has no attributes.",
+        "Extraction keeps the paths and the data. Times can be restored. They have no time zone and are taken for the local time of this computer. The format has no attributes.",
     ),
 ];
 
@@ -2831,7 +2831,7 @@ const INSTALLSHIELD_CAB_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Times have no time zone, so they are shown and not restored. DOS attributes are shown.",
+        "Times can be restored. They have no time zone and are taken for the local time of this computer. DOS attributes are shown.",
     ),
 ];
 
@@ -2870,7 +2870,7 @@ const INSTALLSHIELD_Z_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Times have no time zone, so they are shown and not restored. DOS attributes are shown.",
+        "Times can be restored. They have no time zone and are taken for the local time of this computer. DOS attributes are shown.",
     ),
 ];
 
@@ -2948,7 +2948,7 @@ const INSTALL4J_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Times have no time zone, so they are shown and not restored. The Unix modes that the ZIP can have are not restored.",
+        "Times can be restored. They have no time zone and are taken for the local time of this computer. The Unix modes that the ZIP can have are not restored.",
     ),
 ];
 
@@ -2987,7 +2987,7 @@ const WISE_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Times have no time zone, so they are shown and not restored.",
+        "Times can be restored. They have no time zone and are taken for the local time of this computer.",
     ),
 ];
 
@@ -3247,7 +3247,7 @@ const CREATEINSTALL_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Times and attributes are shown and not restored.",
+        "Times can be restored. Attributes are shown.",
     ),
 ];
 
@@ -3276,7 +3276,7 @@ const OBJECT_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps.",
+        "Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does.",
     ),
 ];
 
@@ -3305,7 +3305,7 @@ const PDF_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Shows the dates of attachments. Extracted files get names and data only.",
+        "Extracted files get names and data. The dates of attachments can be restored.",
     ),
 ];
 
@@ -3336,7 +3336,7 @@ const APPLE_VOLUME_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Preserve the relative view paths and file data. On macOS a `._name` AppleDouble member becomes the item's resource fork, Finder info and extended attributes; elsewhere it is written as a file. Do not copy execute permissions or timestamps.",
+        "Extraction keeps the paths and the data. On macOS a `._name` AppleDouble member becomes the item's resource fork, Finder info and extended attributes; elsewhere it is written as a file. Modification times can be restored, and so can the permissions of HFS+ and APFS, as for TAR.",
     ),
 ];
 
@@ -3668,7 +3668,7 @@ pub const RECORDS: &[FormatRecord] = &[
         // CBT comics are TAR files.
         &["ustar", "v7 tar", "cbt"],
         &[
-            "tar", "tgz", "tbz", "tbz2", "tb2", "txz", "tzst", "tlz4", "taz"
+            "tar", "tgz", "tbz", "tbz2", "tb2", "txz", "tzst", "tlz4", "tlz", "taz"
         ],
         "A USTAR or Seventh Edition header with a valid checksum, raw or as the first 512 decoded bytes of a compressed stream.",
         TAR_CREATE_USTAR,
@@ -4163,7 +4163,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 F::MetadataPreservation,
                 S::Partial,
                 &[],
-                "A file's time is an MS-DOS local time without a time zone: it is shown and not restored. Attributes are shown and not applied.",
+                "Times can be restored. They have no time zone and are taken for the local time of this computer. Attributes are shown and not applied.",
             ),
         ],
         codecs: &[
@@ -6146,7 +6146,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 F::MetadataPreservation,
                 S::Partial,
                 &[],
-                "Dates are shown and not restored.",
+                "Dates can be restored.",
             ),
         ],
         codecs: &[package_codec(
@@ -6241,7 +6241,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 F::MetadataPreservation,
                 S::Partial,
                 &[],
-                "The date is shown and not restored.",
+                "The date can be restored.",
             ),
         ],
         codecs: &[package_codec(
@@ -6331,7 +6331,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 F::MetadataPreservation,
                 S::Partial,
                 &[],
-                "Dates are shown and not restored.",
+                "Dates can be restored.",
             ),
         ],
         codecs: &[package_codec("stored", "Files as they are.")],
@@ -6418,7 +6418,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 F::MetadataPreservation,
                 S::Partial,
                 &[],
-                "Dates are shown and not restored.",
+                "Dates can be restored.",
             ),
         ],
         codecs: &[
@@ -6508,7 +6508,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 F::MetadataPreservation,
                 S::Partial,
                 &[],
-                "Dates are shown and not restored.",
+                "Dates can be restored.",
             ),
         ],
         codecs: &[
@@ -7196,7 +7196,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 F::MetadataPreservation,
                 S::Partial,
                 &[],
-                "On macOS, extraction gives a file its resource fork and Finder information. Elsewhere they can be kept as a ._name file. The dates are shown, not written.",
+                "On macOS, extraction gives a file its resource fork and Finder information. Elsewhere they can be kept as a ._name file. Modification times can be restored, and those without a time zone are taken for the local time of this computer.",
             ),
         ],
         codecs: &[

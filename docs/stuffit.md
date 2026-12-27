@@ -29,7 +29,9 @@ were sent, and from inside another archive.
   resource fork is listed as an empty file with its `._` item.
 
 Info shows the type, creator, Finder flags, the dates, and the comment of a
-file in StuffIt 5. The dates have no time zone and are shown as written. An
+file in StuffIt 5. The dates have no time zone and are shown as written, and
+`--preserve-metadata` restores them as
+[local time of this computer](zip-browser.md#restoring-times). An
 archive that StuffIt for Windows made has no types; Info shows the Windows
 attributes of its files.
 
