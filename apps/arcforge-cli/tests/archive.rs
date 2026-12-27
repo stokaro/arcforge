@@ -2855,7 +2855,7 @@ fn create_writes_bzip2_and_lzma_when_asked() {
     }
     let output = fixture.0.join("memory.zip");
     let options = ["--json", "--compression", "lzma", "--level", "9"];
-    let small = ["--max-memory-bytes", "50000000"];
+    let small = ["--max-memory-bytes", "1000000"];
     archive_failure(create(&output, &input, &[&options[..], &small].concat()));
     assert!(!output.exists());
 }

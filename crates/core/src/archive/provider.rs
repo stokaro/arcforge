@@ -120,9 +120,10 @@ const CODECS: &[(u16, &str)] = &[
     (95, "xz"),
     (98, "ppmd"),
 ];
-/// The methods ArcForge compresses with: the two that every program reads,
-/// Windows Explorer and macOS Archive Utility among them.
-const WRITE_CODECS: &[&str] = &["stored", "deflate"];
+/// The methods ArcForge compresses with. Every program reads the first two,
+/// Windows Explorer and macOS Archive Utility among them, and few read the
+/// others, so the app does not offer those.
+const WRITE_CODECS: &[&str] = &["stored", "deflate", "bzip2", "lzma"];
 
 /// The codec identity of a ZIP method, as in the support records.
 pub(super) fn codec_name(method: u16) -> String {
