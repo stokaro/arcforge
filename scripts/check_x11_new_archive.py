@@ -204,11 +204,12 @@ def run(application, output, source):
         keys("Return")
         free = place / "work.txt (1).zip"
         wait("the archive with the free name", free.exists)
-        wait("the archive in the window", lambda: TITLE not in windows().values())
+        wait("the archive in the window",
+             lambda: set(windows().values()) == {"work.txt (1).zip — ArcForge"})
         assert taken.read_bytes() == b"another archive"
         with zipfile.ZipFile(free) as made:
             assert made.read("work.txt") == b"synthetic work\n"
-        assert set(place.iterdir()) == {place / "work.txt", taken, free}
+        wait("no other file", lambda: set(place.iterdir()) == {place / "work.txt", taken, free})
         keys("alt+F4")
         ended()
         passed()
