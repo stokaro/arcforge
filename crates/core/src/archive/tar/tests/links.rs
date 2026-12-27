@@ -241,7 +241,8 @@ fn a_name_appended_again_extracts_its_latest_member() {
         .filter(|skipped| skipped.reason == SkipReason::Superseded)
         .map(|skipped| skipped.entry_id)
         .collect();
-    assert_eq!(superseded, [Some(0), Some(2)]);
+    // The folder comes again, so nothing of it is left out.
+    assert_eq!(superseded, [Some(0)]);
     // A copy chosen on its own is that copy.
     let output = folder.path("first");
     extract(&snapshot, ExtractionSelection::Entries(vec![0]), &output).unwrap();
