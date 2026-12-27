@@ -56,20 +56,19 @@ use super::super::registry::WrittenArchive;
 use super::super::write_budget::{WriteBudget, bounds_entries, check_entries};
 use super::super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveEdits, ArchivePassword, ArchiveSession,
-    CancellationToken, EditReport, EntryId, EntryKind, FilenameChoice, OpenProgressSink,
-    PasswordChange, PasswordStatus, Publication, ReviewRewrite, RewriteEncryption,
-    RewriteMetadataPreview, RewritePassword, StagedInput, StreamLimits, WorkPhase,
-    WorkProgressSink,
+    CancellationToken, EditReport, EntryId, EntryKind, FilenameChoice, MetadataAction,
+    MetadataField, MetadataOperation, MetadataPolicy, MetadataRule, MetadataRuleGroup,
+    MetadataScope, OpenProgressSink, PasswordChange, PasswordStatus, Publication, ReviewRewrite,
+    RewriteEncryption, RewriteMetadataPreview, RewritePassword, StagedInput, StreamLimits,
+    WorkPhase, WorkProgressSink,
 };
 use super::coders::{Branch, Filter, Method};
 use super::create::BlockEncryption;
-use super::options::SevenZipWriteOptions;
+use super::options::{SEVENZ_PERMISSIONS, SevenZipWriteOptions};
 use super::stream::{BlockFiles, SharedInput};
 use super::{
-    ArchiveError, ArchiveLimits, ArchiveProvider, Binding, FilenamePolicy, MetadataAction,
-    MetadataField, MetadataOperation, MetadataPolicy, MetadataRule, MetadataRuleGroup,
-    MetadataScope, ProviderSource, Session, SevenZipProvider, aes::Password, header_error, kind,
-    open_source,
+    ArchiveError, ArchiveLimits, ArchiveProvider, Binding, FilenamePolicy, ProviderSource, Session,
+    SevenZipProvider, aes::Password, attributes, header_error, kind, open_source,
 };
 
 const REWRITE_RULES: &[MetadataRule] = &[
@@ -103,8 +102,8 @@ const REPLACED_RULES: &[MetadataRule] = &[
     },
     MetadataRule {
         field: MetadataField::Permissions,
-        action: MetadataAction::Drop,
-        description: "It keeps no attributes, as a file Create writes has none.",
+        action: MetadataAction::Transform,
+        description: "It takes the permissions of the file from disk, as Create stores them.",
     },
 ];
 
@@ -125,7 +124,7 @@ pub const SEVENZ_REWRITE_POLICY: MetadataPolicy = MetadataPolicy::new(
 
 pub const SEVENZ_UPDATE_POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Update,
-    "Files and folders from disk are written as Create writes them: LZMA2 at level 5, one block for each file, with the modification time, and encrypted when anything in the archive is.",
+    "Files and folders from disk are written as Create writes them: LZMA2 at level 5, one block for each file, with the modification time and basic permissions, and encrypted when anything in the archive is.",
     &[MetadataRuleGroup {
         scope: MetadataScope::DiskInputs,
         rules: &[
@@ -134,11 +133,7 @@ pub const SEVENZ_UPDATE_POLICY: MetadataPolicy = MetadataPolicy::new(
                 action: MetadataAction::Preserve,
                 description: "Store the modification time where 7z can represent it.",
             },
-            MetadataRule {
-                field: MetadataField::Permissions,
-                action: MetadataAction::Drop,
-                description: "Use destination defaults when extracting.",
-            },
+            SEVENZ_PERMISSIONS,
             MetadataRule {
                 field: MetadataField::LinksAndSpecialFiles,
                 action: MetadataAction::Unsupported,
@@ -147,6 +142,9 @@ pub const SEVENZ_UPDATE_POLICY: MetadataPolicy = MetadataPolicy::new(
         ],
     }],
 );
+
+/// The permissions of a folder that ArcForge itself makes in the archive.
+const NEW_FOLDER_MODE: u32 = 0o755;
 
 /// The capabilities a save of this archive needs, which a reason to keep
 /// it from saving turns off.
@@ -1061,11 +1059,12 @@ impl Expected {
     }
 }
 
-/// A new record for a folder or a file from disk, with the modification
-/// time where 7z can represent it.
+/// A new record for a folder or a file from disk with the permissions `mode`,
+/// and with the modification time where 7z can represent it.
 fn disk_record(
     name: &str,
     directory: bool,
+    mode: u32,
     modified: Option<SystemTime>,
     size: u64,
 ) -> SevenZipEntry {
@@ -1078,6 +1077,7 @@ fn disk_record(
         record.has_last_modified_date = true;
         record.last_modified_date = time;
     }
+    attributes::set(&mut record, mode);
     record.has_stream = !directory && size > 0;
     record.size = if record.has_stream { size } else { 0 };
     record
@@ -1208,8 +1208,13 @@ fn write(
                     let (record, renamed) = plan.kept_record(session, index);
                     match plan.replaced.get(&index) {
                         Some(staged) => {
-                            let mut record =
-                                disk_record(&record.name, false, staged.modified, staged.size);
+                            let mut record = disk_record(
+                                &record.name,
+                                false,
+                                staged.mode,
+                                staged.modified,
+                                staged.size,
+                            );
                             if staged.size == 0 {
                                 record.has_stream = false;
                                 empty.push((record, index, renamed, staged));
@@ -1289,7 +1294,13 @@ fn write(
             Unit::Replaced(index) => {
                 let (record, renamed) = plan.kept_record(session, *index);
                 let staged = &plan.replaced[index];
-                let record = disk_record(&record.name, false, staged.modified, staged.size);
+                let record = disk_record(
+                    &record.name,
+                    false,
+                    staged.mode,
+                    staged.modified,
+                    staged.size,
+                );
                 let mut expected = push_disk(
                     &mut writer,
                     record,
@@ -1306,7 +1317,7 @@ fn write(
                 count.entries(1);
             }
             Unit::NewFolder(name) => {
-                let record = disk_record(name, true, Some(SystemTime::now()), 0);
+                let record = disk_record(name, true, NEW_FOLDER_MODE, Some(SystemTime::now()), 0);
                 writer
                     .push_archive_entry::<io::Empty>(record.clone(), None)
                     .map_err(header_error)?;
@@ -1321,7 +1332,13 @@ fn write(
                 count.entries(1);
             }
             Unit::Added(name, staged) => {
-                let record = disk_record(name, staged.directory, staged.modified, staged.size);
+                let record = disk_record(
+                    name,
+                    staged.directory,
+                    staged.mode,
+                    staged.modified,
+                    staged.size,
+                );
                 if staged.directory {
                     verify_directory(staged)?;
                     written.folders_added += 1;

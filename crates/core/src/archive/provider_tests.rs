@@ -83,6 +83,7 @@ mod sevenz;
 mod sevenz_codecs;
 mod sevenz_coders;
 mod sevenz_edits;
+mod sevenz_permissions;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod sevenz_sfx;
 mod split_zip;

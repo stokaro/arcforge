@@ -40,7 +40,7 @@ use super::options::{SEVENZ_CREATE_POLICY, SevenZipWriteOptions};
 use super::sfx;
 use super::{
     ArchiveError, ArchiveLimits, ArchiveProvider, Binding, CancellationToken, FilenamePolicy,
-    ProviderSource, SevenZipProvider, header_error, open_source, password_text,
+    ProviderSource, SevenZipProvider, attributes, header_error, open_source, password_text,
 };
 
 /// The SHA-256 rounds of the key derivation, as a power of two: 7-Zip's.
@@ -556,11 +556,15 @@ fn verify_entries(
                 .has_last_modified_date
                 .then_some(entry.last_modified_date)
                 != modification_time(input)
+            || (entry
+                .has_windows_attributes
+                .then_some(entry.windows_attributes))
+                != Some(attributes::of(input.directory, input.mode))
             || session.archive.is_file_encrypted(index)
                 != (encryption.is_some() && entry.has_stream)
         {
             return Err(mismatch(
-                "entry name, type, size, checksum, modification time or encryption",
+                "entry name, type, size, checksum, modification time, attributes or encryption",
             ));
         }
         if !input.directory {
@@ -716,8 +720,8 @@ fn write_entries<'i, W: io::Write + io::Seek>(
     Ok((written, folders))
 }
 
-/// A new entry for `input`, with its modification time where 7z can
-/// represent it.
+/// A new entry for `input`, with its permissions, and its modification time
+/// where 7z can represent it.
 fn new_entry(name: &str, input: &StagedInput) -> ArchiveEntry {
     let mut entry = if input.directory {
         ArchiveEntry::new_directory(name.trim_end_matches('/'))
@@ -728,6 +732,7 @@ fn new_entry(name: &str, input: &StagedInput) -> ArchiveEntry {
         entry.has_last_modified_date = true;
         entry.last_modified_date = time;
     }
+    attributes::set(&mut entry, input.mode);
     entry
 }
 
