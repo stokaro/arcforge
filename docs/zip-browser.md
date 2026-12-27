@@ -251,10 +251,7 @@ needed 67 MiB that way and 153 MiB whole, in the same time (release build,
 macOS ARM64, largest resident size of a separate decoder process). Choosing
 another entry stops the decoder. Other formats can only be decoded whole;
 above the limit the preview names the picture's size, the memory it needs
-and the limit, and the Hex tab keeps the bytes. A TIFF is refused with the
-reason when one of its strips or tiles takes more than 96 MiB, and, above
-the limit, when it keeps its colors in separate planes or has samples of
-other sizes than 8 or 16 bits (1 bit for black and white).
+and the limit, and the Hex tab keeps the bytes.
 
 A single click selects a row and loads the built-in preview. Double-click a file in the archive to open it in the app associated with its file type. A plain archive, such as a `.zip` or `.7z` file, opens in the same window instead, and ArcForge asks about a file of another app that is an archive as well (see [Archives inside the archive](#archives-inside-the-archive)), unless a preferred editor is chosen for its extension. An encrypted file asks for the archive's password first. Choose **Preferred Editor** in a file's row menu to use a listed app for that filename extension in ArcForge. **System Default** clears the choice. **Open in Default App** can still open a file once with the system association. Double-click an Outline folder to enter it.
 
@@ -2157,8 +2154,11 @@ bounded separately. Copying all Hex up to 25 MiB runs on a worker.
 Raster previews support BMP, block-compressed DDS (BC1–BC3), Farbfeld, GIF,
 HDR, ICO, JPEG, OpenEXR, PNG, PNM, QOI, TGA, TIFF, and WebP. The renderer applies EXIF orientation, reads
 the first frame of an animated image, and downsizes to **2048 pixels per side**.
-The source is bounded to 24 Mi pixels and a best-effort decoder budget of
-128 MiB. PDF preview rasterizes visible pages on a dedicated worker at up to
+If a part of the picture is missing or damaged, the preview shows the rest and
+says what is missing. On macOS, the system decodes JPEG and PNG first and does
+not tell ArcForge about damage. The decoders are those of
+[Uturis](https://github.com/stokaro/uturis), with a limit of 96 MiB for the
+decoded pixels, and of 24 Mi pixels for a JPEG that is decoded whole. PDF preview rasterizes visible pages on a dedicated worker at up to
 **1600 pixels per side** using an embedded Rust renderer. Text whose font is not in
 the PDF takes it from the computer if it is installed
 ([details](reference/pdf-renderer.md#fonts-that-are-not-in-the-pdf)). See the [PDF

@@ -9,10 +9,10 @@ use arcforge_core::archive::{
 pub(super) struct Page {
     pub source: Arc<EntryPreviewRange>,
     pub content: EntryPreviewPage,
-    pub raster: Option<super::preview_image::RangedRaster>,
+    pub raster: Option<uturis_picture::Format>,
     #[cfg(target_os = "macos")]
     pub pdf: bool,
-    pub image: Option<Result<Arc<egui::ColorImage>, String>>,
+    pub image: Option<Result<super::preview_image::Decoded, String>>,
     pub error: Option<String>,
 }
 

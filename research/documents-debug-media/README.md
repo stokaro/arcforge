@@ -35,7 +35,7 @@ Building needs a C compiler, because ms-pdb brings the C zstd library.
 
 | Source | Reads |
 | --- | --- |
-| `src/pdf.rs` | PDF through the vendored hayro-syntax |
+| `src/pdf.rs` | PDF through the copy of hayro-syntax in stokaro/uturis |
 | `src/pdb.rs` | MSF 7.00, MSF 2.00, MSFZ 0, source paths and injected sources |
 | `src/portable_pdb.rs` | portable PDB |
 | `src/swf_view.rs` | SWF |

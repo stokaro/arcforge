@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test the rule for glyph numbers in crates/ui-egui/src/preview_pdf/fonts.rs.
+"""Test the rule for glyph numbers in crates/pdf/src/fonts.rs of stokaro/uturis.
 
 A PDF can have the glyph numbers and widths of a font that it does not
 contain. This script writes random texts with one version of a font, reads the

@@ -19,18 +19,12 @@ arcforge-form.workspace = true
 arcforge-save-name.workspace = true
 egui.workspace = true
 skrifa.workspace = true
+# Writes the PNG file that Quick Look shows.
 image.workspace = true
-# Reduced JPEG decoding and cooperative cancellation for large previews.
-zune-jpeg = { version = "0.5.19", features = ["scaled"] }
-# Row, strip and tile access for previews of large PNG and TIFF images; the
-# versions the image crate uses.
-png = "=0.18.1"
-tiff = { version = "=0.11.3", default-features = false }
-hayro = "=0.10.0"
-# The interface through which hayro asks for fonts that a PDF does not contain.
-hayro-font = "=0.6.0"
-# Finds installed fonts by name. eframe has it for its own fallback fonts.
-fontique = "=0.13.0"
+# Decode the pictures of previews and of the Icons view, and draw PDF pages.
+uturis-base.workspace = true
+uturis-pdf.workspace = true
+uturis-picture.workspace = true
 rfd.workspace = true
 raw-window-handle.workspace = true
 jiff.workspace = true
@@ -38,6 +32,12 @@ dirs.workspace = true
 two-face = { version = "=0.5.2", default-features = false, features = ["syntect-fancy"] }
 unicode-segmentation = "=1.13.3"
 zeroize.workspace = true
+
+# ArcForge Unpacker Free has no ciphers and no LZMA and Zstandard code, so an
+# encrypted PDF and a TIFF with these compressions have no preview there.
+[target.'cfg(not(arcforge_variant = "unpacker-free"))'.dependencies]
+uturis-pdf = { workspace = true, features = ["encryption"] }
+uturis-picture = { workspace = true, features = ["tiff-lzma", "tiff-zstd"] }
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 arcforge-platform-fs.workspace = true
@@ -56,6 +56,10 @@ accesskit_consumer = "=0.39.3"
 flate2.workspace = true
 serde_json.workspace = true
 tempfile = "=3.27.0"
+# Write pictures for tests.
+image = { workspace = true, features = ["bmp", "gif", "ico", "jpeg", "tga", "tiff", "webp"] }
+png = "=0.18.1"
+tiff = { version = "=0.11.3", default-features = false }
 
 [lints]
 workspace = true

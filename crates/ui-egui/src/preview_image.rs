@@ -1,40 +1,46 @@
-//! Small image previews decoded on the archive worker, never on the UI thread.
+//! Previews and small pictures of image files, decoded on the archive worker and never on the UI
+//! thread. The decoders are in `uturis-picture`, which ArcForge shares with other programs. This
+//! file has ArcForge's limits, its texts, and the choice of the system's decoder.
 
-use std::io::{BufReader, Cursor, Read, Seek};
+use std::io::{Cursor, Read, Seek};
+use std::path::Path;
+use std::sync::Arc;
 
 use arcforge_core::archive::{ArchiveError, CancellationToken, EntryPreviewRange};
-use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
-
-#[path = "preview_image_jpeg.rs"]
-mod jpeg;
-#[path = "preview_image_reduce.rs"]
-mod reduce;
+use uturis_base::{Error, LimitKind, Limits, Stop};
+use uturis_picture::{Format, Picture, PictureFile, Pixels, Request};
 
 const MAX_INPUT_BYTES: usize = super::jobs::EXTENDED_PREVIEW_BYTES as usize;
 const MAX_PREVIEW_SIDE: u32 = 2048;
+const MIB: u64 = 1024 * 1024;
 /// The largest raster decoded whole. A larger JPEG, PNG or TIFF is reduced
 /// while it is decoded.
-const MAX_DECODED_BYTES: u64 = 96 * 1024 * 1024;
+const MAX_DECODED_BYTES: u64 = 96 * MIB;
+
+/// A decoded image for the preview.
+#[derive(Clone, Debug)]
+pub(super) struct Decoded {
+    pub image: Arc<egui::ColorImage>,
+    /// What a person should know about it: a part of the image is missing.
+    pub note: Option<String>,
+}
 
 /// A known image with invalid contents, or one whose decoder needs too much
-/// memory, remains available as raw Hex. Choose how to decode by the output
-/// size, then keep a bounded thumbnail so that camera images fit the preview
-/// without a large texture.
+/// memory, remains available as raw Hex. The image is made smaller while it is
+/// decoded or after that, so that camera images fit the preview without a
+/// large texture. None when the bytes are not an image this build decodes.
 pub(super) fn decode(
     bytes: &[u8],
     name: Option<&str>,
     native: Option<super::PreviewImageDecoder>,
     cancel: &CancellationToken,
-) -> Option<Result<egui::ColorImage, String>> {
-    let format = image::guess_format(bytes).ok().or_else(|| {
-        // TGA has no reliable leading signature. Only use its filename hint.
-        let format = ImageFormat::from_path(name?).ok()?;
-        (format == ImageFormat::Tga).then_some(format)
-    })?;
+) -> Option<Result<Decoded, String>> {
+    let hint = name.and_then(format_of_name);
+    let format = Format::detect(bytes, hint)?;
     if cancel.is_cancelled() {
         return None;
     }
-    if matches!(format, ImageFormat::Jpeg | ImageFormat::Png)
+    if matches!(format, Format::Jpeg | Format::Png)
         && bytes.len() <= MAX_INPUT_BYTES
         && let Some(decode) = native
     {
@@ -43,67 +49,18 @@ pub(super) fn decode(
             return None;
         }
         if let Some(image) = image {
-            return Some(Ok(image));
+            return Some(Ok(Decoded {
+                image: Arc::new(image),
+                note: None,
+            }));
         }
     }
-    supports_format(format).then(|| decode_image(bytes, format, cancel).map(color_image))
-}
-
-/// Raster decoders that can read a checked source a part at a time.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum RangedRaster {
-    Jpeg,
-    Png,
-    Tiff,
-}
-
-impl RangedRaster {
-    pub fn from_prefix(bytes: &[u8]) -> Option<Self> {
-        match image::guess_format(bytes).ok() {
-            Some(ImageFormat::Jpeg) => Some(Self::Jpeg),
-            Some(ImageFormat::Png) => Some(Self::Png),
-            Some(ImageFormat::Tiff) => Some(Self::Tiff),
-            _ if bytes.starts_with(b"II+\0") || bytes.starts_with(b"MM\0+") => Some(Self::Tiff),
-            _ => None,
-        }
-    }
-
-    /// Keep a typed source failure even if the decoder reports invalid image data.
-    pub fn decode(
-        self,
-        source: &EntryPreviewRange,
-        cancel: &CancellationToken,
-    ) -> Result<Result<egui::ColorImage, String>, ArchiveError> {
-        let mut cursor = source.render_reader(cancel);
-        let decoded = self.decode_reader(&mut cursor, cancel);
-        cursor.finish()?;
-        Ok(decoded)
-    }
-
-    fn decode_reader(
-        self,
-        source: impl Read + Seek,
-        cancel: &CancellationToken,
-    ) -> Result<egui::ColorImage, String> {
-        let reader = BufReader::with_capacity(128 * 1024, source);
-        match self {
-            Self::Jpeg => jpeg::decode_buffered(reader, cancel),
-            Self::Png => reduce::png(reader, MAX_PREVIEW_SIDE as u16, cancel),
-            Self::Tiff => reduce::tiff(reader, MAX_PREVIEW_SIDE as u16, cancel),
-        }
-        .map(color_image)
-    }
-}
-
-fn supports_format(format: ImageFormat) -> bool {
-    // image 0.25.10 reports DDS as disabled in this query even when its
-    // dds feature compiles the DXT decoder used by ImageReader.
-    format == ImageFormat::Dds || format.reading_enabled()
-}
-
-/// Whether the name is that of an image this build decodes.
-pub(super) fn has_image_name(name: &str) -> bool {
-    ImageFormat::from_path(name).is_ok_and(supports_format)
+    format.is_supported().then(|| {
+        let source = Cursor::new(bytes);
+        read(source, format, MAX_PREVIEW_SIDE, &limits(format), cancel)
+            .map(Decoded::from)
+            .map_err(|failure| failure.message(format))
+    })
 }
 
 /// The image within `side` pixels, or at its own size when it is smaller.
@@ -114,105 +71,188 @@ pub(super) fn thumbnail(
     side: u32,
     cancel: &CancellationToken,
 ) -> Option<egui::ColorImage> {
-    let format = image::guess_format(bytes)
-        .ok()
-        .or_else(|| {
-            ImageFormat::from_path(name)
-                .ok()
-                .filter(|format| *format == ImageFormat::Tga)
-        })
-        .filter(|format| supports_format(*format))?;
-    let mut decoded = decode_image(bytes, format, cancel).ok()?;
-    if decoded.width().max(decoded.height()) > side {
-        decoded = decoded.thumbnail(side, side);
-    }
-    Some(color_image(decoded))
+    let format = Format::detect(bytes, format_of_name(name))?;
+    let source = Cursor::new(bytes);
+    let picture = read(source, format, side, &limits(format), cancel).ok()?;
+    Some(color_image(&picture))
 }
 
-fn decode_image(
-    bytes: &[u8],
-    format: ImageFormat,
+/// Whether the name is that of an image this build decodes.
+pub(super) fn has_image_name(name: &str) -> bool {
+    format_of_name(name).is_some_and(Format::is_supported)
+}
+
+fn format_of_name(name: &str) -> Option<Format> {
+    Format::from_extension(Path::new(name).extension()?)
+}
+
+/// The format of an image that can be decoded from a checked source a part at a time, by the first
+/// bytes of the source.
+pub(super) fn format_read_in_parts(bytes: &[u8]) -> Option<Format> {
+    Format::detect(bytes, None).filter(|format| format.is_read_in_parts())
+}
+
+/// Decodes an image of [`format_read_in_parts`]. A typed failure of the source is kept, even if the
+/// decoder reports invalid image data.
+pub(super) fn decode_range(
+    source: &EntryPreviewRange,
+    format: Format,
     cancel: &CancellationToken,
-) -> Result<DynamicImage, String> {
-    if bytes.len() > MAX_INPUT_BYTES {
-        return Err("Image preview exceeds the 64 MiB entry limit.".into());
-    }
-    if format == ImageFormat::Jpeg
-        && let Some(result) = jpeg::decode_large(bytes, cancel)
-    {
-        return result;
-    }
-    if format == ImageFormat::Tiff {
-        reduce::check_tiff(bytes)?;
-    }
+) -> Result<Result<Decoded, String>, ArchiveError> {
+    let mut limits = limits(format);
+    // Only parts of the file are in memory.
+    limits.input_bytes = u64::MAX;
+    let mut cursor = source.render_reader(cancel);
+    let decoded = read(&mut cursor, format, MAX_PREVIEW_SIDE, &limits, cancel);
+    cursor.finish()?;
+    Ok(decoded
+        .map(Decoded::from)
+        .map_err(|failure| failure.message(format)))
+}
+
+fn limits(format: Format) -> Limits {
     let mut limits = Limits::default();
-    limits.max_alloc = Some(128 * 1024 * 1024);
-    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
-    reader.limits(limits);
-    let mut decoder = reader.into_decoder().map_err(image_error)?;
-    let (width, height) = decoder.dimensions();
-    if width == 0 || height == 0 {
-        return Err("The image has no pixels: its width or height is 0.".into());
+    limits.input_bytes = MAX_INPUT_BYTES as u64;
+    limits.decoder_bytes = MAX_DECODED_BYTES;
+    if format != Format::Jpeg {
+        // The bytes are the limit, so a gray scan can have more pixels than a
+        // color image. A JPEG keeps the limit of 24 megapixels, because its
+        // decoder also needs memory for its own work.
+        limits.pixels = u64::MAX;
     }
-    let needed = decoder.total_bytes();
-    if needed > MAX_DECODED_BYTES {
-        drop(decoder);
-        return match format {
-            ImageFormat::Png => reduce::png(Cursor::new(bytes), MAX_PREVIEW_SIDE as u16, cancel),
-            ImageFormat::Tiff => reduce::tiff(Cursor::new(bytes), MAX_PREVIEW_SIDE as u16, cancel),
-            _ => Err(too_large(format, [width, height], needed)),
-        };
-    }
-    let orientation = decoder.orientation().map_err(image_error)?;
-    let mut decoded = DynamicImage::from_decoder(decoder).map_err(image_error)?;
-    decoded.apply_orientation(orientation);
-    Ok(decoded)
+    limits
 }
 
-fn color_image(mut decoded: DynamicImage) -> egui::ColorImage {
-    if decoded.width().max(decoded.height()) > MAX_PREVIEW_SIDE {
-        decoded = decoded.thumbnail(MAX_PREVIEW_SIDE, MAX_PREVIEW_SIDE);
-    }
-    let rgba = decoded.into_rgba8();
-    let size = [rgba.width() as usize, rgba.height() as usize];
-    egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw())
+/// Why there is no image, and its size if the file names one.
+struct Failure {
+    error: Error,
+    size: Option<[u32; 2]>,
 }
 
-/// The image's decoder can only decode it whole.
-fn too_large(format: ImageFormat, [width, height]: [u32; 2], needed: u64) -> String {
-    const MIB: u64 = 1024 * 1024;
-    let name = match format {
-        ImageFormat::WebP => "WebP".to_owned(),
-        _ => format.extensions_str()[0].to_uppercase(),
-    };
-    format!(
-        "This {name} image of {width} × {height} pixels needs {} MiB to decode, more than the preview's limit of {} MiB. Open it in your default image app or view the bytes in Hex.",
-        needed.div_ceil(MIB),
-        MAX_DECODED_BYTES / MIB
-    )
-}
-
-fn image_error(error: image::ImageError) -> String {
-    match error {
-        image::ImageError::Limits(_) => {
-            "This image needs more memory to decode than the preview allows. Open it in your default image app or view the bytes in Hex.".into()
+fn read(
+    source: impl Read + Seek,
+    format: Format,
+    side: u32,
+    limits: &Limits,
+    cancel: &CancellationToken,
+) -> Result<Picture, Failure> {
+    let stop = Stop::from_flag(cancel.shared_flag());
+    let mut file = PictureFile::open(source, Some(format), limits, &stop)
+        .map_err(|error| Failure { error, size: None })?;
+    // A damaged image shows what is left of it.
+    let request = Request::within(side).with_gaps();
+    file.decode(&request, &stop).map_err(|error| {
+        let info = file.info(0, &stop).ok();
+        Failure {
+            error,
+            size: info.map(|info| [info.width, info.height]),
         }
-        _ => "Image data could not be decoded. The verified bytes remain available in Hex.".into(),
+    })
+}
+
+impl Failure {
+    fn message(&self, format: Format) -> String {
+        const ELSEWHERE: &str = "Open it in your default image app or view the bytes in Hex.";
+        let name = name_of(format);
+        match (&self.error, self.size) {
+            (Error::Stopped | Error::OutOfTime, _) => "Image preview canceled.".into(),
+            (
+                Error::Limit {
+                    kind: LimitKind::InputBytes,
+                    ..
+                },
+                _,
+            ) => format!(
+                "Image preview exceeds the {} MiB entry limit.",
+                MAX_INPUT_BYTES as u64 / MIB
+            ),
+            // The decoder can only decode it whole.
+            (
+                Error::Limit {
+                    kind: LimitKind::DecoderBytes,
+                    needed: Some(needed),
+                    ..
+                },
+                Some([width, height]),
+            ) if !format.is_read_in_parts() => format!(
+                "This {name} image of {width} × {height} pixels needs {} MiB to decode, more than the preview's limit of {} MiB. {ELSEWHERE}",
+                needed.div_ceil(MIB),
+                MAX_DECODED_BYTES / MIB
+            ),
+            (Error::Limit { .. }, _) if format == Format::Jpeg => {
+                format!("This JPEG needs more decoder memory than the preview allows. {ELSEWHERE}")
+            }
+            (Error::Limit { .. }, _) => {
+                format!(
+                    "This image needs more memory to decode than the preview allows. {ELSEWHERE}"
+                )
+            }
+            (Error::NotSupported { .. }, _) => {
+                format!("The preview cannot show this kind of {name} image. {ELSEWHERE}")
+            }
+            (_, Some([0, _] | [_, 0])) => {
+                "The image has no pixels: its width or height is 0.".into()
+            }
+            _ if format.is_read_in_parts() => format!(
+                "{name} data could not be decoded. The original bytes remain available in Hex."
+            ),
+            _ => "Image data could not be decoded. The verified bytes remain available in Hex."
+                .into(),
+        }
     }
 }
 
-#[cfg(test)]
-#[path = "preview_image_research.rs"]
-mod research;
+fn name_of(format: Format) -> &'static str {
+    match format {
+        Format::Bmp => "BMP",
+        Format::Dds => "DDS",
+        Format::Exr => "EXR",
+        Format::Farbfeld => "FF",
+        Format::Gif => "GIF",
+        Format::Hdr => "HDR",
+        Format::Ico => "ICO",
+        Format::Jpeg => "JPEG",
+        Format::Png => "PNG",
+        Format::Pnm => "PNM",
+        Format::Qoi => "QOI",
+        Format::Tga => "TGA",
+        Format::Tiff => "TIFF",
+        Format::WebP => "WebP",
+        // Nothing asks for the name of a format that is not supported.
+        _ => "",
+    }
+}
+
+impl From<Picture> for Decoded {
+    fn from(picture: Picture) -> Self {
+        Self {
+            image: Arc::new(color_image(&picture)),
+            note: super::not_shown::note(&picture.not_shown),
+        }
+    }
+}
+
+pub(super) fn color_image(picture: &Picture) -> egui::ColorImage {
+    let size = [picture.width as usize, picture.height as usize];
+    match &picture.pixels {
+        Pixels::Gray(pixels) => egui::ColorImage::from_gray(size, pixels),
+        Pixels::Rgb(pixels) => egui::ColorImage::from_rgb(size, pixels),
+        Pixels::Rgba(pixels) => egui::ColorImage::from_rgba_unmultiplied(size, pixels),
+    }
+}
 
 #[cfg(test)]
 mod tests {
-    use image::{ImageEncoder as _, codecs::png::PngEncoder};
+    use image::{DynamicImage, ImageEncoder as _, ImageFormat, codecs::png::PngEncoder};
 
     use super::*;
 
     fn decode(bytes: &[u8], name: Option<&str>) -> Option<Result<egui::ColorImage, String>> {
-        super::decode(bytes, name, None, &CancellationToken::new())
+        let decoded = super::decode(bytes, name, None, &CancellationToken::new())?;
+        Some(decoded.map(|decoded| {
+            assert_eq!(decoded.note, None);
+            Arc::unwrap_or_clone(decoded.image)
+        }))
     }
 
     fn encoded(width: u32, height: u32, format: ImageFormat) -> Vec<u8> {
@@ -364,7 +404,8 @@ mod tests {
 
     #[test]
     fn previews_png_and_tiff_images_too_large_to_decode_whole() {
-        // Few pixels, of 8 bytes each, keep the test fast.
+        // Few pixels, of 8 bytes each, keep the test fast. 220 of 256 steps are
+        // 219 of 255.
         let [width, height] = [13_000, 1_000];
         assert!(u64::from(width * height) * 8 > MAX_DECODED_BYTES);
         let [red, blue] = [[220 << 8, 0, 0, u16::MAX], [0, 0, 220 << 8, u16::MAX]];
@@ -382,10 +423,10 @@ mod tests {
         let preview = decode(&png, Some("panorama.png"))
             .expect("PNG recognized")
             .expect("reduced PNG");
-        assert_eq!(preview.resolution(), [157, 2048], "turned as its Exif says");
-        let row = &preview.pixels()[1024 * 157..][..157];
-        assert_eq!(row[2], egui::Color32::from_rgb(0, 0, 220));
-        assert_eq!(row[154], egui::Color32::from_rgb(220, 0, 0));
+        assert_eq!(preview.resolution(), [158, 2048], "turned as its Exif says");
+        let row = &preview.pixels()[1024 * 158..][..158];
+        assert_eq!(row[2], egui::Color32::from_rgb(0, 0, 219));
+        assert_eq!(row[155], egui::Color32::from_rgb(219, 0, 0));
 
         let mut tiff = Cursor::new(Vec::new());
         tiff::encoder::TiffEncoder::new(&mut tiff)
@@ -396,10 +437,10 @@ mod tests {
         let preview = decode(tiff.get_ref(), Some("scan.tif"))
             .expect("TIFF recognized")
             .expect("reduced TIFF");
-        assert_eq!(preview.resolution(), [2048, 157]);
-        assert_eq!(preview.pixels()[0], egui::Color32::from_rgb(220, 0, 0));
+        assert_eq!(preview.resolution(), [2048, 158]);
+        assert_eq!(preview.pixels()[0], egui::Color32::from_rgb(219, 0, 0));
         let last = preview.pixels().last();
-        assert_eq!(last, Some(&egui::Color32::from_rgb(0, 0, 220)));
+        assert_eq!(last, Some(&egui::Color32::from_rgb(0, 0, 219)));
     }
 
     #[test]
@@ -414,6 +455,118 @@ mod tests {
                 .unwrap_err(),
             "This FF image of 8192 × 4096 pixels needs 256 MiB to decode, more than the preview's limit of 96 MiB. Open it in your default image app or view the bytes in Hex."
         );
+    }
+
+    #[test]
+    fn a_cut_image_shows_what_is_left_and_says_how_much_is_missing() {
+        let pixels = image::RgbImage::from_fn(64, 64, |x, y| {
+            // Noise, so that half of the file is about half of the rows.
+            image::Rgb([(x * 37 + y * 101) as u8, (x * y) as u8, (x ^ (y * 7)) as u8])
+        });
+        let mut png = Cursor::new(Vec::new());
+        pixels.write_to(&mut png, ImageFormat::Png).unwrap();
+        let png = &png.get_ref()[..png.get_ref().len() / 2];
+        let decoded = super::decode(png, None, None, &CancellationToken::new())
+            .expect("recognized")
+            .expect("shows what is left");
+        assert_eq!(decoded.image.resolution(), [64, 64]);
+        let [red, green, blue] = pixels.get_pixel(5, 1).0;
+        assert_eq!(
+            decoded.image.pixels()[64 + 5],
+            egui::Color32::from_rgb(red, green, blue)
+        );
+        let note = decoded.note.expect("a note");
+        let rows = note
+            .strip_prefix("The file ends too early: ")
+            .and_then(|note| note.strip_suffix(" rows are missing."))
+            .unwrap_or_else(|| panic!("{note}"));
+        assert!((20..=44).contains(&rows.parse().unwrap()), "{note}");
+        let small = thumbnail(png, "cut.png", 16, &CancellationToken::new());
+        assert_eq!(small.expect("a small picture").resolution(), [16, 16]);
+    }
+
+    #[test]
+    fn colors_that_nobody_sees_do_not_shine_through_in_a_small_image() {
+        // Every second pixel is green and fully transparent.
+        let pixels = image::RgbaImage::from_fn(4096, 2, |x, _| {
+            image::Rgba(if x % 2 == 0 {
+                [200, 0, 0, 255]
+            } else {
+                [0, 255, 0, 0]
+            })
+        });
+        let mut png = Cursor::new(Vec::new());
+        pixels.write_to(&mut png, ImageFormat::Png).unwrap();
+        let image = decode(png.get_ref(), None).unwrap().unwrap();
+        assert_eq!(image.resolution(), [2048, 1]);
+        let half = egui::Color32::from_rgba_unmultiplied(200, 0, 0, 128);
+        assert!(
+            image.pixels().iter().all(|pixel| *pixel == half),
+            "{:?}",
+            image.pixels()[0]
+        );
+    }
+
+    #[test]
+    fn a_canceled_preview_and_an_empty_image_say_so() {
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+        let png = encoded(3, 2, ImageFormat::Png);
+        assert!(super::decode(&png, None, None, &cancel).is_none());
+        assert!(thumbnail(&png, "a.png", 48, &cancel).is_none());
+        let limits = limits(Format::Png);
+        let Err(failure) = read(Cursor::new(&png), Format::Png, 48, &limits, &cancel) else {
+            panic!("decoded after the cancellation");
+        };
+        let message = failure.message(Format::Png);
+        assert_eq!(message, "Image preview canceled.");
+
+        let mut empty = b"farbfeld".to_vec();
+        empty.extend([0; 8]);
+        assert_eq!(
+            decode(&empty, None).expect("recognized").unwrap_err(),
+            "The image has no pixels: its width or height is 0."
+        );
+    }
+
+    /// ArcForge Unpacker Free has no Zstandard code.
+    #[test]
+    fn a_tiff_with_zstandard_is_shown_where_the_edition_has_the_decoder() {
+        // A frame with one block that is not compressed: 2 × 2 gray pixels.
+        let frame = [
+            0x28, 0xb5, 0x2f, 0xfd, 0x20, 4, 0x21, 0, 0, 10, 60, 120, 240,
+        ];
+        let tags: [(u16, u32); 9] = [
+            (256, 2),                  // ImageWidth
+            (257, 2),                  // ImageLength
+            (258, 8),                  // BitsPerSample
+            (259, 50_000),             // Compression
+            (262, 1),                  // PhotometricInterpretation
+            (273, 122),                // StripOffsets
+            (277, 1),                  // SamplesPerPixel
+            (278, 2),                  // RowsPerStrip
+            (279, frame.len() as u32), // StripByteCounts
+        ];
+        let mut bytes = b"II*\0\x08\0\0\0\x09\0".to_vec();
+        for (tag, value) in tags {
+            bytes.extend(tag.to_le_bytes());
+            bytes.extend([4, 0, 1, 0, 0, 0]);
+            bytes.extend(value.to_le_bytes());
+        }
+        bytes.extend([0; 4]);
+        assert_eq!(bytes.len(), 122);
+        bytes.extend(frame);
+
+        let decoded = decode(&bytes, None).expect("recognized");
+        if cfg!(arcforge_variant = "unpacker-free") {
+            assert_eq!(
+                decoded.unwrap_err(),
+                "The preview cannot show this kind of TIFF image. Open it in your default image app or view the bytes in Hex."
+            );
+        } else {
+            let gray = [10, 60, 120, 240].map(egui::Color32::from_gray);
+            assert_eq!(decoded.unwrap().pixels(), gray);
+        }
     }
 
     #[test]

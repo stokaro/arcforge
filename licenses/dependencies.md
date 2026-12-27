@@ -1,6 +1,6 @@
 # Rust dependency licenses
 
-Generated with **cargo-about 0.9.3** for 599 packages in the active
+Generated with **cargo-about 0.9.3** for 600 packages in the active
 locked workspace graph, including all targets, activated workspace features,
 and build/development dependencies. Inactive optional entries that exist only
 in Cargo.lock are not a claim of code included in the binaries.
@@ -4210,7 +4210,7 @@ THE SOFTWARE.
 
 ## 82. MIT License (MIT)
 
-Applies to: `fearless_simd@1.4.0`, `kurbo@0.13.1`, `peniko@0.6.1`, `polycool@0.4.0`.
+Applies to: `fearless_simd@1.4.0`, `kurbo@0.13.2`, `peniko@0.6.1`, `polycool@0.4.0`.
 
 ````text
 Copyright (c) 2018 Raph Levien
@@ -5744,7 +5744,7 @@ SOFTWARE.
 
 ## 132. MIT License (MIT)
 
-Applies to: `hayro-ccitt@0.6.0`, `hayro-cmap@0.1.2`, `hayro-font@0.6.0`, `hayro-interpret@0.10.0`, `hayro-jbig2@0.5.0`, `hayro-jpeg2000@0.6.0`, `hayro-postscript@0.2.0`, `hayro-syntax@0.10.0`, `hayro@0.10.0`.
+Applies to: `hayro-ccitt@0.6.0`, `hayro-cmap@0.1.2`, `hayro-jbig2@0.5.0`, `hayro-jpeg2000@0.6.0`, `hayro-postscript@0.2.0`, `uturis-hayro-font@0.6.0`, `uturis-hayro-interpret@0.10.0`, `uturis-hayro-syntax@0.10.0`, `uturis-hayro@0.10.0`.
 
 ````text
 Copyright (c) The Hayro Authors
@@ -5822,7 +5822,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 135. MIT License (MIT)
 
-Applies to: `arrayvec@0.7.8`.
+Applies to: `arrayvec@0.7.9`.
 
 ````text
 Copyright (c) Ulrik Sverdrup "bluss" 2015-2023
@@ -6271,7 +6271,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 ## 152. MIT License (MIT)
 
-Applies to: `fax@0.2.7`.
+Applies to: `fax@0.2.7`, `fax@0.3.0`.
 
 ````text
 Copyright © 2021 The pdf-rs contributers.

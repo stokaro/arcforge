@@ -60,6 +60,27 @@ fn headless(name: &str) -> bool {
     )
 }
 
+/// The libraries for pictures and PDF pages, which only the desktop crates use.
+/// They are Git dependencies, so a crate that goes to crates.io cannot have
+/// them either.
+fn is_viewer(name: &str) -> bool {
+    name.starts_with("uturis-")
+}
+
+/// The crates that may use [`is_viewer`] libraries.
+fn is_desktop(name: &str) -> bool {
+    matches!(
+        name,
+        "arcforge"
+            | "arcforge-ui-egui"
+            | "arcforge-platform-macos"
+            | "arcforge-platform-windows"
+            | "arcforge-platform-linux"
+            | "arcforge-quicklook-macos"
+            | "arcforge-preview-windows"
+    )
+}
+
 fn is_ui(name: &str) -> bool {
     matches!(
         name,
@@ -188,6 +209,12 @@ fn check(graph: &Graph) -> BTreeSet<String> {
             {
                 violations.insert(format!("{} (L{from}) -> {dependency} (L{to}): dependencies must point to a lower layer", package.name));
             }
+            if is_viewer(dependency) && !is_desktop(&package.name) {
+                violations.insert(format!(
+                    "{}: only the desktop crates may use {dependency}",
+                    package.name
+                ));
+            }
             if headless(&package.name) && is_ui(dependency) {
                 violations.insert(format!(
                     "{}: headless package declares UI dependency {dependency}",
@@ -205,7 +232,7 @@ fn check(graph: &Graph) -> BTreeSet<String> {
                 continue;
             }
             let node = &graph.packages[&current];
-            if is_ui(&node.name) {
+            if is_ui(&node.name) || is_viewer(&node.name) {
                 violations.insert(format!("headless dependency path: {}", path.join(" -> ")));
                 continue;
             }
@@ -285,6 +312,38 @@ mod tests {
             ],
         );
         assert!(violations(&metadata).is_empty());
+    }
+
+    #[test]
+    fn only_the_desktop_crates_use_the_viewer_libraries() {
+        let metadata = fixture(
+            &["arcforge", "arcforge-core", "arcforge-ui-egui"],
+            &[
+                ("arcforge", "arcforge-ui-egui", "normal"),
+                ("arcforge-ui-egui", "arcforge-core", "normal"),
+                ("arcforge-ui-egui", "uturis-picture", "normal"),
+                ("uturis-picture", "uturis-base", "normal"),
+            ],
+        );
+        assert!(violations(&metadata).is_empty());
+        for user in ["arcforge-core", "arcforge-cli", "arcforge-asar"] {
+            for kind in ["normal", "dev", "build"] {
+                let metadata = fixture(&[user], &[(user, "uturis-base", kind)]);
+                let message = format!("{user}: only the desktop crates may use uturis-base");
+                assert!(violations(&metadata).contains(&message), "{user}, {kind}");
+            }
+        }
+        let metadata = fixture(
+            &["arcforge-core"],
+            &[
+                ("arcforge-core", "bridge", "normal"),
+                ("bridge", "uturis-picture", "normal"),
+            ],
+        );
+        assert_eq!(
+            violations(&metadata),
+            ["headless dependency path: arcforge-core -> bridge -> uturis-picture"]
+        );
     }
 
     #[test]
