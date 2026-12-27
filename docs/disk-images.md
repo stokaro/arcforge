@@ -174,11 +174,12 @@ when the image ends before its data. A chain that is longer than the file is
 normal. A damaged folder is marked, and the rest of the volume is listed.
 ArcForge ignores what the `.` and `..` records say, because `mcopy -b` writes
 cluster 0 there. But a folder below the top one has to begin with them. Without
-them its sector has other data, and none of it is listed.
+them it is marked, and its other records are listed when most of them make sense.
 
 FAT has no checksums, so a damaged sector shows only in records that make no sense:
-a name with control characters, or an impossible date together with a cluster that
-the volume does not have. Such a record is left out and the folder is marked. When
+an impossible date together with a cluster that the volume does not have, or with a
+name that has control characters. One odd field alone is not enough. Such a record is
+left out and the folder is marked. When
 most of the records in a sector make no sense, all of them are left out, because the
 others would be names that no one gave.
 
