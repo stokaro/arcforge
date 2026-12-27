@@ -1465,6 +1465,17 @@ fn an_archive_behind_another_is_read_or_missed() {
     }
 }
 
+/// The files of an archive can be archives too, such as the parts of the kernel. A
+/// damaged header in front of them is what is told.
+#[test]
+fn a_damaged_plain_archive_is_told_as_one() {
+    let mut damaged = small_archive("lost");
+    damaged[0] ^= 1;
+    let rest = [damaged, corpus("next.gz")].concat();
+    let (_, warnings, _) = behind_an_archive(&rest);
+    assert_eq!(warnings, [format!("W{}", unread("CPIO"))]);
+}
+
 fn first_archive() -> Vec<u8> {
     corpus("root-links.cpio")
 }

@@ -1099,10 +1099,10 @@ fn rest_of(opening: &Opening<'_>, start: u64, head: &[u8]) -> Result<Rest, Archi
         // So many signatures are no accident either.
         Ok(tried > 100 || starts_archive(opening, start + at, format)?)
     })?;
-    Ok(if found.stream {
-        Rest::Unread(BEHIND_OTHER_DATA.into(), None)
-    } else if found.header || found.last {
+    Ok(if found.header || found.last {
         unread("CPIO")
+    } else if found.stream {
+        Rest::Unread(BEHIND_OTHER_DATA.into(), None)
     } else {
         Rest::Other(None)
     })
