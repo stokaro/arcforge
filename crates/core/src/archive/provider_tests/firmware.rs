@@ -537,6 +537,55 @@ fn a_volume_after_empty_space_is_found() {
     ));
 }
 
+/// A program for a virtual machine can be a file of a disk image, and its
+/// volume can start anywhere.
+#[test]
+fn a_volume_of_firmware_in_a_disk_image_does_not_hide_the_file_system() {
+    use std::io::Read as _;
+    let unpacked = |packed: &[u8]| {
+        let mut bytes = Vec::new();
+        flate2::read::GzDecoder::new(packed)
+            .read_to_end(&mut bytes)
+            .unwrap();
+        bytes
+    };
+    let iso = unpacked(include_bytes!(
+        "../../../../../tests/fixtures/disk/optical-plain.iso.gz"
+    ));
+    let ext = unpacked(include_bytes!(
+        "../../../../../tests/fixtures/disk/ext4-1024.img.gz"
+    ));
+    for (mut image, format) in [(iso, "iso9660"), (ext, "ext4")] {
+        let volume = reference!("notes.fv");
+        image.resize(image.len().max(0x40000 + volume.len()), 0);
+        for place in [0x20000, 0x40000] {
+            let mut image = image.clone();
+            image[place..place + volume.len()].copy_from_slice(volume);
+            let file = TempArchive::new(&image);
+            let doc = read(&file, &Default::default()).unwrap();
+            assert_eq!(doc.capabilities().format.id, format, "{place:#x}");
+        }
+    }
+}
+
+/// Each volume is found without reading the image again.
+#[test]
+fn many_small_volumes_are_found_in_one_pass() {
+    let mut volume = reference!("notes.fv")[..72].to_vec();
+    volume[32..40].copy_from_slice(&72u64.to_le_bytes());
+    volume[56..64].copy_from_slice(&[1, 0, 0, 0, 72, 0, 0, 0]);
+    reevaluate_header(&mut volume);
+    let count = 20_000;
+    let image = volume.repeat(count);
+    let file = TempArchive::new(&image);
+    let limits = ArchiveLimits {
+        max_read_bytes: 4 * image.len() as u64,
+        ..Default::default()
+    };
+    let doc = read(&file, &limits).unwrap();
+    assert_eq!(doc.entries.len(), count);
+}
+
 /// A cut can be in any header, also with other bytes in the free space.
 #[test]
 fn an_image_that_is_cut_at_any_length_is_read_or_refused() {

@@ -154,6 +154,8 @@ struct Reader<'i, 'a> {
     trailing: u64,
     /// Damaged items. The first ones are named.
     damaged: u64,
+    /// The part of the image that was searched last, and where it starts.
+    part: (u64, Vec<u8>),
 }
 
 /// How many damaged items are named in the warnings of the whole image.
@@ -294,6 +296,7 @@ pub(super) fn read(ix: &mut Index<'_>, whole: Span, head: &[u8]) -> Result<(), A
         unknown: BTreeMap::new(),
         trailing: 0,
         damaged: 0,
+        part: (0, Vec::new()),
     };
     if !starts_volume(head) && volume::is_file(head) {
         reader.ix.fact("File system", "Standalone FFS");
@@ -347,28 +350,42 @@ impl Reader<'_, '_> {
 
     /// The first volume from `from` on. Volumes start at a multiple of eight.
     fn find(&mut self, whole: Span, from: u64) -> Result<Option<(u64, Header)>, ArchiveError> {
+        /// A header can be cut at the end of a part.
+        const MARGIN: usize = 4096;
         let mut at = from;
         while at + HEADER as u64 <= whole.len {
-            // The next part starts early enough for a header that is cut here.
-            let len = (whole.len - at).min(PART + 4096);
-            let mut found = None;
-            self.ix.visit_payload(whole.part(at, len)?, |bytes| {
-                for start in (0..bytes.len().min(PART as usize)).step_by(8) {
-                    if bytes.get(start + 40..start + 44) != Some(b"_FVH") {
-                        continue;
-                    }
-                    if let Ok(header) = Header::parse(&bytes[start..])
-                        && header.is_likely()
-                    {
-                        found = Some((at + start as u64, header));
-                        break;
-                    }
-                }
-            })?;
-            if found.is_some() {
-                return Ok(found);
+            self.ix.check()?;
+            // Many small volumes can be in one part.
+            let (start, held) = (self.part.0, self.part.1.len() as u64);
+            let is_last = start + held == whole.len;
+            if at < start || at + MARGIN as u64 >= start + held && !(is_last && at < whole.len) {
+                self.ix.release(held);
+                let len = (whole.len - at).min(PART + MARGIN as u64);
+                self.ix.retain(len)?;
+                let mut part = Vec::with_capacity(len as usize);
+                self.ix.visit_payload(whole.part(at, len)?, |bytes| {
+                    part.extend_from_slice(bytes);
+                })?;
+                self.part = (at, part);
+                continue;
             }
-            at += PART;
+            let bytes = &self.part.1[(at - start) as usize..];
+            let places = if is_last {
+                bytes.len()
+            } else {
+                bytes.len() - MARGIN
+            };
+            for place in (0..places).step_by(8) {
+                if bytes.get(place + 40..place + 44) != Some(b"_FVH") {
+                    continue;
+                }
+                if let Ok(header) = Header::parse(&bytes[place..])
+                    && header.is_likely()
+                {
+                    return Ok(Some((at + place as u64, header)));
+                }
+            }
+            at += places.next_multiple_of(8) as u64;
         }
         Ok(None)
     }

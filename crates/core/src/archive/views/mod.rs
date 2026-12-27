@@ -16,7 +16,7 @@ mod session;
 
 use super::program::{PE_PROBE, pe_header, pe_offset};
 use super::registry::{ArchiveProvider, OpenedArchive, ProviderSource, SignatureProbe};
-use super::source::{HostFile, ReadSource};
+use super::source::{HostFile, ReadMeter, ReadSource};
 use super::zip_metadata::policy::EXTRACT_DEFAULT;
 use super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken,
@@ -180,16 +180,31 @@ impl ArchiveProvider for ObjectProvider {
                 })
         })
     }
-    fn signatures_at(&self, prefix: &[u8]) -> Vec<SignatureProbe> {
-        let mut probes: Vec<_> = self.signature_at(prefix).into_iter().collect();
-        if firmware::begins_empty(prefix) {
-            probes.extend(firmware::probes().map(|offset| SignatureProbe {
-                offset,
-                length: firmware::HEADER,
-                identify: |header| firmware::probe(header).then_some(UEFI),
-            }));
+    /// A firmware image can start with a jump or with empty space. A volume of
+    /// firmware can be in any disk image as well, so its places count only when
+    /// nothing else is recognized.
+    fn recognizes_index(
+        &self,
+        _name: &str,
+        prefix: &[u8],
+        source: &Arc<dyn ReadSource>,
+        meter: &ReadMeter,
+        _limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<Option<&'static str>, ArchiveError> {
+        if !firmware::begins_empty(prefix) {
+            return Ok(None);
         }
-        probes
+        for offset in firmware::probes() {
+            cancel.check()?;
+            let mut header = [0; firmware::HEADER];
+            let count = source.read_at(offset, &mut header)?;
+            meter.add(count as u64);
+            if firmware::probe(&header[..count]) {
+                return Ok(Some(UEFI));
+            }
+        }
+        Ok(None)
     }
     fn recognized_format(&self, _name: &str, prefix: &[u8]) -> Option<String> {
         Some(
