@@ -5433,12 +5433,12 @@ checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 [[package]]
 name = "uturis-base"
 version = "0.0.0"
-source = "git+https://github.com/stokaro/uturis?rev=59f3c6e7031d0576cbcbd5cdb84e5b9002896358#59f3c6e7031d0576cbcbd5cdb84e5b9002896358"
+source = "git+https://github.com/stokaro/uturis?rev=1d0c60c93c4e2da6953eb9c3a3038af279263d46#1d0c60c93c4e2da6953eb9c3a3038af279263d46"
 
 [[package]]
 name = "uturis-hayro"
 version = "0.10.0"
-source = "git+https://github.com/stokaro/uturis?rev=59f3c6e7031d0576cbcbd5cdb84e5b9002896358#59f3c6e7031d0576cbcbd5cdb84e5b9002896358"
+source = "git+https://github.com/stokaro/uturis?rev=1d0c60c93c4e2da6953eb9c3a3038af279263d46#1d0c60c93c4e2da6953eb9c3a3038af279263d46"
 dependencies = [
  "ab_glyph_rasterizer",
  "bytemuck",
@@ -5453,7 +5453,7 @@ dependencies = [
 [[package]]
 name = "uturis-hayro-font"
 version = "0.6.0"
-source = "git+https://github.com/stokaro/uturis?rev=59f3c6e7031d0576cbcbd5cdb84e5b9002896358#59f3c6e7031d0576cbcbd5cdb84e5b9002896358"
+source = "git+https://github.com/stokaro/uturis?rev=1d0c60c93c4e2da6953eb9c3a3038af279263d46#1d0c60c93c4e2da6953eb9c3a3038af279263d46"
 dependencies = [
  "bitflags 2.13.2",
  "hayro-cmap",
@@ -5468,7 +5468,7 @@ dependencies = [
 [[package]]
 name = "uturis-hayro-interpret"
 version = "0.10.0"
-source = "git+https://github.com/stokaro/uturis?rev=59f3c6e7031d0576cbcbd5cdb84e5b9002896358#59f3c6e7031d0576cbcbd5cdb84e5b9002896358"
+source = "git+https://github.com/stokaro/uturis?rev=1d0c60c93c4e2da6953eb9c3a3038af279263d46#1d0c60c93c4e2da6953eb9c3a3038af279263d46"
 dependencies = [
  "bitflags 2.13.2",
  "hayro-cmap",
@@ -5485,7 +5485,7 @@ dependencies = [
 [[package]]
 name = "uturis-hayro-syntax"
 version = "0.10.0"
-source = "git+https://github.com/stokaro/uturis?rev=59f3c6e7031d0576cbcbd5cdb84e5b9002896358#59f3c6e7031d0576cbcbd5cdb84e5b9002896358"
+source = "git+https://github.com/stokaro/uturis?rev=1d0c60c93c4e2da6953eb9c3a3038af279263d46#1d0c60c93c4e2da6953eb9c3a3038af279263d46"
 dependencies = [
  "hayro-ccitt",
  "hayro-jbig2",
@@ -5501,7 +5501,7 @@ dependencies = [
 [[package]]
 name = "uturis-pdf"
 version = "0.0.0"
-source = "git+https://github.com/stokaro/uturis?rev=59f3c6e7031d0576cbcbd5cdb84e5b9002896358#59f3c6e7031d0576cbcbd5cdb84e5b9002896358"
+source = "git+https://github.com/stokaro/uturis?rev=1d0c60c93c4e2da6953eb9c3a3038af279263d46#1d0c60c93c4e2da6953eb9c3a3038af279263d46"
 dependencies = [
  "fontique",
  "skrifa 0.50.0",
@@ -5514,7 +5514,7 @@ dependencies = [
 [[package]]
 name = "uturis-picture"
 version = "0.0.0"
-source = "git+https://github.com/stokaro/uturis?rev=59f3c6e7031d0576cbcbd5cdb84e5b9002896358#59f3c6e7031d0576cbcbd5cdb84e5b9002896358"
+source = "git+https://github.com/stokaro/uturis?rev=1d0c60c93c4e2da6953eb9c3a3038af279263d46#1d0c60c93c4e2da6953eb9c3a3038af279263d46"
 dependencies = [
  "fax 0.3.0",
  "flate2",

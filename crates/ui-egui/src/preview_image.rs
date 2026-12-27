@@ -445,6 +445,24 @@ mod tests {
     }
 
     #[test]
+    fn a_jpeg_with_a_wrong_byte_near_its_start_is_shown_with_a_note() {
+        let good = encoded(64, 48, ImageFormat::Jpeg);
+        let pixels = decode(&good, None).unwrap().unwrap();
+        // The first segment gets a marker that nobody uses.
+        let mut photo = good;
+        photo[3] = 0xa0;
+        let decoded = super::decode(&photo, None, None, &CancellationToken::new());
+        let decoded = decoded.expect("recognized").expect("shown");
+        assert_eq!(decoded.image.pixels(), pixels.pixels());
+        assert_eq!(
+            decoded.note.as_deref(),
+            Some("The image is damaged: a part of it can be missing or wrong.")
+        );
+        let small = thumbnail(&photo, "photo.jpg", 48, &CancellationToken::new());
+        assert_eq!(small.unwrap().resolution(), [48, 36]);
+    }
+
+    #[test]
     fn previews_a_full_size_jpeg_as_a_bounded_thumbnail() {
         let photo = encoded(4032, 3024, ImageFormat::Jpeg);
         let preview = decode(&photo, Some("photo.jpg")).unwrap().unwrap();
