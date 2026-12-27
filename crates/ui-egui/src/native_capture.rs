@@ -95,6 +95,7 @@ const MOVE_TARGET: &str = "Documents";
 const ADD_INPUT: &str = "Agenda.txt";
 const SAVE_REVIEW_TARGET: &str = "save-review-target.zip";
 const SAVE_REVIEW_RENAMED_ENTRY: &str = "Revised.txt";
+const SAVE_REVIEW_EXPIRED: &str = "The save review expired. Repeat the original save command.";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Scene {
@@ -3340,8 +3341,7 @@ impl ArchiveWorkspace {
             {
                 return Ok(None);
             }
-            if self.error.as_deref()
-                != Some("The save review expired. Repeat the original save command.")
+            if self.error.as_deref() != Some(SAVE_REVIEW_EXPIRED)
                 || !self.toolbar_state().can_save_as
             {
                 return Err(format!(
