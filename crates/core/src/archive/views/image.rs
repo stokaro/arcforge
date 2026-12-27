@@ -177,8 +177,11 @@ fn sections(
             };
             at.and_then(|at| whole.part(at, size).ok())
         };
-        if let Some(span) = span.filter(|span| span.len != 0) {
-            result.end = result.end.max(span.end());
+        match span {
+            Some(span) if span.len != 0 => result.end = result.end.max(span.end()),
+            // The rest of the file belongs to a section that goes on behind it.
+            None if at < whole.len => result.end = whole.end(),
+            _ => {}
         }
         let short = row[..8].split(|b| *b == 0).next().unwrap_or_default();
         let long = long_name(index, strings, short)?;

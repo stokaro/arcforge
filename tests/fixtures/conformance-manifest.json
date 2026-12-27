@@ -5903,7 +5903,7 @@
       "category": "truncated",
       "from": "pe/bitmap",
       "mutation": [{"truncate": 1024}],
-      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "expect": {"operation": "test", "test": "damaged", "listed": 1, "fails": ["Sections/1 .rsrc"]},
       "note": "Cut the file inside its resource section."
     },
     {
@@ -5911,8 +5911,8 @@
       "category": "corrupt_header",
       "from": "pe/bitmap",
       "mutation": [{"set": {"offset": 532, "hex": "00000080"}}],
-      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
-      "note": "The first resource directory points to itself."
+      "expect": {"operation": "test", "test": "damaged", "listed": 1},
+      "note": "The first resource directory points to itself, so only the section is listed."
     },
     {
       "id": "pe/bitmap/duplicate_name",
@@ -6715,8 +6715,8 @@
       "category": "truncated",
       "from": "wise/zip-form",
       "mutation": [{"truncate": 3000}],
-      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
-      "note": "Cut inside the data of a file. The header has the length of the whole installer."
+      "expect": {"operation": "list", "contained": true, "listed": 2},
+      "note": "Cut inside the data of a file. The header has the length of the whole installer, so the file opens as the program alone."
     },
     {
       "id": "wise/zip-form/corrupt_header",

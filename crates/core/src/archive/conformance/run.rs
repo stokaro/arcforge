@@ -1175,8 +1175,16 @@ fn decoded_problems(
         let matches = if transformed.kind == "intel_hex_data" {
             let record = raw.id + 1;
             field("Transformation") == Some("Decoded hexadecimal data in address order")
-                && field("Source records")
-                    .is_some_and(|ids| ids.split(", ").any(|id| id.parse::<u64>() == Ok(record)))
+                && field("Source records").is_some_and(|ids| {
+                    ids.split(", ").any(|ids| {
+                        // One line, or "1-16".
+                        let (first, last) = ids.split_once('-').unwrap_or((ids, ids));
+                        let line = |text: &str| text.parse::<u64>().ok();
+                        line(first)
+                            .zip(line(last))
+                            .is_some_and(|(first, last)| (first..=last).contains(&record))
+                    })
+                })
                 && field("Address") == Some("0x00000000 through 0x00000014")
         } else {
             field("Transformation") == Some("LZMA decoded section")
