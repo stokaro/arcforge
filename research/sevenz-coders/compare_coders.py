@@ -46,7 +46,9 @@ def coders(chance):
         return [f"-m{at}={name}" for at, name in enumerate(methods)] + [f"-mb0s{at}:{at + 1}" for at in range(3)]
     chain = []
     for _ in range(chance.choice([0, 0, 1, 1, 2, 3])):
-        chain.append(chance.choice(BRANCHES + ["Swap2", "Swap4", f"Delta:{chance.randint(1, 256)}"]))
+        start = 4096 * chance.randint(1, 5000)
+        chain.append(chance.choice(BRANCHES + [f"ARM64:{start}", f"RISCV:{start}", "Swap2", "Swap4",
+                                               f"Delta:{chance.randint(1, 256)}"]))
     # 7-Zip takes a second method over the first one as well.
     chain += [method(chance) for _ in range(chance.choice([1, 1, 1, 2]))]
     return [f"-m{at}={name}" for at, name in enumerate(chain)]

@@ -391,6 +391,36 @@ pub const PROVIDERS: &[ProviderRecord] = &[
                 features: &["std", "encoder", "lzip", "xz"],
             },
             Dependency {
+                name: "flate2",
+                version: "1.1.11",
+                features: &["zlib-rs", "runtime_detection"],
+            },
+            Dependency {
+                name: "bzip2",
+                version: "0.6.1",
+                features: &["default"],
+            },
+            Dependency {
+                name: "deflate64",
+                version: "0.1.10",
+                features: &[],
+            },
+            Dependency {
+                name: "ppmd-rust",
+                version: "1.5.0",
+                features: &[],
+            },
+            Dependency {
+                name: "ruzstd",
+                version: "0.9.1",
+                features: &["std", "hash"],
+            },
+            Dependency {
+                name: "brotli",
+                version: "9.1.3",
+                features: &["std"],
+            },
+            Dependency {
                 name: "crc32fast",
                 version: "1.5.6",
                 features: &[],

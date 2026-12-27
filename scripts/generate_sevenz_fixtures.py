@@ -41,6 +41,8 @@ SEVENZ = {
     "chain.7z": "-m0=Delta:4 -m1=BCJ -m2=LZMA2",
     "chain-aes.7z": f"-m0=ARM64 -m1=Delta:2 -m2=Swap4 -m3=Deflate -p{PASSWORD}",
     "two-methods.7z": "-m0=PPMd -m1=LZMA",
+    # The address of the first byte, which only the newer filters can have.
+    "arm64-start.7z": "-m0=ARM64:4096 -m1=LZMA2",
 }
 
 
@@ -58,6 +60,10 @@ def program():
         opcode = [b"\xe8", b"\xe9", b"\x0f\x84"][choice - 5]
         target = rng.choice(functions) - (len(code) + len(opcode) + 4)
         code += opcode + target.to_bytes(4, "little", signed=True)
+    # Calls of ARM64, which start at a multiple of four bytes.
+    code += bytes(-len(code) % 4)
+    for number in range(16):
+        code += (0x94000000 | 4 * number + 1).to_bytes(4, "little")
     # An odd size leaves bytes that fill no unit of a filter.
     return bytes(code) + b"end"
 

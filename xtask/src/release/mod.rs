@@ -1559,7 +1559,10 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "new_folder", "change_password", "test", "add_files", "hash"
                     ])
                 || value["data"]["providers"][3]["extraction_compression"]
-                    != json!(["stored", "lzma", "lzma2", "bzip2", "deflate"])
+                    != json!([
+                        "stored", "lzma", "lzma2", "bzip2", "deflate", "deflate64", "ppmd", "zstd",
+                        "brotli"
+                    ])
                 || value["data"]["providers"][3]["write"] != true
                 || value["data"]["providers"][3]["encrypted_content"] != true
                 // The TAR provider reads USTAR, PAX and GNU TAR, raw or inside

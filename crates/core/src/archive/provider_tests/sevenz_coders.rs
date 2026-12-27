@@ -17,7 +17,7 @@ type Case = (
     Option<(&'static str, &'static str)>,
 );
 
-pub(super) const CASES: [Case; 16] = [
+pub(super) const CASES: [Case; 17] = [
     ("bcj2.7z", "lzma2", Some(("Filter", "BCJ2"))),
     ("bcj2-files.7z", "lzma2", Some(("Filter", "BCJ2"))),
     ("bcj2-bare.7z", "stored", Some(("Filter", "BCJ2"))),
@@ -35,6 +35,7 @@ pub(super) const CASES: [Case; 16] = [
         Some(("Filters", "Swap4, Delta, BCJ ARM64")),
     ),
     ("two-methods.7z", "ppmd", None),
+    ("arm64-start.7z", "lzma2", Some(("Filter", "BCJ ARM64"))),
     ("zstd.7z", "zstd", Some(("Filter", "BCJ x86"))),
     ("brotli.7z", "brotli", Some(("Filter", "BCJ x86"))),
     ("brotli-frames.7z", "brotli", None),

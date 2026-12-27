@@ -35,7 +35,7 @@ A window of Zstandard over 128 MiB is known only when its frame is read, so its 
 
 A preview counts what filters read ahead against its limit: 16 bytes for BCJ, up to 64 KiB for Swap and up to 1 MiB for BCJ2.
 
-[`research/sevenz-coders/compare_coders.py`](../research/sevenz-coders/compare_coders.py) packs random files with 7-Zip in random ways and compares what ArcForge reads, saves and says about a damaged copy. With 1,000 archives of 7-Zip 25.01 there was no difference. One thread of ArcForge took 0.9 to 1.3 times as long as one thread of 7-Zip for 148 MB of Windows programs.
+[`research/sevenz-coders/compare_coders.py`](../research/sevenz-coders/compare_coders.py) packs random files with 7-Zip in random ways and compares what ArcForge reads, saves and says about a damaged copy. With 1,000 archives of 7-Zip 25.01 there was no difference. For 148 MB of Windows programs, packed in ten ways, `afc test` took 0.4 to 1.45 times as long as one thread of 7-Zip.
 
 ### Passwords
 
