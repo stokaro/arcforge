@@ -372,6 +372,29 @@ impl PdfPreview {
         });
     }
 
+    /// The number of pages, and for each page that is on the screen nothing if
+    /// it is drawn, or the reason in its place. `None` while one is loading.
+    #[cfg(feature = "native-capture")]
+    pub fn capture_pages(&self) -> Result<Option<(usize, Vec<Option<String>>)>, String> {
+        let count = match &self.layout {
+            Some(Ok(layout)) => layout.pages,
+            Some(Err(error)) => return Err(error.clone()),
+            None => return Ok(None),
+        };
+        // Showing the pages asks for the next one as soon as one is there.
+        if self.pending || self.pages.is_empty() {
+            return Ok(None);
+        }
+        let mut pages: Vec<_> = self
+            .pages
+            .iter()
+            .map(|(index, page)| (*index, page.as_ref().err().cloned()))
+            .collect();
+        pages.sort_unstable_by_key(|(index, _)| *index);
+        let pages = pages.into_iter().map(|(_, reason)| reason).collect();
+        Ok(Some((count, pages)))
+    }
+
     fn page_key_offset(&self, ui: &egui::Ui, pitch: f32, count: usize) -> Option<f32> {
         // Allow subpixel roundoff when the viewport is aligned with a page.
         let page = ((self.window_scroll_offset + 0.25) / pitch) as usize;

@@ -1,0 +1,49 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Count 3 /Kids [3 0 R 40 0 R 5 0 R] >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 44] /Contents 4 0 R /Resources << /Font << /F 7 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 145 >>
+stream
+0.15 0.45 0.75 rg 0 0 14 44 re f
+0.2 g
+BT /F 15 Tf 26 25 Td (Ferry to the island) Tj ET
+BT /F 9 Tf 26 10 Td (Monday, 9:30, pier 4, seat 12) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 44] /Contents 6 0 R /Resources << /Font << /F 7 0 R >> >> >>
+endobj
+6 0 obj
+<< /Length 139 >>
+stream
+0.8 0.35 0.2 rg 0 0 14 44 re f
+0.2 g
+BT /F 15 Tf 26 25 Td (Ferry back home) Tj ET
+BT /F 9 Tf 26 10 Td (Sunday, 17:10, pier 1, seat 3) Tj ET
+endstream
+endobj
+7 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000128 00000 n 
+0000000252 00000 n 
+0000000448 00000 n 
+0000000572 00000 n 
+0000000762 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+832
+%%EOF
