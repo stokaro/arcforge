@@ -2858,6 +2858,30 @@ fn create_writes_bzip2_and_lzma_when_asked() {
     let small = ["--max-memory-bytes", "1000000"];
     archive_failure(create(&output, &input, &[&options[..], &small].concat()));
     assert!(!output.exists());
+
+    let said = |options: &[&str]| {
+        let run = create(&output, &input, options);
+        let text = String::from_utf8([run.stdout, run.stderr].concat()).unwrap();
+        (run.status.code(), text)
+    };
+    let (code, text) = said(&[&options[1..], &small].concat());
+    assert_eq!(code, Some(4), "{text}");
+    assert!(text.contains("compressing needs"), "{text}");
+    assert!(text.contains("Give a lower --level, or --max-memory-bytes"));
+    assert!(!text.contains("decod"), "{text}");
+    for (method, range) in [
+        ("bzip2", "bzip2 is 1 to 9, default 9"),
+        ("lzma", "lzma is 1 to 9, default 6"),
+        ("deflate", "zip is 1 to 9, default 6"),
+    ] {
+        let (code, text) = said(&["--compression", method, "--level", "0"]);
+        assert_eq!(code, Some(2), "{text}");
+        assert!(text.contains(range), "{text}");
+        // Only Deflate has a thread for each file.
+        let (code, text) = said(&["--compression", method, "-n"]);
+        assert_eq!(code, Some(0), "{text}");
+        assert_eq!(text.contains("in parallel"), method == "deflate", "{text}");
+    }
 }
 
 #[test]

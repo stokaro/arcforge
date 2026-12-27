@@ -141,7 +141,7 @@ impl CompressionPlan {
             }
             WriterControl::Unavailable(_) => {}
         }
-        if self.thread_scope == "file" && matches!(self.dictionary_bytes, Fixed(_)) {
+        if self.method == "Deflate" {
             text.push_str(", one thread per file. Multiple files can compress in parallel");
         } else if let Fixed(1) | Selectable(1) = self.threads {
             text.push_str(", one thread");

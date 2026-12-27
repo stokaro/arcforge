@@ -3154,6 +3154,9 @@ fn error_hint(error: &ArchiveError) -> Option<String> {
             "Run the command with --dry-run to see why each item is blocked, and choose another action with --if-exists, --folders or --choice PATH=ACTION.\n".into(),
         ),
         ArchiveError::VolumeTooSmall { .. } => Some("Give a larger --volume-size.\n".into()),
+        ArchiveError::EncoderMemoryNeeded { needed, .. } => Some(format!(
+            "Give a lower --level, or {MAX_MEMORY_BYTES} {needed} or more.\n"
+        )),
         _ => memory_hint(error).map(|hint| format!("{hint}\n")),
     }
 }

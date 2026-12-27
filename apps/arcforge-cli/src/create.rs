@@ -960,10 +960,20 @@ fn check_options(create: &Create, format: PresetFormat, each: bool) -> Result<()
         return Ok(());
     };
     let range = || {
+        let (name, levels) = match create.compression {
+            Some(method @ Compression::Bzip2) if format == PresetFormat::Zip => (
+                method.name().to_owned(),
+                Some("1 to 9, default 9".to_owned()),
+            ),
+            Some(method @ Compression::Lzma) if format == PresetFormat::Zip => (
+                method.name().to_owned(),
+                Some("1 to 9, default 6".to_owned()),
+            ),
+            _ => (format.name(), rules::levels(format)),
+        };
         Usage::invalid(format!(
-            "the level of {} is {}",
-            format.name(),
-            rules::levels(format).unwrap_or_default()
+            "the level of {name} is {}",
+            levels.unwrap_or_default()
         ))
         .about("--level")
     };
