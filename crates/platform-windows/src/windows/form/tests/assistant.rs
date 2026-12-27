@@ -12,7 +12,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_CONTROL, VK_DELETE, VK_ESCAPE, VK_RETURN,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BM_CLICK, BM_GETCHECK, DM_GETDEFID, WM_HSCROLL, WM_SETTEXT, WM_USER,
+    BM_CLICK, BM_GETCHECK, DM_GETDEFID, WM_HSCROLL, WM_NEXTDLGCTL, WM_SETTEXT, WM_USER,
 };
 
 use super::super::session::{ACCEPT, BACK, CLOSE, NEXT, PAGES};
@@ -305,6 +305,7 @@ pub(super) fn on(page: usize) -> Form {
             finish: "Create".into(),
             can_finish: true,
             locked: false,
+            enter: None,
         }),
         ..Form::default()
     }
@@ -378,6 +379,55 @@ fn form_assistant_goes_through_its_pages() {
         text: "Beach.zip".into(),
     };
     assert_eq!([shown.next(), shown.only()], [edit, FormEvent::Finish]);
+}
+
+/// Return in the name of a preset presses its button.
+#[test]
+fn form_return_can_press_the_button_of_a_field() {
+    let mut form = on(5);
+    form.assistant.as_mut().unwrap().enter = Some((NAME, PASSWORD));
+    let shown = Shown::new(form);
+    let field = shown.named("Name");
+    shown.type_in(field, "Mail");
+    shown.key(VK_RETURN);
+    let edit = FormEvent::Edit {
+        row: NAME,
+        text: "Mail".into(),
+    };
+    let press = FormEvent::Press { row: PASSWORD };
+    assert_eq!([shown.next(), shown.only()], [edit, press]);
+}
+
+/// Everything but Cancel goes off when the work begins. The keyboard is not
+/// on Cancel then, where a second Return would end it, and it comes back.
+#[test]
+fn form_the_keyboard_never_ends_on_cancel() {
+    let shown = Shown::new(on(2));
+    let at = |id: usize| shown.item(id);
+    for start in [at(ACCEPT), at(NEXT), at(PAGES)] {
+        send(shown.dialog, WM_NEXTDLGCTL, start as usize, 1);
+        assert_eq!(shown.focused(), start);
+        let mut works = on(2);
+        let assistant = works.assistant.as_mut().unwrap();
+        assistant.locked = true;
+        assistant.can_finish = false;
+        for page in &mut works.pages {
+            page.rows.iter_mut().for_each(|row| row.enabled = false);
+        }
+        shown.update(&works);
+        assert_ne!(shown.focused(), at(CLOSE));
+        assert_ne!(shown.focused(), 0, "the keys still work");
+        shown.key(VK_RETURN);
+        shown.nothing();
+        shown.update(&on(2));
+        assert_eq!(shown.focused(), start, "it comes back");
+    }
+    // Create goes off alone when something is missing.
+    send(shown.dialog, WM_NEXTDLGCTL, at(ACCEPT) as usize, 1);
+    let mut form = on(2);
+    form.assistant.as_mut().unwrap().can_finish = false;
+    shown.update(&form);
+    assert_ne!(shown.focused(), at(CLOSE));
 }
 
 #[test]

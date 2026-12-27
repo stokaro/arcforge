@@ -28,6 +28,22 @@ use super::parts;
 /// is kept longer than other archives.
 const BACKUP_RECOVERY: u8 = 5;
 
+/// The settings that a person chose in this window. A purpose leaves them, and
+/// one that the format has no use for is named.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Chosen {
+    pub effort: bool,
+    pub solid: bool,
+    pub recovery: bool,
+    pub size_mode: bool,
+    pub rar: bool,
+    pub dictionary: bool,
+    pub threads: bool,
+    pub solid_block: bool,
+    pub x64: bool,
+    pub tar: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Draft {
     pub purpose: Purpose,
@@ -36,10 +52,7 @@ pub(super) struct Draft {
     pub effort: Option<Effort>,
     pub solid: Option<bool>,
     pub recovery: Option<Option<u8>>,
-    /// A person chose these two, so it is said when the format has no use
-    /// for them.
-    pub chose_solid: bool,
-    pub chose_recovery: bool,
+    pub chosen: Chosen,
     pub size_mode: ZipSizeMode,
     pub rar: RarVersion,
     pub dictionary: Option<u64>,
@@ -86,8 +99,8 @@ impl Draft {
             ..Self::default()
         };
         draft.take_format(options);
-        draft.chose_solid = values.solid.is_some();
-        draft.chose_recovery = values.recovery_record.is_some();
+        draft.chosen.solid = values.solid.is_some();
+        draft.chosen.recovery = values.recovery_record.is_some();
         if let Some(volumes) = options.volumes() {
             draft.parts = Some(volumes.size);
             draft.cut = Some(volumes.kind);
@@ -318,14 +331,14 @@ impl Draft {
         if self.parts.is_some() && self.part_size().is_none() {
             unused.push("parts");
         }
-        let recovery = self.chose_recovery && matches!(self.recovery, Some(Some(_)));
+        let recovery = self.chosen.recovery && matches!(self.recovery, Some(Some(_)));
         if recovery && self.recovery().is_none() {
             unused.push("recovery data");
         }
         if self.spare.is_some() && self.spare().is_none() && self.parts.is_some() {
             unused.push("spare parts");
         }
-        if self.chose_solid && self.solid == Some(true) && !self.solid() {
+        if self.chosen.solid && self.solid == Some(true) && !self.solid() {
             unused.push("solid compression");
         }
         if self.each && !self.each() {
@@ -334,30 +347,45 @@ impl Draft {
         unused
     }
 
-    /// Choose what the archive is for. A purpose sets the format and all its
-    /// values. What the last archive had, and what was chosen before, counts
-    /// only for the format that the user chooses. The answers of the other
-    /// pages stay: the password, the parts, and data for a repair that
-    /// somebody asked for.
+    /// Choose what the archive is for. A purpose sets the format and every
+    /// value that nobody chose in this window. What the last archive had counts
+    /// only for the format that the user chooses. What a purpose is named for
+    /// comes from it in any case: the smallest archive has no other level and
+    /// no limits, and a backup has recovery data.
     pub fn choose_purpose(&mut self, purpose: Purpose, edition: BuildVariant) {
         if purpose == Purpose::Own {
             self.keep_settings();
         } else if let Some(kind) = purpose.kind(edition) {
-            let asked = self.chose_recovery && purpose != Purpose::Repair;
+            let mut chosen = self.chosen;
+            if purpose == Purpose::Small {
+                chosen.effort = false;
+                chosen.solid = false;
+                chosen.dictionary = false;
+                chosen.threads = false;
+                chosen.solid_block = false;
+            }
+            if purpose == Purpose::Repair {
+                chosen.rar = false;
+                chosen.recovery &= matches!(self.recovery, Some(Some(_)));
+            }
+            let usual = Self::default();
             *self = Self {
                 kind,
-                effort: None,
-                solid: None,
-                chose_solid: false,
-                recovery: self.recovery.filter(|_| asked),
-                chose_recovery: asked,
-                size_mode: ZipSizeMode::default(),
-                rar: RarVersion::Rar5,
-                dictionary: None,
-                threads: None,
-                solid_block: None,
-                x64: false,
-                tar: TarVariant::default(),
+                effort: self.effort.filter(|_| chosen.effort),
+                solid: self.solid.filter(|_| chosen.solid),
+                recovery: self.recovery.filter(|_| chosen.recovery),
+                dictionary: self.dictionary.filter(|_| chosen.dictionary),
+                threads: self.threads.filter(|_| chosen.threads),
+                solid_block: self.solid_block.filter(|_| chosen.solid_block),
+                x64: self.x64 && chosen.x64,
+                size_mode: if chosen.size_mode {
+                    self.size_mode
+                } else {
+                    usual.size_mode
+                },
+                rar: if chosen.rar { self.rar } else { usual.rar },
+                tar: if chosen.tar { self.tar } else { usual.tar },
+                chosen,
                 ..std::mem::take(self)
             };
         }
@@ -495,13 +523,15 @@ mod tests {
         assert_eq!(tar.compression.unwrap().format, StreamFormat::Zstd);
     }
 
+    /// Values that nobody chose here come from the purpose, whatever they
+    /// were. The answers of the other pages stay.
     #[test]
-    fn a_purpose_sets_all_its_values_and_no_answer_of_another_page() {
+    fn a_purpose_sets_what_nobody_chose_and_no_answer_of_another_page() {
         for purpose in &Purpose::ALL[..4] {
             let mut tuned = Draft {
                 effort: Some(Effort::At(-1000)),
                 solid: Some(true),
-                chose_solid: true,
+                recovery: Some(Some(10)),
                 size_mode: ZipSizeMode::Classic,
                 rar: RarVersion::Rar4,
                 dictionary: Some(4096),
@@ -525,6 +555,29 @@ mod tests {
         let before = own.format();
         own.choose_purpose(Purpose::Own, BuildVariant::Full);
         assert_eq!(own.format(), before, "the own choice goes on with it");
+    }
+
+    /// What a person chose here comes back with the purpose it belongs to.
+    #[test]
+    fn a_purpose_leaves_what_a_person_chose_in_this_window() {
+        let mut draft = draft(Purpose::Repair);
+        draft.recovery = Some(Some(10));
+        draft.effort = Some(Effort::At(-1000));
+        draft.chosen.recovery = true;
+        draft.chosen.effort = true;
+        draft.choose_purpose(Purpose::Anyone, BuildVariant::Full);
+        assert_eq!(draft.recovery(), None);
+        assert_eq!(draft.unused(), ["recovery data"]);
+        assert_eq!(draft.level(), Some(1), "fast, as it was chosen");
+        draft.choose_purpose(Purpose::Repair, BuildVariant::Full);
+        assert_eq!(draft.recovery(), Some(10));
+
+        // What a purpose is named for is not taken away from it.
+        draft.choose_purpose(Purpose::Small, BuildVariant::Full);
+        assert_eq!(draft.level_name(), "Smallest");
+        draft.recovery = Some(None);
+        draft.choose_purpose(Purpose::Repair, BuildVariant::Full);
+        assert_eq!(draft.recovery(), Some(BACKUP_RECOVERY));
     }
 
     #[test]
@@ -608,7 +661,7 @@ mod tests {
         draft.parts = Some(100_000_000);
         draft.spare = Some(RarRecoveryVolumes::Percent(10));
         draft.recovery = Some(Some(10));
-        draft.chose_recovery = true;
+        draft.chosen.recovery = true;
         let rar = draft.format();
         assert!(draft.unused().is_empty());
 
@@ -656,7 +709,7 @@ mod tests {
     fn a_rar_4_has_no_spare_parts_and_as_a_set_no_recovery_data() {
         let mut draft = draft(Purpose::Repair);
         draft.recovery = Some(Some(3));
-        draft.chose_recovery = true;
+        draft.chosen.recovery = true;
         draft.rar = RarVersion::Rar4;
         assert_eq!(draft.recovery(), Some(3), "one file can have it");
         draft.parts = Some(100_000_000);

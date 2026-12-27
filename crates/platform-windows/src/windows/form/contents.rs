@@ -160,6 +160,7 @@ impl Session<'_> {
                 moves |= controls.sync(row, texts, filter, accept, answered, &ruler);
             }
         }
+        self.return_focus();
         self.shown.replace(Some(shown));
         self.query.replace(query);
         self.sync_accept();

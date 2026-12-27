@@ -239,6 +239,31 @@ def run(application, output, source):
         ended()
         assert set(place.iterdir()) == {place / "work.txt"}
         passed()
+
+        step("Closing the window asks before it stops an archive that is written")
+        place = folder("writing")
+        (place / "work.txt").write_bytes(os.urandom(48_000_000))
+        start("--compress", "--", place / "work.txt")
+        window = wait("the window of New Archive", only_new_archive)
+        wait("the chosen file", lambda: named("work.txt"))
+        press("Purpose, ", "page tab")
+        press("As small as possible", "radio button")
+        wait("the answer", lambda: named("Purpose, 7z", "page tab"))
+        keys("ctrl+Return")
+        wait("the archive window", lambda: windows() == {window: "ArcForge"})
+        close_window(window)
+        wait("the question", lambda: active_dialog(window))
+        capture(output, "05-stop-writing")
+        keys("Escape")
+        wait("the archive window again", lambda: active_window() == window)
+        time.sleep(1)
+        assert process.poll() is None, "the writing was stopped"
+        close_window(window)
+        wait("the question", lambda: active_dialog(window))
+        keys("alt+s")
+        ended()
+        assert set(place.iterdir()) == {place / "work.txt"}, "something is left"
+        passed()
         report["status"] = "passed"
     except Exception as error:
         report["error"] = str(error)

@@ -229,7 +229,7 @@ fn command(
             };
             let dismiss = match alert.dismiss {
                 Dismiss::Ok | Dismiss::Done => "--dismiss-role=accept",
-                Dismiss::Cancel => "--dismiss-role=reject",
+                Dismiss::Cancel | Dismiss::KeepWriting => "--dismiss-role=reject",
             };
             command
                 .env("QT_QPA_PLATFORM", platform)

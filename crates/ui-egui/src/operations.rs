@@ -217,6 +217,15 @@ impl Operations {
         self.queue.as_ref().is_some_and(JobQueue::busy)
     }
 
+    /// The name of a new archive that is written or waits for its turn.
+    pub fn creating(&self) -> Option<String> {
+        let mut started = self.started.values();
+        started.find_map(|(_, operation)| match operation {
+            Operation::Create { label, .. } => Some(label.clone()),
+            _ => None,
+        })
+    }
+
     pub fn state(&self, id: JobId) -> Option<JobState> {
         self.queue.as_ref()?.state(id)
     }

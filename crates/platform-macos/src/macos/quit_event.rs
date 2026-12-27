@@ -24,14 +24,57 @@ use super::open_documents::CORE_EVENT_CLASS;
 /// `kAEQuitApplication`.
 const QUIT_APPLICATION: u32 = u32::from_be_bytes(*b"quit");
 
+/// `kAEQuitReason`, which the system gives with the event.
+const QUIT_REASON: u32 = u32::from_be_bytes(*b"why?");
+/// The user logs out, restarts or shuts down: `kAEReallyLogOut`,
+/// `kAERestart` and `kAEShutDown`, and the ones with their own question.
+const SESSION_ENDINGS: [u32; 6] = [
+    u32::from_be_bytes(*b"rlgo"),
+    u32::from_be_bytes(*b"logo"),
+    u32::from_be_bytes(*b"rest"),
+    u32::from_be_bytes(*b"rrst"),
+    u32::from_be_bytes(*b"shut"),
+    u32::from_be_bytes(*b"rsdn"),
+];
+
 type Quit = Box<dyn Fn() -> bool>;
 
 thread_local! {
     /// Live windows that can handle an application quit request, newest first.
     static QUIT: RefCell<BTreeMap<u64, Quit>> = const { RefCell::new(BTreeMap::new()) };
     static INSTALLED: Cell<bool> = const { Cell::new(false) };
+    /// The last quit event came from the end of the session.
+    static SESSION_ENDS: Cell<bool> = const { Cell::new(false) };
     /// The latest route; an older shell's drop leaves a newer one in place.
     static LATEST: Cell<u64> = const { Cell::new(0) };
+}
+
+fn ends_the_session(event: &NSAppleEventDescriptor) -> bool {
+    // SAFETY: The method takes a four-character code (`unsigned int`) and
+    // returns an autoreleased descriptor or nil.
+    let reason: Option<Retained<NSAppleEventDescriptor>> =
+        unsafe { msg_send![event, attributeDescriptorForKeyword: QUIT_REASON] };
+    reason.is_some_and(|reason| {
+        // SAFETY: Both take nothing and return a four-character code, zero
+        // for a descriptor of another type.
+        let codes: [u32; 2] = unsafe {
+            [
+                msg_send![&*reason, enumCodeValue],
+                msg_send![&*reason, typeCodeValue],
+            ]
+        };
+        codes.iter().any(|code| SESSION_ENDINGS.contains(code))
+    })
+}
+
+/// Whether ArcForge quits because the session ends.
+pub(crate) fn session_ends() -> bool {
+    SESSION_ENDS.get()
+}
+
+/// The user kept ArcForge open, which ends the logging out too.
+pub(crate) fn session_goes_on() {
+    SESSION_ENDS.set(false);
 }
 
 /// One call of [`route`], for [`unroute`].
@@ -54,7 +97,8 @@ define_class!(
         // SAFETY: NSAppleEventManager calls an event handler's selector with
         // the event and its reply descriptor.
         #[unsafe(method(handleQuit:withReplyEvent:))]
-        fn quit(&self, _event: &NSAppleEventDescriptor, _reply: &NSAppleEventDescriptor) {
+        fn quit(&self, event: &NSAppleEventDescriptor, _reply: &NSAppleEventDescriptor) {
+            SESSION_ENDS.set(ends_the_session(event));
             // The handler may enqueue into the shell; it does not reenter
             // this slot.
             let taken = QUIT.with(|quit| quit.borrow().values().rev().any(|quit| quit()));

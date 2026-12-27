@@ -395,6 +395,20 @@ impl DocumentDesktop {
         #[cfg(target_os = "macos")]
         {
             self.folders_agreed = false;
+            arcforge_platform_macos::session_goes_on();
+        }
+    }
+
+    /// Tell the windows that the session ends before they are asked to close:
+    /// the system does not wait for their questions.
+    fn note_session_end(&mut self) {
+        let windows = self.children.values_mut().map(|child| &mut child.window);
+        let windows: Vec<_> = std::iter::once(&mut self.root).chain(windows).collect();
+        let ending = windows
+            .iter()
+            .any(|window| window.native_shell.session_ends());
+        for window in windows {
+            window.workspace.set_session_ending(ending);
         }
     }
 
@@ -1085,6 +1099,7 @@ impl eframe::App for DocumentDesktop {
     }
 
     fn logic(&mut self, context: &egui::Context, frame: &mut eframe::Frame) {
+        self.note_session_end();
         #[cfg(windows)]
         if self.windows_focus == Some(context.viewport_id()) {
             self.windows_focus = None;

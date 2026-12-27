@@ -1121,12 +1121,16 @@ impl ArchiveWorkspace {
             // A completed handoff may have arrived after the last frame.
             self.update_archive_drag();
         }
+        if self.session_ending {
+            // It stops without the question that may be on the screen.
+            self.stop_writing = None;
+        }
         // A decision, or the save it chose, is pending. Repeated close events
         // and Quit wait for it instead of asking again or cancelling the save.
         if self.transition.is_some() || self.native_alert_pending() {
             return true;
         }
-        if self.hold_for_new_archive() {
+        if self.hold_for_new_archive() || self.hold_for_writing() {
             return true;
         }
         self.cancel_add_review();

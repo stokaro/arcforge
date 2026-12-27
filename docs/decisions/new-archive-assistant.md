@@ -46,6 +46,7 @@ cannot be packed, the button is **Create Anyway**.
 | Tab | Every control |
 | Arrow keys, in the list of steps | Another page |
 | Alt with a letter, on Windows | A button or a control of the page |
+| Return, in the name of a preset | Save Preset |
 | Delete, in the list of files | Remove the item |
 
 On Linux, where ArcForge draws the window, Tab goes over the page, then the
@@ -64,6 +65,12 @@ window. Over the list are three views: **Chosen**, **All Contents**, and
 **Left Out** with the number of items that will not be packed, each with the
 reason. The path, the time and the permissions of a file are in the text
 field under the list, for the selected row only.
+
+A file that this user may not read is in **Left Out** as soon as the files are
+read, on macOS and Linux. Windows, a lock or a server can refuse a file only
+when it is read. Then the attempt fails, the list names the file, and **Create
+Anyway** leaves it out. The archive window says which files are not in the
+archive, also those that are missing.
 
 A disclosure, **Leave files out**, holds the saved filters and the switch for
 what Git ignores. Without files the page also offers **Start Empty**, for an
@@ -84,15 +91,16 @@ and a thread of its own answers the search.
 | For Linux and servers | TAR with Zstandard. Keeps permissions and links. |
 | I choose the format myself | Shows every format that ArcForge writes. |
 
-The line names the format and says why. A purpose sets all its values,
-whatever the last archive had and whatever was chosen before: the smallest
-level and solid blocks for the second, 5% recovery data for the third, the
-normal level for the others, and no limits for the dictionary, the blocks or
-the threads. What the last archive had counts only for the fifth choice, which
-goes on with the values on screen. So New Archive starts with a purpose only
-when the last archive had just the values of that purpose. The answers of the
-other pages stay: the password, the parts and the files. The fourth has one
-more control, **Compressed with**, for
+The line names the format and says why. A purpose sets every value that nobody
+chose in this window: the normal level, 5% recovery data for the third, and no
+limits for the dictionary, the blocks or the threads. What a person chose here
+stays, so 10% recovery data is there again after a look at another purpose.
+What a purpose is named for comes from it in any case: the second has the
+smallest level, solid blocks and no limits. What the last archive had counts
+only for the fifth choice, which goes on with the values on screen. So New
+Archive starts with a purpose only when the last archive had just the values of
+that purpose. The password, the parts and the files stay too. The fourth has
+one more control, **Compressed with**, for
 Zstandard or gzip. The fifth opens the list of formats, each with one line.
 A format for a single file is in the list also when there are more files, and
 says that it is not for them.
@@ -255,8 +263,17 @@ the archive window behind it. While one of them is open, New Archive takes no
 input.
 
 Closing the archive window while New Archive is open asks once, with an alert,
-when somebody has given answers. When nobody has changed anything, both close
-without a word.
+when somebody has given answers or pressed Create. Nothing is written while
+that question is open. When nobody has changed anything, both close without a
+word.
+
+Closing the window while an archive is written asks too: **Stop Writing** or
+**Keep Writing**, which is the default. When the archive is finished before
+somebody answers, the question goes away and the window closes. When the user
+logs out, restarts or shuts down, macOS and Windows do not wait for an answer,
+so ArcForge stops its work without a question and leaves no unfinished file. A
+desktop without a program for alerts keeps the window once and says why. The
+second try closes it.
 
 ## Options
 

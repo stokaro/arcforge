@@ -93,6 +93,19 @@ fn return_goes_on(_: MainThreadMarker) {
         ("", "\r")
     );
     assert!(!button(&driven, "forward").isEnabled());
+    // Return in the name of a preset presses its button.
+    let mut form = on(4);
+    form.assistant.as_mut().unwrap().enter = Some((NAME, PASSWORD));
+    driven.update(form);
+    driven.focus(&name(NAME));
+    driven.command(sel!(selectAll:));
+    driven.type_text("Mail");
+    driven.command(sel!(insertNewline:));
+    let edit = FormEvent::Edit {
+        row: NAME,
+        text: "Mail".into(),
+    };
+    assert_eq!(driven.events(), [edit, FormEvent::Press { row: PASSWORD }]);
     // Command-Return creates on every page.
     driven.update(on(1));
     assert!(driven.shortcut("\r"));

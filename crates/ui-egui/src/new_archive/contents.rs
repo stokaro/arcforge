@@ -347,6 +347,28 @@ impl Found {
     }
 }
 
+/// What was asked for and is not in the archive, for the report.
+pub(super) fn left_out_text(plan: &CreationPlan) -> Option<String> {
+    let (mut count, mut first) = (0_u64, None);
+    plan.for_each(&mut |plan| {
+        for item in &plan.items {
+            if let InputAction::Skip { reason } = &item.action
+                && reason.is_problem()
+            {
+                count += 1;
+                first.get_or_insert_with(|| (name(item), reason.to_string()));
+            }
+        }
+    });
+    let (name, reason) = first?;
+    Some(sentence(&if count == 1 {
+        format!("“{name}” is not in the archive: it {reason}")
+    } else {
+        let more = counted(count - 1, "more item", "more items");
+        format!("“{name}” and {more} are not in the archive. The first {reason}")
+    }))
+}
+
 /// Names a chosen item, whatever its position.
 pub(super) fn key(source: &Path) -> u32 {
     forms::table_key(source.as_os_str().as_encoded_bytes().iter().copied())

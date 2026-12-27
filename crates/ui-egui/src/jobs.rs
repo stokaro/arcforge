@@ -1240,6 +1240,8 @@ pub(super) enum Task {
         gitignore: bool,
         /// Decorates the names of separate outputs.
         name_pattern: Option<arcforge_core::archive::preset::NamePattern>,
+        /// Files that an archive could not read. Each is tried again.
+        unread: Vec<PathBuf>,
     },
     CheckCreation {
         inputs: CreationPlan,
@@ -2668,6 +2670,7 @@ pub(super) fn execute(
             filter,
             gitignore,
             name_pattern,
+            unread,
         } => {
             let filter = super::preset_use::input_filter(filter.as_ref(), *gitignore)?;
             let filter = filter.as_ref();
@@ -2676,6 +2679,12 @@ pub(super) fn execute(
             } else {
                 InputLimits::from(&write_limits)
             };
+            let unread: BTreeMap<_, _> = unread
+                .iter()
+                .filter_map(|path| {
+                    Some((path.clone(), std::fs::File::open(path).err()?.to_string()))
+                })
+                .collect();
             let (plan, summary) = if let Some(output) = *separate {
                 let batch = plan_create_batch_with_names(
                     sources,
@@ -2684,7 +2693,8 @@ pub(super) fn execute(
                     filter,
                     &input_limits,
                     &request.cancel,
-                )?;
+                )?
+                .leaving_out(&unread);
                 let mut summary = PlanSummary::default();
                 for archive in batch.archives() {
                     summary.added += archive.summary.added;
@@ -2696,7 +2706,8 @@ pub(super) fn execute(
             } else {
                 let inputs =
                     plan_filtered_archive_inputs(sources, filter, &input_limits, &request.cancel)?
-                        .for_formats_with(*links, *names);
+                        .for_formats_with(*links, *names)
+                        .leaving_out(&unread);
                 let summary = inputs.preview().summary();
                 (CreationPlan::Combined(Arc::new(inputs)), summary)
             };

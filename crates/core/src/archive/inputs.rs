@@ -1227,6 +1227,27 @@ impl NewArchiveInputs {
         self.adapted(links, names).unwrap_or(self)
     }
 
+    /// The plan without the files in `unreadable`, which has a reason for
+    /// each: a program can lock a file, and only an attempt to read it shows
+    /// that. They are problems of the plan, as a file that is missing.
+    #[must_use]
+    pub fn leaving_out(mut self, unreadable: &BTreeMap<PathBuf, String>) -> Self {
+        for item in &mut self.0.items {
+            let reason = item.source.as_ref().and_then(|it| unreadable.get(it));
+            if let Some(reason) = reason
+                && !item.directory
+                && item.staged.is_some()
+            {
+                let reason = reason.clone();
+                item.action = InputAction::Skip {
+                    reason: InputSkip::Unreadable { reason },
+                };
+                item.staged = None;
+            }
+        }
+        self
+    }
+
     /// The changed plan, if a format with these rules changes it.
     fn adapted(&self, links: bool, names: StoredNames) -> Option<Self> {
         let without_links = !links && self.0.has_links_to_leave_out();
@@ -1617,6 +1638,23 @@ impl<'a> DiskLocation<'a> {
                 read_disk_link(&parent, leaf, metadata)
             }
             Self::Child(parent, name) => read_disk_link(parent, name, metadata),
+        }
+    }
+
+    /// Whether this process may read the file. A lock or a server can still
+    /// refuse it later.
+    #[cfg(unix)]
+    fn check_readable(self, source: &Path) -> io::Result<()> {
+        use rustix::fs::{Access, AtFlags, CWD, accessat};
+        use rustix::io::Errno;
+        let (access, flags) = (Access::READ_OK, AtFlags::EACCESS);
+        let found = match self {
+            Self::Ambient => accessat(CWD, source, access, flags),
+            Self::Child(parent, name) => accessat(parent, name, access, flags),
+        };
+        match found {
+            Err(error @ (Errno::ACCESS | Errno::PERM)) => Err(error.into()),
+            _ => Ok(()),
         }
     }
 
@@ -2661,7 +2699,7 @@ impl<'a> Planner<'a> {
         location: DiskLocation<'_>,
         metadata: &Metadata,
     ) {
-        #[cfg(not(windows))]
+        #[cfg(not(any(unix, windows)))]
         let _ = location;
         let limit = self.limits.max_file_bytes;
         if metadata.len() > limit {
@@ -2729,6 +2767,12 @@ impl<'a> Planner<'a> {
                     return;
                 }
             };
+            #[cfg(unix)]
+            if let Err(error) = location.check_readable(&source) {
+                let reason = error.to_string();
+                self.skip_with(path, source, metadata, InputSkip::Unreadable { reason });
+                return;
+            }
             #[cfg(not(windows))]
             let stamp = InputStamp::from_stat(metadata);
             Some(StagedInput::new(source.clone(), metadata, self.zone, stamp))

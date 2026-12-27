@@ -190,6 +190,7 @@ fn alert(value: &Value) -> Option<NativeAlert> {
             "cancel" => Dismiss::Cancel,
             "ok" => Dismiss::Ok,
             "done" => Dismiss::Done,
+            "keep_writing" => Dismiss::KeepWriting,
             _ => return None,
         },
         appearance: match value["appearance"].as_str()? {

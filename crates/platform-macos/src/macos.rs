@@ -66,7 +66,7 @@ mod spotlight;
 pub use image_io::decode_preview_thumbnail;
 mod quick_look;
 pub use quick_look::{EmbeddedQuickLook, permits_pdf_preview};
-mod quit_event;
+pub(crate) mod quit_event;
 mod save_panel;
 mod sidebar_surface;
 pub use access_panel::ask_access;

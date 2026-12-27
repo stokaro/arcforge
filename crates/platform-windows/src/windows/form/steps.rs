@@ -17,6 +17,7 @@ use windows_sys::Win32::UI::Controls::{
     LISS_SELECTEDNOTFOCUS, LVIR_BOUNDS, LVM_GETHOTITEM, LVM_GETITEMRECT, LVNI_SELECTED,
     LVP_LISTITEM, NMLVCUSTOMDRAW, OpenThemeData,
 };
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
 use windows_sys::Win32::UI::Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP};
 use windows_sys::Win32::UI::WindowsAndMessaging::{UISF_HIDEFOCUS, WM_GETFONT, WM_QUERYUISTATE};
 
@@ -84,14 +85,44 @@ impl Session<'_> {
         moves |= self.close.get().set_text("Cancel");
         self.accept.get().show(true);
         let last = page + 1 >= form.pages.len();
-        // A button that is turned off gives its focus to another one.
-        enable(self.accept.get(), assistant.can_finish, self.close.get());
         let open = !assistant.locked;
+        if !open && !steps.waits.replace(true) {
+            // Everything but Cancel goes off now. The keyboard must not end
+            // there, because a second Return would cancel.
+            // SAFETY: Both calls are about this thread's own windows.
+            unsafe {
+                steps.before.set(Control(GetFocus()));
+                SetFocus(steps.status.get().0);
+            }
+        }
+        // A button that is turned off gives its focus to another one, never
+        // to Cancel.
+        enable(self.accept.get(), assistant.can_finish, self.pages.get().0);
         enable(steps.next.get(), !last && open, self.accept.get());
         enable(steps.back.get(), page > 0 && open, steps.next.get());
         enable(self.pages.get().0, open, self.close.get());
         self.set_default(if last { ACCEPT } else { NEXT });
         moves
+    }
+
+    /// The work is over, and the window is still here: the keyboard goes back
+    /// to where it was, once the page is on again.
+    pub(super) fn return_focus(&self) {
+        let steps = &self.steps;
+        if self.form().assistant.as_ref().is_none_or(|it| it.locked) || !steps.waits.replace(false)
+        {
+            return;
+        }
+        let before = steps.before.replace(Control::NONE);
+        // SAFETY: Reads this thread's focus.
+        if Control(unsafe { GetFocus() }) != steps.status.get() {
+            return;
+        }
+        self.focus(if before.exists() && before.is_enabled() {
+            before
+        } else {
+            self.pages.get().0
+        });
     }
 
     /// Open the page `step` pages from the one on screen, and put the

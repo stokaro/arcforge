@@ -34,6 +34,8 @@ struct State {
     unsaved: Cell<bool>,
     /// A shutdown block reason is registered.
     blocking: Cell<bool>,
+    /// The user logs off or shuts down, and Windows does not wait.
+    ending: Cell<bool>,
 }
 
 /// Close the window when Windows ends the session or an installer's
@@ -65,6 +67,7 @@ impl SessionEnd {
             live: Cell::new(true),
             unsaved: Cell::new(false),
             blocking: Cell::new(false),
+            ending: Cell::new(false),
         });
         // SAFETY: Installed on the owner's UI thread; the box stays at a
         // stable address until the subclass is removed.
@@ -87,6 +90,12 @@ impl SessionEnd {
     /// thread, as the frame does.
     pub fn set_unsaved_changes(&self, unsaved: bool) {
         self.state.unsaved.set(unsaved);
+    }
+
+    /// Whether the session ends now. An installer that asks ArcForge to close
+    /// is not the end: the user is there and can answer.
+    pub fn is_ending(&self) -> bool {
+        self.state.ending.get()
     }
 }
 
@@ -132,6 +141,8 @@ unsafe extern "system" fn on_owner_message(
             return 0;
         }
         WM_ENDSESSION => {
+            let installer = (lparam as u32) & ENDSESSION_CLOSEAPP != 0;
+            state.ending.set(wparam != 0 && !installer);
             if state.blocking.replace(false) {
                 // SAFETY: Removes the reason this window registered.
                 unsafe { ShutdownBlockReasonDestroy(window) };

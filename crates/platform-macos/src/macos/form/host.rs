@@ -1040,6 +1040,16 @@ impl FormHost {
     /// Keys that a field editor gives its control first.
     fn field_command(&self, control: &NSControl, command: Sel) -> bool {
         if control.downcast_ref::<NSSearchField>().is_none() {
+            let form = self.form();
+            let enter = form.assistant.as_ref().and_then(|it| it.enter);
+            if command == sel!(insertNewline:)
+                && let Some((field, button)) = enter
+                && control.tag() == tag_of(field)
+            {
+                self.commit_edits();
+                self.notify(FormEvent::Press { row: button });
+                return true;
+            }
             // Escape takes an unfinished edit back before it closes the
             // window.
             return command == sel!(cancelOperation:)

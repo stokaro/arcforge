@@ -9,6 +9,7 @@
 //! at the page where the problem can be solved.
 
 mod aside;
+mod closing;
 mod contents;
 mod draft;
 mod kinds;
@@ -54,6 +55,8 @@ use super::preferences::{Change, write_limit_error};
 use super::preset_use::{FollowUp, Used};
 use super::{ArchiveWorkspace, PickerRepaint, PresetChoice, native_path};
 use aside::Aside;
+use closing::Question;
+pub(crate) use closing::StopWriting;
 pub(crate) use contents::Contents;
 use contents::ListSearch;
 use draft::Draft;
@@ -265,7 +268,7 @@ pub(super) struct NewArchive {
     /// question.
     touched: bool,
     /// The archive window closes, and the alert that asks about the answers.
-    closing: Option<Option<(NativeAlertFuture, Waker)>>,
+    closing: Option<Question>,
     /// It takes effect when the pages are open again, so that they always
     /// have what the window shows. The archive never gets it.
     late: Vec<Late>,
@@ -291,6 +294,8 @@ pub(super) struct NewArchive {
     /// The files and the name pattern of a preset that gives them no names,
     /// and why.
     pattern_refused: Option<(Arc<Vec<PathBuf>>, NamePattern, String)>,
+    /// Files that the last attempt could not read.
+    unread: Vec<PathBuf>,
     /// Create was pressed before the plan was ready.
     create_when_ready: bool,
     /// Why the last attempt did not start or failed.
@@ -1169,8 +1174,7 @@ impl NewArchive {
                 // It is one of the folders to choose, not the first one.
                 folder: None,
                 // Nobody chose this for the new archive.
-                chose_solid: false,
-                chose_recovery: false,
+                chosen: Default::default(),
                 ..Draft::of_preset(last, &plan.options)
             };
             self.keep_to_the_edition();
@@ -1220,71 +1224,6 @@ impl ArchiveWorkspace {
                 creation.touched = false;
             }
         }
-    }
-
-    /// The archive window closes while New Archive is open beside it. True
-    /// when the window has to stay for the question about the answers.
-    pub(super) fn hold_for_new_archive(&mut self) -> bool {
-        let apart = self.new_archive_window_open() && !self.new_archive_is_alone();
-        let Some(creation) = self.new_archive.as_mut().filter(|_| apart) else {
-            return false;
-        };
-        if creation.touched && creation.closing.is_none() {
-            creation.closing = Some(None);
-        }
-        creation.closing.is_some()
-    }
-
-    fn ask_about_the_answers<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
-        &mut self,
-        parent: &W,
-        context: &egui::Context,
-    ) {
-        let Some(creation) = &mut self.new_archive else {
-            return;
-        };
-        let Some(shown) = &mut creation.closing else {
-            return;
-        };
-        let (future, waker) = match shown {
-            Some(shown) => shown,
-            None => {
-                let question = NativeAlert {
-                    loses_data: true,
-                    destructive: Some(0),
-                    ..alert(
-                        "Discard the new archive?".into(),
-                        "It is not created yet. Your answers are lost when the window closes."
-                            .into(),
-                        None,
-                        vec![("Discard".into(), 'D')],
-                        AlertKind::Question,
-                        Dismiss::Cancel,
-                        self.appearance,
-                    )
-                };
-                let Some(future) = present_alert(&mut self.native_alerts, question, parent) else {
-                    // Without a question nothing is thrown away.
-                    creation.closing = None;
-                    self.window_close_canceled = true;
-                    return;
-                };
-                let waker = Waker::from(Arc::new(PickerRepaint(context.clone())));
-                shown.insert((future, waker))
-            }
-        };
-        let Poll::Ready(answer) = future.as_mut().poll(&mut TaskContext::from_waker(waker)) else {
-            return;
-        };
-        creation.closing = None;
-        if answer == NativeAlertAnswer::Action(0) {
-            self.cancel_new_archive();
-            // The window that asked to close goes on with it.
-            context.send_viewport_cmd_to(self.forms_owner(), egui::ViewportCommand::Close);
-        } else {
-            self.window_close_canceled = true;
-        }
-        context.request_repaint();
     }
 
     /// The window of New Archive is open or about to open.
@@ -1374,6 +1313,15 @@ impl ArchiveWorkspace {
         context: &egui::Context,
     ) {
         self.ask_about_the_answers(parent, context);
+        // The question says that nothing is written, so nothing goes on
+        // under it. The check can end meanwhile.
+        if self
+            .new_archive
+            .as_ref()
+            .is_some_and(|it| it.closing.is_some())
+        {
+            return;
+        }
         self.apply_late_answers(context);
         self.plan_creation(context);
         self.look_at_the_preset(context);
@@ -1482,6 +1430,7 @@ impl ArchiveWorkspace {
             filter: key.filter.clone(),
             gitignore: key.gitignore,
             name_pattern: key.name_pattern.clone(),
+            unread: creation.unread.clone(),
         };
         creation.planning = Some(key);
         creation.stage = Stage::Planning;
@@ -1974,6 +1923,9 @@ impl ArchiveWorkspace {
             _ => Step::Files,
         };
         creation.fail(step, contents::sentence(&text));
+        if let ArchiveError::InputUnavailable { path, .. } = error {
+            creation.unread.push(path.into());
+        }
         // The files may have changed since they were read.
         if step == Step::Files {
             creation.planned = None;
@@ -2407,6 +2359,10 @@ impl ArchiveWorkspace {
             .filter(|order| order.options.format.stores_links())
             .map(|order| order.inputs.link_warnings())
             .unwrap_or_default();
+        let left_out = creation
+            .as_ref()
+            .and_then(|creation| creation.order.as_ref())
+            .and_then(|order| contents::left_out_text(&order.inputs));
         match view {
             Ok((document, rows)) if self.next_generation() => {
                 self.reset_document_view();
@@ -2421,6 +2377,7 @@ impl ArchiveWorkspace {
                 if !report.post_commit_warnings.is_empty() {
                     warnings.push(super::sentences(&report.post_commit_warnings));
                 }
+                warnings.extend(left_out);
                 if !links.is_empty() {
                     warnings.push(link_warning_text(&links));
                 }

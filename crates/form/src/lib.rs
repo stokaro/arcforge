@@ -86,6 +86,9 @@ pub struct Assistant {
     /// The work is about to start with the answers as they are. The window
     /// keeps them: no page can be opened or changed, and only Cancel works.
     pub locked: bool,
+    /// Return in the text field of the first row presses the button of the
+    /// second one. It neither goes on nor starts the work.
+    pub enter: Option<(u16, u16)>,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]

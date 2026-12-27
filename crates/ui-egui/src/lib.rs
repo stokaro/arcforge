@@ -870,6 +870,10 @@ pub struct ArchiveWorkspace {
     quit_requested: bool,
     window_open_request: Option<WindowOpenRequest>,
     window_close_canceled: bool,
+    /// The window closes while an archive is written.
+    stop_writing: Option<new_archive::StopWriting>,
+    /// The system ends the session and does not wait for a question.
+    session_ending: bool,
     /// What the files of the last new archive have that it does not keep, when
     /// Create did not wait for the answer.
     left_behind: Option<new_archive::LeftBehind>,
@@ -1498,6 +1502,8 @@ impl ArchiveWorkspace {
             quit_requested: false,
             window_open_request: None,
             window_close_canceled: false,
+            stop_writing: None,
+            session_ending: false,
             left_behind: None,
             #[cfg(target_os = "macos")]
             quits_with_window: false,
@@ -3485,6 +3491,7 @@ impl ArchiveWorkspace {
         self.service_add_alert(parent, context);
         self.service_cleanup_review(parent, context);
         self.service_creation(parent, context);
+        self.service_stop_writing(parent, context);
         self.service_conversion_review(parent, context);
         self.service_write_limits(parent, context);
         self.service_mac_metadata(parent, context);
@@ -7244,6 +7251,7 @@ impl ArchiveWorkspace {
             return true;
         }
         self.alert_pending()
+            || self.asks_to_stop_writing()
             || self.pending_change.is_some()
             || self.write_limits_dialog.is_some()
             || self.mac_metadata_dialog.is_some()

@@ -1166,3 +1166,63 @@ fn the_keyboard_goes_over_the_page_the_buttons_and_the_steps() {
     assert_eq!(drawn.window_key(Key::ArrowDown), "Steps");
     assert_eq!(drawn.form().page, drawn.page_of(Step::Compression));
 }
+
+/// The window can go while the field Name has the keyboard, for example when
+/// the archive window closes. The next New Archive starts with its own name.
+#[test]
+fn a_new_window_has_no_text_of_the_one_before() {
+    let folder = tempfile::tempdir().unwrap();
+    let other = folder.path().join("other.txt");
+    fs::write(&other, b"other").unwrap();
+    for typed in [None, Some("Typed.7z")] {
+        let mut drawn = Drawn::new_archive(folder.path());
+        drawn.kind("7z");
+        drawn.show_page(Step::Save);
+        drawn.window_frame(Vec::new());
+        assert_eq!(drawn.window_focus(), "Name");
+        if let Some(text) = typed {
+            drawn.window_frame(vec![key_event(Key::A, Modifiers::COMMAND)]);
+            drawn.window_frame(vec![Event::Text(text.into())]);
+        }
+        drawn.workspace.cancel_new_archive();
+        if typed.is_some() {
+            // Nobody sees a frame without the window between the two scenes
+            // of a capture, but a person does.
+            drawn.frame(Vec::new());
+        }
+        drawn
+            .workspace
+            .dispatch_command(WorkspaceCommand::NewArchive, &drawn.context.clone());
+        drawn
+            .workspace
+            .creation_sources_picked(Some(vec![other.clone()]));
+        drawn.settle();
+        drawn.choose(Step::Purpose, key::PURPOSE, "Send it to anyone");
+        drawn.show_page(Step::Save);
+        for _ in 0..3 {
+            drawn.window_frame(Vec::new());
+        }
+        let create = Leave::Key(Modifiers::NONE).events(&mut drawn);
+        drawn.window_frame(create);
+        drawn.settle();
+        assert!(folder.path().join("other.txt.zip").exists(), "{typed:?}");
+        fs::remove_file(folder.path().join("other.txt.zip")).unwrap();
+    }
+}
+
+/// Return in the name of a preset saves the preset, and makes no archive.
+#[test]
+fn return_in_the_name_of_a_preset_saves_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut drawn = Drawn::new_archive(folder.path());
+    UsesPages::press(&mut drawn, Step::Save, key::SAVE_PRESET);
+    drawn.window_frame(Vec::new());
+    drawn.type_in("Preset name", "Mail");
+    drawn.window_frame(vec![key_event(Key::Enter, Modifiers::NONE)]);
+    drawn.settle();
+    let presets = drawn.workspace.presets.items();
+    assert_eq!(presets.len(), 1);
+    assert_eq!(presets[0].name, "Mail");
+    assert!(!folder.path().join("work.txt.zip").exists());
+    assert!(drawn.find(Step::Save, key::PRESET_NAME).is_none());
+}

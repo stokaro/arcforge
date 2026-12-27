@@ -110,9 +110,14 @@ impl ArchiveWorkspace {
         self.forms.own_window = window;
     }
 
-    /// The viewport of this archive window.
-    pub(crate) fn forms_owner(&self) -> egui::ViewportId {
-        self.forms.owner
+    /// The viewport of this archive window, also while New Archive is drawn.
+    pub(crate) fn archive_viewport(&self, context: &egui::Context) -> egui::ViewportId {
+        let own = viewport(self.forms.owner, FormWindow::NewArchive);
+        if context.viewport_id() == own {
+            self.forms.owner
+        } else {
+            context.viewport_id()
+        }
     }
 
     /// New Archive stays over its archive window. Its window can be another
@@ -221,6 +226,11 @@ impl ArchiveWorkspace {
                 context.data_mut(|data| {
                     for viewport in [id, owner] {
                         data.remove::<usize>(shown_page_id(viewport, window));
+                    }
+                    // Whoever closed the window, its next one starts anew.
+                    let typed = data.remove_temp::<Vec<egui::Id>>(typed_texts_id(window));
+                    for text in typed.into_iter().flatten() {
+                        data.remove::<String>(text);
                     }
                 });
                 continue;
@@ -383,6 +393,11 @@ fn closes(
 /// user ends the editing, until then.
 fn text_id(window: FormWindow, key: u16) -> egui::Id {
     egui::Id::unique(("form-text", window, key))
+}
+
+/// The fields of a window that have a text which is still typed.
+fn typed_texts_id(window: FormWindow) -> egui::Id {
+    egui::Id::unique(("form-typed-texts", window))
 }
 
 /// The id of a table's list.
@@ -563,7 +578,11 @@ fn assistant_window(
 
     // The page comes first: what was pressed there counts before Return.
     if (pressed || create) && !assistant.locked && outcome.events.iter().all(FormEvent::is_text) {
+        let saves = assistant
+            .enter
+            .filter(|(field, _)| pressed && focused == Some(text_id(window, *field)));
         match form.next_page() {
+            _ if let Some((_, row)) = saves => outcome.events.push(FormEvent::Press { row }),
             Some(next) if !create => outcome.events.push(FormEvent::Page(next)),
             _ if assistant.can_finish => outcome.events.push(FormEvent::Finish),
             _ => {}
@@ -1307,7 +1326,20 @@ fn text_field(
         // The next frame's form has this text, so nothing is kept here.
         (text != value).then_some(text)
     } else if response.has_focus() {
-        ui.data_mut(|data| data.insert_temp(id, text));
+        ui.data_mut(|data| {
+            // Only what somebody typed is kept. The value can change while
+            // the field has the keyboard.
+            if text == value {
+                data.remove_temp::<String>(id);
+            } else {
+                data.insert_temp(id, text);
+                let typed: &mut Vec<egui::Id> =
+                    data.get_temp_mut_or_default(typed_texts_id(window));
+                if !typed.contains(&id) {
+                    typed.push(id);
+                }
+            }
+        });
         None
     } else {
         let edited = ui.data_mut(|data| data.remove_temp::<String>(id)).is_some();

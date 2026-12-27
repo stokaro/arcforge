@@ -668,6 +668,7 @@ pub(crate) fn assistant() -> Form {
             finish: "Create".into(),
             can_finish: true,
             locked: false,
+            enter: None,
         }),
         ..Form::default()
     }

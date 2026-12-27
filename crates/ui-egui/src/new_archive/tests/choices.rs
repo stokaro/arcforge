@@ -486,3 +486,46 @@ fn the_search_finds_files_that_a_long_list_does_not_show() {
     let window = &mut Window::open(&["notes.txt"]);
     assert!(table(window).1.search.is_none());
 }
+
+/// A file that nobody may read is named with the plan, and one that only
+/// shows it when it is read, with the next one. Create Anyway leaves both out
+/// and says so.
+#[cfg(unix)]
+#[test]
+fn a_file_that_cannot_be_read_is_named_and_left_out() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let set_mode = |path: &Path, mode| {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    for late in [false, true] {
+        let mut window = Window::new();
+        window.write("closed.txt", b"closed");
+        let closed = window.path("closed.txt");
+        if !late {
+            set_mode(&closed, 0);
+        }
+        window.start(&["notes.txt"]);
+        window.send(FormEvent::Files(vec![closed.clone()]));
+        window.settle();
+        if late {
+            set_mode(&closed, 0);
+            window.create();
+            assert_eq!(window.form().page, window.page_of(Step::Files));
+        }
+        assert_eq!(window.status(), "1 item cannot be packed.");
+        assert_eq!(window.form().assistant.unwrap().finish, "Create Anyway");
+        window.press(Step::Files, key::LEFT_OUT);
+        let Control::Table(table) = window.row(Step::Files, key::FILES).control else {
+            panic!("a list");
+        };
+        assert!(table.rows[0].cells[2].starts_with("Could not be read"));
+        window.create();
+        let said = window.workspace.error.take().expect("the report says it");
+        assert!(
+            said.starts_with("“closed.txt” is not in the archive: it could not be read"),
+            "{said}"
+        );
+        assert_eq!(window.entries(), ["notes.txt"]);
+        set_mode(&closed, 0o644);
+    }
+}

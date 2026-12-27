@@ -361,6 +361,11 @@ impl NewArchive {
             finish: if problems { "Create Anyway" } else { "Create" }.into(),
             can_finish: !self.locked() && self.obstacle().is_none(),
             locked: self.locked(),
+            enter: self
+                .view
+                .preset_name
+                .is_some()
+                .then_some((key::PRESET_NAME, key::SAVE_PRESET)),
         }
     }
 
@@ -1900,7 +1905,7 @@ impl NewArchive {
             key::GITIGNORE => draft.gitignore = on,
             key::SOLID => {
                 draft.solid = Some(on);
-                draft.chose_solid = true;
+                draft.chosen.solid = true;
             }
             key::REMEMBER => self.remember_password = on,
             key::EACH => draft.each = on,
@@ -1957,6 +1962,7 @@ impl NewArchive {
                     && let Some(level) = levels.all().get(option)
                 {
                     draft.effort = Some(levels.effort(*level));
+                    draft.chosen.effort = true;
                 }
             }
             key::ZIP64 => {
@@ -1965,31 +1971,40 @@ impl NewArchive {
                 } else {
                     ZipSizeMode::Classic
                 };
+                draft.chosen.size_mode = true;
             }
             key::RAR => {
                 if let Some(version) = RarVersion::ALL.get(option) {
                     draft.rar = *version;
+                    draft.chosen.rar = true;
                 }
             }
             key::BLOCK => {
                 if let Some(size) = blocks().get(option) {
                     draft.solid_block = *size;
+                    draft.chosen.solid_block = true;
                 }
             }
             key::DICTIONARY => {
                 if let Some(size) = dictionaries().get(option) {
                     draft.dictionary = *size;
+                    draft.chosen.dictionary = true;
                 }
             }
             key::THREADS => {
                 if let Some(count) = threads().get(option) {
                     draft.threads = *count;
+                    draft.chosen.threads = true;
                 }
             }
-            key::PROCESSOR => draft.x64 = option == 1,
+            key::PROCESSOR => {
+                draft.x64 = option == 1;
+                draft.chosen.x64 = true;
+            }
             key::TAR => {
                 if let Some(variant) = TarVariant::ALL.get(option) {
                     draft.tar = *variant;
+                    draft.chosen.tar = true;
                 }
             }
             key::PROTECT => match option {
@@ -2032,7 +2047,7 @@ impl NewArchive {
             key::RECOVERY => {
                 if let Some(share) = RECOVERY.get(option) {
                     draft.recovery = Some(*share);
-                    draft.chose_recovery = true;
+                    draft.chosen.recovery = true;
                 }
             }
             key::SPARE => {

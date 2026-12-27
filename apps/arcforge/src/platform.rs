@@ -931,6 +931,20 @@ fn linux_drop_files(
 }
 
 impl NativeShell {
+    /// The user logs off, restarts or shuts down, and the system does not wait
+    /// for a question. On Linux the session gives no such notice.
+    pub(crate) fn session_ends(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        return arcforge_platform_macos::session_ends();
+        #[cfg(windows)]
+        return self
+            .session_end
+            .as_ref()
+            .is_some_and(arcforge_platform_windows::SessionEnd::is_ending);
+        #[cfg(not(any(target_os = "macos", windows)))]
+        false
+    }
+
     /// Whether menu commands wait for the window's interface pass, and
     /// whether one of them needs the window on the screen.
     #[cfg(target_os = "macos")]

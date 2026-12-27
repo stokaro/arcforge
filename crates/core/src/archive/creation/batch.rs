@@ -92,6 +92,20 @@ impl CreateBatchPlan {
         self.output
     }
 
+    /// [`NewArchiveInputs::leaving_out`] for each archive. One of which
+    /// nothing is left is not written.
+    #[must_use]
+    pub fn leaving_out(mut self, unreadable: &BTreeMap<PathBuf, String>) -> Self {
+        for archive in &mut self.archives {
+            archive.inputs = archive.inputs.clone().leaving_out(unreadable);
+            archive.summary = archive.inputs.preview().summary();
+            if archive.inputs.staged().next().is_none() {
+                archive.filename = None;
+            }
+        }
+        self
+    }
+
     /// The same archives, some of them under another name: `names` has their
     /// places in [`Self::archives`]. A name is one plain file name that no
     /// other archive of the plan has.

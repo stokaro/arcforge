@@ -78,6 +78,10 @@ pub(super) struct Steps {
     pub(super) status: Cell<Control>,
     pub(super) back: Cell<Control>,
     pub(super) next: Cell<Control>,
+    /// The work has begun, and the keyboard is on the status until it is
+    /// over. Then it goes back to `before`.
+    pub(super) waits: Cell<bool>,
+    pub(super) before: Cell<Control>,
 }
 
 /// The state of the window. Window messages come back into it at any call
@@ -176,6 +180,8 @@ impl<'a> Session<'a> {
                 status: Cell::new(Control::NONE),
                 back: Cell::new(Control::NONE),
                 next: Cell::new(Control::NONE),
+                waits: Cell::new(false),
+                before: Cell::new(Control::NONE),
             },
             default: Cell::new(0),
             kept_password: RefCell::default(),
@@ -674,8 +680,14 @@ impl<'a> Session<'a> {
                 )
                 || part == Part::Detail
         });
-        if field && self.form().assistant.is_some() {
-            self.press_default();
+        if let Some(assistant) = self.form().assistant.as_ref().filter(|_| field) {
+            match (rows.find(target), assistant.enter) {
+                (Some((row, _)), Some((typed, button))) if row.key == typed => {
+                    self.finish(row);
+                    self.tell(FormEvent::Press { row: button });
+                }
+                _ => self.press_default(),
+            }
             return true;
         }
         match rows.find(target) {

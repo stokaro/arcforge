@@ -2,6 +2,7 @@
 //! events, without a window on screen.
 
 mod choices;
+mod closing;
 mod names;
 
 use std::collections::VecDeque;
@@ -477,6 +478,11 @@ fn the_list_of_files_shows_what_was_chosen_what_is_in_it_and_what_is_not() {
     assert_eq!(window.status(), "1 item cannot be packed.");
     assert_eq!(window.form().assistant.unwrap().finish, "Create Anyway");
     window.create();
+    let said = window.workspace.error.take();
+    assert_eq!(
+        said.as_deref(),
+        Some("“gone.txt” is not in the archive: it does not exist.")
+    );
     assert_eq!(window.entries().len(), 5);
 }
 
