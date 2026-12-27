@@ -1735,12 +1735,15 @@ at `.0001`, so a number without a leading zero is tried with each width part
 1 may have. The names of the program `split` are read as well
 ([#1119](https://github.com/stokaro/arcforge/issues/1119)): two or more letters
 (`name.zip.aa`, `name.zip-ab`, `xaa`) or digits from zero (`name.zip.00`), and the
-longer ones that it uses for more than 650 parts (`name.zip.zaaa`). Many other files
-have such names, so the first two parts have to be in the folder; only `.aa` and
-`.ab` are enough alone. When there are two files with such names, the second is
-shorter and is an archive by itself, it opens alone. The last part of `split -n` has
-the rest of the file and can be longer by a few bytes. Names with `split -x` or
-`--additional-suffix` are not read. A split records neither its part count nor its part lengths, so
+longer ones that it uses for more than 650 parts (`name.zip.zaaa`). Backups of one day
+each and the disks of a set have such names, too, so these files are treated in
+another way. The first two parts have to be in the folder. The file opens alone when it
+is a complete archive, whatever its number and size are; Info says that there are others,
+and Open As joins them. Only a file that is no archive by itself, or ends too early,
+opens as a part of the joined file. To know that, ArcForge reads the entry whose data is
+stored last. The parts of `split -n` can differ in size by a byte. When nothing opens, the
+answer is the one for the file alone. Names with `split -x` or `--additional-suffix`
+and numbers that start with another one than 0 or 1 are not read. A split records neither its part count nor its part lengths, so
 it ends at the first missing number; a missing part is named when any later
 part of the split is in the folder, and every part but the last must be as
 long as the first. A split of more than one part is copied into a private

@@ -2983,6 +2983,11 @@ fn location_lines(snapshot: &ArchiveSnapshot) -> String {
                     .join(", ")
             ));
         }
+        if let Some(count) = layer.neighbors {
+            text.push_str(&format!(
+                "Similar names: {count} files are named like the parts of one file, and this one is an archive by itself. --open-as split joins them.\n"
+            ));
+        }
     }
     text
 }

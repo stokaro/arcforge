@@ -7,6 +7,7 @@
 //! A layer inside another archive, or after a program, is read-only:
 //! saving it back through the enclosing archive is #54.
 
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -20,11 +21,13 @@ use super::super::registry::{
     RegisteredProvider, refuse_encrypted, snapshot_id, unrecognized, validate_entry_ids,
 };
 use super::super::source_files::SourceFiles;
+use super::super::stream::{STREAM_PROVIDER, StreamFailure};
 use super::super::temporary::TemporaryCopy;
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot,
-    DecoderMemory, EntryId, EntryKind, FilenamePolicy, OpenPhase, OpenProgress, OpenProgressSink,
-    StreamProgress, UnsupportedLayout, tar,
+    DecoderMemory, EntryId, EntryKind, EntryVerdict, FilenamePolicy, IntegrityMode, OpenPhase,
+    OpenProgress, OpenProgressSink, StreamLimits, StreamProgress, UnsupportedLayout, tar,
+    test_archive,
 };
 use super::detect::{Confidence, Route};
 use tar::volumes::Ending;
@@ -140,6 +143,10 @@ pub struct SourceLayerInfo {
     /// The other valid interpretations of the same bytes, for Open As.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub alternatives: Vec<Interpretation>,
+    /// How many files, this one included, have names like the parts of one
+    /// file, when this one is an archive by itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub neighbors: Option<usize>,
 }
 
 /// The entry a nested layer was opened from, with its parent's identity:
@@ -450,25 +457,10 @@ fn open_named_part(
         };
         return Ok(offer(snapshot, offered));
     }
-    let joined = super::split::open_split(path, split, request.sidecars, request.budget);
-    // Archives of one day each can have the names that `split` gives. Three
-    // parts have to have the right sizes, but two of them can by accident. A
-    // part from the middle of a file does not start an archive.
-    if chosen.is_none()
-        && split.is_vague()
-        && split.index > 1
-        && let Ok(two) = &joined
-        && let [first, second] = &two.parts().files()[..]
-        && first.len() != second.len()
-    {
-        match open_file(registry, path, request) {
-            Err(error) if not_an_archive(&error) => {}
-            alone => {
-                let offered = split_interpretation(two);
-                return alone.map(|alone| offer(alone, Some(offered)));
-            }
-        }
+    if chosen.is_none() && split.is_vague() {
+        return open_vague_part(registry, path, split, request);
     }
+    let joined = super::split::open_split(path, split, request.sidecars, request.budget);
     if let Some(Some(inner)) = chosen {
         let snapshot = open_joined(registry, joined?, split, path, inner, request)?;
         let alone = file_interpretations(registry, path, request)?;
@@ -514,6 +506,134 @@ fn open_named_part(
         Ok(snapshot) => Ok(offer(snapshot, offered)),
         Err(error) if not_an_archive(&error) => Err(split_error),
         Err(error) => Err(error),
+    }
+}
+
+/// Open a file with a name that the program `split` gives. Archives of one day
+/// each and the disks of a set have such names, too, so a complete archive
+/// opens alone, and Info says that there are others. The parts are joined for
+/// a file that is no archive by itself, or ends too early.
+fn open_vague_part(
+    registry: &ProviderRegistry,
+    path: &Path,
+    split: &super::SplitName,
+    request: &OpenRequest<'_>,
+) -> Result<ArchiveSnapshot, ArchiveError> {
+    let joined = match super::split::open_split(path, split, request.sidecars, request.budget) {
+        Ok(joined) if joined.joined_parts() < 2 => return open_file(registry, path, request),
+        Err(ArchiveError::Cancelled) => return Err(ArchiveError::Cancelled),
+        joined => joined,
+    };
+    let alone = match (open_file(registry, path, request), &joined) {
+        (Ok(alone), Err(_)) => return Ok(alone),
+        (Ok(alone), Ok(joined)) => {
+            if is_complete(&alone, request)? {
+                let alone = beside_others(alone, joined.joined_parts());
+                return Ok(offer(alone, Some(split_interpretation(joined))));
+            }
+            Ok(alone)
+        }
+        (Err(error), _) if not_an_archive(&error) => Err(error),
+        // A limit of the open does not hold the copy of joined parts.
+        (Err(error @ ArchiveError::LimitExceeded(_)), Ok(_)) => Err(error),
+        (Err(error), _) => return Err(error),
+    };
+    let joined = match joined {
+        Ok(joined) => joined,
+        // The names alone are no reason to ask for a part that is missing.
+        Err(_) => return alone,
+    };
+    let (offered, count) = (split_interpretation(&joined), joined.joined_parts());
+    match open_joined(registry, joined, split, path, None, request) {
+        Ok(snapshot) => {
+            // The other files do not repair an archive that is damaged.
+            if let Ok(alone) = alone
+                && (snapshot.session.damage().is_some()
+                    || alone.session.damage().is_none() && !lists_all(&snapshot))
+            {
+                return Ok(offer(beside_others(alone, count), Some(offered)));
+            }
+            let choices = file_interpretations(registry, path, request)?;
+            Ok(choices
+                .into_iter()
+                .fold(snapshot, |snapshot, choice| offer(snapshot, Some(choice))))
+        }
+        Err(error) if not_an_archive(&error) => alone.map(|alone| offer(alone, Some(offered))),
+        Err(error) => Err(error),
+    }
+}
+
+/// `snapshot` with the number of files that are named like it.
+fn beside_others(mut snapshot: ArchiveSnapshot, count: usize) -> ArchiveSnapshot {
+    let layers = snapshot
+        .location
+        .as_mut()
+        .map(|location| &mut location.layers);
+    if let Some(layer) = layers.and_then(|layers| layers.last_mut()) {
+        layer.neighbors = Some(count);
+    }
+    snapshot
+}
+
+/// Whether nothing says that the list lacks files.
+fn lists_all(snapshot: &ArchiveSnapshot) -> bool {
+    let session = &snapshot.session;
+    let has_end = |caution: &String| caution != tar::NO_END_MARKER;
+    session.damage().is_none()
+        && !session.contents_in_doubt()
+        && session.cautions().iter().all(has_end)
+}
+
+/// Whether the file has all of the archive. The first part of one can open as
+/// well when the list is at its start, so the entry whose data is stored last
+/// is read.
+fn is_complete(
+    snapshot: &ArchiveSnapshot,
+    request: &OpenRequest<'_>,
+) -> Result<bool, ArchiveError> {
+    if !lists_all(snapshot) {
+        return Ok(false);
+    }
+    let files = snapshot.entries.iter();
+    let last = files
+        .filter(|entry| entry.kind == EntryKind::File && !entry.encrypted)
+        .max_by_key(|entry| entry.local_header_offset);
+    let Some(last) = last else {
+        return Ok(true);
+    };
+    // The place of a partition was compared with the end of the file.
+    if snapshot.session.entry_window(last.id)?.is_some() {
+        return Ok(true);
+    }
+    let tested = test_archive(
+        snapshot,
+        &BTreeSet::from([last.id]),
+        IntegrityMode::Test,
+        &StreamLimits::user_started(),
+        request.budget.cancellation(),
+        &mut |progress| {
+            request.progress.report(OpenProgress::bytes(
+                OpenPhase::Detecting,
+                progress.bytes_done,
+                None,
+            ));
+        },
+    );
+    match tested {
+        Ok(report) => {
+            // A compressed file that is damaged and has its end is a file of
+            // its own. Other data behind one is a sign that it goes on.
+            let is_stream = snapshot.capabilities().provider == STREAM_PROVIDER;
+            let early = StreamFailure::Truncated.to_string();
+            let ends_early = report.entries.iter().any(|entry| match &entry.verdict {
+                EntryVerdict::Damaged { reason } => !is_stream || reason.contains(&early),
+                _ => false,
+            });
+            Ok(!ends_early && report.archive_damage.is_none() && report.warnings.is_empty())
+        }
+        Err(ArchiveError::Cancelled) => Err(ArchiveError::Cancelled),
+        // What cannot be tested has no sign of an early end.
+        Err(_) => Ok(true),
     }
 }
 
@@ -1228,6 +1348,7 @@ fn open_interpretation(
         format: opened.format.clone(),
         read_only,
         alternatives: detection.alternatives(chosen),
+        neighbors: None,
     });
     let location = SourceLocation { file, layers };
     let mut opened = opened;

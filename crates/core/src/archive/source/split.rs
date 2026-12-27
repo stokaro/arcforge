@@ -110,6 +110,8 @@ enum Style {
     Fixed(Radix),
     /// The same without `-a`: more characters when the short names end.
     Growing(Radix),
+    /// `01`, `02`, as `split --numeric-suffixes=1` does.
+    FromOne,
 }
 
 /// What a part's file name says: the joined file's name and the number.
@@ -152,19 +154,10 @@ impl SplitName {
         })
     }
 
-    /// What the file at `path` is a part of. The names of `split` look like
-    /// many others, so its first two parts have to be there. Only a name that
-    /// ends in `.aa` or `.ab` is enough alone.
+    /// What the file at `path` can be a part of. The names of `split` look
+    /// like many others, so its first parts have to be there.
     pub fn of(path: &Path) -> Option<Self> {
-        let alone = || {
-            let name = path.file_name()?.as_encoded_bytes();
-            let (joined, end) = name.split_at_checked(name.len().checked_sub(2)?)?;
-            (joined.len() > 1 && joined.ends_with(b".") && matches!(end, b"aa" | b"ab"))
-                .then(|| Self::suffixed(Style::Fixed(LETTERS), joined, 2, LETTERS.value(end) + 1))
-        };
-        Self::beside(path)
-            .or_else(|| Self::parse(path))
-            .or_else(alone)
+        Self::beside(path).or_else(|| Self::parse(path))
     }
 
     /// Whether other files have names like this one.
@@ -190,11 +183,13 @@ impl SplitName {
             let other = part.part(index);
             path.file_name() == Some(other.as_os_str()) || path.with_file_name(other).is_file()
         };
+        let starts = |part: &Self| exists(part, 1) && exists(part, 2);
         for radix in [LETTERS, DIGITS] {
             let run = name.iter().rev().take_while(|byte| radix.holds(**byte));
             let run = run.count();
-            // All of them, or what `split` takes by itself.
-            for width in [run, 2, 4, 6] {
+            // The names that grew, all of the characters, or what `split` takes
+            // by itself.
+            for (width, grew) in [(4, true), (6, true), (2, true), (run, false), (2, false)] {
                 if !(2..=run.min(Radix::MOST)).contains(&width) || width == name.len() {
                     continue;
                 }
@@ -208,20 +203,29 @@ impl SplitName {
                 {
                     continue;
                 }
-                let growing = radix
-                    .growing_value(end)
-                    .map(|value| Self::suffixed(Style::Growing(radix), joined, 2, value + 1));
-                let fixed =
-                    Self::suffixed(Style::Fixed(radix), joined, width, radix.value(end) + 1);
-                let starts = |part: &Self| exists(part, 1) && exists(part, 2);
-                if let Some(part) = growing
-                    && starts(&part)
-                    && exists(&part, radix.room(0) + 1)
-                {
+                if grew {
+                    let part = radix
+                        .growing_value(end)
+                        .map(|value| Self::suffixed(Style::Growing(radix), joined, 2, value + 1));
+                    if let Some(part) = part
+                        && exists(&part, radix.room(0) + 1)
+                        && starts(&part)
+                    {
+                        return Some(part);
+                    }
+                    continue;
+                }
+                let value = radix.value(end);
+                let part = Self::suffixed(Style::Fixed(radix), joined, width, value + 1);
+                if starts(&part) {
                     return Some(part);
                 }
-                if starts(&fixed) {
-                    return Some(fixed);
+                // `split --numeric-suffixes=1` starts with 01. Three digits
+                // behind a dot are the names of other programs as well.
+                let part = Self::suffixed(Style::FromOne, joined, width, value);
+                let is_own = value != 0 && Self::parse(path).is_none();
+                if radix == DIGITS && is_own && starts(&part) {
+                    return Some(part);
                 }
             }
         }
@@ -257,6 +261,7 @@ impl SplitName {
             }
             Style::Fixed(radix) => name.extend(radix.text(from_zero, self.width)),
             Style::Growing(radix) => name.extend(radix.growing_text(from_zero)),
+            Style::FromOne => name.extend(DIGITS.text(index, self.width)),
         }
         // The bytes came from an OS string and gain only ASCII.
         os_string_from_bytes(name)
@@ -271,15 +276,17 @@ impl SplitName {
                 return (other.joined == self.joined).then_some(other.index);
             }
             Style::Fixed(radix) | Style::Growing(radix) => radix,
+            Style::FromOne => DIGITS,
         };
         if !(2..=Radix::MOST).contains(&end.len()) || !end.iter().all(|byte| radix.holds(*byte)) {
             return None;
         }
         let value = match self.style {
-            Style::Growing(radix) => radix.growing_value(end)?,
-            _ => radix.value(end),
+            Style::Growing(radix) => radix.growing_value(end)? + 1,
+            Style::FromOne => radix.value(end),
+            _ => radix.value(end) + 1,
         };
-        Some(value + 1)
+        Some(value)
     }
 
     /// The joined file's name, for detection by extension. `split` puts its
@@ -420,15 +427,20 @@ fn check_lengths(parts: &Parts, name: &SplitName) -> Result<(), ArchiveError> {
         ));
     };
     let last = files.len() - 1;
+    let mut before = size;
     for (position, file) in files.iter().enumerate() {
         let length = file.len();
         let fits = if position == last {
-            // `split -n 5` makes five parts and puts the rest into the last.
+            // Older versions of `split -n` put the rest into the last part.
             let rest = if name.is_vague() { last as u64 } else { 0 };
             length != 0 && length <= size.saturating_add(rest)
+        } else if name.is_vague() {
+            // The new ones give each of the first parts one byte of it.
+            length <= before && length.saturating_add(1) >= size
         } else {
             length == size
         };
+        before = length;
         if !fits {
             let problem = format!(
                 "part {} (“{}”) is {length} bytes, but part 1 is {size}; a split's parts are all one size but the last, which is no longer. A part is cut short, replaced or not of this split",

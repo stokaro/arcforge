@@ -16709,6 +16709,14 @@ fn location_rows(
                     .join(", "),
             ));
         }
+        if let Some(count) = layer.neighbors {
+            rows.push((
+                "Similar names",
+                format!(
+                    "{count} files are named like the parts of one file, and this one is an archive by itself. Open As joins them."
+                ),
+            ));
+        }
     }
     rows
 }
