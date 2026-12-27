@@ -426,3 +426,18 @@ panicking, is reported and refused early:
 
 `cargo test -p arcforge-core --lib backends` injects an absent, a broken
 and a panicking library and checks each of these results.
+
+## Searching for a panic
+
+A reader that slices data of a file at a fixed place ends the program when the
+data is shorter ([#1137](https://github.com/stokaro/arcforge/issues/1137)). A search
+reads every sample many times with a few changed bytes:
+
+```sh
+ARCFORGE_ROUNDS=1000 cargo test -p arcforge-core --lib --all-features search_for_a_panic -- --ignored --nocapture
+```
+
+It is not part of the usual tests. `ARCFORGE_SEED` starts it with other changes, and
+`ARCFORGE_FORMAT` takes one format alone. Half of the copies of 7z, RAR 5, TAR, DEB,
+LHA, ARJ and WIM get the right checksums again. For the other formats a change
+behind a checksum ends there, so the search does not replace a test of such a field.

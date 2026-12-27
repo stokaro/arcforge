@@ -30,7 +30,7 @@ use crate::archive::support::inputs::case_definition;
 use super::manifest::{
     EntryPoint, ExpectedEntry, Fixture, Manifest, Negative, Write, sha256, source_bytes,
 };
-use super::mutate::apply;
+use super::mutate::{Mutation, apply};
 use super::readers::{Attempt, ReadEntry, read_with, tree};
 use super::report::{Case, Outcome, ReaderOutcome};
 
@@ -1695,4 +1695,83 @@ pub(super) fn restored_times(manifest: &Manifest, fixture: &Fixture) -> Result<u
         compared += 1;
     }
     Ok(compared)
+}
+
+/// Open and test a copy of `fixture` with a few changed bytes, as `seed` says. The
+/// answer does not matter, only that there is one.
+pub(super) fn read_changed(manifest: &Manifest, fixture: &Fixture, seed: u64) {
+    let mut state = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+    let mut random = |below: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state >> 11) as usize % below.max(1)
+    };
+    let mut bytes = manifest.bytes(fixture);
+    // Lengths and counts are near the start or the end of most files.
+    let length = bytes.len();
+    for _ in 0..1 + random(3) {
+        let at = match random(4) {
+            0 => random(length.min(64)),
+            1 => random(length.min(1024)),
+            2 => length - 1 - random(length.min(256)),
+            _ => random(length),
+        };
+        let field = &mut bytes[at..length.min(at + [1, 1, 2, 4, 8][random(5)])];
+        match random(5) {
+            0 => field.fill(0),
+            1 => field.fill(0xff),
+            2 => field[0] = field[0].wrapping_add(1),
+            3 => field[0] = field[0].wrapping_sub(1),
+            _ => field.iter_mut().for_each(|byte| *byte = random(256) as u8),
+        }
+    }
+    if random(8) == 0 {
+        bytes.truncate(random(length));
+    }
+    // With the right checksums the change gets further.
+    if random(2) == 0
+        && let Some(kind) = match fixture.format.as_str() {
+            "7z" | "deb" | "lha" | "arj" | "wim" => Some(fixture.format.clone()),
+            "rar" => Some("rar5".to_owned()),
+            format if format.starts_with("tar") => Some("tar".to_owned()),
+            _ => None,
+        }
+    {
+        let sealed =
+            std::panic::catch_unwind(|| apply("", bytes.clone(), &[Mutation::Reseal(kind)]));
+        bytes = sealed.unwrap_or(bytes);
+    }
+    let scratch = Scratch::new(&fixture.id);
+    let path = scratch.path(&fixture.name);
+    fs::write(&path, bytes).unwrap();
+    let _ = write_sidecars(fixture, &scratch);
+    let cancel = CancellationToken::new();
+    let secret = password(fixture.password.as_deref());
+    let limits = StreamLimits {
+        operation_timeout: std::time::Duration::from_secs(10),
+        max_total_bytes: 64 << 20,
+        ..StreamLimits::user_started()
+    };
+    let policy = FilenamePolicy::default();
+    let usual = open_archive_with_password(
+        &path,
+        &policy,
+        &ArchiveLimits::default(),
+        &cancel,
+        secret.as_ref(),
+    );
+    for snapshot in [usual, open(&path, fixture, secret.as_ref(), &cancel)]
+        .into_iter()
+        .flatten()
+    {
+        let _ = test_archive(
+            &snapshot,
+            &BTreeSet::new(),
+            IntegrityMode::Test,
+            &limits,
+            &cancel,
+            &mut |_| {},
+        );
+    }
 }
