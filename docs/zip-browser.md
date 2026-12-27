@@ -1663,8 +1663,9 @@ archive was created and why it is not open.
 only to compare it with the files that `--after-trash-sources` or
 `--after-move-sources` takes away, and for the JSON of a split ZIP or a RAR.
 `snapshot_id` and `metadata_revision` are `null` in the JSON when it was not
-opened. If opening fails or is interrupted, `not_opened` says why, the exit
-code is 19, and the report of the archive stays.
+opened. If opening fails, `not_opened` says why and the exit code is 19. After
+Ctrl+C it says that this was canceled, and the exit code is 130. The archive and
+its report are there in both cases.
 
 Any volume opens the set. A missing one is named (exit code 17). For the last
 volume of a numbered 7z, ZIP, CAB or WIM, that is so when the archive goes on
