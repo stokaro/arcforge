@@ -24,7 +24,7 @@ use super::super::{
 use super::checksum::block_checksum;
 use super::format::{BLOCK_SIZE, NAME_IS_UTF8, SIGNATURE};
 use super::policy::CAB_CREATE_POLICY;
-use super::{CabProvider, bytes, read_cabinet};
+use super::{CabProvider, Place, bytes, read_cabinet};
 
 /// CFHEADER and a single CFFOLDER.
 const FILE_TABLE_AT: u32 = 44;
@@ -297,10 +297,10 @@ fn write_cabinet(
     let stamp = SourceStamp::of(&staged)?;
     let policy = FilenamePolicy::default();
     let (contents, revision, mut session) = read_cabinet(
-        ProviderSource {
+        Place::File(ProviderSource {
             meter: budget.meter().clone(),
             ..ProviderSource::new(stage.path(), staged)
-        },
+        }),
         None,
         &policy,
         &ArchiveLimits::user_started(),

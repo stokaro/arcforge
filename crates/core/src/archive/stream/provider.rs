@@ -26,7 +26,8 @@ use super::super::{
 use super::decode::{ZstdDictionary, ZstdFrame, decode_with};
 use super::encode::{STREAM_CREATE_POLICY, STREAM_EXTRACT_POLICY};
 use super::{
-    DecodeBudget, Decoded, STREAM_PROVIDER, StreamFacts, StreamFormat, packed_game_name, read_facts,
+    DecodeBudget, Decoded, STREAM_PROVIDER, StreamFacts, StreamFormat, packed_game_name,
+    read_facts, szdd_name,
 };
 
 /// The bytes read to recognize a format and to fingerprint the source.
@@ -285,10 +286,12 @@ impl StreamProvider {
             }
             _ => None,
         };
-        let display = (format == StreamFormat::Gzip)
-            .then(|| packed_game_name(&name, &head[..]))
-            .flatten()
-            .unwrap_or_else(|| format.payload_name(&path));
+        let display = match format {
+            StreamFormat::Gzip => packed_game_name(&name, &head[..]),
+            StreamFormat::Szdd => szdd_name(&name, &head),
+            _ => None,
+        };
+        let display = display.unwrap_or_else(|| format.payload_name(&path));
         let name_hex = hex(display.as_bytes());
         let entry = ArchiveEntry {
             id: 0,
@@ -704,7 +707,9 @@ impl StreamSession {
                     push("Largest code", format!("{} bits", window.trailing_zeros()));
                 }
                 StreamFormat::Bzip2 => push("Block size", format!("{window} bytes")),
-                StreamFormat::Lz4 => push("Block size", size_text(window)),
+                StreamFormat::Lz4 | StreamFormat::Lzop => {
+                    push("Block size", size_text(window));
+                }
                 StreamFormat::LzmaAlone | StreamFormat::Lzip | StreamFormat::Lzma2Raw => {
                     push("Dictionary", size_text(window));
                 }

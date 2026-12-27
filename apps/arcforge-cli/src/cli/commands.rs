@@ -1142,7 +1142,7 @@ pub(crate) struct Split {
 
 #[derive(Args, Debug)]
 pub(crate) struct Join {
-    /// Any part of the set, such as photos.zip.001
+    /// Any part of the set, such as photos.zip.001 or photos.zip.aa
     #[arg(value_name = "part", value_hint = ValueHint::FilePath, value_parser = values::path())]
     pub part: PathBuf,
     /// Write the joined file here. It must not exist

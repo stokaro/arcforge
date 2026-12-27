@@ -131,6 +131,85 @@ pub(super) fn section(
     }))
 }
 
+/// The place and the size of the first RCDATA resource that a Windows program
+/// has under `name`.
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+pub(super) fn data_resource(
+    reader: &mut BudgetReader,
+    name: &str,
+) -> Result<Option<(u64, u64)>, ArchiveError> {
+    const RCDATA: u64 = 10;
+    /// The bit of a name that is text, and of a place that is a directory.
+    const HIGH: u64 = 1 << 31;
+    let Some(offset) = read(reader, 0, 64)?.as_deref().and_then(pe_offset) else {
+        return Ok(None);
+    };
+    let Some(header) = read(reader, offset, 64)?.filter(|header| pe_header(header)) else {
+        return Ok(None);
+    };
+    let Some((_, sections)) = sections(reader, offset, &header)? else {
+        return Ok(None);
+    };
+    // The section with the resources has its name from every linker.
+    let Some(section) = sections
+        .as_chunks::<40>()
+        .0
+        .iter()
+        .find(|section| section.starts_with(b".rsrc\0\0\0"))
+    else {
+        return Ok(None);
+    };
+    let (address, size, root) = (field(section, 12), field(section, 16), field(section, 20));
+    let mut at = 0;
+    for level in 0..3 {
+        let Some(directory) = read(reader, root + at, 16)? else {
+            return Ok(None);
+        };
+        let count = usize::from(word(&directory, 12)) + usize::from(word(&directory, 14));
+        let Some(rows) = read(reader, root + at + 16, count * 8)? else {
+            return Ok(None);
+        };
+        let mut next = None;
+        for row in rows.as_chunks::<8>().0 {
+            let (key, place) = (field(row, 0), field(row, 4));
+            let fits = match level {
+                0 => key == RCDATA,
+                1 if key & HIGH != 0 => {
+                    let text = root + (key & !HIGH);
+                    let length = read(reader, text, 2)?.map_or(0, |bytes| word(&bytes, 0));
+                    usize::from(length) == name.len()
+                        && read(reader, text + 2, name.len() * 2)?.is_some_and(|text| {
+                            text.as_chunks::<2>()
+                                .0
+                                .iter()
+                                .map(|unit| u32::from(word(unit, 0)))
+                                .eq(name.chars().map(u32::from))
+                        })
+                }
+                1 => false,
+                // The first language.
+                _ => true,
+            };
+            if fits && (place & HIGH != 0) == (level < 2) {
+                next = Some(place & !HIGH);
+                break;
+            }
+        }
+        match next {
+            Some(place) => at = place,
+            None => return Ok(None),
+        }
+    }
+    let Some(data) = read(reader, root + at, 16)? else {
+        return Ok(None);
+    };
+    let (start, length) = (field(&data, 0), field(&data, 4));
+    let inside = start.checked_sub(address).filter(|start| {
+        start + length <= size && root + start + length <= reader.len() && length > 0
+    });
+    Ok(inside.map(|start| (root + start, length)))
+}
+
 /// Where the table of the sections is, and its bytes.
 fn sections(
     reader: &mut BudgetReader,

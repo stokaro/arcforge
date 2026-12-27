@@ -914,7 +914,7 @@ fn hash_gives_the_sha256_of_a_tar_that_records_no_checksum() {
 #[test]
 fn every_compressed_tar_suffix_opens_in_one_step() {
     use super::super::super::stream::{
-        CompressWriter, StreamFormat, StreamWriteOptions, lz4_tests,
+        CompressWriter, StreamFormat, StreamWriteOptions, lz4_tests, lzop_tests,
     };
 
     let tar = sample();
@@ -972,6 +972,16 @@ fn every_compressed_tar_suffix_opens_in_one_step() {
         ("a.tar.lz4", lz4.frame(&tar), "LZ4 stream"),
         ("a.tlz4", lz4.frame(&tar), "LZ4 stream"),
         ("b.tar.lz4", lz4_tests::legacy(&tar), "LZ4 stream"),
+        (
+            "a.tar.lzo",
+            lzop_tests::Writer::default().file(&tar),
+            "lzop file",
+        ),
+        (
+            "a.tzo",
+            lzop_tests::Writer::default().file(&tar),
+            "lzop file",
+        ),
         ("c.tar.zst", skippable(lz4.frame(&tar)), "LZ4 stream"),
         (
             "c.tar.lz4",

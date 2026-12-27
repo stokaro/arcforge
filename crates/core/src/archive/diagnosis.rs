@@ -435,6 +435,7 @@ impl OpenFailure {
                 "ACE" => Some("archive.ace"),
                 "lzip" => Some("archive.lz"),
                 "LZ4" => Some("archive.lz4"),
+                "lzop" => Some("archive.lzo"),
                 "tar" => Some("archive.tar"),
                 "LHA" => Some("archive.lzh"),
                 // XAR is also the macOS installer package, RPM a Linux
@@ -639,6 +640,8 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "LHA" => "lha",
         "lzip" => "lzip",
         "LZ4" => "lz4",
+        "lzop" => "lzop",
+        "SZDD" => "szdd",
         "RPM" => "rpm",
         // TAR has a record per layout; one provider reads all three.
         "tar" => "tar-ustar",
@@ -949,6 +952,9 @@ fn recognize(head: &[u8]) -> Content {
         (b"LZIP", "lzip"),
         (b"\x04\x22\x4d\x18", "LZ4"),
         (b"\x02\x21\x4c\x18", "LZ4"),
+        (b"\x89LZO\0\r\n\x1a\n", "lzop"),
+        (b"SZDD\x88\xf0\x27\x33", "SZDD"),
+        (b"KWAJ\x88\xf0\x27\xd1", "KWAJ"),
         (b"\xed\xab\xee\xdb", "RPM"),
         (b"\x34\x12\xaa\x55", "Valve VPK"),
         (b"VBSP", "Source map"),

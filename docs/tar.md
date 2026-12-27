@@ -49,7 +49,7 @@ A file opens as a TAR when its first 512 bytes are a TAR header with a valid
 checksum. A compressed file opens as a TAR in one step when the first 512
 bytes its stream decodes to are such a header: `.tar.gz`/`.tgz`,
 `.tar.bz2`/`.tbz2`, `.tar.xz`/`.txz`, `.tar.zst`/`.tzst`,
-`.tar.lz4`/`.tlz4`, `.tar.lz`, `.tar.lzma`, `.tar.br`, `.tar.zz` and
+`.tar.lz4`/`.tlz4`, `.tar.lzo`/`.tzo`, `.tar.lz`, `.tar.lzma`, `.tar.br`, `.tar.zz` and
 `.tar.Z`. A `.gz` or other stream that
 holds anything else keeps opening as a stream with one file.
 
@@ -169,6 +169,7 @@ file at the end of a large archive then needs only the data near it.
 | lzip | each member |
 | Zstandard | each frame |
 | LZ4 | each block, with the 64 KiB before it if the blocks are linked; each frame |
+| lzop | each block |
 
 - Some files have no such place inside: XZ from `xz -T1`, which writes one
   block (`xz` 5.4 and older do that by default), Zstandard from `zstd`, which

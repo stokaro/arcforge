@@ -265,9 +265,9 @@ pub fn join_parts(
     progress: &WorkProgressSink,
 ) -> Result<SplitReport, ArchiveError> {
     super::capabilities::require_creating()?;
-    let name = SplitName::parse(part).ok_or_else(|| {
+    let name = SplitName::of(part).ok_or_else(|| {
         ArchiveError::Unsupported(format!(
-            "“{}” is not named as a numbered part, such as name.zip.001",
+            "“{}” is not named as a numbered part, such as name.zip.001 or name.zip.aa",
             part.display()
         ))
     })?;

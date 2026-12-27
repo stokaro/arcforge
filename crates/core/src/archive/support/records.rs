@@ -1328,7 +1328,7 @@ macro_rules! stream {
                 feature(F::ContentEncryption, S::Unsupported, &[], "The format has no encryption."),
                 feature(F::HeaderEncryption, S::Unsupported, &[], "The format has no encryption."),
                 feature(F::SolidStreams, S::Unsupported, &[], "A stream compresses one file."),
-                feature(F::Volumes, S::Unsupported, &[], "A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84)."),
+                feature(F::Volumes, S::Unsupported, &[], "A stream is one file. A byte split of one, such as name.gz.001 or name.gz.aa, opens from any part as the joined file (#84, #1119)."),
                 feature(F::Comments, S::Unsupported, &[], $comments),
                 feature(
                     F::MetadataPreservation,
@@ -1588,6 +1588,8 @@ macro_rules! tar {
                 tar_codec("zstd", S::Partial, "Zstandard around the TAR, at its stream levels. A save writes level 1, and its review names a window that changes."),
                 tar_codec("brotli", S::Partial, "Brotli around the TAR, at its stream levels."),
                 tar_codec("lz4", S::Unsupported, "LZ4 around the TAR is read only."),
+                tar_codec("lzo", S::Unsupported, "lzop around the TAR is read only."),
+                tar_codec("lzss", S::Unsupported, "SZDD around the TAR is read only."),
                 tar_codec("lzw", S::Unsupported, "Unix compress around the TAR is read only."),
             ],
             pending: &[],
@@ -3739,12 +3741,31 @@ pub const RECORDS: &[FormatRecord] = &[
         NO_COMMENTS,
     ),
     stream!(
+        StreamFormat::Lzop,
+        // The system is not told of `.lzo`: see `SHARED_EXTENSIONS`.
+        &[],
+        "Signature 89 4C 5A 4F 00 0D 0A 1A 0A.",
+        "The name and the time in the first header, which are shown and never used, and the size and the check of its blocks. The size is unknown until the file is read.",
+        "Decodes every file in it, one behind the other, and compares the checksum of each header and the Adler-32 or CRC-32 of each block, of the packed form as well. Blocks without a checksum (lzop -F) are reported unverified. The filters of lzop --filter are read.",
+        READ_ONLY_LZOP,
+        NO_COMMENTS,
+    ),
+    stream!(
         StreamFormat::Compress,
         &["Z"],
         "Signature 1F 9D.",
         "Largest code width. The size is unknown until the stream is read.",
         "Decodes every code. The format has no size or check, so a successful test is reported unverified, and a cut-short file reads as a shorter one.",
         READ_ONLY_COMPRESS,
+        NO_COMMENTS,
+    ),
+    stream!(
+        StreamFormat::Szdd,
+        &[],
+        "Signature SZDD 88 F0 27 33, whatever the name is: SETUP.EX_, README.TX_.",
+        "The size, and the last letter of the name, which the header keeps.",
+        "Decodes as many bytes as the header says. The format has no check, so a successful test is reported unverified.",
+        READ_ONLY_SZDD,
         NO_COMMENTS,
     ),
     stream!(
@@ -3916,7 +3937,9 @@ pub const RECORDS: &[FormatRecord] = &[
             package_codec("zstd", "Zstandard around the CPIO."),
             package_codec("brotli", "Brotli around the CPIO, with a .br name."),
             package_codec("lz4", "LZ4 around the CPIO, as in the images that start Linux."),
+            package_codec("lzo", "lzop around the CPIO, as in the images that start Linux."),
             package_codec("lzw", "Unix compress around the CPIO."),
+            package_codec("lzss", "SZDD around the CPIO."),
         ],
         boundary: "One archive. Archives one after another in a file, as in a Linux initramfs, list the first, with a warning.",
     ),
@@ -4042,7 +4065,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Detect,
                 S::Partial,
                 CAB_PROVIDER,
-                "The MSCF signature followed by four zero bytes. An InstallShield cabinet, which starts with ISc(, is [another format](installshield.md).",
+                "The MSCF signature followed by four zero bytes, also behind a Windows, DOS or Linux program and in the CABINET resource of an IExpress setup (#1119). An InstallShield cabinet, which starts with ISc(, is [another format](installshield.md).",
             ),
             offered(
                 O::List,
@@ -7464,6 +7487,18 @@ const READ_ONLY_LZ4: OperationRecord = not_offered(
     &[],
     "Read only: writing LZ4 is not implemented. Zstandard, which ArcForge writes, makes smaller files.",
 );
+const READ_ONLY_LZOP: OperationRecord = not_offered(
+    O::Create,
+    S::Unsupported,
+    &[],
+    "Read only: writing lzop files is not implemented. Zstandard, which ArcForge writes, makes smaller files.",
+);
+const READ_ONLY_SZDD: OperationRecord = not_offered(
+    O::Create,
+    S::Unsupported,
+    &[],
+    "Read only: a format of old Windows setups, with no check value.",
+);
 const READ_ONLY_COMPRESS: OperationRecord = not_offered(
     O::Create,
     S::Unsupported,
@@ -7487,6 +7522,7 @@ pub(super) const SHARED_EXTENSIONS: &[SharedExtensions] = &[
     owned("rar", &["cbr"]),
     owned("7z", &["cb7"]),
     owned("tar-ustar", &["cbt"]),
+    not_owned("lzop", &["lzo", "tzo"]),
     not_owned("arc", &["arc", "ark"]),
     not_owned("ace", &["ace"]),
     not_owned("stuffit", &["sea"]),

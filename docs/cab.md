@@ -30,6 +30,16 @@ Authenticode signature presence is displayed when recognized. ArcForge
 does not authenticate the signer. File attributes and local MS-DOS timestamps
 are displayed and not applied to extracted files.
 
+## Cabinets behind a program
+
+A cabinet behind a program opens as the cabinet, and so does the one that IExpress
+puts in the resources of a setup program
+([#1119](https://github.com/stokaro/arcforge/issues/1119)). Nothing in the program is
+run. Info shows **Self-extracting** and **Archive starts at**, and the resources of
+the program stay under **Open As**. The cabinet is read alone when it is one of a
+set. It cannot be changed in the program. See
+[archives after a program](zip-browser.md#archives-after-a-program).
+
 ## Create a standalone CAB
 
 Choose **CAB archive** in the New Archive save panel. The same format is available from the command line.

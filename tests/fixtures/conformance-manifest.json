@@ -601,6 +601,30 @@
       "test": "verified"
     },
     {
+      "id": "lzop/named.lzo",
+      "provider": "stream-rs",
+      "format": "lzop",
+      "source": "tests/fixtures/stream-corpus.txt#lzop/named.lzo",
+      "name": "named.lzo",
+      "creator": {"name": "lzop", "version": "1.04", "generator": "scripts/generate_stream_fixtures.py"},
+      "input_sha256": "f95ae2c5d4eb5ffa26aa88bfc25c6806abed7267bb9163195cc3078a4c165a83",
+      "expected_by": {"name": "corpus payload table", "version": "tests/fixtures/stream-corpus.txt"},
+      "entries": [{"id": 0, "path": "named", "kind": "file", "size": 10440, "sha256": "5603597045091c8f91c7bad965f73d35071d94d358c83fd4e19247fb6f9df079"}],
+      "test": "verified"
+    },
+    {
+      "id": "szdd/text.tx_",
+      "provider": "stream-rs",
+      "format": "szdd",
+      "source": "tests/fixtures/stream-corpus.txt#szdd/text.tx_",
+      "name": "text.tx_",
+      "creator": {"name": "mscompress", "version": "0.4", "generator": "scripts/generate_stream_fixtures.py"},
+      "input_sha256": "1e1c1d0f98e6fc383e643e67505c11792c347f94db7b33ecf3e024505fa3a18f",
+      "expected_by": {"name": "corpus payload table", "version": "tests/fixtures/stream-corpus.txt"},
+      "entries": [{"id": 0, "path": "text.tx", "kind": "file", "size": 10440, "sha256": "5603597045091c8f91c7bad965f73d35071d94d358c83fd4e19247fb6f9df079"}],
+      "test": "unverified"
+    },
+    {
       "id": "deflate-raw/text.deflate",
       "provider": "stream-rs",
       "format": "deflate-raw",

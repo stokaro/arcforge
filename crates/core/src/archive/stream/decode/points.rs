@@ -38,6 +38,9 @@ pub(super) enum Place {
     /// A block of an LZ4 frame.
     #[cfg(not(arcforge_variant = "unpacker-free"))]
     Lz4(Box<super::codecs::Lz4Block>),
+    /// A block of an lzop file. None refers to another one.
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
+    Lzop(super::codecs::LzopBlocks),
 }
 
 impl Place {
@@ -47,6 +50,8 @@ impl Place {
             Self::Deflate(_) => 1,
             #[cfg(not(arcforge_variant = "unpacker-free"))]
             Self::Lz4(block) => block.history().div_ceil(32 * 1024),
+            #[cfg(not(arcforge_variant = "unpacker-free"))]
+            Self::Lzop(_) => 0,
             Self::Member | Self::Bzip2 { .. } | Self::Xz { .. } => 0,
         }
     }

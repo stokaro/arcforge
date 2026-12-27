@@ -1,6 +1,6 @@
 # Single-file compressed streams
 
-ArcForge opens a file compressed on its own as a document with one file. The formats are gzip, zlib, bzip2, XZ, LZMA (`.lzma`), Zstandard, LZ4, Brotli, lzip and Unix compress (`.Z`). The core and CLI also read raw Deflate and raw LZMA2 when the caller specifies the format. ArcForge writes gzip, zlib, bzip2, XZ, Zstandard, Brotli and lzip from one selected file. The built-in provider is `stream-rs` (`crates/core/src/archive/stream`). Its codecs are pure Rust crates pinned in `Cargo.lock`, and no C library is linked. The [format support page](formats.md) lists the status of each operation, generated from the same records the code is checked against.
+ArcForge opens a file compressed on its own as a document with one file. The formats are gzip, zlib, bzip2, XZ, LZMA (`.lzma`), Zstandard, LZ4, lzop (`.lzo`), Brotli, lzip, Unix compress (`.Z`) and SZDD (`.ex_`). The core and CLI also read raw Deflate and raw LZMA2 when the caller specifies the format. ArcForge writes gzip, zlib, bzip2, XZ, Zstandard, Brotli and lzip from one selected file. The built-in provider is `stream-rs` (`crates/core/src/archive/stream`). Its codecs are pure Rust crates pinned in `Cargo.lock`, and no C library is linked. The [format support page](formats.md) lists the status of each operation, generated from the same records the code is checked against.
 
 | Format | Codec crate | Recognized by | Check | Writes |
 | --- | --- | --- | --- | --- |
@@ -16,6 +16,8 @@ ArcForge opens a file compressed on its own as a document with one file. The for
 | Raw Deflate | flate2 1.1.11 | explicit `deflate-raw` | none | read only |
 | Raw LZMA2 | lzma-rust2 0.27.0 | explicit `lzma2-raw` | none | read only |
 | compress | ArcForge's own LZW decoder | `1F 9D` | none | read only |
+| lzop | ArcForge's own LZO1X decoder | `89 4C 5A 4F 00 0D 0A 1A 0A` | header checksum; Adler-32 or CRC-32 of each block, when present | read only |
+| SZDD | ArcForge's own decoder | `53 5A 44 44 88 F0 27 33` | none | read only |
 
 lzma-rust2 is built without its `optimization` feature, so it contains no unsafe code. The LZW decoder follows the classic `compress` 4.2 decoder that ncompress keeps.
 
@@ -42,6 +44,31 @@ ArcForge reads version 1.6.4 of the [frame format](https://github.com/lz4/lz4/bl
 - **Checks.** The header checksum is always there and always checked. The checksums of the blocks and of the content, and the content size, are checked when the header says that they are there. A content size of zero counts as unknown, as `lz4` takes it. `lz4` writes a content checksum unless it is told not to. Only a content checksum in every frame makes Test say verified. The checksum of a block covers its bytes and not the bit that says whether they are stored or compressed, so on its own it does not vouch for the data.
 - **Dictionaries.** A frame that names a dictionary is refused with the ID, and the CLI has no `--sidecar` for it. This differs from Zstandard. An LZ4 dictionary is any file, with no magic number and no ID in it, so nothing can show that a chosen file is the right one, and without a content checksum a wrong one gives wrong data without an error. `lz4 -D` does not even record that it used a dictionary. Such a frame ends with an error at the first block that refers to data before its start, which says that the frame needs a dictionary if the block has a checksum, and names that possibility otherwise.
 - **Legacy frames.** They have a magic number and blocks of 8 MiB of data, and no checksum, size or end mark. The magic number is accepted when the file ends there or a possible block size or another LZ4 frame follows. Test says unverified. `lz4` also reads blocks behind one that holds less than 8 MiB, and so does ArcForge when they are whole; anything else there is other data. A file that is cut inside a block is truncated. One that is cut exactly behind a block of 8 MiB, or behind the magic number, looks like a shorter file, and nothing in it can tell. The four bytes with the size of the data that a kernel build adds at the end are compared and left out.
+
+## lzop files
+
+lzop writes a header with the name and the time of a file, and then blocks of up to
+256 KiB in LZO1X ([#1119](https://github.com/stokaro/arcforge/issues/1119)). No description
+of the header was found, so it is read as lzop 1.04 wrote it with each of its options, and
+the generator of the corpus has those options. The LZO1X data follows the
+[description](https://docs.kernel.org/staging/lzo.html) in the Linux documentation.
+
+- **Several files.** `lzop a b -o x.lzo` puts them one behind the other, as gzip does with
+  its members. They decode to one file, as `lzop -dc` gives them.
+- **Checks.** The header checksum is always compared. The blocks have an Adler-32 by
+  default, a CRC-32 with `--crc32`, one of the packed form as well with `-CC`, and none with
+  `-F`. Then Test says unverified.
+- **Not read:** files of lzop before 0.94, headers with an extra field, and methods other than
+  LZO1X. They are refused by name.
+
+## SZDD files
+
+COMPRESS.EXE of MS-DOS and the setups of old Windows programs have files such as
+`SETUP.EX_`. The header keeps the letter that the underscore stands for, so the entry is
+`SETUP.EXE`. `mscompress` keeps no letter and adds the underscore to the whole name. A file
+that ends early is truncated, because the header has the size. The format has no check. It is
+read from this [description](https://www.cabextract.org.uk/libmspack/doc/szdd_kwaj_format.html).
+Its relative KWAJ is named and not read.
 
 ## Detection
 
@@ -154,7 +181,7 @@ afc extract --output out -- notes.txt.xz
 
 ```sh
 docker run --rm -i debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 bash -c \
-  'apt-get update -qq && apt-get install -y -qq --no-install-recommends gzip bzip2 xz-utils lzip zstd lz4 brotli ncompress python3 >/dev/null && cat > /tmp/gen.py && python3 -I /tmp/gen.py' \
+  'apt-get update -qq && apt-get install -y -qq --no-install-recommends gzip bzip2 xz-utils lzip zstd lz4 lzop brotli ncompress mscompress python3 >/dev/null && cat > /tmp/gen.py && python3 -I /tmp/gen.py' \
   < scripts/generate_stream_fixtures.py > tests/fixtures/stream-corpus.txt
 ```
 

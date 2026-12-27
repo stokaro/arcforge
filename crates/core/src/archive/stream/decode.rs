@@ -20,7 +20,7 @@ mod inflate;
 mod points;
 
 #[cfg(all(test, not(arcforge_variant = "unpacker-free")))]
-pub(in crate::archive) use codecs::lz4_tests;
+pub(in crate::archive) use codecs::{lz4_tests, lzop_tests};
 use points::Place;
 pub(in crate::archive) use points::{Point, Points};
 
@@ -798,6 +798,8 @@ fn decode_from(
         | StreamFormat::Brotli
         | StreamFormat::Lzip
         | StreamFormat::Lz4
+        | StreamFormat::Lzop
+        | StreamFormat::Szdd
         | StreamFormat::DeflateRaw
         | StreamFormat::Lzma2Raw
         | StreamFormat::Compress => codecs::decode(format, input, output, options, from)?,
@@ -1366,6 +1368,95 @@ fn first_frame(
     Ok(at)
 }
 
+// lzop ------------------------------------------------------------------
+
+pub(super) const LZOP_MAGIC: [u8; 9] = *b"\x89LZO\0\r\n\x1a\n";
+
+/// What lzop writes before each file.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct LzopHeader {
+    /// From the magic number to the checksum of the header.
+    length: usize,
+    version: u16,
+    method: u8,
+    flags: u32,
+    filter: Option<u32>,
+    modified: u64,
+    name: Vec<u8>,
+}
+
+impl LzopHeader {
+    const DATA_ADLER32: u32 = 1;
+    const PACKED_ADLER32: u32 = 2;
+    const EXTRA: u32 = 0x40;
+    const DATA_CRC32: u32 = 0x100;
+    const PACKED_CRC32: u32 = 0x200;
+    const FILTER: u32 = 0x800;
+    const HEADER_CRC32: u32 = 0x1000;
+    /// With a filter and the longest name.
+    const MAX_LENGTH: usize = LZOP_MAGIC.len() + 29 + 255 + 4;
+    /// The oldest version whose header has all of these fields.
+    const OLDEST: u16 = 0x0940;
+
+    /// The header that starts `bytes`, or `None` when they end before it does.
+    /// The decoder compares its checksum.
+    fn parse(bytes: &[u8]) -> Option<Self> {
+        let mut rest = bytes.strip_prefix(&LZOP_MAGIC)?;
+        let mut take = |count: usize| {
+            let (field, after) = rest.split_at_checked(count)?;
+            rest = after;
+            Some(
+                field
+                    .iter()
+                    .fold(0_u64, |value, byte| value << 8 | u64::from(*byte)),
+            )
+        };
+        let version = take(2)? as u16;
+        // The versions of the library and of the program that is needed.
+        take(4)?;
+        let method = take(1)? as u8;
+        let _level = take(1)?;
+        let flags = take(4)? as u32;
+        let filter = if flags & Self::FILTER == 0 {
+            None
+        } else {
+            Some(take(4)? as u32)
+        };
+        let _mode = take(4)?;
+        let modified = take(4)? | take(4)? << 32;
+        let name = take(1)? as usize;
+        let (name, rest) = rest.split_at_checked(name)?;
+        let (_checksum, rest) = rest.split_at_checked(4)?;
+        Some(Self {
+            length: bytes.len() - rest.len(),
+            version,
+            method,
+            flags,
+            filter,
+            modified,
+            name: name.to_vec(),
+        })
+    }
+
+    /// What is checked, in words.
+    fn check(&self) -> Option<&'static str> {
+        if self.flags & Self::DATA_CRC32 != 0 {
+            Some("CRC-32 of each block")
+        } else if self.flags & Self::DATA_ADLER32 != 0 {
+            Some("Adler-32 of each block")
+        } else {
+            None
+        }
+    }
+}
+
+// SZDD ------------------------------------------------------------------
+
+pub(super) const SZDD_MAGIC: [u8; 8] = *b"SZDD\x88\xf0\x27\x33";
+/// The magic number, the method, the letter that the name lost and the size.
+const SZDD_HEADER: usize = 14;
+const SZDD_WINDOW: usize = 4096;
+
 // Facts -----------------------------------------------------------------
 
 /// Whether `prefix` can start a stream of a format without a signature.
@@ -1581,6 +1672,31 @@ pub(in crate::archive) fn read_facts_with_xz_windows(
         }
         StreamFormat::Compress => {
             facts.window_bytes = head.get(2).map(|flags| 1_u64 << (flags & 0x1f));
+        }
+        StreamFormat::Lzop => {
+            head.clear();
+            file.seek(SeekFrom::Start(0)).map_err(io)?;
+            (&mut *file)
+                .take(LzopHeader::MAX_LENGTH as u64 + 4)
+                .read_to_end(&mut head)
+                .map_err(io)?;
+            if let Some(header) = LzopHeader::parse(&head) {
+                facts.check = header.check();
+                facts.stored_name = (!header.name.is_empty()).then(|| latin1(&header.name));
+                facts.stored_modified = i64::try_from(header.modified)
+                    .ok()
+                    .filter(|&time| time != 0);
+                facts.window_bytes = head[header.length..]
+                    .first_chunk()
+                    .map(|size| u64::from(u32::from_be_bytes(*size)));
+            }
+        }
+        StreamFormat::Szdd => {
+            facts.size = head[..head.len().min(SZDD_HEADER)]
+                .last_chunk()
+                .filter(|_| head.len() >= SZDD_HEADER)
+                .map(|size| u64::from(u32::from_le_bytes(*size)));
+            facts.window_bytes = Some(SZDD_WINDOW as u64);
         }
         StreamFormat::DeflateRaw | StreamFormat::Lzma2Raw => unreachable!("no header"),
     }

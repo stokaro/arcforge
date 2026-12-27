@@ -4895,7 +4895,7 @@ does not repair anything: a missing RAR volume is a case for
 
 Arguments
   <part>
-          Any part of the set, such as photos.zip.001.
+          Any part of the set, such as photos.zip.001 or photos.zip.aa.
 
 Options
   -o, --output <file>

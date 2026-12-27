@@ -55,9 +55,13 @@ impl StreamFormat {
             Self::Xz | Self::Lzip => Some(0..=6),
             Self::Zstd => Some(1..=3),
             Self::Brotli => Some(0..=11),
-            Self::LzmaAlone | Self::Lz4 | Self::Compress | Self::DeflateRaw | Self::Lzma2Raw => {
-                None
-            }
+            Self::LzmaAlone
+            | Self::Lz4
+            | Self::Lzop
+            | Self::Compress
+            | Self::Szdd
+            | Self::DeflateRaw
+            | Self::Lzma2Raw => None,
         }
     }
 
@@ -70,9 +74,13 @@ impl StreamFormat {
             Self::Bzip2 => Some(9),
             Self::Zstd => Some(1),
             Self::Brotli => Some(9),
-            Self::LzmaAlone | Self::Lz4 | Self::Compress | Self::DeflateRaw | Self::Lzma2Raw => {
-                None
-            }
+            Self::LzmaAlone
+            | Self::Lz4
+            | Self::Lzop
+            | Self::Compress
+            | Self::Szdd
+            | Self::DeflateRaw
+            | Self::Lzma2Raw => None,
         }
     }
 }
@@ -348,7 +356,9 @@ impl<W: Write> Encoder<W> {
             | StreamFormat::Brotli
             | StreamFormat::Lzip
             | StreamFormat::Lz4
+            | StreamFormat::Lzop
             | StreamFormat::Compress
+            | StreamFormat::Szdd
             | StreamFormat::DeflateRaw
             | StreamFormat::Lzma2Raw => {
                 Self::Other(codecs::Encoder::new(format, level, inner, kept)?)

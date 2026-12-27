@@ -62,6 +62,8 @@ mod lha;
 mod listing;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod lzfu;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod lzo;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod mc_tree;
 #[cfg(not(arcforge_variant = "unpacker-free"))]

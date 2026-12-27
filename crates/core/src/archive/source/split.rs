@@ -1,4 +1,5 @@
-//! Numbered byte splits (#84): `name.zip.001`, `name.7z.001`, `name.001`.
+//! Byte splits (#84): `name.zip.001`, `name.7z.001`, `name.001`, and those of
+//! the program `split` (#1119): `name.tar.gz.aa`, `name.tar.gz.00`, `xaa`.
 //!
 //! A file splitter, or 7-Zip's volumes, cuts one file into parts of one
 //! size with nothing of its own added, so the parts joined in order are the
@@ -13,7 +14,7 @@
 //! bytes are only read: a split that is damaged is never "repaired", and a
 //! native multi-volume format (RAR, split ZIP) is not one of these.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
@@ -29,9 +30,92 @@ use super::{
 /// splitters start at `.0001`, so a number may have any count from three.
 const MIN_DIGITS: usize = 3;
 
+/// The characters that `split` counts with.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Radix {
+    first: u8,
+    count: u64,
+}
+
+const LETTERS: Radix = Radix {
+    first: b'a',
+    count: 26,
+};
+const DIGITS: Radix = Radix {
+    first: b'0',
+    count: 10,
+};
+
+impl Radix {
+    /// More of them do not fit the number of a part.
+    const MOST: usize = 12;
+
+    fn last(self) -> u8 {
+        self.first + (self.count - 1) as u8
+    }
+
+    fn holds(self, byte: u8) -> bool {
+        (self.first..=self.last()).contains(&byte)
+    }
+
+    fn text(self, mut value: u64, width: usize) -> Vec<u8> {
+        let mut text = Vec::new();
+        while value > 0 || text.len() < width {
+            text.push(self.first + (value % self.count) as u8);
+            value /= self.count;
+        }
+        text.reverse();
+        text
+    }
+
+    fn value(self, text: &[u8]) -> u64 {
+        text.iter().fold(0, |value, byte| {
+            value * self.count + u64::from(byte - self.first)
+        })
+    }
+
+    /// How many names `split` takes before it adds two characters: those that
+    /// start with `level` times the last character and not with one more.
+    fn room(self, level: usize) -> u64 {
+        (self.count - 1) * self.count.saturating_pow(level as u32 + 1)
+    }
+
+    /// `aa` to `yz`, then `zaaa` to `zyzz`, and so on.
+    fn growing_text(self, mut value: u64) -> Vec<u8> {
+        let mut level = 0;
+        while value >= self.room(level) {
+            value -= self.room(level);
+            level += 1;
+        }
+        let mut text = vec![self.last(); level];
+        text.extend(self.text(value, level + 2));
+        text
+    }
+
+    fn growing_value(self, text: &[u8]) -> Option<u64> {
+        let level = text.iter().take_while(|byte| **byte == self.last()).count();
+        (text.len() == 2 * level + 2).then(|| {
+            let before: u64 = (0..level).map(|level| self.room(level)).sum();
+            before + self.value(&text[level..])
+        })
+    }
+}
+
+/// How the parts are named.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Style {
+    /// `.001`, `.002`, as splitters and 7-Zip do.
+    Numbered,
+    /// `aa`, `ab` or `00`, `01`, as `split -a` does.
+    Fixed(Radix),
+    /// The same without `-a`: more characters when the short names end.
+    Growing(Radix),
+}
+
 /// What a part's file name says: the joined file's name and the number.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SplitName {
+    style: Style,
     /// The joined file's name, such as `name.zip`, as raw bytes.
     joined: Vec<u8>,
     /// The digit count part 1's number has, which numbers below 10 to that
@@ -56,6 +140,7 @@ impl SplitName {
         }
         let index = std::str::from_utf8(digits).ok()?.parse::<u64>().ok()?;
         (index >= 1).then(|| Self {
+            style: Style::Numbered,
             joined: joined.to_vec(),
             width: if digits[0] == b'0' {
                 digits.len()
@@ -65,6 +150,82 @@ impl SplitName {
             digits: digits.len(),
             index,
         })
+    }
+
+    /// What the file at `path` is a part of. The names of `split` look like
+    /// many others, so its first two parts have to be there. Only a name that
+    /// ends in `.aa` or `.ab` is enough alone.
+    pub fn of(path: &Path) -> Option<Self> {
+        let alone = || {
+            let name = path.file_name()?.as_encoded_bytes();
+            let (joined, end) = name.split_at_checked(name.len().checked_sub(2)?)?;
+            (joined.len() > 1 && joined.ends_with(b".") && matches!(end, b"aa" | b"ab"))
+                .then(|| Self::suffixed(Style::Fixed(LETTERS), joined, 2, LETTERS.value(end) + 1))
+        };
+        Self::beside(path)
+            .or_else(|| Self::parse(path))
+            .or_else(alone)
+    }
+
+    /// Whether other files have names like this one.
+    pub(super) fn is_vague(&self) -> bool {
+        self.style != Style::Numbered
+    }
+
+    fn suffixed(style: Style, joined: &[u8], width: usize, index: u64) -> Self {
+        Self {
+            style,
+            joined: joined.to_vec(),
+            width,
+            digits: width,
+            index,
+        }
+    }
+
+    /// The set of `split` whose first two parts are beside the file at
+    /// `path`, or are that file.
+    fn beside(path: &Path) -> Option<Self> {
+        let name = path.file_name()?.as_encoded_bytes();
+        let exists = |part: &Self, index: u64| {
+            let other = part.part(index);
+            path.file_name() == Some(other.as_os_str()) || path.with_file_name(other).is_file()
+        };
+        for radix in [LETTERS, DIGITS] {
+            let run = name.iter().rev().take_while(|byte| radix.holds(**byte));
+            let run = run.count();
+            // All of them, or what `split` takes by itself.
+            for width in [run, 2, 4, 6] {
+                if !(2..=run.min(Radix::MOST)).contains(&width) || width == name.len() {
+                    continue;
+                }
+                let (joined, end) = name.split_at(name.len() - width);
+                // A RAR or an ACE set can have a volume 00 behind a letter.
+                if radix == DIGITS
+                    && joined != b"x"
+                    && !joined.ends_with(b".")
+                    && !joined.ends_with(b"-")
+                    && !joined.ends_with(b"_")
+                {
+                    continue;
+                }
+                let growing = radix
+                    .growing_value(end)
+                    .map(|value| Self::suffixed(Style::Growing(radix), joined, 2, value + 1));
+                let fixed =
+                    Self::suffixed(Style::Fixed(radix), joined, width, radix.value(end) + 1);
+                let starts = |part: &Self| exists(part, 1) && exists(part, 2);
+                if let Some(part) = growing
+                    && starts(&part)
+                    && exists(&part, radix.room(0) + 1)
+                {
+                    return Some(part);
+                }
+                if starts(&fixed) {
+                    return Some(fixed);
+                }
+            }
+        }
+        None
     }
 
     /// The digit counts part 1's number may have, narrowest first. A number
@@ -89,14 +250,49 @@ impl SplitName {
     /// The file name of part `index` of the same split.
     pub fn part(&self, index: u64) -> OsString {
         let mut name = self.joined.clone();
-        name.extend_from_slice(format!(".{index:0width$}", width = self.width).as_bytes());
+        let from_zero = index.saturating_sub(1);
+        match self.style {
+            Style::Numbered => {
+                name.extend_from_slice(format!(".{index:0width$}", width = self.width).as_bytes());
+            }
+            Style::Fixed(radix) => name.extend(radix.text(from_zero, self.width)),
+            Style::Growing(radix) => name.extend(radix.growing_text(from_zero)),
+        }
         // The bytes came from an OS string and gain only ASCII.
         os_string_from_bytes(name)
     }
 
-    /// The joined file's name, for detection by extension.
+    /// The number of the part of this split that has the name `other`.
+    fn index_of(&self, other: &OsStr) -> Option<u64> {
+        let end = other.as_encoded_bytes().strip_prefix(&self.joined[..])?;
+        let radix = match self.style {
+            Style::Numbered => {
+                let other = Self::parse(Path::new(other))?;
+                return (other.joined == self.joined).then_some(other.index);
+            }
+            Style::Fixed(radix) | Style::Growing(radix) => radix,
+        };
+        if !(2..=Radix::MOST).contains(&end.len()) || !end.iter().all(|byte| radix.holds(*byte)) {
+            return None;
+        }
+        let value = match self.style {
+            Style::Growing(radix) => radix.growing_value(end)?,
+            _ => radix.value(end),
+        };
+        Some(value + 1)
+    }
+
+    /// The joined file's name, for detection by extension. `split` puts its
+    /// letters behind a name that is made for that.
     pub fn joined(&self) -> String {
-        String::from_utf8_lossy(&self.joined).into_owned()
+        let name = String::from_utf8_lossy(&self.joined).into_owned();
+        match self.style {
+            Style::Numbered => name,
+            _ => match name.trim_end_matches(['.', '-', '_']) {
+                "" => name,
+                short => short.to_owned(),
+            },
+        }
     }
 }
 
@@ -209,9 +405,8 @@ fn later_part(
     budget: &TraversalBudget,
 ) -> Result<bool, ArchiveError> {
     Ok(parts.resolver().names(budget)?.iter().any(|found| {
-        SplitName::parse(Path::new(found)).is_some_and(|other| {
-            other.joined == name.joined && other.index > missing && name.part(other.index) == *found
-        })
+        name.index_of(found)
+            .is_some_and(|index| index > missing && name.part(index) == *found)
     }))
 }
 
@@ -228,7 +423,9 @@ fn check_lengths(parts: &Parts, name: &SplitName) -> Result<(), ArchiveError> {
     for (position, file) in files.iter().enumerate() {
         let length = file.len();
         let fits = if position == last {
-            length != 0 && length <= size
+            // `split -n 5` makes five parts and puts the rest into the last.
+            let rest = if name.is_vague() { last as u64 } else { 0 };
+            length != 0 && length <= size.saturating_add(rest)
         } else {
             length == size
         };
@@ -271,6 +468,47 @@ mod tests {
         for name in ["a.zip", "a.01", "a.000", ".001", "a.0x1", "a.r00"] {
             assert_eq!(SplitName::parse(Path::new(name)), None, "{name}");
         }
+    }
+
+    /// GNU split 9.7 wrote these names.
+    #[test]
+    fn names_of_split_go_on_after_the_short_ones() {
+        use super::{DIGITS, LETTERS, SplitName, Style};
+        for (radix, names) in [
+            (
+                LETTERS,
+                &[
+                    (1, "aa"),
+                    (2, "ab"),
+                    (650, "yz"),
+                    (651, "zaaa"),
+                    (654, "zaad"),
+                ][..],
+            ),
+            (
+                DIGITS,
+                &[
+                    (1, "00"),
+                    (90, "89"),
+                    (91, "9000"),
+                    (93, "9002"),
+                    (991, "990000"),
+                ],
+            ),
+        ] {
+            for (index, end) in names {
+                let part = SplitName::suffixed(Style::Growing(radix), b"g.", 2, 1);
+                let name = format!("g.{end}");
+                assert_eq!(part.part(*index), *name);
+                assert_eq!(part.index_of(name.as_ref()), Some(*index));
+                assert_eq!(part.joined(), "g");
+            }
+        }
+        let part = SplitName::suffixed(Style::Fixed(LETTERS), b"x", 2, 1);
+        assert_eq!(part.part(676), "xzz");
+        assert_eq!(part.index_of("xzz".as_ref()), Some(676));
+        assert_eq!(part.index_of("xz1".as_ref()), None);
+        assert_eq!(part.joined(), "x");
     }
 
     /// 7-Zip numbers parts `.001` to `.999`, then `.1000` on; other

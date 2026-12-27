@@ -9,7 +9,6 @@ mod stored;
 pub(super) const SQUASHFS: &str = "squashfs";
 mod ahead;
 mod decoder;
-mod lzo;
 mod packed;
 mod unix;
 pub(super) use ahead::{Blocks, Work};

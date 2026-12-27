@@ -140,7 +140,7 @@ pub fn extract_archive_streaming(
     if let Some(reason) = options_refuse(options) {
         return Ok(StreamedExtraction::NotStreamed(reason));
     }
-    if SplitName::parse(path).is_some() {
+    if SplitName::of(path).is_some() {
         return Ok(StreamedExtraction::NotStreamed(
             "a numbered part may belong to a split archive",
         ));

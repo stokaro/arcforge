@@ -180,13 +180,13 @@ fn every_codec_of_a_zip_has_a_checked_library() {
 }
 
 /// Each codec a stream or TAR record offers comes from a checked library,
-/// except Unix compress, which ArcForge decodes itself.
+/// except those of Unix compress, lzop and SZDD, which ArcForge decodes itself.
 #[test]
 fn every_offered_stream_codec_has_a_checked_library() {
     for format in StreamFormat::ALL {
         let codec = format.codec();
         assert!(
-            codec == "lzw"
+            ["lzw", "lzo", "lzss"].contains(&codec)
                 || BACKENDS
                     .iter()
                     .any(|backend| backend.codecs.contains(&codec)),

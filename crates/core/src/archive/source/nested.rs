@@ -220,7 +220,7 @@ pub(in crate::archive) fn open_host(
     let before = request.budget.usage().read_bytes;
     // A file named as a numbered part of a byte split may be one, or a file
     // of its own that happens to have such a name.
-    let snapshot = match super::SplitName::parse(path) {
+    let snapshot = match super::SplitName::of(path) {
         Some(split) => open_named_part(registry, path, &split, request),
         None => open_file(registry, path, request),
     }?;
@@ -451,6 +451,24 @@ fn open_named_part(
         return Ok(offer(snapshot, offered));
     }
     let joined = super::split::open_split(path, split, request.sidecars, request.budget);
+    // Archives of one day each can have the names that `split` gives. Three
+    // parts have to have the right sizes, but two of them can by accident. A
+    // part from the middle of a file does not start an archive.
+    if chosen.is_none()
+        && split.is_vague()
+        && split.index > 1
+        && let Ok(two) = &joined
+        && let [first, second] = &two.parts().files()[..]
+        && first.len() != second.len()
+    {
+        match open_file(registry, path, request) {
+            Err(error) if not_an_archive(&error) => {}
+            alone => {
+                let offered = split_interpretation(two);
+                return alone.map(|alone| offer(alone, Some(offered)));
+            }
+        }
+    }
     if let Some(Some(inner)) = chosen {
         let snapshot = open_joined(registry, joined?, split, path, inner, request)?;
         let alone = file_interpretations(registry, path, request)?;
@@ -607,7 +625,7 @@ fn split_interpretation(joined: &super::JoinedSource) -> Interpretation {
         length: joined.len(),
         confidence: Confidence::Name,
         evidence: format!(
-            "named as a numbered part; {} parts join into {} bytes",
+            "named as a part; {} parts join into {} bytes",
             joined.joined_parts(),
             joined.len()
         ),

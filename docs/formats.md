@@ -248,6 +248,8 @@ Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. Also: ust
 | zstd | partial | partial |  | Zstandard around the TAR, at its stream levels. A save writes level 1, and its review names a window that changes. |
 | brotli | partial | partial |  | Brotli around the TAR, at its stream levels. |
 | lz4 | partial | unsupported |  | LZ4 around the TAR is read only. |
+| lzo | partial | unsupported |  | lzop around the TAR is read only. |
+| lzss | partial | unsupported |  | SZDD around the TAR is read only. |
 | lzw | partial | unsupported |  | Unix compress around the TAR is read only. |
 
 ### TAR (PAX) (`tar-pax`)
@@ -286,6 +288,8 @@ Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. Also: pax
 | zstd | partial | partial |  | Zstandard around the TAR, at its stream levels. A save writes level 1, and its review names a window that changes. |
 | brotli | partial | partial |  | Brotli around the TAR, at its stream levels. |
 | lz4 | partial | unsupported |  | LZ4 around the TAR is read only. |
+| lzo | partial | unsupported |  | lzop around the TAR is read only. |
+| lzss | partial | unsupported |  | SZDD around the TAR is read only. |
 | lzw | partial | unsupported |  | Unix compress around the TAR is read only. |
 
 ### TAR (GNU) (`tar-gnu`)
@@ -324,6 +328,8 @@ Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. Also: gnu
 | zstd | partial | partial |  | Zstandard around the TAR, at its stream levels. A save writes level 1, and its review names a window that changes. |
 | brotli | partial | partial |  | Brotli around the TAR, at its stream levels. |
 | lz4 | partial | unsupported |  | LZ4 around the TAR is read only. |
+| lzo | partial | unsupported |  | lzop around the TAR is read only. |
+| lzss | partial | unsupported |  | SZDD around the TAR is read only. |
 | lzw | partial | unsupported |  | Unix compress around the TAR is read only. |
 
 ### gzip stream (`gzip`)
@@ -348,7 +354,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | content_encryption | unsupported |  | The format has no encryption. |
 | header_encryption | unsupported |  | The format has no encryption. |
 | solid_streams | unsupported |  | A stream compresses one file. |
-| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001 or name.gz.aa, opens from any part as the joined file (#84, #1119). |
 | comments | unsupported |  | A header comment is shown in Info and never written. |
 | metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
 
@@ -378,7 +384,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | content_encryption | unsupported |  | The format has no encryption. |
 | header_encryption | unsupported |  | The format has no encryption. |
 | solid_streams | unsupported |  | A stream compresses one file. |
-| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001 or name.gz.aa, opens from any part as the joined file (#84, #1119). |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
 
@@ -408,7 +414,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | content_encryption | unsupported |  | The format has no encryption. |
 | header_encryption | unsupported |  | The format has no encryption. |
 | solid_streams | unsupported |  | A stream compresses one file. |
-| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001 or name.gz.aa, opens from any part as the joined file (#84, #1119). |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
 
@@ -438,7 +444,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | content_encryption | unsupported |  | The format has no encryption. |
 | header_encryption | unsupported |  | The format has no encryption. |
 | solid_streams | unsupported |  | A stream compresses one file. |
-| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001 or name.gz.aa, opens from any part as the joined file (#84, #1119). |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
 
@@ -468,7 +474,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | content_encryption | unsupported |  | The format has no encryption. |
 | header_encryption | unsupported |  | The format has no encryption. |
 | solid_streams | unsupported |  | A stream compresses one file. |
-| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001 or name.gz.aa, opens from any part as the joined file (#84, #1119). |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
 
@@ -498,7 +504,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | content_encryption | unsupported |  | The format has no encryption. |
 | header_encryption | unsupported |  | The format has no encryption. |
 | solid_streams | unsupported |  | A stream compresses one file. |
-| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001 or name.gz.aa, opens from any part as the joined file (#84, #1119). |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
 
@@ -528,7 +534,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | content_encryption | unsupported |  | The format has no encryption. |
 | header_encryption | unsupported |  | The format has no encryption. |
 | solid_streams | unsupported |  | A stream compresses one file. |
-| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001 or name.gz.aa, opens from any part as the joined file (#84, #1119). |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
 
@@ -558,7 +564,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | content_encryption | unsupported |  | The format has no encryption. |
 | header_encryption | unsupported |  | The format has no encryption. |
 | solid_streams | unsupported |  | A stream compresses one file. |
-| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001 or name.gz.aa, opens from any part as the joined file (#84, #1119). |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
 
@@ -588,13 +594,43 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | content_encryption | unsupported |  | The format has no encryption. |
 | header_encryption | unsupported |  | The format has no encryption. |
 | solid_streams | unsupported |  | A stream compresses one file. |
-| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001 or name.gz.aa, opens from any part as the joined file (#84, #1119). |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
 | lz4 | partial | unsupported |  | Within the decoder's output, input and time budgets, with the memory its window needs. |
+
+### lzop file (`lzop`)
+
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate Outputs writes one stream per selected file (#379).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Signature 89 4C 5A 4F 00 0D 0A 1A 0A. |
+| list | partial |  | One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used. |
+| metadata | partial |  | The name and the time in the first header, which are shown and never used, and the size and the check of its blocks. The size is unknown until the file is read. |
+| read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
+| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits, with the decoder memory the data needs. |
+| transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
+| test | partial |  | Decodes every file in it, one behind the other, and compares the checksum of each header and the Adler-32 or CRC-32 of each block, of the packed form as well. Blocks without a checksum (lzop -F) are reported unverified. The filters of lzop --filter are read. |
+| create | unsupported |  | Read only: writing lzop files is not implemented. Zstandard, which ArcForge writes, makes smaller files. |
+| rewrite | unsupported |  | A stream holds one file; a changed file is a new stream, made with New Archive. |
+| repair | unsupported |  | Damage is reported by kind; recovering the readable part is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | unsupported |  | A stream compresses one file. |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001 or name.gz.aa, opens from any part as the joined file (#84, #1119). |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| lzo | partial | unsupported |  | Within the decoder's output, input and time budgets, with the memory its window needs. |
 
 ### Unix compress (.Z) stream (`compress`)
 
@@ -618,13 +654,43 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | content_encryption | unsupported |  | The format has no encryption. |
 | header_encryption | unsupported |  | The format has no encryption. |
 | solid_streams | unsupported |  | A stream compresses one file. |
-| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001 or name.gz.aa, opens from any part as the joined file (#84, #1119). |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
 | lzw | partial | unsupported |  | Within the decoder's output, input and time budgets, with the memory its window needs. |
+
+### SZDD file (`szdd`)
+
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate Outputs writes one stream per selected file (#379).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Signature SZDD 88 F0 27 33, whatever the name is: SETUP.EX_, README.TX_. |
+| list | partial |  | One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used. |
+| metadata | partial |  | The size, and the last letter of the name, which the header keeps. |
+| read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
+| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits, with the decoder memory the data needs. |
+| transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
+| test | partial |  | Decodes as many bytes as the header says. The format has no check, so a successful test is reported unverified. |
+| create | unsupported |  | Read only: a format of old Windows setups, with no check value. |
+| rewrite | unsupported |  | A stream holds one file; a changed file is a new stream, made with New Archive. |
+| repair | unsupported |  | Damage is reported by kind; recovering the readable part is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | unsupported |  | A stream compresses one file. |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001 or name.gz.aa, opens from any part as the joined file (#84, #1119). |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| lzss | partial | unsupported |  | Within the decoder's output, input and time budgets, with the memory its window needs. |
 
 ### Raw Deflate stream (`deflate-raw`)
 
@@ -648,7 +714,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | content_encryption | unsupported |  | The format has no encryption. |
 | header_encryption | unsupported |  | The format has no encryption. |
 | solid_streams | unsupported |  | A stream compresses one file. |
-| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001 or name.gz.aa, opens from any part as the joined file (#84, #1119). |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
 
@@ -678,7 +744,7 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | content_encryption | unsupported |  | The format has no encryption. |
 | header_encryption | unsupported |  | The format has no encryption. |
 | solid_streams | unsupported |  | A stream compresses one file. |
-| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001 or name.gz.aa, opens from any part as the joined file (#84, #1119). |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
 
@@ -788,7 +854,9 @@ Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `container-rs`. One archive. Ar
 | zstd | partial | unsupported |  | Zstandard around the CPIO. |
 | brotli | partial | unsupported |  | Brotli around the CPIO, with a .br name. |
 | lz4 | partial | unsupported |  | LZ4 around the CPIO, as in the images that start Linux. |
+| lzo | partial | unsupported |  | lzop around the CPIO, as in the images that start Linux. |
 | lzw | partial | unsupported |  | Unix compress around the CPIO. |
+| lzss | partial | unsupported |  | SZDD around the CPIO. |
 
 ### Apple Archive (`aar`)
 
@@ -970,7 +1038,7 @@ Epic #6 row: CAB None/MSZIP/LZX/Quantum, cabinet sets. Provider: `cab-rs`. Micro
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
-| detect | partial |  | The MSCF signature followed by four zero bytes. An InstallShield cabinet, which starts with ISc(, is [another format](installshield.md). |
+| detect | partial |  | The MSCF signature followed by four zero bytes, also behind a Windows, DOS or Linux program and in the CABINET resource of an IExpress setup (#1119). An InstallShield cabinet, which starts with ISc(, is [another format](installshield.md). |
 | list | partial |  | Every file of a cabinet or of its set, with no entry, metadata, read or time limit: opening shows its progress and stops when canceled. Counts, offsets and sizes are checked against the cabinet's length before they are used; the files of a cabinet damaged after its records are listed, and those past the damage fail when read. |
 | metadata | partial |  | Names, UTF-8 where a file's attributes say so, sizes, MS-DOS times, attributes, each file's folder and method, the cabinets of a set and their reserved space. An Authenticode signature is reported as present and never checked, so neither opening nor testing says who signed the cabinet. |
 | read_stream | partial |  | Stored, MSZIP, LZX and Quantum folders, LZX with windows of 32 KiB to 2 MiB and Quantum with windows of 1 KiB to 2 MiB. A file in a stored folder reads its own blocks; one in a compressed folder is decoded from the folder's start, within the preview's read, memory and time limits. Each block checksum the cabinet records is compared as the block is read. |
@@ -3589,7 +3657,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | IMP, AIN, UC2, RK, LIMIT and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #6 | The known decoders have terms or origins that ArcForge cannot take, or none was found. An old .j archive is not a Java JAR. See [old archives and classic Mac files](research/legacy-archives.md). |
 | Plugin formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-125 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+127 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 
 ## Other extensions
 
@@ -3602,6 +3670,7 @@ Files with these extensions often hold one of the formats above. ArcForge's own 
 | `rar` | cbr | no |
 | `7z` | cb7 | no |
 | `tar-ustar` | cbt | no |
+| `lzop` | lzo, tzo | no |
 | `arc` | arc, ark | no |
 | `ace` | ace | no |
 | `stuffit` | sea | no |

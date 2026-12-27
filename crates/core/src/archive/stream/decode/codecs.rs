@@ -3,6 +3,8 @@
 
 mod blocks;
 mod lz4;
+mod lzop;
+mod szdd;
 
 use std::io::{self, BufRead as _, Read as _};
 
@@ -16,6 +18,9 @@ use super::{
 pub(super) use lz4::Lz4Block;
 #[cfg(test)]
 pub(in crate::archive) use lz4::tests as lz4_tests;
+pub(super) use lzop::LzopBlocks;
+#[cfg(test)]
+pub(in crate::archive) use lzop::tests as lzop_tests;
 
 /// Decode one of these formats, as [`super::decode`] does.
 pub(super) fn decode(
@@ -33,6 +38,8 @@ pub(super) fn decode(
         StreamFormat::Brotli => brotli(input, output),
         StreamFormat::Lzip => lzip(input, output, dictionary_window),
         StreamFormat::Lz4 => lz4::decode(input, output, from),
+        StreamFormat::Lzop => lzop::decode(input, output, from),
+        StreamFormat::Szdd => szdd::decode(input, output),
         StreamFormat::Compress => compress(input, output),
         StreamFormat::DeflateRaw => raw_deflate(input, output),
         StreamFormat::Lzma2Raw => raw_lzma2(input, output, dictionary_window),

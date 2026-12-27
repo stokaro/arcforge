@@ -96,6 +96,8 @@ fn format_of(name: &str) -> StreamFormat {
         "brotli" => StreamFormat::Brotli,
         "lzip" => StreamFormat::Lzip,
         "lz4" => StreamFormat::Lz4,
+        "lzop" => StreamFormat::Lzop,
+        "szdd" => StreamFormat::Szdd,
         "compress" => StreamFormat::Compress,
         "deflate-raw" => StreamFormat::DeflateRaw,
         "lzma2-raw" => StreamFormat::Lzma2Raw,
@@ -228,6 +230,7 @@ fn concatenated_members_and_frames_all_decode_and_are_counted() {
         "lzip/two-members.lz",
         "zstd/two-frames.zst",
         "lz4/two-frames.lz4",
+        "lzop/two-files.lzo",
     ] {
         let (decoded, _) = decode_all(format_of(name), &corpus.get(name).bytes).unwrap();
         assert_eq!(decoded.members, 2, "{name}");
@@ -259,6 +262,10 @@ fn checked_says_whether_a_format_check_covered_the_data() {
         ("lz4/block-checks.lz4", false),
         ("lz4/legacy.lz4", false),
         ("lz4/legacy-and-frame.lz4", false),
+        ("lzop/named.lzo", true),
+        ("lzop/crc32.lzo", true),
+        ("lzop/no-checks.lzo", false),
+        ("szdd/text.tx_", false),
         ("lzma/text.lzma", false),
         ("brotli/text.br", false),
         ("compress/text.Z", false),
@@ -335,6 +342,30 @@ fn payload_names_drop_the_suffix_and_never_take_a_path() {
     assert!(bounded.len() <= 255 && bounded.chars().all(|character| character == 'é'));
 }
 
+/// COMPRESS.EXE keeps the letter that the underscore stands for, and
+/// mscompress puts the underscore behind the whole name.
+#[test]
+fn an_szdd_file_gets_its_last_letter_back() {
+    let corpus = corpus();
+    let packed = &corpus.get("szdd/text.tx_").bytes;
+    let folder = Folder::new();
+    for (name, letter, wanted) in [
+        ("README.TX_", b'T', "README.TXT"),
+        ("readme.tx_", b'T', "readme.txt"),
+        ("setup.ex_", b'e', "setup.exe"),
+        ("notes.txt_", 0, "notes.txt"),
+        ("odd.tx_", b'/', "odd.tx_"),
+        ("notes.txt", b'T', "notes.txt.out"),
+    ] {
+        let mut packed = packed.clone();
+        packed[9] = letter;
+        let doc = open(&folder.write(name, &packed)).unwrap();
+        assert_eq!(doc.capabilities().format.id, "szdd");
+        assert_eq!(doc.entries[0].name.display, wanted);
+        assert_eq!(doc.entries[0].container.size, Some(10_440));
+    }
+}
+
 /// Flip one byte at `offset` from the end.
 fn flipped(bytes: &[u8], from_end: usize) -> Vec<u8> {
     let mut bytes = bytes.to_vec();
@@ -368,6 +399,18 @@ fn damaged_checks_name_the_check_that_failed() {
         check("lz4/checksums.lz4", 9),
         mismatch("LZ4 block checksum")
     );
+    for name in ["lzop/crc32.lzo", "lzop/stored.lzo"] {
+        assert_eq!(check(name, 6), mismatch("lzop block checksum"), "{name}");
+    }
+    // The header has 46 bytes, and the block its size twice before the check.
+    for (at, check) in [(30, "lzop header checksum"), (54, "lzop block checksum")] {
+        let mut changed = corpus.get("lzop/named.lzo").bytes.clone();
+        changed[at] ^= 1;
+        assert_eq!(
+            decode_all(StreamFormat::Lzop, &changed).unwrap_err(),
+            mismatch(check)
+        );
+    }
     // libbzip2 reports a bad stream CRC like bad data.
     assert!(matches!(
         check("bzip2/text.bz2", 3),
@@ -389,6 +432,9 @@ fn a_cut_short_stream_is_truncated() {
         "lz4/checksums.lz4",
         "lz4/linked.lz4",
         "lz4/legacy.lz4",
+        "lzop/named.lzo",
+        "lzop/crc32.lzo",
+        "szdd/text.tx_",
         "brotli/text.br",
     ] {
         let bytes = &corpus.get(name).bytes;
@@ -418,6 +464,8 @@ fn bytes_after_the_last_member_are_trailing_data() {
         "zstd/checksum.zst",
         "lz4/checksums.lz4",
         "lz4/legacy.lz4",
+        "lzop/named.lzo",
+        "szdd/text.tx_",
         "brotli/text.br",
     ] {
         let mut bytes = corpus.get(name).bytes.clone();
@@ -1342,6 +1390,20 @@ fn info_shows_the_facts_each_format_records() {
             "Block size: 900000 bytes"
         ]
     );
+    let stored = [
+        "Stored name: text.txt",
+        "Stored time: 2023-11-14 22:13:20 UTC",
+    ];
+    for (name, check) in [
+        ("lzop/named.lzo", "Adler-32 of each block"),
+        ("lzop/crc32.lzo", "CRC-32 of each block"),
+        ("lzop/no-checks.lzo", "None"),
+    ] {
+        let check = format!("Check: {check}");
+        // The one block has all of the data.
+        let wanted = [stored[0], stored[1], &check, "Block size: 10440 bytes"];
+        assert_eq!(details(name, "l.lzo"), wanted, "{name}");
+    }
     // The frame after the skippable one is what Info describes.
     for (name, file, check, block) in [
         (

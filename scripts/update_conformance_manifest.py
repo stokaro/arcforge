@@ -133,7 +133,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "tests" / "fixtures" / "conformance-manifest.json"
 PACKAGES = {"ar", "cpio", "xar", "deb", "rpm", "pkg"}
 STREAMS = {"gzip", "zlib", "bzip2", "xz", "lzma-alone", "zstd", "brotli", "lzip", "lz4",
-           "compress", "deflate-raw", "lzma2-raw"}
+           "lzop", "compress", "szdd", "deflate-raw", "lzma2-raw"}
 
 
 def sha256(data):
@@ -1384,6 +1384,9 @@ def stream_name(fixture, data):
     if fixture["format"] == "gzip" and data[3] & 0x08:
         at = 10 + (2 + int.from_bytes(data[10:12], "little") if data[3] & 0x04 else 0)
         return data[at : data.index(0, at)].decode("latin-1")
+    if fixture["format"] == "szdd":
+        # mscompress keeps no letter and adds the underscore to the whole name.
+        return fixture["name"].removesuffix("_") + data[9:10].decode().strip("\0")
     return fixture["name"].rsplit(".", 1)[0]
 
 
