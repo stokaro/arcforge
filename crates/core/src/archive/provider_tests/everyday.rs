@@ -1258,6 +1258,7 @@ fn a_link_to_a_name_with_a_colon_is_created() {
 
 /// What an image that starts Linux holds, whatever the order of its archives.
 /// `release` is the text of the file that two of them have.
+#[cfg(unix)]
 fn start_image(release: &str) -> Vec<(String, String)> {
     pairs(&[
         ("bin", "-> usr/bin"),
