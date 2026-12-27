@@ -1141,7 +1141,13 @@ fn the_keyboard_goes_over_the_page_the_buttons_and_the_steps() {
         }
         order.push(at);
     }
-    let around = ["Cancel", "Next", "Create", "Steps"];
+    // macOS calls the button Continue.
+    let next = if cfg!(target_os = "macos") {
+        "Continue"
+    } else {
+        "Next"
+    };
+    let around = ["Cancel", next, "Create", "Steps"];
     let at = order.windows(4).position(|names| names == around);
     let at = at.unwrap_or_else(|| panic!("{order:?}"));
     let add = platform_case("Add Files…");
