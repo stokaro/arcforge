@@ -27,6 +27,12 @@ const UDF201: &[u8] = optical!("newfs-udf201.img");
 const UDF250: &[u8] = optical!("newfs-udf250.img");
 const UDF260: &[u8] = optical!("newfs-udf260.img");
 const ZISOFS: &[u8] = optical!("zisofs.iso");
+const ZISOFS2: &[u8] = optical!("zisofs2.iso");
+const BSDTAR: &[u8] = optical!("bsdtar.iso");
+const MAKEFS: &[u8] = optical!("makefs.iso");
+const MACPC: &[u8] = optical!("mac-pc.iso");
+const SESSION: &[u8] = optical!("later-session.iso");
+const KOI8: &[u8] = optical!("koi8.iso");
 
 const SAMPLES: &str = "12422cd2965fc1de1f3c524bffe86e5ae22a83a2dbf616824df6f437569186ee";
 const STAMP: i64 = 1_735_689_600;
@@ -133,6 +139,7 @@ fn iso_9660_trees_from_four_writers_keep_names_links_and_bytes() {
         let doc = opened(&f, name, data);
         assert_eq!(doc.capabilities().format.id, "iso9660", "{name}");
         assert_eq!(fact(&doc, "Names").as_deref(), Some(names), "{name}");
+        assert!(!fact(&doc, "Volume name").unwrap().contains('\0'), "{name}");
         check(name, &doc, true);
         let readme = doc.entry(entry(&doc, "README.txt")).unwrap();
         assert_eq!(readme.modified_time.utc_seconds, Some(STAMP), "{name}");
@@ -173,7 +180,8 @@ fn udf_revisions_from_three_writers_list_the_same_tree() {
         ("newfs_udf 2.50", UDF250, "UDF 2.50"),
         ("newfs_udf 2.60", UDF260, "UDF 2.60"),
     ] {
-        let doc = opened(&f, name, data);
+        let path = f.write(name, &image(data));
+        let doc = open(&path, &budget(), Some("udf")).unwrap();
         assert_eq!(doc.capabilities().format.id, "udf", "{name}");
         assert_eq!(
             fact(&doc, "File system").as_deref(),
@@ -184,25 +192,205 @@ fn udf_revisions_from_three_writers_list_the_same_tree() {
     }
     let doc = opened(&f, "metadata", UDF250);
     assert_eq!(fact(&doc, "Metadata partition").as_deref(), Some("Yes"));
-    let doc = opened(&f, "bridge", BRIDGE);
+    let path = f.write("bridge", &image(BRIDGE));
+    let doc = open(&path, &budget(), Some("udf")).unwrap();
     let readme = doc.entry(entry(&doc, "README.txt")).unwrap();
     assert_eq!(readme.modified_time.utc_seconds, Some(STAMP));
 }
 
 #[test]
+fn images_of_other_writers_have_the_same_tree() {
+    let f = Folder::new();
+    for (name, data) in [
+        ("bsdtar", BSDTAR),
+        ("makefs", MAKEFS),
+        ("a Mac and a PC", MACPC),
+        ("a later session", SESSION),
+        ("a bridge", BRIDGE),
+    ] {
+        let doc = opened(&f, name, data);
+        assert_eq!(doc.capabilities().format.id, "iso9660", "{name}");
+        assert_eq!(fact(&doc, "Names").as_deref(), Some("Rock Ridge"), "{name}");
+        check(name, &doc, true);
+        assert!(doc.warnings.is_empty(), "{name}: {:?}", doc.warnings);
+        assert!(doc.session.damage().is_none(), "{name}");
+    }
+    let doc = opened(&f, "session", SESSION);
+    assert_eq!(
+        fact(&doc, "Session").as_deref(),
+        Some("Made for sector 1000 of a disc")
+    );
+    let doc = opened(&f, "moved", MAKEFS);
+    assert!(fact(&doc, "Moved folders").unwrap().starts_with("1, "));
+}
+
+/// Every tree of a disc with several can be chosen, and Info names them.
+#[test]
+fn a_disc_with_two_file_systems_offers_the_other_one() {
+    let f = Folder::new();
+    for (name, data, other, words) in [
+        ("macpc", MACPC, "hfs", "HFS for the Mac"),
+        ("bridge", BRIDGE, "udf", "UDF"),
+    ] {
+        let path = f.write(name, &image(data));
+        let found = detect_file(&path, &budget()).unwrap();
+        assert_eq!(
+            found.interpretations[found.default.unwrap()].id,
+            "iso9660@0"
+        );
+        assert!(found.find(other).is_ok(), "{name}");
+        let doc = open(&path, &budget(), None).unwrap();
+        let note = fact(&doc, "Other file systems").unwrap();
+        assert!(note.contains(words), "{note}");
+        let doc = open(&path, &budget(), Some(other)).unwrap();
+        assert_eq!(doc.capabilities().format.id, other);
+        assert_eq!(
+            read_entry(&doc, entry(&doc, "Docs/Guide.txt")).unwrap(),
+            b"A file one folder down.\n"
+        );
+        let note = fact(&doc, "Other file systems").unwrap();
+        assert!(note.contains("ISO 9660"), "{note}");
+    }
+    // An HFS volume with the remains of an ISO image opens as HFS.
+    let mut data = image(MACPC);
+    let root = 32768 + 158;
+    data[root..root + 8].copy_from_slice(&[9, 0, 0, 0, 0, 0, 0, 9]);
+    let doc = open(&f.write("stick", &data), &budget(), None).unwrap();
+    assert_eq!(doc.capabilities().format.id, "hfs");
+}
+
+/// `mkisofs -allow-limited-size` gives a file that is too large for ISO 9660 a
+/// smaller size there, and only the UDF tree has all of it.
+#[test]
+fn a_udf_tree_with_a_larger_file_opens_before_rock_ridge() {
+    let f = Folder::new();
+    let mut data = image(BRIDGE);
+    let at = record(&data, b"README.TXT;1");
+    data[at + 10..at + 18].copy_from_slice(&[9, 0, 0, 0, 0, 0, 0, 9]);
+    let doc = open(&f.write("bridge", &data), &budget(), None).unwrap();
+    assert_eq!(doc.capabilities().format.id, "udf");
+    let readme = read_entry(&doc, entry(&doc, "README.txt")).unwrap();
+    assert_eq!(readme, b"ArcForge optical input\n");
+}
+
+#[test]
+fn an_image_that_was_cut_lists_its_files_and_marks_the_missing_ones() {
+    let f = Folder::new();
+    for (name, data, view) in [("iso", ROCK, "iso9660"), ("udf", UDF102, "udf")] {
+        let whole = image(data);
+        let doc = open(&f.write(name, &whole), &budget(), None).unwrap();
+        let names: Vec<_> = doc.entries.iter().map(|e| e.name.display.clone()).collect();
+        let samples = b"LakeLake";
+        let at = whole.windows(8).position(|w| w == samples).unwrap();
+        let path = f.write(name, &whole[..at + 5000]);
+        let doc = open(&path, &budget(), Some(view)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let found: Vec<_> = doc.entries.iter().map(|e| e.name.display.clone()).collect();
+        assert_eq!(found, names, "{name}");
+        let id = entry(&doc, "Data/Samples.bin");
+        let row = doc.entry(id).unwrap();
+        assert!(!row.warnings.is_empty(), "{name}");
+        assert_eq!(row.container.size, Some(9096), "{name}");
+        assert!(matches!(
+            read_entry(&doc, id),
+            Err(ArchiveError::InvalidArchive(_))
+        ));
+        assert!(doc.session.damage().is_some(), "{name}");
+        let read = doc
+            .entries
+            .iter()
+            .filter(|row| read_entry(&doc, row.id).is_ok());
+        assert!(read.count() > 12, "{name}");
+    }
+    // The folders come first. A part of them can be there.
+    let whole = image(ROCK);
+    for part in 20..48 {
+        let path = f.write("part", &whole[..whole.len() * part / 48]);
+        if let Ok(doc) = open(&path, &budget(), Some("iso9660")) {
+            for row in &doc.entries {
+                let _ = read_entry(&doc, row.id);
+            }
+        }
+    }
+}
+
+/// Open `path` with the names in `encoding`.
+pub(super) fn in_encoding(path: &Path, encoding: &str) -> ArchiveSnapshot {
+    let mut names = FilenamePolicy::default();
+    names.archive.encoding = crate::archive::FilenameEncoding::parse(encoding);
+    assert!(names.archive.encoding.is_some());
+    let (limits, budget) = (ArchiveLimits::default(), budget());
+    let request = OpenRequest::new(&names, &limits, &budget);
+    builtin_registry().open_request(path, &request).unwrap()
+}
+
+#[test]
+fn names_that_are_not_utf_8_need_an_encoding() {
+    use crate::archive::{NameState, registry::reinterpret};
+    let f = Folder::new();
+    let path = f.write("old.iso", &image(KOI8));
+    let doc = open(&path, &budget(), None).unwrap();
+    let states: Vec<_> = doc.entries.iter().map(|e| e.name.state).collect();
+    assert_eq!(
+        states,
+        [
+            NameState::Resolved,
+            NameState::Provisional,
+            NameState::Provisional
+        ]
+    );
+    let names = |doc: &ArchiveSnapshot| -> Vec<String> {
+        doc.entries.iter().map(|e| e.name.display.clone()).collect()
+    };
+    let wanted = ["Readme.txt", "Письма", "Письма/Привет.txt"];
+    let chosen = in_encoding(&path, "koi8-r");
+    assert_eq!(names(&chosen), wanted);
+    assert!(
+        chosen
+            .entries
+            .iter()
+            .all(|e| e.name.state == NameState::Resolved)
+    );
+    assert_eq!(
+        read_entry(&chosen, entry(&chosen, wanted[2])).unwrap(),
+        wanted[2].as_bytes()
+    );
+    // The same for the open document.
+    let again = reinterpret(&doc, &chosen.policy, &CancellationToken::new()).unwrap();
+    assert_eq!(names(&again), wanted);
+    // Names that say their encoding offer no choice.
+    let doc = opened(&f, "new", ROCK);
+    assert!(
+        !doc.capabilities()
+            .supports(ArchiveCapability::ReinterpretNames)
+    );
+}
+
+#[test]
 fn zisofs_blocks_decode_to_the_original_bytes() {
     let f = Folder::new();
-    let doc = opened(&f, "zisofs", ZISOFS);
+    for (name, data) in [("zisofs", ZISOFS), ("zisofs2", ZISOFS2)] {
+        zisofs(&opened(&f, name, data));
+    }
+    // Another method of the second version is named.
+    let mut data = image(ZISOFS2);
+    let at = data.windows(6).position(|w| w == b"ZF\x10\x02PZ").unwrap();
+    data[at + 4..at + 6].copy_from_slice(b"XZ");
+    let doc = open(&f.write("other", &data), &budget(), None).unwrap();
+    let refused = |row: &&crate::archive::ArchiveEntry| matches!(read_entry(&doc, row.id), Err(ArchiveError::Unsupported(text)) if text.contains("zisofs2"));
+    assert_eq!(doc.entries.iter().filter(refused).count(), 1);
+}
+
+fn zisofs(doc: &ArchiveSnapshot) {
     assert_eq!(
-        read_entry(&doc, entry(&doc, "README.txt")).unwrap(),
+        read_entry(doc, entry(doc, "README.txt")).unwrap(),
         b"ArcForge optical input\n".repeat(400)
     );
-    let zeros = read_entry(&doc, entry(&doc, "Data/Zeros.bin")).unwrap();
+    let zeros = read_entry(doc, entry(doc, "Data/Zeros.bin")).unwrap();
     assert_eq!(zeros.len(), 200_003);
     assert!(zeros[..200_000].iter().all(|b| *b == 0) && zeros.ends_with(b"end"));
-    let samples = read_entry(&doc, entry(&doc, "Data/Samples.bin")).unwrap();
+    let samples = read_entry(doc, entry(doc, "Data/Samples.bin")).unwrap();
     assert_eq!(format!("{:x}", Sha256::digest(&samples)), SAMPLES);
-    let id = entry(&doc, "Data/Samples.bin");
+    let id = entry(doc, "Data/Samples.bin");
     assert_eq!(
         doc.entry(id).unwrap().container.codec.as_deref(),
         Some("deflate")
@@ -225,7 +413,7 @@ fn hybrid(data: &[u8]) -> Vec<u8> {
 fn a_hybrid_image_opens_its_file_system_before_its_partition_table() {
     let f = Folder::new();
     let b = budget();
-    for (data, format) in [(ROCK, "iso9660"), (BRIDGE, "udf")] {
+    for (data, format) in [(ROCK, "iso9660"), (BRIDGE, "iso9660"), (UDF102, "udf")] {
         let path = f.write("hybrid", &hybrid(data));
         let detection = detect_file(&path, &b).unwrap();
         assert!(detection.find(format).is_ok(), "{format}");
@@ -283,36 +471,71 @@ fn record(bytes: &[u8], name: &[u8]) -> usize {
     }
 }
 
+/// The only entry of `doc` that cannot be read, with the reason.
+fn unread(doc: &ArchiveSnapshot) -> (String, String) {
+    let mut found = doc.entries.iter().filter_map(|row| {
+        let reason = match read_entry(doc, row.id).err()? {
+            ArchiveError::InvalidArchive(text) | ArchiveError::Unsupported(text) => text,
+            other => other.to_string(),
+        };
+        Some((row.name.display.clone(), reason))
+    });
+    let first = found.next().expect("an entry that is not read");
+    assert_eq!(found.next(), None);
+    first
+}
+
 #[test]
-fn iso_9660_refuses_bad_extents_cycles_and_unterminated_descriptors() {
+fn what_is_wrong_with_one_item_of_an_iso_image_leaves_the_others_alone() {
+    let f = Folder::new();
     let original = image(PLAIN);
-    let mut data = original.clone();
-    let at = record(&data, b"README.TXT;1");
-    data[at + 2..at + 6].copy_from_slice(&0x00ff_ffffu32.to_le_bytes());
-    refused(&data, "outside its container", false);
+    let count = opened(&f, "plain", PLAIN).entries.len();
+    let changed = |change: &dyn Fn(&mut Vec<u8>)| {
+        let mut data = original.clone();
+        change(&mut data);
+        open(&f.write("changed", &data), &budget(), None).unwrap()
+    };
+    let doc = changed(&|data| {
+        let at = record(data, b"README.TXT;1");
+        data[at + 2..at + 6].copy_from_slice(&0x00ff_ffffu32.to_le_bytes());
+    });
+    assert_eq!(doc.entries.len(), count);
+    let (name, reason) = unread(&doc);
+    assert_eq!(name, "README.TXT");
+    assert!(reason.contains("ends before"), "{reason}");
+    assert!(doc.session.damage().is_some());
 
-    let mut data = original.clone();
-    let root = data[32768 + 158..32768 + 162].to_vec();
-    let at = record(&data, b"DOCS");
-    data[at + 2..at + 6].copy_from_slice(&root);
-    refused(&data, "cyclic", false);
+    let doc = changed(&|data| {
+        let at = record(data, b"README.TXT;1");
+        data[at + 26] = 1;
+    });
+    let (name, reason) = unread(&doc);
+    assert_eq!(name, "README.TXT");
+    assert!(reason.contains("interleaved"), "{reason}");
 
-    let mut data = original.clone();
-    let mut sector = 16;
-    while data[sector * 2048] != 255 {
-        sector += 1;
-    }
-    data[sector * 2048 + 1..sector * 2048 + 6].copy_from_slice(b"XXXXX");
-    refused(&data, "unterminated", false);
+    // A folder that is the top folder again.
+    let doc = changed(&|data| {
+        let root = data[32768 + 158..32768 + 162].to_vec();
+        let at = record(data, b"DOCS");
+        data[at + 2..at + 6].copy_from_slice(&root);
+    });
+    assert_eq!(doc.entries.len(), count - 1);
+    assert!(doc.session.damage().unwrap().contains("leads back"));
 
-    let mut data = original.clone();
-    let at = record(&data, b"README.TXT;1");
-    data[at + 26] = 1;
-    refused(&data, "interleaved", true);
+    let doc = changed(&|data| {
+        let mut sector = 16;
+        while data[sector * 2048] != 255 {
+            sector += 1;
+        }
+        data[sector * 2048 + 1..sector * 2048 + 6].copy_from_slice(b"XXXXX");
+    });
+    assert_eq!(doc.entries.len(), count);
+    assert!(doc.warnings[0].contains("no end"), "{:?}", doc.warnings);
 
-    let mut data = original;
+    // Without the list of its files there is nothing to show.
+    let mut data = original.clone();
     data.truncate(40000);
-    refused(&data, "outside its container", false);
+    refused(&data, "ends before the list", false);
 }
 
 #[test]
@@ -360,7 +583,10 @@ fn a_file_larger_than_one_extent_continues_in_the_next_record() {
     let last = sector + records[..=readme + 1].iter().map(Vec::len).sum::<usize>()
         - records[readme + 1].len();
     data[last + 25] |= 0x80;
-    refused(&data, "multi-extent", false);
+    let doc = open(&f.write("multi", &data), &budget(), None).unwrap();
+    let (name, reason) = unread(&doc);
+    assert_eq!(name, "README.TXT");
+    assert!(reason.contains("last part"), "{reason}");
 }
 
 /// Recompute a UDF descriptor's tag checksum and body CRC in place.

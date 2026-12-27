@@ -1,6 +1,6 @@
 //! An image supplies names and extents only. The regular extraction plan
 //! owns destination checks, file creation and collision handling.
-use super::super::super::{ArchiveError, EntryKind, FormatDetail, ModifiedTime};
+use super::super::super::{ArchiveError, EntryId, EntryKind, FormatDetail, ModifiedTime};
 use super::super::index::{Index, Piece, bad};
 
 pub(super) fn path(parent: &str, name: &str) -> Result<String, ArchiveError> {
@@ -133,4 +133,47 @@ pub(super) fn note_names(ix: &mut Index<'_>, count: u64, encoding: &str) {
             "{names} not {encoding}. ArcForge shows “\u{FFFD}” for each byte that it cannot read."
         ));
     }
+}
+
+/// A name that is text already, as one component of a path. See [`component`].
+pub(in crate::archive::views) fn text_component(name: &str) -> String {
+    const NONE: &str = "\u{FFFD}";
+    if matches!(name, "" | "." | "..") {
+        return NONE.repeat(name.len().max(1));
+    }
+    name.replace(['/', '\0'], NONE)
+}
+
+/// Say that names in a folder can be missing. `entry` is the one of the
+/// folder; the top folder has none.
+pub(super) fn damaged_folder(ix: &mut Index<'_>, path: &str, entry: Option<EntryId>, reason: &str) {
+    let name = if path.is_empty() {
+        "The top folder of the volume".to_owned()
+    } else {
+        format!("The folder “{path}”")
+    };
+    ix.damaged(format!(
+        "{name} is damaged, and names in it can be missing: {reason}."
+    ));
+    if let Some(id) = entry {
+        ix.row_mut(id).warnings.push(format!(
+            "The folder is damaged, and names in it can be missing: {reason}."
+        ));
+    }
+}
+
+/// Say that `count` items of a folder are not listed, because their paths are
+/// too long.
+pub(super) fn long_paths(
+    ix: &mut Index<'_>,
+    folder: Option<EntryId>,
+    count: u64,
+) -> Result<(), ArchiveError> {
+    let Some(id) = folder else {
+        return Ok(());
+    };
+    let reason = format!(
+        "{count} items in this folder are not listed, because their paths are longer than 4095 bytes."
+    );
+    ix.not_read(id, reason, false)
 }

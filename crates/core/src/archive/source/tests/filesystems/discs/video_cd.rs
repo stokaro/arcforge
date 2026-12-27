@@ -116,10 +116,9 @@ fn absent_sectors_wrong_forms_and_partial_xa_records_never_export_substitute_byt
     ] {
         let (_f, doc) = video(start, length, xa, false);
         let inner = files(&doc);
-        assert!(
-            !names(&inner).iter().any(|name| name == FILE),
-            "{start} {length} {xa}"
-        );
+        let id = entry(&inner, FILE);
+        assert!(read_entry(&inner, id).is_err(), "{start} {length} {xa}");
+        assert!(!inner.entry(id).unwrap().warnings.is_empty());
         assert!(!inner.warnings.is_empty());
     }
 }
@@ -158,7 +157,7 @@ fn an_extent_can_cross_an_adjacent_track_but_not_its_pregap() {
                 expected
             );
         } else {
-            assert!(!names(&inner).iter().any(|name| name == "README.TXT"));
+            assert!(read_entry(&inner, entry(&inner, "README.TXT")).is_err());
             assert!(!inner.warnings.is_empty());
         }
     }
@@ -186,7 +185,7 @@ fn opening_the_iso_alone_keeps_unrelated_files_and_empty_xa_records() {
             assert_eq!(read_entry(&doc, entry(&doc, FILE)).unwrap(), b"");
             assert!(doc.warnings.is_empty());
         } else {
-            assert!(!names(&doc).iter().any(|name| name == FILE));
+            assert!(read_entry(&doc, entry(&doc, FILE)).is_err());
             assert_eq!(doc.warnings.len(), 1);
         }
     }

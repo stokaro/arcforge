@@ -775,20 +775,45 @@ the partitions instead.
 
 | Volume | Read | Not read |
 | --- | --- | --- |
-| ISO 9660 | Level 1 to 3 names, Joliet (UCS-2 levels 1 to 3), the ISO 9660:1999 descriptor, Rock Ridge (SUSP 1.12, RRIP 1.09 and 1.12): long names, modes, owners, times, symbolic links, devices, FIFOs, sockets and relocated deep directories. zisofs files (Rock Ridge `ZF`), files that span several directory records, and 512, 1024 and 2048 byte logical blocks. | Interleaved files and Rock Ridge sparse files are refused. Associated files are skipped with a warning. |
+| ISO 9660 | Level 1 to 3 names, Joliet (UCS-2 levels 1 to 3), the ISO 9660:1999 descriptor, Rock Ridge (SUSP 1.12, RRIP 1.09 and 1.12): long names, modes, owners, times, symbolic links, devices, FIFOs, sockets and relocated deep directories. zisofs files of both versions with zlib (Rock Ridge `ZF`), files that span several directory records, and 512, 1024 and 2048 byte logical blocks. An image of a later session that was made for another place of the disc. | Interleaved files, Rock Ridge sparse files and zisofs files with another method are marked **Not read**. Associated files are skipped with a warning. |
 | UDF | Revisions 1.02, 1.50, 2.01, 2.50 and 2.60 with 512 to 4096 byte blocks. Type 1 partitions and the 2.50 metadata partition with its mirror. Short, long and embedded allocation descriptors, continuation extents, unrecorded extents as zeros, symbolic links, hidden files and Unicode names. | Virtual (VAT) and sparable partitions, ICB strategy 4096, extended allocation descriptors and named streams. |
 
 ArcForge picks one directory tree, in this order: Rock Ridge when the
 root has its `SP` entry and a root child has an `NM` name, then Joliet,
 then the ISO 9660:1999 tree, then the plain names. The inspector names
-the tree in **Names** and lists the extensions found. A UDF bridge disc
-has both an ISO 9660 and a UDF tree; ArcForge opens the UDF tree. The
-genisoimage UDF tree records a symbolic link as an empty file, and
-ArcForge shows that file as written.
+the tree in **Names** and lists the extensions found. A Rock Ridge name that
+is not UTF-8, as on many old discs, is shown in a provisional encoding; choose
+the right one under [filename encoding](filename-codecs.md).
+
+Rock Ridge has no more than eight levels of folders, so a writer moves deeper
+ones to a folder such as `rr_moved`. ArcForge shows them in their real place. The
+helper folder is left out when it has nothing else in it, and **Moved folders** in
+Info says so.
+
+### Discs with several file systems (#1104)
+
+A disc can have more than one file system for the same files. ArcForge shows one
+of them, Info names the others, and **Open As** offers them (`iso9660`, `udf`,
+`hfs`, `hfsplus`).
+
+- A disc for Mac and PC opens as ISO 9660, which is what most programs show. The
+  HFS volume has the types, creators and resource forks of the files.
+- A bridge disc with Rock Ridge names opens as ISO 9660. The UDF tree of
+  genisoimage has the shorter Joliet names, and each symbolic link is an empty
+  file there. When a file in the UDF tree is not the same in ISO 9660, as one of
+  more than 4 GiB, UDF opens.
+- Any other disc with UDF opens as UDF.
+
+### Damaged and cut images (#1104)
+
+An image that ends too early, such as a download that stopped, lists its files
+when the folders are there; most writers put them first. A file whose data is
+missing is marked **Not read**, the others are read, and a test does not pass.
+What is wrong with one file or folder is said there and does not hide the rest.
 
 Opening checks the descriptor tags, their checksums and CRCs, the
 descriptor locations and every extent against the image length. A
-directory that leads back to one already listed is refused. Listing is
+directory that leads back to one already listed is not read again. Listing is
 iterative, and each name and path counts toward the metadata budget, so
 deep trees end at that limit instead of exhausting the stack. ISO 9660
 has no data checksums. UDF checks only its descriptors. A zisofs block
@@ -816,6 +841,9 @@ how long it is. ArcForge takes the length of the file or partition at the same
 place, or of the FAT volume that starts there. Otherwise it shows the part that a
 computer loads, and says so in the list and in the report of an extraction.
 
+The other file systems of a disc are views, too: see [discs with several file
+systems](#discs-with-several-file-systems-1104).
+
 A partition or a boot image that goes on behind the end of a cut image is listed
 as **Not read**. The partition of a hybrid image that is the whole disc often ends
 with a cylinder. When only that padding is missing, the partition is read, with a
@@ -838,7 +866,10 @@ length; ArcForge skips it.
 The [generator](../research/optical-fixtures/optical.py) writes one tree
 with several tools. In Debian trixie, xorriso 1.5.6 writes plain ISO 9660,
 Rock Ridge with Joliet, a relocated deep directory and zisofs files, and
-genisoimage 1.1.11 writes the UDF 1.02 bridge image. On macOS, `hdiutil
+genisoimage 1.1.11 writes the UDF 1.02 bridge image. `optical.py writers` adds
+images of bsdtar and makefs, a disc for Mac and PC, a session for sector 1000 of
+a disc, zisofs2 files and KOI8-R names, and reads them back with xorriso or
+isoinfo. On macOS, `hdiutil
 makehybrid` writes Joliet and UDF 1.02 and 1.50 images, and `newfs_udf`
 formats UDF 2.01, 2.50 and 2.60 volumes that the system driver fills
 through a temporary mount. The checks then read every image with another
@@ -851,6 +882,8 @@ partition libudfread cannot read.
 ```sh
 # Debian trixie with xorriso, genisoimage, libarchive-tools and libudfread-dev
 python3 research/optical-fixtures/optical.py linux optical-out
+python3 research/optical-fixtures/optical.py writers writers-out
+python3 research/optical-fixtures/optical.py pack writers-out
 # macOS
 python3 research/optical-fixtures/optical.py macos optical-out
 python3 research/optical-fixtures/optical.py mounted optical-out
@@ -863,8 +896,8 @@ afc list rock-ridge.iso --json
 afc extract rock-ridge.iso --entry 7 --output selected
 ```
 
-genisoimage writes the current time into its descriptors, so the bridge
-image differs from run to run; the other images follow the tree.
+genisoimage and makefs write the current time into their descriptors, so their
+images differ from run to run; the other images follow the tree.
 
 ## Disc images with tracks (#106)
 
@@ -937,8 +970,8 @@ On a Video CD, ArcForge reads the whole `MPEGAV/AVSEQ01.DAT` file from
 the Mode 2 Form 2 track named by the XA directory record. Each complete
 2048-byte unit in the directory size represents 2324 bytes of payload.
 The output keeps the lead-in and trailing padding of the stream. A gap,
-missing track or wrong sector form prevents that file from being listed.
-The listing warns about skipped files. Interleaved ISO files and mixed
+missing track or wrong sector form marks that file as **Not read**, with a
+warning for the disc. Interleaved ISO files and mixed
 sector forms within one track remain unsupported.
 
 Opening checks the track layout: track numbers, modes and sector sizes,
