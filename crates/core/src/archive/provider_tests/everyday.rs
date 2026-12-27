@@ -1465,6 +1465,26 @@ fn an_archive_behind_another_is_read_or_missed() {
     }
 }
 
+/// An image of a disk can follow, with many packed files. Not all of them are looked
+/// at, and that is what is told.
+#[test]
+fn many_streams_in_other_data_are_not_called_an_archive() {
+    let disk = |count| {
+        let file = [&corpus("text.gz")[..], b"more of the disk"].concat();
+        [&b"a disk"[..], &file.repeat(count)].concat()
+    };
+    let (_, warnings, damage) = behind_an_archive(&disk(100));
+    assert_eq!((warnings, damage), (vec![OTHER_DATA.to_owned()], None));
+    let (_, warnings, damage) = behind_an_archive(&disk(101));
+    assert_eq!(
+        warnings,
+        [
+            "What follows archive 1 has many compressed streams that were not all looked at, so files can be missing."
+        ]
+    );
+    assert!(damage.is_some());
+}
+
 /// The files of an archive can be archives too, such as the parts of the kernel. A
 /// damaged header in front of them is what is told.
 #[test]
@@ -1551,11 +1571,17 @@ fn the_parts_of_an_image_are_found_however_they_are_packed() {
     };
     // Each part with what to call it, and the file that it has.
     let parts = |file: &'static str| {
+        let text = b"a text and no archive\n".repeat(30);
         let contents = [
             ("archive", small_archive(file), Some(file)),
             ("empty", Vec::new(), None),
             ("zeros", vec![0; 512], None),
-            ("text", b"a text and no archive\n".repeat(30), None),
+            ("text", text.clone(), None),
+            (
+                "text and archive",
+                [text, small_archive(file)].concat(),
+                Some(file),
+            ),
         ];
         let mut parts = Vec::new();
         for (what, data, file) in &contents {
