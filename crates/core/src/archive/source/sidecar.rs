@@ -160,10 +160,15 @@ impl FileKey {
     /// Whether the file can have another identity after it was closed. Then
     /// [`Facts`](stamp::Facts) and what goes with them tell more.
     pub(in crate::archive) fn can_change(self) -> bool {
+        self.identities() != stamp::Identities::Last
+    }
+
+    /// Whether this identity lasts.
+    pub(in crate::archive) fn identities(self) -> stamp::Identities {
         #[cfg(unix)]
-        return stamp::makes_up_identities(self.device);
+        return stamp::identities(self.device);
         #[cfg(not(unix))]
-        false
+        stamp::Identities::Last
     }
 
     /// What else tells a file with this identity from another one, `None`
@@ -176,7 +181,7 @@ impl FileKey {
         #[cfg(unix)]
         return self
             .can_change()
-            .then(|| stamp::Facts::new(self.device, false, len, modified, None));
+            .then(|| stamp::Facts::new(self.device, false, len, modified));
         #[cfg(not(unix))]
         {
             let _ = (len, modified);
@@ -467,7 +472,8 @@ impl Root {
                         .dir_metadata()
                         .map_err(|error| RootError::Io(error.kind()))?;
                     let (now, now_facts) = seen(&found);
-                    if now != key && !facts.may_be(&now_facts) {
+                    // Any program may have put a file into it.
+                    if now != key && !facts.may_be_touched(&now_facts) {
                         return Err(RootError::Replaced);
                     }
                 }

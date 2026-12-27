@@ -159,7 +159,7 @@ fn a_disk_without_hard_links_gets_a_copy_of_the_file() {
 #[test]
 fn a_file_that_got_another_identity_is_still_the_one_a_link_names() {
     use super::super::super::provider::test_file_system::{self, Lacks};
-    use super::super::super::stamp::Forgetting;
+    use super::super::super::stamp::{Forgetting, Identities};
     use super::super::super::{
         FilenamePolicy, Placement, StreamedExtraction, extract_archive_streaming,
     };
@@ -177,7 +177,6 @@ fn a_file_that_got_another_identity_is_still_the_one_a_link_names() {
     let folder = Folder::new();
     let path = folder.write("links.tar", &raw.end());
     let snapshot = open(&path).unwrap();
-    let _volume = Forgetting::start();
     let check = |report: &ExtractionReport, output: &Path, case: &str| {
         assert_eq!(report.error, None, "{case}");
         for name in ["early", "data", "sub/second", "sub/middle", "third"] {
@@ -187,10 +186,17 @@ fn a_file_that_got_another_identity_is_still_the_one_a_link_names() {
         #[cfg(unix)]
         assert_eq!(fs::read_dir(output).unwrap().count(), 6, "{case}");
     };
-    for lacks in [false, true] {
+    for (lacks, identities) in [
+        (false, Identities::MadeUp),
+        (true, Identities::MadeUp),
+        // A hard link moves the change time of the file.
+        (false, Identities::Unsure),
+        (true, Identities::Unsure),
+    ] {
+        let _volume = Forgetting::on(identities);
         let _lacking = lacks.then(|| test_file_system::lack(Lacks::HardLinks));
         for placement in [Placement::NewDirectory, Placement::ExistingDirectory] {
-            let case = format!("{placement:?} without hard links {lacks}");
+            let case = format!("{identities:?} {placement:?} without hard links {lacks}");
             let output = folder.path(&case);
             if placement == Placement::ExistingDirectory {
                 fs::create_dir(&output).unwrap();
@@ -210,7 +216,9 @@ fn a_file_that_got_another_identity_is_still_the_one_a_link_names() {
             .unwrap_or_else(|error| panic!("{case}: {error}"));
             check(&report, &output, &case);
         }
-        let output = folder.path(&format!("streamed without hard links {lacks}"));
+        let output = folder.path(&format!(
+            "{identities:?} streamed without hard links {lacks}"
+        ));
         let budget = TraversalBudget::new(TraversalLimits::default(), &CancellationToken::new());
         let (policy, limits) = (FilenamePolicy::default(), ArchiveLimits::default());
         let streamed = extract_archive_streaming(

@@ -370,7 +370,8 @@ fn compare_item(
     })?;
     match (seen, input) {
         (Seen::Folder(stamp), input)
-            if input.is_none_or(|input| input.directory && input.stamp.same_file(stamp)) =>
+            if input
+                .is_none_or(|input| input.directory && input.stamp.same_touched_file(stamp)) =>
         {
             if !contents.has_folder(archived) {
                 return Err(incomplete("is not in the archive"));

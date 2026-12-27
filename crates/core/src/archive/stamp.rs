@@ -244,8 +244,11 @@ impl Evidence {
     /// although it has another identity, which its volume may give it when it
     /// is opened again.
     pub(in crate::archive) fn recognizes(&self, file: &File, current: &SourceStamp) -> bool {
-        FileKey::of(file).is_ok_and(FileKey::can_change)
-            && self.stamp.len == current.len
+        FileKey::of(file).is_ok_and(|key| match key.identities() {
+            Identities::Last => false,
+            Identities::MadeUp => true,
+            Identities::Unsure => self.stamp.changed == current.changed,
+        }) && self.stamp.len == current.len
             && match (self.stamp.modified, current.modified) {
                 (Some(known), Some(found)) => near(known, found),
                 (known, found) => known == found,
@@ -308,17 +311,30 @@ impl Likeness {
     }
 }
 
+/// Whether the identity of a file on a volume stays when the file is closed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(not(any(test, target_os = "linux")), allow(dead_code))]
+pub(in crate::archive) enum Identities {
+    /// It does, so nothing else counts.
+    Last,
+    /// The system makes them up for FAT and exFAT, and forgets them. It
+    /// makes up the change time as well: it is that of the last write again
+    /// after the system forgot the file.
+    MadeUp,
+    /// They may be made up, and the volume keeps the change time.
+    Unsure,
+}
+
 /// What `stat` says of a file or folder besides its identity, to know it
 /// again after it was closed.
 ///
 /// This is the rule for every file and folder that ArcForge closes and then
 /// looks for again. It is the same one when the identity is the same. On most
-/// volumes nothing else counts. Some make identities up
-/// ([`makes_up_identities`]), and a file has another one there after it was
-/// closed: it is the same one when its length and times are, too. A file with
-/// other contents but the same length and times is not told from it by this.
-/// Where the contents were read before, [`FileMark`] and [`Evidence`] compare
-/// them as well.
+/// volumes nothing else counts ([`identities`]). On the others a file can
+/// have another one after it was closed: it is the same one when its length
+/// and times are, too. A file with other contents but the same length and
+/// times is not told from it by this. Where the contents were read before,
+/// [`FileMark`] and [`Evidence`] compare them as well.
 ///
 /// While a file is open, its identity stays. So the identities of two open
 /// files can be compared, and of a name and an open file.
@@ -328,8 +344,14 @@ pub(in crate::archive) struct Facts {
     len: u64,
     modified: Option<SystemTime>,
     created: Option<Created>,
+    changed: Option<ChangeTime>,
     folder: bool,
 }
+
+/// The seconds and nanoseconds of a change time. No program can set it, so a
+/// file that takes the place of another one has a time of its own, also when
+/// `cp -p` gave it the other times.
+type ChangeTime = (i64, i64);
 
 impl Facts {
     pub(in crate::archive) fn new(
@@ -337,25 +359,44 @@ impl Facts {
         folder: bool,
         len: u64,
         modified: Option<SystemTime>,
-        created: Option<Created>,
     ) -> Self {
         Self {
             volume,
             len,
             modified,
-            created,
+            created: None,
+            changed: None,
             folder,
         }
     }
 
+    pub(in crate::archive) fn with_times(
+        self,
+        created: Option<Created>,
+        changed: Option<ChangeTime>,
+    ) -> Self {
+        Self {
+            created,
+            changed,
+            ..self
+        }
+    }
+
     pub(in crate::archive) fn of(metadata: &cap_std::fs::Metadata) -> Self {
+        #[cfg(unix)]
+        let changed = {
+            use cap_std::fs::MetadataExt as _;
+            Some((metadata.ctime(), metadata.ctime_nsec()))
+        };
+        #[cfg(not(unix))]
+        let changed = None;
         Self::new(
             volume(metadata),
             metadata.is_dir(),
             metadata.len(),
             metadata.modified().ok().map(|time| time.into_std()),
-            Created::of(metadata),
         )
+        .with_times(Created::of(metadata), changed)
     }
 
     #[cfg(unix)]
@@ -364,11 +405,23 @@ impl Facts {
     }
 
     /// Whether these can be of the same file or folder as `other`, although
-    /// it has another identity now. What is put into a folder changes its
-    /// length and time, so only the time it was made tells it from another
-    /// one. Whoever opens a folder again does so through the open folder
-    /// that holds it and without following a link.
+    /// it has another identity now, and nobody touched it since. Where the
+    /// volume keeps the change time, that has to be the same. Of a folder it
+    /// changes with what is put into it, so it counts only where the volume
+    /// does not say when the folder was made.
     pub(in crate::archive) fn may_be(&self, other: &Self) -> bool {
+        self.may_be_touched(other)
+            && (identities(self.volume) == Identities::MadeUp
+                || self.changed == other.changed
+                || self.folder && both(self.created, other.created).is_some())
+    }
+
+    /// The same for one that ArcForge itself renamed, linked or filled since,
+    /// which moves its change time. What is put into a folder changes its
+    /// length and time, so only the time it was made tells it from another
+    /// one. Whoever opens a folder again does so through the open folder that
+    /// holds it and without following a link.
+    pub(in crate::archive) fn may_be_touched(&self, other: &Self) -> bool {
         self.may_be_changed(other)
             && (self.folder
                 || self.len == other.len
@@ -426,24 +479,37 @@ fn volume(metadata: &cap_std::fs::Metadata) -> u64 {
 /// Whether a file or folder on this volume can have another identity after
 /// it was closed.
 pub(in crate::archive) fn makes_up_identities(volume: u64) -> bool {
+    identities(volume) != Identities::Last
+}
+
+/// Whether the identities of the files on this volume last.
+pub(in crate::archive) fn identities(volume: u64) -> Identities {
     #[cfg(test)]
-    if FORGOTTEN.get().is_some() {
-        return true;
+    if let Some(forgotten) = FORGOTTEN.get() {
+        return forgotten.identities;
     }
     #[cfg(target_os = "linux")]
-    return super::network_flush::makes_up_inode_numbers(volume);
+    return super::network_flush::inode_numbers(volume);
     #[cfg(not(target_os = "linux"))]
     {
         let _ = volume;
-        false
+        Identities::Last
     }
+}
+
+/// What a test says of its volumes.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug)]
+pub(in crate::archive) struct Forgotten {
+    identities: Identities,
+    /// How often the system forgot the inode numbers of the closed files.
+    times: u64,
 }
 
 #[cfg(test)]
 thread_local! {
-    /// How often the system forgot the inode numbers of the closed files, for
-    /// this thread. `None` for a volume that keeps them.
-    pub(in crate::archive) static FORGOTTEN: std::cell::Cell<Option<u64>> =
+    /// For this thread. `None` for the volume as it is.
+    pub(in crate::archive) static FORGOTTEN: std::cell::Cell<Option<Forgotten>> =
         const { std::cell::Cell::new(None) };
 }
 
@@ -453,15 +519,26 @@ pub(in crate::archive) struct Forgetting(());
 
 #[cfg(test)]
 impl Forgetting {
+    /// As on FAT.
     pub(in crate::archive) fn start() -> Self {
-        FORGOTTEN.set(Some(1));
+        Self::on(Identities::MadeUp)
+    }
+
+    pub(in crate::archive) fn on(identities: Identities) -> Self {
+        FORGOTTEN.set(Some(Forgotten {
+            identities,
+            times: 1,
+        }));
         Self(())
     }
 
     /// Forget the files that are closed now. No file may be open whose
     /// identity is compared later.
     pub(in crate::archive) fn forget() {
-        FORGOTTEN.set(FORGOTTEN.get().map(|times| times + 1));
+        FORGOTTEN.set(FORGOTTEN.get().map(|forgotten| Forgotten {
+            times: forgotten.times + 1,
+            ..forgotten
+        }));
     }
 }
 
@@ -477,7 +554,7 @@ impl Drop for Forgetting {
 #[cfg(unix)]
 pub(in crate::archive) fn inode(number: u64) -> u64 {
     #[cfg(test)]
-    let number = number.wrapping_add(FORGOTTEN.get().unwrap_or(0) << 40);
+    let number = number.wrapping_add(FORGOTTEN.get().map_or(0, |forgotten| forgotten.times) << 40);
     number
 }
 
@@ -550,7 +627,8 @@ impl KnownFiles {
             return Ok(false);
         }
         let facts = Facts::of(&cap_std::fs::Metadata::from_just_metadata(file.metadata()?));
-        Ok(self.facts.iter().any(|known| known.may_be(&facts)))
+        // To take one too many for a known one is the safe way here.
+        Ok(self.facts.iter().any(|known| known.may_be_touched(&facts)))
     }
 }
 
@@ -650,8 +728,9 @@ mod tests {
         let folder = Folder::new();
         let time = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
         let file = folder.file("a", b"contents", time);
-        for forgetting in [true, false] {
-            let _volume = forgetting.then(Forgetting::start);
+        for identities in [Identities::MadeUp, Identities::Unsure, Identities::Last] {
+            let forgetting = identities != Identities::Last;
+            let _volume = forgetting.then(|| Forgetting::on(identities));
             let mark = FileMark::of(&file).unwrap();
             let mut known = KnownFiles::default();
             known.add(&file).unwrap();
@@ -675,32 +754,72 @@ mod tests {
         }
     }
 
+    /// A set that is open is compared by its ends. Where the volume keeps the
+    /// change time, a new file that differs only between them is found, too.
     #[test]
-    fn the_time_when_it_was_made_tells_items_apart() {
-        let _volume = Forgetting::start();
-        let made = |folder, len, modified, created: Option<i64>| {
-            let modified = SystemTime::UNIX_EPOCH + Duration::from_secs(modified);
-            Facts::new(7, folder, len, Some(modified), created.map(Created))
-        };
-        let file = made(false, 5, 100, Some(9_000));
-        for (other, same, changed) in [
-            (made(false, 5, 100, Some(9_000)), true, true),
-            (made(false, 5, 102, Some(9_000)), true, true),
-            (made(false, 5, 100, None), true, true),
-            (made(false, 6, 100, Some(9_000)), false, true),
-            (made(false, 5, 103, Some(9_000)), false, true),
-            (made(false, 5, 100, Some(9_001)), false, false),
-            (made(true, 5, 100, Some(9_000)), false, false),
+    fn a_volume_with_change_times_tells_a_copy_from_the_file() {
+        let folder = Folder::new();
+        let time = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let mut bytes = vec![7; 100_000];
+        let file = folder.file("a", &bytes, time);
+        bytes[50_000] = 8;
+        std::thread::sleep(Duration::from_millis(50));
+        let other = folder.file("b", &bytes, time);
+        for (identities, taken) in [
+            (Identities::MadeUp, true),
+            (Identities::Unsure, false),
+            (Identities::Last, false),
         ] {
-            assert_eq!(file.may_be(&other), same, "{other:?}");
-            assert_eq!(file.may_be_changed(&other), changed, "{other:?}");
+            let _volume = Forgetting::on(identities);
+            let evidence = Evidence::of(&file, SourceStamp::of(&file).unwrap());
+            Forgetting::forget();
+            let known = |file: &File| evidence.recognizes(file, &SourceStamp::of(file).unwrap());
+            assert_eq!(known(&file), identities != Identities::Last);
+            assert_eq!(known(&other), taken, "{identities:?}");
         }
-        // Files that were put into a folder change its length and time.
-        let folder = made(true, 0, 100, Some(9_000));
-        assert!(folder.may_be(&made(true, 64, 900, Some(9_000))));
-        assert!(!folder.may_be(&made(true, 0, 100, Some(9_001))));
+    }
+
+    #[test]
+    fn the_times_tell_items_apart() {
+        let made = |folder, len, modified, created: Option<i64>, changed| {
+            let modified = SystemTime::UNIX_EPOCH + Duration::from_secs(modified);
+            Facts::new(7, folder, len, Some(modified))
+                .with_times(created.map(Created), Some((changed, 0)))
+        };
+        let file = made(false, 5, 100, Some(9_000), 100);
+        for (other, same, touched, changed) in [
+            (made(false, 5, 100, Some(9_000), 100), true, true, true),
+            (made(false, 5, 102, Some(9_000), 100), true, true, true),
+            (made(false, 5, 100, None, 100), true, true, true),
+            // A copy with the times of the file, or a file that was renamed.
+            (made(false, 5, 100, None, 101), false, true, true),
+            (made(false, 6, 100, Some(9_000), 100), false, false, true),
+            (made(false, 5, 103, Some(9_000), 100), false, false, true),
+            (made(false, 5, 100, Some(9_001), 100), false, false, false),
+            (made(true, 5, 100, Some(9_000), 100), false, false, false),
+        ] {
+            let _volume = Forgetting::on(Identities::Unsure);
+            assert_eq!(file.may_be(&other), same, "{other:?}");
+            assert_eq!(file.may_be_touched(&other), touched, "{other:?}");
+            assert_eq!(file.may_be_changed(&other), changed, "{other:?}");
+            // FAT has no change time that could tell.
+            let _volume = Forgetting::on(Identities::MadeUp);
+            assert_eq!(file.may_be(&other), touched, "{other:?}");
+        }
+        let _volume = Forgetting::on(Identities::Unsure);
+        // Files that were put into a folder change its length and times.
+        let folder = made(true, 0, 100, None, 100);
+        let filled = made(true, 64, 900, None, 900);
+        assert!(!folder.may_be(&filled) && folder.may_be_touched(&filled));
+        let folder = made(true, 0, 100, Some(9_000), 100);
+        assert!(folder.may_be(&made(true, 64, 900, Some(9_000), 900)));
+        assert!(!folder.may_be_touched(&made(true, 0, 100, Some(9_001), 100)));
         let mut elsewhere = file;
         elsewhere.volume = 8;
-        assert!(!file.may_be(&elsewhere));
+        assert!(!file.may_be_touched(&elsewhere));
+        // Where identities last, no other one is the same file.
+        drop(_volume);
+        let _volume = Forgetting::on(Identities::Last);
+        assert!(!file.may_be_changed(&file));
     }
 }

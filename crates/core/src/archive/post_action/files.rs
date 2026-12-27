@@ -201,7 +201,7 @@ impl Source {
             }
             Err(error) => return Err(unreadable(path, &error)),
         };
-        if !item.stamp.same_file(stamp) {
+        if !item.stamp.same_touched_file(stamp) {
             return changed("is another item now");
         }
         let ItemKind::File { digest } = item.kind else {

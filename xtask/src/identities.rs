@@ -27,6 +27,7 @@ const READERS: &[(&str, usize, &str)] = &[
     ),
     ("archive/folder.rs", 4, "the open files of a test"),
     ("archive/inputs.rs", 1, "with stamp::Facts"),
+    ("archive/network_flush.rs", 1, "the root folder of a volume"),
     ("archive/network_times.rs", 3, "right after it was opened"),
     (
         "archive/provider/rewrite/metadata/binding.rs",

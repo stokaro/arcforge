@@ -319,7 +319,8 @@ impl PartialEq for Identity {
     fn eq(&self, other: &Self) -> bool {
         #[cfg(unix)]
         return self.inode == other.inode && self.facts.volume() == other.facts.volume()
-            || self.facts.may_be(&other.facts);
+            // A link to it and its metadata came after it was written.
+            || self.facts.may_be_touched(&other.facts);
         #[cfg(windows)]
         return self.id == other.id;
         #[cfg(not(any(unix, windows)))]

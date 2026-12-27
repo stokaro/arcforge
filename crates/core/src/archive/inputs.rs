@@ -27,7 +27,7 @@ use super::extraction::{
 #[cfg(unix)]
 use super::network_times;
 use super::placement::{TIME_PRECISION, disk_is_newer, unix_seconds};
-use super::stamp::{Created, Facts, WriteCount, makes_up_identities};
+use super::stamp::{Created, Facts, Identities, WriteCount, identities};
 use super::zip_metadata::EntryTime;
 use super::zip_metadata::policy::CREATE_POLICY;
 use super::{
@@ -128,7 +128,7 @@ impl PartialEq for InputStamp {
         if self.identity == other.identity {
             self.len == other.len && self.modified == other.modified
         } else {
-            self.facts().may_be(&other.facts())
+            self.facts().may_be_touched(&other.facts())
         }
     }
 }
@@ -149,13 +149,8 @@ impl InputStamp {
     }
 
     fn facts(&self) -> Facts {
-        Facts::new(
-            self.identity.0,
-            self.folder,
-            self.len,
-            self.modified,
-            self.created,
-        )
+        Facts::new(self.identity.0, self.folder, self.len, self.modified)
+            .with_times(self.created, self.change_time)
     }
 
     /// Whether the open file has the data it had at `earlier`. A change of
@@ -226,6 +221,11 @@ impl InputStamp {
         self.identity == other.identity || self.facts().may_be(&other.facts())
     }
 
+    /// The same for one that ArcForge itself renamed or filled since.
+    pub(super) fn same_touched_file(self, other: Self) -> bool {
+        self.identity == other.identity || self.facts().may_be_touched(&other.facts())
+    }
+
     /// The same for a file that ArcForge itself changed since.
     pub(super) fn same_changed_file(self, other: Self) -> bool {
         self.identity == other.identity || self.facts().may_be_changed(&other.facts())
@@ -241,7 +241,12 @@ impl InputStamp {
     /// `other` was taken. It does not remember the change time of a file on
     /// FAT that it forgot; the modification time is compared there.
     pub(super) fn untouched_since(self, other: Self) -> bool {
-        self == other && (self.identity != other.identity || self.change_time == other.change_time)
+        self == other
+            && if self.identity == other.identity {
+                self.change_time == other.change_time
+            } else {
+                self.same_file(other)
+            }
     }
 
     pub(super) fn size(self) -> u64 {
@@ -254,10 +259,9 @@ impl InputStamp {
         #[cfg(not(windows))]
         {
             // Another process may get another number for the same file.
-            let number = if makes_up_identities(self.identity.0) {
-                0
-            } else {
-                self.identity.1
+            let number = match identities(self.identity.0) {
+                Identities::Last => self.identity.1,
+                _ => 0,
             };
             (self.identity.0, u128::from(number).to_le_bytes())
         }
@@ -266,7 +270,7 @@ impl InputStamp {
     /// The change time, unless the system makes that up as well.
     pub(super) fn review_change_time(self) -> Option<(i64, i64)> {
         self.change_time
-            .filter(|_| !makes_up_identities(self.identity.0))
+            .filter(|_| identities(self.identity.0) != Identities::MadeUp)
     }
 }
 

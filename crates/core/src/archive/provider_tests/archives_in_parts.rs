@@ -1614,11 +1614,15 @@ fn a_set_of_one_part_opens_and_can_be_changed() {
 /// short. A set is written, checked, published, opened and read all the same.
 #[test]
 fn a_file_that_gets_another_identity_while_it_is_closed_is_still_the_same() {
-    use super::super::stamp::Forgetting;
+    use super::super::stamp::{Forgetting, Identities};
     let place = Place::new();
-    for set in every_set(&place) {
+    for (index, set) in every_set(&place).into_iter().enumerate() {
         let (name, inputs, options) = &set;
-        let _volume = Forgetting::start();
+        // With and without a change time, which each rename moves.
+        let _volume = Forgetting::on(match index % 2 {
+            0 => Identities::MadeUp,
+            _ => Identities::Unsure,
+        });
         let mut last = None;
         let created = create_and_open_archive(
             inputs,
@@ -1704,7 +1708,7 @@ fn the_files_of_a_long_set_are_known_again_after_they_were_closed() {
 /// more of them than the system remembers until each is read.
 #[test]
 fn inputs_that_get_another_identity_are_still_the_ones_that_were_chosen() {
-    use super::super::stamp::Forgetting;
+    use super::super::stamp::{Forgetting, Identities};
     let place = Place::new();
     #[cfg(unix)]
     {
@@ -1713,7 +1717,6 @@ fn inputs_that_get_another_identity_are_still_the_ones_that_were_chosen() {
     }
     fs::create_dir_all(place.0.join("input/more")).unwrap();
     fs::write(place.0.join("input/more/last.txt"), b"the last one").unwrap();
-    let _volume = Forgetting::start();
     let seven = CreateFormat::SevenZip(SevenZipWriteOptions::level(1));
     let rar = CreateFormat::Rar(RarWriteOptions {
         version: RarVersion::Rar5,
@@ -1725,14 +1728,24 @@ fn inputs_that_get_another_identity_are_still_the_ones_that_were_chosen() {
     });
     let changed = place.0.join("input/more/last.txt");
     let was = fs::metadata(&changed).unwrap().modified().unwrap();
-    for (name, format) in [
-        ("a.zip", CreateFormat::Zip),
-        ("a.7z", seven),
-        ("a.tar", tar(None)),
-        ("a.tar.gz", tar(Some(StreamFormat::Gzip))),
-        ("a.wim", CreateFormat::Wim(WimWriteOptions::default())),
-        ("a.rar", rar),
+    for (name, format, identities) in [
+        ("a.zip", CreateFormat::Zip, Identities::MadeUp),
+        ("a.7z", seven, Identities::MadeUp),
+        ("a.tar", tar(None), Identities::MadeUp),
+        (
+            "a.tar.gz",
+            tar(Some(StreamFormat::Gzip)),
+            Identities::Unsure,
+        ),
+        (
+            "a.wim",
+            CreateFormat::Wim(WimWriteOptions::default()),
+            Identities::Unsure,
+        ),
+        ("a.rar", rar, Identities::Unsure),
+        ("b.zip", CreateFormat::Zip, Identities::Unsure),
     ] {
+        let _volume = Forgetting::on(identities);
         let options = CreateOptions {
             format,
             ..CreateOptions::default()
@@ -1753,10 +1766,12 @@ fn inputs_that_get_another_identity_are_still_the_ones_that_were_chosen() {
         let created = write(&inputs, name).unwrap_or_else(|error| panic!("{name}: {error}"));
         tests_clean(&created.snapshot.unwrap(), name);
 
-        // A file with another length or another time is another file.
+        // A file with another length or another time is another file, and so
+        // is one that was made at another time.
         for (bytes, time) in [
             (b"the last one, changed".as_slice(), was),
             (b"the last one", was + std::time::Duration::from_secs(60)),
+            (b"another file", was),
         ] {
             fs::remove_file(&changed).unwrap();
             fs::write(&changed, bytes).unwrap();
@@ -1772,6 +1787,23 @@ fn inputs_that_get_another_identity_are_still_the_ones_that_were_chosen() {
             fs::write(&changed, b"the last one").unwrap();
             let file = fs::File::options().write(true).open(&changed).unwrap();
             file.set_modified(was).unwrap();
+        }
+
+        // One with other contents and all of the times that a program can set
+        // is found by the change time, where the volume has one.
+        let planned = plan(&[place.0.join("input")]);
+        fs::write(&changed, b"another file").unwrap();
+        let file = fs::File::options().write(true).open(&changed).unwrap();
+        file.set_modified(was).unwrap();
+        drop(file);
+        Forgetting::forget();
+        let written = write(&planned, &format!("e-{name}"));
+        match identities {
+            Identities::MadeUp => drop(written.unwrap_or_else(|error| panic!("{name}: {error}"))),
+            _ => assert!(
+                written.is_err_and(|error| error.to_string().contains("was replaced by another")),
+                "{name}"
+            ),
         }
 
         // So is a folder that was made at another time, and a link to the

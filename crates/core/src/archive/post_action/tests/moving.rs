@@ -781,9 +781,15 @@ fn a_kept_source_says_why_without_control_characters() {
 /// The sources are still known, and what was written since is found out.
 #[test]
 fn sources_that_got_another_identity_are_moved_unless_they_changed() {
-    use crate::archive::stamp::Forgetting;
-    let _volume = Forgetting::start();
-    for change in [false, true] {
+    use crate::archive::stamp::{Forgetting, Identities};
+    for (change, identities) in [
+        (false, Identities::MadeUp),
+        (true, Identities::MadeUp),
+        // Each rename moves the change time.
+        (false, Identities::Unsure),
+        (true, Identities::Unsure),
+    ] {
+        let _volume = Forgetting::on(identities);
         for trash in [false, true] {
             let folder = Folder::new();
             let host = FakeHost::new(&folder);
@@ -807,7 +813,12 @@ fn sources_that_got_another_identity_are_moved_unless_they_changed() {
                 })
                 .clone();
             if change {
-                assert_eq!(kept(&report, &sources[0]).0, KeptReason::NotVerified);
+                // The change time tells it before the contents do.
+                let reason = match identities {
+                    Identities::MadeUp => KeptReason::NotVerified,
+                    _ => KeptReason::Changed,
+                };
+                assert_eq!(kept(&report, &sources[0]).0, reason);
                 assert!(before.iter().all(|(path, digest)| {
                     !path.starts_with("Project")
                         || census(&folder.at("in")).get(path) == Some(digest)
