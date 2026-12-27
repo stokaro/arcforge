@@ -639,6 +639,16 @@ fn parse_index<R: Read>(
     Ok(size + padding_needed as u64 + 4)
 }
 
+/// ArcForge addition: the size of the index in the footer has to be right.
+fn check_backward_size(backward_size: u32, index_size: u64) -> crate::Result<()> {
+    if (u64::from(backward_size) + 1) * 4 != index_size {
+        return Err(error_invalid_data(
+            "XZ index size does not match the backward size",
+        ));
+    }
+    Ok(())
+}
+
 /// Reads a multibyte integer of the index and adds its bytes to `crc` and `size`.
 fn read_index_integer<R: Read>(
     reader: &mut R,

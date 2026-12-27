@@ -15,6 +15,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Write as _;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -196,6 +197,8 @@ enum Reply {
     },
     Ended,
     TransfersReleased,
+    /// A defect ended the job.
+    Stopped,
 }
 
 fn run(job: Job) -> Reply {
@@ -500,7 +503,9 @@ impl TemporaryWork {
         let spawned = std::thread::Builder::new()
             .name("arcforge-temporary".into())
             .spawn(move || {
-                let _ = sender.send(run(job));
+                // The window counts the replies before it quits.
+                let reply = catch_unwind(AssertUnwindSafe(|| run(job))).unwrap_or(Reply::Stopped);
+                let _ = sender.send(reply);
                 if let Some(context) = repaint {
                     context.request_repaint();
                 }
@@ -1175,6 +1180,7 @@ impl ArchiveWorkspace {
 
     fn apply_temporary_reply(&mut self, reply: Reply) {
         match reply {
+            Reply::Stopped => self.error = Some(super::queue::LOST.into()),
             Reply::EditorSourceChecked(offer, generation, unchanged) => {
                 self.open_editor_source(offer, generation, unchanged);
             }

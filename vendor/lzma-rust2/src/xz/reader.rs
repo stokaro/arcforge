@@ -2,7 +2,8 @@ use alloc::{boxed::Box, vec::Vec};
 
 use super::{
     BlockHeader, CheckType, ChecksumCalculator, IndexRecord, StreamFooter, StreamHeader,
-    XZ_FOOTER_MAGIC, XZ_MAGIC, count_multibyte_integer_size, parse_index, parse_multibyte_integer,
+    XZ_FOOTER_MAGIC, XZ_MAGIC, check_backward_size, count_multibyte_integer_size, parse_index,
+    parse_multibyte_integer,
 };
 use crate::{
     ByteReader, CountingReader, Lzma2Reader, Read, Result,
@@ -387,7 +388,7 @@ impl<R: Read> XzReader<R> {
 
     fn parse_index_and_footer(&mut self) -> Result<()> {
         let mut number_of_records = 0u64;
-        parse_index(&mut self.reader, |_| {
+        let index_size = parse_index(&mut self.reader, |_| {
             number_of_records += 1;
             Ok(())
         })?;
@@ -399,6 +400,7 @@ impl<R: Read> XzReader<R> {
         }
 
         let stream_footer = StreamFooter::parse(&mut self.reader)?;
+        check_backward_size(stream_footer.backward_size, index_size)?;
 
         let header = self.stream_header.as_ref().expect("stream_header not set");
 
@@ -1462,6 +1464,10 @@ impl XzStream {
         if self.check_type.map(|check_type| check_type as u8) != Some(data[9]) {
             return Err(error_invalid_data("stream footer flags don't match header"));
         }
+        // The indicator, the numbers with their padding, and the CRC32.
+        let index_size = (1 + self.index_size as u64).next_multiple_of(4) + 4;
+        let backward_size = u32::from_le_bytes([data[4], data[5], data[6], data[7]]);
+        check_backward_size(backward_size, index_size)?;
 
         if self.allow_multiple_streams {
             self.state = XzStreamState::InterStreamPadding;
