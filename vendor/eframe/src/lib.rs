@@ -196,7 +196,11 @@ mod native;
 
 #[cfg(target_os = "macos")]
 #[cfg(any(feature = "glow", feature = "wgpu_no_default_features"))]
-pub use native::macos::{WindowChromeMetrics, with_immediate_window_handle};
+pub use native::macos::WindowChromeMetrics;
+
+#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(feature = "glow", feature = "wgpu_no_default_features"))]
+pub use native::immediate_window::{with_immediate_window, with_immediate_window_handle};
 
 #[cfg(not(target_arch = "wasm32"))]
 #[cfg(any(feature = "glow", feature = "wgpu_no_default_features"))]
