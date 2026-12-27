@@ -17,11 +17,14 @@ No version has been released yet. Development bundles contain the following.
 - A large photo or scan has a preview at a reduced size: JPEG, PNG and TIFF pictures are made smaller while they are decoded. For another format that needs too much memory, and for a few kinds of TIFF, the preview says why and offers the default image app or Hex.
 - More pictures have a preview, and some look better (#1122):
   - A picture that is damaged or cut off is shown as far as it can be read, and the preview says how much is missing. On macOS, damage in the middle of a JPEG is not named, because the system decodes these files and does not tell about it.
+  - The Icons view shows a small picture of a damaged file only if at most a tenth of its rows are missing. Otherwise the file keeps its icon.
+  - A file with billions of pixels no longer holds up the other small pictures: after five seconds it gets its icon.
   - The colors at the edge of a transparent part stay right when a picture is made smaller. Before, colors that nobody should see could shine through.
   - A JPEG with CMYK colors that no Adobe program wrote has its right colors.
   - More kinds of TIFF are shown, such as large ones with separate color planes or with samples of other sizes than 8 or 16 bits.
+- Some PDF files kept the preview busy without an end, for example with a dash of negative length or with a damaged font. Such pages are drawn at once now (#1127).
 - A PDF with a broken page keeps the place of that page, and says that it is damaged (#1129). Before, the page disappeared without a word, and the pages behind it got its number. If the list of pages itself is damaged or cut off, the preview says that pages can be missing.
-- The line above a PDF page says what the preview does not show: images that could not be decoded, characters and fonts that are missing, and annotations such as notes and form fields.
+- The line above a PDF page says what the preview does not show: images that could not be shown, characters and fonts that are missing, and annotations such as notes and form fields.
 - On macOS, Space in Finder shows an archive's folders and files in Quick Look, with an Open in ArcForge button. `afc quicklook status` says whether macOS has registered the extension, whether it is on, which other extensions preview the same types, and what to do next.
 - On Windows, File Explorer's preview pane shows an archive's folders and files once ArcForge is installed from the MSI, for one user or for everyone. An extension that another program already previews stays with that program. `msiexec /i … ADDLOCAL=ArcForge` installs without them; in an installed ArcForge, `REMOVE=ExplorerPreview` turns them off and `ADDLOCAL=ExplorerPreview` on again. An upgrade keeps the choice. A portable copy registers nothing by itself.
 - Dates in the list, the Inspector and Quick Look are in your time zone, as in Finder and File Explorer, where the archive records the moment (TAR, 7z, RAR 5 and most ZIP files). A ZIP entry that records only an MS-DOS date shows it as written, because its time zone is unknown. `afc` keeps UTC.

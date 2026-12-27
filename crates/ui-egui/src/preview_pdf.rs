@@ -57,26 +57,31 @@ fn open(bytes: Arc<Vec<u8>>, fonts: &Fonts, stop: &Stop) -> Result<PdfFile, Stri
     limits.input_bytes = u64::MAX;
     limits.frames = MAX_PAGES as u32;
     let stop = stop.clone().with_time_limit(OPEN_TIME);
-    PdfFile::from_bytes(bytes, &limits, fonts, &stop).map_err(|error| {
-        match error {
-            Error::Stopped => "PDF preview canceled.",
-            Error::OutOfTime => "Opening the PDF exceeded its time limit.",
-            Error::Limit {
-                kind: LimitKind::Frames,
-                ..
-            } => "This PDF has too many pages to preview.",
-            Error::Limit { .. } => "This PDF exceeds the limits of the preview.",
-            Error::PasswordNeeded => "This PDF requires a password.",
-            Error::NotSupported { .. } if !BuildVariant::CURRENT.has(EditionFeature::Passwords) => {
-                "This edition of ArcForge does not open encrypted PDF files."
-            }
-            Error::NotSupported { .. } => "The preview does not know the encryption of this PDF.",
-            Error::NoSuchPage { .. } => "The PDF has no pages.",
-            Error::EndMissing => "The PDF ends too early, and none of its pages can be read.",
-            _ => "The PDF could not be read.",
+    PdfFile::from_bytes(bytes, &limits, fonts, &stop).map_err(|error| open_message(&error).into())
+}
+
+fn open_message(error: &Error) -> &'static str {
+    match error {
+        Error::Stopped => "PDF preview canceled.",
+        Error::OutOfTime => "Opening the PDF exceeded its time limit.",
+        Error::Limit {
+            kind: LimitKind::Frames,
+            ..
+        } => "This PDF has too many pages to preview.",
+        Error::Limit { .. } => "This PDF exceeds the limits of the preview.",
+        Error::PasswordNeeded => "This PDF requires a password.",
+        // The crate has the same kind if it cannot start its thread.
+        Error::NotSupported { what } if !what.contains("encryption") => {
+            "Could not start the PDF preview."
         }
-        .into()
-    })
+        Error::NotSupported { .. } if !BuildVariant::CURRENT.has(EditionFeature::Passwords) => {
+            "This edition of ArcForge does not open encrypted PDF files."
+        }
+        Error::NotSupported { .. } => "The preview does not know the encryption of this PDF.",
+        Error::NoSuchPage { .. } => "The PDF has no pages.",
+        Error::EndMissing => "The PDF ends too early, and none of its pages can be read.",
+        _ => "The PDF could not be read.",
+    }
 }
 
 /// A page as pixels, and what a person should know about it.
@@ -99,7 +104,10 @@ fn draw(document: &mut PdfFile, index: usize, stop: &Stop) -> Result<Drawn, Stri
             Error::OutOfTime => "This PDF page took too long to render.",
             Error::Limit { .. } => "PDF page exceeded its rendering limits.",
             Error::EndMissing => "This page is missing, because the PDF ends too early.",
-            Error::Damaged { .. } => "This page is damaged and cannot be shown.",
+            // Also if the renderer fails at something in a good page.
+            Error::Damaged { .. } => {
+                "This page cannot be shown. It is damaged, or the preview cannot draw it."
+            }
             _ => "The PDF page could not be rendered.",
         }
         .into()),
@@ -766,7 +774,7 @@ mod tests {
         ])
     }
 
-    const MISSING: &str = "1 image on this page could not be decoded. 1 annotation is not shown.";
+    const MISSING: &str = "1 image on this page could not be shown. 1 annotation is not shown.";
 
     #[test]
     fn a_broken_page_keeps_its_place_and_each_page_says_what_is_missing() {
@@ -782,11 +790,19 @@ mod tests {
         assert_eq!(first.note.as_deref(), Some(MISSING));
         assert_eq!(
             draw(&mut pdf, 1, &stop).unwrap_err(),
-            "This page is damaged and cannot be shown."
+            "This page cannot be shown. It is damaged, or the preview cannot draw it."
         );
         let last = draw(&mut pdf, 2, &stop).unwrap();
         assert_eq!(last.image.pixels()[0], egui::Color32::BLUE);
         assert_eq!(last.note, None);
+    }
+
+    #[test]
+    fn an_error_speaks_of_encryption_only_if_the_pdf_is_encrypted() {
+        let no_thread = Error::not_supported("a PDF, because no thread could be started");
+        assert_eq!(open_message(&no_thread), "Could not start the PDF preview.");
+        let unknown = Error::not_supported("this encryption of a PDF");
+        assert!(open_message(&unknown).contains("encrypt"));
     }
 
     #[test]

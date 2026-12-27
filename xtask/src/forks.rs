@@ -287,6 +287,32 @@ mod tests {
         );
     }
 
+    /// The links would lead to another state of Uturis than the one that is
+    /// built.
+    #[test]
+    fn every_place_names_the_same_commit_of_uturis() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let commits = |file: &str, before: &str| {
+            let text = fs::read_to_string(root.join(file)).unwrap();
+            let after = text.split(before).skip(1);
+            let commits = after.map(|it| it.chars().take(40).collect::<String>());
+            let commits: BTreeSet<_> = commits.collect();
+            assert!(!commits.is_empty(), "{file}");
+            commits
+        };
+        let pin = "stokaro/uturis\", rev = \"";
+        let link = "stokaro/uturis/blob/";
+        let built = commits("Cargo.toml", pin);
+        assert_eq!(built.len(), 1, "{built:?}");
+        for (file, before) in [
+            ("research/documents-debug-media/Cargo.toml", pin),
+            ("docs/reference/pdf-renderer.md", link),
+            ("THIRD_PARTY_NOTICES.md", link),
+        ] {
+            assert_eq!(commits(file, before), built, "{file}");
+        }
+    }
+
     #[test]
     fn every_vendored_crate_names_its_release() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();

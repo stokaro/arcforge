@@ -81,7 +81,7 @@ The desktop PDF preview uses [hayro](https://github.com/LaurenzV/hayro) 0.10.0
 from [stokaro/uturis](https://github.com/stokaro/uturis). Four of its crates are
 changed copies in that repository: `uturis-hayro`, `uturis-hayro-interpret`,
 `uturis-hayro-syntax` and `uturis-hayro-font`. The
-[record of the renderer](https://github.com/stokaro/uturis/blob/main/docs/pdf-renderer.md)
+[record of the renderer](https://github.com/stokaro/uturis/blob/59f3c6e7031d0576cbcbd5cdb84e5b9002896358/docs/pdf-renderer.md)
 names the changes. The [bundled dependency notices](licenses/dependency-source-notices.md)
 have the licenses of all crates and of the embedded fonts, color profile and
 character maps. The [PDF preview page](docs/reference/pdf-renderer.md) says how
@@ -171,7 +171,7 @@ The desktop application decodes the pictures of previews with
 pins a commit as a Git dependency. These three crates have the same owner
 and the same [MIT license](LICENSE) as ArcForge, and most of their code
 comes from ArcForge. The repository's
-[list of origins](https://github.com/stokaro/uturis/blob/main/ORIGINS.md)
+[list of origins](https://github.com/stokaro/uturis/blob/59f3c6e7031d0576cbcbd5cdb84e5b9002896358/ORIGINS.md)
 names the rest. The [dependency notices](licenses/dependencies.md) include
 the crates that they use, and the changed copies of hayro.
 

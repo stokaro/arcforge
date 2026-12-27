@@ -42,7 +42,7 @@ fn sentence(not_shown: &NotShown) -> Option<String> {
         NotShown::Depth { .. } => return None,
         NotShown::Images { count: images } => {
             let images = count(images, "image", "images");
-            format!("{images} on this page could not be decoded.")
+            format!("{images} on this page could not be shown.")
         }
         NotShown::Characters { count: characters } => {
             let characters = count(characters, "character is", "characters are");
@@ -106,7 +106,7 @@ mod tests {
                     NotShown::Images { count: 1 },
                     NotShown::Annotations { count: 2 },
                 ],
-                Some("1 image on this page could not be decoded. 2 annotations are not shown."),
+                Some("1 image on this page could not be shown. 2 annotations are not shown."),
             ),
         ] {
             assert_eq!(note(&not_shown).as_deref(), wanted, "{not_shown:?}");

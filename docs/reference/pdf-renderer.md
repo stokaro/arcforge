@@ -8,7 +8,7 @@ share up to six page textures. The core and `afc` do not use the crate.
 
 The renderer below it is [hayro](https://github.com/LaurenzV/hayro) 0.10.0, a CPU
 renderer in Rust, in changed copies. The
-[record in Uturis](https://github.com/stokaro/uturis/blob/main/docs/pdf-renderer.md)
+[record in Uturis](https://github.com/stokaro/uturis/blob/59f3c6e7031d0576cbcbd5cdb84e5b9002896358/docs/pdf-renderer.md)
 has the changes, how to update the copies, and the rules for large scans. Most of
 it was on this page before the code moved
 ([#1129](https://github.com/stokaro/arcforge/issues/1129)).
@@ -17,8 +17,10 @@ it was on this page before the code moved
 
 The root `Cargo.toml` names one commit of
 [stokaro/uturis](https://github.com/stokaro/uturis) for `uturis-base`,
-`uturis-picture` and `uturis-pdf`. Move all three together, and run
-`python3 -B scripts/update_dependency_licenses.py` after it. `cargo xtask forks`
+`uturis-picture` and `uturis-pdf`. Move all three together, with the links to that
+commit on this page and in `THIRD_PARTY_NOTICES.md` and the research crate that names
+it. A test of `xtask` finds a place that is left behind. Then run
+`python3 -B scripts/update_dependency_licenses.py`. `cargo xtask forks`
 still looks for newer releases of the four hayro crates, and an update is made in
 Uturis.
 
@@ -56,7 +58,7 @@ those for errors.
 | Time to draw a page | 15 s | `uturis-pdf`, `DRAW_TIME` |
 | Size of the raster | 1600 pixels per side, and 2 pixels for each point | [`preview_pdf.rs`](../../crates/ui-egui/src/preview_pdf.rs) |
 | Pages | 10,000 | `preview_pdf.rs` |
-| Memory, objects and estimated time of a page | [The list of the crate](https://github.com/stokaro/uturis/blob/main/crates/pdf/src/lib.rs) | `uturis-pdf` |
+| Memory, objects and estimated time of a page | [The list of the crate](https://github.com/stokaro/uturis/blob/59f3c6e7031d0576cbcbd5cdb84e5b9002896358/crates/pdf/src/lib.rs) | `uturis-pdf` |
 
 A page over a limit shows an error, and Hex remains available. Closing the
 preview stops the work at the next operator, object or stream, in most cases
@@ -71,7 +73,7 @@ with that name on the computer ([#1015](https://github.com/stokaro/arcforge/issu
 If there is none, it uses one of the Foxit fonts in hayro, as it does for the 14
 standard fonts of PDF. The Foxit fonts have about 230 Latin characters, and no Greek
 or Cyrillic. ArcForge adds no font to its download for this. The
-[rules for names, symbols and glyph numbers](https://github.com/stokaro/uturis/blob/main/docs/pdf-renderer.md#fonts-that-are-not-in-the-file)
+[rules for names, symbols and glyph numbers](https://github.com/stokaro/uturis/blob/59f3c6e7031d0576cbcbd5cdb84e5b9002896358/docs/pdf-renderer.md#fonts-that-are-not-in-the-file)
 are in Uturis. [`glyph_numbers.py`](../../research/pdf-fonts/glyph_numbers.py) tests
 the one for glyph numbers.
 
