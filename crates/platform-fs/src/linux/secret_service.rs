@@ -16,8 +16,7 @@ use std::time::Duration;
 
 use futures_lite::StreamExt;
 use futures_lite::future;
-use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
-use zbus::{Connection, Proxy};
+use zbus::{Connection, ObjectPath, OwnedObjectPath, OwnedVariant, Proxy, Variant};
 
 const DESTINATION: &str = "org.freedesktop.secrets";
 const SERVICE_PATH: &str = "/org/freedesktop/secrets";
@@ -95,7 +94,6 @@ impl Session {
             return Err(SecretServiceError::Unavailable("no session bus".into()));
         }
         let connection = zbus::connection::Builder::session()
-            .map_err(failed)?
             .method_timeout(TRANSPORT_LIMIT)
             .build()
             .await
@@ -103,8 +101,8 @@ impl Session {
         let service = Proxy::new_owned(connection.clone(), DESTINATION, SERVICE_PATH, SERVICE)
             .await
             .map_err(failed)?;
-        let (_, path): (OwnedValue, OwnedObjectPath) = service
-            .call("OpenSession", &("plain", Value::from("")))
+        let (_, path): (OwnedVariant, OwnedObjectPath) = service
+            .call("OpenSession", &("plain", Variant::from("")))
             .await
             .map_err(failed)?;
         Ok(Self {
@@ -180,7 +178,7 @@ impl Session {
         let answer = async {
             match completed.next().await {
                 Some(message) => {
-                    let (dismissed, _): (bool, OwnedValue) =
+                    let (dismissed, _): (bool, OwnedVariant) =
                         message.body().deserialize().map_err(failed)?;
                     Ok(!dismissed)
                 }
@@ -286,14 +284,14 @@ impl SecretService {
             if proxy.get_property::<bool>("Locked").await.map_err(failed)? {
                 session.unlock(std::slice::from_ref(&collection)).await?;
             }
-            let mut properties: HashMap<&str, Value<'_>> = HashMap::new();
+            let mut properties: HashMap<&str, Variant<'_>> = HashMap::new();
             properties.insert(
                 "org.freedesktop.Secret.Item.Label",
-                Value::from(self.label.as_str()),
+                Variant::from(self.label.as_str()),
             );
             properties.insert(
                 "org.freedesktop.Secret.Item.Attributes",
-                Value::from(attributes.clone()),
+                Variant::from(attributes.clone()),
             );
             let secret: (ObjectPath<'_>, Vec<u8>, &[u8], &str) = (
                 session.path.as_ref(),
@@ -354,7 +352,6 @@ mod tests {
                 zbus::names::OwnedErrorName::try_from(name).unwrap(),
                 None,
                 zbus::message::Message::method_call("/", "Ping")
-                    .unwrap()
                     .build(&())
                     .unwrap(),
             )
