@@ -1405,10 +1405,10 @@ fn a_second_look_knows_the_file_of_the_first() {
 fn a_file_with_a_number_that_does_not_last_is_not_taken_for_a_changed_one() {
     use super::super::stamp::{Forgetting, Identities};
     let folder = Folder::new();
-    let path = folder.write("damaged.zip", b"some bytes");
     let damaged = || ArchiveError::InvalidArchive("no directory".into());
     for identities in [Identities::MadeUp, Identities::Unsure, Identities::Last] {
         let _volume = Forgetting::on(identities);
+        let path = folder.write("damaged.zip", b"some bytes");
         let metadata = fs::metadata(&path).unwrap();
         let before = FileState::new(&path, &metadata);
         assert_eq!(before.or_changed(damaged()), damaged());
@@ -1420,7 +1420,15 @@ fn a_file_with_a_number_that_does_not_last_is_not_taken_for_a_changed_one() {
         } else {
             assert_eq!(told, damaged(), "{identities:?}");
         }
-        fs::write(&path, format!("more and more bytes {identities:?}")).unwrap();
+        // A second write can land in the same clock tick (#1180). Make
+        // every case grow the file and test that the size alone suffices.
+        fs::write(&path, b"more bytes than before").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(metadata.modified().unwrap())
+            .unwrap();
         assert_eq!(before.or_changed(damaged()), ArchiveError::SourceChanged);
         // The file did not make this error.
         assert_eq!(
