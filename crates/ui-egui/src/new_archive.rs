@@ -503,7 +503,13 @@ impl NewArchive {
         let Some(CreationPlan::Combined(inputs)) = &self.inputs else {
             return None;
         };
-        if self.needs_plan() || self.draft.part_size().is_none() {
+        // The other formats have no reason to give, and a look into the folder
+        // can bring up the permission question of macOS, which belongs to
+        // Create.
+        if self.draft.kind != ArchiveKind::Wim
+            || self.needs_plan()
+            || self.draft.part_size().is_none()
+        {
             return None;
         }
         let mut options = self.draft.options();

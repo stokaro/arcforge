@@ -1577,10 +1577,11 @@ fn a_place_without_room_for_a_wim_in_parts_is_named_with_the_folder() {
     assert_eq!(form.page, window.page_of(Step::Save));
     assert_eq!(window.row(Step::Save, key::PROBLEM).label, note);
     assert!(window.find(Step::Save, key::ROOM).is_none());
-    // A ZIP is written in parts from the start, so the disk may do.
+    // Nothing looks into the folder for a format without such a reason.
     window.kind("ZIP");
-    window.choose(Step::Parts, key::PARTS, "One file");
     window.settle();
+    assert!(window.draft().part_size().is_some());
+    assert!(window.creation().room.is_none());
     assert!(window.find(Step::Save, key::ROOM).is_none());
 }
 
