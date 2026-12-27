@@ -303,12 +303,10 @@ fn list(
             tar.len()
         ));
     } else if tar.cut() {
-        contents.warnings.push(format!(
-            "The {what} has no end marker, so its end may be cut off."
-        ));
-        contents
-            .unlisted
-            .get_or_insert_with(|| format!("the {what} has no end marker"));
+        contents.other_data(
+            format!("The {what} has no end marker, so its end may be cut off."),
+            format!("the {what} has no end marker"),
+        );
     }
     part.end = tar.end();
     finish_part(

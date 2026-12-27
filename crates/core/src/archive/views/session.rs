@@ -85,6 +85,9 @@ impl Session {
     }
 }
 impl ArchiveSession for Session {
+    fn target_from_top<'a>(&self, target: &'a str) -> Option<&'a str> {
+        super::disk::target_from_top(&self.format, target)
+    }
     fn extraction_note(&self, id: EntryId) -> Option<&'static str> {
         let copy = matches!(self.item(id).ok()?.parts.as_slice(), [Piece::Disk(_)]);
         (copy && self.format == super::disk::SNAPSHOTS).then_some(super::disk::COPY_NOTE)

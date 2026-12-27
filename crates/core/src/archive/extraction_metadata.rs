@@ -9,6 +9,7 @@ use cap_std::fs::{Dir, File, Metadata};
 use io_lifetimes::AsFilelike;
 use serde::Serialize;
 
+use super::super::clock::from_local;
 use super::super::zip_metadata::policy::{
     EXPLICIT_DIRECTORY_TIME, can_restore_permissions, safe_extraction_mode,
 };
@@ -18,8 +19,17 @@ use super::{ArchiveEntry, EntryId, EntryKind};
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum ExtractionTimeAction {
-    Restore { utc_seconds: i64 },
-    Unsupported { utc_seconds: i64 },
+    Restore {
+        utc_seconds: i64,
+    },
+    /// The archive has only a local time and not its zone. It is taken for the
+    /// local time of this computer.
+    RestoreLocal {
+        utc_seconds: i64,
+    },
+    Unsupported {
+        utc_seconds: i64,
+    },
     Unknown,
     TimeZoneUnknown,
 }
@@ -54,17 +64,24 @@ pub struct ExtractionMetadataReport {
 }
 
 impl ExtractionEntryMetadata {
-    pub(super) fn from_entry(entry: &ArchiveEntry) -> Self {
+    /// `local` says that a time without a zone counts as the local time of this
+    /// computer ([`ArchiveSession::restores_local_times`]).
+    ///
+    /// [`ArchiveSession::restores_local_times`]: super::super::registry::ArchiveSession::restores_local_times
+    pub(super) fn from_entry(entry: &ArchiveEntry, local: bool) -> Self {
         let directory = entry.kind == EntryKind::Directory;
-        let modification_time = match entry.modified_time.utc_seconds {
-            Some(utc_seconds) if !directory || EXPLICIT_DIRECTORY_TIME => {
-                ExtractionTimeAction::Restore { utc_seconds }
+        let time = entry.modified_time;
+        let assumed = || time.dos_seconds.filter(|_| local).and_then(from_local);
+        let modification_time = match (time.utc_seconds, assumed()) {
+            (Some(utc_seconds), _) | (None, Some(utc_seconds))
+                if directory && !EXPLICIT_DIRECTORY_TIME =>
+            {
+                ExtractionTimeAction::Unsupported { utc_seconds }
             }
-            Some(utc_seconds) => ExtractionTimeAction::Unsupported { utc_seconds },
-            None if entry.modified_time.dos_seconds.is_some() => {
-                ExtractionTimeAction::TimeZoneUnknown
-            }
-            None => ExtractionTimeAction::Unknown,
+            (Some(utc_seconds), _) => ExtractionTimeAction::Restore { utc_seconds },
+            (None, Some(utc_seconds)) => ExtractionTimeAction::RestoreLocal { utc_seconds },
+            (None, None) if time.dos_seconds.is_some() => ExtractionTimeAction::TimeZoneUnknown,
+            (None, None) => ExtractionTimeAction::Unknown,
         };
         let permissions = match entry.posix_permissions {
             Some(source_mode) if can_restore_permissions(directory) => {
@@ -83,11 +100,13 @@ impl ExtractionEntryMetadata {
     }
 
     pub(super) fn has_restorable_fields(self) -> bool {
-        matches!(self.modification_time, ExtractionTimeAction::Restore { .. })
-            || matches!(
-                self.permissions,
-                ExtractionPermissionsAction::Restore { .. }
-            )
+        matches!(
+            self.modification_time,
+            ExtractionTimeAction::Restore { .. } | ExtractionTimeAction::RestoreLocal { .. }
+        ) || matches!(
+            self.permissions,
+            ExtractionPermissionsAction::Restore { .. }
+        )
     }
 
     pub(super) fn restore_file(self, file: &File, path: &str) -> AppliedMetadata {
@@ -151,7 +170,9 @@ impl ExtractionEntryMetadata {
         read_back: impl FnOnce() -> io::Result<Metadata>,
     ) -> AppliedMetadata {
         let mut applied = AppliedMetadata::default();
-        if let ExtractionTimeAction::Restore { utc_seconds } = self.modification_time {
+        if let ExtractionTimeAction::Restore { utc_seconds }
+        | ExtractionTimeAction::RestoreLocal { utc_seconds } = self.modification_time
+        {
             let duration = Duration::from_secs(utc_seconds.unsigned_abs());
             let desired = if utc_seconds < 0 {
                 UNIX_EPOCH.checked_sub(duration)

@@ -4988,7 +4988,7 @@ fn the_preview_window_renders_a_jpeg_above_the_whole_entry_budget() {
     );
     finish_job(&mut workspace);
     let page = workspace.range_preview.as_ref().unwrap();
-    let image = Arc::clone(page.image.as_ref().unwrap().as_ref().expect("JPEG decodes"));
+    let image = page.image.clone().unwrap().expect("JPEG decodes").image;
     assert_eq!(image.resolution(), [2048, 1365]);
     let sample = image.pixels()[image.pixels().len() / 2];
     assert!(sample.r().abs_diff(30) < 4);
@@ -5029,7 +5029,7 @@ fn the_preview_window_renders_a_jpeg_above_the_whole_entry_budget() {
         payload[page_bytes..2 * page_bytes]
     );
     assert!(Arc::ptr_eq(
-        page.image.as_ref().unwrap().as_ref().unwrap(),
+        &page.image.as_ref().unwrap().as_ref().unwrap().image,
         &image
     ));
     workspace.close_preview_window();
@@ -5069,7 +5069,7 @@ fn the_preview_window_renders_a_jpeg_from_a_verified_spool() {
     let page = workspace.range_preview.as_ref().unwrap();
     let source = Arc::clone(&page.source);
     let raster = page.raster.expect("JPEG recognized");
-    assert_eq!(raster, super::preview_image::RangedRaster::Jpeg);
+    assert_eq!(raster, uturis_picture::Format::Jpeg);
     assert!(page.image.is_none());
     assert_eq!(page.content.window.bytes, encoded);
     workspace.submit_preview_read(
@@ -5090,7 +5090,8 @@ fn the_preview_window_renders_a_jpeg_from_a_verified_spool() {
         .unwrap()
         .as_ref()
         .expect("spooled JPEG decodes");
-    assert_eq!(image.resolution(), [3, 2]);
+    assert_eq!(image.image.resolution(), [3, 2]);
+    assert_eq!(image.note, None);
     assert_eq!(
         page.source.integrity(),
         arcforge_core::archive::PreviewRangeIntegrity::Verified
@@ -5141,12 +5142,13 @@ fn check_large_ranged_raster(name: &[u8], payload: &[u8]) {
         page.source.integrity(),
         arcforge_core::archive::PreviewRangeIntegrity::Partial
     );
-    let image = page
+    let image = &page
         .image
         .as_ref()
         .unwrap()
         .as_ref()
-        .expect("raster decodes");
+        .expect("raster decodes")
+        .image;
     assert_eq!(
         image.resolution(),
         [2, 3],
@@ -6390,6 +6392,7 @@ pub(crate) fn extraction_report(status: ExtractionStatus) -> ExtractionReport {
         kept_both: Vec::new(),
         changed_names: Vec::new(),
         relative_paths: 0,
+        relative_links: 0,
         outputs: Vec::new(),
         skipped: Vec::new(),
         damage: None,
@@ -12958,6 +12961,7 @@ mod collect;
 mod commands;
 mod context_menus;
 mod copying;
+mod damaged_images;
 mod direct_mode;
 mod disk_drop;
 #[cfg(all(

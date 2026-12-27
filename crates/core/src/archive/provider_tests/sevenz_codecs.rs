@@ -65,7 +65,7 @@ const TEXT_02: &str = "47ef817633a9029e6eacfd99a7ea289f1e0179ee533ef4b699a031072
 
 #[test]
 fn every_filter_and_method_7zip_writes_and_arcforge_reads_extracts_to_its_source() {
-    let cases: [(&str, &str, [&str; 2]); 9] = [
+    let cases: [(&str, &str, [&str; 2]); 12] = [
         (
             "BCJ ARM",
             include_str!("../../../../../tests/fixtures/7zip-26.04-bcj-arm.hex"),
@@ -129,6 +129,24 @@ fn every_filter_and_method_7zip_writes_and_arcforge_reads_extracts_to_its_source
             include_str!("../../../../../tests/fixtures/7zip-26.04-lzma-solid.hex"),
             [TEXT_01, TEXT_02],
         ),
+        (
+            "PPMd",
+            include_str!("../../../../../tests/fixtures/7zip-26.04-ppmd.hex"),
+            [TEXT_01, TEXT_02],
+        ),
+        (
+            "Deflate64",
+            include_str!("../../../../../tests/fixtures/7zip-26.04-deflate64.hex"),
+            [TEXT_01, TEXT_02],
+        ),
+        (
+            "BCJ2",
+            include_str!("../../../../../tests/fixtures/7zip-26.06-bcj2.hex"),
+            [
+                "f45f7ee68974eabee280533bf14f95cb3455284aadd351319e4ee6667db0dbf7",
+                "abac8e9c62f25ec7f6782f11047ef0716e52452f99d0b8aa294da949de939ffe",
+            ],
+        ),
     ];
     for (case, fixture, [first, second]) in cases {
         let archive = sevenz_fixture(fixture);
@@ -148,39 +166,6 @@ fn every_filter_and_method_7zip_writes_and_arcforge_reads_extracts_to_its_source
         .unwrap();
         assert!(preview.crc32_verified, "{case}");
         assert_eq!(sha256(&preview.bytes), second, "{case}");
-    }
-}
-
-#[test]
-fn a_method_arcforge_does_not_decode_is_named_and_the_listing_stays() {
-    for (fixture, method) in [
-        (
-            include_str!("../../../../../tests/fixtures/7zip-26.04-ppmd.hex"),
-            "PPMd",
-        ),
-        (
-            include_str!("../../../../../tests/fixtures/7zip-26.04-deflate64.hex"),
-            "Deflate64",
-        ),
-        (
-            include_str!("../../../../../tests/fixtures/7zip-26.06-bcj2.hex"),
-            "BCJ2",
-        ),
-    ] {
-        let archive = sevenz_fixture(fixture);
-        let snapshot = archive.open();
-        assert!(!snapshot.entries.is_empty(), "{method}");
-        let id = snapshot
-            .entries
-            .iter()
-            .find(|entry| !entry.is_directory && entry.size > 0)
-            .unwrap()
-            .id;
-        let error = snapshot.check_entry(EntryAccess::Extract, id).unwrap_err();
-        assert!(
-            matches!(&error, ArchiveError::Unsupported(reason) if reason.contains(method)),
-            "{method}: {error:?}"
-        );
     }
 }
 

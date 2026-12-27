@@ -47,7 +47,6 @@ dependencies = [
  "anyhow",
  "arcforge-lzma-rust2",
  "flate2",
- "hayro-syntax",
  "lopdf",
  "md-5",
  "ms-pdb",
@@ -55,6 +54,7 @@ dependencies = [
  "ruzstd",
  "sha2",
  "swf",
+ "uturis-hayro-syntax",
 ]
 
 [[package]]
@@ -401,19 +401,6 @@ name = "hayro-jpeg2000"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a290bb5f51468fc428edf8099674e85ce10fdf5257d9b3cc144a3b7eb94f1776"
-
-[[package]]
-name = "hayro-syntax"
-version = "0.10.0"
-dependencies = [
- "hayro-ccitt",
- "hayro-jbig2",
- "hayro-jpeg2000",
- "miniz_oxide 0.8.9",
- "rustc-hash",
- "smallvec",
- "zune-jpeg",
-]
 
 [[package]]
 name = "hybrid-array"
@@ -1091,6 +1078,20 @@ name = "unicode-properties"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "993ad287eb20e8ba755312801cfe1413e0f25d604075863acaddca10b04c1833"
+
+[[package]]
+name = "uturis-hayro-syntax"
+version = "0.10.0"
+source = "git+https://github.com/stokaro/uturis?rev=1d0c60c93c4e2da6953eb9c3a3038af279263d46#1d0c60c93c4e2da6953eb9c3a3038af279263d46"
+dependencies = [
+ "hayro-ccitt",
+ "hayro-jbig2",
+ "hayro-jpeg2000",
+ "miniz_oxide 0.8.9",
+ "rustc-hash",
+ "smallvec",
+ "zune-jpeg",
+]
 
 [[package]]
 name = "uuid"

@@ -391,6 +391,36 @@ pub const PROVIDERS: &[ProviderRecord] = &[
                 features: &["std", "encoder", "lzip", "xz"],
             },
             Dependency {
+                name: "flate2",
+                version: "1.1.11",
+                features: &["zlib-rs", "runtime_detection"],
+            },
+            Dependency {
+                name: "bzip2",
+                version: "0.6.1",
+                features: &["default"],
+            },
+            Dependency {
+                name: "deflate64",
+                version: "0.1.10",
+                features: &[],
+            },
+            Dependency {
+                name: "ppmd-rust",
+                version: "1.5.0",
+                features: &[],
+            },
+            Dependency {
+                name: "ruzstd",
+                version: "0.9.1",
+                features: &["std", "hash"],
+            },
+            Dependency {
+                name: "brotli",
+                version: "9.1.3",
+                features: &["std"],
+            },
+            Dependency {
                 name: "crc32fast",
                 version: "1.5.6",
                 features: &[],
@@ -1394,8 +1424,8 @@ const fn sevenz_codec(id: &'static str, encode: S, note: &'static str) -> CodecR
     }
 }
 
-const SEVENZ_WRITTEN: &str = "Read with up to one BCJ or Delta filter and AES-256. Create writes it, solid or not, encrypted or not, and a save writes it for a block it codes again, keeping the block's filter; 7-Zip reads the output back. Dictionaries are bounded by the memory available.";
-const SEVENZ_READ_ONLY: &str = "Read only, with up to one BCJ or Delta filter and AES-256. A save copies a block in it as it is coded, and codes one it must split again as LZMA2.";
+const SEVENZ_WRITTEN: &str = "Read with any filters and AES-256. Create writes it, solid or not, encrypted or not, and a save writes it for a block it codes again, keeping one BCJ or Delta filter; 7-Zip reads the output back. Dictionaries are bounded by the memory available.";
+const SEVENZ_READ_ONLY: &str = "Read only, with any filters and AES-256. A save copies a block in it as it is coded, and codes one it must split again as LZMA2.";
 
 /// The 7z methods, filters and encryption, against archives 7-Zip wrote,
 /// and ArcForge's own 7z output read back by 7-Zip (#78).
@@ -1423,15 +1453,20 @@ const SEVENZ_EVIDENCE: Evidence = Evidence {
         "tests/fixtures/7zip-26.04-aes-content.hex",
         "tests/fixtures/7zip-26.04-aes-headers.hex",
         "tests/fixtures/7zip-26.04-aes-bcj.hex",
+        "tests/fixtures/sevenz-corpus.txt",
     ],
     tests: &[
         "crates/core/src/archive/provider_tests/sevenz_codecs.rs::every_filter_and_method_7zip_writes_and_arcforge_reads_extracts_to_its_source",
-        "crates/core/src/archive/provider_tests/sevenz_codecs.rs::a_method_arcforge_does_not_decode_is_named_and_the_listing_stays",
+        "crates/core/src/archive/provider_tests/sevenz_coders.rs::every_coder_of_a_7z_block_is_read",
+        "crates/core/src/archive/provider_tests/sevenz_coders.rs::a_damaged_7z_gives_an_error_and_no_other_data",
+        "crates/core/src/archive/provider_tests/sevenz_coders.rs::a_method_that_is_not_read_is_named_and_the_listing_stays",
+        "crates/core/src/archive/provider_tests/sevenz_coders.rs::the_memory_of_a_block_is_that_of_all_its_coders",
         "crates/core/src/archive/provider_tests/sevenz_codecs.rs::encrypted_content_lists_without_a_password_and_reads_with_the_right_one",
         "crates/core/src/archive/provider_tests/sevenz_codecs.rs::an_encrypted_header_needs_the_password_to_list_and_a_wrong_one_is_named",
         "crates/core/src/archive/provider_tests/sevenz_codecs.rs::an_encrypted_bcj_block_decrypts_then_filters",
         "crates/core/src/archive/provider_tests/sevenz_codecs.rs::created_7z_archives_round_trip_in_every_mode",
         "crates/core/src/archive/provider_tests/sevenz_edits.rs::a_solid_block_that_loses_a_file_is_coded_again_with_the_rest",
+        "crates/core/src/archive/provider_tests/sevenz_edits.rs::what_stays_of_a_block_with_other_coders_is_coded_again",
         "crates/core/src/archive/provider_tests/sevenz_edits.rs::a_block_that_keeps_its_files_is_copied_as_it_is_coded",
         "crates/core/src/archive/provider_tests/sevenz_edits.rs::files_from_disk_are_added_and_replace_files_of_a_solid_block",
         "crates/core/src/archive/provider_tests/sevenz_edits.rs::an_encrypted_7z_keeps_its_encryption_and_new_files_take_its_password",
@@ -1611,7 +1646,7 @@ const fn tar_codec(id: &'static str, encode: S, note: &'static str) -> CodecReco
 
 const PACKAGE_LIST: &str = "Every member in one pass, with no entry, metadata, read or time limit: opening shows how much of the file it has read and stops when canceled. Lengths, offsets, alignment and counts are checked before they are used, and a file damaged after its first member lists what comes before the damage, with a warning.";
 const PACKAGE_READ: &str = "Preview and Hash read the member. In a compressed part, the part is decoded from its start to the member, within the preview's read and time limits; a member whose earlier data is over the automatic preview's budget waits for Load Preview. Hash gives the SHA-256 of a member the archive records no check for, marked unconfirmed.";
-const PACKAGE_EXTRACT: &str = "Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; a path outside the destination is left out and two entries with one path stay two entries. Each compressed part is decoded once. Device files, FIFOs and entries without their data are skipped and reported. Package scripts are written as text files and nothing runs them.";
+const PACKAGE_EXTRACT: &str = "Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; a path outside the destination is left out and two entries with one path stay two entries. In a DEB, an RPM and a CPIO that starts Linux, a link to an absolute path is written as a relative link to the same place in the destination. Each compressed part is decoded once. Device files, FIFOs and entries without their data are skipped and reported. Package scripts are written as text files and nothing runs them.";
 const PACKAGE_CREATE: &str = "Read only: a package is made by its system's own tools, which fill in what its package manager checks.";
 const PACKAGE_REWRITE: &str = "Read only: a changed package would no longer match its signature and its package manager's checks.";
 const ARCHIVE_CREATE: &str =
@@ -3532,7 +3567,7 @@ pub const RECORDS: &[FormatRecord] = &[
                     O::ReadStream,
                     S::Partial,
                     SEVENZ_PROVIDER,
-                    "Copy, LZMA, LZMA2, BZip2 and Deflate, each with up to one BCJ (x86, ARM, ARM Thumb, ARM64, PowerPC, SPARC, IA-64, RISC-V) or Delta filter, in one packed stream, AES-256 encrypted or not. PPMd, Deflate64, BCJ2 and other methods are listed and named when a read needs them. Preview checks the member CRC and bounds the output, solid prefix, and filter lookahead; an automatic preview whose prefix, lookahead, packed bytes or header are over its budget waits for Load Preview.",
+                    "Copy, LZMA, LZMA2, BZip2, Deflate, Deflate64, PPMd, Zstandard and Brotli, one or more of them in a row, with BCJ2, BCJ (x86, ARM, ARM Thumb, ARM64, PowerPC, SPARC, IA-64, RISC-V), Delta, Swap2 and Swap4 filters, AES-256 encrypted or not. LZ4, LZ5, Lizard and other methods are listed and named when a read needs them. Preview checks the member CRC and bounds the output, solid prefix, and filter lookahead; an automatic preview whose prefix, lookahead, packed bytes or header are over its budget waits for Load Preview.",
                 ),
                 &SEVENZ_EVIDENCE,
             ),
@@ -3594,7 +3629,7 @@ pub const RECORDS: &[FormatRecord] = &[
                     F::SolidStreams,
                     S::Partial,
                     &[],
-                    "Reads solid blocks of one packed stream, keeping decoder and filter state across members; creates solid blocks of up to 256 MiB; a save codes a block again when it loses or replaces a file, or when changing its encryption.",
+                    "Reads solid blocks, keeping decoder and filter state across members; creates solid blocks of up to 256 MiB; a save codes a block again when it loses or replaces a file, or when changing its encryption.",
                 )
             },
             feature(
@@ -3622,6 +3657,10 @@ pub const RECORDS: &[FormatRecord] = &[
             sevenz_codec("lzma2", S::Partial, SEVENZ_WRITTEN),
             sevenz_codec("bzip2", S::Unsupported, SEVENZ_READ_ONLY),
             sevenz_codec("deflate", S::Unsupported, SEVENZ_READ_ONLY),
+            sevenz_codec("deflate64", S::Unsupported, SEVENZ_READ_ONLY),
+            sevenz_codec("ppmd", S::Unsupported, SEVENZ_READ_ONLY),
+            sevenz_codec("zstd", S::Unsupported, SEVENZ_READ_ONLY),
+            sevenz_codec("brotli", S::Unsupported, SEVENZ_READ_ONLY),
         ],
         pending: &[],
         boundary: "Built into the shared Rust engine. See [7z support](sevenz.md) for the method and filter matrix, reproduction and limits.",
@@ -3941,7 +3980,7 @@ pub const RECORDS: &[FormatRecord] = &[
             package_codec("lzw", "Unix compress around the CPIO."),
             package_codec("lzss", "SZDD around the CPIO."),
         ],
-        boundary: "One archive. Archives one after another in a file, as in a Linux initramfs, list the first, with a warning.",
+        boundary: "All archives of a file that has several, one after the other, as an image that starts Linux does, also when only some of them are compressed. The last file with a path is extracted, and data after the archives that is no CPIO gives a warning. See [Packages](packages.md#images-that-start-linux).",
     ),
     package!(
         PackageFormat::Aar,

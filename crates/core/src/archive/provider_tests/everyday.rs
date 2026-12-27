@@ -15,7 +15,12 @@ const CORPUS: &str = include_str!("../../../../../tests/fixtures/everyday-corpus
 
 /// The archive `name` of the corpus.
 pub(in crate::archive) fn corpus(name: &str) -> Vec<u8> {
-    let hex = CORPUS
+    packed(CORPUS, name)
+}
+
+/// The file `name` of a corpus: lines of a name and packed data.
+pub(super) fn packed(corpus: &str, name: &str) -> Vec<u8> {
+    let hex = corpus
         .lines()
         .find_map(|line| line.strip_prefix(name)?.strip_prefix(' '))
         .unwrap_or_else(|| panic!("{name} is not in the corpus"));
@@ -38,7 +43,7 @@ fn on_disk(name: &str) -> TempArchive {
     file
 }
 
-fn extract_all(file: &TempArchive) -> ExtractionReport {
+pub(super) fn extract_all(file: &TempArchive) -> ExtractionReport {
     extract_archive(
         &file.open(),
         &ExtractionSelection::All,
@@ -1249,4 +1254,430 @@ fn a_link_to_a_name_with_a_colon_is_created() {
         written(&file),
         pairs(&[("a:b.txt", "data"), ("link", "-> a:b.txt")])
     );
+}
+
+/// What an image that starts Linux holds, whatever the order of its archives.
+/// `release` is the text of the file that two of them have.
+#[cfg(unix)]
+fn start_image(release: &str) -> Vec<(String, String)> {
+    pairs(&[
+        ("bin", "-> usr/bin"),
+        ("etc", "/"),
+        ("etc/release", release),
+        ("four", "a link of the last\n"),
+        ("init", "#!/bin/sh\n"),
+        ("kernel", "/"),
+        ("kernel/x86", "/"),
+        ("kernel/x86/microcode", "/"),
+        ("kernel/x86/microcode/AuthenticAMD.bin", "amd\n"),
+        ("kernel/x86/microcode/GenuineIntel.bin", "intel\n"),
+        ("one", "a link of the first\n"),
+        ("three", "a link of the last\n"),
+        ("two", "a link of the first\n"),
+        ("usr", "/"),
+        ("usr/bin", "/"),
+        ("usr/bin/tool", "tool\n"),
+    ])
+}
+
+/// Linux unpacks all archives of the image, one after the other, so the last
+/// file with a name stays (#1117).
+#[test]
+fn all_archives_of_an_image_that_starts_linux_are_listed_and_the_last_file_wins() {
+    for (name, compression, release) in [
+        ("initrd.img", "None, gzip", "main\n"),
+        ("initrd-late.img", "gzip, None, XZ", "early\n"),
+    ] {
+        let file = on_disk(name);
+        let snapshot = file.open();
+        assert_eq!(snapshot.capabilities().format.id, "cpio", "{name}");
+        let detail = |label| detail(&snapshot, label).unwrap();
+        assert_eq!(detail("Archives"), "3, one after the other");
+        assert_eq!(detail("Compression"), compression, "{name}");
+        // A folder that comes again is no second item to choose from.
+        let warned: Vec<_> = (snapshot.entries.iter())
+            .filter(|entry| !entry.warnings.is_empty())
+            .map(|entry| entry.name.display.as_str())
+            .collect();
+        assert_eq!(warned, ["etc/release"], "{name}");
+        let report = extract_all(&file);
+        assert!(report.is_complete(), "{name}: {report:?}");
+        assert!(report.warnings.is_empty(), "{name}: {:?}", report.warnings);
+        assert_eq!(report.relative_links, 1, "{name}");
+        // Only the file that comes twice was left out, and no folder.
+        assert_eq!(
+            skipped(&report),
+            [("etc/release", SkipReason::Superseded)],
+            "{name}"
+        );
+        #[cfg(unix)]
+        assert_eq!(written(&file), start_image(release), "{name}");
+        #[cfg(not(unix))]
+        let _ = release;
+    }
+}
+
+/// Linux writes through a link of the archive. The list has the path where the file
+/// ends, so an extraction does not have to.
+#[test]
+fn a_file_below_a_link_of_an_image_is_where_the_link_leads() {
+    let file = on_disk("initrd-links.img");
+    let snapshot = file.open();
+    let named = |name: &str| {
+        let entry = (snapshot.entries.iter()).find(|entry| entry.name.display == name);
+        entry.unwrap_or_else(|| panic!("no {name}"))
+    };
+    for (name, stored) in [("usr/bin/new", "bin/new"), ("usr/more", "etc/up/more")] {
+        let details = entry_properties(&snapshot, named(name)).format_details;
+        let shown = details.iter().find(|detail| detail.label == "Stored as");
+        assert_eq!(shown.map(|detail| detail.value.as_str()), Some(stored));
+    }
+    let report = extract_all(&file);
+    assert!(report.is_complete(), "{report:?}");
+    assert!(report.changed_names.is_empty() && report.skipped.is_empty());
+    let out = file.directory.join("out");
+    assert_eq!(fs::read(out.join("usr/bin/new")).unwrap(), b"new\n");
+    assert_eq!(fs::read(out.join("usr/more")).unwrap(), b"more\n");
+    #[cfg(unix)]
+    assert_eq!(fs::read(out.join("bin/new")).unwrap(), b"new\n");
+}
+
+#[test]
+fn what_follows_the_archives_of_an_image_is_told() {
+    let bytes = corpus("initrd.img");
+    let whole = on_disk("initrd.img").open().entries.len();
+    let gzip = |data: &[u8]| {
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        encoder.write_all(data).unwrap();
+        encoder.finish().unwrap()
+    };
+    // Linux itself can have settings there. No text is an archive, and neither is
+    // packed data without one.
+    for more in [
+        b"\0\0\0\0#BOOTCONFIG\n".to_vec(),
+        b"init=/bin/sh quiet, and a text that is as long as a header\n".repeat(20),
+        b"]\0\0\x80\0 looks like LZMA to Linux".to_vec(),
+        b"BZh is how bzip2 starts, and a digit from 1 to 9 follows".to_vec(),
+        gzip(b"only a text"),
+    ] {
+        let file = TempArchive::new(&[&bytes[..], &more].concat());
+        let snapshot = file.open();
+        assert_eq!(snapshot.entries.len(), whole);
+        let warnings = ["Data that is not part of the archive follows its end."];
+        assert_eq!(snapshot.warnings, warnings);
+        let report = extract_all(&file);
+        assert!(report.is_complete(), "{report:?}");
+        assert_eq!(report.warnings, warnings);
+    }
+    // The last archive is cut off. The files of the others are there, and the
+    // extraction says that some can be missing.
+    let start = bytes.windows(3).rposition(|bytes| bytes == [0x1f, 0x8b, 8]);
+    let start = start.unwrap();
+    let plain = corpus("root-links.cpio");
+    for rest in [
+        bytes[start..bytes.len() - 60].to_vec(),
+        plain[..150].to_vec(),
+        gzip(&plain[..150]),
+    ] {
+        let file = TempArchive::new(&[&bytes[..start], &rest].concat());
+        let snapshot = file.open();
+        let two = |entry: &ArchiveEntry| entry.name.display == "two";
+        assert!(snapshot.entries.iter().any(two));
+        let report = extract_all(&file);
+        assert!(!report.is_complete(), "{report:?}");
+        assert!(report.archive_damage.is_some());
+    }
+}
+
+/// The formats in which an archive can follow the first one of an image, and how many
+/// bytes of a file say which one it is.
+const NEXT: [(&str, &str, usize); 8] = [
+    ("gz", "gzip", 2),
+    ("bz2", "bzip2", 4),
+    ("xz", "XZ", 6),
+    ("zst", "Zstandard", 4),
+    ("lz4", "LZ4", 4),
+    ("legacy.lz4", "LZ4", 4),
+    ("lzma", "LZMA", 13),
+    ("lzo", "LZO", 4),
+];
+
+/// The files and folders of each of them.
+const NEXT_FILES: usize = 6;
+
+/// Open an image with an archive and `rest` behind it. Returns how many files the
+/// rest has, the warnings of the list, and what an extraction says of damage.
+fn behind_an_archive(rest: &[u8]) -> (usize, Vec<String>, Option<String>) {
+    let first = first_archive();
+    let alone = TempArchive::new(&first).open().entries.len();
+    let snapshot = TempArchive::new(&[&first[..], rest].concat()).open();
+    (
+        snapshot.entries.len() - alone,
+        snapshot.warnings.clone(),
+        snapshot.session.extraction_damage(),
+    )
+}
+
+const OTHER_DATA: &str = "Data that is not part of the archive follows its end.";
+
+fn unread(format: &str) -> String {
+    format!(
+        "hat follows archive 1 looks like {format} and cannot be read, so files can be missing."
+    )
+}
+
+#[test]
+fn an_archive_behind_another_is_read_or_missed() {
+    for (suffix, format, _) in NEXT {
+        let next = corpus(&format!("next.{suffix}"));
+        let missed = (0, vec![format!("W{}", unread(format))]);
+        let (files, warnings, damage) = behind_an_archive(&next);
+        // ArcForge does not read LZO.
+        if format == "LZO" {
+            assert_eq!((files, warnings), missed);
+            assert!(damage.is_some());
+        } else {
+            assert_eq!(
+                (files, warnings, damage),
+                (NEXT_FILES, vec![], None),
+                "{suffix}"
+            );
+        }
+        // Nothing of it can be read.
+        let bytes = [&first_archive()[..], &next[..20]].concat();
+        let file = TempArchive::new(&bytes);
+        assert_eq!(file.open().warnings, missed.1, "{suffix}");
+        let report = extract_all(&file);
+        assert!(!report.is_whole(), "{suffix}");
+        let damage = format!("The archive is damaged: w{}", unread(format));
+        assert_eq!(report.archive_damage, Some(damage), "{suffix}");
+        // A stream without an archive.
+        let file =
+            TempArchive::new(&[&first_archive()[..], &corpus(&format!("text.{suffix}"))].concat());
+        let report = extract_all(&file);
+        assert_eq!(report.is_whole(), format != "LZO", "{suffix}");
+        if format != "LZO" {
+            assert_eq!(file.open().warnings, [OTHER_DATA], "{suffix}");
+            assert!(
+                report.warnings.iter().any(|note| note == OTHER_DATA),
+                "{suffix}"
+            );
+        }
+    }
+}
+
+/// The files of an archive can be archives too, such as the parts of the kernel. A
+/// damaged header in front of them is what is told.
+#[test]
+fn a_damaged_plain_archive_is_told_as_one() {
+    let mut damaged = small_archive("lost");
+    damaged[0] ^= 1;
+    let rest = [damaged, corpus("next.gz")].concat();
+    let (_, warnings, _) = behind_an_archive(&rest);
+    assert_eq!(warnings, [format!("W{}", unread("CPIO"))]);
+}
+
+fn first_archive() -> Vec<u8> {
+    corpus("root-links.cpio")
+}
+
+/// A window that no computer has room for is no reason to refuse the archives before
+/// it, whether it is in the first frame or in a later one.
+#[test]
+fn a_window_of_two_terabytes_behind_an_archive_is_told() {
+    // No size, no check, and the largest window there is, before an empty block.
+    let frame = b"\x28\xb5\x2f\xfd\x00\xf8\x01\x00\x00";
+    let (files, warnings, damage) = behind_an_archive(frame);
+    assert_eq!(
+        (files, warnings),
+        (0, vec![format!("W{}", unread("Zstandard"))])
+    );
+    assert!(damage.is_some());
+    let next = [&corpus("next.zst")[..], frame].concat();
+    let (files, _, damage) = behind_an_archive(&next);
+    assert_eq!(files, NEXT_FILES);
+    assert!(damage.is_some());
+}
+
+/// An archive with one file.
+fn small_archive(name: &str) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for (name, mode, data) in [(name, 0o100_644, &b"data\n"[..]), ("TRAILER!!!", 0, b"")] {
+        let fields = [
+            1,
+            mode,
+            0,
+            0,
+            1,
+            0,
+            data.len(),
+            0,
+            0,
+            0,
+            0,
+            name.len() + 1,
+            0,
+        ];
+        bytes.extend(b"070701");
+        for field in fields {
+            bytes.extend(format!("{field:08x}").bytes());
+        }
+        bytes.extend(name.bytes().chain([0]));
+        bytes.resize(bytes.len().next_multiple_of(4), 0);
+        bytes.extend(data);
+        bytes.resize(bytes.len().next_multiple_of(4), 0);
+    }
+    bytes
+}
+
+/// What an image has must not depend on which of its parts are packed, and how. Each
+/// file of each archive is listed, or the extraction says that some can be missing.
+#[test]
+fn the_parts_of_an_image_are_found_however_they_are_packed() {
+    use crate::archive::stream::{CompressWriter, StreamFormat, StreamWriteOptions};
+    let formats = [
+        None,
+        Some(StreamFormat::Gzip),
+        Some(StreamFormat::Xz),
+        Some(StreamFormat::Zstd),
+    ];
+    let pack = |format: Option<StreamFormat>, data: &[u8]| {
+        let Some(format) = format else {
+            return data.to_vec();
+        };
+        let options = StreamWriteOptions { format, level: 1 };
+        let mut writer = CompressWriter::new(&options, Vec::new(), None).unwrap();
+        writer.write_all(data).unwrap();
+        writer.finish().unwrap()
+    };
+    // Each part with what to call it, and the file that it has.
+    let parts = |file: &'static str| {
+        let contents = [
+            ("archive", small_archive(file), Some(file)),
+            ("empty", Vec::new(), None),
+            ("zeros", vec![0; 512], None),
+            ("text", b"a text and no archive\n".repeat(30), None),
+        ];
+        let mut parts = Vec::new();
+        for (what, data, file) in &contents {
+            for format in formats {
+                let name = format!("{} {what}", format.map_or("raw", StreamFormat::name));
+                parts.push((name, pack(format, data), *file));
+            }
+        }
+        parts
+    };
+    let (seconds, thirds) = (parts("second"), parts("third"));
+    let none = ("nothing".to_owned(), Vec::new(), None);
+    for first in &parts("first")[..formats.len()] {
+        for second in &seconds {
+            for third in thirds.iter().chain([&none]) {
+                let all = [first, second, third];
+                let what = all.map(|part| part.0.as_str()).join(", ");
+                let file = TempArchive::new(&all.map(|part| &part.1[..]).concat());
+                let snapshot = file.open();
+                let listed = |name| {
+                    let mut entries = snapshot.entries.iter();
+                    entries.any(|entry| entry.name.display == name)
+                };
+                let complete = all.iter().filter_map(|part| part.2).all(listed);
+                let damage = snapshot.session.extraction_damage();
+                assert!(
+                    complete || damage.is_some(),
+                    "{what}: {:?}",
+                    snapshot.warnings
+                );
+                if what.contains("text") {
+                    assert!(!snapshot.warnings.is_empty(), "{what}");
+                } else {
+                    assert!(
+                        complete && snapshot.warnings.is_empty(),
+                        "{what}: {damage:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Change one bit of the second archive, in every byte. Its files are listed then, or
+/// the extraction says that some can be missing. Where a stream has no check, a name
+/// can change without a trace.
+#[test]
+fn no_changed_bit_hides_an_archive_behind_another() {
+    for (suffix, _, signature) in NEXT {
+        let next = corpus(&format!("next.{suffix}"));
+        for at in 0..next.len() {
+            let mut changed = next.clone();
+            changed[at] ^= 1 << (at % 8);
+            let (files, warnings, damage) = behind_an_archive(&changed);
+            let told = damage.is_some() || at < signature && warnings == [OTHER_DATA];
+            assert!(
+                files >= NEXT_FILES || told,
+                "{suffix} at {at}: {files} {warnings:?}"
+            );
+        }
+    }
+    // The same without a stream. A name or a time can change without a trace.
+    let next = first_archive();
+    let files = TempArchive::new(&next).open().entries.len();
+    for at in (0..next.len()).step_by(3) {
+        let mut changed = next.clone();
+        changed[at] ^= 1 << (at % 8);
+        let (found, _, damage) = behind_an_archive(&changed);
+        assert!(found >= files || damage.is_some(), "{at}: {found}");
+    }
+}
+
+/// In a package and in the image of a disk with Linux, a link to `/usr` leads to
+/// the `usr` that is next to it. It is written as a relative link to the same place
+/// below the destination (#1117).
+#[test]
+fn a_link_from_the_top_of_a_file_system_is_written_as_a_relative_link() {
+    for name in [
+        "root-links.squashfs",
+        "root-links.cramfs",
+        "root-links.ext2",
+        "root-links.deb",
+        "root-links.rpm",
+    ] {
+        let file = on_disk(name);
+        let report = extract_all(&file);
+        // Out of the destination is still out.
+        assert_eq!(
+            skipped(&report),
+            [("etc/out", SkipReason::LinkTargetOutside)],
+            "{name}"
+        );
+        assert_eq!(
+            (report.links_created, report.relative_links),
+            (5, 4),
+            "{name}"
+        );
+        #[cfg(unix)]
+        {
+            let links: Vec<_> = written(&file)
+                .into_iter()
+                .filter(|(_, shown)| shown.starts_with("-> "))
+                .collect();
+            assert_eq!(
+                links,
+                pairs(&[
+                    ("bin", "-> usr/bin"),
+                    ("etc/mtab", "-> ../proc/mounts"),
+                    ("etc/top", "-> .."),
+                    ("usr/bin/same", "-> tool"),
+                    ("usr/sbin/start", "-> ../bin/tool"),
+                ]),
+                "{name}"
+            );
+            let out = file.directory.join("out");
+            assert_eq!(fs::read(out.join("usr/sbin/start")).unwrap(), b"tool\n");
+        }
+    }
+    // Any other archive can be of a folder, so such a link leads to the computer.
+    let file = on_disk("root-links.cpio");
+    let report = extract_all(&file);
+    assert_eq!((report.links_created, report.relative_links), (1, 0));
+    assert_eq!(report.left_out(), 5);
 }

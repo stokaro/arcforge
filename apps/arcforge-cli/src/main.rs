@@ -1855,6 +1855,11 @@ fn preview_text(preview: &ExtractionPreview) -> String {
                 ExtractionTimeAction::Restore { utc_seconds } => {
                     format!("restore modification time (Unix second {utc_seconds} UTC)")
                 }
+                ExtractionTimeAction::RestoreLocal { utc_seconds } => {
+                    format!(
+                        "restore modification time (Unix second {utc_seconds} UTC, if the archive has the local time of this computer)"
+                    )
+                }
                 ExtractionTimeAction::Unsupported { .. } => {
                     "directory modification time unsupported on this platform".to_owned()
                 }
@@ -2200,6 +2205,13 @@ fn placement_lines(report: &ExtractionReport) -> String {
         text.push_str(&changed_name_line(name));
     }
     text.push_str(&relative_line(report.relative_paths, "destination"));
+    if report.relative_links > 0 {
+        let _ = writeln!(
+            text,
+            "Links made relative to the destination: {} (their targets start at the top of a file system)",
+            report.relative_links
+        );
+    }
     for skipped in &report.skipped {
         let _ = writeln!(
             text,
@@ -3585,6 +3597,7 @@ mod tests {
                 kept_both: Vec::new(),
                 changed_names: Vec::new(),
                 relative_paths: 0,
+                relative_links: 0,
                 outputs: Vec::new(),
                 skipped: Vec::new(),
                 damage: None,
@@ -3641,6 +3654,7 @@ mod tests {
             kept_both: Vec::new(),
             changed_names: Vec::new(),
             relative_paths: 0,
+            relative_links: 0,
             outputs: Vec::new(),
             skipped: Vec::new(),
             damage: None,
@@ -3691,6 +3705,7 @@ mod tests {
             kept_both: Vec::new(),
             changed_names: Vec::new(),
             relative_paths: 0,
+            relative_links: 0,
             outputs: Vec::new(),
             skipped: Vec::new(),
             damage: None,

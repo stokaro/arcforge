@@ -157,6 +157,10 @@ impl<R: Read> Decrypted<R> {
         })
     }
 
+    pub(super) fn into_inner(self) -> R {
+        self.input
+    }
+
     /// Decrypt the next blocks. `false` at the end of the input.
     fn fill(&mut self) -> io::Result<bool> {
         // Keep what was read when the input fails and is read again.

@@ -623,7 +623,8 @@ ArcForge's own, written from the
 bytes decoded for another file count toward the corresponding budgets.
 The CramFS checksum consumes read time and a temporary buffer. Listing
 a large file does not use up the metadata allowance on its contents.
-Links follow the extraction link policy. ArcForge shows devices, sockets
+Links follow the extraction [link policy](zip-browser.md#links): one to an
+absolute path is written as a relative link to the same place in the destination. ArcForge shows devices, sockets
 and FIFOs without creating any of them. Ownership and mode bits are
 informational. A name with a colon or a backslash is written as it is on
 macOS and Linux. Windows cannot hold it, so extraction writes `_` for each of
