@@ -401,7 +401,7 @@ pub(super) fn validate_guessed_report(value: &Value) -> Result<()> {
         && report["unread"] == 0
         && report["detail"].as_str().is_some_and(|detail| {
             detail.contains(GUESSED_OUTPUT)
-                && detail.contains("1 name is in an encoding that the archive does not say. It was read as CP437 (DOS).")
+                && detail.contains("The archive does not specify the encoding for 1 filename. ArcForge used CP437 (DOS).")
         })
     {
         Ok(())

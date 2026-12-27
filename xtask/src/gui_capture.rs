@@ -7293,7 +7293,7 @@ mod tests {
                 "question": "Extraction complete", "kind": "information",
                 "files_written": 2, "unread": 0, "default_button": "Done",
                 "actions": ["Copy destination", "Choose encoding…"],
-                "detail": "Postcards-extracted\n1 name is in an encoding that the archive does not say. It was read as CP437 (DOS)."
+                "detail": "Postcards-extracted\nThe archive does not specify the encoding for 1 filename. ArcForge used CP437 (DOS)."
             }
         });
         validate_alert_state(&good, scene).unwrap();

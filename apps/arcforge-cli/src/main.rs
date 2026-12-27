@@ -1939,22 +1939,31 @@ fn relative_line(paths: u64, place: &str) -> String {
     }
 }
 
-/// Names that ArcForge had to guess, with one of them and the way to another
-/// choice.
+/// Show which names were used, within the same limit as the name preview.
 fn guessed_line(names: &[GuessedName]) -> String {
-    let (Some(text), Some(first)) = (guessed_names_text(names), names.first()) else {
+    use std::fmt::Write;
+    let Some(mut text) = guessed_names_text(names) else {
         return String::new();
     };
-    let choice = if names.iter().all(|name| name.two_names) {
-        "'afc names preview' shows both, and --entry-name chooses one."
-    } else {
-        "To read them in another encoding, extract again with --filename-encoding."
-    };
-    format!(
-        "{text} The first is {}. {choice}\n",
-        escape_display(&first.path)
-    )
+    text.push('\n');
+    for name in names.iter().take(LISTED_NAMES) {
+        let _ = writeln!(text, "Used “{}”.", escape_display(&name.path));
+    }
+    if names.len() > LISTED_NAMES {
+        let _ = writeln!(text, "And {} more.", names.len() - LISTED_NAMES);
+    }
+    if names.iter().any(|name| name.two_names) {
+        text.push_str(
+            "Run 'afc names preview' to see both names and use --entry-name to choose one.\n",
+        );
+    }
+    if names.iter().any(|name| !name.two_names) {
+        text.push_str("To change the encoding, extract again with --filename-encoding.\n");
+    }
+    text
 }
+
+const LISTED_NAMES: usize = 10;
 
 /// The path in the archive, the new path, and why the first cannot be used.
 fn changed_name_line(name: &ChangedName) -> String {
@@ -1982,7 +1991,6 @@ fn names_hint(
     (options, limits): (&ExtractionOptions, &ExtractionLimits),
     cancel: &CancellationToken,
 ) -> Option<String> {
-    const LISTED: usize = 10;
     if options.names == NameChoice::Change {
         return None;
     }
@@ -2004,13 +2012,13 @@ fn names_hint(
         return None;
     }
     let mut text = String::new();
-    for name in preview.changed_names.iter().take(LISTED) {
+    for name in preview.changed_names.iter().take(LISTED_NAMES) {
         text.push_str(&changed_name_line(name));
     }
     if let Some(more) = preview
         .changed_names
         .len()
-        .checked_sub(LISTED)
+        .checked_sub(LISTED_NAMES)
         .filter(|&more| more > 0)
     {
         text.push_str(&format!("And {more} more.\n"));
@@ -3507,6 +3515,24 @@ mod tests {
     use super::*;
     use arcforge_core::archive::DownloadMarkOutcome;
     use arcforge_core::archive::IncompleteExtractionEntry;
+
+    #[test]
+    fn guessed_filenames_are_listed_up_to_the_preview_limit() {
+        let names = (0..12)
+            .map(|index| GuessedName {
+                entry_id: index,
+                path: format!("item-{index}.txt"),
+                encoding: Some(arcforge_core::archive::FilenameEncoding::Cp437),
+                two_names: false,
+            })
+            .collect::<Vec<_>>();
+        let line = guessed_line(&names);
+        assert!(line.contains("item-9.txt"), "{line}");
+        assert!(!line.contains("item-10.txt"));
+        assert!(line.contains("And 2 more."), "{line}");
+        assert!(line.contains("--filename-encoding"));
+        assert!(guessed_line(&[]).is_empty());
+    }
 
     #[test]
     fn editor_saved_requires_the_completed_digest_and_ignores_ordinary_files() {

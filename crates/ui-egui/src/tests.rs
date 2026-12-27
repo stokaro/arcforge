@@ -420,7 +420,7 @@ fn filename_surfaces_paint_opaque_theme_backgrounds() {
         };
         assert_surface(
             &mut workspace,
-            "1 filename is in an encoding that the archive does not say. The list shows a guess.",
+            "ArcForge had to choose how to read 1 filename.",
             24.0,
         );
         workspace.preview_filename_choice(
@@ -641,7 +641,7 @@ fn an_extraction_asks_nothing_about_names_and_offers_another_encoding() {
     let alert = shown(&mut workspace, &report);
     assert!(
         alert.detail.contains(
-            "1 name is in an encoding that the archive does not say. It was read as CP437"
+            "The archive does not specify the encoding for 1 filename. ArcForge used CP437"
         ),
         "{}",
         alert.detail

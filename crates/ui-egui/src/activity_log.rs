@@ -440,6 +440,9 @@ fn extraction_lines(report: &ExtractionReport, secret_names: bool) -> Vec<String
     bounded(&mut lines, report.changed_names.iter(), |name| {
         format!("New name: {}", super::extract_into::changed_name_line(name))
     });
+    bounded(&mut lines, report.guessed_names.iter(), |name| {
+        format!("Used “{}”.", escape_display(&name.path))
+    });
     bounded(&mut lines, report.skipped.iter(), |output| {
         format!(
             "Skipped: {} ({})",
@@ -825,5 +828,27 @@ impl ArchiveWorkspace {
             super::preferences::Change::ActivityRetention(retention),
             context,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use arcforge_core::archive::{FilenameEncoding, GuessedName};
+
+    #[test]
+    fn guessed_filenames_in_activity_respect_the_archive_privacy_setting() {
+        let mut report = crate::tests::extraction_report(ExtractionStatus::Completed);
+        report.guessed_names = vec![GuessedName {
+            entry_id: 0,
+            path: "S¢ren.txt".into(),
+            encoding: Some(FilenameEncoding::Cp437),
+            two_names: false,
+        }];
+        let public = extraction_lines(&report, false).join("\n");
+        assert!(public.contains("S¢ren.txt"), "{public}");
+        let hidden = extraction_lines(&report, true).join("\n");
+        assert!(!hidden.contains("S¢ren.txt"), "{hidden}");
+        assert!(hidden.contains("CP437"), "{hidden}");
     }
 }

@@ -3202,8 +3202,9 @@ never stops because of that and asks nothing
 ([#1156](https://github.com/stokaro/arcforge/issues/1156)):
 
 - Files get the names that the list shows. The report says how many names were
-  guessed and in which encoding they were read, and `guessed_names` in JSON has
-  each of them. To read them in another one, use **Choose Encoding…** in the
+  guessed and which encoding ArcForge used. The CLI lists the first ten names,
+  and `guessed_names` in JSON has them all. Activity lists up to 500 names
+  unless the archive hides its filenames. To change the encoding, use **Choose Encoding…** in the
   result or **Filename Encoding…**, or extract again with `--filename-encoding`.
 - A name with bytes that no guess fits is taken as the list shows it, for example
   `caf\xe9.txt`.

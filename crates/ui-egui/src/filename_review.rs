@@ -863,9 +863,9 @@ impl ArchiveWorkspace {
                 ui.horizontal_wrapped(|ui| {
                     if unresolved != 0 {
                         ui.label(if unresolved == 1 {
-                            "1 filename is in an encoding that the archive does not say. The list shows a guess.".to_owned()
+                            "ArcForge had to choose how to read 1 filename.".to_owned()
                         } else {
-                            format!("{unresolved} filenames are in an encoding that the archive does not say. The list shows a guess.")
+                            format!("ArcForge had to choose how to read {unresolved} filenames.")
                         });
                     }
                     if preferences.active {

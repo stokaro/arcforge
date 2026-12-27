@@ -908,7 +908,7 @@ fn a_streamed_tar_goes_on_after_a_name_in_an_unknown_encoding() {
     } else {
         assert_eq!(guessed[0]["path"], "caf\u{398}.txt");
         assert!(
-            text.contains("1 name is in an encoding that the archive does not say. It was read as CP437 (DOS). The first is caf\u{398}.txt."),
+            text.contains("The archive does not specify the encoding for 1 filename. ArcForge used CP437 (DOS).\nUsed “caf\u{398}.txt”."),
             "{text}"
         );
     }

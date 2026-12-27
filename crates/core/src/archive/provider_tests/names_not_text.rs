@@ -178,7 +178,7 @@ fn a_zip_without_an_encoding_is_extracted_with_the_shown_names() {
     );
     assert_eq!(
         guessed_names_text(&report.guessed_names).unwrap(),
-        "2 names are in an encoding that the archive does not say. They were read as CP437 (DOS)."
+        "The archive does not specify the encoding for 2 filenames. ArcForge used CP437 (DOS)."
     );
     // The names are not to be changed, so the user has to say what they are.
     let strict = ExtractionOptions {

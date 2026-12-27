@@ -613,7 +613,7 @@ impl ArchiveWorkspace {
             values.on_off(
                 key::METADATA,
                 PresetSetting::PreserveMetadata,
-                "Files get the times and permissions of the archive anyway. On restores the exact permissions and reports what the disk cannot store.",
+                "By default, the system limits the permissions restored from the archive. Turn this on to restore exact permissions and report any metadata the disk cannot store.",
                 |values| &mut values.preserve_metadata,
             ),
             values

@@ -1492,18 +1492,16 @@ pub fn guessed_names_text(names: &[GuessedName]) -> Option<String> {
     let (two_names, unknown): (Vec<_>, Vec<_>) = names.iter().partition(|name| name.two_names);
     let mut text = Vec::new();
     if let Some(first) = unknown.first() {
-        let (names_are, they) = match unknown.len() {
-            1 => ("1 name is".to_owned(), "It was"),
-            count => (format!("{count} names are"), "They were"),
-        };
+        let count = unknown.len();
+        let noun = if count == 1 { "filename" } else { "filenames" };
         let how = match first.encoding {
             Some(encoding) if unknown.iter().all(|name| name.encoding == first.encoding) => {
-                format!("read as {}", encoding.codec().label)
+                format!("ArcForge used {}.", encoding.codec().label)
             }
-            _ => "written as the list shows them".to_owned(),
+            _ => "ArcForge used the names shown in the list.".to_owned(),
         };
         text.push(format!(
-            "{names_are} in an encoding that the archive does not say. {they} {how}."
+            "The archive does not specify the encoding for {count} {noun}. {how}"
         ));
     }
     match two_names.len() {
