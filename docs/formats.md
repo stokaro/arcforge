@@ -1491,7 +1491,7 @@ Epic #6 row: Install4j. Provider: `installers-rs`. Installers of versions 7, 10 
 
 ### ISO 9660 image (`iso9660`)
 
-Epic #6 row: ISO-9660/Joliet/Rock Ridge/UDF. Provider: `disk-images-rs`. Also: joliet, rock ridge. ISO 9660 with Joliet, the ISO 9660:1999 descriptor, Rock Ridge names, modes, owners, times, links, devices and relocated directories, zisofs and multi-extent files. No interleaved or Rock Ridge sparse files; associated files are not listed. Boot images and the partition tables of a hybrid image are views under Open As. ISO writing needs its own decision. See [Disk images](disk-images.md#optical-images-106).
+Epic #6 row: ISO-9660/Joliet/Rock Ridge/UDF. Provider: `disk-images-rs`. Also: joliet, rock ridge. ISO 9660 with Joliet, the ISO 9660:1999 descriptor, Rock Ridge names, modes, owners, times, links, devices and relocated directories, zisofs and multi-extent files. A Rock Ridge name that is not UTF-8 needs an encoding. Interleaved and Rock Ridge sparse files are marked and not read; associated files are not listed. Boot images, the partition tables of a hybrid image and other file systems of the disc are views under Open As. ISO writing needs its own decision. See [Disk images](disk-images.md#optical-images-106).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -1522,7 +1522,7 @@ Epic #6 row: ISO-9660/Joliet/Rock Ridge/UDF. Provider: `disk-images-rs`. Also: j
 
 ### UDF image (`udf`)
 
-Epic #6 row: ISO-9660/Joliet/Rock Ridge/UDF. Provider: `disk-images-rs`. UDF 1.02 to 2.60 on type 1 partitions and the UDF 2.50 metadata partition, with short and long allocation descriptors, embedded data and symbolic links. No virtual (VAT) or sparable partitions, ICB strategy 4096 or extended allocation descriptors. A bridge disc opens its UDF tree. See [Disk images](disk-images.md#optical-images-106).
+Epic #6 row: ISO-9660/Joliet/Rock Ridge/UDF. Provider: `disk-images-rs`. UDF 1.02 to 2.60 on type 1 partitions and the UDF 2.50 metadata partition, with short and long allocation descriptors, embedded data and symbolic links. No virtual (VAT) or sparable partitions, ICB strategy 4096 or extended allocation descriptors. A bridge disc opens as UDF when it has no Rock Ridge names or when only UDF has a file as a whole; otherwise UDF is a view under Open As. See [Disk images](disk-images.md#optical-images-106).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -2042,7 +2042,7 @@ Epic #6 row: DMG/UDIF compressed/encrypted. Provider: `disk-images-rs`. Read sin
 
 ### FAT volume (`fat`)
 
-Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. FAT12, FAT16 and FAT32 with checked cluster chains and long names. See [Disk images](disk-images.md).
+Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. FAT12, FAT16 and FAT32 with long names. A short name that is not ASCII needs an encoding. A volume that was not unmounted cleanly opens with a warning, and an item that cannot be read is marked. See [Disk images](disk-images.md#fat-1105).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -2417,7 +2417,7 @@ Epic #6 row: SquashFS/CramFS. Provider: `disk-images-rs`. SquashFS 4.0 with each
 
 ### exFAT volume (`exfat`)
 
-Epic #6 row: exFAT. Provider: `disk-images-rs`. exFAT 1.0, single FAT, allocation bitmap, file sets, valid data length and contiguous or chained files.
+Epic #6 row: exFAT. Provider: `disk-images-rs`. exFAT 1.0, single FAT, allocation bitmap, file sets, valid data length and contiguous or chained files. A volume that is marked as in use opens with a warning.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |

@@ -120,7 +120,7 @@ impl Files {
 
     /// The same pieces for another name of a file.
     pub fn again(ix: &mut Index<'_>, pieces: &[Piece]) -> Result<Vec<Piece>, ArchiveError> {
-        ix.with_scratch(size_of_val(pieces) as u64, |_| {
+        ix.with_list(size_of_val(pieces) as u64, |_| {
             let copy = pieces.iter().map(|piece| match piece {
                 Piece::Zero(len) => Ok(Piece::Zero(*len)),
                 Piece::Source(span) => Ok(Piece::Source(*span)),
@@ -134,7 +134,7 @@ impl Files {
     pub fn pieces(&self, ix: &mut Index<'_>, file: &File<'_>) -> Result<Vec<Piece>, ArchiveError> {
         let count = file.lengths.len() / 4 + usize::from(file.tail.is_some());
         // Charge before allocation, including when many names share an inode.
-        ix.with_scratch((count * size_of::<Piece>()) as u64, |ix| {
+        ix.with_list((count * size_of::<Piece>()) as u64, |ix| {
             #[cfg(test)]
             CHECKED.with(|count| count.set(count.get() + file.lengths.len() / 4));
             let mut pieces = Vec::with_capacity(count);

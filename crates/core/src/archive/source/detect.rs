@@ -331,6 +331,18 @@ pub(in crate::archive) fn detect_with_progress(
             read_at(&mut cursor, probe.offset, bytes)?;
             extra = (probe.identify)(bytes).or(extra);
         }
+        if let Some(id) = extra {
+            let granted = budget.provider_limits(limits)?;
+            let meter = ReadMeter::for_listing(budget);
+            let cancel = budget.cancellation();
+            let found = provider
+                .adapter
+                .settle(id, source, &meter, &granted, cancel);
+            budget.charge_read(meter.total())?;
+            budget.check()?;
+            // Opening the source reports what is wrong with it.
+            extra = found.ok().flatten().or(extra);
+        }
         first_chunk |= extra.is_some_and(|id| provider.adapter.embeds_first_stream(id));
         if extra.is_some() || provider.adapter.recognizes(&prefix) {
             prefer_embedded |= provider.adapter.prefer_embedded_archive(&prefix);

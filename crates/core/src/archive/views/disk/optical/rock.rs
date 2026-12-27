@@ -1,8 +1,8 @@
 //! System Use Sharing Protocol entries (IEEE P1281) and the Rock Ridge
 //! entries (IEEE P1282) that ArcForge reads: POSIX names, modes, owners,
 //! times, symbolic links, device numbers, deep-directory relocation and
-//! zisofs compression. Sparse files are refused.
-use super::super::super::index::{Index, Span, bad, le32};
+//! zisofs compression. Sparse files are only recognized.
+use super::super::super::index::{Index, Span, bad, le32, le64};
 use super::moment;
 use crate::archive::ArchiveError;
 
@@ -18,6 +18,9 @@ pub(super) struct Rock {
     pub device: Option<(u32, u32)>,
     pub child: Option<u64>,
     pub relocated: bool,
+    /// The ".." record of a moved folder has the place of its real parent.
+    pub parent: bool,
+    pub sparse: bool,
     pub zisofs: Option<Zisofs>,
     link_open: bool,
     component_open: bool,
@@ -26,6 +29,8 @@ pub(super) struct Rock {
 
 #[derive(Clone, Copy)]
 pub(super) struct Zisofs {
+    /// The method is zlib.
+    pub known: bool,
     pub size: u64,
     pub header: u64,
     pub block: u64,
@@ -120,18 +125,19 @@ impl Rock {
                 b"TF" if !d.is_empty() => self.times(d),
                 b"CL" if d.len() >= 8 => self.child = Some(le32(d, 0)),
                 b"RE" => self.relocated = true,
-                b"ZF" if d.len() >= 12 && &d[..2] == b"pz" => {
+                b"PL" => self.parent = true,
+                // The second version of zisofs has other methods, and sizes of
+                // 64 bits.
+                b"ZF" | b"Z2" if d.len() >= 12 => {
+                    let wide = entry[3] >= 2;
                     self.zisofs = Some(Zisofs {
+                        known: matches!(&d[..2], b"pz" | b"PZ"),
                         header: u64::from(d[2]) * 4,
                         block: 1 << d[3].min(30),
-                        size: le32(d, 4),
+                        size: if wide { le64(d, 4) } else { le32(d, 4) },
                     });
                 }
-                b"SF" => {
-                    return Err(ArchiveError::Unsupported(
-                        "ArcForge does not read Rock Ridge sparse files.".into(),
-                    ));
-                }
+                b"SF" => self.sparse = true,
                 _ => {}
             }
         }

@@ -5335,7 +5335,7 @@ pub const RECORDS: &[FormatRecord] = &[
             "ISO 9660 image",
             22,
             &["iso"],
-            "ISO 9660 with Joliet, the ISO 9660:1999 descriptor, Rock Ridge names, modes, owners, times, links, devices and relocated directories, zisofs and multi-extent files. No interleaved or Rock Ridge sparse files; associated files are not listed. Boot images and the partition tables of a hybrid image are views under Open As. ISO writing needs its own decision. See [Disk images](disk-images.md#optical-images-106).",
+            "ISO 9660 with Joliet, the ISO 9660:1999 descriptor, Rock Ridge names, modes, owners, times, links, devices and relocated directories, zisofs and multi-extent files. A Rock Ridge name that is not UTF-8 needs an encoding. Interleaved and Rock Ridge sparse files are marked and not read; associated files are not listed. Boot images, the partition tables of a hybrid image and other file systems of the disc are views under Open As. ISO writing needs its own decision. See [Disk images](disk-images.md#optical-images-106).",
         )
     },
     FormatRecord {
@@ -5345,7 +5345,7 @@ pub const RECORDS: &[FormatRecord] = &[
             "UDF image",
             22,
             &[],
-            "UDF 1.02 to 2.60 on type 1 partitions and the UDF 2.50 metadata partition, with short and long allocation descriptors, embedded data and symbolic links. No virtual (VAT) or sparable partitions, ICB strategy 4096 or extended allocation descriptors. A bridge disc opens its UDF tree. See [Disk images](disk-images.md#optical-images-106).",
+            "UDF 1.02 to 2.60 on type 1 partitions and the UDF 2.50 metadata partition, with short and long allocation descriptors, embedded data and symbolic links. No virtual (VAT) or sparable partitions, ICB strategy 4096 or extended allocation descriptors. A bridge disc opens as UDF when it has no Rock Ridge names or when only UDF has a file as a whole; otherwise UDF is a view under Open As. See [Disk images](disk-images.md#optical-images-106).",
         )
     },
     FormatRecord {
@@ -5549,7 +5549,7 @@ pub const RECORDS: &[FormatRecord] = &[
         "FAT volume",
         27,
         &["fat"],
-        "FAT12, FAT16 and FAT32 with checked cluster chains and long names. See [Disk images](disk-images.md).",
+        "FAT12, FAT16 and FAT32 with long names. A short name that is not ASCII needs an encoding. A volume that was not unmounted cleanly opens with a warning, and an item that cannot be read is marked. See [Disk images](disk-images.md#fat-1105).",
     ),
     FormatRecord {
         codecs: NTFS_CODECS,
@@ -5681,7 +5681,7 @@ pub const RECORDS: &[FormatRecord] = &[
         "exFAT volume",
         30,
         &["exfat"],
-        "exFAT 1.0, single FAT, allocation bitmap, file sets, valid data length and contiguous or chained files.",
+        "exFAT 1.0, single FAT, allocation bitmap, file sets, valid data length and contiguous or chained files. A volume that is marked as in use opens with a warning.",
     ),
     FormatRecord {
         id: "ihex",

@@ -163,9 +163,9 @@ fn a_cramfs_volume_without_a_file_opens() {
 fn a_long_list_does_not_count_as_a_buffer_of_the_traversal() {
     let image = include_bytes!("../../../../../../../tests/fixtures/disk/squashfs/many-names.sqfs");
     let f = Folder::new();
-    // The blocks of a file take up to 5 MiB, and the 3,000 names 3 MiB more.
+    // The file has 65,536 blocks, and the volume 3,000 names for it.
     let limits = TraversalLimits {
-        max_memory_bytes: 6 << 20,
+        max_memory_bytes: 3 << 20,
         ..Default::default()
     };
     let b = TraversalBudget::new(limits, &CancellationToken::new());

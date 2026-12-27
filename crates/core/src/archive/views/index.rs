@@ -2,7 +2,7 @@
 //! Validate the complete table before iterating it, then read one record at
 //! a time. Never allocate a raw section or assume that a virtual size is a
 //! count of physical bytes.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::File;
 use std::sync::Arc;
 use std::time::Instant;
@@ -11,10 +11,11 @@ use super::super::derived::entry;
 use super::super::registry::{ArchiveContents, OpenedArchive};
 use super::super::source::{HostFile, ImageOrigin, ReadMeter, ReadSource};
 use super::super::{
-    ArchiveEntry, ArchiveError, ArchiveLimits, CancellationToken, EntryId, EntryKind, FormatDetail,
-    OpenPhase, OpenProgress, OpenProgressSink,
+    ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, CancellationToken, EntryId,
+    EntryKind, FilenamePolicy, FormatDetail, OpenPhase, OpenProgress, OpenProgressSink,
 };
-use super::session::Session;
+use super::names::Names;
+use super::session::{Renamed, Session};
 use sha2::{Digest, Sha256};
 
 pub(super) fn bad(reason: &str) -> ArchiveError {
@@ -209,6 +210,9 @@ pub(super) struct Index<'a> {
     /// Whether the damage can have changed what a listed entry holds, with
     /// nothing that says so when the entry is read.
     pub doubt: bool,
+    /// How to read names whose encoding the file does not say.
+    pub policy: FilenamePolicy,
+    names: Names,
     /// Bytes that were read ahead, and where they are: see
     /// [`Self::read_in_order`].
     ahead: Option<(u64, Vec<u8>)>,
@@ -260,6 +264,8 @@ impl<'a> Index<'a> {
             notes: Vec::new(),
             damage: None,
             doubt: false,
+            policy: FilenamePolicy::default(),
+            names: Names::default(),
             ahead: None,
         }
     }
@@ -381,6 +387,19 @@ impl<'a> Index<'a> {
     /// Give back what was retained for tables that are gone.
     pub fn release(&mut self, n: u64) {
         self.retained = self.retained.saturating_sub(n);
+    }
+
+    /// Count `n` bytes of a list while `f` makes it. [`Self::add`] counts what
+    /// stays.
+    pub fn with_list<T>(
+        &mut self,
+        n: u64,
+        f: impl FnOnce(&mut Self) -> Result<T, ArchiveError>,
+    ) -> Result<T, ArchiveError> {
+        self.retain(n)?;
+        let result = f(self);
+        self.release(n);
+        result
     }
 
     /// Count the buffers of a decoder in the traversal, too. What the list
@@ -754,11 +773,48 @@ impl<'a> Index<'a> {
         Ok(id)
     }
 
+    /// Take out everything listed so far, with what was said about it.
+    fn take(&mut self) -> Vec<(ArchiveEntry, Item)> {
+        self.total = 0;
+        self.names = Names::default();
+        self.info.clear();
+        self.warnings.clear();
+        self.notes.clear();
+        self.damage = None;
+        self.doubt = false;
+        self.entries.drain(..).zip(self.items.drain(..)).collect()
+    }
+
+    /// List something only to look at it. The result is where the data of each
+    /// file starts and how long it is, for the files that have any. A file that
+    /// is compressed has the place `u64::MAX`.
+    pub fn places(
+        &mut self,
+        list: impl FnOnce(&mut Self) -> Result<(), ArchiveError>,
+    ) -> Result<HashSet<(u64, u64)>, ArchiveError> {
+        let (source, input) = (Arc::clone(&self.source), self.input.clone());
+        let (map, retained) = (self.payload_map_bytes, self.retained);
+        let result = list(self);
+        let found = self.take();
+        (self.source, self.input, self.payload_map_bytes) = (source, input, map);
+        let places = found
+            .into_iter()
+            .filter(|(row, item)| row.kind == EntryKind::File && item.size != 0)
+            .map(|(_, item)| match item.parts.first() {
+                Some(Piece::Source(span)) => (span.at, item.size),
+                Some(Piece::Packed(_)) => (u64::MAX, item.size),
+                _ => (0, item.size),
+            })
+            .collect();
+        self.retained = retained;
+        result.map(|()| places)
+    }
+
     /// Take out everything listed so far. The result is the name and size of
     /// the entry whose data starts at each of the `places`, in one piece.
     pub fn take_files_at(&mut self, places: &[u64]) -> Vec<Option<(String, u64)>> {
         let mut found = vec![None; places.len()];
-        for (row, item) in self.entries.drain(..).zip(self.items.drain(..)) {
+        for (row, item) in self.take() {
             // The size of a part that is cut off is known, too.
             let (at, len) = match item.parts.as_slice() {
                 [Piece::Source(span)] => (span.at, span.len),
@@ -773,17 +829,40 @@ impl<'a> Index<'a> {
                 found[n].get_or_insert((row.name.display, len));
             }
         }
-        self.total = 0;
-        self.info.clear();
-        self.warnings.clear();
-        self.notes.clear();
-        self.damage = None;
         found
+    }
+
+    /// Say which folder an entry is in. A reader of names that need an
+    /// encoding does so for each entry.
+    pub fn place(&mut self, id: EntryId, folder: Option<EntryId>) -> Result<(), ArchiveError> {
+        self.retain(Names::ENTRY)?;
+        self.names.place(id, folder);
+        Ok(())
+    }
+
+    /// The name of entry `id` is `raw` in an encoding that the file does not
+    /// say. `shape` makes the shown name of the text, and `dos` says that DOS
+    /// or Windows wrote it.
+    pub fn undeclared(
+        &mut self,
+        id: EntryId,
+        raw: Vec<u8>,
+        shape: super::names::Shape,
+        dos: bool,
+    ) -> Result<(), ArchiveError> {
+        self.retain(128 + raw.len() as u64)?;
+        self.names.store(id, raw, shape, dos);
+        Ok(())
     }
 
     /// The length of the bytes that are read.
     pub fn source_len(&self) -> u64 {
         self.source.len()
+    }
+
+    /// How many entries are listed so far.
+    pub fn count(&self) -> u64 {
+        self.entries.len() as u64
     }
 
     pub fn is_empty(&self) -> bool {
@@ -839,21 +918,20 @@ impl<'a> Index<'a> {
         origin: Arc<ImageOrigin>,
         format: &str,
     ) -> Result<OpenedArchive, ArchiveError> {
-        let mut first = BTreeMap::new();
-        for i in 0..self.entries.len() {
-            self.check()?;
-            let other = *first
-                .entry(self.entries[i].name.display.clone())
-                .or_insert(i);
-            if other != i {
-                let warning =
-                    |id| format!("This path also occurs at entry {id}. Choose the entry by ID.");
-                if self.entries[other].warnings.is_empty() {
-                    self.entries[other].warnings.push(warning(i));
-                }
-                self.entries[i].warnings.push(warning(other));
-            }
-        }
+        let renamed = if self.names.is_empty() {
+            None
+        } else {
+            self.retain((self.entries.len() * size_of::<ArchiveEntry>()) as u64)?;
+            let renamed = Renamed {
+                names: std::mem::take(&mut self.names),
+                entries: self.entries.clone(),
+            };
+            renamed.names.apply(&mut self.entries, &self.policy);
+            Some(renamed)
+        };
+        let cancel = self.cancel;
+        note_repeated(&mut self.entries, || cancel.check())?;
+        self.check()?;
         let count = self.entries.len() as u64;
         self.progress.finish(OpenProgress::entries(
             OpenPhase::Listing,
@@ -866,7 +944,10 @@ impl<'a> Index<'a> {
         Ok(OpenedArchive {
             format: format.into(),
             metadata_revision: format!("{:x}", self.hash.finalize()),
-            disabled: Vec::new(),
+            disabled: match &renamed {
+                Some(_) => Vec::new(),
+                None => vec![ArchiveCapability::ReinterpretNames],
+            },
             contents: ArchiveContents {
                 entries: self.entries,
                 compressed_size: input.len(),
@@ -882,6 +963,7 @@ impl<'a> Index<'a> {
                 format: format.into(),
                 read: self.meter.total(),
                 items: self.items,
+                renamed,
                 info: self.info,
                 notes: self.notes,
                 damage: self.damage,
@@ -889,4 +971,27 @@ impl<'a> Index<'a> {
             }),
         })
     }
+}
+
+/// Say which paths occur more than once.
+pub(super) fn note_repeated(
+    entries: &mut [ArchiveEntry],
+    check: impl Fn() -> Result<(), ArchiveError>,
+) -> Result<(), ArchiveError> {
+    let mut first = BTreeMap::new();
+    for i in 0..entries.len() {
+        if i % 1024 == 0 {
+            check()?;
+        }
+        let other = *first.entry(entries[i].name.display.clone()).or_insert(i);
+        if other != i {
+            let warning =
+                |id| format!("This path also occurs at entry {id}. Choose the entry by ID.");
+            if entries[other].warnings.is_empty() {
+                entries[other].warnings.push(warning(i));
+            }
+            entries[i].warnings.push(warning(other));
+        }
+    }
+    Ok(())
 }

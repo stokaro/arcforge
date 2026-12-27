@@ -1,37 +1,43 @@
-//! A live long name belongs to the single short record immediately
-//! following it. Preserve its UTF-16LE bytes in logical name order.
-use super::{ArchiveError, bad, le16};
+//! Names of FAT folders. A long name belongs to the short record right after
+//! it, and its UTF-16LE bytes are kept. A short name is in the code page of the
+//! computer that wrote it, which the volume does not say.
+use super::le16;
+use crate::archive::views::names::Shape;
 
 #[derive(Default)]
 pub(super) struct LongName {
     remaining: u8,
     checksum: u8,
     units: Vec<u16>,
+    broken: bool,
+}
+
+/// A long name that belongs to its file.
+pub(super) struct Name {
+    pub text: String,
+    pub raw: Vec<u8>,
+    /// All of it is UTF-16.
+    pub whole: bool,
 }
 
 impl LongName {
     pub fn pending(&self) -> bool {
-        !self.units.is_empty()
+        self.broken || !self.units.is_empty()
     }
 
-    pub fn push(&mut self, entry: &[u8]) -> Result<(), ArchiveError> {
+    pub fn push(&mut self, entry: &[u8; 32]) {
         let id = entry[0] & !0x40;
-        if !(1..=20).contains(&id) || entry[12] != 0 || le16(entry, 26) != 0 {
-            return Err(bad("invalid FAT long name record"));
+        if entry[0] & 0x40 != 0 && (1..=20).contains(&id) {
+            *self = Self {
+                remaining: id,
+                checksum: entry[13],
+                units: vec![0; usize::from(id) * 13],
+                broken: false,
+            };
         }
-        if entry[0] & 0x40 != 0 {
-            if self.pending() {
-                return Err(bad("overlapping long name records"));
-            }
-            self.remaining = id;
-            self.checksum = entry[13];
-            self.units.resize(usize::from(id) * 13, 0);
-        }
-        if id != self.remaining {
-            return Err(bad("misordered FAT long name records"));
-        }
-        if entry[13] != self.checksum {
-            return Err(bad("inconsistent FAT name checksum"));
+        if id == 0 || id != self.remaining || entry[13] != self.checksum {
+            self.broken = true;
+            return;
         }
         self.remaining -= 1;
         let offset = usize::from(self.remaining) * 13;
@@ -41,67 +47,60 @@ impl LongName {
         {
             self.units[offset + i] = le16(entry, p) as u16;
         }
-        Ok(())
     }
 
-    pub fn finish(self, entry: &[u8]) -> Result<(String, Vec<u8>), ArchiveError> {
-        if self.remaining != 0 {
-            return Err(bad("incomplete FAT long name"));
+    /// The long name of the file with the short record `entry`. A program that
+    /// knows only short names leaves the long name of a file that it removed or
+    /// renamed, and that name belongs to no file.
+    pub fn finish(self, entry: &[u8; 32]) -> Option<Name> {
+        let sum = entry[..11]
+            .iter()
+            .fold(0u8, |s, b| s.rotate_right(1).wrapping_add(*b));
+        if self.broken || self.remaining != 0 || self.checksum != sum {
+            return None;
         }
-        if self.pending() {
-            let sum = entry[..11]
-                .iter()
-                .fold(0u8, |s, b| s.rotate_right(1).wrapping_add(*b));
-            if self.checksum != sum {
-                return Err(bad("wrong FAT long name checksum"));
-            }
-            let n = self
-                .units
-                .iter()
-                .position(|v| *v == 0)
-                .unwrap_or(self.units.len());
-            if n > 255
-                || n + 13 <= self.units.len()
-                || self.units[..n].contains(&0xffff)
-                || self.units.iter().skip(n + 1).any(|&v| v != 0xffff)
-            {
-                return Err(bad("invalid FAT long name padding"));
-            }
-            let name = String::from_utf16(&self.units[..n])
-                .map_err(|_| bad("invalid UTF-16 in FAT name"))?;
-            let raw = self.units[..n]
-                .iter()
-                .flat_map(|u| u.to_le_bytes())
-                .collect();
-            Ok((name, raw))
-        } else {
-            // The volume does not declare the OEM code page. A long name
-            // supplies the Unicode spelling even with an OEM short alias.
-            if !entry[..11].is_ascii() {
-                return Err(ArchiveError::Unsupported(
-                    "ArcForge needs a Unicode long name for non-ASCII FAT short names.".into(),
-                ));
-            }
-            let field = |raw: &[u8], bit: u8| {
-                let name = std::str::from_utf8(raw)
-                    .expect("ASCII")
-                    .trim_end_matches(' ');
-                if entry[12] & bit != 0 {
-                    name.to_ascii_lowercase()
-                } else {
-                    name.to_owned()
-                }
-            };
-            let mut s = field(&entry[..8], 8);
-            let ext = field(&entry[8..11], 16);
-            if s.is_empty() || s.contains(' ') || ext.contains(' ') {
-                return Err(bad("invalid FAT short name"));
-            }
-            if !ext.is_empty() {
-                s.push('.');
-                s.push_str(&ext);
-            }
-            Ok((s, entry[..11].to_vec()))
+        let end = self.units.iter().position(|unit| *unit == 0);
+        let units = &self.units[..end.unwrap_or(self.units.len())];
+        if units.is_empty() {
+            return None;
         }
+        let whole = char::decode_utf16(units.iter().copied()).all(|unit| unit.is_ok());
+        Some(Name {
+            text: String::from_utf16_lossy(units),
+            raw: units.iter().flat_map(|unit| unit.to_le_bytes()).collect(),
+            whole,
+        })
     }
+}
+
+/// The short name of a record as one name, and what Windows makes of its text:
+/// two flags say that the name or its extension is in small letters.
+pub(super) fn short(entry: &[u8; 32]) -> (Vec<u8>, Shape) {
+    let field = |raw: &[u8]| {
+        let end = raw.iter().rposition(|byte| !matches!(byte, 0 | b' '));
+        raw[..end.map_or(0, |end| end + 1)].to_vec()
+    };
+    let mut name = field(&entry[..8]);
+    // 0xE5 would mark a record that is not used.
+    if let Some(first @ 5) = name.first_mut() {
+        *first = 0xe5;
+    }
+    let extension = field(&entry[8..11]);
+    if !extension.is_empty() {
+        name.push(b'.');
+        name.extend(extension);
+    }
+    let shape: Shape = match entry[12] & 0x18 {
+        0 => str::to_owned,
+        8 => |text| match text.rsplit_once('.') {
+            Some((name, extension)) => format!("{}.{extension}", name.to_lowercase()),
+            None => text.to_lowercase(),
+        },
+        16 => |text| match text.rsplit_once('.') {
+            Some((name, extension)) => format!("{name}.{}", extension.to_lowercase()),
+            None => text.to_owned(),
+        },
+        _ => str::to_lowercase,
+    };
+    (name, shape)
 }

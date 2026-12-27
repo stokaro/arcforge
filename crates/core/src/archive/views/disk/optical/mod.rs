@@ -1,13 +1,17 @@
 //! ISO 9660 and UDF optical images, read in place. Recognition starts at
-//! byte 32768 on every medium. A bridge disc records both trees; UDF wins
-//! because it keeps full names, large files and permissions.
+//! byte 32768 on every medium. A disc can have several trees for the same
+//! files. The one with the most complete names opens, and the others are a
+//! choice.
 mod boot;
 mod iso;
 mod rock;
 mod udf;
 
 use super::super::index::{Index, Piece, Span, bad};
-use crate::archive::{ArchiveError, EntryKind, EntryLink, FormatDetail};
+use super::filesystem::{Problem, apart};
+use crate::archive::views::names::Shape;
+use crate::archive::{ArchiveError, EntryId, EntryKind, EntryLink, FormatDetail};
+use std::collections::HashSet;
 
 pub(in crate::archive::views) const ISO: &str = "iso9660";
 pub(in crate::archive::views) const UDF: &str = "udf";
@@ -53,6 +57,103 @@ pub(super) fn identify(
     Ok(found)
 }
 
+/// Which file system of a disc opens by default. `format` is what the
+/// signatures say: UDF before ISO 9660, and HFS before both.
+///
+/// Most programs show the ISO tree of a disc for Mac and PC. Rock Ridge names
+/// are complete, while programs for Linux make the UDF names of the shorter
+/// Joliet ones and leave out links. But a UDF tree can have files that are too
+/// large for the other one.
+pub(super) fn settle(
+    ix: &mut Index<'_>,
+    whole: Span,
+    format: &'static str,
+) -> Result<&'static str, ArchiveError> {
+    let mac = super::hfs::is_hfs(format);
+    if format != UDF && !mac {
+        return Ok(format);
+    }
+    let base = ix.disc_sector().unwrap_or(0);
+    let found = identify(ix, whole)?;
+    let has_iso = found.is_some() && has_primary(ix, whole)?;
+    // A stick that was an ISO image before can still have its descriptors.
+    if !has_iso || mac && !kept(ix, |ix| iso::is_sound(ix, whole, base))?.unwrap_or(false) {
+        return Ok(format);
+    }
+    if found != Some(UDF) {
+        return Ok(ISO);
+    }
+    if !kept(ix, |ix| iso::has_rock_ridge(ix, whole, base))?.unwrap_or(false) {
+        return Ok(UDF);
+    }
+    let udf = apart(ix.places(|ix| udf::read(ix, whole, base)))?;
+    let iso = apart(ix.places(|ix| iso::read(ix, whole, base)))?;
+    // UDF has the compressed bytes of a zisofs file.
+    let packed = |files: &HashSet<(u64, u64)>| files.iter().any(|(at, _)| *at == u64::MAX);
+    Ok(match (udf, iso) {
+        (Ok(udf), Ok(iso)) if !packed(&iso) && !udf.is_subset(&iso) => UDF,
+        _ => ISO,
+    })
+}
+
+/// Look at something without a change of what `ix` reads.
+fn kept<T>(
+    ix: &mut Index<'_>,
+    look: impl FnOnce(&mut Index<'_>) -> Result<T, ArchiveError>,
+) -> Result<Result<T, Problem>, ArchiveError> {
+    let mut result = None;
+    let done = ix.places(|ix| {
+        result = Some(look(ix));
+        Ok(())
+    });
+    done?;
+    result.map_or_else(|| Err(bad("missing result")), apart)
+}
+
+pub(super) fn has_primary(ix: &mut Index<'_>, whole: Span) -> Result<bool, ArchiveError> {
+    let Ok(place) = whole.part(FIRST * SECTOR, 8) else {
+        return Ok(false);
+    };
+    Ok(primary(&ix.read(place)?).is_some())
+}
+
+pub(super) fn has_udf(ix: &mut Index<'_>, whole: Span) -> Result<bool, ArchiveError> {
+    Ok(identify(ix, whole)? == Some(UDF))
+}
+
+/// What Info says about the other file systems of a disc that is shown as
+/// `format`.
+pub(super) fn others(
+    ix: &mut Index<'_>,
+    whole: Span,
+    format: &str,
+) -> Result<Option<String>, ArchiveError> {
+    let mut found = Vec::new();
+    if format != ISO && has_primary(ix, whole)? {
+        found.push("ISO 9660");
+    }
+    if format != UDF && has_udf(ix, whole)? {
+        found.push("UDF");
+    }
+    if !super::hfs::is_hfs(format) {
+        let head = ix.read(whole.part(0, 512)?)?;
+        match super::hfs::find(ix, whole)? {
+            Some(super::hfs::HFS) => found.push("HFS for the Mac"),
+            Some(_) => found.push("HFS+ for the Mac"),
+            None if super::apple::is_present(ix, whole, &head)? => {
+                found.push("partitions for the Mac");
+            }
+            None => {}
+        }
+    }
+    Ok((!found.is_empty()).then(|| {
+        format!(
+            "The disc also has {}. Open As shows it.",
+            found.join(" and ")
+        )
+    }))
+}
+
 /// UDF addresses sectors relative to this track's base. ISO can also
 /// address the other data tracks of the same disc.
 pub(super) fn read(ix: &mut Index<'_>, whole: Span, format: &str) -> Result<(), ArchiveError> {
@@ -84,10 +185,19 @@ struct Item {
     gid: Option<u32>,
     modified: Option<i64>,
     details: Vec<FormatDetail>,
+    /// What makes the shown name of a name whose encoding the disc does not
+    /// say. `None` when `original` is no such name.
+    undeclared: Option<Shape>,
 }
 
 impl Item {
-    fn publish(self, ix: &mut Index<'_>, parts: Vec<Piece>) -> Result<(), ArchiveError> {
+    /// Add the item to the list. `folder` is the entry of its folder.
+    fn publish(
+        self,
+        ix: &mut Index<'_>,
+        folder: Option<EntryId>,
+        parts: Vec<Piece>,
+    ) -> Result<EntryId, ArchiveError> {
         if self.kind == Kind::Directory && !parts.is_empty() {
             return Err(bad("a directory cannot have file contents"));
         }
@@ -102,6 +212,10 @@ impl Item {
             details.push(FormatDetail::new("Group ID", gid.to_string()));
         }
         let id = ix.add(self.path, &self.original, self.at, parts, details)?;
+        ix.place(id, folder)?;
+        if let Some(shape) = self.undeclared {
+            ix.undeclared(id, self.original, shape, false)?;
+        }
         let row = ix.row_mut(id);
         row.kind = match self.kind {
             Kind::File => EntryKind::File,
@@ -123,7 +237,7 @@ impl Item {
             row.modified_time.utc_seconds = Some(seconds);
             row.modified = row.modified_time.in_zone(&jiff::tz::TimeZone::UTC);
         }
-        Ok(())
+        Ok(id)
     }
 }
 
@@ -152,20 +266,6 @@ fn moment(
         .ok()?
         .as_second();
     Some(local - offset * 60)
-}
-
-/// Sum extents and refuse an item whose recorded length disagrees.
-fn total(parts: &[Piece]) -> u64 {
-    parts
-        .iter()
-        .map(|p| match p {
-            Piece::Source(span) => span.len,
-            Piece::Zero(n) => *n,
-            Piece::Ready(bytes) => bytes.len() as u64,
-            Piece::Packed(block) => block.len(),
-            _ => 0,
-        })
-        .sum()
 }
 
 /// A symbolic link target must stay small; it is held in memory.

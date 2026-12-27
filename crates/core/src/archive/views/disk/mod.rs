@@ -35,6 +35,7 @@ mod exfat;
 mod ext;
 mod fat;
 mod filesystem;
+pub(super) use filesystem::text_component;
 mod gpt;
 mod hfs;
 mod mac;
@@ -133,6 +134,8 @@ enum View {
     Table(&'static str),
     /// The images that a computer starts from an optical disc.
     Boot,
+    /// A file system of a disc that opens as another one.
+    Tree(&'static str),
 }
 
 pub(in crate::archive) struct DiskProvider {
@@ -298,18 +301,22 @@ fn variant(id: &str, label: &str) -> FormatCapabilities {
     } else {
         vec!["stored".into()]
     };
+    let mut operations = vec![
+        ArchiveCapability::List,
+        ArchiveCapability::Info,
+        ArchiveCapability::Preview,
+        ArchiveCapability::Extract,
+        ArchiveCapability::Test,
+        ArchiveCapability::Hash,
+    ];
+    if matches!(id, FAT | ISO) {
+        operations.push(ArchiveCapability::ReinterpretNames);
+    }
     FormatCapabilities {
         id: id.into(),
         label: label.into(),
         extension: String::new(),
-        operations: vec![
-            ArchiveCapability::List,
-            ArchiveCapability::Info,
-            ArchiveCapability::Preview,
-            ArchiveCapability::Extract,
-            ArchiveCapability::Test,
-            ArchiveCapability::Hash,
-        ],
+        operations,
         preview_compression: codecs.clone(),
         extraction_compression: codecs,
         write_compression: Vec::new(),
@@ -337,11 +344,13 @@ impl DiskProvider {
         ix.read(whole.part(0, 512.min(whole.len))?)
     }
 
+    #[expect(clippy::too_many_arguments, reason = "what every way to open gives")]
     fn open_region(
         &self,
         source: ProviderSource,
         window: Option<SourceWindow>,
         sidecars: Option<&SidecarAccess>,
+        names: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
         progress: &OpenProgressSink,
@@ -361,6 +370,7 @@ impl DiskProvider {
         let range = window.unwrap_or(full);
         let mut ix =
             Index::new(host, source.meter.clone(), limits, cancel, progress).within(range)?;
+        ix.policy = names.clone();
         let whole = Span::whole(range.len());
         let head = self.head(&mut ix, whole)?;
         if window.is_none()
@@ -406,6 +416,19 @@ impl DiskProvider {
         } else if self.view == View::Boot {
             optical::read_boot(&mut ix, whole)?;
             optical::BOOT
+        } else if let View::Tree(format) = self.view {
+            let note = optical::others(&mut ix, whole, format)?;
+            let format = match format {
+                ISO | UDF => {
+                    optical::read(&mut ix, whole, format)?;
+                    format
+                }
+                _ => hfs::read(&mut ix, whole)?,
+            };
+            if let Some(note) = note {
+                ix.fact("Other file systems", note);
+            }
+            format
         } else if self.view == View::Raw {
             ix.raw(
                 "Disk image.bin".into(),
@@ -435,16 +458,34 @@ impl DiskProvider {
             } else {
                 None
             };
-            let Some(format) = trailer.or(optical).or(first) else {
-                let found = if hfs::identify(&probe).is_some() {
-                    hfs::read(&mut ix, whole)?
-                } else {
-                    ext::read(&mut ix, whole)?
-                };
-                return ix.finish_from(origin, found);
+            let mut found = trailer.or(at_1024).or(optical).or(first);
+            if found.is_none()
+                && let Some(at) = fat::table_start(&head)
+                && let Ok(table) = whole.part(at, 3)
+                && fat::is_table(&ix.read(table)?)
+            {
+                found = Some(FAT);
+            }
+            let format = match found {
+                Some(format) => optical::settle(&mut ix, whole, format)?,
+                None => EXT2,
             };
             match format {
-                ISO | UDF => optical::read(&mut ix, whole, format)?,
+                ISO | UDF => {
+                    let note = optical::others(&mut ix, whole, format)?;
+                    optical::read(&mut ix, whole, format)?;
+                    if let Some(note) = note {
+                        ix.fact("Other file systems", note);
+                    }
+                }
+                hfs::HFS | hfs::HFSPLUS | hfs::HFSX => {
+                    let found = hfs::read(&mut ix, whole)?;
+                    return ix.finish_from(origin, found);
+                }
+                EXT2 | EXT3 | EXT4 => {
+                    let found = ext::read(&mut ix, whole)?;
+                    return ix.finish_from(origin, found);
+                }
                 NRG => disc::nrg::read(&mut ix, whole)?,
                 ISZ => disc::isz::read(&mut ix, whole)?,
                 CUE | MDS => {
@@ -561,6 +602,15 @@ impl ArchiveProvider for DiskProvider {
         }
         // Later probes win. A hybrid image's partition table yields to
         // its ISO 9660 or UDF volume; an ext or HFS superblock beats both.
+        if first.is_none()
+            && let Some(offset) = fat::table_start(prefix)
+        {
+            probes.push(SignatureProbe {
+                offset,
+                length: 3,
+                identify: |b| fat::is_table(b).then_some(FAT),
+            });
+        }
         if first.is_none_or(is_table) {
             probes.push(SignatureProbe {
                 offset: optical::FIRST * 2048,
@@ -584,6 +634,24 @@ impl ArchiveProvider for DiskProvider {
             });
         }
         probes
+    }
+    fn settle(
+        &self,
+        format: &'static str,
+        source: &Arc<dyn ReadSource>,
+        meter: &ReadMeter,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<Option<&'static str>, ArchiveError> {
+        if format != UDF && !hfs::is_hfs(format) {
+            return Ok(None);
+        }
+        let mut settled = format;
+        look(Arc::clone(source), meter, limits, cancel, |ix, whole| {
+            settled = optical::settle(ix, whole, format)?;
+            Ok(true)
+        })?;
+        Ok(Some(settled))
     }
     fn views(&self, format: &str) -> Vec<SourceView> {
         let mut views = vec![SourceView {
@@ -633,6 +701,7 @@ impl ArchiveProvider for DiskProvider {
         &self,
         source: Arc<dyn ReadSource>,
         meter: &ReadMeter,
+        names: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
         progress: &OpenProgressSink,
@@ -651,6 +720,7 @@ impl ArchiveProvider for DiskProvider {
             cancel,
             progress,
         );
+        ix.policy = names.clone();
         let head = self.head(&mut ix, whole)?;
         self.open_index(ix, whole, origin, head, Beside::Alone)
     }
@@ -670,7 +740,7 @@ impl ArchiveProvider for DiskProvider {
         source: Arc<dyn ReadSource>,
         siblings: &Siblings<'_>,
         meter: &ReadMeter,
-        _: &FilenamePolicy,
+        names: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
         _: Option<&ArchivePassword>,
@@ -693,19 +763,20 @@ impl ArchiveProvider for DiskProvider {
             cancel,
             progress,
         );
+        ix.policy = names.clone();
         let head = self.head(&mut ix, whole)?;
         self.open_index(ix, whole, origin, head, Beside::Archive(siblings))
     }
     fn open(
         &self,
         source: ProviderSource,
-        _: &FilenamePolicy,
+        names: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
         _: Option<&ArchivePassword>,
     ) -> Result<OpenedArchive, ArchiveError> {
         let progress = OpenProgressSink::default();
-        self.open_region(source, None, None, limits, cancel, &progress)
+        self.open_region(source, None, None, names, limits, cancel, &progress)
     }
     /// Disc descriptors and split ISZ images resolve neighbors through `sidecars`.
     fn open_with_sidecars(
@@ -713,7 +784,7 @@ impl ArchiveProvider for DiskProvider {
         source: ProviderSource,
         placement: ArchivePlacement,
         sidecars: Option<&SidecarAccess>,
-        _: &FilenamePolicy,
+        names: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
         _: Option<&ArchivePassword>,
@@ -730,7 +801,7 @@ impl ArchiveProvider for DiskProvider {
                 Some(SourceWindow::new(start, rest)?)
             }
         };
-        self.open_region(source, window, sidecars, limits, cancel, progress)
+        self.open_region(source, window, sidecars, names, limits, cancel, progress)
             .map(Some)
     }
     fn open_window(
@@ -738,14 +809,14 @@ impl ArchiveProvider for DiskProvider {
         mut source: ProviderSource,
         window: SourceWindow,
         meter: &ReadMeter,
-        _: &FilenamePolicy,
+        names: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
         _: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
         source.meter = meter.clone();
-        self.open_region(source, Some(window), None, limits, cancel, progress)
+        self.open_region(source, Some(window), None, names, limits, cancel, progress)
     }
 }
 
@@ -765,8 +836,10 @@ fn look(
     find(&mut ix, whole)
 }
 
-/// The other tables of an image that has several, and the boot images of an
-/// optical disc.
+const MAC_TREE: &str = "The file system for the Mac on the same disc.";
+
+/// The other tables of an image that has several, and the boot images and other
+/// file systems of an optical disc.
 fn other_views(format: &str) -> Vec<SourceView> {
     let views = [
         SourceView {
@@ -819,11 +892,63 @@ fn other_views(format: &str) -> Vec<SourceView> {
                 look(source, meter, limits, cancel, optical::has_boot)
             }),
         },
+        SourceView {
+            format: ISO,
+            evidence: "The ISO 9660 file system of the same disc.",
+            reader: || {
+                Box::new(DiskProvider {
+                    view: View::Tree(ISO),
+                })
+            },
+            check: Some(|source, meter, limits, cancel| {
+                look(source, meter, limits, cancel, optical::has_primary)
+            }),
+        },
+        SourceView {
+            format: UDF,
+            evidence: "The UDF file system of the same disc.",
+            reader: || {
+                Box::new(DiskProvider {
+                    view: View::Tree(UDF),
+                })
+            },
+            check: Some(|source, meter, limits, cancel| {
+                look(source, meter, limits, cancel, optical::has_udf)
+            }),
+        },
+        SourceView {
+            format: hfs::HFS,
+            evidence: MAC_TREE,
+            reader: || {
+                Box::new(DiskProvider {
+                    view: View::Tree(hfs::HFS),
+                })
+            },
+            check: Some(|source, meter, limits, cancel| {
+                look(source, meter, limits, cancel, |ix, whole| {
+                    Ok(hfs::find(ix, whole)? == Some(hfs::HFS))
+                })
+            }),
+        },
+        SourceView {
+            format: hfs::HFSPLUS,
+            evidence: MAC_TREE,
+            reader: || {
+                Box::new(DiskProvider {
+                    view: View::Tree(hfs::HFSPLUS),
+                })
+            },
+            check: Some(|source, meter, limits, cancel| {
+                look(source, meter, limits, cancel, |ix, whole| {
+                    Ok(hfs::find(ix, whole)? == Some(hfs::HFSPLUS))
+                })
+            }),
+        },
     ];
     let disc = matches!(format, ISO | UDF);
     views
         .into_iter()
-        .filter(|view| view.format != format && (disc || view.format != BOOT))
+        .filter(|view| view.format != format && (disc || is_table(view.format)))
         .collect()
 }
 

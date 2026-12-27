@@ -295,6 +295,7 @@ impl Catalog<'_> {
             details: vec![FormatDetail::new("Folder ID", record.id().to_string())],
         }
         .publish(ix, Vec::new())
+        .map(drop)
     }
 
     /// Fork `kind` of a file record: its logical and physical lengths and
@@ -346,6 +347,7 @@ impl Catalog<'_> {
             details,
         }
         .publish(ix, pieces)
+        .map(drop)
     }
 
     /// The AppleDouble member `._name` in `parent` for the Finder info and

@@ -3,9 +3,10 @@
 //! and sparable partitions are refused rather than read wrongly.
 mod entry;
 
-use super::super::super::index::{Index, Span, bad, le16, le32};
+use super::super::super::index::{Index, Piece, Span, bad, le16, le32};
+use super::super::filesystem::{self, apart};
 use super::{Item, Kind, LINK_LIMIT};
-use crate::archive::{ArchiveError, FormatDetail};
+use crate::archive::{ArchiveError, EntryId, FormatDetail};
 use entry::{Address, Entry};
 use std::collections::{HashSet, VecDeque};
 
@@ -336,47 +337,112 @@ fn metadata_extents(
     e.extents(ix, volume)
 }
 
+/// A folder whose names are to be read.
+struct Folder {
+    entry: Entry,
+    path: String,
+    /// Its own entry in the list. The root has none.
+    id: Option<EntryId>,
+}
+
+/// List the tree. What is wrong with one item is said there, and the others
+/// are read.
 fn list(ix: &mut Index<'_>, volume: &Volume, root: Address) -> Result<(), ArchiveError> {
     let mut seen = HashSet::from([(root.map, root.lbn)]);
     let first = Entry::read(ix, volume, root)?;
     if first.kind != 4 {
         return Err(bad("UDF root is not a directory"));
     }
-    let mut queue = VecDeque::from([(first, String::new())]);
-    while let Some((directory, parent)) = queue.pop_front() {
-        let data = directory.data(ix, volume, u64::MAX)?;
-        for fid in entry::identifiers(&data)? {
+    let mut queue = VecDeque::from([Folder {
+        entry: first,
+        path: String::new(),
+        id: None,
+    }]);
+    let mut lost = 0;
+    while let Some(folder) = queue.pop_front() {
+        let mut names = Vec::new();
+        let found = folder
+            .entry
+            .data(ix, volume, u64::MAX)
+            .and_then(|data| entry::identifiers(&data, &mut names));
+        if let Err(problem) = apart(found)? {
+            filesystem::damaged_folder(ix, &folder.path, folder.id, clause(&problem.reason));
+        }
+        let mut long = 0;
+        for fid in names {
             ix.check_count(1)?;
-            let name = entry::cs0(&fid.name)?;
-            let path = super::super::filesystem::unix_path(&parent, &name)?;
-            let e = Entry::read(ix, volume, fid.icb)?;
-            let kind = match e.kind {
-                4 => Kind::Directory,
-                5 | 249 => Kind::File,
-                12 => Kind::Symlink,
-                6 | 7 | 9 | 10 => Kind::Special,
-                _ => return Err(bad("unknown UDF file type")),
-            };
-            if (kind == Kind::Directory) != fid.directory {
-                return Err(bad("UDF file identifier disagrees with its entry"));
-            }
-            let parts = match kind {
-                Kind::File => e.pieces(ix, volume)?,
-                Kind::Symlink => {
-                    let data = e.data(ix, volume, LINK_LIMIT)?;
-                    vec![super::super::super::index::Piece::Ready(entry::link(
-                        &data,
-                    )?)]
+            let name = entry::cs0(&fid.name).unwrap_or_else(|_| "\u{FFFD}".into());
+            let name = filesystem::text_component(&name);
+            let path = match filesystem::unix_path(&folder.path, &name) {
+                Err(ArchiveError::Unsupported(_)) => {
+                    long += 1;
+                    continue;
                 }
-                _ => Vec::new(),
+                path => path?,
             };
             let mut details = Vec::new();
             if fid.hidden {
                 details.push(FormatDetail::new("Hidden", "Yes".to_owned()));
             }
+            let found = Entry::read(ix, volume, fid.icb).and_then(|e| {
+                let kind = match e.kind {
+                    4 => Kind::Directory,
+                    5 | 249 => Kind::File,
+                    12 => Kind::Symlink,
+                    6 | 7 | 9 | 10 => Kind::Special,
+                    _ => return Err(bad("unknown UDF file type")),
+                };
+                if (kind == Kind::Directory) != fid.directory {
+                    return Err(bad("UDF file identifier disagrees with its entry"));
+                }
+                Ok((e, kind))
+            });
+            let (e, kind) = match apart(found)? {
+                Ok(found) => found,
+                Err(problem) => {
+                    lost += 1;
+                    let kind = if fid.directory {
+                        Kind::Directory
+                    } else {
+                        Kind::File
+                    };
+                    let item = Item {
+                        path: path.clone(),
+                        original: fid.name,
+                        at: 0,
+                        kind,
+                        mode: None,
+                        uid: None,
+                        gid: None,
+                        modified: None,
+                        details,
+                        undeclared: None,
+                    };
+                    if kind == Kind::Directory {
+                        let id = item.publish(ix, folder.id, Vec::new())?;
+                        let reason = clause(&problem.reason);
+                        filesystem::damaged_folder(ix, &path, Some(id), reason);
+                    } else {
+                        item.publish(ix, folder.id, vec![problem.piece(None)])?;
+                    }
+                    continue;
+                }
+            };
+            let parts = match kind {
+                Kind::File => apart(e.pieces(ix, volume))?,
+                Kind::Symlink => apart(
+                    e.data(ix, volume, LINK_LIMIT)
+                        .and_then(|data| Ok(vec![Piece::Ready(entry::link(&data)?)])),
+                )?,
+                _ => Ok(Vec::new()),
+            };
+            let parts = parts.unwrap_or_else(|problem| {
+                lost += 1;
+                vec![problem.piece(Some(e.size()))]
+            });
             let item = Item {
                 path: path.clone(),
-                original: fid.name.clone(),
+                original: fid.name,
                 at: e.at,
                 kind,
                 mode: Some(e.mode(kind)),
@@ -384,15 +450,36 @@ fn list(ix: &mut Index<'_>, volume: &Volume, root: Address) -> Result<(), Archiv
                 gid: (e.gid != u64::from(u32::MAX)).then_some(e.gid as u32),
                 modified: e.modified,
                 details,
+                undeclared: None,
             };
-            item.publish(ix, parts)?;
+            let id = item.publish(ix, folder.id, parts)?;
             if kind == Kind::Directory {
                 if !seen.insert((fid.icb.map, fid.icb.lbn)) {
-                    return Err(bad("cyclic or repeated UDF directory"));
+                    let reason = "it is a folder that the disc has in another place, too";
+                    filesystem::damaged_folder(ix, &path, Some(id), reason);
+                    continue;
                 }
-                queue.push_back((e, path));
+                queue.push_back(Folder {
+                    entry: e,
+                    path,
+                    id: Some(id),
+                });
             }
         }
+        if long != 0 {
+            filesystem::long_paths(ix, folder.id, long)?;
+        }
+    }
+    if lost != 0 {
+        ix.damaged(format!(
+            "{lost} {} of the disc cannot be read. The image can be cut off or damaged.",
+            if lost == 1 { "item" } else { "items" }
+        ));
     }
     Ok(())
+}
+
+/// The reason of a problem as a part of a sentence.
+fn clause(reason: &str) -> &str {
+    reason.trim_start_matches("Damaged: ").trim_end_matches('.')
 }
