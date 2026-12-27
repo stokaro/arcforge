@@ -206,16 +206,16 @@ impl Running {
                 if warnings.is_empty() {
                     written = Some(report.review.destination.native_path.clone());
                 }
-                (
-                    ActivityOutcome::Completed,
-                    vec![format!(
-                        "Converted {} files and {} folders from {} to {}.",
-                        report.written.files,
-                        report.written.folders,
-                        report.review.source.format,
-                        report.review.destination.format,
-                    )],
-                )
+                let mut lines = vec![format!(
+                    "Converted {} files and {} folders from {} to {}.",
+                    report.written.files,
+                    report.written.folders,
+                    report.review.source.format,
+                    report.review.destination.format,
+                )];
+                let left_out = &report.review.left_out;
+                self.creation_lines(&mut lines, left_out.iter(), std::iter::empty());
+                (creation_outcome(left_out.is_empty()), lines)
             }
             Ok(Completed::CreatedBatch(batch)) => {
                 for report in &batch.archives {

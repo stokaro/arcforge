@@ -137,6 +137,8 @@ impl Record {
                 saved_child_parent: None,
                 live: None,
                 raw_path: self.raw_path.map(Into::into),
+                hard_link: None,
+                converted_link: false,
             },
         ))
     }

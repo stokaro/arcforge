@@ -10,8 +10,8 @@ use std::{
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveError, ConversionConsent, ConversionFeature, ConversionFormat,
     ConversionOptions, ConversionProgress, ConversionReport, ConversionReview, CreatePhase,
-    ExtractionLimits, MetadataAction, PasswordStatus, ReviewedConversionTarget, StreamLimits,
-    escape_display,
+    ExtractionLimits, LeftOut, MetadataAction, PasswordStatus, ReviewedConversionTarget,
+    StreamLimits, escape_display,
 };
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
@@ -296,6 +296,7 @@ impl ArchiveWorkspace {
                 review.request.options.consent = ConversionConsent {
                     allow_comment_loss: losses.contains(&ConversionFeature::Comments),
                     allow_encryption_loss: losses.contains(&ConversionFeature::Encryption),
+                    ..ConversionConsent::default()
                 };
                 self.start_conversion(review.request, context);
             }
@@ -453,10 +454,18 @@ impl ArchiveWorkspace {
                 let output = archive_label(&report.review.destination.native_path);
                 let files = super::counted(report.written.files as u64, "file", "files");
                 let folders = super::counted(report.written.folders as u64, "folder", "folders");
+                let links = match report.written.links {
+                    0 => String::new(),
+                    links => format!(", {}", super::counted(links as u64, "link", "links")),
+                };
                 self.status = format!(
-                    "Converted to “{output}” · {files}, {folders} · {} · Source archive unchanged",
+                    "Converted to “{output}” · {files}, {folders}{links} · {} · Source archive unchanged",
                     format_bytes(report.written.bytes_written),
                 );
+                if let Some(missing) = left_out_line(&report.review.left_out, "is not in it") {
+                    self.status.push_str(" · ");
+                    self.status.push_str(&missing);
+                }
                 if !report.written.post_commit_warnings.is_empty() {
                     self.status =
                         "Conversion finished with warnings. Check the recovery details below."
@@ -565,6 +574,36 @@ impl ArchiveWorkspace {
     }
 }
 
+/// The first item that the new archive does not have, and how many there are.
+fn left_out_line(left_out: &[LeftOut], verb: &str) -> Option<String> {
+    let first = left_out.first()?;
+    let name = super::bounded_display(first.path.trim_end_matches('/'));
+    let more = left_out.len() as u64 - 1;
+    Some(if more == 0 {
+        format!("“{name}” {verb}: it {}.", first.reason)
+    } else {
+        let verb = verb.replacen("is", "are", 1);
+        let more = super::counted(more, "more item", "more items");
+        format!("“{name}” and {more} {verb}. The first {}.", first.reason)
+    })
+}
+
+/// The full path of the new archive when it is long, and every item that is
+/// left out.
+fn details(target: Option<String>, left_out: &[LeftOut]) -> Option<String> {
+    const SHOWN: usize = 500;
+    let mut lines: Vec<String> = target.into_iter().collect();
+    if !left_out.is_empty() {
+        lines.push("Not in the new archive:".into());
+    }
+    let shown = left_out.iter().take(SHOWN);
+    lines.extend(shown.map(|item| format!("{}: {}", escape_display(&item.path), item.reason)));
+    if left_out.len() > SHOWN {
+        lines.push(format!("and {} more", left_out.len() - SHOWN));
+    }
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
 impl Review {
     fn pages(&self) -> usize {
         self.review.entries.len().div_ceil(ENTRIES_PER_PAGE)
@@ -668,6 +707,9 @@ impl Review {
                 let _ = writeln!(detail, "{count} paths are made relative.");
             }
         }
+        if let Some(line) = left_out_line(&review.left_out, "is left out") {
+            let _ = writeln!(detail, "{line} Details has every such item.");
+        }
         let mut actions = vec![AlertAction {
             label: "Convert".into(),
             access_key: 'v',
@@ -681,7 +723,7 @@ impl Review {
         (
             "Convert this archive?".into(),
             detail.trim_end().to_owned(),
-            long_path.then_some(target),
+            details(long_path.then_some(target), &review.left_out),
             actions,
             !review.blocked_by.is_empty(),
         )

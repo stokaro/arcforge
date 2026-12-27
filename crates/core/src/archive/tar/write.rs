@@ -226,6 +226,8 @@ pub(super) enum SpecKind {
     Directory,
     /// A symbolic link to [`MemberSpec::link`].
     Link,
+    /// Another name of the earlier member [`MemberSpec::link`].
+    HardLink,
 }
 
 /// One member to write: its fields, before they are fitted to a variant.
@@ -413,11 +415,12 @@ pub(super) fn member_headers(
         SpecKind::File => b'0',
         SpecKind::Directory => b'5',
         SpecKind::Link => b'2',
+        SpecKind::HardLink => b'1',
     };
     let mut block = base_block(variant, flag, spec.mode);
     let size = match spec.kind {
         SpecKind::File => spec.size,
-        SpecKind::Directory | SpecKind::Link => 0,
+        SpecKind::Directory | SpecKind::Link | SpecKind::HardLink => 0,
     };
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
     let link = spec.link;
@@ -633,10 +636,14 @@ fn input_spec<'a>(name: &'a str, input: &'a StagedInput, variant: TarVariant) ->
             SpecKind::Directory
         } else if input.link.is_some() {
             SpecKind::Link
+        } else if input.hard_link.is_some() {
+            SpecKind::HardLink
         } else {
             SpecKind::File
         },
-        link: input.link.as_deref().unwrap_or_default().as_bytes(),
+        link: (input.link.as_deref().or(input.hard_link.as_deref()))
+            .unwrap_or_default()
+            .as_bytes(),
         size: input.size,
         mode: input.mode,
         mtime,
@@ -1246,6 +1253,20 @@ fn write_members<W: Write + Send + 'static>(
                 size: 0,
                 crc32: None,
                 link: input.link.clone().unwrap_or_default(),
+            }
+        } else if let Some(target) = &entry.input.hard_link {
+            // Its data is that of the member it names.
+            output
+                .writer()
+                .write_all(&headers(&entry.name, entry.input)?)?;
+            counts.files += 1;
+            Expected {
+                name: entry.name,
+                raw_name,
+                kind: MemberKind::HardLink,
+                size: 0,
+                crc32: None,
+                link: target.clone(),
             }
         } else {
             let Some(file) = input_folders.open_file(entry.input)? else {

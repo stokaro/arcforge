@@ -765,6 +765,9 @@ impl InputFolders {
         &mut self,
         input: &'i StagedInput,
     ) -> Result<Option<Current<'i>>, ArchiveError> {
+        if input.converted_link {
+            return Ok(Some(Current::Planned(input)));
+        }
         if is_lost(input) {
             return Ok(None);
         }

@@ -92,6 +92,11 @@ pub struct StagedInput {
     /// The path in a new archive as bytes, when it is not UTF-8. A ZIP and a
     /// TAR store it, and other formats the readable path of the plan.
     pub(super) raw_path: Option<Arc<[u8]>>,
+    /// The path in the new archive of an earlier entry that this is another
+    /// name of. Only a TAR has such links; other formats store the file.
+    pub(super) hard_link: Option<String>,
+    /// A link that was read from an archive, so there is none on the disk.
+    pub(super) converted_link: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -340,6 +345,8 @@ impl StagedInput {
             saved_child_parent: None,
             live: None,
             raw_path: None,
+            hard_link: None,
+            converted_link: false,
         }
     }
 
@@ -366,6 +373,18 @@ impl StagedInput {
             size: 0,
             mode: LINK_MODE,
             ..Self::new(source, metadata, zone, stamp)
+        }
+    }
+
+    /// A symbolic link to `target` that was read from another archive.
+    pub(super) fn converted_link(self, target: String) -> Self {
+        Self {
+            link: Some(target),
+            size: 0,
+            mode: LINK_MODE,
+            directory: false,
+            converted_link: true,
+            ..self
         }
     }
 
@@ -797,6 +816,8 @@ pub enum InputSkip {
     },
     /// It changed each time it was read.
     Changing,
+    /// A later entry of a converted archive has the same path.
+    Superseded,
 }
 
 impl std::fmt::Display for KeepReason {
@@ -874,6 +895,9 @@ impl std::fmt::Display for InputSkip {
             ),
             Self::NotStorable { reason } => f.write_str(reason),
             Self::Changing => f.write_str("changed each time it was read"),
+            Self::Superseded => {
+                f.write_str("a later entry of the archive has the same name and replaces it")
+            }
         }
     }
 }
@@ -1325,13 +1349,14 @@ pub struct NewArchiveInputs {
 }
 
 impl NewArchiveInputs {
-    /// Bind already-validated archive names to separately staged disk inputs.
+    /// Bind already-validated archive names to separately staged disk inputs,
+    /// and to links with what the user should know about each.
     pub(super) fn from_conversion(
-        entries: impl IntoIterator<Item = (String, StagedInput)>,
+        entries: impl IntoIterator<Item = (String, StagedInput, Option<LinkWarning>)>,
     ) -> Self {
         let items = entries
             .into_iter()
-            .map(|(mut path, input)| {
+            .map(|(mut path, input, warning)| {
                 if input.directory && !path.ends_with('/') {
                     path.push('/');
                 }
@@ -1342,8 +1367,11 @@ impl NewArchiveInputs {
                     size: input.size,
                     action: InputAction::Add,
                     replacement_metadata: None,
-                    link: None,
-                    is_link: false,
+                    is_link: input.link.is_some(),
+                    link: input
+                        .link
+                        .clone()
+                        .map(|target| PlannedLink { target, warning }),
                     naming: Naming::PLAIN,
                     modified: input.modified_time(),
                     staged: Some(input),

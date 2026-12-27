@@ -848,6 +848,7 @@ pub(crate) fn convert(convert: Convert) -> Result<ArchiveOptions, Usage> {
         conversion::Consent {
             allow_comment_loss: convert.allow_comment_loss,
             allow_encryption_loss: convert.allow_encryption_loss,
+            follow_links: convert.follow_links,
         },
     ));
     Ok(options)

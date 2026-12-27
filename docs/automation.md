@@ -114,9 +114,13 @@ uses the new command names from the same table. Exit codes kept their meaning.
 | 3 | Not used since version 2. It was a planned command, which is now an unknown command, 2 |
 | 4 | The archive work failed |
 | 5 to 9, 13 to 18 | The archive did not open, each status for its own reason ([CLI use](zip-browser.md#cli-use)) |
-| 10, 11, 12 | `test`, `hash` and `volumes check` found damage, could not check everything, or met a limit; the report is on standard output. 11 also comes from `extract`: it finished, but left out entries that are damaged or that ArcForge cannot read, or could not read the archive to its end. And it comes from `create`: the archive is there, `report.left_out` names what is [not in it](zip-browser.md#what-a-new-archive-leaves-out), and `report.notes` with the kind `changed` what [changed while it was packed](zip-browser.md#files-that-change-while-they-are-packed). `update --skip-problems` gives it in the same cases. For an extraction `report.skipped` names the entries with the reason `damaged` or `not_read`, `report.completed_entries` has every planned entry that is done, also one that was left out, `report.archive_damage` says where the archive ends too early, `report.contents_in_doubt` that the checksum of the whole is wrong, so any extracted file can have wrong bytes, and `report.warnings` has all reasons. `test` has `warnings` for what it found and does not count as damage, such as other data behind a compressed stream |
+| 10, 11, 12 | `test`, `hash` and `volumes check` found damage, could not check everything, or met a limit; the report is on standard output. 11 also comes from `extract`: it finished, but left out entries that are damaged or that ArcForge cannot read, or could not read the archive to its end. And it comes from `create`: the archive is there, `report.left_out` names what is [not in it](zip-browser.md#what-a-new-archive-leaves-out), and `report.notes` with the kind `changed` what [changed while it was packed](zip-browser.md#files-that-change-while-they-are-packed). `update --skip-problems` and `convert` give it in the same cases. For an extraction `report.skipped` names the entries with the reason `damaged` or `not_read`, `report.completed_entries` has every planned entry that is done, also one that was left out, `report.archive_damage` says where the archive ends too early, `report.contents_in_doubt` that the checksum of the whole is wrong, so any extracted file can have wrong bytes, and `report.warnings` has all reasons. `test` has `warnings` for what it found and does not count as damage, such as other data behind a compressed stream |
 | 19 | The archive work succeeded and an `--after-*` action was not done ([post-actions](post-actions.md)), or a new archive in several files is there and could not be [opened again](zip-browser.md#archives-in-volumes) |
 | 130, 143, 129 | Ctrl+C, SIGTERM or SIGHUP stopped the command; on Windows Ctrl+C, Ctrl+Break and closing the console give 130 |
+
+ArcForge reads and writes archives as files, not through pipes. `-` as an archive,
+an input or a target ends with exit code 2 and says so. A file with that name is
+`./-`.
 
 A reader that closes standard output early, as `head` does, does not change
 the status: the command finishes its work, and the status is that work's.
@@ -467,8 +471,21 @@ Without `--dry-run`, the shared conversion writes a new ZIP, 7z, or raw
 PAX TAR. It requires `--allow-comment-loss` to omit recorded comments
 and `--allow-encryption-loss` to write plaintext from encrypted input.
 An encrypted source still requires its original password. Unresolved
-names, links, special files, paths that lead out of the archive, and sources
-with a known unlisted portion are refused. The preview describes the
+names, paths that lead out of the archive, and sources with a known unlisted
+portion are refused.
+
+Symbolic links stay links in a ZIP and a TAR, with the targets that they have
+and the [warnings of a new archive](zip-browser.md#links-in-created-archives), and
+hard links stay links in a TAR
+([#1158](https://github.com/stokaro/arcforge/issues/1158)). In a ZIP and a 7z a
+file is stored under each of its names. A 7z has no symbolic links, so they are
+left out. `--follow-links` stores the file that a link leads to instead of the link,
+in every format, if the file is in the archive; it does not follow a link to a
+folder. Devices, pipes and entries that a later one with the same name replaces
+are left out. `left_out` in the review and in the result names each of them with
+the reason, and the command ends with exit code 11, as `create` does.
+
+The preview describes the
 metadata that the target can retain and how its representation changes.
 `changed_names` lists the entries that get another name because theirs is
 taken. `relative_paths` counts those whose path starts at the root of a disk or

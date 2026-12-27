@@ -297,7 +297,7 @@ fn dispatch(command: Command, stdout: &mut dyn Write) -> Output {
         Operation::Extract | Operation::ExportMessage => {
             with_result(output, &["Warning: "], stdout)
         }
-        Operation::Update => {
+        Operation::Update | Operation::Convert => {
             with_result(output, &["Warning: ", "Skipped: ", "Changed: "], stdout)
         }
         _ => output,

@@ -710,6 +710,12 @@ pub(crate) struct Convert {
     /// Continue when the new archive would not be encrypted
     #[arg(long)]
     pub allow_encryption_loss: bool,
+    /// Store the file that a symbolic link leads to instead of the link
+    ///
+    /// Only a file that is in the archive too can be stored. Without this option
+    /// links stay links in a ZIP and a TAR, and are left out of a 7z.
+    #[arg(long)]
+    pub follow_links: bool,
     /// Show the names and what changes, and write nothing
     #[arg(short = 'n', long)]
     pub dry_run: bool,
