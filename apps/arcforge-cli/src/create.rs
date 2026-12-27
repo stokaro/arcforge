@@ -20,8 +20,8 @@ use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamW
 use arcforge_core::archive::tar::{TarVariant, TarWriteOptions};
 use arcforge_core::archive::wim::{WIM_CREATE_POLICY, WimWriteOptions};
 use arcforge_core::archive::{
-    ArchiveError, BatchOutput, CreateBatchPlan, CreateCompression, CreateFormat, CreateOptions,
-    CreatePhase, CreateProgress, CreateReport, CreatedFiles, InputFilter, InputLimits, InputPlan,
+    ArchiveError, BatchOutput, CreateBatchPlan, CreateFormat, CreateOptions, CreatePhase,
+    CreateProgress, CreateReport, CreatedFiles, InputFilter, InputLimits, InputPlan,
     NewArchiveEncryption, NewArchiveInputs, NotOpened, StreamLimits, VolumeKind, VolumeOptions,
     WorkPhase, WorkProgress, WorkProgressSink, ZipSizeMode, check_create_batch, check_creation,
     create_and_open_archive, create_archive_batch_encrypted, create_archive_files, escape_display,
@@ -945,11 +945,11 @@ fn check_options(create: &Create, format: PresetFormat, each: bool) -> Result<()
     if let Some(compression) = create.compression {
         let fits = match format {
             PresetFormat::Wim => compression.wim().is_some(),
-            _ => compression.zip().is_some(),
+            _ => compression.zip(None).is_some(),
         };
         if !fits {
             return Err(Usage::conflict(format!(
-                "'--compression {}' does not apply to {}. A ZIP takes deflate or stored, and a WIM stored, xpress or lzx",
+                "'--compression {}' does not apply to {}. A ZIP takes deflate, stored, bzip2 or lzma, and a WIM stored, xpress or lzx",
                 compression.name(),
                 format.name()
             ))
@@ -1108,12 +1108,18 @@ fn request(mut create: Create) -> Result<Request, Usage> {
         options.size_mode = size;
     }
     set_volumes(&create, numbered, &mut options)?;
-    if format == PresetFormat::Zip && create.compression == Some(Compression::Stored) {
-        options.compression = CreateCompression::Stored;
-    } else if let (PresetFormat::Zip, Some(PresetLevel::Number(level))) = (format, create.level) {
-        options.compression = CreateCompression::Deflate {
-            level: u8::try_from(level).expect("the level is in the range of ZIP"),
+    if format == PresetFormat::Zip {
+        let level = match create.level {
+            Some(PresetLevel::Number(level)) => {
+                Some(u8::try_from(level).expect("the level is in the range of ZIP"))
+            }
+            _ => None,
         };
+        options.compression = create
+            .compression
+            .unwrap_or(Compression::Deflate)
+            .zip(level)
+            .expect("the method is one of a ZIP");
     }
     if password != PasswordSource::None
         && let Some(problem) = options.format.encryption_problem(encrypt_names)
@@ -1215,13 +1221,18 @@ fn check_numbered(
     }
 }
 
-/// The method beside a preset, which keeps only the methods of a ZIP: a
+/// The method beside a preset, which keeps Deflate and Stored of a ZIP: a
 /// WIM made with a preset uses LZX.
 fn preset_compression(given: Option<Compression>) -> Result<Option<ZipCompression>, Usage> {
     let Some(given) = given else { return Ok(None) };
-    given.zip().map(Some).ok_or_else(|| {
+    given.preset().map(Some).ok_or_else(|| {
+        let instead = if given.wim().is_some() {
+            "A WIM made with a preset uses lzx"
+        } else {
+            "A ZIP made with a preset uses deflate or stored"
+        };
         Usage::conflict(format!(
-            "'--compression {}' is not part of a preset. A WIM made with a preset uses lzx",
+            "'--compression {}' is not part of a preset. {instead}",
             given.name()
         ))
         .about("--compression")
@@ -1356,6 +1367,10 @@ mod tests {
                     .message
                     .contains("A WIM made with a preset uses lzx")
             );
+        }
+        for method in [Compression::Bzip2, Compression::Lzma] {
+            let refused = preset_compression(Some(method)).unwrap_err();
+            assert!(refused.message.contains("uses deflate or stored"));
         }
     }
 

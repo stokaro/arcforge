@@ -235,6 +235,14 @@ pub(super) fn compression() -> impl TypedValueParser<Value = Compression> {
     words(vec![
         (word("deflate").help("ZIP, default"), Compression::Deflate),
         (word("stored").help("Not compressed"), Compression::Stored),
+        (
+            word("bzip2").help("ZIP, levels 1 to 9, default 9"),
+            Compression::Bzip2,
+        ),
+        (
+            word("lzma").help("ZIP, levels 1 to 9, default 6"),
+            Compression::Lzma,
+        ),
         (word("xpress").help("WIM, faster"), Compression::Xpress),
         (word("lzx").help("WIM, default, smaller"), Compression::Lzx),
     ])
