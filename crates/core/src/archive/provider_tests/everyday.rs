@@ -1357,8 +1357,6 @@ fn what_follows_the_archives_of_an_image_is_told() {
         b"init=/bin/sh quiet, and a text that is as long as a header\n".repeat(20),
         b"]\0\0\x80\0 looks like LZMA to Linux".to_vec(),
         gzip(b"only a text"),
-        // Without the zeros it would be more of the gzip stream before it.
-        [&[0; 4], &gzip(&[b'0'; 4000])[..20]].concat(),
     ] {
         let file = TempArchive::new(&[&bytes[..], &more].concat());
         let snapshot = file.open();
@@ -1367,6 +1365,7 @@ fn what_follows_the_archives_of_an_image_is_told() {
         assert_eq!(snapshot.warnings, warnings);
         let report = extract_all(&file);
         assert!(report.is_complete(), "{report:?}");
+        assert_eq!(report.warnings, warnings);
     }
     // The last archive is cut off. The files of the others are there, and the
     // extraction says that some can be missing.
@@ -1385,6 +1384,134 @@ fn what_follows_the_archives_of_an_image_is_told() {
         let report = extract_all(&file);
         assert!(!report.is_complete(), "{report:?}");
         assert!(report.archive_damage.is_some());
+    }
+}
+
+/// The formats in which an archive can follow the first one of an image, and how many
+/// bytes of a file say which one it is.
+const NEXT: [(&str, &str, usize); 8] = [
+    ("gz", "gzip", 2),
+    ("bz2", "bzip2", 3),
+    ("xz", "XZ", 6),
+    ("zst", "Zstandard", 4),
+    ("lz4", "LZ4", 4),
+    ("legacy.lz4", "LZ4", 4),
+    ("lzma", "LZMA", 13),
+    ("lzo", "LZO", 4),
+];
+
+/// The files and folders of each of them.
+const NEXT_FILES: usize = 6;
+
+/// Open an image with an archive and `rest` behind it. Returns how many files the
+/// rest has, the warnings of the list, and what an extraction says of damage.
+fn behind_an_archive(rest: &[u8]) -> (usize, Vec<String>, Option<String>) {
+    let first = first_archive();
+    let alone = TempArchive::new(&first).open().entries.len();
+    let snapshot = TempArchive::new(&[&first[..], rest].concat()).open();
+    (
+        snapshot.entries.len() - alone,
+        snapshot.warnings.clone(),
+        snapshot.session.extraction_damage(),
+    )
+}
+
+const OTHER_DATA: &str = "Data that is not part of the archive follows its end.";
+
+fn unread(format: &str) -> String {
+    format!(
+        "hat follows archive 1 looks like {format} and cannot be read, so files can be missing."
+    )
+}
+
+#[test]
+fn an_archive_behind_another_is_read_or_missed() {
+    for (suffix, format, _) in NEXT {
+        let next = corpus(&format!("next.{suffix}"));
+        let missed = (0, vec![format!("W{}", unread(format))]);
+        let (files, warnings, damage) = behind_an_archive(&next);
+        // ArcForge does not read LZO.
+        if format == "LZO" {
+            assert_eq!((files, warnings), missed);
+            assert!(damage.is_some());
+        } else {
+            assert_eq!(
+                (files, warnings, damage),
+                (NEXT_FILES, vec![], None),
+                "{suffix}"
+            );
+        }
+        // Nothing of it can be read.
+        let bytes = [&first_archive()[..], &next[..20]].concat();
+        let file = TempArchive::new(&bytes);
+        assert_eq!(file.open().warnings, missed.1, "{suffix}");
+        let report = extract_all(&file);
+        assert!(!report.is_whole(), "{suffix}");
+        let damage = format!("The archive is damaged: w{}", unread(format));
+        assert_eq!(report.archive_damage, Some(damage), "{suffix}");
+        // A stream without an archive.
+        let file =
+            TempArchive::new(&[&first_archive()[..], &corpus(&format!("text.{suffix}"))].concat());
+        let report = extract_all(&file);
+        assert_eq!(report.is_whole(), format != "LZO", "{suffix}");
+        if format != "LZO" {
+            assert_eq!(file.open().warnings, [OTHER_DATA], "{suffix}");
+            assert!(
+                report.warnings.iter().any(|note| note == OTHER_DATA),
+                "{suffix}"
+            );
+        }
+    }
+}
+
+fn first_archive() -> Vec<u8> {
+    corpus("root-links.cpio")
+}
+
+/// A window that no computer has room for is no reason to refuse the archives before
+/// it, whether it is in the first frame or in a later one.
+#[test]
+fn a_window_of_two_terabytes_behind_an_archive_is_told() {
+    // No size, no check, and the largest window there is, before an empty block.
+    let frame = b"\x28\xb5\x2f\xfd\x00\xf8\x01\x00\x00";
+    let (files, warnings, damage) = behind_an_archive(frame);
+    assert_eq!(
+        (files, warnings),
+        (0, vec![format!("W{}", unread("Zstandard"))])
+    );
+    assert!(damage.is_some());
+    let next = [&corpus("next.zst")[..], frame].concat();
+    let (files, _, damage) = behind_an_archive(&next);
+    assert_eq!(files, NEXT_FILES);
+    assert!(damage.is_some());
+}
+
+/// Change one bit of the second archive, in every byte. Its files are listed then, or
+/// the extraction says that some can be missing. Where a stream has no check, a name
+/// can change without a trace.
+#[test]
+fn no_changed_bit_hides_an_archive_behind_another() {
+    for (suffix, _, signature) in NEXT {
+        let next = corpus(&format!("next.{suffix}"));
+        for at in 0..next.len() {
+            let mut changed = next.clone();
+            changed[at] ^= 1 << (at % 8);
+            let (files, warnings, damage) = behind_an_archive(&changed);
+            let told = damage.is_some() || at < signature && warnings == [OTHER_DATA];
+            assert!(
+                files >= NEXT_FILES || told,
+                "{suffix} at {at}: {files} {warnings:?}"
+            );
+        }
+    }
+    // The same without a stream. A name or a time can change without a trace.
+    let next = first_archive();
+    let files = TempArchive::new(&next).open().entries.len();
+    for at in (0..next.len()).step_by(3) {
+        let mut changed = next.clone();
+        changed[at] ^= 1 << (at % 8);
+        let (found, _, damage) = behind_an_archive(&changed);
+        assert!(found >= files || damage.is_some(), "{at}: {found}");
     }
 }
 

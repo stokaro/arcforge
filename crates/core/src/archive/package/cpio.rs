@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::super::stream::StreamFormat;
+use super::super::stream::{StreamFailure, StreamFormat};
 use super::super::tar::input::TarInput;
 use super::super::tar::part;
 use super::super::{ArchiveError, data_of_input};
@@ -443,7 +443,11 @@ impl<'a> Returned<'a> {
             let count = match self.input.read(&mut self.bytes) {
                 Ok(count) => count,
                 // The decoder's own failure is reported at its end.
-                Err(ArchiveError::InvalidArchive(_)) => 0,
+                Err(
+                    ArchiveError::InvalidArchive(_)
+                    | ArchiveError::Unsupported(_)
+                    | ArchiveError::MemoryNeeded { .. },
+                ) => 0,
                 Err(error) => return Err(error),
             };
             self.bytes.truncate(count);
@@ -613,12 +617,10 @@ pub(super) fn finish_part(
     listed: bool,
 ) -> Result<(), ArchiveError> {
     if finish_stream(opening, contents, part, input, what, listed)?.is_some() {
-        contents.warnings.push(format!(
-            "Data that is not part of the compressed {what} follows it."
-        ));
-        contents
-            .unlisted
-            .get_or_insert_with(|| format!("data that is no part of the {what} follows it"));
+        contents.other_data(
+            format!("Data that is not part of the compressed {what} follows it."),
+            format!("data that is no part of the {what} follows it"),
+        );
     }
     Ok(())
 }
@@ -633,7 +635,6 @@ fn finish_stream(
     what: &str,
     listed: bool,
 ) -> Result<Option<u64>, ArchiveError> {
-    use super::super::stream::StreamFailure;
     let PartInput::Decoded(input) = input else {
         return Ok(None);
     };
@@ -843,15 +844,14 @@ impl Links {
 
     /// The path of a member called `name` when a folder of it is a link.
     fn resolve(&self, name: &[u8], from_top: bool) -> Option<Vec<u8>> {
+        if name.len() > MAX_PATH {
+            return None;
+        }
         let mut left: Vec<&[u8]> = parts(name).rev().collect();
         // The path so far, with the place of each part.
         let mut path: Vec<(&[u8], Option<usize>)> = Vec::new();
-        let (mut followed, mut length) = (0, 0);
+        let (mut followed, mut length) = (0, name.len());
         while let Some(part) = left.pop() {
-            length += part.len() + 1;
-            if length > MAX_PATH {
-                return None;
-            }
             if part == b".." {
                 // What is above the top of a file system is the top.
                 if path.pop().is_none() && !from_top {
@@ -869,8 +869,10 @@ impl Links {
                 continue;
             };
             followed += 1;
+            // Counted as stored, as what is passed over takes time too.
+            length += target.len();
             let absolute = target.starts_with(b"/");
-            if followed > MAX_LINKS || absolute && !from_top {
+            if followed > MAX_LINKS || length > MAX_PATH || absolute && !from_top {
                 return None;
             }
             if absolute {
@@ -921,12 +923,16 @@ fn segment(
         let outer = StreamFormat::detect(&opening.name, head);
         Some(outer.ok_or_else(|| ArchiveError::InvalidArchive("not a CPIO archive".into()))?)
     } else {
-        // Linux knows `.lzma` data, which has no signature, by these two bytes.
-        let lzma = head.starts_with(&[0x5d, 0]);
-        let name = if lzma { "next.lzma" } else { "" };
-        match StreamFormat::detect(name, head) {
-            Some(outer) if starts_cpio(opening, start, outer)? => Some(outer),
-            _ => {
+        match rest_of(opening, start, head)? {
+            Rest::Archive(outer) => outer,
+            Rest::Unread(format) => {
+                contents.damaged(format!(
+                    "what follows archive {} looks like {format} and cannot be read, so files can be missing",
+                    found.archives
+                ));
+                return Ok(None);
+            }
+            Rest::Other => {
                 note_trailing(contents, "archive");
                 return Ok(None);
             }
@@ -942,11 +948,12 @@ fn segment(
     let mut input = opening.open(&part)?;
     let listing = match list(opening, input.input(), outer.is_some(), None, true) {
         Ok(listing) => listing,
-        Err(ArchiveError::InvalidArchive(reason)) if !first => {
+        Err(error) if !first && unreadable(&error) => {
             // Its start was one of an archive, so files are missing.
             contents.damaged(format!(
-                "what follows archive {} in the file is not read: {reason}",
-                found.archives
+                "what follows archive {} in the file is not read: {}",
+                found.archives,
+                why(&error)
             ));
             return Ok(None);
         }
@@ -966,14 +973,14 @@ fn segment(
     } else {
         next = listing.trailing.map(|offset| start + offset);
     }
-    let after = finish_stream(
-        opening,
-        contents,
-        &mut part,
-        &mut input,
-        "archive",
-        !listing.members.is_empty(),
-    )?;
+    let listed = !listing.members.is_empty();
+    let after = match finish_stream(opening, contents, &mut part, &mut input, "archive", listed) {
+        Err(error) if !first && unreadable(&error) => {
+            contents.damaged(format!("the archive is damaged: {}", why(&error)));
+            None
+        }
+        after => after?,
+    };
     if let Some(after) = after {
         next = Some(start + after);
     }
@@ -995,28 +1002,157 @@ fn segment(
     Ok(next.filter(|_| listing.damage.is_none()))
 }
 
-/// Whether a stream of `format` at `start` begins with a CPIO. Other data can look
-/// like one of its headers.
-fn starts_cpio(
-    opening: &Opening<'_>,
-    start: u64,
-    format: StreamFormat,
-) -> Result<bool, ArchiveError> {
-    let window = Window {
-        start,
-        length: opening.length - start,
-    };
-    let mut input = opening.open(&Part::encoded(window, vec![Layer::Stream(format)]))?;
-    let mut head = [0; HEAD];
-    let mut held = 0;
-    while held < head.len() {
-        match input.input().read(&mut head[held..]) {
-            Ok(0) | Err(ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_)) => break,
-            Ok(count) => held += count,
-            Err(error) => return Err(error),
-        }
+/// More memory than a stream takes that Linux unpacks: its Zstandard windows have up
+/// to 128 MiB.
+const TOO_MUCH_MEMORY: u64 = 1 << 30;
+
+/// Whether an error is about an archive that follows others, so that those are listed
+/// without it.
+fn unreadable(error: &ArchiveError) -> bool {
+    match error {
+        ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_) => true,
+        ArchiveError::MemoryNeeded { needed, .. } => *needed > TOO_MUCH_MEMORY,
+        _ => false,
     }
-    Ok(looks_like_header(&head[..held]))
+}
+
+fn why(error: &ArchiveError) -> String {
+    match error {
+        ArchiveError::InvalidArchive(reason) | ArchiveError::Unsupported(reason) => reason.clone(),
+        error => error.to_string(),
+    }
+}
+
+/// What the file has behind an archive.
+enum Rest {
+    /// A CPIO, as it is or in a stream.
+    Archive(Option<StreamFormat>),
+    /// In all likelihood an archive in this format, but it is damaged or ArcForge
+    /// does not read the format. Files are missing then.
+    Unread(&'static str),
+    /// Something else, such as settings for Linux.
+    Other,
+}
+
+/// How much of data without a signature is searched for a CPIO.
+const SEARCHED: u64 = 16 * 1024 * 1024;
+
+/// What is at `start`, where the file has `head`. A whole archive can be lost here
+/// without a word, so only data that decodes well, or that looks like nothing that
+/// Linux unpacks, is something else.
+fn rest_of(opening: &Opening<'_>, start: u64, head: &[u8]) -> Result<Rest, ArchiveError> {
+    if looks_like_header(head) {
+        return Ok(Rest::Archive(None));
+    }
+    let name = if starts_lzma(head) { "next.lzma" } else { "" };
+    let format = StreamFormat::detect(name, head);
+    let length = opening.length - start;
+    let (part, likely) = match (format, unread_stream(head)) {
+        (Some(format), _) => (
+            Part::encoded(Window { start, length }, vec![Layer::Stream(format)]),
+            format.name(),
+        ),
+        (None, Some(name)) => return Ok(Rest::Unread(name)),
+        (None, None) => {
+            let length = length.min(SEARCHED);
+            (Part::stored(Window { start, length }), "CPIO")
+        }
+    };
+    let read = || {
+        let mut input = opening.open(&part)?;
+        let found = first_trace(opening, input.input(), format.is_some())?;
+        if found == Some(0) {
+            return Ok(Rest::Archive(format));
+        }
+        let checked = match &mut input {
+            PartInput::Decoded(input) => match input.finish(&opening.file)?.decoded {
+                Ok(decoded) => decoded.checked,
+                Err(StreamFailure::TrailingData { .. }) => false,
+                Err(failure) => return Err(failure.into()),
+            },
+            PartInput::Stored(_) => false,
+        };
+        // Without a check, the first header can have a changed byte.
+        Ok(match found {
+            Some(_) if !checked => Rest::Unread(likely),
+            _ => Rest::Other,
+        })
+    };
+    match read() {
+        Err(error) if unreadable(&error) => Ok(Rest::Unread(likely)),
+        result => result,
+    }
+}
+
+/// Linux knows `.lzma` data, which has no signature, by its first two bytes. Other
+/// data can start with them, so the dictionary and the size must be possible too, as
+/// the xz program has it.
+fn starts_lzma(head: &[u8]) -> bool {
+    let Some(&[0x5d, 0, a, b, c, ref size @ ..]) = head.first_chunk::<13>() else {
+        return false;
+    };
+    let dictionary = u32::from_le_bytes([0, a, b, c]);
+    let size = u64::from_le_bytes(*size);
+    let power = dictionary.checked_ilog2().map(|bits| 1_u32 << bits);
+    let possible =
+        power.is_some_and(|power| dictionary == power || dictionary == power + power / 2);
+    possible && dictionary >= 4096 && (size == u64::MAX || size < 1 << 38)
+}
+
+/// The format of a stream that Linux unpacks and this build does not read, or whose
+/// header is damaged.
+fn unread_stream(head: &[u8]) -> Option<&'static str> {
+    Some(match head {
+        [0x89, b'L', b'Z', b'O', ..] => "LZO",
+        [0x1f, 0x8b, ..] => "gzip",
+        [b'B', b'Z', b'h', ..] => "bzip2",
+        [0xfd, b'7', b'z', b'X', b'Z', 0, ..] => "XZ",
+        [0x28, 0xb5, 0x2f, 0xfd, ..] => "Zstandard",
+        [0x02, 0x21, 0x4c, 0x18, ..] | [0x04, 0x22, 0x4d, 0x18, ..] => "LZ4",
+        _ if starts_lzma(head) => "LZMA",
+        _ => return None,
+    })
+}
+
+/// Where `input` has the first trace of a CPIO: a header, or the name of the last
+/// member, as a changed byte of a stream can be in every header. It is read to its
+/// end unless it starts with a header. The layouts with a magic number of two bytes
+/// count only there.
+fn first_trace(
+    opening: &Opening<'_>,
+    input: &mut dyn TarInput,
+    decoded: bool,
+) -> Result<Option<u64>, ArchiveError> {
+    let mut bytes = Vec::new();
+    let mut offset = 0;
+    let mut found = None;
+    loop {
+        let held = bytes.len();
+        bytes.resize(held + 64 * 1024, 0);
+        let read = input.read(&mut bytes[held..]);
+        bytes.truncate(held + read.as_ref().map_or(0, |count| *count));
+        let ended = !matches!(read, Ok(1..));
+        // The last header goes on in what is read next.
+        let whole = if ended {
+            bytes.len()
+        } else {
+            bytes.len().saturating_sub(HEAD)
+        };
+        if offset == 0 && whole > 0 && looks_like_header(&bytes) {
+            return Ok(Some(0));
+        }
+        let trace = |at: &usize| match &bytes[*at..] {
+            rest @ [b'0', ..] => rest.starts_with(b"07070") && looks_like_header(rest),
+            rest => rest.starts_with(TRAILER),
+        };
+        found = found.or_else(|| Some(offset + (0..whole).find(trace)? as u64));
+        if ended {
+            return read.map(|_| found);
+        }
+        bytes.drain(..whole);
+        offset += whole as u64;
+        opening.report(input, decoded);
+    }
 }
 
 /// The first byte that is no zero from `at` on, with the bytes there. `None` at
@@ -1060,12 +1196,10 @@ pub(super) fn note_end(contents: &mut Contents, listing: &Listing, what: &str) {
 }
 
 fn note_trailing(contents: &mut Contents, what: &str) {
-    contents.warnings.push(format!(
-        "Data that is not part of the {what} follows its end."
-    ));
-    contents
-        .unlisted
-        .get_or_insert_with(|| format!("data that is no part of the {what} follows its end"));
+    contents.other_data(
+        format!("Data that is not part of the {what} follows its end."),
+        format!("data that is no part of the {what} follows its end"),
+    );
 }
 
 #[cfg(test)]
@@ -1113,6 +1247,13 @@ mod tests {
         }
         let long = [b"sub/up/".to_vec(), b"x/".repeat(2100)].concat();
         assert_eq!(links.resolve(&long, true), None);
+        // What says nothing in a target counts, or a list takes minutes.
+        let padded = [&b"./".repeat(2000)[..], b"usr"].concat();
+        links.expect(b"slow");
+        links.pass(b"slow", Some(&padded));
+        assert_eq!(links.resolve(b"slow/new", true).unwrap(), b"usr/new");
+        links.pass(b"slow", Some(&[&padded[..], &b"/".repeat(200)].concat()));
+        assert_eq!(links.resolve(b"slow/new", true), None);
         // A folder takes the place of a link, and a link not that of a folder with
         // something in it.
         links.pass(b"lib", None);

@@ -543,10 +543,10 @@ pub(super) fn open(opening: &Opening<'_>) -> Result<Contents, ArchiveError> {
     };
     let length = match recorded {
         Some(recorded) if recorded < rest => {
-            contents
-                .warnings
-                .push("Data that is not part of the package follows its payload.".into());
-            contents.unlisted = Some("data that is no part of the package follows it".into());
+            contents.other_data(
+                "Data that is not part of the package follows its payload.".into(),
+                "data that is no part of the package follows it".into(),
+            );
             recorded
         }
         Some(recorded) if recorded > rest => {
