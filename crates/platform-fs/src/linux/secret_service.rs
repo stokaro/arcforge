@@ -16,8 +16,7 @@ use std::time::Duration;
 
 use futures_lite::StreamExt;
 use futures_lite::future;
-use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
-use zbus::{Connection, Proxy};
+use zbus::{Connection, DBusError, ObjectPath, OwnedObjectPath, OwnedVariant, Proxy, Variant};
 
 const DESTINATION: &str = "org.freedesktop.secrets";
 const SERVICE_PATH: &str = "/org/freedesktop/secrets";
@@ -46,20 +45,28 @@ pub enum SecretServiceError {
 /// What a bus error means.
 pub fn classify(error: &zbus::Error) -> SecretServiceError {
     match error {
-        zbus::Error::MethodError(name, _, _) => match name.as_str() {
-            "org.freedesktop.Secret.Error.IsLocked" => SecretServiceError::Locked,
-            "org.freedesktop.DBus.Error.ServiceUnknown"
-            | "org.freedesktop.DBus.Error.NameHasNoOwner"
-            | "org.freedesktop.DBus.Error.Spawn.ServiceNotFound"
-            | "org.freedesktop.DBus.Error.Spawn.ChildExited" => {
-                SecretServiceError::Unavailable("no Secret Service runs on the session bus".into())
-            }
-            name => SecretServiceError::Failed(format!("the Secret Service answered {name}")),
-        },
-        zbus::Error::InputOutput(_) | zbus::Error::Address(_) | zbus::Error::Handshake(_) => {
+        zbus::Error::MethodError(name, _, _) => classify_reply(name.as_str()),
+        zbus::Error::FDO(error) => classify_reply(error.name().as_str()),
+        zbus::Error::InputOutput(_)
+        | zbus::Error::Address(_)
+        | zbus::Error::Connection(..)
+        | zbus::Error::Handshake(_) => {
             SecretServiceError::Unavailable(format!("no session bus: {error}"))
         }
         error => SecretServiceError::Failed(error.to_string()),
+    }
+}
+
+fn classify_reply(name: &str) -> SecretServiceError {
+    match name {
+        "org.freedesktop.Secret.Error.IsLocked" => SecretServiceError::Locked,
+        "org.freedesktop.DBus.Error.ServiceUnknown"
+        | "org.freedesktop.DBus.Error.NameHasNoOwner"
+        | "org.freedesktop.DBus.Error.Spawn.ServiceNotFound"
+        | "org.freedesktop.DBus.Error.Spawn.ChildExited" => {
+            SecretServiceError::Unavailable("no Secret Service runs on the session bus".into())
+        }
+        name => SecretServiceError::Failed(format!("the Secret Service answered {name}")),
     }
 }
 
@@ -95,7 +102,6 @@ impl Session {
             return Err(SecretServiceError::Unavailable("no session bus".into()));
         }
         let connection = zbus::connection::Builder::session()
-            .map_err(failed)?
             .method_timeout(TRANSPORT_LIMIT)
             .build()
             .await
@@ -103,8 +109,8 @@ impl Session {
         let service = Proxy::new_owned(connection.clone(), DESTINATION, SERVICE_PATH, SERVICE)
             .await
             .map_err(failed)?;
-        let (_, path): (OwnedValue, OwnedObjectPath) = service
-            .call("OpenSession", &("plain", Value::from("")))
+        let (_, path): (OwnedVariant, OwnedObjectPath) = service
+            .call("OpenSession", &("plain", Variant::from("")))
             .await
             .map_err(failed)?;
         Ok(Self {
@@ -180,7 +186,7 @@ impl Session {
         let answer = async {
             match completed.next().await {
                 Some(message) => {
-                    let (dismissed, _): (bool, OwnedValue) =
+                    let (dismissed, _): (bool, OwnedVariant) =
                         message.body().deserialize().map_err(failed)?;
                     Ok(!dismissed)
                 }
@@ -286,14 +292,14 @@ impl SecretService {
             if proxy.get_property::<bool>("Locked").await.map_err(failed)? {
                 session.unlock(std::slice::from_ref(&collection)).await?;
             }
-            let mut properties: HashMap<&str, Value<'_>> = HashMap::new();
+            let mut properties: HashMap<&str, Variant<'_>> = HashMap::new();
             properties.insert(
                 "org.freedesktop.Secret.Item.Label",
-                Value::from(self.label.as_str()),
+                Variant::from(self.label.as_str()),
             );
             properties.insert(
                 "org.freedesktop.Secret.Item.Attributes",
-                Value::from(attributes.clone()),
+                Variant::from(attributes.clone()),
             );
             let secret: (ObjectPath<'_>, Vec<u8>, &[u8], &str) = (
                 session.path.as_ref(),
@@ -349,24 +355,30 @@ mod tests {
 
     #[test]
     fn bus_errors_map_to_locked_unavailable_or_failed() {
+        use zbus::Message;
+
+        let call = Message::method_call("/", "Ping").build(&()).unwrap();
         let method = |name: &str| {
-            zbus::Error::MethodError(
-                zbus::names::OwnedErrorName::try_from(name).unwrap(),
-                None,
-                zbus::message::Message::method_call("/", "Ping")
-                    .unwrap()
-                    .build(&())
-                    .unwrap(),
-            )
+            let reply = Message::error(&call.header(), name)
+                .build(&"test error")
+                .unwrap();
+            zbus::Error::from(reply)
         };
         assert_eq!(
             classify(&method("org.freedesktop.Secret.Error.IsLocked")),
             SecretServiceError::Locked
         );
-        assert!(matches!(
-            classify(&method("org.freedesktop.DBus.Error.ServiceUnknown")),
-            SecretServiceError::Unavailable(_)
-        ));
+        for name in [
+            "org.freedesktop.DBus.Error.ServiceUnknown",
+            "org.freedesktop.DBus.Error.NameHasNoOwner",
+            "org.freedesktop.DBus.Error.Spawn.ServiceNotFound",
+            "org.freedesktop.DBus.Error.Spawn.ChildExited",
+        ] {
+            assert!(
+                matches!(classify(&method(name)), SecretServiceError::Unavailable(_)),
+                "{name}"
+            );
+        }
         assert!(matches!(
             classify(&method("org.freedesktop.Secret.Error.NoSuchObject")),
             SecretServiceError::Failed(_)

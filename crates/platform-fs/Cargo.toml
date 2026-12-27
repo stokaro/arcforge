@@ -30,7 +30,8 @@ objc2-core-foundation = { version = "0.3.2", default-features = false, features 
 async-io.workspace = true
 futures-lite.workspace = true
 rustix = { workspace = true, features = ["process"] }
-zbus.workspace = true
+# The SDK uses the corrected D-Bus reader. The desktop portal still uses ashpd's zbus 5 types.
+zbus = { version = "6.9.0", default-features = false, features = ["default-rt", "proxy"] }
 
 [target.'cfg(target_os = "freebsd")'.dependencies]
 libc = "0.2.191"
