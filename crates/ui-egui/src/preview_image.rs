@@ -232,7 +232,7 @@ impl From<Picture> for Decoded {
     }
 }
 
-fn color_image(picture: &Picture) -> egui::ColorImage {
+pub(super) fn color_image(picture: &Picture) -> egui::ColorImage {
     let size = [picture.width as usize, picture.height as usize];
     match &picture.pixels {
         Pixels::Gray(pixels) => egui::ColorImage::from_gray(size, pixels),

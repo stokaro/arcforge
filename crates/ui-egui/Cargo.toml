@@ -21,14 +21,10 @@ egui.workspace = true
 skrifa.workspace = true
 # Writes the PNG file that Quick Look shows.
 image.workspace = true
-# Decodes the pictures of previews and of the Icons view.
+# Decode the pictures of previews and of the Icons view, and draw PDF pages.
 uturis-base.workspace = true
+uturis-pdf.workspace = true
 uturis-picture.workspace = true
-hayro = "=0.10.0"
-# The interface through which hayro asks for fonts that a PDF does not contain.
-hayro-font = "=0.6.0"
-# Finds installed fonts by name. eframe has it for its own fallback fonts.
-fontique = "=0.13.0"
 rfd.workspace = true
 raw-window-handle.workspace = true
 jiff.workspace = true
@@ -37,9 +33,10 @@ two-face = { version = "=0.5.2", default-features = false, features = ["syntect-
 unicode-segmentation = "=1.13.3"
 zeroize.workspace = true
 
-# ArcForge Unpacker Free has no LZMA and Zstandard code, so a TIFF with these
-# compressions has no preview there.
+# ArcForge Unpacker Free has no ciphers and no LZMA and Zstandard code, so an
+# encrypted PDF and a TIFF with these compressions have no preview there.
 [target.'cfg(not(arcforge_variant = "unpacker-free"))'.dependencies]
+uturis-pdf = { workspace = true, features = ["encryption"] }
 uturis-picture = { workspace = true, features = ["tiff-lzma", "tiff-zstd"] }
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]

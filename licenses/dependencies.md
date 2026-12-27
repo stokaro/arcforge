@@ -5744,7 +5744,7 @@ SOFTWARE.
 
 ## 132. MIT License (MIT)
 
-Applies to: `hayro-ccitt@0.6.0`, `hayro-cmap@0.1.2`, `hayro-font@0.6.0`, `hayro-interpret@0.10.0`, `hayro-jbig2@0.5.0`, `hayro-jpeg2000@0.6.0`, `hayro-postscript@0.2.0`, `hayro-syntax@0.10.0`, `hayro@0.10.0`.
+Applies to: `hayro-ccitt@0.6.0`, `hayro-cmap@0.1.2`, `hayro-jbig2@0.5.0`, `hayro-jpeg2000@0.6.0`, `hayro-postscript@0.2.0`, `uturis-hayro-font@0.6.0`, `uturis-hayro-interpret@0.10.0`, `uturis-hayro-syntax@0.10.0`, `uturis-hayro@0.10.0`.
 
 ````text
 Copyright (c) The Hayro Authors

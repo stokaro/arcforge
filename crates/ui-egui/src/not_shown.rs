@@ -46,11 +46,7 @@ fn sentence(not_shown: &NotShown) -> Option<String> {
             format!("{fonts} in the PDF could not be read, so the text can look different.")
         }
         NotShown::Annotations { count: annotations } => {
-            let annotations = count(
-                annotations,
-                "note or form field is",
-                "notes or form fields are",
-            );
+            let annotations = count(annotations, "annotation is", "annotations are");
             format!("{annotations} not shown.")
         }
     })
@@ -92,9 +88,7 @@ mod tests {
                     NotShown::Images { count: 1 },
                     NotShown::Annotations { count: 2 },
                 ],
-                Some(
-                    "1 image on this page could not be decoded. 2 notes or form fields are not shown.",
-                ),
+                Some("1 image on this page could not be decoded. 2 annotations are not shown."),
             ),
         ] {
             assert_eq!(note(&not_shown).as_deref(), wanted, "{not_shown:?}");

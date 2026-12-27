@@ -180,7 +180,7 @@ ArcForge's changes. Four dependencies of the published crates carry such
 changes, so the owner decided on 2026-12-18 and 2026-12-19 to publish
 them under ArcForge's prefix, with their license, authors and upstream
 links kept. The desktop-only patches (winit, eframe,
-accesskit_macos, smithay-clipboard, hayro-syntax, hayro-font) are not
+accesskit_macos, smithay-clipboard) and the crates of stokaro/uturis are not
 reached.
 
 | Package | Built from | Upstream | License | What upstream's crate lacks | Needed by |
@@ -238,7 +238,9 @@ first crate of ArcForge.
 ### Keeping forks current
 
 These rules cover every changed copy of another project's crate: the folders
-of `vendor/`, and winit and rars, which come from forks on GitHub.
+of `vendor/`, and winit and rars, which come from forks on GitHub. They also
+cover the copies of hayro in [stokaro/uturis](https://github.com/stokaro/uturis),
+which are [updated there](reference/pdf-renderer.md#the-dependency).
 
 `cargo xtask forks` compares each copy with the newest release on crates.io.
 CI runs it every Monday (`.github/workflows/forks.yml`) and fails when one is

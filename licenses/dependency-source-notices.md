@@ -4316,58 +4316,6 @@ SHA-256: `742665db9c8e1bc72603c6d319ca3e90b83bd6d95202f0cd4ef11068a07a9c29`.
 
 [Full notice](#notice-742665db9c8e1bc72603c6d319ca3e90b83bd6d95202f0cd4ef11068a07a9c29).
 
-## hayro-font@0.6.0
-
-Declared license: `Apache-2.0 OR MIT`.
-
-Upstream: <https://github.com/LaurenzV/hayro>.
-
-Manifest authors (not a substituted copyright notice): Laurenz Stampfl <laurenz.stampfl@gmail.com>.
-
-### Packaged source: LICENSE-APACHE
-
-SHA-256: `0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9`.
-
-[Full notice](#notice-0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9).
-
-### Packaged source: LICENSE-MIT
-
-SHA-256: `51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac`.
-
-[Full notice](#notice-51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac).
-
-### Packaged source: assets/LICENSE_FOXIT
-
-SHA-256: `b578cdd2345840ada550bd12519533812320d5f1d21cf4c1c7e1b1b0a31c98b7`.
-
-[Full notice](#notice-b578cdd2345840ada550bd12519533812320d5f1d21cf4c1c7e1b1b0a31c98b7).
-
-## hayro-interpret@0.10.0
-
-Declared license: `Apache-2.0 OR MIT`.
-
-Upstream: <https://github.com/LaurenzV/hayro>.
-
-Manifest authors (not a substituted copyright notice): Laurenz Stampfl <laurenz.stampfl@gmail.com>.
-
-### Packaged source: LICENSE-APACHE
-
-SHA-256: `0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9`.
-
-[Full notice](#notice-0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9).
-
-### Packaged source: LICENSE-MIT
-
-SHA-256: `51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac`.
-
-[Full notice](#notice-51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac).
-
-### Packaged source: assets/CGATS_LICENSE.txt
-
-SHA-256: `469d87b5fa48f8aaf69e25f4fcac3a309c97dbb7d561b917638abdb640e004d9`.
-
-[Full notice](#notice-469d87b5fa48f8aaf69e25f4fcac3a309c97dbb7d561b917638abdb640e004d9).
-
 ## hayro-jbig2@0.5.0
 
 Declared license: `Apache-2.0 OR MIT`.
@@ -4415,46 +4363,6 @@ SHA-256: `469d87b5fa48f8aaf69e25f4fcac3a309c97dbb7d561b917638abdb640e004d9`.
 [Full notice](#notice-469d87b5fa48f8aaf69e25f4fcac3a309c97dbb7d561b917638abdb640e004d9).
 
 ## hayro-postscript@0.2.0
-
-Declared license: `Apache-2.0 OR MIT`.
-
-Upstream: <https://github.com/LaurenzV/hayro>.
-
-Manifest authors (not a substituted copyright notice): Laurenz Stampfl <laurenz.stampfl@gmail.com>.
-
-### Packaged source: LICENSE-APACHE
-
-SHA-256: `0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9`.
-
-[Full notice](#notice-0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9).
-
-### Packaged source: LICENSE-MIT
-
-SHA-256: `51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac`.
-
-[Full notice](#notice-51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac).
-
-## hayro-syntax@0.10.0
-
-Declared license: `Apache-2.0 OR MIT`.
-
-Upstream: <https://github.com/LaurenzV/hayro>.
-
-Manifest authors (not a substituted copyright notice): Laurenz Stampfl <laurenz.stampfl@gmail.com>.
-
-### Packaged source: LICENSE-APACHE
-
-SHA-256: `0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9`.
-
-[Full notice](#notice-0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9).
-
-### Packaged source: LICENSE-MIT
-
-SHA-256: `51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac`.
-
-[Full notice](#notice-51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac).
-
-## hayro@0.10.0
 
 Declared license: `Apache-2.0 OR MIT`.
 
@@ -9265,6 +9173,98 @@ SHA-256: `a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2`.
 SHA-256: `7b63ecd5f1902af1b63729947373683c32745c16a10e8e6292e2e2dcd7e90ae0`.
 
 [Full notice](#notice-7b63ecd5f1902af1b63729947373683c32745c16a10e8e6292e2e2dcd7e90ae0).
+
+## uturis-hayro-font@0.6.0
+
+Declared license: `Apache-2.0 OR MIT`.
+
+Upstream: <https://github.com/LaurenzV/hayro>.
+
+Manifest authors (not a substituted copyright notice): Laurenz Stampfl <laurenz.stampfl@gmail.com>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9`.
+
+[Full notice](#notice-0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac`.
+
+[Full notice](#notice-51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac).
+
+### Packaged source: assets/LICENSE_FOXIT
+
+SHA-256: `b578cdd2345840ada550bd12519533812320d5f1d21cf4c1c7e1b1b0a31c98b7`.
+
+[Full notice](#notice-b578cdd2345840ada550bd12519533812320d5f1d21cf4c1c7e1b1b0a31c98b7).
+
+## uturis-hayro-interpret@0.10.0
+
+Declared license: `Apache-2.0 OR MIT`.
+
+Upstream: <https://github.com/LaurenzV/hayro>.
+
+Manifest authors (not a substituted copyright notice): Laurenz Stampfl <laurenz.stampfl@gmail.com>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9`.
+
+[Full notice](#notice-0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac`.
+
+[Full notice](#notice-51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac).
+
+### Packaged source: assets/CGATS_LICENSE.txt
+
+SHA-256: `469d87b5fa48f8aaf69e25f4fcac3a309c97dbb7d561b917638abdb640e004d9`.
+
+[Full notice](#notice-469d87b5fa48f8aaf69e25f4fcac3a309c97dbb7d561b917638abdb640e004d9).
+
+## uturis-hayro-syntax@0.10.0
+
+Declared license: `Apache-2.0 OR MIT`.
+
+Upstream: <https://github.com/LaurenzV/hayro>.
+
+Manifest authors (not a substituted copyright notice): Laurenz Stampfl <laurenz.stampfl@gmail.com>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9`.
+
+[Full notice](#notice-0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac`.
+
+[Full notice](#notice-51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac).
+
+## uturis-hayro@0.10.0
+
+Declared license: `Apache-2.0 OR MIT`.
+
+Upstream: <https://github.com/LaurenzV/hayro>.
+
+Manifest authors (not a substituted copyright notice): Laurenz Stampfl <laurenz.stampfl@gmail.com>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9`.
+
+[Full notice](#notice-0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac`.
+
+[Full notice](#notice-51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac).
 
 ## uuid@1.29.3
 
