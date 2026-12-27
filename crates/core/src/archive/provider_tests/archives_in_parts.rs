@@ -479,6 +479,7 @@ fn a_seven_zip_in_parts_keeps_its_password_and_hidden_names() {
             names,
             "{case}"
         );
+        drop(opened);
         clear(&place);
     }
 }
@@ -1195,7 +1196,8 @@ fn a_new_set_opens_from_its_own_files() {
             matches!(result, Err(ArchiveError::SourceChanged)),
             "{name}: {result:?}"
         );
-        drop(snapshot);
+        // Windows removes no file that is open.
+        drop((snapshot, again, changed));
         clear(&place);
     }
 }
@@ -1647,7 +1649,7 @@ fn a_file_that_gets_another_identity_while_it_is_closed_is_still_the_same() {
         )
         .unwrap();
         tests_clean(&snapshot, name);
-        drop(snapshot);
+        drop((snapshot, created));
         clear(&place);
     }
 }
@@ -1767,12 +1769,19 @@ fn inputs_that_get_another_identity_are_still_the_ones_that_were_chosen() {
         tests_clean(&created.snapshot.unwrap(), name);
 
         // A file with another length or another time is another file, and so
-        // is one that was made at another time.
+        // is one that was made at another time. macOS moves the time of the
+        // creation back with the other one, and NTFS can give a file the one
+        // of the file that had its name just before. So there only the change
+        // time tells, and Windows does not say it.
+        let tells = cfg!(target_os = "linux") || cfg!(unix) && identities == Identities::Unsure;
         for (bytes, time) in [
             (b"the last one, changed".as_slice(), was),
             (b"the last one", was + std::time::Duration::from_secs(60)),
             (b"another file", was),
-        ] {
+        ]
+        .into_iter()
+        .take(if tells { 3 } else { 2 })
+        {
             fs::remove_file(&changed).unwrap();
             fs::write(&changed, bytes).unwrap();
             let file = fs::File::options().write(true).open(&changed).unwrap();
@@ -1790,7 +1799,8 @@ fn inputs_that_get_another_identity_are_still_the_ones_that_were_chosen() {
         }
 
         // One with other contents and all of the times that a program can set
-        // is found by the change time, where the volume has one.
+        // is found by the change time, where the volume has one. Windows says
+        // that it is the same file, as it is.
         let planned = plan(&[place.0.join("input")]);
         fs::write(&changed, b"another file").unwrap();
         let file = fs::File::options().write(true).open(&changed).unwrap();
@@ -1799,11 +1809,11 @@ fn inputs_that_get_another_identity_are_still_the_ones_that_were_chosen() {
         Forgetting::forget();
         let written = write(&planned, &format!("e-{name}"));
         match identities {
-            Identities::MadeUp => drop(written.unwrap_or_else(|error| panic!("{name}: {error}"))),
-            _ => assert!(
+            Identities::Unsure if cfg!(unix) => assert!(
                 written.is_err_and(|error| error.to_string().contains("was replaced by another")),
                 "{name}"
             ),
+            _ => drop(written.unwrap_or_else(|error| panic!("{name}: {error}"))),
         }
 
         // So is a folder that was made at another time, and a link to the

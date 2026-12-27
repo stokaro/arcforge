@@ -21,13 +21,18 @@ draws them.
 The harness gives the files the names `Harbor.jpg` and `Boarding passes.pdf` in
 `Ferry trip.zip`.
 
-| Scene | Image | What it shows |
+| Scene | macOS | Linux |
 | --- | --- | --- |
-| 188 | `01-damaged-picture.png` | The picture with the number of missing rows |
-| 189 | `02-damaged-pdf.png` | The first page, the second with the reason in its place, and the third if the window has room for it |
+| The picture with the number of missing rows (188) | [PNG](aarch64-apple-darwin/01-damaged-picture.png) | [PNG](x86_64-unknown-linux-gnu/01-damaged-picture.png) |
+| The first page, the second with the reason in its place, and the third if the window has room for it (189) | [PNG](aarch64-apple-darwin/02-damaged-pdf.png) | [PNG](x86_64-unknown-linux-gnu/02-damaged-pdf.png) |
+
+![The damaged picture on macOS](aarch64-apple-darwin/01-damaged-picture.png)
+
+![The damaged PDF on macOS](aarch64-apple-darwin/02-damaged-pdf.png)
 
 ## Source and capture
 
-The images are pending. CI records both scenes with the label
-`ci-screenshots`, as the [capture procedure](../../docs/native-captures.md)
-describes, and no system counts as checked before its images are here.
+The images are from the [run](https://github.com/stokaro/arcforge/actions/runs/52074119817) of commit
+`91a13caf1` on the runners of CI, macOS 15 on Apple silicon and Ubuntu 24.04
+with Openbox on X11, at 100%. The images of Windows are pending, and Windows
+does not count as checked before they are here.

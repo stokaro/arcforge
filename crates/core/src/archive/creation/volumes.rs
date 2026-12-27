@@ -487,7 +487,7 @@ mod tests {
     fn name(options: &CreateOptions, path: &str, index: u64, total: u64) -> Option<String> {
         options
             .volume_name(Path::new(path), index, total)
-            .map(|path| path.to_string_lossy().into_owned())
+            .map(|path| path.to_string_lossy().replace('\\', "/"))
     }
 
     #[test]

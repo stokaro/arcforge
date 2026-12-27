@@ -813,10 +813,11 @@ fn sources_that_got_another_identity_are_moved_unless_they_changed() {
                 })
                 .clone();
             if change {
-                // The change time tells it before the contents do.
+                // The change time tells it before the contents do, where the
+                // system says it.
                 let reason = match identities {
-                    Identities::MadeUp => KeptReason::NotVerified,
-                    _ => KeptReason::Changed,
+                    Identities::Unsure if cfg!(unix) => KeptReason::Changed,
+                    _ => KeptReason::NotVerified,
                 };
                 assert_eq!(kept(&report, &sources[0]).0, reason);
                 assert!(before.iter().all(|(path, digest)| {

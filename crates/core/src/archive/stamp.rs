@@ -214,11 +214,14 @@ pub(in crate::archive) struct Evidence {
 }
 
 impl Evidence {
-    /// The evidence of the open `file`, which has the stamp `stamp`.
+    /// The evidence of the open `file`, which has the stamp `stamp`. A count
+    /// of writes is enough only while the identity says that it is the same
+    /// file, see [`Self::recognizes`].
     pub(in crate::archive) fn of(file: &File, stamp: SourceStamp) -> Self {
+        let lasts = || FileKey::of(file).is_ok_and(|key| !key.can_change());
         let ends = match stamp.written {
-            Some(_) => None,
-            None => ends(file, stamp.len),
+            Some(_) if lasts() => None,
+            _ => ends(file, stamp.len),
         };
         Self { stamp, ends }
     }
