@@ -84,7 +84,13 @@ impl Rock {
     /// Read one area; return the continuation area it points to.
     fn entries(&mut self, mut a: &[u8]) -> Result<Option<(u64, u64, u64)>, ArchiveError> {
         let mut next = None;
-        while a.len() >= 4 {
+        loop {
+            // macOS puts a zero byte behind an entry of an odd length.
+            let pad = a.iter().take_while(|byte| **byte == 0).count();
+            a = &a[pad..];
+            if a.len() < 4 {
+                break;
+            }
             let len = usize::from(a[2]);
             if len < 4 || len > a.len() {
                 return Err(bad("invalid SUSP entry length"));

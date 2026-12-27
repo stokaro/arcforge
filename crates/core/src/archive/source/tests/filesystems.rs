@@ -5,8 +5,10 @@ mod compressed;
 mod discs;
 mod ext;
 mod hfs;
+mod names;
 mod ntfs;
 mod optical;
+mod squashfs;
 use super::*;
 use std::io::Read as _;
 

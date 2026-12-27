@@ -21,6 +21,8 @@ struct Image {
     objects: BTreeMap<u64, u64>,
     files: u64,
     pages: u64,
+    /// How many names are no UTF-8.
+    odd: u64,
 }
 
 struct Record {
@@ -65,7 +67,11 @@ impl Image {
     }
 
     fn directory(&mut self, node: &Record) -> Result<Span, ArchiveError> {
-        if !node.size.is_multiple_of(4) || (node.size == 0) != (node.start == 0) {
+        // An empty root has the place where its first entry would be.
+        if node.size == 0 {
+            return self.disk.part(0, 0);
+        }
+        if !node.size.is_multiple_of(4) || node.start == 0 {
             return Err(bad("invalid CramFS directory"));
         }
         let span = self.disk.part(node.start, node.size)?;
@@ -120,7 +126,7 @@ impl Image {
     fn list(&mut self, ix: &mut Index<'_>, root: Span, expected: u64) -> Result<(), ArchiveError> {
         let mut queue = VecDeque::from([(root, String::new())]);
         while let Some((mut dir, parent)) = queue.pop_front() {
-            let mut last = String::new();
+            let mut last = Vec::new();
             while dir.len > 0 {
                 ix.check_count(1)?;
                 self.files += 1;
@@ -136,15 +142,14 @@ impl Image {
                 if node.name - raw.len() as u64 > 3 {
                     return Err(bad("invalid CramFS name padding"));
                 }
-                let name = std::str::from_utf8(&raw).map_err(|_| {
-                    ArchiveError::Unsupported("ArcForge needs UTF-8 CramFS names.".into())
-                })?;
-                if name <= last.as_str() {
+                if raw <= last {
                     return Err(bad("duplicate or unordered CramFS directory entry"));
                 }
-                let path = filesystem::unix_path(&parent, name)?;
+                let (name, valid) = filesystem::component(&raw);
+                self.odd += u64::from(!valid);
+                let path = filesystem::unix_path(&parent, &name)?;
                 ix.retain((path.len() + 128) as u64)?;
-                last = name.to_owned();
+                last = raw.clone();
                 let scratch = if matches!(node.meta.mode & 0xf000, 0x8000 | 0xa000) {
                     node.size.div_ceil(PAGE) * (4 + size_of::<Piece>() as u64)
                 } else {
@@ -180,6 +185,7 @@ pub(super) fn read(ix: &mut Index<'_>, disk: Span, head: &[u8]) -> Result<(), Ar
         objects: BTreeMap::new(),
         files: 1,
         pages: 0,
+        odd: 0,
     };
     let flags = image.number(head, 8);
     if flags != 3 || image.number(head, 12) != 0 {
@@ -220,6 +226,7 @@ pub(super) fn read(ix: &mut Index<'_>, disk: Span, head: &[u8]) -> Result<(), Ar
     }
     let directory = image.directory(&root)?;
     image.list(ix, directory, files)?;
+    filesystem::note_names(ix, image.odd, "UTF-8");
     if image.files != files || image.pages != image.number(head, 40) {
         return Err(bad("inconsistent CramFS file or block count"));
     }

@@ -1571,6 +1571,7 @@ fn open_nested_with(
     }
     // The child's open read the parent's open, the copy and its own open.
     let read = budget.usage().read_bytes.saturating_sub(before);
+    let child = child.with_notes_of(parent);
     Ok(child.with_opened_read(enclosing_read(parent).saturating_add(read)))
 }
 
@@ -1804,6 +1805,10 @@ fn finish_copy(
     Ok(Arc::new(spool))
 }
 
+/// A file of an archive and its bytes.
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+type Member = (EntryId, Arc<dyn ReadSource>);
+
 /// The files beside an archive that is inside another one: the other files
 /// of the parent, by their paths from the folder of the archive (#1016).
 pub struct Siblings<'a> {
@@ -1825,7 +1830,8 @@ impl<'a> Siblings<'a> {
                 && file.kind == EntryKind::File
                 && let Some(path) = file.name.display.strip_prefix(folder)
             {
-                files.entry(path.to_ascii_lowercase()).or_insert(file.id);
+                // The last one of a name is what `tar` leaves in a folder.
+                files.insert(path.to_ascii_lowercase(), file.id);
             }
         }
         Self {
@@ -1848,6 +1854,41 @@ impl<'a> Siblings<'a> {
     /// The paths of the files, in lowercase.
     pub fn paths(&self) -> impl Iterator<Item = &str> {
         self.files.keys().map(String::as_str)
+    }
+
+    /// The folder of the archive in the parent.
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
+    pub(in crate::archive) fn folder(&self) -> Vec<String> {
+        let path = self.parent.entry(self.entry);
+        let path = path.map_or("", |entry| entry.name.display.as_str());
+        let mut folder: Vec<String> = path.split('/').map(String::from).collect();
+        folder.pop();
+        folder
+    }
+
+    /// The archive itself in the parent.
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
+    pub(in crate::archive) fn itself(&self) -> EntryId {
+        self.entry
+    }
+
+    /// The file at `path` from the root of the parent. Of several with one
+    /// name the last one counts, as for a program that extracts them all.
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
+    pub(in crate::archive) fn open_at(&self, path: &str) -> Result<Option<Member>, ArchiveError> {
+        self.request.budget.check()?;
+        let files = || {
+            let entries = self.parent.entries.iter().rev();
+            entries.filter(|entry| entry.kind == EntryKind::File)
+        };
+        let Some(found) = files()
+            .find(|entry| entry.name.display == path)
+            .or_else(|| files().find(|entry| entry.name.display.eq_ignore_ascii_case(path)))
+        else {
+            return Ok(None);
+        };
+        entry_source(self.parent, found.id, self.request)
+            .map(|(source, _)| Some((found.id, source)))
     }
 
     /// The bytes of the file at `path`, whatever its case. `None` when there

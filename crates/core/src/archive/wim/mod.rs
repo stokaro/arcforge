@@ -51,6 +51,9 @@ use set::{Opening, WimSet};
 use xml::ImageXml;
 
 pub(super) use create::{check_creation, create_image, new_destination};
+// NTFS has the same attributes, links and chunks.
+pub(super) use listing::{attribute_names, link_target};
+pub(super) use metadata::{JUNCTION_TAG, SYMLINK_TAG};
 pub use options::{WimCompression, WimWriteOptions};
 pub use write_policy::{WIM_CREATE_POLICY, WIM_REWRITE_POLICY, WIM_UPDATE_POLICY};
 
@@ -66,6 +69,17 @@ const WRITE_CODECS: [&str; 3] = ["stored", "xpress", "lzx"];
 
 /// The most an image's XML takes: Windows' own is a few kilobytes an image.
 const MAX_XML_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Decode one chunk of a file that Windows compressed on an NTFS volume, with
+/// LZX or else XPRESS. `output` has the size of the decoded chunk.
+pub(super) fn decode_system_chunk(
+    lzx: bool,
+    input: &[u8],
+    output: &mut [u8],
+) -> Result<(), String> {
+    let codec = if lzx { Codec::Lzx } else { Codec::Xpress };
+    codec::ChunkDecoder::default().decode(codec, 1 << 15, input, output, &mut || true)
+}
 
 fn variant() -> FormatCapabilities {
     let codecs: Vec<String> = READ_CODECS.iter().map(|&codec| codec.to_owned()).collect();

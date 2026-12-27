@@ -252,6 +252,23 @@ def check(folder):
                   "libudfread" if udf else "bsdtar")
 
 
+def hybrid(out, work):
+    """An image with ISO 9660, Joliet and HFS+ from macOS. Its directory of 60
+    files fills more than one sector, where hdiutil pads the records."""
+    src = work / "Station"
+    (src / "Many").mkdir(parents=True)
+    (src / "Docs/Много").mkdir(parents=True)
+    (src / "Guide.txt").write_text("Read the field notes.\n")
+    (src / "Docs/Много/élève.txt").write_text("Blue notes.\n")
+    (src / "link").symlink_to("Guide.txt")
+    for n in range(60):
+        (src / f"Many/file number {n:05}.txt").write_text(f"file {n}\n")
+    for path in [*src.rglob("*"), src]:
+        os.utime(path, (1767225600, 1767225600), follow_symlinks=False)
+    run("hdiutil", "makehybrid", "-quiet", "-iso", "-joliet", "-hfs",
+        "-default-volume-name", "STATION", "-o", out / "hdiutil-hybrid.iso", src)
+
+
 def pack(folder):
     """Compress each image to tests/fixtures/disk/optical-NAME.gz."""
     target = HERE.parents[1] / "tests" / "fixtures" / "disk"
@@ -264,7 +281,7 @@ def pack(folder):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["linux", "macos", "check", "mounted", "pack"])
+    parser.add_argument("action", choices=["linux", "macos", "hybrid", "check", "mounted", "pack"])
     parser.add_argument("folder", type=Path)
     args = parser.parse_args()
     args.folder.mkdir(parents=True, exist_ok=True)
@@ -272,7 +289,7 @@ def main():
         {"check": check, "mounted": mounted, "pack": pack}[args.action](args.folder)
         return
     with tempfile.TemporaryDirectory() as work:
-        (linux if args.action == "linux" else macos)(args.folder, Path(work))
+        {"linux": linux, "macos": macos, "hybrid": hybrid}[args.action](args.folder, Path(work))
 
 
 if __name__ == "__main__":

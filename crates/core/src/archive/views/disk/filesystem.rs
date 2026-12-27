@@ -53,3 +53,84 @@ impl Node<'_> {
         Ok(())
     }
 }
+
+/// Why one item of a volume cannot be read. The other items can.
+#[derive(Clone, Debug)]
+pub(super) struct Problem {
+    pub reason: String,
+    /// The data contradicts itself, rather than being of a kind that
+    /// ArcForge does not read.
+    pub damaged: bool,
+}
+
+impl Problem {
+    pub fn unsupported(reason: impl Into<String>) -> Self {
+        Self {
+            reason: reason.into(),
+            damaged: false,
+        }
+    }
+
+    /// The problem in `error`, unless the whole operation has to end: it was
+    /// canceled, a limit was reached or the file cannot be read.
+    pub fn of(error: ArchiveError) -> Result<Self, ArchiveError> {
+        match error {
+            ArchiveError::InvalidArchive(text) => {
+                let text = text.strip_prefix("Invalid file layout: ").unwrap_or(&text);
+                Ok(Self {
+                    reason: format!("Damaged: {text}."),
+                    damaged: true,
+                })
+            }
+            ArchiveError::Unsupported(reason) => Ok(Self::unsupported(reason)),
+            error => Err(error),
+        }
+    }
+
+    pub fn piece(self, size: Option<u64>) -> Piece {
+        Piece::NotRead {
+            reason: self.reason,
+            size,
+            damaged: self.damaged,
+        }
+    }
+}
+
+/// Keep the problem of one item apart from what ends the operation.
+pub(super) fn apart<T>(
+    result: Result<T, ArchiveError>,
+) -> Result<Result<T, Problem>, ArchiveError> {
+    match result {
+        Ok(value) => Ok(Ok(value)),
+        Err(error) => Problem::of(error).map(Err),
+    }
+}
+
+/// Stored name bytes as one component of a path, and whether the name is as
+/// it is stored. “�” stands for each byte that is no UTF-8 text or that
+/// no name can have. Such a name never stops the list or an extraction, which
+/// gives two files with the same name a number.
+pub(super) fn component(raw: &[u8]) -> (String, bool) {
+    const NONE: char = char::REPLACEMENT_CHARACTER;
+    if matches!(raw, b"" | b"." | b"..") {
+        return (NONE.to_string().repeat(raw.len().max(1)), false);
+    }
+    let text = String::from_utf8_lossy(raw);
+    if text.as_bytes() == raw && !text.contains(['/', '\0']) {
+        return (text.into_owned(), true);
+    }
+    (text.replace(['/', '\0'], &NONE.to_string()), false)
+}
+
+/// Say how many names are not shown as they are stored, in `encoding`.
+pub(super) fn note_names(ix: &mut Index<'_>, count: u64, encoding: &str) {
+    if count > 0 {
+        let names = match count {
+            1 => "One name is".to_owned(),
+            n => format!("{n} names are"),
+        };
+        ix.note(format!(
+            "{names} not {encoding}. ArcForge shows “\u{FFFD}” for each byte that it cannot read."
+        ));
+    }
+}

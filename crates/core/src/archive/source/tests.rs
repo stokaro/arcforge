@@ -39,6 +39,8 @@ mod installers;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod installshield;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
+mod linked_disks;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 mod partitions;
 
 #[cfg(not(arcforge_variant = "unpacker-free"))]
@@ -53,6 +55,8 @@ mod outlook;
 mod source_files;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod stuffit;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod tables;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod udif;
 #[cfg(not(arcforge_variant = "unpacker-free"))]

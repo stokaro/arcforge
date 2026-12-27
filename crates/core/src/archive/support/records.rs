@@ -275,11 +275,7 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         version: env!("CARGO_PKG_VERSION"),
         route: ProviderRoute::NativeRust,
         distribution: Distribution::Bundled,
-        dependencies: &[Dependency {
-            name: "crc32fast",
-            version: "1.5.6",
-            features: &[],
-        }],
+        dependencies: DISK_DEPENDENCIES,
         targets: SIX_TARGETS,
         entry_point: "registered: checked disk signatures and an explicit raw disk view",
     },
@@ -684,6 +680,52 @@ const OBJECT_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "sha2",
         version: "0.10.9",
+        features: &[],
+    },
+];
+
+/// The crates behind disk images, as `Cargo.lock` pins them: the checksums of
+/// partition tables, and the compressed blocks of file systems, virtual disks
+/// and DMG images. The LZO decoder is in ArcForge.
+const DISK_DEPENDENCIES: &[Dependency] = &[
+    Dependency {
+        name: "crc32fast",
+        version: "1.5.6",
+        features: &[],
+    },
+    Dependency {
+        name: "flate2",
+        version: "1.1.11",
+        features: &["zlib-rs", "runtime_detection"],
+    },
+    Dependency {
+        name: "bzip2",
+        version: "0.6.1",
+        features: &["default"],
+    },
+    Dependency {
+        name: "arcforge-lzma-rust2",
+        version: "0.27.0+arcforge",
+        features: &["std", "xz"],
+    },
+    Dependency {
+        name: "lz4_flex",
+        version: "0.14.2",
+        features: &["std", "safe-decode", "checked-decode"],
+    },
+    Dependency {
+        name: "zstd-codec",
+        version: "0.10.2",
+        features: &["std"],
+    },
+    Dependency {
+        name: "ferrosys-lzfse",
+        version: "0.9.0",
+        features: &[],
+    },
+    Dependency {
+        name: "encoding_rs",
+        version: "0.8.44",
         features: &[],
     },
 ];
@@ -1791,6 +1833,11 @@ const IMAGE_OPERATIONS: &[OperationRecord] = &[
     not_offered(O::Repair, S::Unsupported, &[], REPAIR),
 ];
 
+const PACKED_RANGES: &[CodecRecord] = &[
+    DISK_RANGES[0],
+    package_codec("deflate", "Clusters or grains compressed with zlib."),
+];
+
 const fn image(
     id: &'static str,
     label: &'static str,
@@ -1815,7 +1862,7 @@ const VOLUME_OPERATIONS: &[OperationRecord] = &[
         O::List,
         S::Partial,
         DISK_PROVIDER,
-        "List ordinary files and directories on a supported volume.",
+        "List files and folders, and on NTFS and ext also links and special files. An item that cannot be read is marked.",
     ),
     offered(
         O::Metadata,
@@ -1833,7 +1880,7 @@ const VOLUME_OPERATIONS: &[OperationRecord] = &[
         O::RawExtract,
         S::Partial,
         DISK_PROVIDER,
-        "Use the common extraction plan. Keep device nodes and privileged modes off the host.",
+        "Use the common extraction plan and link policy. Keep device nodes and privileged modes off the host.",
     ),
     not_offered(
         O::TransformedExport,
@@ -2111,6 +2158,15 @@ const APPLE_CODECS: &[CodecRecord] = &[
     package_codec("lzfse", "Apple file compression with LZVN or LZFSE."),
 ];
 
+const NTFS_CODECS: &[CodecRecord] = &[
+    package_codec("stored", "Clusters of the volume, and zeros for holes."),
+    package_codec("lznt1", "Files that NTFS compresses, in units of clusters."),
+    package_codec(
+        "xpress",
+        "Files that Windows compressed in chunks of 4, 8 or 16 KiB.",
+    ),
+    package_codec("lzx", "Files that Windows compressed in chunks of 32 KiB."),
+];
 const VOLUME_RANGES: &[CodecRecord] = &[package_codec(
     "stored",
     "File data from a volume, including logical zeros where supported.",
@@ -2173,7 +2229,7 @@ const SIDECAR_FEATURES: &[FeatureRecord] = &[
         F::Volumes,
         S::Partial,
         &[],
-        "Read the parts identified by the disc descriptor or segment table beside the selected file.",
+        "Read the files that a descriptor, a segment table or the image itself names, beside the selected file.",
     ),
     OBJECT_FEATURES[4],
     OBJECT_FEATURES[5],
@@ -5240,7 +5296,7 @@ pub const RECORDS: &[FormatRecord] = &[
             "ISO 9660 image",
             22,
             &["iso"],
-            "ISO 9660 with Joliet, the ISO 9660:1999 descriptor, Rock Ridge names, modes, owners, times, links, devices and relocated directories, zisofs and multi-extent files. No interleaved or Rock Ridge sparse files; associated files and El Torito boot images are not listed. ISO writing needs its own decision. See [Disk images](disk-images.md#optical-images-106).",
+            "ISO 9660 with Joliet, the ISO 9660:1999 descriptor, Rock Ridge names, modes, owners, times, links, devices and relocated directories, zisofs and multi-extent files. No interleaved or Rock Ridge sparse files; associated files are not listed. Boot images and the partition tables of a hybrid image are views under Open As. ISO writing needs its own decision. See [Disk images](disk-images.md#optical-images-106).",
         )
     },
     FormatRecord {
@@ -5306,13 +5362,19 @@ pub const RECORDS: &[FormatRecord] = &[
         "gpt",
         "GUID partition table",
         &[],
-        "Protective MBR, matching GPT copies, checksums and 512-byte or 4 KiB sectors. No hybrid layouts.",
+        "Version 1.0 with 512-byte or 4 KiB sectors and any number of entries. The first header decides; a backup that is lost, moved or different is a warning, and it replaces a first header that is lost. The other table of a hybrid disk or ISO image is a view under Open As. See [Disk images](disk-images.md#partition-tables-115).",
     ),
     partition(
         "apm",
         "Apple partition map",
         &[],
-        "Big-endian driver descriptor, an initial self-description and ASCII names. Free space stays out of the list.",
+        "Big-endian driver descriptor, an initial self-description and ASCII names. Free space stays out of the list. The map of a hybrid ISO image is a view under Open As.",
+    ),
+    partition(
+        "el-torito",
+        "El Torito boot images",
+        &[],
+        "Choose this view in Open As on an ISO image that a computer can start from. The length of a boot image comes from the file or partition at its place; without one, only the part that a computer loads is shown. See [Disk images](disk-images.md#optical-images-106).",
     ),
     partition(
         "raw-disk",
@@ -5338,24 +5400,40 @@ pub const RECORDS: &[FormatRecord] = &[
         &["vhdx"],
         "Clean standalone VHDX version 1, fixed or dynamic, with 512-byte or 4 KiB logical sectors. No log replay.",
     ),
-    image(
-        "vmdk",
-        "VMware disk image",
-        &["vmdk"],
-        "Single file, monolithicSparse version 1, redundant grain tables and uncompressed data. No external extent or parent.",
-    ),
-    image(
-        "qcow",
-        "QCOW disk image",
-        &["qcow"],
-        "QEMU version 1 disks with uncompressed clusters and no backing file.",
-    ),
-    image(
-        "qcow2",
-        "QCOW2 disk image",
-        &["qcow2"],
-        "Standalone version 2 or 3 with standard uncompressed clusters, 16-bit reference counts and no snapshots.",
-    ),
+    FormatRecord {
+        features: SIDECAR_FEATURES,
+        codecs: PACKED_RANGES,
+        ..image(
+            "vmdk",
+            "VMware disk image",
+            &["vmdk"],
+            "Sparse, stream-optimized, flat and split disks and the sparse extents of ESX servers, with their descriptor in the file or beside it, and disks with a parent. The parts are beside the image, or in the same folder of an archive. No SESPARSE extents and no links to physical disks. See [Disk images](disk-images.md#virtual-disks-107).",
+        )
+    },
+    FormatRecord {
+        features: SIDECAR_FEATURES,
+        codecs: PACKED_RANGES,
+        ..image(
+            "qcow",
+            "QCOW disk image",
+            &["qcow"],
+            "QEMU version 1 disks, also with compressed clusters or a backing file. No encrypted disks.",
+        )
+    },
+    FormatRecord {
+        features: SIDECAR_FEATURES,
+        codecs: &[
+            DISK_RANGES[0],
+            package_codec("deflate", "Clusters compressed with zlib."),
+            package_codec("zstd", "Clusters compressed with Zstandard."),
+        ],
+        ..image(
+            "qcow2",
+            "QCOW2 disk image",
+            &["qcow2"],
+            "The active disk of version 2 and 3, with compressed clusters, extended L2 entries, reference counts of any width, backing files and an external data file. Info names the snapshots. No encrypted disks. See [Disk images](disk-images.md#virtual-disks-107).",
+        )
+    },
     pending(
         "xva",
         "Xen virtual appliance",
@@ -5434,33 +5512,36 @@ pub const RECORDS: &[FormatRecord] = &[
         &["fat"],
         "FAT12, FAT16 and FAT32 with checked cluster chains and long names. See [Disk images](disk-images.md).",
     ),
-    volume(
-        "ntfs",
-        "NTFS volume",
-        27,
-        &["ntfs"],
-        "NTFS 3.1 with index roots and blocks, resident data and ordinary or sparse runs. No alternate streams, compression or reparse points.",
-    ),
+    FormatRecord {
+        codecs: NTFS_CODECS,
+        ..volume(
+            "ntfs",
+            "NTFS volume",
+            27,
+            &["ntfs"],
+            "NTFS 1.2 to 3.1 with sectors to 4 KiB and clusters to 2 MiB: hard links, symbolic links and junctions, compressed and sparse files, files compressed by Windows, and attribute lists. Short names and alternate streams are in Info. Encrypted files and those whose data is elsewhere are marked. The log is not replayed. See [Disk images](disk-images.md#ntfs-1098).",
+        )
+    },
     volume(
         "ext2",
         "ext2 volume",
         27,
         &["ext2"],
-        "Clean volumes with directory file types and ordinary or sparse indirect maps.",
+        "Revisions 0 and 1 with blocks to 64 KiB, links, special files and extended attributes. See [Disk images](disk-images.md#ext2-ext3-and-ext4-1097).",
     ),
     volume(
         "ext3",
         "ext3 volume",
         27,
         &["ext3"],
-        "Clean volumes with an internal journal. ArcForge never replays the journal.",
+        "Read as ext2. The journal is not replayed: a volume that was not unmounted cleanly opens with a warning.",
     ),
     volume(
         "ext4",
         "ext4 volume",
         27,
         &["ext4"],
-        "Checked extents, unwritten ranges and metadata checksums. No encrypted files, indexed directories or links.",
+        "Read as ext3, with extents, inline data, clusters, large and indexed folders, and checksums of the metadata. Encrypted files are marked. An unknown feature that changes how files are read is named. See [Disk images](disk-images.md#ext2-ext3-and-ext4-1097).",
     ),
     FormatRecord {
         operations: HFS_OPERATIONS,
@@ -5541,6 +5622,11 @@ pub const RECORDS: &[FormatRecord] = &[
                 "deflate",
                 "SquashFS gzip compression, including shared fragments.",
             ),
+            package_codec("lzma2", "XZ streams, also with a filter for programs."),
+            package_codec("lzma", "The older LZMA streams."),
+            package_codec("lzo", "LZO1X streams."),
+            package_codec("lz4", "LZ4 blocks."),
+            package_codec("zstd", "Zstandard frames."),
         ],
         operations: COMPRESSED_VOLUME_OPERATIONS,
         ..volume(
@@ -5548,7 +5634,7 @@ pub const RECORDS: &[FormatRecord] = &[
             "SquashFS volume",
             29,
             &["sqfs", "squashfs"],
-            "Little-endian SquashFS 4.0 with zlib or stored blocks, without extended attributes or custom compressor options. See [Disk images](disk-images.md).",
+            "SquashFS 4.0 with each of its compressors and blocks up to 1 MiB. Info shows extended attributes and the options of the compressor. An image behind a program, as in an AppImage, is a choice under Open As. Older versions are named and not read. See [Disk images](disk-images.md#compressed-file-systems-118).",
         )
     },
     volume(

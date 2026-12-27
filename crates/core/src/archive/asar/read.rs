@@ -208,7 +208,7 @@ impl Archive {
         cancel: &CancellationToken,
         progress: &OpenProgressSink,
     ) -> Result<Arc<dyn ReadSource>, ArchiveError> {
-        let mut set = SetSource::with_companions(&archive)?;
+        let mut set = SetSource::with_companions(&archive, 1)?;
         set.push(Arc::clone(&archive))?;
         let total = self.list.entries().len();
         for index in 0..total {

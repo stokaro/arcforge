@@ -1189,6 +1189,36 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/disk/export.sqfs" => {
             include_bytes!("../../../tests/fixtures/disk/export.sqfs")
         }
+        "tests/fixtures/disk/squashfs/xz-x86.sqfs" => {
+            include_bytes!("../../../tests/fixtures/disk/squashfs/xz-x86.sqfs")
+        }
+        "tests/fixtures/disk/squashfs/zstd.sqfs" => {
+            include_bytes!("../../../tests/fixtures/disk/squashfs/zstd.sqfs")
+        }
+        "tests/fixtures/disk/squashfs/lzo.sqfs" => {
+            include_bytes!("../../../tests/fixtures/disk/squashfs/lzo.sqfs")
+        }
+        "tests/fixtures/disk/squashfs/lz4.sqfs" => {
+            include_bytes!("../../../tests/fixtures/disk/squashfs/lz4.sqfs")
+        }
+        "tests/fixtures/disk/squashfs/lzma.sqfs" => {
+            include_bytes!("../../../tests/fixtures/disk/squashfs/lzma.sqfs")
+        }
+        "tests/fixtures/disk/squashfs/tar2sqfs.sqfs" => {
+            include_bytes!("../../../tests/fixtures/disk/squashfs/tar2sqfs.sqfs")
+        }
+        "tests/fixtures/disk/linked/zlib.qcow2.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/linked/zlib.qcow2.gz")
+        }
+        "tests/fixtures/disk/linked/zstd.qcow2.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/linked/zstd.qcow2.gz")
+        }
+        "tests/fixtures/disk/linked/stream.vmdk.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/linked/stream.vmdk.gz")
+        }
+        "tests/fixtures/disk/tables/isohybrid.iso.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/tables/isohybrid.iso.gz")
+        }
         "tests/fixtures/disk/mbr-extended.img" => {
             include_bytes!("../../../tests/fixtures/disk/mbr-extended.img")
         }

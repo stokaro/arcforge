@@ -5,21 +5,32 @@ pub(super) use apfs::{COPY_NOTE, SNAPSHOTS};
 mod apple;
 mod cramfs;
 mod squashfs;
+mod stored;
 pub(super) const SQUASHFS: &str = "squashfs";
+mod ahead;
+mod decoder;
+mod lzo;
 mod packed;
 mod unix;
+pub(super) use ahead::{Blocks, Work};
 pub(super) use packed::Block;
 pub(super) const CRAMFS: &str = "cramfs";
 mod udif;
 pub(super) use udif::Image as Udif;
 pub(super) const DMG: &str = "dmg";
+mod areas;
+mod clusters;
 mod image;
+mod linked;
+pub(super) use linked::is_linked;
 mod qcow;
 mod vdi;
 mod vhd;
 mod vhdx;
 mod vmdk;
+use image::Guest;
 pub(super) use image::Mapping;
+mod claims;
 mod exfat;
 mod ext;
 mod fat;
@@ -29,23 +40,26 @@ mod hfs;
 mod mac;
 mod mbr;
 mod ntfs;
+pub(super) use ntfs::Packed as NtfsPacked;
 mod optical;
-pub(super) use optical::{ISO, UDF};
+pub(super) use optical::{BOOT, ISO, UDF};
 mod disc;
 pub(super) use disc::{CUE, ISZ, MDS, NRG, is_set as is_disc_set};
 
 use super::super::registry::{
-    ArchivePlacement, ArchiveProvider, OpenedArchive, ProviderSource, SignatureProbe, SourceView,
+    ArchivePlacement, ArchiveProvider, OpenedArchive, ProgramSearch, ProviderSource,
+    SignatureProbe, SourceView,
 };
 use super::super::source::{
-    HostFile, ImageOrigin, ReadMeter, ReadSource, SidecarAccess, SourceWindow,
+    Beside, HostFile, ImageOrigin, ReadMeter, ReadSource, SetSource, Siblings, SidecarAccess,
+    SourceWindow,
 };
 use super::super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken,
     FilenamePolicy, FormatCapabilities, FormatDetail, MetadataOperation, MetadataPolicy,
     OpenProgressSink, ProviderDescriptor,
 };
-use super::index::{Index, Span, bad, component, le32};
+use super::index::{Index, Piece, Span, bad, component, le32};
 use std::sync::Arc;
 
 pub(in crate::archive) const PROVIDER: &str = "disk-images-rs";
@@ -102,6 +116,10 @@ enum View {
     Raw,
     /// An image of each snapshot of an APFS container.
     Snapshots,
+    /// A partition table of an image that opens as something else.
+    Table(&'static str),
+    /// The images that a computer starts from an optical disc.
+    Boot,
 }
 
 pub(in crate::archive) struct DiskProvider {
@@ -182,6 +200,9 @@ fn signature(prefix: &[u8]) -> Option<&'static str> {
     if disc::cue::recognizes(prefix) {
         return Some(CUE);
     }
+    if vmdk::is_descriptor(prefix) {
+        return Some(VMDK);
+    }
     if prefix.len() < 512 {
         return None;
     }
@@ -235,12 +256,22 @@ fn signature(prefix: &[u8]) -> Option<&'static str> {
 }
 
 fn variant(id: &str, label: &str) -> FormatCapabilities {
-    let codecs = if id == SQUASHFS || id == ISO {
+    let codecs = if id == SQUASHFS {
+        ["stored", "deflate", "lzma2", "lzma", "lzo", "lz4", "zstd"]
+            .map(String::from)
+            .to_vec()
+    } else if matches!(id, ISO | VMDK | QCOW) {
         vec!["stored".into(), "deflate".into()]
+    } else if id == QCOW2 {
+        vec!["stored".into(), "deflate".into(), "zstd".into()]
     } else if id == ISZ {
         vec!["stored".into(), "deflate".into(), "bzip2".into()]
     } else if id == CRAMFS {
         vec!["deflate".into()]
+    } else if id == NTFS {
+        ["stored", "lznt1", "xpress", "lzx"]
+            .map(String::from)
+            .to_vec()
     } else if matches!(id, hfs::HFSPLUS | hfs::HFSX | apfs::APFS) {
         vec!["stored".into(), "deflate".into(), "lzfse".into()]
     } else if id == DMG {
@@ -272,8 +303,8 @@ fn variant(id: &str, label: &str) -> FormatCapabilities {
         write_encryption: Vec::new(),
         encrypted_content: false,
         encrypted_headers: false,
-        // Descriptors and split ISZ images can read neighboring files.
-        multi_disk: disc::is_set(id) || id == ISZ,
+        // Descriptors, split images and overlays can read neighboring files.
+        multi_disk: disc::is_set(id) || id == ISZ || is_linked(id),
         solid_streams: false,
         metadata_policies: vec![POLICY],
         write: false,
@@ -325,7 +356,20 @@ impl DiskProvider {
         {
             return disc::open_set(source, format, head, sidecars, limits, cancel, progress);
         }
-        self.open_index(ix, whole, origin, head)
+        // Only the image that was opened by itself has a folder.
+        let access = sidecars
+            .filter(|_| window.is_none() && signature(&head).is_some_and(is_linked))
+            .map(linked::access);
+        let beside = match &access {
+            Some(access) => {
+                let (file, beside) =
+                    Beside::selected(&origin.path, origin.file.try_clone()?, access)?;
+                ix.replace_source(file);
+                beside
+            }
+            None => Beside::Alone,
+        };
+        self.open_index(ix, whole, origin, head, beside)
     }
     fn open_index(
         &self,
@@ -333,10 +377,22 @@ impl DiskProvider {
         whole: Span,
         origin: Arc<ImageOrigin>,
         head: Vec<u8>,
+        beside: Beside<'_>,
     ) -> Result<OpenedArchive, ArchiveError> {
         let format = if self.view == View::Snapshots {
             apfs::read_snapshots(&mut ix, whole)?;
             apfs::SNAPSHOTS
+        } else if let View::Table(format) = self.view {
+            let head = ix.read(whole.part(0, 512)?)?;
+            match format {
+                GPT => gpt::read(&mut ix, whole, &head, true)?,
+                APM => apple::read(&mut ix, whole, &head, true)?,
+                _ => mbr::read_hybrid(&mut ix, whole, &head)?,
+            }
+            format
+        } else if self.view == View::Boot {
+            optical::read_boot(&mut ix, whole)?;
+            optical::BOOT
         } else if self.view == View::Raw {
             ix.raw(
                 "Disk image.bin".into(),
@@ -384,22 +440,21 @@ impl DiskProvider {
                     ));
                 }
                 SQUASHFS => {
-                    ix.track_memory()?;
+                    ix.book_scratch();
                     squashfs::read(&mut ix, whole, &head)?
                 }
                 CRAMFS => {
-                    ix.track_memory()?;
+                    ix.book_scratch();
                     cramfs::read(&mut ix, whole, &head)?
                 }
                 DMG => udif::read(&mut ix, whole, &head)?,
-                VDI => vdi::read(&mut ix, whole, &head)?,
-                VHD => vhd::read(&mut ix, whole, &head)?,
-                VHDX => vhdx::read(&mut ix, whole)?,
-                VMDK => vmdk::read(&mut ix, whole, &head)?,
-                QCOW | QCOW2 => qcow::read(&mut ix, whole, &head)?,
+                VDI => vdi::read(&mut ix, whole, &head)?.publish(&mut ix)?,
+                VHD => vhd::read(&mut ix, whole, &head)?.publish(&mut ix)?,
+                VHDX => vhdx::read(&mut ix, whole)?.publish(&mut ix)?,
+                VMDK | QCOW | QCOW2 => linked::read(&mut ix, beside, format)?,
                 MBR => mbr::read(&mut ix, whole, &head)?,
-                GPT => gpt::read(&mut ix, whole, &head)?,
-                APM => apple::read(&mut ix, whole, &head)?,
+                GPT => gpt::read(&mut ix, whole, &head, false)?,
+                APM => apple::read(&mut ix, whole, &head, false)?,
                 FAT => fat::read(&mut ix, whole, &head)?,
                 EXFAT => exfat::read(&mut ix, whole, &head)?,
                 NTFS => ntfs::read(&mut ix, whole, &head)?,
@@ -438,6 +493,7 @@ impl ArchiveProvider for DiskProvider {
                 variant(SQUASHFS, "SquashFS volume"),
                 variant(ISO, "ISO 9660 image"),
                 variant(UDF, "UDF image"),
+                variant(BOOT, "El Torito boot images"),
                 variant(CUE, "CUE sheet"),
                 variant(NRG, "Nero image"),
                 variant(MDS, "Alcohol 120% image"),
@@ -523,6 +579,9 @@ impl ArchiveProvider for DiskProvider {
             reader: || Box::new(Self { view: View::Raw }),
             check: None,
         }];
+        if matches!(format, ISO | UDF | GPT | MBR | APM) {
+            views.extend(other_views(format));
+        }
         if format == apfs::APFS {
             views.push(SourceView {
                 format: apfs::SNAPSHOTS,
@@ -533,18 +592,23 @@ impl ArchiveProvider for DiskProvider {
                     })
                 },
                 check: Some(|source, meter, limits, cancel| {
-                    let whole = Span::whole(source.len());
-                    let progress = OpenProgressSink::default();
-                    // Nothing is opened from this index, so it needs no
-                    // path to keep.
-                    let path = std::path::PathBuf::new();
-                    let mut ix =
-                        Index::from_source(source, path, meter.clone(), limits, cancel, &progress);
-                    apfs::has_snapshots(&mut ix, whole)
+                    look(source, meter, limits, cancel, apfs::has_snapshots)
                 }),
             });
         }
         views
+    }
+    fn recognizes_after_program(&self, prefix: &[u8]) -> bool {
+        squashfs::program::is_program(prefix)
+    }
+    fn locate_after_program(
+        &self,
+        file: &std::fs::File,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _: &OpenProgressSink,
+    ) -> Result<ProgramSearch, ArchiveError> {
+        squashfs::program::locate(file, limits, cancel)
     }
     fn meters_reads(&self) -> bool {
         true
@@ -575,13 +639,49 @@ impl ArchiveProvider for DiskProvider {
             progress,
         );
         let head = self.head(&mut ix, whole)?;
-        self.open_index(ix, whole, origin, head)
+        self.open_index(ix, whole, origin, head, Beside::Alone)
     }
     fn reads_windows(&self) -> bool {
         true
     }
     fn needs_sidecars(&self, format: &str) -> bool {
-        disc::is_set(format) || format == ISZ
+        disc::is_set(format) || format == ISZ || is_linked(format)
+    }
+    fn reads_siblings(&self) -> bool {
+        true
+    }
+    /// A disk image in an archive, as in an OVA file, finds the other files
+    /// of its disk there.
+    fn open_with_siblings(
+        &self,
+        source: Arc<dyn ReadSource>,
+        siblings: &Siblings<'_>,
+        meter: &ReadMeter,
+        _: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        let origin = SetSource::new(&source)?
+            .image_origin()
+            .cloned()
+            .ok_or_else(|| {
+                ArchiveError::Unsupported(
+                    "ArcForge reads this disk image from a file, not from a stream.".into(),
+                )
+            })?;
+        let whole = Span::whole(source.len());
+        let mut ix = Index::from_source(
+            source,
+            origin.path.clone(),
+            meter.clone(),
+            limits,
+            cancel,
+            progress,
+        );
+        let head = self.head(&mut ix, whole)?;
+        self.open_index(ix, whole, origin, head, Beside::Archive(siblings))
     }
     fn open(
         &self,
@@ -606,10 +706,18 @@ impl ArchiveProvider for DiskProvider {
         _: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<Option<OpenedArchive>, ArchiveError> {
-        if matches!(placement, ArchivePlacement::AfterProgram { .. }) {
-            return Ok(None);
-        }
-        self.open_region(source, None, sidecars, limits, cancel, progress)
+        let window = match placement {
+            ArchivePlacement::Whole => None,
+            ArchivePlacement::AfterProgram { start: None } => return Ok(None),
+            ArchivePlacement::AfterProgram { start: Some(start) } => {
+                let length = source.file.metadata()?.len();
+                let rest = length
+                    .checked_sub(start)
+                    .ok_or(ArchiveError::SourceChanged)?;
+                Some(SourceWindow::new(start, rest)?)
+            }
+        };
+        self.open_region(source, window, sidecars, limits, cancel, progress)
             .map(Some)
     }
     fn open_window(
@@ -626,6 +734,84 @@ impl ArchiveProvider for DiskProvider {
         source.meter = meter.clone();
         self.open_region(source, Some(window), None, limits, cancel, progress)
     }
+}
+
+/// Look for a view with an index from which nothing is opened, so that it
+/// needs no path to keep.
+fn look(
+    source: Arc<dyn ReadSource>,
+    meter: &ReadMeter,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+    find: impl FnOnce(&mut Index<'_>, Span) -> Result<bool, ArchiveError>,
+) -> Result<bool, ArchiveError> {
+    let whole = Span::whole(source.len());
+    let progress = OpenProgressSink::default();
+    let path = std::path::PathBuf::new();
+    let mut ix = Index::from_source(source, path, meter.clone(), limits, cancel, &progress);
+    find(&mut ix, whole)
+}
+
+/// The other tables of an image that has several, and the boot images of an
+/// optical disc.
+fn other_views(format: &str) -> Vec<SourceView> {
+    let views = [
+        SourceView {
+            format: GPT,
+            evidence: "A GUID partition table beside the main content of the image.",
+            reader: || {
+                Box::new(DiskProvider {
+                    view: View::Table(GPT),
+                })
+            },
+            check: Some(|source, meter, limits, cancel| {
+                look(source, meter, limits, cancel, gpt::is_present)
+            }),
+        },
+        SourceView {
+            format: MBR,
+            evidence: "The partitions in the first sector of the image.",
+            reader: || {
+                Box::new(DiskProvider {
+                    view: View::Table(MBR),
+                })
+            },
+            check: Some(|source, meter, limits, cancel| {
+                look(source, meter, limits, cancel, |ix, whole| {
+                    let head = ix.read(whole.part(0, 512)?)?;
+                    Ok(mbr::is_present(&head, whole.len / 512))
+                })
+            }),
+        },
+        SourceView {
+            format: APM,
+            evidence: "An Apple partition map beside the main content of the image.",
+            reader: || {
+                Box::new(DiskProvider {
+                    view: View::Table(APM),
+                })
+            },
+            check: Some(|source, meter, limits, cancel| {
+                look(source, meter, limits, cancel, |ix, whole| {
+                    let head = ix.read(whole.part(0, 512)?)?;
+                    apple::is_present(ix, whole, &head)
+                })
+            }),
+        },
+        SourceView {
+            format: BOOT,
+            evidence: "The images that a computer starts from the disc.",
+            reader: || Box::new(DiskProvider { view: View::Boot }),
+            check: Some(|source, meter, limits, cancel| {
+                look(source, meter, limits, cancel, optical::has_boot)
+            }),
+        },
+    ];
+    let disc = matches!(format, ISO | UDF);
+    views
+        .into_iter()
+        .filter(|view| view.format != format && (disc || view.format != BOOT))
+        .collect()
 }
 
 const CRC32C: [u32; 256] = {
@@ -676,6 +862,23 @@ fn blocks(image: Span, start: u64, count: u64, width: u64) -> Result<Span, Archi
     image.table(at, count, width)
 }
 
+/// Why a partition of a cut image is not read.
+const CUT: &str = "The image ends before the end of this partition.";
+
+/// Say how many partitions of a table are cut.
+fn cut_partitions(ix: &mut Index<'_>, count: u64) {
+    if count != 0 {
+        ix.damaged(format!(
+            "The image ends before the data of {count} {}.",
+            if count == 1 {
+                "partition"
+            } else {
+                "partitions"
+            }
+        ));
+    }
+}
+
 struct Partition<'a> {
     number: u64,
     label: &'a str,
@@ -683,6 +886,8 @@ struct Partition<'a> {
     kind: String,
     sector: u64,
     span: Span,
+    /// Why its data cannot be read.
+    missing: Option<&'static str>,
 }
 
 impl Partition<'_> {
@@ -705,7 +910,15 @@ impl Partition<'_> {
             details.push(FormatDetail::new("Label", self.label.into()));
         }
         details.extend(extra);
-        ix.raw(path, self.original, self.span, details)?;
+        let data = match self.missing {
+            None => Piece::Source(self.span),
+            Some(reason) => Piece::NotRead {
+                reason: reason.into(),
+                size: (self.span.len != 0).then_some(self.span.len),
+                damaged: true,
+            },
+        };
+        ix.add(path, self.original, self.span.at, vec![data], details)?;
         Ok(())
     }
 }

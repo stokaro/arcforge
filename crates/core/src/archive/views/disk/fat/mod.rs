@@ -26,6 +26,11 @@ pub(super) fn recognizes(b: &[u8]) -> bool {
                 && (le16(b,22)!=0 || le32(b,36)!=0)))
 }
 
+/// How long the volume is whose boot sector is `b`.
+pub(super) fn volume_size(b: &[u8]) -> Option<u64> {
+    recognizes(b).then(|| le16(b, 19).max(le32(b, 32)) * le16(b, 11))
+}
+
 pub(super) fn read(ix: &mut Index<'_>, image: Span, b: &[u8]) -> Result<(), ArchiveError> {
     let sector = le16(b, 11);
     let per = u64::from(b[13]);

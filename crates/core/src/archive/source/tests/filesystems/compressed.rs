@@ -142,10 +142,35 @@ fn squashfs_charges_decoded_metadata_separately_and_rejects_a_second_attempt() {
     ));
     assert_eq!(b.usage().memory_bytes, 0);
     let mut d = SQ.to_vec();
-    d[20] = 6;
+    d[20] = 7;
     assert!(
-        matches!(open(&f.write("other",&d),&budget(),None),Err(ArchiveError::Unsupported(e))if e.contains("SquashFS")&&e.contains('6'))
+        matches!(open(&f.write("other",&d),&budget(),None),Err(ArchiveError::Unsupported(e))if e.contains("SquashFS")&&e.contains('7'))
     );
+}
+
+/// `mkfs.cramfs` made it from an empty folder.
+#[test]
+fn a_cramfs_volume_without_a_file_opens() {
+    let image = include_bytes!("../../../../../../../tests/fixtures/disk/empty.cramfs");
+    let f = Folder::new();
+    let doc = open(&f.write("disk", image), &budget(), None).unwrap();
+    assert!(doc.entries.is_empty());
+}
+
+/// The traversal counts the buffers of a decoder. The list of the files grows
+/// with the volume and is not one of them.
+#[test]
+fn a_long_list_does_not_count_as_a_buffer_of_the_traversal() {
+    let image = include_bytes!("../../../../../../../tests/fixtures/disk/squashfs/many-names.sqfs");
+    let f = Folder::new();
+    // The blocks of a file take up to 5 MiB, and the 3,000 names 3 MiB more.
+    let limits = TraversalLimits {
+        max_memory_bytes: 6 << 20,
+        ..Default::default()
+    };
+    let b = TraversalBudget::new(limits, &CancellationToken::new());
+    let doc = open(&f.write("names", image), &b, None).unwrap();
+    assert_eq!(doc.entries.len(), 3000);
 }
 
 #[test]
