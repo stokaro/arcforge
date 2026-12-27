@@ -7,7 +7,7 @@ use super::super::super::index::{Index, Piece, Span, bad, le16, le32, le64};
 use super::super::filesystem::{self, Problem, apart};
 use super::super::packed::Block;
 use super::rock::{self, Rock};
-use super::sessions::Sessions;
+use super::sessions::{Sessions, track_start};
 use super::twins::{LOST, MOST, Twins};
 use super::{Item, Kind, LINK_LIMIT, SECTOR};
 use crate::archive::views::names::{Shape, first_guess};
@@ -94,18 +94,10 @@ impl Descriptors {
     }
 }
 
-/// `base` is the disc sector of the image's first 2048-byte sector, for a
-/// data track of a CD image.
-///
 /// `twins` are the files of the UDF tree. It learns which of them are here.
-pub(super) fn read(
-    ix: &mut Index<'_>,
-    whole: Span,
-    base: u64,
-    twins: &mut Twins,
-) -> Result<(), ArchiveError> {
+pub(super) fn read(ix: &mut Index<'_>, whole: Span, twins: &mut Twins) -> Result<(), ArchiveError> {
     let set = Descriptors::read(ix, whole)?;
-    let (mut walk, tree) = Walk::open(ix, whole, base, &set)?;
+    let (mut walk, tree) = Walk::open(ix, whole, &set)?;
     std::mem::swap(&mut walk.twins, twins);
     let done = walk.list(&tree.root).and_then(|()| walk.doubts(&set));
     walk.mark_empty();
@@ -114,7 +106,7 @@ pub(super) fn read(
     facts(walk.ix, &set, &tree);
     walk.report();
     let is_session = walk.session;
-    let start = set.sessions.last() + if walk.disc.is_some() { base } else { 0 };
+    let start = walk.track + set.sessions.last();
     let stands_alone = walk.earliest >= walk.volume.at + start * SECTOR;
     if set.sessions.are_several() {
         let count = set.sessions.starts.len();
@@ -153,20 +145,16 @@ pub(super) fn read(
 
 /// Whether the main tree has Rock Ridge names, which are the most complete
 /// ones that a disc can have.
-pub(super) fn has_rock_ridge(
-    ix: &mut Index<'_>,
-    whole: Span,
-    base: u64,
-) -> Result<bool, ArchiveError> {
+pub(super) fn has_rock_ridge(ix: &mut Index<'_>, whole: Span) -> Result<bool, ArchiveError> {
     let set = Descriptors::read(ix, whole)?;
-    let (_, tree) = Walk::open(ix, whole, base, &set)?;
+    let (_, tree) = Walk::open(ix, whole, &set)?;
     Ok(tree.names == Names::RockRidge)
 }
 
 /// Whether the volume has a top folder.
-pub(super) fn is_sound(ix: &mut Index<'_>, whole: Span, base: u64) -> Result<bool, ArchiveError> {
+pub(super) fn is_sound(ix: &mut Index<'_>, whole: Span) -> Result<bool, ArchiveError> {
     let set = Descriptors::read(ix, whole)?;
-    Walk::open(ix, whole, base, &set).map(|_| true)
+    Walk::open(ix, whole, &set).map(|_| true)
 }
 
 fn facts(ix: &mut Index<'_>, set: &Descriptors, tree: &Tree) {
@@ -229,6 +217,8 @@ struct Walk<'a, 'b> {
     /// Whether the volume is one track of a disc image, so files may lie
     /// in its other tracks.
     on_disc: bool,
+    /// The sector of `volume` where the selected track starts.
+    track: u64,
     /// The image is a later session, whose folders can name files of the
     /// earlier ones.
     session: bool,
@@ -371,16 +361,20 @@ impl<'a, 'b> Walk<'a, 'b> {
     fn open(
         ix: &'a mut Index<'b>,
         whole: Span,
-        base: u64,
         set: &Descriptors,
     ) -> Result<(Self, Tree), ArchiveError> {
-        let on_disc = ix.disc_sector().is_some();
+        let base = track_start(ix, whole)?;
+        let on_disc = base.is_some();
+        let base = base.unwrap_or(0);
         let block = le16(&set.primary, 128);
         if !matches!(block, 512 | 1024 | 2048) {
             return Err(bad("invalid ISO 9660 logical block size"));
         }
-        let disc = Disc::open(ix)?;
-        let (volume, base) = disc.as_ref().map_or((whole, base), |view| (view.iso, 0));
+        let disc = if on_disc { Disc::open(ix)? } else { None };
+        let (volume, track, base) = match &disc {
+            Some(view) => (view.iso, base, 0),
+            None => (whole, 0, base),
+        };
         let mut walk = Self {
             ix,
             volume,
@@ -390,6 +384,7 @@ impl<'a, 'b> Walk<'a, 'b> {
                 .checked_mul(SECTOR / block)
                 .ok_or_else(|| bad("ISO 9660 track position overflow"))?,
             on_disc,
+            track,
             session: false,
             skip: None,
             names: Names::Plain,
@@ -685,7 +680,11 @@ impl<'a, 'b> Walk<'a, 'b> {
         if len < 34 {
             return Err(bad("invalid ISO 9660 directory size"));
         }
-        let head = self.ix.read(Span { at: start.at, len })?;
+        let place = Span { at: start.at, len };
+        if let Some(disc) = &self.disc {
+            disc.checked(place)?;
+        }
+        let head = self.ix.read(place)?;
         let len = usize::from(head[0]);
         if len < 34 || len > head.len() || head[32] != 1 || head[33] != 0 {
             return Err(bad("invalid ISO 9660 directory start"));

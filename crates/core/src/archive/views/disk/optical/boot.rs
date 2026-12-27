@@ -129,12 +129,7 @@ pub(in super::super) fn read_boot(ix: &mut Index<'_>, whole: Span) -> Result<(),
     let mut known: Vec<Option<(String, u64)>> = vec![None; images.len()];
     for source in 0..3 {
         let listed = match source {
-            0 => iso::read(
-                ix,
-                whole,
-                ix.disc_sector().unwrap_or(0),
-                &mut Twins::default(),
-            ),
+            0 => iso::read(ix, whole, &mut Twins::default()),
             1 => ix
                 .read(whole.part(0, 512)?)
                 .and_then(|head| gpt::read(ix, whole, &head, true)),

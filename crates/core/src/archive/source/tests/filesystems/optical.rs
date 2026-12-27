@@ -1163,6 +1163,13 @@ fn the_sessions_in_raw_sectors_and_behind_a_sheet_are_found() {
                 format!("FILE \"{file}\" BINARY\n  TRACK 01 {mode}\n    INDEX 01 00:00:00\n");
             last(&f.write("disc.cue", sheet.as_bytes()), 3);
         }
+        // An image that was written to another place than it was made for counts
+        // from its own start.
+        let moved: Vec<u8> = (100..)
+            .zip(data.chunks(2048))
+            .flat_map(|(place, data)| raw_sector(place, data))
+            .collect();
+        last(&f.write("moved.bin", &moved), 3);
         // The first session ends before the next one starts.
         let size = 16 * 2048 + 80;
         let end = u32::from_le_bytes(data[size..size + 4].try_into().unwrap()) as usize;

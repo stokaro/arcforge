@@ -942,7 +942,8 @@ afc extract disc.iso --inner 0 --open-as disc-sessions --output before
   data track has the files of all of them. A track can also hold several sessions, as in
   a sheet with one track.
 - A copy can leave out the sectors between two sessions. Raw sectors have their place on
-  the disc, and a track starts at the place that its first two sectors agree on.
+  the disc, and a track starts at the place that its first two sectors agree on. An ISO
+  image that was not made for that place counts from its own start.
 - xorriso can write sessions to a medium that is overwritten, such as a hard disk. It
   puts the newest list at the start, which is the one that opens. The earlier sessions of
   such an image are not offered.

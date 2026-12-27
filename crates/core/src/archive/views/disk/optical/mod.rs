@@ -81,14 +81,14 @@ pub(super) fn settle(
     let found = identify(ix, whole)?;
     let has_iso = found.is_some() && has_primary(ix, whole)?;
     // A stick that was an ISO image before can still have its descriptors.
-    if !has_iso || mac && !kept(ix, |ix| iso::is_sound(ix, whole, base))?.unwrap_or(false) {
+    if !has_iso || mac && !kept(ix, |ix| iso::is_sound(ix, whole))?.unwrap_or(false) {
         return Ok(format);
     }
     // UDF of the first session does not have the files of the later ones.
     if found != Some(UDF) || has_sessions(ix, whole)? {
         return Ok(ISO);
     }
-    let names = kept(ix, |ix| iso::has_rock_ridge(ix, whole, base))?;
+    let names = kept(ix, |ix| iso::has_rock_ridge(ix, whole))?;
     let udf = kept(ix, |ix| udf::is_sound(ix, whole, base))?;
     Ok(match (names, udf) {
         (Ok(true), _) => ISO,
@@ -176,7 +176,7 @@ fn read_iso(ix: &mut Index<'_>, whole: Span, base: u64) -> Result<(), ArchiveErr
     } else {
         Twins::read(ix, whole, base)?
     };
-    iso::read(ix, whole, base, &mut twins)?;
+    iso::read(ix, whole, &mut twins)?;
     let mut missing = twins.missing();
     if let Some(first) = missing.next() {
         let others = match missing.count() {

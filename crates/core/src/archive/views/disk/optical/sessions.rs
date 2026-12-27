@@ -27,7 +27,7 @@ impl Sessions {
             other: None,
         };
         // A track of a disc image starts there on the disc.
-        let base = ix.disc_sector().unwrap_or(0);
+        let base = track_start(ix, whole)?.unwrap_or(0);
         while found.starts.len() < MOST {
             let last = found.last();
             let Some(volume) = primary(ix, whole, last)? else {
@@ -106,6 +106,39 @@ enum Place {
     Other,
 }
 
+/// Whether the record at `at` is the first one of a folder at the sector `extent`,
+/// which it names.
+fn is_folder(ix: &mut Index<'_>, whole: Span, at: u64, extent: u64) -> Result<bool, ArchiveError> {
+    let Ok(place) = whole.part(at, 34) else {
+        return Ok(false);
+    };
+    let first = look(ix, place)?;
+    Ok(first
+        .is_some_and(|first| first[0] >= 34 && le32(&first, 2) == extent && first[32..] == [1, 0]))
+}
+
+/// The sector of the disc where the track in `whole` starts, for the places in
+/// its ISO 9660 volume. `None` when these count from the start of the track: it
+/// is no track, or its image was not made for this place of a disc.
+pub(super) fn track_start(ix: &mut Index<'_>, whole: Span) -> Result<Option<u64>, ArchiveError> {
+    let base = ix.disc_sector();
+    if let Some(sectors) = base.filter(|base| *base != 0)
+        && let Some(volume) = primary(ix, whole, 0)?
+    {
+        let extent = le32(&volume, 158);
+        let at = extent * le16(&volume, 128);
+        let on_disc = at.checked_sub(sectors * SECTOR);
+        let on_disc = match on_disc {
+            Some(at) => is_folder(ix, whole, at, extent)?,
+            None => false,
+        };
+        if !on_disc && is_folder(ix, whole, at, extent)? {
+            return Ok(None);
+        }
+    }
+    Ok(base)
+}
+
 /// Look for the top folder of the volume at `start`. Its first record names the
 /// same place on the disc.
 fn place(ix: &mut Index<'_>, whole: Span, base: u64, start: u64) -> Result<Place, ArchiveError> {
@@ -119,12 +152,11 @@ fn place(ix: &mut Index<'_>, whole: Span, base: u64, start: u64) -> Result<Place
     else {
         return Ok(Place::Other);
     };
-    let Ok(place) = whole.part(at, 34) else {
-        return Ok(Place::Lost);
-    };
-    let sound = look(ix, place)?
-        .is_some_and(|first| first[0] >= 34 && le32(&first, 2) == extent && first[32..] == [1, 0]);
-    Ok(if sound { Place::Session } else { Place::Lost })
+    Ok(if is_folder(ix, whole, at, extent)? {
+        Place::Session
+    } else {
+        Place::Lost
+    })
 }
 
 pub(in super::super) fn has_sessions(
