@@ -1,0 +1,61 @@
+name: Native extraction report for legacy filenames
+on:
+  push:
+    branches: [probe/filename-report-1156]
+permissions:
+  contents: read
+jobs:
+  capture:
+    name: Extraction report (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            target: aarch64-apple-darwin
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 55
+    env:
+      TARGET: ${{ matrix.target }}
+      RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target }}
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - name: Prepare the CI display driver
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Capture the native dialog in Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          ARCFORGE_CAPTURE_NOTEPAD: "1"
+        run: ./scripts/run_windows_native_desktop.ps1 -Check Capture -Output "$env:RUNNER_TEMP/Reports"
+      - name: Capture the sheet in macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          ARCFORGE_CAPTURE_DISPLAY: "GitHub-hosted macOS 26 native desktop session"
+          ARCFORGE_CAPTURE_TEXTEDIT: "1"
+        run: |
+          xcrun --sdk macosx --show-sdk-version
+          cargo xtask gui-capture --target "$TARGET" --directory "$RUNNER_TEMP/Reports"
+      - name: Save the scene and its observations
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: extraction-report-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/Reports/capture-run.json
+            ${{ runner.temp }}/Reports/191-extract-guessed-name*
+            ${{ runner.temp }}/Reports/client/191-extract-guessed-name*
+          if-no-files-found: warn
+          retention-days: 7
