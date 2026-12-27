@@ -15,12 +15,12 @@ use crate::archive::tar::{TarVariant, TarWriteOptions};
 use crate::archive::wim::WimWriteOptions;
 use crate::archive::{
     AppleDoubleChoice, AppleDoubleResult, AppleDoubleSkip, ArchiveCapability, ArchiveEdits,
-    ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken, CreateFormat,
-    CreateOptions, EntryKind, EntryLink, ExtractionLimits, ExtractionOptions, ExtractionReport,
-    ExtractionSelection, FilenamePolicy, InputLimits, IntegrityMode, InventoryError,
-    NO_STAGED_FILES, NameChoice, NewArchiveEncryption, Renames, SaveTarget, SkipReason,
-    StreamLimits, Utf8Conversions, archive_properties, create_archive_encrypted, diagnose_open,
-    entry_properties, export_entry, extract_archive_with, message_files,
+    ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken,
+    CreateFormat, CreateOptions, EntryKind, EntryLink, ExtractionLimits, ExtractionOptions,
+    ExtractionReport, ExtractionSelection, FilenamePolicy, InputLimits, IntegrityMode,
+    InventoryError, NO_STAGED_FILES, NameChoice, NewArchiveEncryption, Renames, SaveTarget,
+    SkipReason, StreamLimits, Utf8Conversions, archive_properties, clock, create_archive_encrypted,
+    diagnose_open, entry_properties, export_entry, extract_archive_with, message_files,
     open_archive_with_password, plan_new_archive_inputs, preview_entry, save_archive, scan_entries,
     test_archive, write_archive_inventory,
 };
@@ -1628,4 +1628,71 @@ fn escapes(scratch: &Scratch, inputs: &[&str]) -> Vec<String> {
         .filter(|name| !inputs.contains(&name.as_str()) && name != "out")
         .map(|name| format!("{name} appeared beside the destination"))
         .collect()
+}
+
+/// Extract `fixture` with its metadata, and compare the time of each file and
+/// folder with the one that the list shows. Returns how many had a time.
+pub(super) fn restored_times(manifest: &Manifest, fixture: &Fixture) -> Result<usize, String> {
+    let scratch = Scratch::new(&fixture.id);
+    let path = scratch.path(&fixture.name);
+    fs::write(&path, manifest.bytes(fixture)).unwrap();
+    write_sidecars(fixture, &scratch).map_or(Ok(()), Err)?;
+    let cancel = CancellationToken::new();
+    let secret = password(fixture.password.as_deref());
+    let snapshot =
+        open(&path, fixture, secret.as_ref(), &cancel).map_err(|error| error.to_string())?;
+    let shown = |entry: &ArchiveEntry| {
+        let time = entry.modified_time;
+        let local = || time.dos_seconds.and_then(clock::from_local);
+        time.utc_seconds.or_else(local)
+    };
+    if !snapshot.entries.iter().any(|entry| shown(entry).is_some()) {
+        return Ok(0);
+    }
+    let output = scratch.path("times");
+    let options = ExtractionOptions {
+        preserve_metadata: true,
+        apple_double: AppleDoubleChoice::Keep,
+        ..ExtractionOptions::default()
+    };
+    let limits = ExtractionLimits::default();
+    let all = ExtractionSelection::All;
+    let report = extract_archive_with(
+        &snapshot,
+        &all,
+        &output,
+        &options,
+        &limits,
+        &cancel,
+        &mut |_| {},
+    )
+    .map_err(|error| error.to_string())?;
+    let mut compared = 0;
+    // The last entry with a path is the one that is there.
+    let entries: BTreeMap<_, _> = (snapshot.entries.iter())
+        .filter(|entry| matches!(entry.kind, EntryKind::File | EntryKind::Directory))
+        .map(|entry| (entry_path(&entry.name.display), entry))
+        .collect();
+    for (name, entry) in entries {
+        let Some(seconds) = shown(entry) else {
+            continue;
+        };
+        let written = output.join(&name);
+        let Ok(metadata) = fs::symlink_metadata(&written) else {
+            continue;
+        };
+        let modified = metadata.modified().unwrap();
+        let found = match modified.duration_since(std::time::UNIX_EPOCH) {
+            Ok(since) => since.as_secs() as i64,
+            Err(before) => -(before.duration().as_secs() as i64),
+        };
+        if found != seconds {
+            return Err(format!(
+                "{name} is of {found}, and the list says {seconds}: {:?}",
+                report.warnings
+            ));
+        }
+        compared += 1;
+    }
+    Ok(compared)
 }

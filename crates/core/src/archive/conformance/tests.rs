@@ -9,7 +9,7 @@ use super::manifest::{
 use super::mutate::{Mutation, apply};
 use super::readers::{self, Attempt, ReadEntry};
 use super::report::{self, Outcome};
-use super::run::{Run, compare_tree};
+use super::run::{Run, compare_tree, restored_times};
 use crate::archive::builtin_registry;
 use crate::archive::support::{PROVIDERS, RECORDS, SupportOperation};
 
@@ -540,6 +540,58 @@ fn providers_conform_on_reference_fixtures() {
         failed.len(),
         failed.join("\n")
     );
+}
+
+/// With the option for it, an extraction sets the time that the list shows, in
+/// every format that has one (#1130).
+#[test]
+fn an_extraction_restores_the_time_that_the_list_shows() {
+    let manifest = load();
+    let mut formats = BTreeSet::new();
+    let mut problems = Vec::new();
+    for fixture in &manifest.fixtures {
+        match restored_times(&manifest, fixture) {
+            Ok(0) => {}
+            Ok(_) => {
+                formats.insert(fixture.format.as_str());
+            }
+            Err(problem) => problems.push(format!("{}: {problem}", fixture.id)),
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+    for format in [
+        "squashfs",
+        "ext2",
+        "ext3",
+        "ext4",
+        "ntfs",
+        "fat",
+        "exfat",
+        "hfs",
+        "hfsplus",
+        "hfsx",
+        "apfs",
+        "iso9660",
+        "udf",
+        "cab",
+        "arj",
+        "ace",
+        "arc",
+        "lha",
+        "installshield-cab",
+        "installshield-z",
+        "stuffit",
+        "tnef",
+        "gzip",
+        "zip",
+        "7z",
+        "wim",
+    ] {
+        assert!(
+            formats.contains(format),
+            "{format} is not among {formats:?}"
+        );
+    }
 }
 
 /// The harness fails a fixture whose bytes do not match, so a pass means

@@ -3,13 +3,13 @@
 
 They are small files that everyday programs write and that ArcForge did not
 read: from pipes, with names in UTF-8 without a mark, with links, with data in
-front or behind (#1109 to #1115, #1117). Each line of the output is
+front or behind (#1109 to #1117). Each line of the output is
 
     <name> <zlib data as hexadecimal digits>
 
 Run it on Debian 13 with zip, 7zip, libarchive-tools, tar, python3,
 libarchive-zip-perl, fp-utils (chmcmd), cpio, xz-utils, squashfs-tools,
-util-linux-extra (mkfs.cramfs), e2fsprogs, rpm and a JDK:
+util-linux-extra (mkfs.cramfs), e2fsprogs, rpm, wimtools and a JDK:
 
     python3 -I scripts/generate_everyday_fixtures.py > tests/fixtures/everyday-corpus.txt
 """
@@ -327,6 +327,18 @@ def root_links(work):
     shutil.rmtree(os.path.join(work.tree, "root"))
 
 
+def delta_image(work):
+    """#1116: a WIM that has only what another one does not have."""
+    work.write("image/kept.txt", b"kept\n" * 40)
+    work.write("image/sub/also.txt", b"also kept\n")
+    work.settle()
+    work.run("base.wim", "wimlib-imagex capture image $A")
+    work.write("image/new.txt", b"new\n")
+    work.settle()
+    work.run("delta.wim", "wimlib-imagex capture image $A --delta-from=${A%/*}/base.wim")
+    shutil.rmtree(os.path.join(work.tree, "image"))
+
+
 def main():
     print("# Archives of everyday programs, for the tests of #1109 to #1115.")
     print("# Written by scripts/generate_everyday_fixtures.py.")
@@ -351,6 +363,7 @@ def main():
     volume_breaks(work)
     start_images(work)
     root_links(work)
+    delta_image(work)
     shutil.rmtree(work.folder)
 
 

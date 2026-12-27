@@ -1400,3 +1400,24 @@ fn a_link_from_the_top_of_a_file_system_is_written_as_a_relative_link() {
     assert_eq!((report.links_created, report.relative_links), (1, 0));
     assert_eq!(report.left_out(), 5);
 }
+
+/// `wimlib-imagex capture --delta-from` leaves out what the other WIM has. Such a
+/// file is whole, and what is not in it is not damaged (#1116).
+#[test]
+fn a_wim_without_its_base_says_that_data_is_in_another_file() {
+    let file = on_disk("delta.wim");
+    let snapshot = file.open();
+    assert_eq!(snapshot.warnings.len(), 1, "{:?}", snapshot.warnings);
+    let warning = &snapshot.warnings[0];
+    assert!(warning.contains("2 files") && warning.contains("--sidecar base.wim=FILE"));
+    let report = extract_all(&file);
+    assert_eq!(
+        skipped(&report),
+        [
+            ("kept.txt", SkipReason::NotRead),
+            ("sub/also.txt", SkipReason::NotRead)
+        ]
+    );
+    let new = pairs(&[("new.txt", "new\n"), ("sub", "/")]);
+    assert_eq!(written(&file), new);
+}
