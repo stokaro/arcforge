@@ -1023,7 +1023,9 @@ fn recognize(head: &[u8]) -> Content {
     if is_pdf(head) {
         return Content::Other("a PDF document");
     }
-    let text = head.strip_prefix(b"\xef\xbb\xbf").unwrap_or(head);
+    // A long text can end with a few bytes of something else.
+    let text = &head[..head.len().min(32 * 1024)];
+    let text = text.strip_prefix(b"\xef\xbb\xbf").unwrap_or(text);
     if !text.is_empty() && text_like(text) {
         let lower = text
             .iter()
@@ -1170,6 +1172,13 @@ mod tests {
         );
         assert_eq!(
             failure(b"plain notes\nsecond line\n", unrecognized()),
+            OpenFailure::NotArchive {
+                content: Some("a text file")
+            }
+        );
+        let long = [&b"dnl a macro\n".repeat(3000)[..], &[0; 8]].concat();
+        assert_eq!(
+            failure(&long, unrecognized()),
             OpenFailure::NotArchive {
                 content: Some("a text file")
             }
