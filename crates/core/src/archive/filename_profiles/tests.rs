@@ -663,6 +663,8 @@ fn a_profile_is_published_where_the_file_system_has_no_hard_links() {
         Lacks::Nothing,
         Lacks::HardLinks,
         Lacks::HardLinksAndExclusiveRename,
+        #[cfg(unix)]
+        Lacks::OneNumberForAFile,
     ] {
         let _lacking = test_file_system::lack(lacks);
         let fixture = Fixture::new();

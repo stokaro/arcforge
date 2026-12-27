@@ -255,6 +255,7 @@ impl WrittenArchive {
         let mut source = Source {
             path: root.to_owned(),
             items: Vec::new(),
+            mark: None,
         };
         let mut waiting = vec![PathBuf::new()];
         while let Some(within) = waiting.pop() {
