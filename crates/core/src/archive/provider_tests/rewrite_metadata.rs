@@ -233,10 +233,19 @@ fn rewrite_review_matches_serialized_rename_and_copy_and_can_cancel_publication(
                 .find(|path| path.is_dir())
                 .unwrap()
                 .join("archive.zip");
-            fs::set_permissions(staged, fs::Permissions::from_mode(0o644)).unwrap();
+            // The umask can already have left 0644. Toggle group read so
+            // the reviewed mode changes even on a volume with a coarse clock.
+            let mode = fs::metadata(&staged).unwrap().permissions().mode() & 0o777;
+            fs::set_permissions(&staged, fs::Permissions::from_mode(mode ^ 0o040)).unwrap();
+            assert_eq!(
+                fs::metadata(&staged).unwrap().permissions().mode() & 0o777,
+                mode ^ 0o040
+            );
             Ok(RewriteReviewDecision::Approved)
         });
         assert!(matches!(changed, Err(ArchiveError::DestinationChanged)));
+        assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
+        assert!(!output.exists());
         assert_eq!(fs::read_dir(&file.directory).unwrap().count(), 1);
     }
 

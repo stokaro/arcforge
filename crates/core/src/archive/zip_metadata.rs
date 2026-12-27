@@ -461,8 +461,11 @@ mod tests {
         let known = EntryTime::from_modified(Some(after(1_000, 5)), &zone);
         assert_eq!(known.extra().len(), 9);
         assert_eq!(known.utc_seconds(), Some(1_000));
-        // Before 1601 there is no field for it.
-        let old = EntryTime::from_modified(Some(before(20_000_000_000, 0)), &zone);
+        // Windows SystemTime starts in 1601. Use a timestamp directly for
+        // earlier dates, and check the reserved zero tick on every platform.
+        let earlier = Timestamp::from_second(-20_000_000_000).unwrap();
+        assert_eq!(UtcTime::of(earlier), None);
+        let old = EntryTime::from_modified(Some(before(11_644_473_600, 0)), &zone);
         assert_eq!(old.preview(true), ZipInputTime::UnsupportedRange);
         assert!(old.extra().is_empty());
     }
