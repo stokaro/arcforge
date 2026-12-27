@@ -479,7 +479,7 @@ fn open(
         progress,
         meter.clone(),
     );
-    let contents = match format {
+    let mut contents = match format {
         PackageFormat::Ar => ar::open(&opening, &path, access.0),
         PackageFormat::Aar => apple::open(&opening),
         PackageFormat::Cpio => cpio::open(&opening),
@@ -496,6 +496,7 @@ fn open(
             loader.ok_or(ArchiveError::SourceChanged)?,
         ),
     }?;
+    contents.from_top |= matches!(format, PackageFormat::Deb | PackageFormat::Rpm);
     opening.check()?;
     progress.finish(OpenProgress {
         entries: contents.len(),

@@ -254,6 +254,7 @@ fn stream_tar(
         kept_both: Vec::new(),
         changed_names: Vec::new(),
         relative_paths: 0,
+        relative_links: 0,
         outputs: Vec::new(),
         skipped: Vec::new(),
         damage: None,
@@ -1528,7 +1529,7 @@ impl Writer<'_, '_> {
             && let Some(metadata) = self
                 .options
                 .preserve_metadata
-                .then(|| ExtractionEntryMetadata::from_entry(entry))
+                .then(|| ExtractionEntryMetadata::from_entry(entry, false))
                 .filter(|metadata| metadata.has_restorable_fields())
         {
             self.folders.insert(
@@ -1749,7 +1750,7 @@ impl Writer<'_, '_> {
         if let Some(metadata) = self
             .options
             .preserve_metadata
-            .then(|| ExtractionEntryMetadata::from_entry(entry))
+            .then(|| ExtractionEntryMetadata::from_entry(entry, false))
             .filter(|metadata| metadata.has_restorable_fields())
         {
             let (parent, name) = split_path(path);
@@ -1928,7 +1929,7 @@ impl Writer<'_, '_> {
         let (restored, identity) = if let Some(metadata) = self
             .options
             .preserve_metadata
-            .then(|| ExtractionEntryMetadata::from_entry(entry))
+            .then(|| ExtractionEntryMetadata::from_entry(entry, false))
             .filter(|metadata| metadata.has_restorable_fields())
         {
             let applied = metadata.restore_file(&file, path);

@@ -4,6 +4,10 @@
 //!
 //! From cpio(5) of FreeBSD and libarchive, and the RPM payload reader's
 //! description of its stripped headers (docs/packages.md lists them).
+//!
+//! A file can hold several archives, as the images that start Linux do: some
+//! that are not compressed, then one that is, with zeros between them. All of
+//! them are listed, as Linux unpacks all of them (#1117).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -215,6 +219,8 @@ pub(super) struct Member {
     pub data_offset: u64,
     /// The file's number, for a header without names.
     pub index: u32,
+    /// Which of the archives in the part it is in.
+    archive: u32,
     pub name: Vec<u8>,
     /// A symbolic link's target, which is its data.
     pub target: Vec<u8>,
@@ -236,37 +242,47 @@ pub(super) struct Listing {
     pub members: Vec<Member>,
     /// Why the members after the listed ones could not be read.
     pub damage: Option<String>,
-    /// The offset after the trailer.
+    /// The offset after the last trailer.
     pub end: u64,
-    /// Bytes other than zeros follow the trailer.
-    pub trailing: bool,
+    /// Where bytes other than zeros follow it that are no member.
+    pub trailing: Option<u64>,
 }
 
 /// The size of the file with this number, for headers without names: an
 /// RPM's payload leaves it to the package header.
 pub(super) type Sizes<'a> = &'a dyn Fn(u32) -> Option<u64>;
 
-/// Read every member of the archive `input` holds. Damage after the first
-/// member ends the listing with the members before it.
+/// Read every member of the archive `input` holds, and those of the archives
+/// that follow it when `all` is set. Damage after the first member ends the
+/// listing with the members before it.
 pub(super) fn list(
     opening: &Opening<'_>,
     input: &mut dyn TarInput,
     decoded: bool,
     sizes: Option<Sizes<'_>>,
+    all: bool,
 ) -> Result<Listing, ArchiveError> {
     let mut listing = Listing::default();
+    let mut archive = 0;
+    let input = &mut Returned::new(input);
     loop {
         match next(opening, input, sizes, &mut |input| {
             opening.report(input, decoded)
         }) {
             Ok(Some(member)) => {
                 opening.member()?;
-                listing.members.push(member);
+                listing.members.push(Member { archive, ..member });
             }
             Ok(None) => {
                 listing.end = input.position();
-                listing.trailing =
-                    !zeros_to_end(input, &mut |input| opening.report(input, decoded))?;
+                if input.skip_zeros(&mut |input| opening.report(input, decoded))? {
+                    break;
+                }
+                if all && looks_like_header(input.peek(HEAD)?) {
+                    archive += 1;
+                    continue;
+                }
+                listing.trailing = Some(input.position());
                 break;
             }
             Err(ArchiveError::InvalidArchive(reason)) if !listing.members.is_empty() => {
@@ -358,6 +374,7 @@ fn next(
         header_offset,
         data_offset,
         index: fields.index,
+        archive: 0,
         name,
         target,
         size: fields.size,
@@ -394,24 +411,102 @@ pub(super) fn pass(
     Ok(())
 }
 
-/// Whether only zeros follow, which pad an archive to the block of a tape.
-fn zeros_to_end(
-    input: &mut dyn TarInput,
-    step: &mut dyn FnMut(&dyn TarInput),
-) -> Result<bool, ArchiveError> {
-    let mut buffer = vec![0; 64 * 1024];
-    loop {
-        let count = match input.read(&mut buffer) {
-            Ok(0) => return Ok(true),
-            Ok(count) => count,
-            // The decoder's own failure is reported at its end.
-            Err(ArchiveError::InvalidArchive(_)) => return Ok(true),
-            Err(error) => return Err(error),
-        };
-        if buffer[..count].iter().any(|&byte| byte != 0) {
-            return Ok(false);
+/// How much of a file says what it is.
+const HEAD: usize = 512;
+
+/// An input that takes back what was read too far.
+struct Returned<'a> {
+    input: &'a mut dyn TarInput,
+    bytes: Vec<u8>,
+    at: usize,
+}
+
+impl<'a> Returned<'a> {
+    fn new(input: &'a mut dyn TarInput) -> Self {
+        Self {
+            input,
+            bytes: Vec::new(),
+            at: 0,
         }
-        step(&*input);
+    }
+
+    /// Pass the zeros that pad an archive to the block of a tape, or to where
+    /// the next archive starts. Whether nothing else follows.
+    fn skip_zeros(&mut self, step: &mut dyn FnMut(&dyn TarInput)) -> Result<bool, ArchiveError> {
+        loop {
+            if let Some(other) = self.bytes[self.at..].iter().position(|&byte| byte != 0) {
+                self.at += other;
+                return Ok(false);
+            }
+            self.at = 0;
+            self.bytes.resize(64 * 1024, 0);
+            let count = match self.input.read(&mut self.bytes) {
+                Ok(count) => count,
+                // The decoder's own failure is reported at its end.
+                Err(ArchiveError::InvalidArchive(_)) => 0,
+                Err(error) => return Err(error),
+            };
+            self.bytes.truncate(count);
+            if count == 0 {
+                return Ok(true);
+            }
+            step(&*self.input);
+        }
+    }
+
+    /// The next `length` bytes, or what there is of them.
+    fn peek(&mut self, length: usize) -> Result<&[u8], ArchiveError> {
+        self.bytes.drain(..self.at);
+        self.at = 0;
+        let held = self.bytes.len();
+        if held < length {
+            self.bytes.resize(length, 0);
+            let count = match self.input.read_full(&mut self.bytes[held..]) {
+                Ok(count) => count,
+                Err(ArchiveError::InvalidArchive(_)) => 0,
+                Err(error) => {
+                    self.bytes.truncate(held);
+                    return Err(error);
+                }
+            };
+            self.bytes.truncate(held + count);
+        }
+        Ok(&self.bytes[..length.min(self.bytes.len())])
+    }
+}
+
+impl TarInput for Returned<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
+        let held = &self.bytes[self.at..];
+        if held.is_empty() {
+            return self.input.read(buffer);
+        }
+        let count = held.len().min(buffer.len());
+        buffer[..count].copy_from_slice(&held[..count]);
+        self.at += count;
+        Ok(count)
+    }
+
+    fn skip(&mut self, count: u64) -> Result<u64, ArchiveError> {
+        let held = ((self.bytes.len() - self.at) as u64).min(count);
+        self.at += held as usize;
+        Ok(held + self.input.skip(count - held)?)
+    }
+
+    fn position(&self) -> u64 {
+        self.input.position() - (self.bytes.len() - self.at) as u64
+    }
+
+    fn source_position(&self) -> u64 {
+        self.input.source_position()
+    }
+
+    fn check(&self) -> Result<(), ArchiveError> {
+        self.input.check()
+    }
+
+    fn skip_step(&self) -> u64 {
+        self.input.skip_step()
     }
 }
 
@@ -442,8 +537,9 @@ pub(super) fn items(
     attested: bool,
 ) -> Vec<Item> {
     // Of several hard links, the SVR4 layouts store the data once, with the
-    // last one; the others have a size of zero.
-    let mut holders: HashMap<(u64, (u32, u32)), usize> = HashMap::new();
+    // last one; the others have a size of zero. Another archive has numbers of
+    // its own.
+    let mut holders: HashMap<(u32, u64, (u32, u32)), usize> = HashMap::new();
     let mut items: Vec<Item> = Vec::new();
     let mut linked = Vec::new();
     for member in members {
@@ -474,7 +570,7 @@ pub(super) fn items(
                     item.facts.push(("Hard links", member.links.to_string()));
                 }
                 if shared {
-                    let key = (member.inode, member.device);
+                    let key = (member.archive, member.inode, member.device);
                     if member.size > 0 {
                         holders.insert(key, items.len());
                     } else {
@@ -516,21 +612,36 @@ pub(super) fn finish_part(
     what: &str,
     listed: bool,
 ) -> Result<(), ArchiveError> {
+    if finish_stream(opening, contents, part, input, what, listed)?.is_some() {
+        contents.warnings.push(format!(
+            "Data that is not part of the compressed {what} follows it."
+        ));
+        contents
+            .unlisted
+            .get_or_insert_with(|| format!("data that is no part of the {what} follows it"));
+    }
+    Ok(())
+}
+
+/// [`finish_part`], where data after the stream can be more to list. Its offset
+/// in the part's window is returned.
+fn finish_stream(
+    opening: &Opening<'_>,
+    contents: &mut Contents,
+    part: &mut Part,
+    input: &mut PartInput,
+    what: &str,
+    listed: bool,
+) -> Result<Option<u64>, ArchiveError> {
     use super::super::stream::StreamFailure;
     let PartInput::Decoded(input) = input else {
-        return Ok(());
+        return Ok(None);
     };
     let finished = input.finish(&opening.file)?;
+    let mut trailing = None;
     let mut covered = match finished.decoded {
         Ok(decoded) => {
-            if decoded.trailing.is_some() {
-                contents.warnings.push(format!(
-                    "Data that is not part of the compressed {what} follows it."
-                ));
-                contents.unlisted.get_or_insert_with(|| {
-                    format!("data that is no part of the {what} follows it")
-                });
-            }
+            trailing = decoded.trailing;
             decoded.checked
         }
         Err(
@@ -561,66 +672,174 @@ pub(super) fn finish_part(
         }
     }
     part.covered = covered;
-    Ok(())
+    Ok(trailing)
 }
 
-/// Open a CPIO archive, raw or in a compressed stream.
+/// Open the CPIO archives of a file: raw, in a compressed stream, or several of
+/// both, one after the other.
 pub(super) fn open(opening: &Opening<'_>) -> Result<Contents, ArchiveError> {
-    let whole = Window {
-        start: 0,
-        length: opening.length,
-    };
-    let outer = if looks_like_header(&opening.head) {
+    let mut contents = Contents::default();
+    let mut found = Found::default();
+    let mut start = 0;
+    let mut head = opening.head.clone();
+    while let Some(end) = segment(opening, &mut contents, &mut found, start, &head)? {
+        let Some(next) = after_zeros(opening, end)? else {
+            break;
+        };
+        (start, head) = next;
+    }
+    contents.fact("CPIO layout", found.layouts.join(", "));
+    contents.fact("Compression", found.streams.join(", "));
+    // An image that starts Linux has an `init`. Any other CPIO can be of a folder.
+    contents.from_top = found.init;
+    if found.archives > 1 {
+        contents.fact(
+            "Archives",
+            format!("{}, one after the other", found.archives),
+        );
+    }
+    if found.sums {
+        contents
+            .checks
+            .push("Each file with data is compared with the sum its header records.".into());
+    }
+    for stream in &found.checked {
+        contents.checks.push(format!(
+            "A test reads the {stream} stream to its end and compares its check."
+        ));
+    }
+    if !found.sums && (found.checked.is_empty() || found.unchecked) {
+        contents.checks.push(if found.checked.is_empty() {
+            "This CPIO records no check of its members' data.".into()
+        } else {
+            "The archives that are not in such a stream record no check of their members' data."
+                .into()
+        });
+    }
+    Ok(contents)
+}
+
+/// What the archives of a file have, each thing once.
+#[derive(Default)]
+struct Found {
+    archives: u64,
+    layouts: Vec<&'static str>,
+    streams: Vec<&'static str>,
+    checked: Vec<&'static str>,
+    unchecked: bool,
+    sums: bool,
+    /// There is an `init`, which Linux starts.
+    init: bool,
+}
+
+fn once(names: &mut Vec<&'static str>, name: &'static str) {
+    if !names.contains(&name) {
+        names.push(name);
+    }
+}
+
+/// List the archives from `start`, where the file has `head`, to the end of
+/// their stream, or to where another stream starts. The offset after them is
+/// returned when there can be more.
+fn segment(
+    opening: &Opening<'_>,
+    contents: &mut Contents,
+    found: &mut Found,
+    start: u64,
+    head: &[u8],
+) -> Result<Option<u64>, ArchiveError> {
+    let first = found.archives == 0;
+    let outer = if looks_like_header(head) {
         None
     } else {
-        Some(
-            StreamFormat::detect(&opening.name, &opening.head)
-                .ok_or_else(|| ArchiveError::InvalidArchive("not a CPIO archive".into()))?,
-        )
+        // Linux reads `.lzma` data as well, which has no signature.
+        let name = if first { &opening.name } else { "next.lzma" };
+        let Some(outer) = StreamFormat::detect(name, head) else {
+            if first {
+                return Err(ArchiveError::InvalidArchive("not a CPIO archive".into()));
+            }
+            note_trailing(contents, "archive");
+            return Ok(None);
+        };
+        Some(outer)
     };
-    let mut part = Part::encoded(whole, outer.map(Layer::Stream).into_iter().collect());
+    let window = Window {
+        start,
+        length: opening.length - start,
+    };
+    let mut part = Part::encoded(window, outer.map(Layer::Stream).into_iter().collect());
+    // Each part and what is noted of it is kept.
+    opening.charge(size_of::<Part>() as u64)?;
     let mut input = opening.open(&part)?;
-    let listing = list(opening, input.input(), outer.is_some(), None)?;
-    let mut contents = Contents::default();
-    let layouts = layouts(&listing.members);
-    contents.fact("CPIO layout", layouts);
-    contents.fact(
-        "Compression",
-        outer.map_or("None", StreamFormat::label).to_owned(),
-    );
-    note_end(&mut contents, &listing, "archive");
+    let listing = match list(opening, input.input(), outer.is_some(), None, true) {
+        Ok(listing) => listing,
+        Err(ArchiveError::InvalidArchive(reason)) if !first => {
+            // It can be a damaged archive, so files can be missing.
+            contents.damaged(format!(
+                "what follows archive {} in the file is not read: {reason}",
+                found.archives
+            ));
+            return Ok(None);
+        }
+        Err(error) => return Err(error),
+    };
+    found.archives += 1 + (listing.members.last()).map_or(0, |member| u64::from(member.archive));
+    once(&mut found.streams, outer.map_or("None", StreamFormat::name));
+    for member in &listing.members {
+        once(&mut found.layouts, member.layout.label());
+        found.sums |= member.layout == Layout::Crc;
+        found.init |= part::trim_current(&member.name) == b"init";
+    }
     part.end = listing.end;
-    finish_part(
+    let mut next = None;
+    if listing.damage.is_some() || outer.is_some() {
+        note_end(contents, &listing, "archive");
+    } else {
+        next = listing.trailing.map(|offset| start + offset);
+    }
+    let after = finish_stream(
         opening,
-        &mut contents,
+        contents,
         &mut part,
         &mut input,
         "archive",
         !listing.members.is_empty(),
     )?;
-    let sums = listing
-        .members
-        .iter()
-        .any(|member| member.layout == Layout::Crc);
-    if sums {
-        contents
-            .checks
-            .push("Each file with data is compared with the sum its header records.".into());
+    if let Some(after) = after {
+        next = Some(start + after);
+    }
+    if let Some(next) = next {
+        part.window.length = next - start;
     }
     match outer {
-        Some(outer) if part.covered => contents.checks.push(format!(
-            "A test reads the {} stream to its end and compares its check.",
-            outer.label()
-        )),
-        _ if !sums => contents
-            .checks
-            .push("This CPIO records no check of its members' data.".into()),
-        _ => {}
+        Some(outer) if part.covered => once(&mut found.checked, outer.name()),
+        _ => found.unchecked = true,
     }
-    let items = items(&listing.members, 0, &"".into(), part.covered);
+    let items = items(
+        &listing.members,
+        contents.parts.len(),
+        &"".into(),
+        part.covered,
+    );
     contents.parts.push(part);
     contents.sections.push(Section::Items(items));
-    Ok(contents)
+    Ok(next.filter(|_| listing.damage.is_none()))
+}
+
+/// The first byte that is no zero from `at` on, with the bytes there. `None` at
+/// the end of the file.
+fn after_zeros(opening: &Opening<'_>, at: u64) -> Result<Option<(u64, Vec<u8>)>, ArchiveError> {
+    let rest = Part::stored(Window {
+        start: at,
+        length: opening.length.saturating_sub(at),
+    });
+    let mut input = opening.open(&rest)?;
+    let mut input = Returned::new(input.input());
+    if input.skip_zeros(&mut |input| opening.report(input, false))? {
+        return Ok(None);
+    }
+    let head = input.peek(HEAD)?.to_vec();
+    Ok(Some((at + input.position(), head)))
 }
 
 /// The layouts the members use, which is one unless archives were joined.
@@ -642,12 +861,16 @@ pub(super) fn note_end(contents: &mut Contents, listing: &Listing, what: &str) {
             "the {what} is damaged after {} members: {reason}",
             listing.members.len()
         ));
-    } else if listing.trailing {
-        contents.warnings.push(format!(
-            "Data that is not part of the {what} follows its end."
-        ));
-        contents
-            .unlisted
-            .get_or_insert_with(|| format!("data that is no part of the {what} follows its end"));
+    } else if listing.trailing.is_some() {
+        note_trailing(contents, what);
     }
+}
+
+fn note_trailing(contents: &mut Contents, what: &str) {
+    contents.warnings.push(format!(
+        "Data that is not part of the {what} follows its end."
+    ));
+    contents
+        .unlisted
+        .get_or_insert_with(|| format!("data that is no part of the {what} follows its end"));
 }

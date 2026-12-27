@@ -322,6 +322,10 @@ pub struct ExtractionReport {
     /// and `..` parts.
     #[serde(skip_serializing_if = "is_zero")]
     pub relative_paths: u64,
+    /// How many links that lead to a path from the top of a file system were
+    /// written as relative links to the same place below the destination.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub relative_links: u64,
     /// Where each entry was written, below the destination: files, links and
     /// folders that have an entry. Not in the JSON form, which names the
     /// outputs that differ from the archive.
@@ -3766,10 +3770,10 @@ fn preview_selected(
                 entries.push(ExtractionMetadataItem {
                     entry_id: entry.entry_id,
                     path: entry.path.clone(),
-                    metadata: ExtractionEntryMetadata::from_entry(entry_by_id(
-                        snapshot,
-                        entry.entry_id,
-                    )?),
+                    metadata: ExtractionEntryMetadata::from_entry(
+                        entry_by_id(snapshot, entry.entry_id)?,
+                        snapshot.session.restores_local_times(),
+                    ),
                 });
             }
         }
@@ -4154,7 +4158,10 @@ fn directory_needs_staging(
     options.preserve_metadata
         && entry
             .and_then(|id| snapshot.entry(id))
-            .is_some_and(|entry| ExtractionEntryMetadata::from_entry(entry).has_restorable_fields())
+            .is_some_and(|entry| {
+                ExtractionEntryMetadata::from_entry(entry, snapshot.session.restores_local_times())
+                    .has_restorable_fields()
+            })
 }
 
 /// The folders with metadata of a new destination below `parent` that
@@ -4764,6 +4771,7 @@ fn extract_selected<'s>(
         kept_both: Vec::new(),
         changed_names: Vec::new(),
         relative_paths: 0,
+        relative_links: 0,
         outputs: Vec::new(),
         skipped: plan.skipped.clone(),
         damage: None,
@@ -5140,7 +5148,12 @@ impl<'p> Output<'_, 'p> {
         let restore = self
             .options
             .preserve_metadata
-            .then(|| ExtractionEntryMetadata::from_entry(archived))
+            .then(|| {
+                ExtractionEntryMetadata::from_entry(
+                    archived,
+                    self.snapshot.session.restores_local_times(),
+                )
+            })
             .filter(|metadata| metadata.has_restorable_fields());
         let placed =
             self.placer
@@ -5193,7 +5206,12 @@ impl<'p> Output<'_, 'p> {
         let restore = self
             .options
             .preserve_metadata
-            .then(|| ExtractionEntryMetadata::from_entry(archived))
+            .then(|| {
+                ExtractionEntryMetadata::from_entry(
+                    archived,
+                    self.snapshot.session.restores_local_times(),
+                )
+            })
             .filter(|metadata| metadata.has_restorable_fields());
         // A hard link or copy may name this file: keep its identity.
         let track = self.links.is_source(entry.entry_id);

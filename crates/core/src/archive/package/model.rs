@@ -380,6 +380,8 @@ pub(super) struct Contents {
     pub doubt: bool,
     /// Data in the file that is no part of what is listed.
     pub unlisted: Option<String>,
+    /// The top folder is the top of the file system that this is unpacked to.
+    pub from_top: bool,
 }
 
 impl Contents {
@@ -531,6 +533,11 @@ pub(super) fn build(
                         built.skips.insert(id, SkipReason::UnknownType);
                     }
                     match seen.get(&entry.name.display) {
+                        // A folder that comes again is the same folder.
+                        Some(&earlier)
+                            if replaces
+                                && entry.is_directory
+                                && built.entries[earlier as usize].is_directory => {}
                         Some(earlier) if replaces => entry.warnings.push(format!(
                             "The name also occurs at entry {earlier}; extracting both writes the later one."
                         )),

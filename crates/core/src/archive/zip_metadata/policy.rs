@@ -276,9 +276,9 @@ const EXTRACT_TIME: MetadataRule = MetadataRule {
     field: ModificationTime,
     action: Transform,
     description: if EXPLICIT_DIRECTORY_TIME {
-        "Restore UTC whole seconds on files and newly created explicit directories where the destination supports it. DOS-only dates have an unknown time zone."
+        "Restore UTC whole seconds on files and newly created explicit directories where the destination supports it. A DOS-only date is taken for the local time of this computer."
     } else {
-        "Restore UTC whole seconds on files. DOS-only dates have an unknown time zone. Directory times stay at filesystem defaults."
+        "Restore UTC whole seconds on files. A DOS-only date is taken for the local time of this computer. Directory times stay at filesystem defaults."
     },
 };
 

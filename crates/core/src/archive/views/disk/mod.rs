@@ -88,6 +88,19 @@ pub(super) fn is_volume(format: &str) -> bool {
     )
 }
 
+/// What the link target `target` names below the top folder of the volume. A
+/// volume with macOS or a disc is no top of a file system for its links: a disk
+/// image has a link to `/Applications` of the computer that it is opened on.
+pub(super) fn target_from_top<'a>(format: &str, target: &'a str) -> Option<&'a str> {
+    let path = target.strip_prefix('/')?;
+    match format {
+        SQUASHFS | CRAMFS | EXT2 | EXT3 | EXT4 => Some(path),
+        // Two slashes are the start of a network path of Windows.
+        NTFS => Some(path).filter(|path| !path.starts_with('/')),
+        _ => None,
+    }
+}
+
 /// A file system identified by its superblock 1024 bytes in: ext, HFS or
 /// HFS+.
 fn superblock(s: &[u8]) -> Option<&'static str> {

@@ -789,6 +789,13 @@ impl ArchiveSession for PackageSession {
         self.format.later_replaces()
     }
 
+    fn target_from_top<'a>(&self, target: &'a str) -> Option<&'a str> {
+        self.contents
+            .from_top
+            .then(|| target.strip_prefix('/'))
+            .flatten()
+    }
+
     fn damage(&self) -> Option<String> {
         self.contents.damage.clone()
     }

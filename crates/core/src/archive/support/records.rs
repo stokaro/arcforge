@@ -1644,7 +1644,7 @@ const fn tar_codec(id: &'static str, encode: S, note: &'static str) -> CodecReco
 
 const PACKAGE_LIST: &str = "Every member in one pass, with no entry, metadata, read or time limit: opening shows how much of the file it has read and stops when canceled. Lengths, offsets, alignment and counts are checked before they are used, and a file damaged after its first member lists what comes before the damage, with a warning.";
 const PACKAGE_READ: &str = "Preview and Hash read the member. In a compressed part, the part is decoded from its start to the member, within the preview's read and time limits; a member whose earlier data is over the automatic preview's budget waits for Load Preview. Hash gives the SHA-256 of a member the archive records no check for, marked unconfirmed.";
-const PACKAGE_EXTRACT: &str = "Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; a path outside the destination is left out and two entries with one path stay two entries. Each compressed part is decoded once. Device files, FIFOs and entries without their data are skipped and reported. Package scripts are written as text files and nothing runs them.";
+const PACKAGE_EXTRACT: &str = "Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; a path outside the destination is left out and two entries with one path stay two entries. In a DEB, an RPM and a CPIO that starts Linux, a link to an absolute path is written as a relative link to the same place in the destination. Each compressed part is decoded once. Device files, FIFOs and entries without their data are skipped and reported. Package scripts are written as text files and nothing runs them.";
 const PACKAGE_CREATE: &str = "Read only: a package is made by its system's own tools, which fill in what its package manager checks.";
 const PACKAGE_REWRITE: &str = "Read only: a changed package would no longer match its signature and its package manager's checks.";
 const ARCHIVE_CREATE: &str =
@@ -3957,7 +3957,7 @@ pub const RECORDS: &[FormatRecord] = &[
             package_codec("lz4", "LZ4 around the CPIO, as in the images that start Linux."),
             package_codec("lzw", "Unix compress around the CPIO."),
         ],
-        boundary: "One archive. Archives one after another in a file, as in a Linux initramfs, list the first, with a warning.",
+        boundary: "All archives of a file that has several, one after the other, as an image that starts Linux does, also when only some of them are compressed. The last file with a path is extracted, and data after the archives that is no CPIO gives a warning. See [Packages](packages.md#images-that-start-linux).",
     ),
     package!(
         PackageFormat::Aar,

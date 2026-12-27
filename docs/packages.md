@@ -53,6 +53,25 @@ library, extraction writes all of them and gives the later ones
 [new names](zip-browser.md#names-the-destination-cannot-use), such as
 `short (1).txt`.
 
+### Images that start Linux
+
+An `initrd` or `initramfs` has several CPIO archives, one after the other: often
+one or more that are not compressed, with new code for the processor, and then
+the system in a compressed one. Zeros can be between them. ArcForge lists all of
+them, in one list and in the order of the file, as Linux unpacks them
+([#1117](https://github.com/stokaro/arcforge/issues/1117)). A folder that comes
+again is the same folder. Of files with one path, extraction writes the last one,
+as Linux does. Hard links belong to the archive that they are in. Info has the
+number of archives, and the compression of each kind of them.
+
+### Links to absolute paths
+
+The top folder of a DEB, of an RPM and of a CPIO with an `init` is the top of a
+file system, so a link in it to `/usr/lib/a.so` leads to the `usr/lib/a.so` of
+the package. Extraction writes such a link as a relative one to the same place in
+the destination, under the [rules for all links](zip-browser.md#links). In any
+other CPIO, a link to an absolute path is left out.
+
 Info shows the package's facts as data: name, version, architecture,
 summary and description, maintainer or packager, license, homepage, build
 time, installed size, dependencies as text, install location, the
@@ -116,7 +135,7 @@ location on the system.
 | Family | Read | Not read |
 | --- | --- | --- |
 | AR | AIX big (`<bigaf>`, linked members), common (System V), GNU long names (`//` table), GNU thin (`!<thin>`, chosen sibling files), BSD long names (`#1/n`), duplicate names; the GNU symbol table is named in Info and not listed, and BSD's `__.SYMDEF` is a member, as Apple's `ar x` extracts it | thin references to directories or to members of other libraries, AIX archives with free lists, and the older AIX small layout (`<aiaff>`) |
-| CPIO | new ASCII (`070701`), new ASCII with sums (`070702`), portable ASCII (`070707`), old binary in both byte orders; raw or in gzip (CPGZ), zlib, bzip2, XZ, LZMA, lzip, Zstandard, LZ4, Brotli or compress | archives one after another in a file: the first is listed and a warning says that more follows |
+| CPIO | new ASCII (`070701`), new ASCII with sums (`070702`), portable ASCII (`070707`), old binary in both byte orders; raw or in gzip (CPGZ), zlib, bzip2, XZ, LZMA, lzip, Zstandard, LZ4, Brotli or compress; several archives one after the other ([below](#images-that-start-linux)) | data after the last archive that is no CPIO, such as the boot settings of Linux: a warning says that it follows |
 | XAR | version 1, encodings none, gzip (zlib data), bzip2, lzma, xz; files, folders, links, hard links, devices; checksums SHA-1, SHA-256, SHA-512, MD5 | another encoding: the member is listed and refused by name |
 | DEB | format 2.0 with control and data members stored or in gzip, XZ, Zstandard, bzip2 or LZMA; the format before 2.0 (`0.939000`) | a member in another compression: the package opens with that member as it is and a warning |
 | RPM | formats 3, 4 and 6; binary and source packages; payloads in CPIO with names, or without them (`07070X`, RPM 6 and `rpmbuild` with large files); stored, gzip, bzip2, XZ, LZMA, Zstandard | delta RPMs (`drpm`) and an unknown compression list the files of the header and refuse their data by name. Delta reconstruction is not planned because it needs the exact installed base and the reader works independently of the host's package database. |

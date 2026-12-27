@@ -6390,6 +6390,7 @@ pub(crate) fn extraction_report(status: ExtractionStatus) -> ExtractionReport {
         kept_both: Vec::new(),
         changed_names: Vec::new(),
         relative_paths: 0,
+        relative_links: 0,
         outputs: Vec::new(),
         skipped: Vec::new(),
         damage: None,

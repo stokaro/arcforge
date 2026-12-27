@@ -740,7 +740,7 @@ fn read_payload(
     };
     let decoded = !part.is_stored();
     let mut input = opening.open(&part)?;
-    let listing = cpio::list(opening, input.input(), decoded, Some(&sizes))?;
+    let listing = cpio::list(opening, input.input(), decoded, Some(&sizes), false)?;
     contents.fact("CPIO layout", cpio::layouts(&listing.members));
     note_end(contents, &listing, "payload");
     part.end = listing.end;

@@ -1255,3 +1255,148 @@ fn a_link_to_a_name_with_a_colon_is_created() {
         pairs(&[("a:b.txt", "data"), ("link", "-> a:b.txt")])
     );
 }
+
+/// What an image that starts Linux holds, whatever the order of its archives.
+/// `release` is the text of the file that two of them have.
+fn start_image(release: &str) -> Vec<(String, String)> {
+    pairs(&[
+        ("bin", "-> usr/bin"),
+        ("etc", "/"),
+        ("etc/release", release),
+        ("four", "a link of the last\n"),
+        ("init", "#!/bin/sh\n"),
+        ("kernel", "/"),
+        ("kernel/x86", "/"),
+        ("kernel/x86/microcode", "/"),
+        ("kernel/x86/microcode/AuthenticAMD.bin", "amd\n"),
+        ("kernel/x86/microcode/GenuineIntel.bin", "intel\n"),
+        ("one", "a link of the first\n"),
+        ("three", "a link of the last\n"),
+        ("two", "a link of the first\n"),
+        ("usr", "/"),
+        ("usr/bin", "/"),
+        ("usr/bin/tool", "tool\n"),
+    ])
+}
+
+/// Linux unpacks all archives of the image, one after the other, so the last
+/// file with a name stays (#1117).
+#[test]
+fn all_archives_of_an_image_that_starts_linux_are_listed_and_the_last_file_wins() {
+    for (name, compression, release) in [
+        ("initrd.img", "None, gzip", "main\n"),
+        ("initrd-late.img", "gzip, None, XZ", "early\n"),
+    ] {
+        let file = on_disk(name);
+        let snapshot = file.open();
+        assert_eq!(snapshot.capabilities().format.id, "cpio", "{name}");
+        let detail = |label| detail(&snapshot, label).unwrap();
+        assert_eq!(detail("Archives"), "3, one after the other");
+        assert_eq!(detail("Compression"), compression, "{name}");
+        // A folder that comes again is no second item to choose from.
+        let warned: Vec<_> = (snapshot.entries.iter())
+            .filter(|entry| !entry.warnings.is_empty())
+            .map(|entry| entry.name.display.as_str())
+            .collect();
+        assert_eq!(warned, ["etc/release"], "{name}");
+        let report = extract_all(&file);
+        assert!(report.is_complete(), "{name}: {report:?}");
+        assert!(report.warnings.is_empty(), "{name}: {:?}", report.warnings);
+        assert_eq!(report.relative_links, 1, "{name}");
+        #[cfg(unix)]
+        assert_eq!(written(&file), start_image(release), "{name}");
+        #[cfg(not(unix))]
+        let _ = release;
+    }
+}
+
+#[test]
+fn what_follows_the_archives_of_an_image_is_told() {
+    let whole = on_disk("initrd.img").open().entries.len();
+    // Linux itself can have settings there.
+    let mut more = corpus("initrd.img");
+    more.extend_from_slice(b"\0\0\0\0#BOOTCONFIG\n");
+    let file = TempArchive::new(&more);
+    let snapshot = file.open();
+    assert_eq!(snapshot.entries.len(), whole);
+    let warnings = ["Data that is not part of the archive follows its end."];
+    assert_eq!(snapshot.warnings, warnings);
+    assert!(extract_all(&file).is_complete());
+    // The last archive is cut off, or no archive at all. The files of the others
+    // are there, and the extraction says that some can be missing.
+    let bytes = corpus("initrd.img");
+    let gzip = |data: &[u8]| {
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        encoder.write_all(data).unwrap();
+        encoder.finish().unwrap()
+    };
+    let start = bytes.windows(3).rposition(|bytes| bytes == [0x1f, 0x8b, 8]);
+    let start = start.unwrap();
+    for (rest, damage) in [
+        (bytes[start..bytes.len() - 60].to_vec(), "damaged"),
+        (bytes[start..start + 30].to_vec(), "not read"),
+        (gzip(b"only a text"), "not read"),
+    ] {
+        let file = TempArchive::new(&[&bytes[..start], &rest].concat());
+        let snapshot = file.open();
+        let two = |entry: &ArchiveEntry| entry.name.display == "two";
+        assert!(snapshot.entries.iter().any(two));
+        let report = extract_all(&file);
+        assert!(!report.is_complete(), "{report:?}");
+        let found = report.archive_damage.unwrap_or_default();
+        assert!(found.contains(damage), "{found}");
+    }
+}
+
+/// In a package and in the image of a disk with Linux, a link to `/usr` leads to
+/// the `usr` that is next to it. It is written as a relative link to the same place
+/// below the destination (#1117).
+#[test]
+fn a_link_from_the_top_of_a_file_system_is_written_as_a_relative_link() {
+    for name in [
+        "root-links.squashfs",
+        "root-links.cramfs",
+        "root-links.ext2",
+        "root-links.deb",
+        "root-links.rpm",
+    ] {
+        let file = on_disk(name);
+        let report = extract_all(&file);
+        // Out of the destination is still out.
+        assert_eq!(
+            skipped(&report),
+            [("etc/out", SkipReason::LinkTargetOutside)],
+            "{name}"
+        );
+        assert_eq!(
+            (report.links_created, report.relative_links),
+            (5, 4),
+            "{name}"
+        );
+        #[cfg(unix)]
+        {
+            let links: Vec<_> = written(&file)
+                .into_iter()
+                .filter(|(_, shown)| shown.starts_with("-> "))
+                .collect();
+            assert_eq!(
+                links,
+                pairs(&[
+                    ("bin", "-> usr/bin"),
+                    ("etc/mtab", "-> ../proc/mounts"),
+                    ("etc/top", "-> .."),
+                    ("usr/bin/same", "-> tool"),
+                    ("usr/sbin/start", "-> ../bin/tool"),
+                ]),
+                "{name}"
+            );
+            let out = file.directory.join("out");
+            assert_eq!(fs::read(out.join("usr/sbin/start")).unwrap(), b"tool\n");
+        }
+    }
+    // Any other archive can be of a folder, so such a link leads to the computer.
+    let file = on_disk("root-links.cpio");
+    let report = extract_all(&file);
+    assert_eq!((report.links_created, report.relative_links), (1, 0));
+    assert_eq!(report.left_out(), 5);
+}

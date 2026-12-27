@@ -252,6 +252,10 @@ fn preserve_metadata_restores_known_times_after_descendants_and_limits_permissio
     };
     let preview = fixture.preview(&options);
     let metadata = preview.metadata.unwrap();
+    // The time that the clock of this computer showed as the archive has it.
+    let shown = jiff::civil::date(2020, 9, 13).at(12, 26, 48, 0);
+    let zone = crate::archive::clock::local_zone();
+    let local_time = zone.to_timestamp(shown).unwrap().as_second();
     let directory_times = cfg!(any(
         target_os = "macos",
         target_os = "linux",
@@ -288,7 +292,9 @@ fn preserve_metadata_restores_known_times_after_descendants_and_limits_permissio
             .unwrap()
             .metadata
             .modification_time,
-        ExtractionTimeAction::TimeZoneUnknown,
+        ExtractionTimeAction::RestoreLocal {
+            utc_seconds: local_time
+        },
     );
     assert_eq!(
         metadata
@@ -300,7 +306,11 @@ fn preserve_metadata_restores_known_times_after_descendants_and_limits_permissio
         ExtractionTimeAction::Unknown,
     );
     let report = completed(fixture.extract_with(&options).unwrap());
-    let mut exact_times = vec![("new/deep/tool.sh", date + 2), ("merged", date - 100)];
+    let mut exact_times = vec![
+        ("new/deep/tool.sh", date + 2),
+        ("merged", date - 100),
+        ("local-only.txt", local_time as u32),
+    ];
     if directory_times {
         exact_times.extend([("new", date), ("new/deep", date + 4)]);
     }
@@ -313,18 +323,19 @@ fn preserve_metadata_restores_known_times_after_descendants_and_limits_permissio
         );
     }
     assert_eq!(fs::read(root.join("merged/local.txt")).unwrap(), b"old");
-    for path in ["unknown.txt", "local-only.txt"] {
-        assert!(
-            fs::metadata(root.join(path)).unwrap().modified().unwrap() > existing_time,
-            "{path}"
-        );
-    }
+    assert!(
+        fs::metadata(root.join("unknown.txt"))
+            .unwrap()
+            .modified()
+            .unwrap()
+            > existing_time
+    );
     assert_eq!(fs::read(fixture.archive()).unwrap(), source);
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     assert_eq!(
         report.metadata.unwrap(),
         ExtractionMetadataReport {
-            modification_times_restored: if directory_times { 3 } else { 1 },
+            modification_times_restored: if directory_times { 4 } else { 2 },
             permissions_restored: if cfg!(unix) {
                 if directory_times { 5 } else { 3 }
             } else {

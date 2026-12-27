@@ -202,6 +202,44 @@ impl Target {
     }
 }
 
+/// The target of a link that leads to `path` below the top folder of the archive.
+/// The link is in the folder `archived` there, and is written to the folder
+/// `written`. `None` when the output does not have the place: a layout left out
+/// the folders above the link, and the target is not below them.
+fn from_top(path: &str, archived: &str, written: &str) -> Option<String> {
+    let parts = |path| -> Vec<&str> {
+        str::split(path, '/')
+            .filter(|part| !matches!(*part, "" | "."))
+            .collect()
+    };
+    let (path, archived, written) = (parts(path), parts(archived), parts(written));
+    // The folders that both paths end with are the same ones. What is before
+    // them says where the top folder is now.
+    let same = (archived.iter().rev().zip(written.iter().rev()))
+        .take_while(|(archived, written)| archived == written)
+        .count();
+    let (before, now) = (
+        &archived[..archived.len() - same],
+        &written[..written.len() - same],
+    );
+    let renamed = before.len() == now.len() && before.first() == now.first();
+    let target: Vec<&str> = if renamed {
+        path
+    } else {
+        [now, path.strip_prefix(before)?].concat()
+    };
+    let shared = (target.iter().zip(&written))
+        .take_while(|(target, folder)| target == folder && **target != "..")
+        .count();
+    let mut link = vec![".."; written.len() - shared];
+    link.extend(&target[shared..]);
+    Some(if link.is_empty() {
+        ".".to_owned()
+    } else {
+        link.join("/")
+    })
+}
+
 /// Create a symbolic link to `target` named `name` in `directory`. Windows
 /// has file and folder links; `folder` chooses.
 pub(super) fn create_symlink(
@@ -376,6 +414,8 @@ enum DeferredKind {
         target: Target,
         text: String,
         folder: bool,
+        /// The target in the archive starts at the top of its file system.
+        from_the_top: bool,
     },
     Reference {
         hard: bool,
@@ -808,6 +848,18 @@ impl<'p> Output<'_, 'p> {
                 },
             };
             let depth = parent.split('/').filter(|c| !c.is_empty()).count();
+            let mut from_the_top = false;
+            let text = text.map(|text| {
+                let path = snapshot.session.target_from_top(&text);
+                let (archived, _) = split_path(&archived.name.display);
+                match path.and_then(|path| from_top(path, archived, parent)) {
+                    Some(relative) => {
+                        from_the_top = true;
+                        relative
+                    }
+                    None => text,
+                }
+            });
             let checked = text.and_then(|text| {
                 match Target::check(&text, depth, self.limits.max_path_bytes) {
                     Ok(target) => Ok((target, text)),
@@ -842,6 +894,7 @@ impl<'p> Output<'_, 'p> {
                         target,
                         text,
                         folder,
+                        from_the_top,
                     }
                 }
                 Err(RefusedTarget { refusal, text }) => {
@@ -1024,7 +1077,14 @@ impl<'p> Output<'_, 'p> {
                 target,
                 text,
                 folder,
-            } => self.write_symlink(entry, &parent_actual, (&target, &text), folder, anchored)?,
+                from_the_top,
+            } => {
+                let created = self.report.links_created;
+                self.write_symlink(entry, &parent_actual, (&target, &text), folder, anchored)?;
+                if from_the_top {
+                    self.report.relative_links += self.report.links_created - created;
+                }
+            }
             DeferredKind::Reference { hard, chain } => {
                 self.write_reference(stream, entry, &parent_actual, hard, &chain, anchored)?;
             }
@@ -1535,6 +1595,34 @@ mod tests {
             Target::check(&long_name, 0, 4096),
             Err(Refusal::Unsupported(_))
         ));
+    }
+
+    #[test]
+    fn a_target_from_the_top_folder_is_as_far_as_the_output_has_it() {
+        for (path, archived, written, expected) in [
+            ("usr/lib/a", "", "", Some("usr/lib/a")),
+            ("usr/lib/a", "usr/bin", "usr/bin", Some("../lib/a")),
+            ("usr/bin", "usr/bin", "usr/bin", Some(".")),
+            ("", "usr/bin", "usr/bin", Some("../..")),
+            ("//usr/./lib/", "etc", "etc", Some("../usr/lib")),
+            // Below a new folder, and without the folders above the selection.
+            ("etc/a", "usr/bin", "New/usr/bin", Some("../../etc/a")),
+            ("usr/lib/a", "usr/bin", "bin", Some("../lib/a")),
+            ("etc/a", "usr/bin", "bin", None),
+            // All in one folder.
+            ("usr/bin/a", "usr/bin", "", Some("a")),
+            ("usr/lib/a", "usr/bin", "", None),
+            // The disk did not take a name.
+            ("etc/a", "x/a:b/c", "x/a_b/c", Some("../../../etc/a")),
+        ] {
+            let found = from_top(path, archived, written);
+            assert_eq!(found.as_deref(), expected, "{path} {archived} {written}");
+        }
+        // What leads out of the top folder is refused as in any link.
+        for path in ["../x", "usr/../../x"] {
+            let target = from_top(path, "usr/bin", "usr/bin").unwrap();
+            assert!(Target::check(&target, 2, 4096).is_err(), "{target}");
+        }
     }
 
     #[test]

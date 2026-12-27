@@ -33,6 +33,14 @@ pub fn local_zone() -> TimeZone {
     TimeZone::system()
 }
 
+/// The moment of `seconds`, a local time counted as if it were UTC, where the
+/// archive does not say whose local time it is: that of this computer, as other
+/// programs take it.
+pub(super) fn from_local(seconds: i64) -> Option<i64> {
+    let clock = TimeZone::UTC.to_datetime(jiff::Timestamp::from_second(seconds).ok()?);
+    Some(local_zone().to_timestamp(clock).ok()?.as_second())
+}
+
 #[cfg(windows)]
 fn find() -> TimeZone {
     let by_name = TimeZone::try_system();

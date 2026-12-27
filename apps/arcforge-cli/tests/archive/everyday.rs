@@ -169,3 +169,46 @@ fn a_conversion_says_how_many_paths_it_changes() {
     let review: Value = serde_json::from_str(&convert("c.zip", &["--dry-run", "--json"])).unwrap();
     assert_eq!(review["data"]["relative_paths"], 3);
 }
+
+#[test]
+fn a_zip_with_only_local_times_restores_them_as_the_time_of_this_computer() {
+    let fixture = Fixture::new();
+    let archive = everyday(&fixture, "zipapp.pyz");
+    // Python wrote 2023-11-14 22:13:20 and no time zone.
+    for (zone, seconds) in [("UTC", 1_700_000_000), ("America/New_York", 1_700_018_000)] {
+        let out = fixture.0.join(zone.replace('/', "-"));
+        let run = |more: &[&str]| {
+            let output = Command::new(env!("CARGO_BIN_EXE_afc"))
+                .env("TZ", zone)
+                .args(["extract", "--preserve-metadata"])
+                .args(more)
+                .arg("--output")
+                .arg(&out)
+                .arg("--")
+                .arg(&archive)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            String::from_utf8(output.stdout).unwrap()
+        };
+        let planned = run(&["--dry-run"]);
+        let text = format!("Unix second {seconds} UTC, if the archive has the local time");
+        assert!(planned.contains(&text), "{planned}");
+        run(&[]);
+        let modified = fs::metadata(out.join("__main__.py")).unwrap().modified();
+        let since = modified.unwrap().duration_since(std::time::UNIX_EPOCH);
+        assert_eq!(since.unwrap().as_secs(), seconds, "{zone}");
+    }
+}
+
+#[test]
+fn links_from_the_top_of_a_file_system_are_told_and_the_extraction_is_complete() {
+    let fixture = Fixture::new();
+    let archive = everyday(&fixture, "initrd.img");
+    let (code, text) = extract_text(&archive, &fixture.0.join("out"), &[]);
+    if cfg!(unix) {
+        assert_eq!(code, Some(0), "{text}");
+        let line = "Links made relative to the destination: 1 (their targets start at the top of a file system)";
+        assert!(text.contains(line), "{text}");
+    }
+}
