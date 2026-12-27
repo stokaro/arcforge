@@ -72,9 +72,10 @@ impl ArchivedInputs {
                 (InputAction::Add, Some(input)) if input.link.is_some() => {
                     Placed::Left("is a link, which is not compared with the archive".into())
                 }
+                // A file that changed since is not what was planned, and stays.
                 (InputAction::Add | InputAction::Replace { .. }, Some(input)) => Placed::Written {
                     path,
-                    input: Box::new(input.clone()),
+                    input: Box::new(input.unchanging()),
                 },
                 (InputAction::Merge, _) => Placed::Merged { path },
                 (InputAction::Keep { reason }, _) => Placed::Left(format!(
@@ -177,6 +178,28 @@ impl WrittenArchive {
             inputs,
             contents: None,
         }
+    }
+
+    /// Open the outputs in the order of the plans. An absent output makes
+    /// the remaining reports ambiguous, so no action can use them.
+    pub fn open_batch(
+        planned: Vec<(PathBuf, ArchivedInputs)>,
+        reports: &[CreateReport],
+        encryption: Option<&NewArchiveEncryption>,
+        cancel: &CancellationToken,
+    ) -> Option<Vec<Self>> {
+        if planned.len() != reports.len() {
+            return None;
+        }
+        Some(
+            planned
+                .into_iter()
+                .zip(reports)
+                .map(|((path, inputs), report)| {
+                    Self::open_created(report, &path, encryption, inputs, cancel)
+                })
+                .collect(),
+        )
     }
 
     /// [`Self::created`] for one archive of a batch, which returns its

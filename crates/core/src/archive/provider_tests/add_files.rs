@@ -203,9 +203,12 @@ fn saved_zip_uses_the_times_reviewed_for_added_and_replaced_files() {
         ),
         (
             "replace.txt",
-            ZipInputTime::UnsupportedRange,
+            ZipInputTime::Utc {
+                utc_seconds: 7_258_118_400,
+                has_dos_date: false,
+            },
             ModifiedTime {
-                utc_seconds: None,
+                utc_seconds: Some(7_258_118_400),
                 dos_seconds: Some(4_354_819_198),
             },
         ),
@@ -1327,8 +1330,12 @@ fn new_archive_input_plan_exposes_ambiguous_output_names() {
         &CancellationToken::new(),
     )
     .unwrap();
-    assert_eq!(plan.preview().summary().problems, 2);
-    assert_eq!(plan.preview().summary().bytes, 0);
+    // Both are packed, and a line says where only one of them can exist.
+    assert_eq!(plan.preview().summary().problems, 0);
+    assert_eq!(plan.preview().summary().added, 2);
+    let warnings = plan.preview().warnings();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("differ only in upper and lower case"));
 }
 
 #[test]

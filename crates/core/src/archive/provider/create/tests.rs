@@ -227,7 +227,7 @@ fn cancel_during_drain_does_not_open_the_next_streamed_file() {
 }
 
 #[test]
-fn cancellation_and_source_changes_with_pending_compressions_leave_no_stage() {
+fn cancellation_with_pending_compressions_leaves_no_stage_and_a_changed_file_is_named() {
     for cancel_at_progress in [true, false] {
         let (dir, inputs) = fixture(36, 12_077);
         let before = contents(&dir);
@@ -257,10 +257,14 @@ fn cancellation_and_source_changes_with_pending_compressions_leave_no_stage() {
         assert!(injected);
         if cancel_at_progress {
             assert!(matches!(result, Err(ArchiveError::Cancelled)));
+            assert!(!dest.exists());
         } else {
-            assert!(matches!(result, Err(ArchiveError::InputUnavailable { .. })));
+            let report = result.unwrap().report;
+            let changed: Vec<_> = report.changed().collect();
+            assert_eq!(changed, ["tree/items/á-034.txt"]);
+            assert_eq!(report.files, 36);
+            fs::remove_file(&dest).unwrap();
         }
-        assert!(!dest.exists());
         assert_eq!(contents(&dir), before);
     }
 }

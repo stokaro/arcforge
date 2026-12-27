@@ -522,7 +522,15 @@ Options
       --skip-empty-folders
           Leave out folders that would stay empty.
       --preserve-metadata
-          Restore the times and safe permissions the archive has.
+          Restore the exact permissions, and report what could not be restored.
+          Files and folders get the times and permissions of the archive anyway,
+          as from tar and unzip, and the umask takes some permissions away. With
+          this option it does not. The report counts the restored times and
+          permissions, and names those that the disk cannot store.
+      --private
+          Give only yourself access to the extracted files and folders. Files
+          get the mode 0600 and folders 0700, whatever the archive and the umask
+          say. On Windows the folder decides, as always.
       --leave-out-download-mark
           Do not mark the files as downloaded. The system then does not check
           them before they run. By default the mark of the archive is set on
@@ -1634,6 +1642,10 @@ Options
           Continue when the new format cannot keep comments.
       --allow-encryption-loss
           Continue when the new archive would not be encrypted.
+      --follow-links
+          Store the file that a symbolic link leads to instead of the link. Only
+          a file that is in the archive too can be stored. Without this option
+          links stay links in a ZIP and a TAR, and are left out of a 7z.
   -n, --dry-run
           Show the names and what changes, and write nothing.
 
@@ -1803,7 +1815,8 @@ Options
                      what that lacks
       --skip-problems
           Continue without the inputs that cannot be added. Without it nothing
-          is saved when an input has a problem.
+          is saved when an input has a problem or changes while it is read. The
+          command names what is missing and ends with 11.
 
 Filter
       --include <glob>
@@ -6431,8 +6444,8 @@ What the exit code of afc means.
   9              The archive is damaged. --scan-entries may list it
   10             test, hash or volumes check found damage, or a digest in the
                  list of hash --check differs
-  11             test, hash or extract worked, but could not read or check
-                 everything, or left something out
+  11             test, hash, extract, create, update or convert worked, but
+                 could not read or check everything, or left something out
   12             A limit stopped test or hash
   13             The reader of the format does not work on this computer
   14             The password is wrong

@@ -47,7 +47,9 @@ use same_file::Handle;
 use super::super::destination::DestinationParent;
 use super::super::free_space::{SpaceChecked, SpaceWatch};
 use super::super::inputs::InputStamp;
-use super::super::provider::{StagingZip, VerifiedFile, check_zip_destination, verify_directory};
+use super::super::provider::{
+    StagingZip, VerifiedFile, changed, check_zip_destination, verify_directory,
+};
 use super::super::registry::{
     ArchivePlacement, ArchiveProvider, ProviderSource, hold_published, snapshot_id,
 };
@@ -353,13 +355,6 @@ impl Shared {
                 Err(self.fail(changed(input)))
             }
         }
-    }
-}
-
-fn changed(input: &StagedInput) -> ArchiveError {
-    ArchiveError::InputUnavailable {
-        path: input.source.to_string_lossy().into_owned(),
-        reason: "changed after it was added; add it again to save its current content".into(),
     }
 }
 
@@ -708,6 +703,8 @@ fn create_single(
             links: 0,
             folders,
             skipped: inputs.preview().summary().skipped,
+            left_out: Vec::new(),
+            notes: Vec::new(),
             bytes_written,
             post_commit_warnings,
             volumes: Vec::new(),
@@ -1079,6 +1076,8 @@ fn create_volumes(
             links: 0,
             folders,
             skipped: inputs.preview().summary().skipped,
+            left_out: Vec::new(),
+            notes: Vec::new(),
             bytes_written,
             post_commit_warnings: warnings,
             volumes: paths,

@@ -213,7 +213,7 @@ fn flat_extraction_writes_every_file_at_the_top() {
 }
 
 #[test]
-fn preserve_metadata_previews_and_restores_a_file_without_changing_defaults() {
+fn preserve_metadata_previews_and_counts_what_an_extraction_restores() {
     use std::time::{Duration, UNIX_EPOCH};
 
     let fixture = Fixture::new();
@@ -269,7 +269,8 @@ fn preserve_metadata_previews_and_restores_a_file_without_changing_defaults() {
         "extract"
     );
     assert!(report["data"]["report"].get("metadata").is_none());
-    assert_ne!(
+    // The time comes back without the option too, as other programs do it.
+    assert_eq!(
         fs::metadata(ordinary.join("report.txt"))
             .unwrap()
             .modified()

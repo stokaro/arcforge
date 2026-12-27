@@ -150,8 +150,9 @@ link is created only where its target stays inside, and a hard link is
 linked to its file or copied when the file system has no hard links. Device
 files and FIFOs are skipped and reported; ArcForge creates neither. Owners,
 groups, file capabilities, extended attributes, and the set-user-ID,
-set-group-ID and sticky bits are shown in Info and never applied. **Extract
-with metadata** restores modification times and safe permissions. A PKG's
+set-group-ID and sticky bits are shown in Info and never applied. Modification
+times and permissions are restored with the
+[rules of all formats](zip-browser.md#times-and-permissions-of-what-is-extracted). A PKG's
 payload is extracted relative to the destination, never to its install
 location on the system.
 

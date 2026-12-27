@@ -145,13 +145,13 @@ const SHARED: MetadataRuleGroup = MetadataRuleGroup {
 
 const EXTRACT_POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extraction uses filesystem times and default output permissions. Owners, extended attributes and devices stay in the archive. Package scripts are written as text files and never run.",
+    "Files and folders get the times and permissions of the package, less the umask. Owners, extended attributes and devices stay in the archive. Package scripts are written as text files and never run.",
     &[EXTRACT_DEFAULT, SHARED],
 );
 
 const EXTRACT_WITH_METADATA_POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::ExtractWithMetadata,
-    "Modification times and safe POSIX modes can be restored. Setuid, setgid and sticky bits, owners, extended attributes and devices are never applied. Package scripts are written as text files and never run.",
+    "Modification times and the exact permission bits can be restored. Setuid, setgid and sticky bits, owners, extended attributes and devices are never applied. Package scripts are written as text files and never run.",
     &[EXTRACT_SELECTED, SHARED],
 );
 

@@ -18,6 +18,7 @@ use std::collections::{BTreeMap, HashMap};
 use cap_std::fs::Dir;
 
 use super::super::apple_double_index::{AppleDoubleLayout, apple_double_describes};
+use super::super::native_names::native;
 use super::disk_names::can_be_second;
 use super::names::Numbers;
 use super::{
@@ -79,7 +80,7 @@ impl Naming<'_> {
         let second = |disk: &Dir| {
             can_be_second(split_path(written).1)
                 && !self.leaves.is_some_and(leaves)
-                && disk.symlink_metadata(written).is_ok()
+                && disk.symlink_metadata(native(written)).is_ok()
         };
         self.disk.is_some_and(second)
     }

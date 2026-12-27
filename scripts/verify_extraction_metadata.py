@@ -18,9 +18,14 @@ BASE = 1_700_000_000
 DATA = b"reviewed text\n" * 23
 FILE = "Project/Notes/day.txt"
 LINK = "Project/Notes/latest"
-# The file is read-only. Special bits and group write must not survive.
+# The file is read-only. Special bits must not survive, and group write only
+# where the exact modes are asked for.
 ROWS = (("Project/", 0o2770, None), ("Project/Notes/", 0o750, None),
         (FILE, 0o4640, DATA), (LINK, 0o777, b"day.txt"))
+
+
+UMASK = os.umask(0o022)
+os.umask(UMASK)
 
 
 def require(result, message):
@@ -56,8 +61,9 @@ def make(path):
             out.addfile(item, io.BytesIO(data) if item.size else None)
 
 
-def run(cli, source, *args, fail=False):
-    result = subprocess.run([cli, "extract", "--preserve-metadata", "--json",
+def run(cli, source, *args, fail=False, exact=True):
+    options = ["--preserve-metadata"] if exact else []
+    result = subprocess.run([cli, "extract", *options, "--json",
                              *args, "--", source], capture_output=True, timeout=60)
     if fail:
         require(result.returncode != 0, "an existing file should block the extraction")
@@ -81,7 +87,7 @@ def check(cli, source, root):
             require(stat.S_ISREG(info.st_mode) and item.read_bytes() == data, f"wrong data in {name}")
         require(info.st_mtime_ns == (BASE + index) * 1_000_000_000, f"wrong UTC time for {name}")
         if os.name == "posix":
-            require(stat.S_IMODE(info.st_mode) == mode & 0o755, f"wrong mode for {name}")
+            require(stat.S_IMODE(info.st_mode) == mode & 0o777, f"wrong mode for {name}")
     link = output / LINK
     if link.is_symlink():
         require(os.readlink(link) == "day.txt" and link.read_bytes() == DATA, "wrong link")
@@ -91,6 +97,18 @@ def check(cli, source, root):
                 and any(skip["reason"] == "link_not_created" for skip in report["skipped"]),
                 "missing link without a recorded system refusal")
         link_result = "Windows refused link creation, reported as skipped"
+
+    # Without an option, as other programs do it: the times of the archive, and
+    # its modes without what the umask takes away.
+    usual = root / "usual"
+    run(cli, source, "-o", usual, exact=False)
+    for index, (name, mode, data) in enumerate(ROWS[:-1]):
+        info = (usual / name).lstat()
+        if os.name == "posix":
+            require(stat.S_IMODE(info.st_mode) == mode & 0o777 & ~UMASK, f"wrong usual mode for {name}")
+        # Windows gives a folder the time of the extraction.
+        if data is not None or os.name == "posix":
+            require(info.st_mtime_ns == (BASE + index) * 1_000_000_000, f"wrong usual time for {name}")
 
     into = root / "existing"
     kept = into / FILE

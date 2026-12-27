@@ -146,7 +146,7 @@ const OPERATIONS: &[ArchiveCapability] = &[
 
 const RAR_EXTRACT_POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extraction uses filesystem times and default output permissions. Comments, recovery records and other RAR metadata stay in the archive.",
+    "Files and folders get the times of the archive and, from an archive made on Unix, its permissions, less the umask. Comments, recovery records and other RAR metadata stay in the archive.",
     &[EXTRACT_DEFAULT, EXTRACT_SHARED],
 );
 

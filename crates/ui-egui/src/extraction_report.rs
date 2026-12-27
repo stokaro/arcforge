@@ -6,9 +6,11 @@ use std::task::{Context as TaskContext, Poll, Waker};
 
 use arcforge_core::archive::{
     ArchiveError, DownloadMarkOutcome, ExtractionReport, ExtractionStatus, escape_display,
+    guessed_names_text,
 };
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
+use super::filename_review::{ReviewPurpose, ReviewScope};
 use super::lifecycle::{
     AlertAction, AlertKind, Dismiss, NativeAlert, NativeAlertAnswer, NativeAlertFuture,
     present_alert,
@@ -79,6 +81,7 @@ pub(super) fn counts_lines(report: &ExtractionReport) -> Vec<String> {
     lines.extend(unread_line(report));
     lines.extend(not_created(report).map(|line| format!("{line}. Activity says why.")));
     lines.extend(extract_into::report_counts(report));
+    lines.extend(guessed_names_text(&report.guessed_names));
     lines.extend(extract_into::report_apple_double(report));
     if report.download_mark == DownloadMarkOutcome::LeftOut {
         lines.push("Without the archive’s download mark, as chosen in Settings.".into());
@@ -182,6 +185,9 @@ impl ArchiveWorkspace {
                 lines.extend(failure_lines(report));
                 alert.detail = lines.join("\n");
                 alert.actions.push(report_action("Copy Destination", 'C'));
+                if !report.guessed_names.is_empty() {
+                    alert.actions.push(report_action("Choose Encoding…", 'E'));
+                }
             }
             ExtractionState::Finished(Err(error)) => {
                 let cancelled = matches!(error, ArchiveError::Cancelled);
@@ -263,6 +269,14 @@ impl ArchiveWorkspace {
         match (&self.extraction.state, answer) {
             (ExtractionState::Finished(Ok(_)), NativeAlertAnswer::Action(0)) => {
                 context.copy_text(destination_text(&self.extraction.target()));
+            }
+            (ExtractionState::Finished(Ok(_)), NativeAlertAnswer::Action(1)) => {
+                self.close_extraction_sheet();
+                self.begin_filename_review(
+                    ReviewPurpose::Interpretation,
+                    ReviewScope::Archive,
+                    context,
+                );
             }
             (ExtractionState::Finished(Err(_)), NativeAlertAnswer::Action(0)) => {
                 self.extraction.state = ExtractionState::Editing;

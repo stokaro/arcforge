@@ -10,11 +10,14 @@ use io_lifetimes::AsFilelike;
 use serde::Serialize;
 
 use super::super::clock::from_local;
+use super::super::destination::NEW_FILE;
 use super::super::zip_metadata::policy::{
     EXPLICIT_DIRECTORY_TIME, can_restore_permissions, safe_extraction_mode,
 };
 use super::links::Identity;
-use super::{ArchiveEntry, EntryId, EntryKind};
+use super::{ArchiveEntry, EntryId, EntryKind, ExtractionOptions, OutputAccess};
+#[cfg(unix)]
+use crate::archive::temporary::{Sensitivity, process_session};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
@@ -66,7 +69,8 @@ pub struct ExtractionMetadataReport {
 }
 
 impl ExtractionEntryMetadata {
-    pub(super) fn from_entry(entry: &ArchiveEntry) -> Self {
+    /// What to restore of `entry`.
+    pub(super) fn from_entry(entry: &ArchiveEntry, access: OutputAccess) -> Self {
         let directory = entry.kind == EntryKind::Directory;
         let time = entry.modified_time;
         let modification_time = match (time.utc_seconds, time.dos_seconds.and_then(from_local)) {
@@ -83,7 +87,7 @@ impl ExtractionEntryMetadata {
             Some(source_mode) if can_restore_permissions(directory) => {
                 ExtractionPermissionsAction::Restore {
                     source_mode,
-                    safe_mode: safe_extraction_mode(source_mode, directory),
+                    safe_mode: safe_extraction_mode(source_mode) | held(access, directory),
                 }
             }
             Some(source_mode) => ExtractionPermissionsAction::Unsupported { source_mode },
@@ -176,13 +180,7 @@ impl ExtractionEntryMetadata {
         if let ExtractionTimeAction::Restore { utc_seconds }
         | ExtractionTimeAction::RestoreLocal { utc_seconds } = self.modification_time
         {
-            let duration = Duration::from_secs(utc_seconds.unsigned_abs());
-            let desired = if utc_seconds < 0 {
-                UNIX_EPOCH.checked_sub(duration)
-            } else {
-                UNIX_EPOCH.checked_add(duration)
-            };
-            let restored = desired
+            let restored = system_time(utc_seconds)
                 .ok_or_else(|| io::Error::other("date is outside the system time range"))
                 .and_then(|time| set_time(time).map(|()| time));
             match restored {
@@ -203,6 +201,178 @@ impl ExtractionEntryMetadata {
             applied.verify(path, mode, read_back());
         }
         applied
+    }
+}
+
+/// What an output gets without the option to preserve metadata, as from tar,
+/// unzip and 7-Zip (#1159): the permissions that the archive has for it, as
+/// far as the umask lets them, and its time. Nothing is said of what the file
+/// system cannot store.
+///
+/// An output is created with its permissions, so the system itself takes the
+/// umask from them, or adds the default ACL of the folder, and nobody can read
+/// it a moment longer than afterwards. The owner keeps access to it until it is
+/// written.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Usual {
+    /// At most 0777: without the set-user-ID, set-group-ID and sticky bits.
+    mode: u32,
+    /// Seconds since 1970.
+    time: Option<i64>,
+    /// What its owner needs until it is complete.
+    needed: u32,
+}
+
+/// The permissions of any new folder, before the umask.
+const NEW_FOLDER: u32 = 0o777;
+
+/// What the owner keeps whatever the archive says.
+fn held(access: OutputAccess, directory: bool) -> u32 {
+    match (access, directory) {
+        (OutputAccess::Held, true) => 0o700,
+        (OutputAccess::Held, false) => 0o400,
+        _ => 0,
+    }
+}
+
+impl Usual {
+    /// For an output of `entry`, or for a folder that no entry describes.
+    pub(super) fn of(
+        entry: Option<&ArchiveEntry>,
+        directory: bool,
+        options: &ExtractionOptions,
+    ) -> Self {
+        let (new, private, needed) = if directory {
+            (NEW_FOLDER, 0o700, 0o700)
+        } else {
+            (NEW_FILE, 0o600, 0o600)
+        };
+        let archived = entry.and_then(|entry| entry.posix_permissions);
+        let time = entry.filter(|_| !options.new_times).and_then(|entry| {
+            match ExtractionEntryMetadata::from_entry(entry, options.access).modification_time {
+                ExtractionTimeAction::Restore { utc_seconds }
+                | ExtractionTimeAction::RestoreLocal { utc_seconds } => Some(utc_seconds),
+                _ => None,
+            }
+        });
+        Self {
+            mode: match options.access {
+                OutputAccess::Private => private,
+                access => archived.map_or(new, safe_extraction_mode) | held(access, directory),
+            },
+            time,
+            needed,
+        }
+    }
+
+    /// The mode to create the output with.
+    pub(super) fn to_create(self) -> u32 {
+        self.mode | self.needed
+    }
+
+    /// Give a file that was made in a private folder, where only its owner has
+    /// access, what it gets under its name.
+    #[cfg(unix)]
+    pub(super) fn open_up(self, file: &File) -> io::Result<()> {
+        let mode = (self.mode & !umask()) | self.needed;
+        if mode == self.needed {
+            return Ok(());
+        }
+        set_permissions(file, mode)
+    }
+
+    /// Whether [`Self::finish_directory`] has something to do for a folder
+    /// that was made with these permissions.
+    #[cfg(unix)]
+    pub(super) fn waits(self) -> bool {
+        self.time.is_some() || self.mode & self.needed != self.needed
+    }
+
+    /// The same for a folder that may have those of any new one.
+    pub(super) fn waits_for_any(self) -> bool {
+        self.time.is_some() || self.mode != NEW_FOLDER
+    }
+
+    /// Give the complete `file` its time and take the access from its owner
+    /// that the archive does not give. Returns the time it has now.
+    pub(super) fn finish_file(self, file: &File) -> Restored {
+        let time = self.time.and_then(system_time);
+        let restored = Restored {
+            time: time.filter(|&time| set_file_time(file, time).is_ok()),
+            ..Restored::default()
+        };
+        if self.mode & self.needed != self.needed {
+            self.narrow(file, || file.metadata());
+        }
+        restored
+    }
+
+    /// The same for a folder, after everything in it.
+    #[cfg(unix)]
+    pub(super) fn finish_directory(self, directory: &Dir) {
+        // Linux O_PATH handles cannot be used with fchmod.
+        let Ok(handle) = directory.open(".") else {
+            return;
+        };
+        self.narrow(&handle, || handle.metadata());
+        if let Some(time) = self.time.and_then(system_time) {
+            let _ = set_file_time(&handle, time);
+        }
+    }
+
+    /// Take the permissions away that the archive does not give. What the
+    /// umask left out stays out.
+    fn narrow(self, object: &impl AsFilelike, metadata: impl FnOnce() -> io::Result<Metadata>) {
+        #[cfg(unix)]
+        {
+            use cap_std::fs::PermissionsExt;
+            if let Ok(metadata) = metadata() {
+                let mode = metadata.permissions().mode() & 0o7777;
+                let narrow = mode & (self.mode | 0o7000);
+                if narrow != mode {
+                    let _ = set_permissions(object, narrow);
+                }
+            }
+        }
+        #[cfg(not(unix))]
+        let _ = (object, metadata);
+    }
+}
+
+fn system_time(utc_seconds: i64) -> Option<SystemTime> {
+    let duration = Duration::from_secs(utc_seconds.unsigned_abs());
+    if utc_seconds < 0 {
+        UNIX_EPOCH.checked_sub(duration)
+    } else {
+        UNIX_EPOCH.checked_add(duration)
+    }
+}
+
+/// What the process takes from the permissions of a new file, for a file that
+/// was made in a private folder and gets a public name. The only call that
+/// asks for the umask also sets it, for all threads, so a private file tells it.
+#[cfg(unix)]
+pub(super) fn umask() -> u32 {
+    fn measured() -> io::Result<u32> {
+        use cap_std::fs::{OpenOptionsExt, PermissionsExt};
+        let folder = process_session()
+            .map_err(io::Error::other)?
+            .private_folder("umask", Sensitivity::Ordinary)
+            .map_err(io::Error::other)?;
+        let mut options = cap_std::fs::OpenOptions::new();
+        options.write(true).create_new(true).mode(0o777);
+        let file = folder.dir().open_with("probe", &options)?;
+        Ok(!file.metadata()?.permissions().mode() & 0o777)
+    }
+    // ArcForge never changes it.
+    static UMASK: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    if let Some(&umask) = UMASK.get() {
+        return umask;
+    }
+    match measured() {
+        Ok(umask) => *UMASK.get_or_init(|| umask),
+        // Without an answer only the owner gets access.
+        Err(_) => 0o077,
     }
 }
 

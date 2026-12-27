@@ -124,7 +124,7 @@ pub(in crate::archive) fn create_guarded(
         Sizes::Described,
         options.size_mode,
     );
-    let checksums = parallel::Ordered {
+    let entries = parallel::Ordered {
         writer: &mut writer,
         started,
         limits,
@@ -190,10 +190,10 @@ pub(in crate::archive) fn create_guarded(
     verifier_limits.operation_timeout = remaining_time(started, limits)?;
     verifier_limits.max_read_bytes =
         verification_remaining(limits.max_read_bytes, opened.source.opened_read)?;
+    inputs.require_some(entries.len())?;
     let verification_reads = verify_contents(
         &opened,
         &entries,
-        &checksums,
         true,
         &verifier_limits,
         cancel,
@@ -214,11 +214,7 @@ pub(in crate::archive) fn create_guarded(
     remaining_time(started, limits)?;
     staging.publish(&identity)?;
     let post_commit_warnings = staging.finish_publication(&mut opened.source, identity);
-    let folders = entries.iter().filter(|(_, entry)| entry.directory).count();
-    let links = entries
-        .iter()
-        .filter(|(_, entry)| entry.link.is_some())
-        .count();
+    let (folders, links) = counts(&entries);
     let report = CreateReport {
         destination: target.path.to_string_lossy().into_owned(),
         format: format.into(),
@@ -226,6 +222,8 @@ pub(in crate::archive) fn create_guarded(
         links,
         folders,
         skipped: inputs.preview().summary().skipped,
+        left_out: Vec::new(),
+        notes: Vec::new(),
         bytes_written,
         post_commit_warnings,
         volumes: Vec::new(),
@@ -399,7 +397,7 @@ fn stored_size(input: &StagedInput, encrypted: bool) -> u64 {
 
 /// The record of a planned input.
 fn entry_record<'a>(
-    name: &'a str,
+    (name, raw_name): (&'a str, Option<&'a [u8]>),
     input: &StagedInput,
     options: &CreateOptions,
     password: Option<&'a ArchivePassword>,
@@ -407,6 +405,7 @@ fn entry_record<'a>(
 ) -> Record<'a> {
     Record {
         name,
+        raw_name,
         folder: input.directory,
         // A link's target is short and stays readable as it is.
         compression: if input.link.is_some() {
@@ -426,6 +425,13 @@ fn entry_record<'a>(
     }
 }
 
+/// How many of `entries` are folders, and how many are links.
+fn counts(entries: &[parallel::Entry<'_>]) -> (usize, usize) {
+    let folders = entries.iter().filter(|entry| entry.input.directory);
+    let links = entries.iter().filter(|entry| entry.input.link.is_some());
+    (folders.count(), links.count())
+}
+
 struct EntryVerification {
     /// Of the plain data, as it was read from disk.
     crc32: u32,
@@ -436,8 +442,7 @@ struct EntryVerification {
 
 fn verify_contents(
     opened: &OpenedZip,
-    entries: &[(&str, &StagedInput)],
-    checksums: &[EntryVerification],
+    entries: &[parallel::Entry<'_>],
     // Whether the records are read as they are written.
     as_written: bool,
     limits: &StreamLimits,
@@ -453,14 +458,14 @@ fn verify_contents(
     let mut stream =
         begin_zip_stream(&opened.source, &policy, limits, cancel).map_err(staged_error)?;
     let mut checked_bytes = 0;
-    for (((entry, record), &(name, input)), expected) in opened
+    for ((entry, record), written) in opened
         .contents
         .entries
         .iter()
         .zip(&opened.source.records)
         .zip(entries)
-        .zip(checksums)
     {
+        let (name, input, expected) = (written.name, &*written.input, &written.verification);
         // A link's data is its target.
         let size = input
             .link
@@ -472,8 +477,11 @@ fn verify_contents(
             entry.kind != EntryKind::Symlink
                 && added::metadata_matches(entry, record, expected.time, input.mode)
         };
-        if entry.name.state != NameState::Resolved
-            || entry.name.display != name
+        let named = match &input.raw_path {
+            Some(raw) => entry.raw_name_hex == hex(raw),
+            None => entry.name.state == NameState::Resolved && entry.name.display == name,
+        };
+        if !named
             || entry.is_directory != input.directory
             || entry.size != size
             || entry.encrypted != expected.encrypted

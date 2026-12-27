@@ -33,7 +33,7 @@ const STORED: &str = "stored";
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extract files with filesystem defaults. The list records which files are programs, and that permission is restored only when selected. It has no times.",
+    "Extract files as any new files, and those that the list records as programs with the permission to run them. It has no times.",
     &[EXTRACT_DEFAULT, EXTRACT_SHARED],
 );
 

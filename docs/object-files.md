@@ -41,7 +41,7 @@ afc extract --open-as pe@0 --entry 1 --output raw tests/fixtures/object-views/bi
 Names in an object become individual path components. Long labels get a
 digest suffix and reserved names are escaped. Repeated names keep separate
 entry IDs. Extraction follows the [usual collision and placement rules](zip-browser.md).
-Files get default output permissions. Test reads the data and checks lengths.
+Files get the permissions of any new file. Test reads the data and checks lengths.
 It reports unverified data when the format supplies no payload checksum.
 
 ## Supported views and boundaries

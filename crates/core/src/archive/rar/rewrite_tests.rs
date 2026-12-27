@@ -1740,13 +1740,16 @@ fn saving_a_self_extracting_rar_keeps_its_program_byte_for_byte() {
         );
         let written = fs::read(&output).unwrap();
         assert_eq!(&written[..length], &stub[..], "{case}: the program changed");
-        // The new file is a program its owner can run, and private to them
-        // as every new file a save writes.
+        // The new file is a program that can be run, with the permissions of
+        // any new file besides.
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             let mode = fs::metadata(&output).unwrap().permissions().mode();
-            assert_eq!(mode & 0o777, 0o700, "{case}");
+            let new = scratch.0.join(format!("new-{case}").replace(' ', "-"));
+            fs::write(&new, b"").unwrap();
+            let new = fs::metadata(&new).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode & 0o777, new | (new & 0o444) >> 2, "{case}");
         }
         let reopened = open(&output).unwrap();
         assert_eq!(reopened.metadata_revision, saved.snapshot.metadata_revision);

@@ -2,6 +2,7 @@
 //! uses one bounded decoder cursor so consecutive solid members cost one pass.
 
 mod aes;
+mod attributes;
 mod coders;
 mod create;
 mod decoder;
@@ -36,6 +37,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
 use aes::Password;
+use attributes::unix_mode;
 use coders::{BlockDecoderSpec, Packed};
 use header::Skipped;
 use same_file::Handle;
@@ -46,11 +48,11 @@ use super::diagnosis::program_kind;
 use super::provider::{BudgetReader, StagingZip};
 use super::registry::{ArchivePlacement, ProgramArchive, ProgramSearch};
 use super::source::{ReadMeter, ReadSource, SidecarAccess, SourceWindow};
+use super::zip_metadata::policy::{EXTRACT_DEFAULT, RESTORE_TIMES_AND_PERMISSIONS};
 use super::{
     ArchiveCapability, ArchiveContents, ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword,
     ArchiveProvider, CancellationToken, DecoderMemory, EntryChecksum, EntryFacts, EntryId,
-    EntryKind, EntryLink, FilenamePolicy, FormatCapabilities, MetadataAction, MetadataField,
-    MetadataOperation, MetadataPolicy, MetadataRule, MetadataRuleGroup, MetadataScope,
+    EntryKind, EntryLink, FilenamePolicy, FormatCapabilities, MetadataOperation, MetadataPolicy,
     ModifiedTime, NameProvenance, NameResolution, NameState, OpenPhase, OpenProgress,
     OpenProgressSink, OpenedArchive, PasswordEvidence, ProviderDescriptor, ProviderSource,
     StreamLimits,
@@ -83,20 +85,8 @@ const HEADER_MEMORY_KIB: usize = 2 * 1024;
 
 const EXTRACT: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extract regular data and folders using the destination defaults.",
-    &[],
-);
-const EXTRACT_WITH_METADATA: MetadataPolicy = MetadataPolicy::new(
-    MetadataOperation::ExtractWithMetadata,
-    "Restore recorded modification times on verified files and folders.",
-    &[MetadataRuleGroup {
-        scope: MetadataScope::ExtractionOutputs,
-        rules: &[MetadataRule {
-            field: MetadataField::ModificationTime,
-            action: MetadataAction::Preserve,
-            description: "Restore the recorded UTC modification time after verification.",
-        }],
-    }],
+    "Files and folders get the times and permissions of the archive, less the umask.",
+    &[EXTRACT_DEFAULT],
 );
 
 pub(super) struct SevenZipProvider;
@@ -140,7 +130,7 @@ impl ArchiveProvider for SevenZipProvider {
                 solid_streams: true,
                 metadata_policies: vec![
                     EXTRACT,
-                    EXTRACT_WITH_METADATA,
+                    RESTORE_TIMES_AND_PERMISSIONS,
                     SEVENZ_CREATE_POLICY,
                     SEVENZ_UPDATE_POLICY,
                     SEVENZ_REWRITE_POLICY,
@@ -871,14 +861,6 @@ fn layout(archive: &Archive, data_end: u64) -> Result<Vec<BlockLayout>, ArchiveE
         .collect()
 }
 
-/// The Unix mode that p7zip, 7-Zip and bsdtar keep above the attributes of
-/// Windows, with the bit that says so.
-fn unix_mode(record: &SevenZipEntry) -> Option<u32> {
-    const UNIX_EXTENSION: u32 = 0x8000;
-    let attributes = record.windows_attributes;
-    (record.has_windows_attributes && attributes & UNIX_EXTENSION != 0).then_some(attributes >> 16)
-}
-
 fn kind(record: &SevenZipEntry) -> EntryKind {
     let mode = record.windows_attributes >> 16;
     let from_input = super::data_of_input(mode, record.size);
@@ -963,7 +945,9 @@ fn entry_at(
         crc32: record.crc as u32,
         kind,
         unix_mode: unix_mode(record),
-        posix_permissions: None,
+        posix_permissions: matches!(kind, EntryKind::File | EntryKind::Directory)
+            .then(|| attributes::permissions(record))
+            .flatten(),
         is_directory,
         encrypted: archive.is_file_encrypted(index),
         local_header_offset: 0,

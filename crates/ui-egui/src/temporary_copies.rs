@@ -184,7 +184,7 @@ enum Reply {
     Scanned(Arc<Session>, RecoveryScan),
     RecoveryUpdatePrepared {
         update: RecoveryUpdate,
-        result: Result<Option<RecoveredEditorEdit>, ArchiveError>,
+        result: Box<Result<Option<RecoveredEditorEdit>, ArchiveError>>,
         generation: u64,
     },
     Recovered {
@@ -275,7 +275,7 @@ fn run(job: Job) -> Reply {
             );
             return Reply::RecoveryUpdatePrepared {
                 update,
-                result,
+                result: Box::new(result),
                 generation,
             };
         }
@@ -1253,7 +1253,7 @@ impl ArchiveWorkspace {
                 result,
                 generation,
             } => {
-                self.apply_prepared_recovery_update(update, result, generation);
+                self.apply_prepared_recovery_update(update, *result, generation);
             }
             Reply::Recovered {
                 moved,

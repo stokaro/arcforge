@@ -493,9 +493,20 @@ pub(crate) struct Extract {
     /// Leave out folders that would stay empty
     #[arg(long)]
     pub skip_empty_folders: bool,
-    /// Restore the times and safe permissions the archive has
-    #[arg(long)]
+    /// Restore the exact permissions, and report what could not be restored
+    ///
+    /// Files and folders get the times and permissions of the archive anyway,
+    /// as from tar and unzip, and the umask takes some permissions away. With
+    /// this option it does not. The report counts the restored times and
+    /// permissions, and names those that the disk cannot store.
+    #[arg(long, conflicts_with = "private")]
     pub preserve_metadata: bool,
+    /// Give only yourself access to the extracted files and folders
+    ///
+    /// Files get the mode 0600 and folders 0700, whatever the archive and the
+    /// umask say. On Windows the folder decides, as always.
+    #[arg(long)]
+    pub private: bool,
     /// Do not mark the files as downloaded
     ///
     /// The system then does not check them before they run. By default the mark
@@ -699,6 +710,12 @@ pub(crate) struct Convert {
     /// Continue when the new archive would not be encrypted
     #[arg(long)]
     pub allow_encryption_loss: bool,
+    /// Store the file that a symbolic link leads to instead of the link
+    ///
+    /// Only a file that is in the archive too can be stored. Without this option
+    /// links stay links in a ZIP and a TAR, and are left out of a 7z.
+    #[arg(long)]
+    pub follow_links: bool,
     /// Show the names and what changes, and write nothing
     #[arg(short = 'n', long)]
     pub dry_run: bool,
@@ -748,7 +765,8 @@ pub(crate) struct Update {
     pub mode: Option<UpdateMode>,
     /// Continue without the inputs that cannot be added
     ///
-    /// Without it nothing is saved when an input has a problem.
+    /// Without it nothing is saved when an input has a problem or changes
+    /// while it is read. The command names what is missing and ends with 11.
     #[arg(long)]
     pub skip_problems: bool,
     #[command(flatten)]

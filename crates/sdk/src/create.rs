@@ -98,8 +98,10 @@ pub struct CreateSummary {
     pub bytes_written: u64,
     /// What the caller should know about a created archive: each
     /// symbolic link stored with a target that is absolute or leads out of
-    /// the archive, which ArcForge's extraction does not create, then
-    /// problems after the archive was published. The archive is in place.
+    /// the archive, which ArcForge's extraction does not create, then each
+    /// item that is not in the archive, such as a link in a 7z or a pipe, or
+    /// that is there in another way than on disk, and problems after the
+    /// archive was published. The archive is in place.
     pub warnings: Vec<String>,
 }
 
@@ -206,6 +208,13 @@ pub fn create(
         },
     )?;
     let report = created.report;
+    let missing = report.left_out.iter();
+    warnings.extend(missing.map(|item| {
+        let (path, reason) = (&item.path, &item.reason);
+        format!("{path:?} is not in the archive: it {reason}")
+    }));
+    let changed = report.notes.iter();
+    warnings.extend(changed.map(|item| format!("{:?} is changed: {}", item.path, item.note)));
     warnings.extend(report.post_commit_warnings);
     Ok(CreateSummary {
         destination: report.destination,

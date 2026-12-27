@@ -26,7 +26,7 @@ more, and the header is checked when the archive opens.
   backslash separates folders, except in an archive from Unix that says that
   its paths use `/`.
 - **Dates** from DOS, OS/2 and Windows have no time zone: they are shown as
-  written, and `--preserve-metadata` restores them as
+  written and restored as
   [local time of this computer](zip-browser.md#restoring-times). ARJ on Unix stores
   UTC, which is restored as it is.
 - **Attributes** are shown for files from DOS, OS/2 and Windows. For files

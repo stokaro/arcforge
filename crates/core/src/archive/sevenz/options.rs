@@ -171,9 +171,19 @@ impl SevenZipWriteOptions {
     }
 }
 
+pub(super) const SEVENZ_PERMISSIONS: MetadataRule = MetadataRule {
+    field: MetadataField::Permissions,
+    action: MetadataAction::Transform,
+    description: if cfg!(unix) {
+        "Store Unix permission bits, at most 0777, above the attributes of Windows, as 7-Zip does."
+    } else {
+        "Store the attributes of Windows and, above them, a portable mode based on the read-only flag, as in a ZIP."
+    },
+};
+
 pub const SEVENZ_CREATE_POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Create,
-    "Store regular files, folders, and representable modification times.",
+    "7z stores files and folders with their modification times and basic permissions. Links, ownership, ACLs, extended attributes and other times are not stored.",
     &[MetadataRuleGroup {
         scope: MetadataScope::DiskInputs,
         rules: &[
@@ -182,11 +192,7 @@ pub const SEVENZ_CREATE_POLICY: MetadataPolicy = MetadataPolicy::new(
                 action: MetadataAction::Preserve,
                 description: "Store the recorded modification time where 7z can represent it.",
             },
-            MetadataRule {
-                field: MetadataField::Permissions,
-                action: MetadataAction::Drop,
-                description: "Use destination defaults when extracting.",
-            },
+            SEVENZ_PERMISSIONS,
             MetadataRule {
                 field: MetadataField::LinksAndSpecialFiles,
                 action: MetadataAction::Unsupported,

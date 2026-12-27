@@ -36,9 +36,9 @@ Explorer's tree selects the folder instead.
 
 ArcForge opens the way it was left. The same file keeps whether Favorites and the Inspector are shown, their preferred logical widths, the ordered custom Favorites and their display-only labels, whichever command changed them (#212), and the archive view; the next archive, and a reverted one, opens in that view (#213). The current window always clamps the preferred widths so primary archive actions remain reachable, without replacing the saved preference at a narrow width or different display scale. On macOS AppKit keeps the window's size and place, and the toolbar's layout, label mode and visibility; **View > Customize Toolbar…** and the toolbar's context menu change them, and **View > Hide Toolbar** (Option-Command-T) hides it (#211, #214). **Find** brings back a hidden toolbar, and a search field removed by customization, since macOS has no other search field; the field stays in the toolbar afterwards. On Windows and Linux the settings file keeps the size of the normal window, in points at the default zoom, and whether it was maximized. An oversized window is reduced to fit when it opens or when the monitor size or native display scale changes (#214, #822). On Windows and X11 the window counts with its frame, and the space is what the taskbar and the panels leave free, so the status bar stays visible on a small display. A new window is also moved into that space (#974). Wayland does not tell a program about panels: there, a window as high as the monitor gets 90% of it. After a change the new monitor and scale must remain steady for 300 ms. On Windows this wait starts after the frame drag ends, including with a standard title bar. Linux uses the steady monitor and scale alone. On Windows a window that takes another monitor's scale goes to the place and size that Windows suggests, so it stays on that monitor and changes scale once per move (#683). The window manager places it so the app does not restore a position on a disconnected display.
 
-Choose **Filename Encoding…** from the archive menu or press **Command/Ctrl+Shift+E**. A count and direct review action appear when names need a decision. On macOS, the review opens as an AppKit sheet attached to the archive window. The review appears in the workspace on other platforms. Select the entire archive, selected files/folders, or one entry; examine full previous/proposed paths, decoding state, header-qualified evidence and portable destination collisions. Normal fallback leaves declared Unicode intact. Recovery deliberately decodes original bytes despite declarations; a concrete header-qualified candidate can resolve conflicts. **Apply** accepts a verified preview. Use **Return** in the macOS sheet or **Ctrl+Enter** in the workspace review. **Cancel** or **Escape** leaves the document and archive unchanged. **Reset** proposes Automatic: an archive reset clears entry overrides, and a scoped reset makes only that scope Automatic independently of the archive fallback.
+Choose **Filename Encoding…** from the archive menu or press **Command/Ctrl+Shift+E**. A count and a direct review action appear when the archive does not say the encoding of some names. On macOS, the review opens as an AppKit sheet attached to the archive window. The review appears in the workspace on other platforms. Select the entire archive, selected files/folders, or one entry; examine full previous/proposed paths, decoding state, header-qualified evidence and portable destination collisions. Normal fallback leaves declared Unicode intact. Recovery deliberately decodes original bytes despite declarations; a concrete header-qualified candidate can resolve conflicts. **Apply** accepts a verified preview. Use **Return** in the macOS sheet or **Ctrl+Enter** in the workspace review. **Cancel** or **Escape** leaves the document and archive unchanged. **Reset** proposes Automatic: an archive reset clears entry overrides, and a scoped reset makes only that scope Automatic independently of the archive fallback.
 
-Reinterpretation retains entry IDs, source evidence and staged edits. It rebuilds folders/search state on the worker and never dirties the archive. Extract, Open in Default App and conversion route unresolved affected entries to the same review before producing paths; explicitly choosing CP437 accepts a provisional CP437 interpretation. Listing, whole-archive Test and safe ID-addressed previews remain usable without that decision. Invalid names and conflicts need a valid resolution; Apply cannot bypass path/collision checks. Automatic reset may restore unresolved browsing, but placement still requires resolution.
+Reinterpretation retains entry IDs, source evidence and staged edits. It rebuilds folders/search state on the worker and never dirties the archive. Open in Default App and conversion route unresolved affected entries to the same review before producing paths, and Extract [uses the names as they are shown](#names-in-an-unknown-encoding); explicitly choosing CP437 accepts a provisional CP437 interpretation. Listing, whole-archive Test and safe ID-addressed previews remain usable without that decision. Invalid names and conflicts need a valid resolution; Apply cannot bypass path/collision checks. Automatic reset may restore unresolved browsing, but placement still requires resolution.
 
 **Remember for this archive** is opt-in. The workspace shows when remembered choices are active and offers Forget. Matching uses verified provider/format, metadata revision and entry count, including local-header evidence, without storing source paths, passwords or payloads. Encrypted archives remain session-only, and so do archives opened from inside an encrypted one. Reading, remembering, resetting and forgetting are non-dirty operations. The [profile contract](filename-profiles.md) documents rename/copy behavior, retention, atomic storage, corrupt-store diagnostics and explicit CLI loading.
 
@@ -1370,7 +1370,7 @@ report the values and fields the operation actually observed.
 | Create | Store eligible modification times and map disk permissions to ZIP attributes. Ownership, ACLs, extended attributes, resource forks, and other timestamps stay on disk. Batch creation reports these rules once for the group. |
 | Update and Save | Keep supported fields and raw comment bytes for retained records except where an edit changes them. A symbolic link's record and stored target are kept, also when it is renamed, moved or copied. Disk replacements use the reviewed time and permission mapping. Each replacement row names the old extra fields it removes. Unknown retained extra fields block the rewrite. |
 | Convert filenames | Rewrite selected name and comment representations and list their superseded Unicode fields. Keep other supported ZIP fields and unselected raw records. The preview checks the proposed output before staging. |
-| Extract | Use filesystem times and default output permissions or explicitly restore supported UTC timestamps and safe POSIX modes. On Windows the destination supplies permissions. Comments and extended archive metadata stay in the archive. Symbolic links and hard links are created under the [link rules](#links); special files are not. |
+| Extract | Give files and folders the times and permissions of the archive, less the umask, or explicitly restore supported timestamps and exact permission bits. On Windows the destination supplies permissions. Comments and extended archive metadata stay in the archive. Symbolic links and hard links are created under the [link rules](#links); special files are not. |
 | Portable cleanup | The cleanup preview lists verified Finder or AppleDouble artifacts and the metadata each removal would discard. The subsequent Save uses the ordinary rewrite policy. |
 
 These rules cover archive records and extracted entries. Filesystem
@@ -1925,8 +1925,8 @@ Save also edits RAR archives: see [Editing RAR archives](#editing-rar-archives).
 
 The first command previews the planned names, directories, skipped inputs,
 and the modification time and projected ZIP mode for each file or folder to be written.
-Path arguments retain their native representation. The writer uses portable
-ZIP names in NFC and includes empty directories. The plan lists conflicts
+Path arguments retain their native representation. The writer uses
+[the names of the disk](#names-in-a-new-archive) and includes empty directories. The plan lists conflicts
 before writing and returns a typed blocker under `data.blocked` in JSON.
 Choose a fresh output filename without a trailing separator or dot path
 component. A file that appears at that name before publication keeps its bytes. Problems stop creation unless `--skip-problems` is supplied
@@ -2004,8 +2004,9 @@ uses the same [ZIP modification time rules as updates](#staged-editing-save-and-
 A time that is not available leaves zero date and time fields in both ZIP
 headers, and some readers display a fallback date then. A time before 1980 or
 after 2107 gets the nearest one that the fields have, because some programs, such
-as Python scripts, stop at a date of zero.
-Devices, pipes, sockets and other unsupported inputs are reported as skips;
+as Python scripts, stop at a date of zero. Its exact value is in an extra field.
+Devices, pipes, sockets and other unsupported inputs are reported as
+[left out](#what-a-new-archive-leaves-out);
 symbolic links are stored as [links](#links-in-created-archives). `create --json`
 reports the verified format, file and folder counts, skipped inputs and output
 size. See the [independent verification](#verify-new-zip-creation).
@@ -2024,6 +2025,102 @@ archive and for files added to an open one. The review of added files and
 the view **Left Out** of New Archive show it, and nothing is written until it
 is left out with `--skip-problems`, or with **Create Anyway** in New Archive.
 ArcForge does not change the name.
+
+Some formats have no room for an item although its name is fine. USTAR has
+fields of a fixed length for paths, link targets and sizes, and a CAB holds
+paths of 255 bytes and no empty folder. Such an item is a problem of the plan
+as well, so the other files can be packed without it. A time that the format
+does not hold leaves nothing out: the nearest one is stored, in USTAR only with
+`--skip-problems`, and in a RAR 4 archive none.
+
+#### What a new archive leaves out
+
+The report of a creation names each item that is not in the archive, with the
+reason ([#1153](https://github.com/stokaro/arcforge/issues/1153)):
+
+- links where the format holds none, pipes, sockets and devices;
+- with `--skip-problems` or **Create Anyway**, what could not be read and what
+  the format cannot hold.
+
+It also names the items that are there in another way than on disk, such as one
+with the nearest time that the format holds.
+
+`afc create` writes a line for each and ends with exit code 11, as `extract`
+does. With `--json` they are in `report.left_out`, each with its `path` and
+`reason`, and in `report.notes`. With `--each`, each archive has its own list,
+and `left_out` beside `archives` has the inputs without an archive. The window
+names the first problem when the archive is done, and Activity has all of them.
+
+`afc update --skip-problems` names what it could not add in the same way, in
+`left_out` beside `report`, and ends with 11.
+
+What an `--exclude` pattern, another filter or a `.gitignore` file leaves out is
+the choice of the user. It counts in `report.skipped` and does not change the
+exit code.
+
+#### Names in a new archive
+
+A new archive has the names that the disk has
+([#1155](https://github.com/stokaro/arcforge/issues/1155)).
+
+- **Accents.** A name with accents has two Unicode forms: composed (NFC, one
+  character `é`) and decomposed (NFD, `e` and an accent). Linux and Windows take
+  them for two names, so the name is stored as it is. macOS takes them for one
+  name, and there every name is stored composed, as other systems expect it.
+  `create --dry-run` says how many names change by that, in `summary.composed`
+  with `--json`.
+- **Upper and lower case.** A folder on Linux can have `xt_MARK.h` and `xt_mark.h`,
+  as the source of the Linux kernel does. Both are packed, and a warning says
+  that only one of them can exist in a folder on macOS and Windows. An extraction
+  there gives the second one [another name](#names-the-destination-cannot-use).
+  A self-extracting 7z holds only the first one, because its program refuses such
+  a pair; the second one is a problem that `--skip-problems` leaves out.
+- **Names that are not UTF-8** exist on Linux
+  ([#1156](https://github.com/stokaro/arcforge/issues/1156)). A ZIP and a TAR get
+  the bytes as they are. A PAX TAR says so with `hdrcharset=BINARY`. Other formats
+  have only text: they get the name read as Windows-1252, with a `_` at the end
+  when that name is taken, and the report names each one in `report.notes` with
+  the kind `name_readable`. Adding files to an archive still refuses such a name,
+  and so does a link with such a target.
+
+Two selected inputs with the same name from different folders are still a
+problem.
+
+#### Files that change while they are packed
+
+One file that something still writes to, such as a log, does not cost the
+others ([#1154](https://github.com/stokaro/arcforge/issues/1154)). tar, 7-Zip
+and RAR write the archive then, too.
+
+- A file that is not as it was in the review is stored as it is when its turn
+  comes, with its size, time and permissions then.
+- One that grows while it is read is stored up to the length that it had when
+  it was opened. One that gets shorter, or that another file replaces, is read
+  once more. If it changes again, it is left out.
+- One that is gone is left out.
+- Formats that need the sizes of all files before the first byte, which are RAR,
+  WIM, CAB and a solid 7z, start again when a file changes, at most four times.
+  Files up to 256 MiB that changed are copied to a private folder first, so that
+  they hold still. The copies are removed after that.
+
+The size, the checksum and the bytes of each file in the archive always belong
+together. The report names each file that changed in `report.notes` with the kind
+`changed`, and each that is missing in `report.left_out`. `afc create` ends with
+11, and the window has the lines in Activity. A
+[post-action](post-actions.md) that deletes or moves the packed files leaves a
+file that changed where it is.
+
+With one archive per input, both text and JSON also return 11 when a file
+changed, even if every archive was written. The total number of skipped items
+includes missing files inside folders. If a planned archive could not be
+written, follow-up actions stop for the batch so that each action stays with
+its intended inputs. Two creations from one plan keep separate reports.
+
+A save into an archive that exists is strict: a file that changed after the
+review stops it, and nothing is written. With `afc update --skip-problems` the
+save is done again with the files as they are then, under the rules above. A
+file that cannot be added is left out, and an entry that it was to replace
+stays.
 
 #### Links in created archives
 
@@ -2063,12 +2160,10 @@ ArcForge never follows a link while it creates an archive:
   read. A selected item that is a link is stored as that link.
 - Only the text of the target is stored. Right before the writer stores it,
   it reads the link again the same way and compares the link's identity,
-  time and target with the review. A link replaced by a file, a folder or
-  another link, or given a new target, stops the creation as a changed file
-  does ("is no longer a link", "was replaced by another link after it was
-  added", "changed after it was added; add it again to save its current
-  content"); the stage is removed and nothing is published.
-- The target is stored in Unicode NFC with `/` between its parts, as names
+  time and target with the review. A link with a new target is stored with it,
+  and one that is no longer a link is left out. The report names both, as for
+  [a file that changes](#files-that-change-while-they-are-packed).
+- The target is stored with `/` between its parts, on macOS in Unicode NFC, as names
   are; a Windows target's `\` becomes `/`. A target that is not valid
   Unicode, holds a NUL or another control character, or is longer than the
   path limits is a problem, as an unreadable file is. On Windows so is a
@@ -2220,7 +2315,7 @@ The automatic rules below require matching original local/central name bytes, no
 | Repeated conflicting Unicode Path fields | Keep every retained validated alternative; require an explicit choice |
 | Unsupported Unicode Path version, wrong original-name CRC, or invalid UTF-8 payload | Diagnose and ignore that field as name authority; retain its original bytes |
 | Extended Language Encoding `0x0008` | Retain and diagnose the undefined representation; never infer a filename from it |
-| Different original local/central filename bytes | Remain conflicted under automatic, fallback and raw recovery; require an explicit header-qualified candidate |
+| Different original local/central filename bytes | Remain conflicted under automatic, fallback and raw recovery until an explicit header-qualified candidate is chosen. An extraction uses the central name and [reports it](#names-in-an-unknown-encoding); a save and a conversion require the choice |
 | No declaration, ASCII bytes | Resolve as ASCII |
 | No declaration, non-ASCII bytes that are valid UTF-8 | Read as UTF-8, resolved, with the provenance `undeclared_utf8` ([#1110](https://github.com/stokaro/arcforge/issues/1110)). A name with fewer than four characters outside ASCII from DOS, Windows or OS/2 stays provisional, and is read in CP437 when another name of the archive is not UTF-8 ([why](filename-codecs.md#names-in-utf-8-without-a-mark)) |
 | No declaration, other non-ASCII bytes | Show provisional CP437 with provenance |
@@ -2531,7 +2626,7 @@ review expired. Choose **Save** again to review a fresh write.
 
 The CLI `update` command takes the archive, then one or more files and folders, an optional `--to FOLDER` (created if missing; `/` or nothing is the root) and `--mode`. `add`, the default, adds new items and replaces files the archive already has. `update` adds new items but replaces only files whose archive copy is older. `freshen` only replaces older copies and adds nothing. `sync` takes one folder and makes `--to FOLDER` match it: it adds new items, replaces every file whose size or time differs, and deletes items the disk folder does not have, only inside that folder, and only where the folder that would hold them on disk was read. A `--to` folder that does not exist is created only when something goes into it. `--dry-run` prints the plan, one line per item with what will happen and why, and changes nothing. A folder is added with its contents. A folder that already exists is merged, and the items inside it are planned one by one. The input budget also bounds directory enumeration. The scan stops at the first child beyond the remaining budget or when canceled, before returning a plan.
 
-Names come from the disk names in Unicode NFC. On macOS and Linux a name that only Windows does not allow, such as `What's new?.txt`, is added as it is, where the archive format can store it (see [Names a format cannot store](#names-a-format-cannot-store)). A disk name that differs from an archive item only in Unicode form matches it and keeps the archive's spelling; one that differs in case is skipped, so the archive never holds two items that differ only in case. Symbolic links are not followed or stored (only a new ZIP or TAR stores them, see [Links in created archives](#links-in-created-archives)), devices, pipes and sockets are skipped, and a macOS package is added as a folder with its contents. Inputs that cannot be added as asked are problems: a missing or unreadable path, a name that is not Unicode or that the archive cannot hold, a file where the archive has a folder or the other way round, two inputs with one archive name, a file above the size limit, and an archive copy that is encrypted, a link, has several entries with that name or a name that needs a reading decision. Problems stop the save before anything is written; `--skip-problems` saves the other changes. Links, special files and Freshen's new files are skipped without stopping it.
+Names come from the disk names, on macOS in Unicode NFC. On macOS and Linux a name that only Windows does not allow, such as `What's new?.txt`, is added as it is, where the archive format can store it (see [Names a format cannot store](#names-a-format-cannot-store)). A disk name that differs from an archive item only in Unicode form matches it and keeps the archive's spelling; one that differs in case is skipped, so adding files never makes two items that differ only in case. [A new archive](#names-in-a-new-archive) has both. Symbolic links are not followed or stored (only a new ZIP or TAR stores them, see [Links in created archives](#links-in-created-archives)), devices, pipes and sockets are skipped, and a macOS package is added as a folder with its contents. Inputs that cannot be added as asked are problems: a missing or unreadable path, a name that is not Unicode or that the archive cannot hold, a file where the archive has a folder or the other way round, two inputs with one archive name, a file above the size limit, and an archive copy that is encrypted, a link, has several entries with that name or a name that needs a reading decision. Problems stop the save before anything is written; `--skip-problems` saves the other changes. Links, special files and Freshen's new files are skipped without stopping it.
 
 The planner reads each child relative to the open directory that supplied its
 name, without following links. It checks the directory again after scanning
@@ -2548,11 +2643,12 @@ finishes before the planner can observe cancellation.
 Update and Freshen compare the disk file's modification time with the archive's. With an extended timestamp the archive's time is in UTC, and the disk copy replaces it when it is more than two seconds newer, the precision of MS-DOS times. An entry with only MS-DOS fields does not record its time zone, so the disk copy replaces it only when it is newer in every zone, and an archive copy that could be newer is kept with the reason "time unknown", as extraction's Keep Newer does. `zip -u` reads those fields in the local zone instead and can replace a newer copy made in another zone. Equal or missing times keep the archive's copy. Sync keeps a file whose size matches and whose time matches, reading MS-DOS fields in the system time zone; a misreading only rewrites an unchanged file.
 
 The plan does not copy the files. Create and Save open each one again without
-following a link and require the same identity, size, modification time and
+following a link and compare its identity, size, modification time and
 permission evidence before and after reading. On Linux and macOS the inode
 change time must also stay the same while the file is read. A changed input
-stops the write before publication. Review it again to use the current file and
-its permissions. For a disk folder, publication checks its identity and
+stops a save before publication. Review it again to use the current file and
+its permissions, or save with `--skip-problems`. A new archive is
+[written nevertheless](#files-that-change-while-they-are-packed). For a disk folder, publication checks its identity and
 permissions and writes the reviewed modification time. Staging an archive
 inside the selected folder can itself change that folder's live time.
 On Windows, ArcForge records the volume serial number and 128-bit file ID
@@ -2567,12 +2663,17 @@ ArcForge never opens a device or pipe as a file input.
 The desktop review and CLI dry run show the ZIP modification time for
 each added or replaced input. Creates and updates use the same rules. The
 planner captures the time zone for the ZIP date fields, which cover 1980
-through 2107 at two-second precision. An extended timestamp records UTC for
-nonnegative signed 32-bit Unix seconds. A time before 1980 becomes 1 January
+through 2107 at two-second precision. An extended timestamp (0x5455) records UTC
+from 1970 to January 2038, the seconds that every reader takes the same way. For
+any other time since 1601 an NTFS field (0x000a) has the UTC value, which
+ArcForge and 7-Zip read ([#1153](https://github.com/stokaro/arcforge/issues/1153)).
+A time before 1980 becomes 1 January
 1980 in the date fields, and one after 2107 the last second of that year, 23:59:58
-on 31 December. The extended timestamp stays exact where it fits, and the review
-says `UTC only` or `the nearest one is written`. A time that is not available on
-disk leaves both fields absent.
+on 31 December: programs refuse or misread a date of zero. ArcForge takes the
+exact value for the list, for **Keep newer** and for restoring
+times. The review says `UTC only` for such a time. For a time before 1601 it says
+`the nearest one is written`. A time that is not available on
+disk leaves all of the fields absent.
 
 The list, the Inspector and the extraction review show a time recorded in UTC
 on the user's own clock, as Finder and File Explorer show a file's time, and so
@@ -2582,7 +2683,7 @@ because the archive does not say in which zone it is
 UTC: an entry with only a UTC time shows it with the mark `UTC`, and JSON has
 both fields in `modified_time`.
 
-JSON plan entries report `metadata.modification_time` with an `action` of `utc`, `dos_only`,
+JSON plan entries report `metadata.modification_time` with an `action` of `utc`,
 `unsupported_range` or `unknown`. `metadata.permissions` identifies the
 observed POSIX mode or read-only attribute. `metadata.disk_mode` is the
 projected mode to store. Creation and additions strip set-user-ID,
@@ -2746,9 +2847,9 @@ A [self-extracting archive](#self-extracting-rar-archives) is edited like the
 archive alone. Save copies the program in front of it byte for byte from the
 source and writes the new archive after it. The read-back checks that the
 stage starts with the same program and that the archive starts right after
-it. Save over the file keeps its permissions; Save As writes a new file that
-only its owner can read and write, as every save does, and that its owner can
-run when the source could be run. The self-extractor finds the archive after
+it. Save over the file keeps its permissions; Save As writes a new file with
+the permissions of any new file, as every save does, that everybody who can
+read it can also run when the source could be run. The self-extractor finds the archive after
 its own code, so it still extracts the edited archive: RAR 5 and RAR 4 SFX
 archives made by RAR 6.24 with its macOS and Linux modules extracted
 themselves after a Delete or a Rename in place, and ones made with
@@ -3024,7 +3125,7 @@ to finish.
 
 With `--output`, select a **new directory under an existing parent**. The output itself must not exist: an existing file, directory, symlink, or other object causes failure rather than merge, rename, overwrite, or reuse. The CLI retains native OS bytes for both archive and `--output` paths. Display text is never reopened as a filesystem path.
 
-Before creating output, validate the complete selected set. Require resolved filenames; an undeclared name that is not UTF-8 stays provisional until the user chooses an encoding. The fallback, explicit representation, raw-recovery and optional metadata-revision rules apply. Source and selected local structural preflight complete before creating the output root. Reject directory records with data. An entry that ArcForge does not create, such as a device, or a type that is not known, is [left out](#entries-that-are-left-out) and does not stop the others.
+Before creating output, validate the complete selected set. A name in an encoding that the archive does not say [does not stop the extraction](#names-in-an-unknown-encoding). The fallback, explicit representation, raw-recovery and optional metadata-revision rules apply. Source and selected local structural preflight complete before creating the output root. Reject directory records with data. An entry that ArcForge does not create, such as a device, or a type that is not known, is [left out](#entries-that-are-left-out) and does not stop the others.
 
 Nothing is written outside of the output. A path is brought below it as GNU tar does ([#1115](https://github.com/stokaro/arcforge/issues/1115)):
 
@@ -3057,7 +3158,7 @@ An entry under a new name never replaces an item and is never merged into one. `
 
 `changed_names` in the report and in `--dry-run` lists each new name with the path in the archive, the new path and the reason (`not_allowed`, `too_long`, `taken`, `same_folder` or `goes_with`). The text output has a line for each. In the desktop the result says how many names are new, and [Activity](#activity) lists them. A link in the archive that led to a renamed file, or into a renamed folder, is written with the target it has in the archive, and a warning names both.
 
-`--names stop` (`NameChoice::Stop` in the core) is for scripts that need the names of the archive or nothing. The extraction then fails with `unsafe_entry_path` or `path_collision` before it writes anything, also for a path that would have to be brought below the output. A TAR is therefore read once for its names first. Only a name that the disk takes during the extraction stops it later, with `output_conflicts`, and the report lists what is there.
+`--names stop` (`NameChoice::Stop` in the core) is for scripts that need the names of the archive or nothing. The extraction then fails with `unsafe_entry_path`, `path_collision` or `filename_encoding_required` before it writes anything, also for a path that would have to be brought below the output. A TAR is therefore read once for its names first. Only a name that the disk takes during the extraction stops it later, with `output_conflicts`, and the report lists what is there.
 
 Every other way out of an archive uses the same rule: dragging out, Open, Open With, Export as EML and the names that save panels propose. The [archive folders](automation.md#read-an-archive-as-a-folder-on-windows) of the file managers show the same `_` names, but there two folders that differ only in case are two folders, the second one with a number. A name that goes only into another archive stays as it is if the new format can store it. Conversion therefore keeps every name, and only the second of two equal paths gets a number. Copy and Move to another window go over the disk. ArcForge remembers the names it changed on the way and stores the original ones in the other archive.
 
@@ -3093,13 +3194,66 @@ A hard link or a RAR file copy whose file is written by the same extraction is m
 
 ### Streaming and placement
 
-Open the explicitly chosen parent as a capability. Create the output root exclusively, then traverse/create individual directories through `cap-std`/`cap-fs-ext` directory handles with no-follow opens. Create regular files exclusively; never truncate an existing leaf or follow a pre-existing hardlink to replace its data. The default creates directories with mode 0700 and files with mode 0600 on Unix, subject to the process umask, or with ordinary inherited permissions on Windows. It uses the filesystem's new-file timestamps.
+Open the explicitly chosen parent as a capability. Create the output root exclusively, then traverse/create individual directories through `cap-std`/`cap-fs-ext` directory handles with no-follow opens. Create regular files exclusively; never truncate an existing leaf or follow a pre-existing hardlink to replace its data.
+#### Names in an unknown encoding
+
+Old ZIP and TAR archives do not say how their names are encoded. An extraction
+never stops because of that and asks nothing
+([#1156](https://github.com/stokaro/arcforge/issues/1156)):
+
+- Files get the names that the list shows. The report says how many names were
+  guessed and in which encoding they were read, and `guessed_names` in JSON has
+  each of them. To read them in another one, use **Choose Encoding…** in the
+  result or **Filename Encoding…**, or extract again with `--filename-encoding`.
+- A name with bytes that no guess fits is taken as the list shows it, for example
+  `caf\xe9.txt`.
+- A ZIP has the name of an entry twice. When the two differ, files get the one of
+  the central directory, which the list shows and unzip and 7-Zip use as well. The
+  report counts such entries apart, with `two_names` in JSON, because an archive
+  can be made to show different names to different programs. The checksum of the
+  central directory has to fit the data. **Filename Encoding…** and `--entry-name`
+  choose the other name.
+- On Linux a file name is bytes. There a TAR, and a ZIP that was made on Unix,
+  give back the bytes that they have when no encoding was chosen, as tar and unzip
+  do. Nothing is guessed then. In the report such a byte appears as a character
+  from U+EF80 to U+EFFF.
+- 7-Zip and RAR have their own ways to store such bytes in a 7z, a WIM and a RAR:
+  `E9` as U+EFE9, or as U+E0E9 after U+FFFE. On Linux ArcForge gives the bytes
+  back, too.
+
+With `--names stop` an extraction stops at such a name, with exit code 4, before
+it writes anything. Convert, editing and Open With still ask for the encoding,
+because a new archive would have the guess as a fact.
+
+#### Times and permissions of what is extracted
+
+An extraction gives files and folders what tar, unzip, 7-Zip, bsdtar, RAR and the Finder give them ([#1159](https://github.com/stokaro/arcforge/issues/1159)). This is so for the app, its services, `afc` and files that are dragged out of the window.
+
+- **Permissions on macOS and Linux** are those of the archive, less the umask, so scripts and programs can be run. Set-user-ID, set-group-ID and sticky bits are never set. Where the archive has no permissions, as one from Windows, and for folders that it only names in paths, they are those of any new file or folder: usually 0644 and 0755.
+- **A folder without the right to write**, such as 0555, gets its permissions after everything in it.
+- **Times** are the modification times of the archive in whole seconds, for files and, on macOS and Linux, for folders the extraction makes. [Restoring times](#restoring-times) has the rules. Every program that ArcForge was compared with does this without being asked, and a file with the time of the extraction looks newer than it is to backups, `make` and Keep Newer. It is done quietly: a time that the disk cannot store stops nothing and is not reported.
+- **A new archive**, a copy by Save As, a conversion, the parts of a set and an exported file or list have the permissions of any new file, also when they are encrypted. Until it is complete such a file is in a folder that only its owner can open. Save in place keeps the permissions that the archive has.
+- **On Windows** the folder gives the permissions, and folders keep the time of the extraction.
+- **What exists** keeps its permissions and its time if it is merged into. A file that replaces another gets those of the archive, as a new one does.
+
+Nobody can read a file, while it is written, who cannot read it afterwards. It is made with the permissions of the archive from the start, or in a private folder that only its owner can open, and gets its access with its name.
+
+`--private` gives only you access: files get 0600 and folders 0700, whatever the archive and the umask say. That was the rule before. `umask 077` has the same effect for the app and `afc` and leaves the right to run a script.
+
+`--preserve-metadata`, or **Extract with Metadata** in the app, goes further: it sets the exact permission bits, whatever the umask is, reads times and permissions back, counts them, and names what the disk did not store.
+
+The core rejects `preserve_metadata` with `OutputAccess::Private` or
+`new_times` before it writes anything. On macOS, a new folder that inherits
+an ACL keeps its permissions private until ArcForge installs that ACL.
+If installation fails, extraction stops before writing any children.
+
+A copy for another app or for the preview stays private, with 0600, in the [private folder of the session](#open-a-file-with-another-application).
 
 #### Restoring extraction metadata
 
-In the desktop extraction options, **Continue…** opens a system dialog with **Extract** and **Review Metadata…**. Extract uses the destination's usual settings. Review Metadata checks the destination and shows the planned modification time and permission actions by output path. Resolve any conflicts first. The review shows the new path for Keep Both and leaves merged or skipped entries out of the metadata list. Choose **Extract with Metadata** to start, or **Cancel** to return to the options. The archive list remains visible under both system dialogs. The AppKit sheet scrolls through the plan, and Windows and Linux dialogs paginate larger plans. The extraction result counts restored times and permission settings.
+In the desktop extraction options, **Continue…** opens a system dialog with **Extract** and **Review Metadata…**. Extract gives files and folders their [usual times and permissions](#times-and-permissions-of-what-is-extracted). Review Metadata checks the destination and shows the planned modification time and permission actions by output path. Resolve any conflicts first. The review shows the new path for Keep Both and leaves merged or skipped entries out of the metadata list. Choose **Extract with Metadata** to start, or **Cancel** to return to the options. The archive list remains visible under both system dialogs. The AppKit sheet scrolls through the plan, and Windows and Linux dialogs paginate larger plans. The extraction result counts restored times and permission settings.
 
-The CLI's `--preserve-metadata` option restores file modification times with an explicit UTC value (whole seconds from an extended or NTFS timestamp). macOS, Windows, and Linux also restore such times for explicit directories. A ZIP entry with only an MS-DOS date, as Java, Python and PHP write it, does not say whose local time that is: see [Restoring times](#restoring-times). On Unix the option restores safe file permissions from ZIP entries authored by Unix or Darwin, and on macOS and Linux those permissions also apply to explicit directories. It strips set-user-ID, set-group-ID, sticky and group/other write bits. Files stay readable by their owner and folders stay accessible and writable by their owner. Windows keeps inherited permissions and directory creation times. ZIP extraction leaves ownership, ACLs, resource forks, extended attributes, archive comments and other timestamps in the archive. Special files are left out, as without the option. A link or hard link is made before the time of the folder that holds it is set, so the folder keeps its restored time. A folder whose hard link or copy waits for a file that is written later, in path order, keeps an open handle until then; past 32 such folders the hard link is written from the archive as a copy, with a warning.
+The CLI's `--preserve-metadata` option restores file modification times with an explicit UTC value (whole seconds from an extended or NTFS timestamp). macOS, Windows, and Linux also restore such times for explicit directories. A ZIP entry with only an MS-DOS date, as Java, Python and PHP write it, does not say whose local time that is: see [Restoring times](#restoring-times). On Unix the option restores the exact permission bits from ZIP entries authored by Unix or Darwin, whatever the umask is, and on macOS and Linux those permissions also apply to explicit directories. It strips the set-user-ID, set-group-ID and sticky bits. Windows keeps inherited permissions and directory creation times. ZIP extraction leaves ownership, ACLs, resource forks, extended attributes, archive comments and other timestamps in the archive. Special files are left out, as without the option. A link or hard link is made before the time of the folder that holds it is set, so the folder keeps its restored time. A folder whose hard link or copy waits for a file that is written later, in path order, keeps an open handle until then; past 32 such folders the hard link is written from the archive as a copy, with a warning.
 
 Use `--dry-run --preserve-metadata` to see the time and permission actions for each output it plans to write, including modes that would change and unavailable values. A merged folder keeps its metadata apart from normal filesystem changes as children are added. The destination wrapper and implicit folders have no archive entry to restore. Files receive attributes through their open output handles after CRC verification. TAR restores those attributes after a complete member read with rechecked headers. TAR has no member CRC to report. On macOS and Linux, ArcForge opens a metadata-bearing directory in a private stage and publishes it with an exclusive rename, which requires filesystem support. On Windows, exclusive directory creation returns the handle with permission to set its modification time. Extraction uses the held directory handle for the descendants and verifies the directory's identity again before applying metadata. In this mode the extraction writes each folder's contents together, right after the folder, and holds a bounded stack of directory handles. Within a folder, entries keep archive order, so a solid RAR archive is read in one pass where its layout allows. On interruption an unfinished subtree may keep its creation metadata. The final report counts applied times and modes and warns when a destination cannot store them. The desktop shows the result in an owned system dialog and lets the user copy the destination or close the report. When the system presenter cannot show the report, the extraction window keeps it available. The source's download mark is handled independently.
 
@@ -3107,14 +3261,12 @@ When extracting into a new tree, ArcForge can reuse one private staging folder f
 
 #### Restoring times
 
-With `--preserve-metadata`, or **Extract with Metadata** in the app, every format restores the modification time that the list shows ([#1130](https://github.com/stokaro/arcforge/issues/1130)). Two rules hold for all of them:
+Every format restores the modification time that the list shows ([#1130](https://github.com/stokaro/arcforge/issues/1130)). These rules hold for all of them:
 
 - A time without a time zone is taken for the local time of this computer, with the clock change that was in force on that day, as other programs do. This is so for the DOS time of a ZIP, and for ACE, ARC, ARJ from DOS and Windows, CAB, InstallShield, LHA, the setup programs, FAT and HFS volumes, MacBinary and StuffIt. The plan has the action `restore_local` for them. On a computer in another time zone the same file gets another moment, and the same time of day.
-- A time stops nothing. One that no clock showed, because the clock was set forward over it, is taken as if the clock had gone on, so the file gets the time an hour later. Of two moments with one time, when the clock is set back, the first counts. A time that the destination cannot hold is named in the report, and the file is written. FAT keeps steps of two seconds.
-- The report has the number of files for which the archive has no time, or one that no calendar has, such as day 0. They keep the time of the extraction.
+- A time stops nothing. One that no clock showed, because the clock was set forward over it, is taken as if the clock had gone on, so the file gets the time an hour later. Of two moments with one time, when the clock is set back, the first counts. With `--preserve-metadata` a time that the destination cannot hold is named in the report, and the file is written. FAT keeps steps of two seconds.
+- With `--preserve-metadata` the report has the number of files for which the archive has no time, or one that no calendar has, such as day 0. They keep the time of the extraction.
 - A symbolic link does not get its time.
-
-Without that choice files get the time of the extraction.
 
 On macOS the private stage stays inaccessible while ArcForge verifies the output. It applies the destination's inherited ACL to a replacement file before publication. If Darwin's ACL denies renaming the staged file, the previous file stays in place. A staged directory is published empty with an exclusive rename, then receives its inherited ACL through its open handle before extraction adds descendants. That sequence allows an inherited rule that denies deleting the directory. If applying the ACL fails, extraction stops and reports the newly created empty directory. It neither writes descendants nor restores the directory mode. This inheritance comes from the destination filesystem, independently of the archive metadata policy.
 

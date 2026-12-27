@@ -1788,11 +1788,14 @@ fn inputs_that_get_another_identity_are_still_the_ones_that_were_chosen() {
             file.set_modified(time).unwrap();
             drop(file);
             Forgetting::forget();
-            let refused = write(&inputs, &format!("b-{name}")).unwrap_err();
-            assert!(
-                refused.to_string().contains("was replaced by another file"),
-                "{name}: {refused}"
-            );
+            let again = place.out().join(format!("b-{name}"));
+            let created = write(&inputs, &format!("b-{name}"))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            // The archive has it as it is now, and says so (#1154).
+            let found: Vec<_> = created.report.changed().collect();
+            assert_eq!(found, ["input/more/last.txt"], "{name}");
+            tests_clean(&created.snapshot.unwrap(), name);
+            fs::remove_file(again).unwrap();
             fs::write(&changed, b"the last one").unwrap();
             let file = fs::File::options().write(true).open(&changed).unwrap();
             file.set_modified(was).unwrap();
@@ -1808,16 +1811,14 @@ fn inputs_that_get_another_identity_are_still_the_ones_that_were_chosen() {
         drop(file);
         Forgetting::forget();
         let written = write(&planned, &format!("e-{name}"));
-        match identities {
-            Identities::Unsure if cfg!(unix) => assert!(
-                written.is_err_and(|error| error.to_string().contains("was replaced by another")),
-                "{name}"
-            ),
-            _ => drop(written.unwrap_or_else(|error| panic!("{name}: {error}"))),
+        let written = written.unwrap_or_else(|error| panic!("{name}: {error}"));
+        // Another way of opening the file can tell more, but not less.
+        if cfg!(unix) && matches!(identities, Identities::Unsure) {
+            assert!(!written.report.is_complete(), "{name}");
         }
 
-        // So is a folder that was made at another time, and a link to the
-        // folder that was chosen.
+        // So is a folder that was made at another time. A link to the folder
+        // that was chosen is not followed, and nothing in it is packed.
         let (folder, aside) = (place.0.join("input/more"), place.0.join("aside"));
         fs::rename(&folder, &aside).unwrap();
         for link in [false, true] {
@@ -1833,13 +1834,14 @@ fn inputs_that_get_another_identity_are_still_the_ones_that_were_chosen() {
                 fs::copy(aside.join("last.txt"), folder.join("last.txt")).unwrap();
             }
             Forgetting::forget();
-            let refused = write(&inputs, &format!("c-{name}")).unwrap_err();
-            assert!(
-                refused
-                    .to_string()
-                    .contains("is no longer the directory selected"),
-                "{name}, link {link}: {refused}"
-            );
+            let created = write(&inputs, &format!("c-{name}"))
+                .unwrap_or_else(|error| panic!("{name}, link {link}: {error}"));
+            fs::remove_file(place.out().join(format!("c-{name}"))).unwrap();
+            assert!(!created.report.is_complete(), "{name}, link {link}");
+            let inside = (created.snapshot.unwrap().entries.iter())
+                .filter(|entry| entry.name.display.starts_with("input/more"))
+                .count();
+            assert_eq!(inside, if link { 0 } else { 2 }, "{name}, link {link}");
             if link {
                 fs::remove_file(&folder).unwrap();
             } else {

@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
+use super::naming::Twins;
 use super::sorted::{Row, Sorted};
 use super::tape::page_size;
 use super::{
@@ -24,6 +25,7 @@ enum Source {
 #[derive(Serialize, Deserialize)]
 pub(in crate::archive) struct Record {
     pub name: String,
+    raw_path: Option<Vec<u8>>,
     source: Source,
     directory: bool,
     link: Option<String>,
@@ -58,6 +60,7 @@ impl Record {
         };
         Ok(Self {
             name: item.path,
+            raw_path: input.raw_path.map(|raw| raw.to_vec()),
             source,
             directory: input.directory,
             link: input.link,
@@ -72,6 +75,7 @@ impl Record {
 
     pub(in crate::archive) fn heap(&self) -> usize {
         self.name.capacity()
+            + self.raw_path.as_ref().map_or(0, Vec::capacity)
             + self.link.as_ref().map_or(0, String::capacity)
             + match &self.source {
                 Source::Text(path) => path.capacity(),
@@ -131,6 +135,10 @@ impl Record {
                 private_folder: None,
                 recovery_save: None,
                 saved_child_parent: None,
+                live: None,
+                raw_path: self.raw_path.map(Into::into),
+                hard_link: None,
+                converted_link: false,
             },
         ))
     }
@@ -179,6 +187,7 @@ pub(in crate::archive) struct LinkNotes {
     bytes: usize,
     index: usize,
     messages: Vec<(usize, String)>,
+    twins: Twins,
 }
 
 impl LinkNotes {
@@ -188,6 +197,7 @@ impl LinkNotes {
         can_spill: bool,
         cancel: &CancellationToken,
     ) -> Result<(), ArchiveError> {
+        self.twins.consider(item);
         let Some(link) = &item.link else {
             return Ok(());
         };
@@ -278,6 +288,7 @@ impl LinkNotes {
     }
 
     pub(in crate::archive) fn warnings(self) -> Vec<String> {
-        self.messages.into_iter().map(|(_, text)| text).collect()
+        let messages = self.messages.into_iter().map(|(_, text)| text);
+        messages.chain(self.twins.warning()).collect()
     }
 }

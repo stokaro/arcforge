@@ -46,7 +46,7 @@ const CHECKS: [&str; 2] = [
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extract files with filesystem defaults. Restore times and safe permissions only when selected. Owners and groups are never applied.",
+    "Extract files with their times and permissions, less the umask. Owners and groups are never applied.",
     &[EXTRACT_DEFAULT],
 );
 

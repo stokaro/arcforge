@@ -26,7 +26,7 @@ use super::jobs::{
     preparation_sample, work_progress,
 };
 use super::row_menu::EncodingMenu;
-use super::{ArchiveWorkspace, ExtractionScope, RowKey, appearance, encoding_picker, keys};
+use super::{ArchiveWorkspace, RowKey, appearance, encoding_picker, keys};
 
 /// Status-line actions of the review's progress, matching the status each
 /// task starts with.
@@ -75,10 +75,6 @@ pub(super) struct ReviewView {
 #[derive(Clone, Debug)]
 pub(super) enum PlacementAction {
     OpenFile(EntryId, super::open_file::OpenTarget),
-    Extract {
-        scope: ExtractionScope,
-        keep_name: bool,
-    },
 }
 
 #[derive(Default)]
@@ -638,9 +634,6 @@ impl ArchiveWorkspace {
                     PlacementAction::OpenFile(entry, target) => {
                         self.open_file_in(entry, target, context)
                     }
-                    PlacementAction::Extract { scope, keep_name } => {
-                        self.ask_extraction_parent(scope, keep_name);
-                    }
                 }
             }
         }
@@ -649,28 +642,18 @@ impl ArchiveWorkspace {
             let Some(document) = self.document.clone() else {
                 return;
             };
-            let (selection, all) = match &self.filename_review.placement {
-                Some(PlacementAction::OpenFile(id, _)) => (
-                    FilenameSelection {
-                        ids: BTreeSet::from([*id]),
-                        folders: BTreeSet::new(),
-                    },
-                    false,
-                ),
-                Some(PlacementAction::Extract { scope, .. }) => (
-                    FilenameSelection {
-                        ids: self.selected_entries.clone(),
-                        folders: self.selected_folders.clone(),
-                    },
-                    *scope == ExtractionScope::All,
-                ),
-                None => return,
+            let Some(PlacementAction::OpenFile(id, _)) = &self.filename_review.placement else {
+                return;
+            };
+            let selection = FilenameSelection {
+                ids: BTreeSet::from([*id]),
+                folders: BTreeSet::new(),
             };
             self.submit(
                 Task::Filenames(FilenameTask::Placement {
                     document,
                     selection,
-                    all,
+                    all: false,
                 }),
                 true,
                 "Checking filenames before creating paths…",
@@ -880,9 +863,9 @@ impl ArchiveWorkspace {
                 ui.horizontal_wrapped(|ui| {
                     if unresolved != 0 {
                         ui.label(if unresolved == 1 {
-                            "1 filename needs a decision before extraction.".to_owned()
+                            "1 filename is in an encoding that the archive does not say. The list shows a guess.".to_owned()
                         } else {
-                            format!("{unresolved} filenames need a decision before extraction.")
+                            format!("{unresolved} filenames are in an encoding that the archive does not say. The list shows a guess.")
                         });
                     }
                     if preferences.active {

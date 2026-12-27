@@ -198,7 +198,7 @@ fn entry_export_publication_cannot_overwrite_a_late_destination() {
     let target = DestinationParent::open_file(&fixture.output(), "new file").unwrap();
     let homes = StageHomes::new(&target.parent_path);
     let (stage, mut file) =
-        ReplacementStage::new(&target.parent, &target.parent_path, &homes, true).unwrap();
+        ReplacementStage::new(&target.parent, &target.parent_path, &homes, (true, 0o600)).unwrap();
     io::Write::write_all(&mut file, b"bytes").unwrap();
     file.sync_all().unwrap();
     fs::write(&target.path, b"concurrent writer").unwrap();
@@ -467,15 +467,16 @@ fn duplicate_case_unicode_and_prefix_collisions_fail_before_writes_with_stop() {
 }
 
 #[test]
-fn provisional_names_require_an_explicit_choice_before_writing_paths() {
+fn names_that_must_not_change_require_an_explicit_choice_before_writing_paths() {
     let fixture = Fixture::new(&[Entry {
         name: b"\xe0.txt",
         flags: 0,
         ..Entry::file("", b"legacy")
     }]);
-    assert!(
-        matches!(fixture.extract(ExtractionSelection::All), Err(ArchiveError::FilenameEncodingRequired(ids)) if ids == [0])
-    );
+    assert!(matches!(fixture.extract_with(&ExtractionOptions {
+            names: NameChoice::Stop,
+            ..ExtractionOptions::default()
+        }), Err(ArchiveError::FilenameEncodingRequired(ids)) if ids == [0]));
     assert!(!fixture.output().exists());
     let policy = FilenamePolicy {
         archive: FilenameChoice {
@@ -1190,21 +1191,23 @@ fn streamed_file_creation_is_exclusive_and_refuses_every_link() {
         "real/../next",
     ] {
         assert!(
-            !matches!(create_beneath(&root, path), Ok(Some(_))),
+            !matches!(create_beneath(&root, path, 0o600), Ok(Some(_))),
             "{path}"
         );
     }
     assert!(other.join("new").symlink_metadata().is_err());
     assert!(base.join("real/new").symlink_metadata().is_err());
     assert!(base.join("next").symlink_metadata().is_err());
-    if let Some(file) = create_beneath(&root, "real/file").unwrap() {
+    if let Some(file) = create_beneath(&root, "real/file", 0o600).unwrap() {
         use std::os::unix::fs::PermissionsExt;
         drop(file);
         let path = base.join("real/file");
         assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o077, 0);
         fs::write(&path, b"before").unwrap();
         assert_eq!(
-            create_beneath(&root, "real/file").unwrap_err().kind(),
+            create_beneath(&root, "real/file", 0o600)
+                .unwrap_err()
+                .kind(),
             io::ErrorKind::AlreadyExists
         );
         assert_eq!(fs::read(path).unwrap(), b"before");
@@ -1243,7 +1246,7 @@ fn an_entry_folder_opens_beneath_the_destination_without_links() {
         assert!(same_directory(&fast, &walked).unwrap());
     }
     // The handle creates files where the path says.
-    drop(create_file_with_read(&opened, "file", false).unwrap());
+    drop(create_file_with_read(&opened, "file", false, 0o600).unwrap());
     assert!(root_path.join("a/b/c/file").is_file());
 
     for refused in [
@@ -1927,10 +1930,14 @@ fn a_reviewed_finder_replacement_preserves_the_original_when_stopped() {
 fn a_reviewed_finder_replacement_stage_can_hold_the_original_after_interruption() {
     let fixture = Fixture::empty();
     let folder = ExistingRoot::open(&fixture.0).unwrap();
-    let (review, file) = ReplacementStage::new_reviewed(&folder.dir, &fixture.0).unwrap();
-    let (normal, normal_file) =
-        ReplacementStage::new(&folder.dir, &fixture.0, &StageHomes::new(&fixture.0), false)
-            .unwrap();
+    let (review, file) = ReplacementStage::new_reviewed(&folder.dir, &fixture.0, 0o600).unwrap();
+    let (normal, normal_file) = ReplacementStage::new(
+        &folder.dir,
+        &fixture.0,
+        &StageHomes::new(&fixture.0),
+        (false, 0o600),
+    )
+    .unwrap();
     let recovery = review.path();
     // Model an interrupted exchange with the original already in the
     // private stage. The next extraction sees both unlocked stages.

@@ -14,6 +14,7 @@ use serde::Serialize;
 use unicode_normalization::UnicodeNormalization;
 
 use super::super::folder_index::{cut_before, shortened, windows_name};
+use super::super::native_names::native_length;
 use super::super::placement::numbered_name;
 use super::characters::apfs_takes;
 use super::{
@@ -418,7 +419,9 @@ impl NameRules {
             Length::Units => name.len() <= 255 || name.encode_utf16().count() <= 255,
             Length::DecomposedUnits => decomposed(),
             Length::Any => true,
-            Length::Bytes => name.len() <= 255 && (self.held != Held::MacOs || decomposed()),
+            Length::Bytes => {
+                native_length(name) <= 255 && (self.held != Held::MacOs || decomposed())
+            }
         }
     }
 

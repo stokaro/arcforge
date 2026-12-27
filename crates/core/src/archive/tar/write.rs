@@ -3,7 +3,8 @@
 //!
 //! A new archive goes into the same private stage beside the destination as
 //! a new ZIP, stream or RAR. Each file is read once through the ZIP writer's
-//! [`InputFolders`], so a file that changes while it is read is refused.
+//! [`InputFolders`]. A file that changes is stored as it is when the writer
+//! comes to it, and the report names it (#1154).
 //! The stage is then read back with ArcForge's own reader, through the
 //! stream decoder when it is compressed: every member must have the planned
 //! name, kind and size, and every file the CRC-32 of the bytes read from
@@ -29,18 +30,20 @@ use same_file::Handle;
 use serde::Serialize;
 
 use super::super::inputs::{
+    archive_path,
+    live::{Live, MOST_ATTEMPTS, require_some},
     record::{LinkNotes, Record},
     scan_new_disk,
 };
-use super::super::{InputLimits, PlannedInput};
+use super::super::{CreateFormat, InputLimits, InputSkip, ItemNote, LeftOut, PlannedInput};
 
 use super::super::inputs::tape::Tape;
 
 use super::super::clock::local_zone;
-use super::super::creation::CreationGuard;
 use super::super::creation::parts::{
     PartsTarget, PublishedParts, check_room, joined, publish, write_through,
 };
+use super::super::creation::{CreationGuard, time_note};
 use super::super::destination::DestinationParent;
 pub(super) use super::super::free_space::SpaceChecked;
 use super::super::metadata_policy::{
@@ -187,9 +190,9 @@ macro_rules! create_policy {
 
 /// What a new USTAR keeps, and what it cannot hold.
 pub const USTAR_CREATE_POLICY: MetadataPolicy = create_policy!(
-    "USTAR holds names up to 255 bytes split at a folder (100 without one), link targets up to 100 bytes, files under 8 GiB and modification times in whole seconds from 1970 to 2242; anything else is refused before writing. Each entry keeps its modification time and Unix permissions. Owners are written as 0; other times, ACLs and extended attributes are not stored.",
+    "USTAR holds names up to 255 bytes split at a folder (100 without one), link targets up to 100 bytes, files under 8 GiB and modification times in whole seconds from 1970 to 2242; anything else is a problem of the plan. Each entry keeps its modification time and Unix permissions. Owners are written as 0; other times, ACLs and extended attributes are not stored.",
     create_rules!(
-        "Stored in whole seconds from 1970 to 2242; a time outside them is refused before writing."
+        "Stored in whole seconds from 1970 to 2242; a time outside them is refused, or gets the nearest one if problems are skipped."
     ),
 );
 
@@ -225,6 +228,8 @@ pub(super) enum SpecKind {
     Directory,
     /// A symbolic link to [`MemberSpec::link`].
     Link,
+    /// Another name of the earlier member [`MemberSpec::link`].
+    HardLink,
 }
 
 /// One member to write: its fields, before they are fitted to a variant.
@@ -366,6 +371,41 @@ fn number(block: &mut Block, range: (usize, usize), value: i64, gnu: bool) -> bo
     gnu && put_base256(field, value)
 }
 
+/// What of a member has no room in the header of USTAR.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum UstarMisfit {
+    Name,
+    LinkTarget,
+    Size,
+}
+
+impl UstarMisfit {
+    /// What is wrong, for a sentence that starts with the name of the item.
+    const fn of_item(self) -> &'static str {
+        match self {
+            Self::Name => {
+                "is longer than USTAR allows (100 bytes, or 255 split at a folder); choose PAX or GNU"
+            }
+            Self::LinkTarget => {
+                "is a link with a target longer than USTAR's 100 bytes; choose PAX or GNU"
+            }
+            Self::Size => "is 8 GiB or larger, more than USTAR holds; choose PAX or GNU",
+        }
+    }
+}
+
+fn ustar_misfit(spec: &MemberSpec<'_>) -> Option<UstarMisfit> {
+    if ustar_split(spec.name).is_none() {
+        Some(UstarMisfit::Name)
+    } else if spec.link.len() > 100 {
+        Some(UstarMisfit::LinkTarget)
+    } else if spec.kind == SpecKind::File && spec.size > octal_max(12) {
+        Some(UstarMisfit::Size)
+    } else {
+        None
+    }
+}
+
 /// Every header record of a member in `variant`, or why the variant cannot
 /// hold it.
 pub(super) fn member_headers(
@@ -377,37 +417,25 @@ pub(super) fn member_headers(
         SpecKind::File => b'0',
         SpecKind::Directory => b'5',
         SpecKind::Link => b'2',
+        SpecKind::HardLink => b'1',
     };
     let mut block = base_block(variant, flag, spec.mode);
     let size = match spec.kind {
         SpecKind::File => spec.size,
-        SpecKind::Directory | SpecKind::Link => 0,
+        SpecKind::Directory | SpecKind::Link | SpecKind::HardLink => 0,
     };
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
     let link = spec.link;
     match variant {
         TarVariant::Ustar => {
-            let (prefix, name) = ustar_split(spec.name).ok_or_else(|| {
-                format!(
-                    "{} is longer than USTAR allows (100 bytes, or 255 split at a folder); choose PAX or GNU",
-                    text(spec.name)
-                )
-            })?;
+            if let Some(misfit) = ustar_misfit(spec) {
+                return Err(format!("{} {}", text(spec.name), misfit.of_item()));
+            }
+            let (prefix, name) = ustar_split(spec.name).unwrap_or_default();
             block[..name.len()].copy_from_slice(name);
             block[345..345 + prefix.len()].copy_from_slice(prefix);
-            if link.len() > 100 {
-                return Err(format!(
-                    "the link {} has a target longer than USTAR's 100 bytes; choose PAX or GNU",
-                    text(spec.name)
-                ));
-            }
             block[157..157 + link.len()].copy_from_slice(link);
-            if !number(&mut block, (124, 12), size as i64, false) || size > i64::MAX as u64 {
-                return Err(format!(
-                    "{} is 8 GiB or larger, more than USTAR holds; choose PAX or GNU",
-                    text(spec.name)
-                ));
-            }
+            number(&mut block, (124, 12), size as i64, false);
             if !number(&mut block, (136, 12), spec.mtime.seconds, false) {
                 return Err(format!(
                     "the modification time of {} is outside USTAR's 1970 to 2242; choose PAX or GNU",
@@ -420,6 +448,9 @@ pub(super) fn member_headers(
             let split = ustar_split(spec.name).filter(|_| spec.name.is_ascii());
             let (prefix, name) = split.unwrap_or((&[], truncated(spec.name, 100)));
             if split.is_none() {
+                if std::str::from_utf8(spec.name).is_err() {
+                    records.push(PaxRecord::new("hdrcharset", "BINARY"));
+                }
                 records.push(PaxRecord::new("path", spec.name));
             }
             block[..name.len()].copy_from_slice(name);
@@ -589,25 +620,75 @@ fn modified(time: Option<SystemTime>) -> Timestamp {
 }
 
 fn spec<'a>(entry: &'a Planned<'_>, variant: TarVariant) -> MemberSpec<'a> {
-    let mut mtime = modified(entry.input.modified);
+    input_spec(&entry.name, entry.input, variant)
+}
+
+/// `input` under the bytes of its name, or as `name` when they are UTF-8.
+fn input_spec<'a>(name: &'a str, input: &'a StagedInput, variant: TarVariant) -> MemberSpec<'a> {
+    let mut mtime = modified(input.modified);
     if variant != TarVariant::Pax {
         mtime.nanos = 0;
     }
+    if variant == TarVariant::Ustar {
+        mtime.seconds = mtime.seconds.clamp(0, USTAR_LAST_SECOND);
+    }
     MemberSpec {
-        name: entry.name.as_bytes(),
-        kind: if entry.input.directory {
+        name: input.raw_path.as_deref().unwrap_or(name.as_bytes()),
+        kind: if input.directory {
             SpecKind::Directory
-        } else if entry.input.link.is_some() {
+        } else if input.link.is_some() {
             SpecKind::Link
+        } else if input.hard_link.is_some() {
+            SpecKind::HardLink
         } else {
             SpecKind::File
         },
-        link: entry.input.link.as_deref().unwrap_or_default().as_bytes(),
-        size: entry.input.size,
-        mode: entry.input.mode,
+        link: (input.link.as_deref().or(input.hard_link.as_deref()))
+            .unwrap_or_default()
+            .as_bytes(),
+        size: input.size,
+        mode: input.mode,
         mtime,
         extended: false,
     }
+}
+
+/// The last time a USTAR header holds, in the year 2242.
+const USTAR_LAST_SECOND: i64 = octal_max(12) as i64;
+
+/// The time as a USTAR header holds it, if it does.
+pub(in crate::archive) fn ustar_time(time: SystemTime) -> Option<i64> {
+    let seconds = modified(Some(time)).seconds;
+    (0..=USTAR_LAST_SECOND)
+        .contains(&seconds)
+        .then_some(seconds)
+}
+
+/// Why USTAR cannot hold `item`, apart from its time.
+pub(in crate::archive) fn ustar_problem(item: &PlannedInput) -> Option<String> {
+    let spec = input_spec(&item.path, item.staged()?, TarVariant::Ustar);
+    ustar_misfit(&spec).map(|misfit| misfit.of_item().to_owned())
+}
+
+/// Refuse a time that USTAR cannot hold, unless the user takes the nearest.
+fn check_time(
+    entry: &Planned<'_>,
+    options: &TarWriteOptions,
+    skip_problems: bool,
+) -> Result<(), ArchiveError> {
+    if skip_problems
+        || options.variant != TarVariant::Ustar
+        || entry
+            .input
+            .modified
+            .is_none_or(|time| ustar_time(time).is_some())
+    {
+        return Ok(());
+    }
+    Err(ArchiveError::Unsupported(format!(
+        "the modification time of {} is outside USTAR's 1970 to 2242; choose PAX or GNU, or skip problems to store the nearest time",
+        entry.name
+    )))
 }
 
 fn check_compression(options: &TarWriteOptions) -> Result<(), ArchiveError> {
@@ -667,6 +748,7 @@ fn planned<'a>(
     }
     for entry in &planned {
         cancel.check()?;
+        check_time(entry, options, skip_problems)?;
         member_headers(options.variant, &spec(entry, options.variant))
             .map_err(ArchiveError::Unsupported)?;
     }
@@ -699,6 +781,8 @@ pub(in crate::archive) fn new_tar_destination(
 #[derive(Serialize, serde::Deserialize)]
 struct Expected {
     name: String,
+    /// The bytes of the name, when they are not UTF-8.
+    raw_name: Option<Vec<u8>>,
     pub kind: MemberKind,
     pub size: u64,
     /// CRC-32 of a file's content.
@@ -783,35 +867,50 @@ pub fn create_tar_report(
     super::super::capabilities::require_creating()?;
     let budget = WriteBudget::new("TAR creation", limits);
     budget.run(cancel, |cancel| {
-        cancel.check()?;
-        let mut notes = LinkNotes::default();
-        let (plan, target) = WritePlan::from_disk(
-            sources,
-            destination,
-            options,
-            skip_problems,
-            limits,
-            cancel,
-            &mut notes,
-        )?;
-        let (report, ()) = write_tar(
-            plan,
-            &target,
-            options,
-            &budget,
-            cancel,
-            progress,
-            &mut CreationGuard::default(),
-            |_, _| Ok(()),
-            |(), _| Ok(()),
-        )?;
-        Ok((report, notes.warnings()))
+        let live = Live::default();
+        live.start(skip_problems);
+        // Stop only if a file gets shorter while it is read. Everything else
+        // is written as it is found.
+        for attempt in 1.. {
+            cancel.check()?;
+            let mut notes = LinkNotes::default();
+            let (plan, target) = WritePlan::from_disk(
+                sources,
+                destination,
+                options,
+                skip_problems,
+                limits,
+                cancel,
+                &mut notes,
+                &live,
+            )?;
+            let written = write_tar(
+                plan,
+                &target,
+                options,
+                &budget,
+                cancel,
+                progress,
+                &mut CreationGuard::default(),
+                |_, _| Ok(()),
+                |(), _| Ok(()),
+            );
+            match written {
+                Ok((mut report, ())) => {
+                    report.happened(live.take(), |source| archive_path(sources, source));
+                    return Ok((report, notes.warnings()));
+                }
+                Err(error) if attempt == MOST_ATTEMPTS || !live.start_again() => return Err(error),
+                Err(_) => {}
+            }
+        }
+        unreachable!("the last attempt returns")
     })
 }
 
 enum Items<'a> {
     Document(Vec<Planned<'a>>),
-    Report(Box<Tape<Record>>, &'a mut LinkNotes),
+    Report(Box<Tape<Record>>, &'a mut LinkNotes, &'a Live),
 }
 
 impl Items<'_> {
@@ -826,10 +925,11 @@ impl Items<'_> {
                     consume(entry)?;
                 }
             }
-            Self::Report(rows, notes) => {
+            Self::Report(rows, notes, live) => {
                 let zone = local_zone();
                 for record in rows.rows()? {
-                    let (name, input) = record?.into_input(&zone)?;
+                    let (name, mut input) = record?.into_input(&zone)?;
+                    input.live = Some(live.clone());
                     notes.written(&name, cancel)?;
                     consume(Planned {
                         name,
@@ -846,28 +946,27 @@ impl Items<'_> {
 struct WritePlan<'a> {
     entries: Items<'a>,
     count: usize,
-    folders: usize,
-    links: usize,
     bytes: u64,
     skipped: usize,
+    /// What a scan without a review found. The review of a plan has it.
+    left_out: Vec<LeftOut>,
+    notes: Vec<ItemNote>,
 }
 
 impl<'a> WritePlan<'a> {
     fn from_review(inputs: &NewArchiveInputs, entries: Vec<Planned<'a>>) -> Self {
         let summary = inputs.preview().summary();
         Self {
-            folders: entries.iter().filter(|item| item.input.directory).count(),
-            links: entries
-                .iter()
-                .filter(|item| item.input.link.is_some())
-                .count(),
             count: entries.len(),
             entries: Items::Document(entries),
             bytes: summary.bytes,
             skipped: summary.skipped,
+            left_out: Vec::new(),
+            notes: Vec::new(),
         }
     }
 
+    #[allow(clippy::too_many_arguments)] // The creation's call, and what it notes.
     fn from_disk(
         sources: &[std::path::PathBuf],
         destination: &Path,
@@ -876,28 +975,45 @@ impl<'a> WritePlan<'a> {
         limits: &StreamLimits,
         cancel: &CancellationToken,
         notes: &'a mut LinkNotes,
+        live: &'a Live,
     ) -> Result<(Self, DestinationParent), ArchiveError> {
         let mut rows = Box::new(Tape::for_sources(sources));
         let mut problem = None;
         let mut unsupported = None;
-        let (mut count, mut folders, mut links, mut skipped) = (0, 0, 0, 0);
+        let (mut count, mut skipped) = (0, 0);
+        let (mut left_out, mut changed) = (Vec::new(), Vec::new());
+        let format = CreateFormat::Tar(*options);
         let mut bytes = 0_u64;
         let spill = rows.can_spill();
-        let mut accept = |item: PlannedInput| {
+        let mut accept = |mut item: PlannedInput| {
             cancel.check()?;
+            if options.variant == TarVariant::Ustar
+                && let Some(reason) = ustar_problem(&item)
+            {
+                item.leave_out(InputAction::Skip {
+                    reason: InputSkip::NotStorable { reason },
+                });
+            }
+            if item.source.as_ref().is_some_and(|it| live.gives_up(it)) {
+                item.leave_out(InputAction::Skip {
+                    reason: InputSkip::Changing,
+                });
+                skipped += 1;
+                left_out.extend(item.left_out());
+                return Ok(());
+            }
             if let InputAction::Skip { reason } = &item.action {
                 if !skip_problems && reason.is_problem() && problem.is_none() {
                     problem = Some(unavailable(&item, reason));
                 }
                 skipped += 1;
+                left_out.extend(item.left_out());
                 return Ok(());
             }
             let input = item
                 .staged()
                 .ok_or_else(|| ArchiveError::Io("missing TAR disk input".into()))?;
             count += 1;
-            folders += usize::from(input.directory);
-            links += usize::from(input.link.is_some());
             bytes = bytes
                 .checked_add(input.size)
                 .filter(|&n| n <= limits.max_total_bytes)
@@ -911,10 +1027,18 @@ impl<'a> WritePlan<'a> {
             if problem.is_some() || unsupported.is_some() {
                 return Ok(());
             }
-            if let Err(reason) = member_headers(options.variant, &spec(&entry, options.variant)) {
-                unsupported = Some(ArchiveError::Unsupported(reason));
+            let checked = check_time(&entry, options, skip_problems).and_then(|()| {
+                member_headers(options.variant, &spec(&entry, options.variant))
+                    .map_err(ArchiveError::Unsupported)
+            });
+            if let Err(error) = checked {
+                unsupported = Some(error);
                 return Ok(());
             }
+            changed.extend(time_note(&format, input).map(|note| ItemNote {
+                path: item.path.clone(),
+                note,
+            }));
             notes.consider(&item, spill, cancel)?;
             let record = Record::from_disk(item)?;
             let heap = record.heap();
@@ -939,12 +1063,12 @@ impl<'a> WritePlan<'a> {
         }
         Ok((
             Self {
-                entries: Items::Report(rows, notes),
+                entries: Items::Report(rows, notes, live),
                 count,
-                folders,
-                links,
                 bytes,
                 skipped,
+                left_out,
+                notes: changed,
             },
             target,
         ))
@@ -966,12 +1090,11 @@ fn write_tar<T>(
     let WritePlan {
         entries,
         count,
-        folders,
-        links,
         bytes: bytes_total,
         skipped,
+        left_out,
+        notes,
     } = plan;
-    let files = count - folders - links;
     let report_only = matches!(entries, Items::Report(..));
     let staging = StagingZip::new(target)?;
     let file = staging.create_file()?;
@@ -984,7 +1107,7 @@ fn write_tar<T>(
         bytes_total,
     };
     progress(sample);
-    let (writer, expected) = write_members(
+    let (writer, expected, counts) = write_members(
         entries,
         BufWriter::with_capacity(128 * 1024, SpaceChecked::new(file.into_std())),
         options,
@@ -1056,10 +1179,12 @@ fn write_tar<T>(
         CreateReport {
             destination: target.path.to_string_lossy().into_owned(),
             format: options.variant.id().into(),
-            files,
-            links,
-            folders,
+            files: counts.files,
+            links: counts.links,
+            folders: counts.folders,
             skipped,
+            left_out,
+            notes,
             bytes_written,
             volumes: Vec::new(),
             recovery_volumes: Vec::new(),
@@ -1079,82 +1204,125 @@ fn write_members<W: Write + Send + 'static>(
     cancel: &CancellationToken,
     sample: &mut CreateProgress,
     progress: &mut dyn FnMut(CreateProgress),
-) -> Result<(W, Tape<Expected>), ArchiveError> {
+) -> Result<(W, Tape<Expected>, Counts), ArchiveError> {
     let mut output = Output::new(sink, options.compression.as_ref(), None)?;
-    let mut expected = if matches!(&entries, Items::Report(tape, _) if tape.can_spill()) {
+    let mut expected = if matches!(&entries, Items::Report(tape, ..) if tape.can_spill()) {
         Tape::new()
     } else {
         Tape::in_memory(sample.entries_total as usize)
     };
     let mut input_folders = InputFolders::default();
+    let mut counts = Counts::default();
+    let mut first_input = None;
     entries.visit(cancel, |entry| {
         cancel.check()?;
-        let spec = MemberSpec {
-            extended: sample.entries_done == 0,
-            ..spec(&entry, options.variant)
+        first_input.get_or_insert_with(|| entry.input.source.clone());
+        let first = counts.members() == 0;
+        let raw_name = entry.input.raw_path.as_deref().map(<[u8]>::to_vec);
+        let headers = |name: &str, input: &StagedInput| {
+            let spec = MemberSpec {
+                extended: first,
+                ..input_spec(name, input, options.variant)
+            };
+            member_headers(options.variant, &spec).map_err(ArchiveError::Unsupported)
         };
-        let headers = member_headers(options.variant, &spec).map_err(ArchiveError::Unsupported)?;
+        // An input is opened first: its headers say what is read. An input of
+        // a new archive can be gone by now.
         let row = if entry.input.directory {
-            input_folders.enter_directory(entry.input)?;
-            output.writer().write_all(&headers)?;
+            let Some(input) = input_folders.enter_directory(entry.input)? else {
+                return Ok(());
+            };
+            output.writer().write_all(&headers(&entry.name, &input)?)?;
+            counts.folders += 1;
             Expected {
                 name: entry.name,
+                raw_name,
                 kind: MemberKind::Directory,
                 size: 0,
                 crc32: None,
                 link: String::new(),
             }
         } else if entry.input.link.is_some() {
-            // The headers hold the planned target; the link must still have it.
-            let target = input_folders.verify_link(entry.input)?;
-            output.writer().write_all(&headers)?;
+            let Some(input) = input_folders.read_link(entry.input)? else {
+                return Ok(());
+            };
+            output.writer().write_all(&headers(&entry.name, &input)?)?;
+            counts.links += 1;
             Expected {
                 name: entry.name,
+                raw_name,
                 kind: MemberKind::Symlink,
                 size: 0,
                 crc32: None,
-                link: target.to_owned(),
+                link: input.link.clone().unwrap_or_default(),
+            }
+        } else if let Some(target) = &entry.input.hard_link {
+            // Its data is that of the member it names.
+            output
+                .writer()
+                .write_all(&headers(&entry.name, entry.input)?)?;
+            counts.files += 1;
+            Expected {
+                name: entry.name,
+                raw_name,
+                kind: MemberKind::HardLink,
+                size: 0,
+                crc32: None,
+                link: target.clone(),
             }
         } else {
-            output.writer().write_all(&headers)?;
-            let mut copied = 0_u64;
+            let Some(file) = input_folders.open_file(entry.input)? else {
+                return Ok(());
+            };
+            let size = file.input.size;
+            output
+                .writer()
+                .write_all(&headers(&entry.name, &file.input)?)?;
             let writer = output.writer();
-            let crc32 = input_folders.copy_verified(entry.input, cancel, |chunk| {
-                copied += chunk.len() as u64;
-                if copied > entry.input.size {
-                    return Err(io::Error::other("the file grew while it was read"));
-                }
+            let crc32 = file.copy(cancel, |chunk| {
                 writer.write_all(chunk)?;
                 sample.bytes_done += chunk.len() as u64;
                 progress(*sample);
                 Ok(())
             })?;
-            if copied != entry.input.size {
-                return Err(ArchiveError::InputUnavailable {
-                    path: entry.input.source.to_string_lossy().into_owned(),
-                    reason: "changed after it was added; add it again to save its current content"
-                        .into(),
-                });
-            }
             output
                 .writer()
-                .write_all(&[0; BLOCK_BYTES][..data_padding(copied)])?;
+                .write_all(&[0; BLOCK_BYTES][..data_padding(size)])?;
+            counts.files += 1;
             Expected {
                 name: entry.name,
+                raw_name,
                 kind: MemberKind::File,
-                size: copied,
+                size,
                 crc32: Some(crc32),
                 link: String::new(),
             }
         };
-        let heap = row.name.capacity() + row.link.capacity();
+        let raw = row.raw_name.as_ref().map_or(0, Vec::capacity);
+        let heap = row.name.capacity() + raw + row.link.capacity();
         expected.push(row, heap)?;
         sample.entries_done += 1;
         progress(*sample);
         Ok(())
     })?;
     input_folders.finish()?;
-    Ok((output.finish()?, expected))
+    let planned = usize::from(first_input.is_some());
+    require_some(counts.members(), planned, first_input.as_deref())?;
+    Ok((output.finish()?, expected, counts))
+}
+
+/// The members that were written.
+#[derive(Clone, Copy, Debug, Default)]
+struct Counts {
+    files: usize,
+    folders: usize,
+    links: usize,
+}
+
+impl Counts {
+    fn members(self) -> usize {
+        self.files + self.folders + self.links
+    }
 }
 
 /// Write the planned inputs as a new TAR in the numbered parts of `place`.
@@ -1186,8 +1354,9 @@ pub(in crate::archive) fn create_parts(
             bytes_total: plan.bytes,
         };
         progress(sample);
-        let (parts, expected) = write_through(&staging, place, cancel, |sink| {
+        let (parts, (expected, counts)) = write_through(&staging, place, cancel, |sink| {
             write_members(plan.entries, sink, options, cancel, &mut sample, progress)
+                .map(|(sink, expected, counts)| (sink, (expected, counts)))
         })?;
         let bytes_written = PublishedParts::bytes(&parts);
 
@@ -1221,10 +1390,12 @@ pub(in crate::archive) fn create_parts(
         Ok(CreateReport {
             destination: published.paths[0].to_string_lossy().into_owned(),
             format: options.variant.id().into(),
-            files: plan.count - plan.folders - plan.links,
-            links: plan.links,
-            folders: plan.folders,
+            files: counts.files,
+            links: counts.links,
+            folders: counts.folders,
             skipped: plan.skipped,
+            left_out: plan.left_out,
+            notes: plan.notes,
             bytes_written,
             volumes: published.paths,
             recovery_volumes: Vec::new(),
@@ -1361,10 +1532,8 @@ fn verify_stage(
         let member = walker
             .next(input)?
             .ok_or_else(|| mismatch(format!("ends before member {}", index + 1)))?;
-        if member.name != want.name.as_bytes()
-            || member.kind != want.kind
-            || member.size != want.size
-        {
+        let name = want.raw_name.as_deref().unwrap_or(want.name.as_bytes());
+        if member.name != name || member.kind != want.kind || member.size != want.size {
             return Err(mismatch(format!(
                 "has {} where {} was written",
                 String::from_utf8_lossy(&member.name),

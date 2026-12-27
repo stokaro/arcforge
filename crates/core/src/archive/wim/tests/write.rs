@@ -312,7 +312,7 @@ fn a_creation_that_stops_leaves_no_file() {
 
     // A file changed after it was chosen.
     fs::write(root.join("noise.bin"), "other").unwrap();
-    let error = create_archive(
+    let created = create_archive(
         &plan,
         &destination,
         &options,
@@ -320,8 +320,11 @@ fn a_creation_that_stops_leaves_no_file() {
         &CancellationToken::new(),
         &mut |_| {},
     )
-    .unwrap_err();
-    assert!(error.to_string().contains("noise.bin"), "{error}");
+    .unwrap();
+    let changed: Vec<_> = created.report.changed().collect();
+    assert_eq!(changed, ["in/noise.bin"]);
+    drop(created);
+    fs::remove_file(&destination).unwrap();
     assert_eq!(listed(&folder.0), ["in"]);
 
     // A file that is there already stays.

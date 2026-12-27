@@ -853,7 +853,7 @@ fn a_whole_tar_into_a_new_folder_is_extracted_as_it_is_read() {
 }
 
 #[test]
-fn a_streamed_tar_stops_at_a_name_that_needs_an_encoding() {
+fn a_streamed_tar_goes_on_after_a_name_in_an_unknown_encoding() {
     let fixture = Fixture::new();
     let first = fixture.0.join("first.txt");
     fs::write(&first, b"first\n").unwrap();
@@ -887,59 +887,33 @@ fn a_streamed_tar_stops_at_a_name_that_needs_an_encoding() {
     fs::write(&archive, &tar).unwrap();
 
     let output = fixture.0.join("out");
-    let refused = archive_failure(extract(&archive, &output, &[]));
-    let data = &refused["data"];
-    assert_eq!(
-        data["error"]["kind"], "filename_encoding_required",
-        "{refused}"
-    );
-    assert_eq!(
-        data["filename_resolution"]["affected_entry_ids"],
-        serde_json::json!([1])
-    );
+    let document = success(extract(&archive, &output, &[]));
     let revision = success(cli("info", &archive, &["--json"]))["data"]["metadata_revision"].clone();
-    assert_eq!(data["metadata_revision"], revision);
-    // What came before the name is written and reported, with the folder
-    // that holds it.
-    assert_eq!(
-        data["extraction"]["completed_entries"],
-        serde_json::json!([0])
-    );
     assert_eq!(fs::read(output.join("first.txt")).unwrap(), b"first\n");
-    assert_eq!(
-        data["retained_output"], data["extraction"]["destination"],
-        "{refused}"
-    );
-    assert!(
-        Path::new(data["retained_output"].as_str().unwrap()).ends_with("out"),
-        "{refused}"
-    );
-
-    // A person is told where it is and what a retry needs.
-    let told = fixture.0.join("told");
+    assert_eq!(fs::read_dir(&output).unwrap().count(), 2);
+    let guessed = &document["data"]["report"]["guessed_names"];
     let text = Command::new(env!("CARGO_BIN_EXE_afc"))
-        .arg("extract")
-        .arg("--output")
-        .arg(&told)
+        .args(["extract", "--output"])
+        .arg(fixture.0.join("told"))
         .arg("--")
         .arg(&archive)
-        .env_remove("DISPLAY")
-        .env_remove("WAYLAND_DISPLAY")
         .output()
         .unwrap();
-    assert_eq!(text.status.code(), Some(4));
-    let stderr = String::from_utf8_lossy(&text.stderr);
-    // Text output escapes a backslash, so a Windows path shows doubled ones.
-    let shown = told.display().to_string().replace('\\', "\\\\");
-    assert!(
-        stderr.contains(&format!(
-            "The entries before that name were extracted into {shown}, which stays. Remove that folder or choose another --output, then run the command again with the choice."
-        )),
-        "{stderr}"
-    );
+    assert!(text.status.success());
+    let text = String::from_utf8(text.stdout).unwrap();
+    if cfg!(all(unix, not(target_os = "macos"))) {
+        // The file has the bytes of the archive, so nothing is guessed.
+        assert_eq!(guessed, &serde_json::Value::Null);
+        assert!(!text.contains("encoding"), "{text}");
+    } else {
+        assert_eq!(guessed[0]["path"], "caf\u{398}.txt");
+        assert!(
+            text.contains("1 name is in an encoding that the archive does not say. It was read as CP437 (DOS). The first is caf\u{398}.txt."),
+            "{text}"
+        );
+    }
 
-    // The retry as the refusal describes it: the same command with the
-    // choice, once the folder is removed, or with another --output.
+    // The same command with a choice, into a new folder.
     let choice = [
         "--entry-encoding",
         "1=windows-1252",

@@ -75,7 +75,7 @@ safe without rights:
 
 | Recorded | On extraction |
 | --- | --- |
-| Modification time | Restored with **Preserve metadata** (`--preserve-metadata`), in whole seconds |
+| Modification time | Restored in whole seconds |
 | Creation and access times | Shown, not restored |
 | Attributes, short names | Shown, not applied |
 | Owner, group, access rules | Shown, never applied |

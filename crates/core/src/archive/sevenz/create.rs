@@ -29,7 +29,9 @@ use super::super::creation::parts::{
 };
 use super::super::destination::DestinationParent;
 use super::super::free_space::SpaceChecked;
-use super::super::provider::{StagingZip, VerifiedFile, check_zip_destination, verify_directory};
+use super::super::provider::{
+    Current, StagingZip, VerifiedFile, check_zip_destination, look_at, verify_directory,
+};
 use super::super::registry::{ArchiveSession as _, snapshot_id};
 use super::super::{
     ArchiveCapabilities, ArchivePassword, ArchiveSnapshot, CreatePhase, CreateProgress,
@@ -40,7 +42,7 @@ use super::options::{SEVENZ_CREATE_POLICY, SevenZipWriteOptions};
 use super::sfx;
 use super::{
     ArchiveError, ArchiveLimits, ArchiveProvider, Binding, CancellationToken, FilenamePolicy,
-    ProviderSource, SevenZipProvider, header_error, open_source, password_text,
+    ProviderSource, SevenZipProvider, attributes, header_error, open_source, password_text,
 };
 
 /// The SHA-256 rounds of the key derivation, as a power of two: 7-Zip's.
@@ -312,6 +314,7 @@ pub(in crate::archive) fn create_guarded(
             entry_done: &|| reporter.entry_done(),
         },
     )?;
+    inputs.require_some(written.len())?;
     let mut file = writer.finish()?.into_inner().finish()?;
     crate::durable::sync_all(&file)?;
     let bytes_written = file.metadata()?.len();
@@ -401,10 +404,12 @@ pub(in crate::archive) fn create_guarded(
         report: CreateReport {
             destination: target.path.to_string_lossy().into_owned(),
             format: "7z".into(),
-            files: summary.added - folders,
+            files: written.len() - folders,
             links: 0,
             folders,
             skipped: summary.skipped,
+            left_out: Vec::new(),
+            notes: Vec::new(),
             bytes_written,
             volumes: Vec::new(),
             recovery_volumes: Vec::new(),
@@ -468,6 +473,7 @@ pub(in crate::archive) fn create_parts(
             entry_done: &|| reporter.entry_done(),
         },
     )?;
+    inputs.require_some(written.len())?;
     let parts = writer.finish()?.finish(cancel)?;
     let source = joined(&stage, &parts, &place.set, cancel)?;
     let archive_limits = ArchiveLimits {
@@ -512,10 +518,12 @@ pub(in crate::archive) fn create_parts(
     Ok(CreateReport {
         destination: published.paths[0].to_string_lossy().into_owned(),
         format: "7z".into(),
-        files: summary.added - folders,
+        files: written.len() - folders,
         links: 0,
         folders,
         skipped: summary.skipped,
+        left_out: Vec::new(),
+        notes: Vec::new(),
         bytes_written,
         volumes: published.paths,
         recovery_volumes: Vec::new(),
@@ -556,11 +564,15 @@ fn verify_entries(
                 .has_last_modified_date
                 .then_some(entry.last_modified_date)
                 != modification_time(input)
+            || (entry
+                .has_windows_attributes
+                .then_some(entry.windows_attributes))
+                != Some(attributes::of(input.directory, input.mode))
             || session.archive.is_file_encrypted(index)
                 != (encryption.is_some() && entry.has_stream)
         {
             return Err(mismatch(
-                "entry name, type, size, checksum, modification time or encryption",
+                "entry name, type, size, checksum, modification time, attributes or encryption",
             ));
         }
         if !input.directory {
@@ -645,7 +657,7 @@ impl<'a> Reporter<'a> {
 }
 
 /// An entry as it was written, with the CRC-32 its file had as it was read.
-type Written<'i> = (&'i str, &'i StagedInput, Option<u32>);
+type Written<'i> = (&'i str, Current<'i>, Option<u32>);
 
 /// Write every entry of `inputs`, and choose how the header is written.
 /// Returns the entries in their order, and how many are folders.
@@ -664,51 +676,58 @@ fn write_entries<'i, W: io::Write + io::Seek>(
     let mut folders = 0;
     for (name, input) in inputs.staged() {
         (feedback.control)()?;
-        if input.directory || input.size == 0 {
-            let mut entry = new_entry(name, input);
-            if input.directory {
-                folders += 1;
-                verify_directory(input)?;
-            } else {
-                // Still empty, and still the file staged.
-                VerifiedFile::open(input)?.read(input, &mut [0])?;
+        // An input of a new archive is taken as it is now, or it is gone.
+        if options.solid && !input.directory && input.size > 0 {
+            if options.starts_block(pending.bytes, input.size) {
+                pending.push(writer, options, blocks, &mut written, feedback)?;
             }
-            entry.has_stream = false;
-            writer
-                .push_archive_entry::<io::Empty>(entry, None)
-                .map_err(header_error)?;
-            written.push((name, input, None));
-            (feedback.entry_done)();
+            pending.bytes = pending.bytes.saturating_add(input.size);
+            pending.files.push((name, input));
             continue;
         }
-        if !options.solid {
+        let (input, mut file) = if input.directory {
+            verify_directory_as_found(input)?.map_or((None, None), |input| (Some(input), None))
+        } else {
+            VerifiedFile::open_as_found(input)?
+                .map_or((None, None), |(file, input)| (Some(input), Some(file)))
+        };
+        let Some(input) = input else {
+            (feedback.entry_done)();
+            continue;
+        };
+        folders += usize::from(input.directory);
+        if let Some(mut file) = file.take_if(|_| input.size > 0) {
             writer.set_content_methods(BlockEncryption::methods(
                 blocks,
                 options.encoder(input.size, feedback.cancel),
                 None,
             )?);
-            let mut file = VerifiedFile::open(input)?;
             let source = InputReader {
                 file: &mut file,
-                input,
+                input: &input,
                 control: feedback.control,
                 report_bytes: feedback.report_bytes,
             };
             writer
-                .push_archive_entry(new_entry(name, input), Some(source))
+                .push_archive_entry(new_entry(name, &input), Some(source))
                 .map_err(header_error)?;
             let crc = file
                 .crc32()
                 .ok_or_else(|| mismatch("input did not reach its verified end"))?;
             written.push((name, input, Some(crc)));
-            (feedback.entry_done)();
-            continue;
+        } else {
+            if let Some(mut file) = file {
+                // Still empty.
+                file.read(&input, &mut [0])?;
+            }
+            let mut entry = new_entry(name, &input);
+            entry.has_stream = false;
+            writer
+                .push_archive_entry::<io::Empty>(entry, None)
+                .map_err(header_error)?;
+            written.push((name, input, None));
         }
-        if options.starts_block(pending.bytes, input.size) {
-            pending.push(writer, options, blocks, &mut written, feedback)?;
-        }
-        pending.bytes = pending.bytes.saturating_add(input.size);
-        pending.files.push((name, input));
+        (feedback.entry_done)();
     }
     pending.push(writer, options, blocks, &mut written, feedback)?;
     (feedback.control)()?;
@@ -716,8 +735,8 @@ fn write_entries<'i, W: io::Write + io::Seek>(
     Ok((written, folders))
 }
 
-/// A new entry for `input`, with its modification time where 7z can
-/// represent it.
+/// A new entry for `input`, with its permissions, and its modification time
+/// where 7z can represent it.
 fn new_entry(name: &str, input: &StagedInput) -> ArchiveEntry {
     let mut entry = if input.directory {
         ArchiveEntry::new_directory(name.trim_end_matches('/'))
@@ -728,6 +747,7 @@ fn new_entry(name: &str, input: &StagedInput) -> ArchiveEntry {
         entry.has_last_modified_date = true;
         entry.last_modified_date = time;
     }
+    attributes::set(&mut entry, input.mode);
     entry
 }
 
@@ -754,7 +774,7 @@ impl<'i> Solid<'i> {
         writer: &mut ArchiveWriter<W>,
         options: &SevenZipWriteOptions,
         encryption: Option<&BlockEncryption>,
-        written: &mut Vec<(&'i str, &'i StagedInput, Option<u32>)>,
+        written: &mut Vec<Written<'i>>,
         feedback: Feedback<'_>,
     ) -> Result<(), ArchiveError> {
         if self.files.is_empty() {
@@ -765,8 +785,30 @@ impl<'i> Solid<'i> {
             options.encoder(self.bytes, feedback.cancel),
             None,
         )?);
-        let files = std::mem::take(&mut self.files);
+        let planned = std::mem::take(&mut self.files);
         self.bytes = 0;
+        // The records of the block come before its data, so each file is
+        // looked at first.
+        let mut files = Vec::with_capacity(planned.len());
+        for (name, input) in planned {
+            match look_at(input)? {
+                // It is empty now, and has no place in a block.
+                Some(input) if input.size == 0 => {
+                    let mut entry = new_entry(name, &input);
+                    entry.has_stream = false;
+                    writer
+                        .push_archive_entry::<io::Empty>(entry, None)
+                        .map_err(header_error)?;
+                    written.push((name, input, None));
+                    (feedback.entry_done)();
+                }
+                Some(input) => files.push((name, input)),
+                None => (feedback.entry_done)(),
+            }
+        }
+        if files.is_empty() {
+            return Ok(());
+        }
         let checksums: Vec<Rc<Cell<Option<u32>>>> =
             files.iter().map(|_| Rc::new(Cell::new(None))).collect();
         let entries = files
@@ -776,7 +818,7 @@ impl<'i> Solid<'i> {
         let readers = files
             .iter()
             .zip(&checksums)
-            .map(|(&(_, input), checksum)| {
+            .map(|((_, input), checksum)| {
                 SourceReader::new(LazyInput {
                     input,
                     file: None,
@@ -840,6 +882,14 @@ fn modification_time(input: &StagedInput) -> Option<NtTime> {
 
 fn mismatch(field: &str) -> ArchiveError {
     ArchiveError::InvalidArchive(format!("the staged 7z failed verification ({field})"))
+}
+
+/// A folder of the plan as it is now. `None` leaves out one that is gone.
+fn verify_directory_as_found(input: &StagedInput) -> Result<Option<Current<'_>>, ArchiveError> {
+    if input.live.is_none() {
+        verify_directory(input)?;
+    }
+    look_at(input)
 }
 
 struct InputReader<'a> {

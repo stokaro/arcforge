@@ -40,6 +40,7 @@ mod policy;
 mod session;
 mod write;
 pub use policy::CAB_CREATE_POLICY;
+pub(super) use policy::{EMPTY_FOLDER, name_problem};
 pub(super) use write::{check_creation, create_cabinet, create_parts, new_destination};
 pub(in crate::archive) mod set;
 #[cfg(test)]
@@ -80,7 +81,7 @@ const SHARED: MetadataRuleGroup = MetadataRuleGroup {
 
 const EXTRACT_POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extraction uses filesystem times and default output permissions. The time of each file, an MS-DOS local time, is restored only when selected.",
+    "Files get their time, an MS-DOS local time, and the permissions of any new file.",
     &[EXTRACT_DEFAULT, SHARED],
 );
 

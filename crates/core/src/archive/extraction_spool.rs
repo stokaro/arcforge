@@ -309,7 +309,7 @@ impl Stage {
     }
 
     fn create(&self, name: &str) -> io::Result<File> {
-        super::create_movable_file(self.dir(), name)
+        super::create_movable_file(self.dir(), name, 0o600)
     }
 
     /// Whether `file`, staged here, gets by a move into `directory` the
@@ -405,7 +405,7 @@ impl Stage {
     }
 
     fn create(&self, name: &str) -> io::Result<File> {
-        super::create_movable_file(&self.dir, name)
+        super::create_movable_file(&self.dir, name, 0o600)
     }
 
     /// Whether `file`, staged here, gets by a rename into `directory` what

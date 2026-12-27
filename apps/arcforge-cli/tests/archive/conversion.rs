@@ -367,3 +367,56 @@ fn conversion_refuses_a_readable_tar_with_its_end_cut_off() {
     }
     assert_eq!(fs::read(source).unwrap(), original);
 }
+
+/// A TAR of Linux software has links (#1158).
+#[cfg(unix)]
+#[test]
+fn a_conversion_with_links_names_what_is_left_out_and_ends_with_11() {
+    let fixture = Fixture::new();
+    let root = fixture.0.join("in");
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("lib.so.1"), b"library").unwrap();
+    std::os::unix::fs::symlink("lib.so.1", root.join("lib.so")).unwrap();
+    let afc = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_afc"))
+            .args(args)
+            .current_dir(&fixture.0)
+            .output()
+            .unwrap();
+        let text = |bytes| String::from_utf8(bytes).unwrap();
+        (
+            output.status.code(),
+            text(output.stdout),
+            text(output.stderr),
+        )
+    };
+    assert_eq!(afc(&["create", "a.tar", "in"]).0, Some(0));
+
+    let (code, text, error) = afc(&["convert", "a.tar", "-o", "a.zip"]);
+    assert_eq!(code, Some(0), "{error}");
+    assert!(
+        text.contains("with 1 files, 1 links and 1 folders"),
+        "{text}"
+    );
+
+    let line = "Skipped: in/lib.so (is a link; ArcForge stores links only when it creates a ZIP or TAR archive)";
+    let (code, text, _) = afc(&["convert", "a.tar", "-o", "a.7z", "--dry-run"]);
+    assert_eq!(code, Some(0));
+    assert!(text.contains(line), "{text}");
+    let (code, text, error) = afc(&["convert", "a.tar", "-o", "a.7z"]);
+    assert_eq!(code, Some(11), "{error}");
+    assert!(text.contains(line), "{text}");
+    assert!(
+        text.contains("The archive was created without 1 item."),
+        "{text}"
+    );
+
+    let (code, text, error) = afc(&["convert", "a.tar", "-o", "b.7z", "--follow-links", "--json"]);
+    assert_eq!(code, Some(0), "{error}");
+    let document: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(document["data"]["written"]["files"], 2);
+    let (code, text, error) = afc(&["convert", "a.tar", "-o", "c.7z", "--json"]);
+    assert_eq!(code, Some(11), "{error}");
+    let document: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(document["data"]["left_out"][0]["path"], "in/lib.so");
+}

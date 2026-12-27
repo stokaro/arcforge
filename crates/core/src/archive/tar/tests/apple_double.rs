@@ -553,7 +553,7 @@ fn members_apply_when_metadata_is_restored_too() {
 
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 #[test]
-fn extraction_restores_tar_times_and_safe_modes_without_claiming_payload_crc() {
+fn extraction_restores_tar_times_and_modes_without_claiming_payload_crc() {
     use std::time::{Duration, UNIX_EPOCH};
 
     for (name, bytes) in [("notes.tar", macos_tar()), ("notes.tar.gz", macos_tar_gz())] {

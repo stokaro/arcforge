@@ -55,7 +55,7 @@ const LZGE: &str = "lzge";
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extract files with filesystem defaults. Times are restored only when selected. Attributes are shown.",
+    "Extract files with their times and the permissions of any new file. Attributes are shown.",
     &[EXTRACT_DEFAULT],
 );
 

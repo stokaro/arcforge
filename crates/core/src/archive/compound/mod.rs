@@ -29,7 +29,7 @@ pub(super) const PROVIDER: &str = "compound-rs";
 const FORMAT: &str = "ole-cfb";
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extract stream bytes and storage folders with filesystem defaults. Compound file properties stay in the document.",
+    "Extract stream bytes and storage folders as any new files and folders. Compound file properties stay in the document.",
     &[
         EXTRACT_DEFAULT,
         MetadataRuleGroup {

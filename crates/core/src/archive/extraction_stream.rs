@@ -43,6 +43,7 @@ use cap_std::fs::{Dir, File};
 
 use super::super::apple_double::{self as format, NotAppliedMetadata};
 use super::super::apple_double_index::{apple_double_describes, classify};
+use super::super::native_names::{native, planned_name};
 use super::super::registry::SparseSink as _;
 use super::super::registry::{builtin_registry, snapshot_id};
 use super::super::source::{HostFile, OpenRequest, Route, SplitName};
@@ -59,13 +60,13 @@ use super::{
     ArchiveError, CancellationToken, ChangedName, CreatedDirectory, DestinationParent,
     DownloadMarkOutcome, EXTRACTED_MARK_NOT_KEPT, EntryId, EntryKind, EntryLink,
     ExtractionEntryMetadata, ExtractionLimits, ExtractionMetadataReport, ExtractionOptions,
-    ExtractionPhase, ExtractionProgress, ExtractionReport, ExtractionStatus,
-    IncompleteExtractionEntry, Marker, NameChoice, NameRules, NameState, PathNode, Placement,
-    Quoted, Root, SEQUESTERED_FOLDER, SkipReason, SkippedOutput, SpaceGuard, StageHomes, Volume,
+    ExtractionPhase, ExtractionProgress, ExtractionReport, ExtractionStatus, GuessedName,
+    IncompleteExtractionEntry, Marker, NameChoice, NameRules, PathNode, Placement, Quoted, Root,
+    SEQUESTERED_FOLDER, SkipReason, SkippedOutput, SpaceGuard, StageHomes, Usual, Volume,
     below_destination, check_job, check_options, check_reach, checking, create_file_with_read,
     create_output_directory, directory_identity, flush_failed, folder_metadata, holes,
     network_flush, open_path, open_search_directory, output_kind, output_path, path_notes,
-    private_directory_builder, relative_name, require_absent_extraction_target, split_path,
+    relative_name, require_absent_extraction_target, root_builder, split_path,
     validated_apple_double_path, written_below,
 };
 use crate::archive::AppleDoubleResult;
@@ -229,7 +230,7 @@ fn stream_tar(
     require_absent_extraction_target(&target)?;
     target
         .parent
-        .create_dir_with(&target.leaf, &private_directory_builder())
+        .create_dir_with(&target.leaf, &root_builder(options))
         .map_err(|error| {
             if error.kind() == io::ErrorKind::AlreadyExists {
                 target.exists_error()
@@ -254,6 +255,7 @@ fn stream_tar(
         kept_both: Vec::new(),
         changed_names: Vec::new(),
         relative_paths: 0,
+        guessed_names: Vec::new(),
         relative_links: 0,
         outputs: Vec::new(),
         skipped: Vec::new(),
@@ -426,7 +428,7 @@ fn remove_unwritten(root: &Root, identity: Option<same_file::Handle>, created: &
         }
         for path in created {
             let (parent, name) = split_path(path);
-            open_path(&root_dir, parent)?.remove_dir(name)?;
+            open_path(&root_dir, parent)?.remove_dir(native(name))?;
         }
         drop(root_dir);
         root.verify(Some(&identity))?;
@@ -544,10 +546,19 @@ enum DeferredKind {
 /// The metadata of a folder entry, set at the end, after its contents.
 struct FolderMetadata {
     identity: Identity,
-    metadata: ExtractionEntryMetadata,
+    metadata: FolderEntry,
     /// The handle the folder was made with, on Windows.
     #[cfg(windows)]
     directory: Option<Dir>,
+}
+
+/// What a folder gets at the end.
+enum FolderEntry {
+    /// The metadata of its entry, as the user asked for it.
+    Preserved(ExtractionEntryMetadata),
+    /// Its time, and no more access than its entry gives.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    Usual(Usual),
 }
 
 /// An AppleDouble member read before the item it describes.
@@ -1046,8 +1057,10 @@ impl Writer<'_, '_> {
         }
         self.publish(ExtractionPhase::Extracting, Some(id));
         self.root.verify(self.identity)?;
-        if entry.name.state != NameState::Resolved {
-            return Err(ArchiveError::FilenameEncodingRequired(vec![id]));
+        if let Some(name) = planned_name(&entry, TAR_PROVIDER) {
+            entry.name.display = name;
+        } else {
+            self.report.guessed_names.extend(GuessedName::of(&entry));
         }
         if let Some(name) = relative_name(&entry) {
             entry.name.display = name;
@@ -1427,7 +1440,7 @@ impl Writer<'_, '_> {
                 }
                 if created {
                     let (parent, name) = split_path(path);
-                    open_path(self.root_dir, parent)?.remove_dir(name)?;
+                    open_path(self.root_dir, parent)?.remove_dir(native(name))?;
                     self.report.directories_created =
                         self.report.directories_created.saturating_sub(1);
                     if self
@@ -1451,7 +1464,7 @@ impl Writer<'_, '_> {
                 identity
                     .check_named(&directory, name)
                     .map_err(|_| ArchiveError::DestinationChanged)?;
-                directory.remove_file(name)?;
+                directory.remove_file(native(name))?;
                 if hard_link {
                     self.report.links_created = self.report.links_created.saturating_sub(1);
                 } else {
@@ -1470,9 +1483,16 @@ impl Writer<'_, '_> {
     }
 
     /// Create the folder `path` of the destination and the folders above it
-    /// that do not exist yet. With metadata, each is pinned, so that its time and permissions
-    /// can be set at the end; its identity is returned.
+    /// that do not exist yet. Its identity is returned, so that its time and
+    /// permissions can be set at the end. With metadata, each is pinned, or it
+    /// has none when it could not be.
     fn folder(&mut self, path: &str) -> Result<Option<Identity>, ArchiveError> {
+        self.folder_as(path, Usual::of(None, true, self.options))
+    }
+
+    /// [`Self::folder`], which gives a new folder at `path` the permissions
+    /// of `usual`.
+    fn folder_as(&mut self, path: &str, usual: Usual) -> Result<Option<Identity>, ArchiveError> {
         if path.is_empty() {
             return Ok(None);
         }
@@ -1492,7 +1512,7 @@ impl Writer<'_, '_> {
         let created = create_output_directory(
             &directory,
             (parent, name),
-            (self.options.preserve_metadata, false),
+            (self.options.preserve_metadata, false, usual.to_create()),
             self.homes,
             &mut self.report.warnings,
         )
@@ -1506,11 +1526,14 @@ impl Writer<'_, '_> {
         self.report.directories_created += 1;
         let identity = match created {
             CreatedDirectory::Direct => {
-                if self.marker.mark.is_some() {
-                    self.marker
-                        .directory(&open_search_directory(&directory, name)?)?;
+                let usual = cfg!(unix) && !self.options.preserve_metadata;
+                if self.marker.mark.is_some() || usual {
+                    let made = open_search_directory(&directory, name)?;
+                    self.marker.directory(&made)?;
+                    usual.then(|| folder_identity(&made)).transpose()?
+                } else {
+                    None
                 }
-                None
             }
             #[cfg(any(
                 target_os = "macos",
@@ -1549,12 +1572,17 @@ impl Writer<'_, '_> {
 
     /// The folder entry `entry` is at `path`, which exists.
     fn folder_written(&mut self, entry: &ArchiveEntry, path: &str, identity: Option<Identity>) {
+        let metadata = if self.options.preserve_metadata {
+            let metadata = ExtractionEntryMetadata::from_entry(entry, self.options.access);
+            (metadata.has_restorable_fields()).then_some(FolderEntry::Preserved(metadata))
+        } else {
+            let usual = Usual::of(Some(entry), true, self.options);
+            // One that was made for an entry before this has the
+            // permissions of any new folder.
+            usual.waits_for_any().then_some(FolderEntry::Usual(usual))
+        };
         if let Some(identity) = identity
-            && let Some(metadata) = self
-                .options
-                .preserve_metadata
-                .then(|| ExtractionEntryMetadata::from_entry(entry))
-                .filter(|metadata| metadata.has_restorable_fields())
+            && let Some(metadata) = metadata
         {
             self.folders.insert(
                 path.to_owned(),
@@ -1593,7 +1621,8 @@ impl Writer<'_, '_> {
             self.held_folders.insert(path.to_owned(), entry);
             return Ok(());
         }
-        let identity = self.folder(path)?;
+        let usual = Usual::of(Some(&entry), true, self.options);
+        let identity = self.folder_as(path, usual)?;
         self.folder_written(&entry, path, identity);
         Ok(())
     }
@@ -1774,7 +1803,7 @@ impl Writer<'_, '_> {
         if let Some(metadata) = self
             .options
             .preserve_metadata
-            .then(|| ExtractionEntryMetadata::from_entry(entry))
+            .then(|| ExtractionEntryMetadata::from_entry(entry, self.options.access))
         {
             let (parent, name) = split_path(path);
             let directory = open_path(self.root_dir, parent)?;
@@ -1823,7 +1852,7 @@ impl Writer<'_, '_> {
         let (parent, name) = split_path(path);
         self.folder(parent)?;
         let directory = open_path(self.root_dir, parent)?;
-        match source_directory.hard_link(source_name, &directory, name) {
+        match source_directory.hard_link(native(source_name), &directory, native(name)) {
             Ok(()) => {
                 // The new name must be the written file, not one swapped in
                 // for its source name before the link was made.
@@ -1872,6 +1901,7 @@ impl Writer<'_, '_> {
         data: Data<'_>,
     ) -> Result<Flow, ArchiveError> {
         let id = entry.id;
+        let usual = Usual::of(Some(entry), false, self.options);
         let archived = &*entry.name.display;
         let (parent, _) = split_path(path);
         let identity = match &self.last_folder {
@@ -1887,12 +1917,13 @@ impl Writer<'_, '_> {
             let (_, name) = split_path(&path);
             let created = (|| -> Result<_, io::Error> {
                 if let Some(identity) = identity
-                    && let Some(file) = super::create_beneath(self.root_dir, &path)?
+                    && let Some(file) =
+                        super::create_beneath(self.root_dir, &path, usual.to_create())?
                 {
                     return Ok((file, CleanupParent::Recorded(identity)));
                 }
                 let directory = open_path(self.root_dir, parent).map_err(io::Error::other)?;
-                let file = create_file_with_read(&directory, name, true)?;
+                let file = create_file_with_read(&directory, name, true, usual.to_create())?;
                 Ok((file, CleanupParent::Open(directory)))
             })();
             match created {
@@ -1927,7 +1958,7 @@ impl Writer<'_, '_> {
                     .check_named(&directory, name)
                     .map_err(|_| ArchiveError::DestinationChanged)?;
                 drop(file);
-                directory.remove_file(name)?;
+                directory.remove_file(native(name))?;
                 self.report.bytes_written = before;
                 self.report.incomplete = None;
                 self.unplan(path, entry.size);
@@ -1952,14 +1983,14 @@ impl Writer<'_, '_> {
         let (restored, identity) = if let Some(metadata) = self
             .options
             .preserve_metadata
-            .then(|| ExtractionEntryMetadata::from_entry(entry))
+            .then(|| ExtractionEntryMetadata::from_entry(entry, self.options.access))
         {
             let applied = metadata.restore_file(&file, path);
             let state = (applied.restored(), applied.identity);
             applied.report(self.report);
             state
         } else {
-            (Restored::default(), None)
+            (usual.finish_file(&file), None)
         };
         let out = match identity.map_or_else(|| Identity::of(&file), Ok) {
             Ok(identity) => Out::File {
@@ -2228,7 +2259,10 @@ impl Writer<'_, '_> {
             }
             let (parent, name) = split_path(&path);
             // It stays when something else was put into it.
-            if open_path(self.root_dir, parent)?.remove_dir(name).is_ok() {
+            if open_path(self.root_dir, parent)?
+                .remove_dir(native(name))
+                .is_ok()
+            {
                 self.nodes.remove(&self.rules.key(&path));
                 self.report.directories_created = self.report.directories_created.saturating_sub(1);
             }
@@ -2253,10 +2287,15 @@ impl Writer<'_, '_> {
             }
             #[cfg(windows)]
             let directory = folder.directory.unwrap_or(directory);
-            folder
-                .metadata
-                .restore_directory(&directory, &path)
-                .report(self.report);
+            match folder.metadata {
+                FolderEntry::Preserved(metadata) => metadata
+                    .restore_directory(&directory, &path)
+                    .report(self.report),
+                #[cfg(unix)]
+                FolderEntry::Usual(usual) => usual.finish_directory(&directory),
+                #[cfg(not(unix))]
+                FolderEntry::Usual(_) => {}
+            }
         }
         Ok(())
     }
@@ -2277,7 +2316,8 @@ impl Writer<'_, '_> {
                 self.unplan(&path, 0);
                 self.skip(entry.id, path, SkipReason::MacMetadataFolder);
             } else {
-                let identity = self.folder(&path)?;
+                let usual = Usual::of(Some(&entry), true, self.options);
+                let identity = self.folder_as(&path, usual)?;
                 self.folder_written(&entry, &path, identity);
             }
         }

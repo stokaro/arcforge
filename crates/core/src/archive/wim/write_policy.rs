@@ -31,7 +31,7 @@ const DISK_INPUTS: &[MetadataRule] = &[
 
 pub const WIM_CREATE_POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Create,
-    "Writes one image with an integrity table, named after the file. Names must be ones Windows allows.",
+    "Writes one image with an integrity table, named after the file. Names must be ones Windows allows. Permissions, owners and links are not stored.",
     &[MetadataRuleGroup {
         scope: MetadataScope::DiskInputs,
         rules: DISK_INPUTS,

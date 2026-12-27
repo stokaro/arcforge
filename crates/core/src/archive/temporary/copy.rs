@@ -21,7 +21,8 @@ use crate::archive::source_files::SourceFiles;
 use crate::archive::{
     AppleDoubleChoice, ArchiveCapability, ArchiveError, ArchiveSnapshot, CancellationToken,
     DecoderMemory, DownloadMark, DownloadMarkOutcome, EntryId, EntryKind, ExtractionLimits,
-    ExtractionOptions, ExtractionSelection, ExtractionStatus, SkipReason, extract_archive_with,
+    ExtractionOptions, ExtractionSelection, ExtractionStatus, OutputAccess, SkipReason,
+    extract_archive_with,
 };
 
 mod editor;
@@ -48,7 +49,8 @@ pub struct CopyOrigin {
 #[derive(Clone, Copy, Default)]
 pub struct CopyOptions {
     pub origin: CopyOrigin,
-    /// A receiver that copies the staged file needs its archived metadata.
+    /// A receiver copies the staged file, so it gets the time and the
+    /// permissions that an extraction gives it.
     pub preserve_metadata: bool,
     /// A deadline shared by the entries of a speculative copy. Explicit
     /// user requests retain their usual extraction limits.
@@ -304,6 +306,14 @@ fn plan_copy(
         } else {
             AppleDoubleChoice::default()
         },
+        // What a receiver copies elsewhere is as if it had been extracted
+        // there. A file that is opened from here is for this user.
+        access: if copy_options.preserve_metadata {
+            OutputAccess::Held
+        } else {
+            OutputAccess::Private
+        },
+        new_times: !copy_options.preserve_metadata,
         ..ExtractionOptions::default()
     };
     let plan = plan_with_apple_double(
@@ -392,8 +402,7 @@ impl Session {
         check: impl FnOnce(&Path) -> Result<(), ArchiveError>,
     ) -> Result<(TemporaryCopy, DownloadMarkOutcome), ArchiveError> {
         let selection = ExtractionSelection::ExactEntries(vec![entry]);
-        let (mut options, archive_path) = plan_copy(snapshot, entry, copy_options, cancel)?;
-        options.preserve_metadata = copy_options.preserve_metadata;
+        let (options, archive_path) = plan_copy(snapshot, entry, copy_options, cancel)?;
         check(&archive_path)?;
         let listed = snapshot
             .entry(entry)

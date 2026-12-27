@@ -7428,18 +7428,7 @@ impl ArchiveWorkspace {
         if scope == ExtractionScope::Selected && self.archive_selection_count() == 0 {
             return;
         }
-        if self
-            .document
-            .as_ref()
-            .is_some_and(|document| document.unresolved_names != 0)
-        {
-            self.queue_filename_placement(filename_review::PlacementAction::Extract {
-                scope,
-                keep_name,
-            });
-        } else {
-            self.ask_extraction_parent(scope, keep_name);
-        }
+        self.ask_extraction_parent(scope, keep_name);
     }
 
     /// Ask where the files go, unless the preset of this extraction says it.
@@ -13644,6 +13633,7 @@ impl ArchiveWorkspace {
         let mut background = None;
         let mut edit = false;
         let mut dismiss = false;
+        let mut choose_encoding = false;
         let mut conflict_step = extract_into::ConflictStep::Stay;
         let mut form_actions = extraction_form::FormActions::default();
         let mut window = egui::Window::new("Extract")
@@ -13739,6 +13729,9 @@ impl ArchiveWorkspace {
                         if ui.button("Copy destination").clicked() {
                             context.copy_text(extraction_report::destination_text(&target));
                         }
+                        if !report.guessed_names.is_empty() {
+                            choose_encoding = ui.button("Choose encoding…").clicked();
+                        }
                     });
                 }
                 ExtractionState::Finished(Err(error)) => {
@@ -13765,9 +13758,16 @@ impl ArchiveWorkspace {
                 }
             }
         });
-        if !running && (!visible || dismiss || form_actions.dismiss) {
+        if !running && (!visible || dismiss || choose_encoding || form_actions.dismiss) {
             self.close_extraction_sheet();
             context.request_repaint();
+        }
+        if choose_encoding {
+            self.begin_filename_review(
+                filename_review::ReviewPurpose::Interpretation,
+                filename_review::ReviewScope::Archive,
+                context,
+            );
         }
         if edit {
             self.extraction.state = ExtractionState::Editing;

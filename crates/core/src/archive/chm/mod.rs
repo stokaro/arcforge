@@ -27,7 +27,7 @@ const LZX: &str = "lzx";
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extract files with filesystem defaults. The format has no dates and no permissions.",
+    "Extract files as any new files. The format has no dates and no permissions.",
     &[EXTRACT_DEFAULT],
 );
 

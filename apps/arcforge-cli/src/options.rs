@@ -15,7 +15,7 @@ use arcforge_core::archive::preset::{
 use arcforge_core::archive::{
     ArchiveLimits, ArchiveSnapshot, CancellationToken, CommentChoice, ConversionFormat,
     DecoderMemory, EntryId, ExtractionOptions, FilenameChoice, FilenamePolicy, ListingFormat,
-    MAX_ARCHIVE_COMMENT_BYTES, Placement, Publication, StreamLimits, TraversalBudget,
+    MAX_ARCHIVE_COMMENT_BYTES, OutputAccess, Placement, Publication, StreamLimits, TraversalBudget,
     TraversalLimits, UpdateMode,
 };
 use arcforge_core::settings::{AppleDoublePolicy, ZipWriteProfile};
@@ -758,6 +758,9 @@ pub(crate) fn extract(extract: Extract) -> Result<ArchiveOptions, Usage> {
     extraction.flatten = extract.flat;
     extraction.skip_empty_folders = extract.skip_empty_folders;
     extraction.preserve_metadata = extract.preserve_metadata;
+    if extract.private {
+        extraction.access = OutputAccess::Private;
+    }
     extraction.leave_out_download_mark = extract.leave_out_download_mark;
     let preset = preset::PresetArguments::from(extract.preset);
     if preset.is_used() {
@@ -799,6 +802,10 @@ pub(crate) fn extract(extract: Extract) -> Result<ArchiveOptions, Usage> {
         options.extraction = ExtractionOptions {
             names: options.extraction.names,
             choices: std::mem::take(&mut options.extraction.choices),
+            access: options.extraction.access,
+            // The option of the command wins over the preset.
+            preserve_metadata: resolved.options.preserve_metadata
+                && options.extraction.access != OutputAccess::Private,
             ..resolved.options
         };
         filter.resolve(resolved.filter, false);
@@ -841,6 +848,7 @@ pub(crate) fn convert(convert: Convert) -> Result<ArchiveOptions, Usage> {
         conversion::Consent {
             allow_comment_loss: convert.allow_comment_loss,
             allow_encryption_loss: convert.allow_encryption_loss,
+            follow_links: convert.follow_links,
         },
     ));
     Ok(options)
