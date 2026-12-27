@@ -20,6 +20,8 @@ use crate::crates_io::{download, index_path};
 const VENDOR: &str = "vendor";
 const FORK_HOST: &str = "git+https://github.com/stokaro/";
 const PREFIX: &str = "arcforge-";
+/// A repository of stokaro that is not a copy: its crates have no upstream.
+const OWN: &str = "uturis";
 /// Copies that are known to be behind, by the start of their place, and the
 /// issue that brings them up to date. They do not fail the command.
 const PLANNED: &[(&str, u32)] = &[];
@@ -162,15 +164,19 @@ fn from_git(metadata: &Value) -> Result<Vec<Fork>> {
         let Some(repository) = source.strip_prefix(FORK_HOST) else {
             continue;
         };
+        let end = repository.find(['?', '#']).unwrap_or(repository.len());
+        let repository = &repository[..end];
+        if repository == OWN {
+            continue;
+        }
         let name = package["name"].as_str().ok_or("package has no name")?;
         let version = package["version"]
             .as_str()
             .ok_or("package has no version")?;
-        let end = repository.find(['?', '#']).unwrap_or(repository.len());
         forks.push(Fork {
             upstream: name.strip_prefix(PREFIX).unwrap_or(name).to_owned(),
             base: version.to_owned(),
-            place: format!("stokaro/{}", &repository[..end]),
+            place: format!("stokaro/{repository}"),
         });
     }
     Ok(forks)
@@ -244,6 +250,8 @@ mod tests {
         let metadata = serde_json::json!({"packages": [
             {"name": "arcforge-rars", "version": "0.13.6+arcforge",
              "source": "git+https://github.com/stokaro/rars?rev=62dd#62dd"},
+            {"name": "uturis-base", "version": "0.1.0",
+             "source": "git+https://github.com/stokaro/uturis?rev=4a28#4a28"},
             {"name": "serde", "version": "1.0.0",
              "source": "registry+https://github.com/rust-lang/crates.io-index"},
             {"name": "arcforge-core", "version": "0.2.0-dev", "source": null},
