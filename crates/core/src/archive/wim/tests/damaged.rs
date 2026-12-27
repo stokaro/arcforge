@@ -146,7 +146,10 @@ fn data_that_is_not_stored_is_named() {
     let folder = Folder::new();
     let snapshot = open(&folder.write("lost.wim", &bytes)).unwrap();
     let lost = entry(&snapshot, "lost.txt");
-    assert!(lost.warnings[0].contains("data is not in this file"), "{lost:?}");
+    assert!(
+        lost.warnings[0].contains("data is not in this file"),
+        "{lost:?}"
+    );
     assert_eq!(lost.container.size, None);
     let report = test(&snapshot, IntegrityMode::Test);
     // It can be in the WIM that this one is based on, so it is no damage.
