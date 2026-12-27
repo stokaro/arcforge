@@ -546,8 +546,10 @@ fn open_vague_part(
     let (offered, count) = (split_interpretation(&joined), joined.joined_parts());
     match open_joined(registry, joined, split, path, None, request) {
         Ok(snapshot) => {
-            // The other files do not repair an archive that is damaged.
+            // The other files do not repair an archive that is damaged, unless
+            // its list goes on in them.
             if let Ok(alone) = alone
+                && !goes_on(&alone, &snapshot)
                 && (snapshot.session.damage().is_some()
                     || alone.session.damage().is_none() && !lists_all(&snapshot))
             {
@@ -582,6 +584,13 @@ fn lists_all(snapshot: &ArchiveSnapshot) -> bool {
     session.damage().is_none()
         && !session.contents_in_doubt()
         && session.cautions().iter().all(has_end)
+}
+
+/// Whether `joined` has the entries of `alone` and more.
+fn goes_on(alone: &ArchiveSnapshot, joined: &ArchiveSnapshot) -> bool {
+    let mut names = alone.entries.iter().zip(&joined.entries);
+    alone.entries.len() < joined.entries.len()
+        && names.all(|(alone, joined)| alone.raw_name_hex == joined.raw_name_hex)
 }
 
 /// Whether the file has all of the archive. The first part of one can open as
@@ -629,7 +638,8 @@ fn is_complete(
                 EntryVerdict::Damaged { reason } => !is_stream || reason.contains(&early),
                 _ => false,
             });
-            Ok(!ends_early && report.archive_damage.is_none() && report.warnings.is_empty())
+            let has_more = ends_early || is_stream && !report.warnings.is_empty();
+            Ok(!has_more && report.archive_damage.is_none())
         }
         Err(ArchiveError::Cancelled) => Err(ArchiveError::Cancelled),
         // What cannot be tested has no sign of an early end.

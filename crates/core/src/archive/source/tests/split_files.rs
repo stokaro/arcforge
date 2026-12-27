@@ -255,6 +255,22 @@ fn a_damaged_file_among_others_stays_alone() {
     }
 }
 
+/// The first volume of a set lacks the next one, also when it is whole.
+#[test]
+fn the_parts_of_an_archive_with_another_problem_are_joined() {
+    let folder = Folder::new();
+    let locked = include_bytes!("../../../../../../tests/fixtures/arj/locked.arj");
+    let wanted = open(&folder.write("whole.arj", locked), &budget(), None).unwrap();
+    let names = ["w.aa", "w.ab", "w.ac"];
+    for (name, part) in names.iter().zip(locked.chunks(locked.len().div_ceil(3))) {
+        folder.write(name, part);
+    }
+    for name in names {
+        let doc = open(&folder.0.join(name), &budget(), None).unwrap();
+        assert_eq!(paths(&doc), paths(&wanted), "{name}");
+    }
+}
+
 /// A file with such a name and without a first part says nothing about parts.
 #[test]
 fn a_name_alone_is_no_reason_to_look_for_parts() {
