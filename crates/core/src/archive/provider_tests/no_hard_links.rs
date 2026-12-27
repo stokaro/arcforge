@@ -268,13 +268,13 @@ fn a_file_that_has_the_name_is_never_replaced_whatever_the_file_system_lacks() {
 }
 
 /// When one file of several cannot be published, the ones already
-/// published are removed again through what holds each: the stage's link,
-/// or an open handle for a file moved out of the stage. A publication
-/// holds at most 32 handles, so a file published past them is left where
-/// it is and named, never removed by a name that might no longer be its
-/// own (#84).
+/// published are removed again: through the stage's link, or for a file
+/// moved out of the stage through an open handle. A publication holds at
+/// most 32 handles, and past them a file is recognized by its length, time
+/// and ends. `many_parts_leave_again_where_there_are_no_hard_links` has the
+/// files that something else replaced.
 #[test]
-fn a_failed_publication_of_several_removes_only_the_files_it_holds() {
+fn a_failed_publication_of_several_leaves_none_of_them() {
     for lacks in MODES {
         let _lacking = test_file_system::lack(lacks);
         let file = TempArchive::new(b"");
@@ -292,22 +292,8 @@ fn a_failed_publication_of_several_removes_only_the_files_it_holds() {
         files[33].1 = files[0].1;
         let failed = staging.publish_all(&files);
         drop(staging);
-        if lacks == Lacks::Nothing {
-            assert_eq!(failed.unwrap_err(), ArchiveError::DestinationChanged);
-            holds_only(&file.directory, &["fixture.zip"], "linked");
-        } else {
-            let error = failed.unwrap_err().to_string();
-            assert!(
-                error.contains("could not be removed again") && error.contains("part.033"),
-                "{lacks:?}: {error}"
-            );
-            assert!(!error.contains("part.032"), "{lacks:?}: {error}");
-            holds_only(
-                &file.directory,
-                &["fixture.zip", "part.033"],
-                &format!("{lacks:?}"),
-            );
-        }
+        assert_eq!(failed.unwrap_err(), ArchiveError::DestinationChanged);
+        holds_only(&file.directory, &["fixture.zip"], &format!("{lacks:?}"));
     }
 }
 

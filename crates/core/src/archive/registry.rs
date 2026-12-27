@@ -2442,20 +2442,21 @@ pub fn revalidate_archive_with_progress(
     let mut request = super::source::OpenRequest::new(&snapshot.policy, limits, &budget);
     request.open_as = layer.map(|layer| layer.interpretation.id.as_str());
     request.progress = progress.clone();
-    request.in_place = snapshot
-        .origin
-        .as_ref()
-        .is_some_and(|origin| origin.source.in_place_set().is_some());
+    let numbered = layer.is_some_and(|layer| {
+        layer
+            .interpretation
+            .id
+            .starts_with(super::source::SPLIT_PREFIX)
+    });
+    request.in_place = numbered
+        && snapshot
+            .origin
+            .as_ref()
+            .is_some_and(|origin| origin.source.in_place_set().is_some());
     // An archive read from one file that now asks for others, as the last
     // file of a split ZIP does (#491), is another file. A set that asks
     // for a missing file still says which.
-    let one_file = snapshot.session.source_length().is_none()
-        && layer.is_none_or(|layer| {
-            !layer
-                .interpretation
-                .id
-                .starts_with(super::source::SPLIT_PREFIX)
-        });
+    let one_file = snapshot.session.source_length().is_none() && !numbered;
     let mut current = match builtin_registry().open_request(snapshot.path(), &request) {
         Ok(current) => current,
         Err(

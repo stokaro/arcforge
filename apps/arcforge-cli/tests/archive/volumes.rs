@@ -748,7 +748,10 @@ fn a_create_in_volumes_says_how_many_and_lists_them() {
     let volumes = &plan["data"]["plan"]["archives"][0]["volumes"];
     assert_eq!(volumes["count"], 4, "{plan}");
     assert!(
-        volumes["first"].as_str().unwrap().ends_with("payload.z01"),
+        volumes["first"]
+            .as_str()
+            .unwrap()
+            .ends_with("payload.bin.z01"),
         "{plan}"
     );
 }

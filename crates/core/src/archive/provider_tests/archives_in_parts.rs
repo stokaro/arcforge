@@ -1157,11 +1157,8 @@ fn a_new_set_opens_from_its_own_files() {
             &ArchiveLimits::default(),
             &CancellationToken::new(),
         );
-        assert_eq!(
-            again.unwrap().entries.len(),
-            snapshot.entries.len(),
-            "{name}"
-        );
+        let again = again.unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(again.entries.len(), snapshot.entries.len(), "{name}");
         // A change of a file that is read is noticed.
         let changed = fs::File::options().append(true).open(&volumes[1]).unwrap();
         (&changed).write_all(b"more").unwrap();
