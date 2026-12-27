@@ -214,6 +214,74 @@ fn missing_or_replaced_cabinets_never_supply_silent_empty_files() {
     ));
 }
 
+/// The disk is fine when a cabinet is missing, and nothing says that the installer is
+/// damaged.
+#[test]
+fn a_test_names_the_file_that_is_missing_beside_an_installer() {
+    for (bytes, name, data) in [
+        (EXTERNAL, "notes.cab", CAB),
+        (LOOSE, "Read me.txt", &b"Read me.\n"[..]),
+    ] {
+        let file = TempArchive::new(bytes);
+        let test = |doc: &ArchiveSnapshot| {
+            test_archive(
+                doc,
+                &Default::default(),
+                IntegrityMode::Test,
+                &StreamLimits::user_started(),
+                &CancellationToken::new(),
+                &mut |_| {},
+            )
+            .unwrap()
+        };
+        let report = test(&file.open());
+        assert_eq!((report.damaged, report.unreadable()), (0, 0), "{report:?}");
+        assert_eq!(report.outcome, TestOutcome::Unverified);
+        let files = report.missing_files();
+        assert_eq!(files, [(name, std::ffi::OsStr::new(name))]);
+        let missing = report
+            .problems()
+            .find(|entry| matches!(entry.verdict, EntryVerdict::MissingFile { .. }))
+            .unwrap();
+        assert!(
+            missing.verdict.reason().unwrap().contains(name),
+            "{missing:?}"
+        );
+
+        let chosen = file.directory.join("chosen-data");
+        fs::write(&chosen, data).unwrap();
+        let mut policy = SidecarPolicy::siblings_of(&file.path);
+        policy.approve(&SidecarReference::Stored(name.into()), chosen);
+        policy.approve(
+            &SidecarReference::Derived("other.cab".into()),
+            file.path.clone(),
+        );
+        let chosen = with_policy(&file, &policy).unwrap();
+        let report = test(&chosen);
+        assert_eq!(report.damaged, 0, "{report:?}");
+        assert!(report.missing_files().is_empty());
+        // The chosen file supplies the bytes. Compound storage does not
+        // authenticate them, so a successful read alone remains unverified.
+        let path = if bytes == EXTERNAL {
+            NOTES
+        } else {
+            "Files/Read me.txt"
+        };
+        assert_eq!(read(&chosen, path).unwrap(), b"Read me.\n");
+        let found = report
+            .entries
+            .iter()
+            .find(|entry| entry.name == path)
+            .unwrap();
+        assert!(
+            matches!(&found.verdict, EntryVerdict::Unsupported { reason }
+            if reason.contains("nothing in the archive checks")),
+            "{found:?}"
+        );
+        assert_eq!(policy.unused(), ["other.cab"], "nobody asked for it");
+    }
+}
+
 #[test]
 fn installer_payloads_obey_stream_output_limits_and_check_their_source() {
     let file = TempArchive::new(EMBEDDED);

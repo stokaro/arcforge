@@ -512,8 +512,11 @@ fn read_session(
         }
     }
     let (listing, entries) = Listing::new(images, &set, &mut decoding, (cancel, progress))?;
+    let mut missing = 0;
     if !set.is_partial() {
-        warnings.extend(without_base(&listing, &set, entries.len()));
+        set.check_bases(listing.data())?;
+        missing = without_data(&listing, &set, entries.len());
+        warnings.extend(without_base(missing));
     }
     warnings.extend(damage.iter().cloned());
     let revision = revision(&set);
@@ -535,6 +538,7 @@ fn read_session(
         kinds: entries.iter().map(|entry| entry.kind).collect(),
         listing,
         parts: parts.map(|(parts, _)| parts),
+        missing,
         opened_read,
         whole_file: selected.whole,
         xml,
@@ -552,20 +556,22 @@ fn read_session(
     Ok((contents, revision, session))
 }
 
-/// What to do about files whose data is not in the WIM.
-fn without_base(listing: &Listing, set: &WimSet, entries: usize) -> Option<String> {
-    let missing = (0..entries as super::EntryId)
+/// How many files have their data neither in the WIM nor in one that was chosen.
+fn without_data(listing: &Listing, set: &WimSet, entries: usize) -> u64 {
+    (0..entries as super::EntryId)
         .filter_map(|id| listing.dentry(listing.node(id).ok()?)?.data())
         .filter(|hash| set.find(hash).is_none())
-        .count();
+        .count() as u64
+}
+
+fn without_base(missing: u64) -> Option<String> {
     let files = match missing {
         0 => return None,
         1 => "1 file".into(),
         count => format!("{count} files"),
     };
     Some(format!(
-        "The data of {files} is not in this file. A WIM that was made with `--delta-from` has only what is new, and does not name the WIM that has the rest. Choose that one with `--sidecar {}=FILE` of `afc`.",
-        set::BASE
+        "The data of {files} is not in this file. A WIM that was made against another one has only what is new, and does not name the one that has the rest."
     ))
 }
 
@@ -681,17 +687,11 @@ fn facts(set: &WimSet, listing: &Listing, xml: &ImageXml) -> Vec<FormatDetail> {
     let header = &set.first().header;
     let solid = set.solids.first();
     let mut facts = Vec::new();
-    if let Some(bases) = set
-        .parts
-        .get(set.total.into()..)
-        .filter(|bases| !bases.is_empty())
-    {
+    if !set.bases.is_empty() {
+        let paths = set.bases.iter().map(|base| base.path().display());
         facts.push(FormatDetail::list(
             "Based on",
-            bases
-                .iter()
-                .map(|part| part.file.name().to_owned())
-                .collect(),
+            paths.map(|path| path.to_string()).collect(),
         ));
     }
     if set.total > 1 {

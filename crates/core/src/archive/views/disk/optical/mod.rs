@@ -12,7 +12,7 @@ mod udf;
 use super::super::index::{Index, Piece, Span, bad};
 use super::filesystem::{Problem, apart};
 use crate::archive::views::names::Shape;
-use crate::archive::{ArchiveError, EntryId, EntryKind, EntryLink, FormatDetail};
+use crate::archive::{ArchiveEntry, ArchiveError, EntryId, EntryKind, EntryLink, FormatDetail};
 use twins::Twins;
 
 pub(in crate::archive::views) const ISO: &str = "iso9660";
@@ -161,10 +161,30 @@ pub(super) fn others(
 pub(super) fn read(ix: &mut Index<'_>, whole: Span, format: &str) -> Result<(), ArchiveError> {
     let base = ix.disc_sector().unwrap_or(0);
     if format == UDF {
-        udf::read(ix, whole, base)
+        udf::read(ix, whole, base)?;
     } else {
-        read_iso(ix, whole, base)
+        read_iso(ix, whole, base)?;
     }
+    let given = |row: &ArchiveEntry| row.posix_permissions;
+    let mut modes = ix.rows_mut().iter().filter_map(given).peekable();
+    if modes.peek().is_some() && modes.all(|mode| mode & 0o222 == 0) {
+        let_the_owner_write(ix);
+    }
+    Ok(())
+}
+
+/// `mkisofs -r`, with which most discs of Linux systems are made, and the UDF of
+/// genisoimage record a disc on which nobody can write to anything. That says how
+/// the disc is used, and nothing about the files, so the owner of an extracted one
+/// may write to it. A single write permission shows that the others are meant.
+fn let_the_owner_write(ix: &mut Index<'_>) {
+    for row in ix.rows_mut() {
+        row.posix_permissions = row.posix_permissions.map(|mode| mode | 0o200);
+    }
+    ix.fact(
+        "Permissions",
+        "The disc gives nobody the permission to write. Extracted files get it for their owner.",
+    );
 }
 
 /// List the ISO tree, with the data of UDF for files that it has only a part
@@ -251,6 +271,13 @@ impl Item {
         };
         row.is_directory = self.kind == Kind::Directory;
         row.unix_mode = self.mode;
+        // A system without owners has no permissions either. UDF has a field for them
+        // all the same, and -1 for both numbers of the owner.
+        row.posix_permissions = self
+            .mode
+            .filter(|_| self.uid.is_some() || self.gid.is_some())
+            .filter(|_| matches!(self.kind, Kind::File | Kind::Directory))
+            .map(|mode| mode & 0o7777);
         if self.kind == Kind::Symlink {
             // The target is the entry's data, as on other Unix images.
             row.link = Some(EntryLink::Symbolic {

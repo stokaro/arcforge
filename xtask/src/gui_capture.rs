@@ -96,6 +96,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("82-open-as-alert", None),
     ("169-pdf-alert", None),
     ("86-missing-volume-alert", None),
+    ("190-missing-base-wim", None),
     ("96-split-zip-missing", None),
     ("97-split-zip-damaged", None),
     // Open Anyway lets the fixture open before the next scene closes it.
@@ -306,6 +307,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "82-open-as-alert"
             | "169-pdf-alert"
             | "86-missing-volume-alert"
+            | "190-missing-base-wim"
             | "96-split-zip-missing"
             | "97-split-zip-damaged"
             | "107-memory-open-alert"
@@ -4035,6 +4037,26 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     if scene == "169-pdf-alert" {
         return validate_pdf_alert_state(value);
     }
+    if scene == "190-missing-base-wim" {
+        let alert = &value["open_failure"];
+        let choose = if value["os"] == "windows" {
+            "Choose file…"
+        } else {
+            "Choose File…"
+        };
+        if value["archive_open"] != true
+            || value["archive_name"] != "Update.wim"
+            || value["files_without_data"] != 2
+            || alert["question"] != "The data of 2 files is not in “Update.wim”."
+            || !alert["detail"]
+                .as_str()
+                .is_some_and(|text| text.contains("another WIM") && text.contains("Info"))
+            || alert["actions"] != json!([choose])
+        {
+            return Err("the open WIM must offer a base for its two missing files".into());
+        }
+        return Ok(());
+    }
     if scene == "86-missing-volume-alert" {
         return validate_missing_volume_state(value);
     }
@@ -6679,6 +6701,7 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "82-open-as-alert"
             | "169-pdf-alert"
             | "86-missing-volume-alert"
+            | "190-missing-base-wim"
             | "96-split-zip-missing"
             | "97-split-zip-damaged"
             | "107-memory-open-alert"
@@ -10325,6 +10348,27 @@ mod tests {
                 "{pointer}"
             );
         }
+    }
+
+    #[test]
+    fn the_wim_must_stay_open_while_the_app_asks_for_its_base() {
+        let scene = "190-missing-base-wim";
+        let mut value = json!({
+            "os": "macos", "archive_open": true, "archive_name": "Update.wim",
+            "files_without_data": 2,
+            "open_failure": {
+                "actions": ["Choose File…"],
+                "question": "The data of 2 files is not in “Update.wim”.",
+                "detail": "Choose another WIM now or later in Info."
+            }
+        });
+        assert!(alert_scene(scene));
+        assert!(validate_alert_state(&value, scene).is_ok());
+        value["archive_open"] = json!(false);
+        assert!(validate_alert_state(&value, scene).is_err());
+        value["archive_open"] = json!(true);
+        value["open_failure"]["actions"] = json!([]);
+        assert!(validate_alert_state(&value, scene).is_err());
     }
 
     #[test]

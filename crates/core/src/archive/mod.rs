@@ -170,7 +170,7 @@ pub use clock::local_zone;
 pub use container::*;
 pub use conversion::*;
 pub use creation::*;
-pub use diagnosis::{OpenDiagnosis, OpenFailure, diagnose_open, diagnose_source};
+pub use diagnosis::{OpenDiagnosis, OpenFailure, diagnose_open, diagnose_opened, diagnose_source};
 pub use direct_mode::DirectMode;
 pub use editing::{
     ArchiveEdits, CopyPlan, MAX_ARCHIVE_COMMENT_BYTES, MAX_RAR_COMMENT_BYTES,
@@ -234,8 +234,8 @@ pub use registry::{
 pub use relocation::{MovedFile, move_file};
 pub use rewrite_metadata::*;
 pub use source::{
-    Detection, HostReader, HostStamp, HostStream, Interpretation, OpenRequest, SidecarPolicy,
-    SidecarReference, SourceLocation, TraversalBudget, TraversalLimits,
+    Detection, FileState, HostReader, HostStamp, HostStream, Interpretation, OpenRequest,
+    SidecarPolicy, SidecarReference, SourceLocation, TraversalBudget, TraversalLimits,
 };
 pub use split_join::{SplitReport, join_parts, split_file};
 pub use utf8::*;
@@ -607,6 +607,21 @@ impl ArchiveSnapshot {
     /// or the file it was copied from, changed since it was opened.
     pub fn check_backing(&self) -> Result<(), ArchiveError> {
         check_origin(self.origin.as_ref())
+    }
+
+    /// `error` of a read of this archive, or that the archive changed since it was
+    /// opened. What another program wrote into it reads as damage, or as if the
+    /// password were wrong, and the user could throw away a good archive.
+    pub(crate) fn or_changed(&self, error: ArchiveError) -> ArchiveError {
+        // A stream checks the files of the archive at its start and at its end.
+        error.after_a_look(|| {
+            let limits = StreamLimits::user_started();
+            self.check_backing()?;
+            let stream =
+                self.session
+                    .begin_stream(&self.policy, &limits, &CancellationToken::new())?;
+            stream.finish().map(drop)
+        })
     }
 
     /// Open a path only if it still names the published file this save kept.
@@ -1344,6 +1359,16 @@ pub enum ArchiveError {
     },
 }
 
+/// A file that has the data which some entries of an open archive lack (#1139).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MissingSource {
+    /// How many files lack their data.
+    pub files: u64,
+    /// The [`ArchiveError::MissingSidecar`] that opening one of them gives, with
+    /// the name that the user chooses the file under.
+    pub error: ArchiveError,
+}
+
 /// The files that [`ArchiveError::EarlierVolumes`] names in its text.
 const EARLIER_VOLUMES_NAMED: usize = 3;
 
@@ -1658,6 +1683,40 @@ impl fmt::Display for ArchiveError {
 }
 
 impl std::error::Error for ArchiveError {}
+
+impl ArchiveError {
+    /// Whether it can come from data that another program wrote into the archive.
+    fn is_about_the_data(&self) -> bool {
+        matches!(
+            self,
+            Self::Io(_)
+                | Self::InterpretationRequired { .. }
+                | Self::MissingSidecar { .. }
+                | Self::SidecarDenied { .. }
+                | Self::InvalidArchive(_)
+                | Self::Unsupported(_)
+                | Self::UnsupportedLayout(_)
+                | Self::WrongPassword { .. }
+                | Self::DamagedOrEncrypted { .. }
+        )
+    }
+}
+
+impl ArchiveError {
+    /// This error of a read, after a second `look` at the file. Another program can have
+    /// changed the file meanwhile. When the look fails as the read did, a disk or a
+    /// connection is the reason, and nothing says that the archive is damaged.
+    fn after_a_look(self, look: impl FnOnce() -> Result<(), Self>) -> Self {
+        if !self.is_about_the_data() {
+            return self;
+        }
+        match look() {
+            Err(Self::SourceChanged) => Self::SourceChanged,
+            Err(lost @ Self::Io(_)) if !matches!(self, Self::Io(_)) => lost,
+            _ => self,
+        }
+    }
+}
 
 /// Whether a decoder refused the data, which is then damaged. The LZMA decoder
 /// reports data that breaks its rules as an error of no kind. A refusal of

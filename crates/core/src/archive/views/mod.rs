@@ -27,6 +27,8 @@ use index::{Index, Span};
 use std::sync::Arc;
 
 pub(super) const PROVIDER: &str = "object-views-rs";
+/// The data behind a program.
+pub(super) const OVERLAY: &str = "Overlay.bin";
 const PE: &str = "pe";
 const OBJECT: &str = "object-files";
 const QUAKE: &str = "quake-pak";

@@ -478,3 +478,47 @@ fn a_hybrid_image_of_macos_opens_as_each_of_its_volumes() {
         b"Read the field notes.\n"
     );
 }
+
+/// A file can change between two reads of its first bytes. A size that was checked in
+/// one of them is no size for the other: a shift by it ended the program.
+#[cfg(unix)]
+#[test]
+fn a_size_is_checked_again_when_it_is_read_again() {
+    use crate::archive::OpenProgressSink;
+    use std::os::unix::fs::FileExt as _;
+    let qcow = include_bytes!("../../../../../../tests/fixtures/disk/linked/zlib.qcow2.gz");
+    let exfat = include_bytes!("../../../../../../tests/fixtures/disk/exfat.img.gz");
+    for (name, data, at, changed) in [
+        ("zlib.qcow2", image(qcow), 20, &[0, 0, 0, 0][..]),
+        ("exfat.img", image(exfat), 108, &[0xff, 0xff]),
+    ] {
+        let folder = Folder::new();
+        let path = folder.write(name, &data);
+        open(&path, &budget(), None).unwrap();
+        for nth in 0..16 {
+            fs::write(&path, &data).unwrap();
+            let file = fs::File::options().write(true).open(&path).unwrap();
+            // The clock of some file systems has long steps.
+            let old = std::time::SystemTime::now() - Duration::from_secs(1000);
+            file.set_modified(old).unwrap();
+            let reads = Arc::new(AtomicUsize::new(0));
+            let (policy, limits) = (FilenamePolicy::default(), ArchiveLimits::default());
+            let budget = budget();
+            let mut request = OpenRequest::new(&policy, &limits, &budget);
+            let counted = Arc::clone(&reads);
+            request.progress = OpenProgressSink::every_report(move |_| {
+                if counted.fetch_add(1, Ordering::Relaxed) == nth {
+                    file.write_all_at(changed, at).unwrap();
+                }
+            });
+            let opened = builtin_registry()
+                .open_request(&path, &request)
+                .map(|doc| doc.entries.len());
+            if reads.load(Ordering::Relaxed) > nth {
+                assert_eq!(opened, Err(ArchiveError::SourceChanged), "{name}: {nth}");
+            } else {
+                assert!(nth > 1, "{name}");
+            }
+        }
+    }
+}

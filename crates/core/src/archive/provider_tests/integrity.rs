@@ -29,6 +29,7 @@ fn results(report: &TestReport) -> Vec<(&str, &str)> {
                 EntryVerdict::Unsupported { .. } => "unsupported",
                 EntryVerdict::Skipped { .. } => "skipped",
                 EntryVerdict::Unreadable { .. } => "unreadable",
+                EntryVerdict::MissingFile { .. } => "missing file",
                 EntryVerdict::NotTested => "not tested",
             };
             (entry.name.as_str(), result)

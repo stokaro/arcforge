@@ -1897,53 +1897,58 @@ const fn image(
     }
 }
 
-const VOLUME_OPERATIONS: &[OperationRecord] = &[
-    offered(
-        O::Detect,
-        S::Partial,
-        DISK_PROVIDER,
-        "Read boot data or a superblock inside the selected window.",
-    ),
-    offered(
-        O::List,
-        S::Partial,
-        DISK_PROVIDER,
-        "List files and folders, and on NTFS and ext also links and special files. An item that cannot be read is marked.",
-    ),
-    offered(
-        O::Metadata,
-        S::Partial,
-        DISK_PROVIDER,
-        "Report the entry location, logical length, file attributes and modification time where available.",
-    ),
-    offered(
-        O::ReadStream,
-        S::Partial,
-        DISK_PROVIDER,
-        "Follow allocated ranges and produce zeros for logical holes within the output limit.",
-    ),
-    offered(
-        O::RawExtract,
-        S::Partial,
-        DISK_PROVIDER,
-        "Use the common extraction plan and link policy. Keep device nodes and privileged modes off the host.",
-    ),
-    not_offered(
-        O::TransformedExport,
-        S::Unsupported,
-        &[],
-        "Read the original file contents.",
-    ),
-    offered(
-        O::Test,
-        S::Partial,
-        DISK_PROVIDER,
-        "Validate referenced metadata and allocation. File contents have no independent checksum.",
-    ),
-    not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
-    not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
-    not_offered(O::Repair, S::Unsupported, &[], REPAIR),
-];
+/// The operations on a volume, with what Test checks.
+const fn volume_operations(test: &'static str) -> [OperationRecord; 10] {
+    [
+        offered(
+            O::Detect,
+            S::Partial,
+            DISK_PROVIDER,
+            "Read boot data or a superblock inside the selected window.",
+        ),
+        offered(
+            O::List,
+            S::Partial,
+            DISK_PROVIDER,
+            "List files and folders, and on NTFS and the file systems of Unix also links and special files. An item that cannot be read is marked.",
+        ),
+        offered(
+            O::Metadata,
+            S::Partial,
+            DISK_PROVIDER,
+            "Report the entry location, logical length, file attributes and modification time where available.",
+        ),
+        offered(
+            O::ReadStream,
+            S::Partial,
+            DISK_PROVIDER,
+            "Follow allocated ranges and produce zeros for logical holes within the output limit.",
+        ),
+        offered(
+            O::RawExtract,
+            S::Partial,
+            DISK_PROVIDER,
+            "Use the common extraction plan and link policy. Keep device nodes and privileged modes off the host.",
+        ),
+        not_offered(
+            O::TransformedExport,
+            S::Unsupported,
+            &[],
+            "Read the original file contents.",
+        ),
+        offered(O::Test, S::Partial, DISK_PROVIDER, test),
+        not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+        not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+        not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+    ]
+}
+
+const VOLUME_OPERATIONS: &[OperationRecord] = &volume_operations(
+    "Validate referenced metadata and allocation. File contents have no independent checksum.",
+);
+const BTRFS_OPERATIONS: &[OperationRecord] = &volume_operations(
+    "Validate referenced metadata and check the data with the checksums of the volume, but for files that have none.",
+);
 
 const COMPRESSED_VOLUME_OPERATIONS: &[OperationRecord] = &[
     offered(
@@ -2218,6 +2223,16 @@ const VOLUME_RANGES: &[CodecRecord] = &[package_codec(
     "File data from a volume, including logical zeros where supported.",
 )];
 
+const BTRFS_CODECS: &[CodecRecord] = &[
+    package_codec(
+        "stored",
+        "Data that is not compressed, small files in the metadata, and logical zeros.",
+    ),
+    package_codec("deflate", "Extents that are compressed with zlib."),
+    package_codec("lzo", "LZO1X, a sector at a time."),
+    package_codec("zstd", "Zstandard frames."),
+];
+
 const DISC_OPERATIONS: &[OperationRecord] = &[
     offered(
         O::Detect,
@@ -2276,6 +2291,21 @@ const SIDECAR_FEATURES: &[FeatureRecord] = &[
         S::Partial,
         &[],
         "Read the files that a descriptor, a segment table or the image itself names, beside the selected file.",
+    ),
+    OBJECT_FEATURES[4],
+    OBJECT_FEATURES[5],
+];
+
+/// A volume group, or a volume over several devices, on partitions of one disk.
+const PARTITION_SET_FEATURES: &[FeatureRecord] = &[
+    OBJECT_FEATURES[0],
+    OBJECT_FEATURES[1],
+    OBJECT_FEATURES[2],
+    feature(
+        F::Volumes,
+        S::Partial,
+        &[],
+        "Read the other partitions of the same disk image that belong to it.",
     ),
     OBJECT_FEATURES[4],
     OBJECT_FEATURES[5],
@@ -3287,7 +3317,7 @@ const OBJECT_FEATURES: &[FeatureRecord] = &[
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does.",
+        "Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does.",
     ),
 ];
 
@@ -5627,6 +5657,37 @@ pub const RECORDS: &[FormatRecord] = &[
         &["ext4"],
         "Read as ext3, with extents, inline data, clusters, large and indexed folders, and checksums of the metadata. Encrypted files are marked. An unknown feature that changes how files are read is named. See [Disk images](disk-images.md#ext2-ext3-and-ext4-1097).",
     ),
+    volume(
+        "xfs",
+        "XFS volume",
+        27,
+        &[],
+        "Versions 4 and 5, with checksums of the metadata on version 5. Folders and extents in all their forms, holes, shared extents and extended attributes. The log is not replayed: a volume that was not unmounted cleanly opens with a warning. Files in the area for real time are marked. See [Disk images](disk-images.md#xfs-1143).",
+    ),
+    FormatRecord {
+        codecs: BTRFS_CODECS,
+        features: PARTITION_SET_FEATURES,
+        operations: BTRFS_OPERATIONS,
+        ..volume(
+            "btrfs",
+            "Btrfs volume",
+            27,
+            &[],
+            "The subvolume that Linux mounts, with the subvolumes and snapshots in it as folders. All checksums, compressed files and all profiles. A volume over several devices opens when they are partitions of one image. The log is not replayed. See [Disk images](disk-images.md#btrfs-1144).",
+        )
+    },
+    FormatRecord {
+        codecs: BTRFS_CODECS,
+        features: PARTITION_SET_FEATURES,
+        operations: BTRFS_OPERATIONS,
+        ..volume(
+            "btrfs-subvolumes",
+            "Btrfs subvolumes",
+            27,
+            &[],
+            "Choose this view in Open As on a Btrfs volume that shows one subvolume. It has all of them in their folders. See [Disk images](disk-images.md#btrfs-1144).",
+        )
+    },
     FormatRecord {
         operations: HFS_OPERATIONS,
         features: APPLE_VOLUME_FEATURES,
@@ -5683,6 +5744,15 @@ pub const RECORDS: &[FormatRecord] = &[
             28,
             &[],
             "Choose this view in Open As on an APFS container with snapshots. Each snapshot is an image that opens with its files of that time. See [Disk images](disk-images.md#apfs-snapshots-979).",
+        )
+    },
+    FormatRecord {
+        features: PARTITION_SET_FEATURES,
+        ..partition(
+            "lvm",
+            "LVM physical volume",
+            &[],
+            "Each logical volume is an entry that opens. Linear and striped volumes, mirrors, RAID of each level, thin volumes, snapshots, and volumes with a cache that writes through. The other physical volumes of the group can be partitions of the same image; a volume that needs one that is missing is marked. Mirrors and RAID 1 and 10 need one complete copy, and RAID 4, 5 and 6 all of the data. See [Disk images](disk-images.md#volume-groups-of-lvm-1143).",
         )
     },
     FormatRecord {

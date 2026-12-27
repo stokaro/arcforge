@@ -970,6 +970,25 @@ fn export_entry_to(
     progress: &mut dyn FnMut(StreamProgress),
     warnings: &mut Vec<String>,
 ) -> Result<StreamedEntry, ArchiveError> {
+    export_checked(
+        (snapshot, entry, view_revision),
+        (destination, replaces),
+        limits,
+        cancel,
+        progress,
+        warnings,
+    )
+    .map_err(|error| snapshot.or_changed(error))
+}
+
+fn export_checked(
+    (snapshot, entry, view_revision): (&ArchiveSnapshot, EntryId, &str),
+    (destination, replaces): (EntryExportTarget<'_>, Option<Handle>),
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(StreamProgress),
+    warnings: &mut Vec<String>,
+) -> Result<StreamedEntry, ArchiveError> {
     let started = Instant::now();
     cancel.check()?;
     verify_view_revision(snapshot, view_revision)?;
@@ -4103,7 +4122,8 @@ impl ExistingRoot {
 /// The opened archive's identity. Replace and Keep Newer never take the name
 /// of the archive being read, which an Extract Here next to it could reach.
 fn source_identity(snapshot: &ArchiveSnapshot) -> Result<Handle, ArchiveError> {
-    super::source::identity_at(snapshot.path()).map_err(|_| ArchiveError::SourceChanged)
+    let path = snapshot.path();
+    super::source::identity_at(path).map_err(|error| super::source::look_failed(path, true, error))
 }
 
 /// Keep the opened archive pinned. Its other files, and those of the archives
@@ -5171,7 +5191,7 @@ fn extract_selected<'s>(
         report.contents_in_doubt = doubt;
         report.warnings.extend(report.archive_damage.clone());
     }
-    if let Err(error) = operation {
+    if let Err(error) = operation.map_err(|error| snapshot.or_changed(error)) {
         report.status = if error == ArchiveError::Cancelled {
             ExtractionStatus::Cancelled
         } else {

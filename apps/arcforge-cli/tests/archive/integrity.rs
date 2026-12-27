@@ -567,3 +567,55 @@ fn data_behind_a_compressed_file_is_a_warning() {
         );
     }
 }
+
+#[test]
+fn a_missing_cabinet_is_named_and_the_installer_is_not_called_unreadable() {
+    let fixture = Fixture::new();
+    let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/compound");
+    let installer = fixture.0.join("Files.msi");
+    fs::copy(samples.join("external.msi"), &installer).unwrap();
+    let output = cli("test", &installer, &[]);
+    assert_eq!(output.status.code(), Some(11), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("Missing file\tentry "), "{text}");
+    assert!(text.contains("Not verified: "), "{text}");
+    assert!(
+        !text.contains("nreadable") && !text.contains("amaged"),
+        "{text}"
+    );
+    let hint = String::from_utf8(output.stderr).unwrap();
+    assert!(hint.contains("--sidecar notes.cab=PATH"), "{hint}");
+    assert_eq!(hint.matches("--sidecar").count(), 1, "{hint}");
+
+    let output = cli("test", &installer, &["--json"]);
+    assert_eq!(output.status.code(), Some(11), "{output:?}");
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let entries = value["data"]["report"]["entries"].as_array().unwrap();
+    let missing: Vec<_> = entries
+        .iter()
+        .filter(|entry| entry["result"] == "missing_file")
+        .collect();
+    assert_eq!(missing.len(), 2, "{value}");
+    assert_eq!(missing[0]["file"], "notes.cab");
+    assert_eq!(missing[0]["needs"], "cabinet");
+
+    let elsewhere = fixture.0.join("data");
+    fs::copy(samples.join("notes.cab"), &elsewhere).unwrap();
+    let given = format!("notes.cab={}", elsewhere.display());
+    let output = cli("test", &installer, &["--sidecar", &given]);
+    // The tables of an installer have no checksums, so all of it is never verified.
+    assert_eq!(output.status.code(), Some(11), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(!text.contains("Missing file"), "{text}");
+    for file in ["Read me.txt", "Guide.txt"] {
+        assert!(
+            text.lines().any(|line| {
+                line.starts_with("Unsupported\t")
+                    && line.contains(file)
+                    && line.contains("nothing in the archive checks")
+            }),
+            "{text}"
+        );
+    }
+    assert!(output.stderr.is_empty(), "{:?}", output.stderr);
+}

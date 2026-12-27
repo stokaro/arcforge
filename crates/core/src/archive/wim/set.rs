@@ -63,6 +63,9 @@ pub(super) struct WimSet {
     pub images: Vec<(usize, Record)>,
     /// Problems that did not keep the rest from being read.
     pub damage: Vec<String>,
+    /// The files that the user chose for the image to be based on, as `parts` has
+    /// them after its own.
+    pub bases: Vec<Arc<PartFile>>,
 }
 
 pub(super) fn hex(hash: &[u8]) -> String {
@@ -85,6 +88,47 @@ impl WimSet {
 
     pub(super) fn find(&self, hash: &Sha1Hash) -> Option<usize> {
         self.by_hash.get(hash).map(|index| *index as usize)
+    }
+
+    /// The error for data that is in none of the files, which another file can have.
+    /// It names what the user can choose that one under.
+    pub(super) fn needs_base(&self) -> ArchiveError {
+        let number = u16::try_from(self.bases.len()).unwrap_or(u16::MAX);
+        let name = base_name(number.saturating_add(1));
+        ArchiveError::MissingSidecar {
+            kind: SidecarKind::BaseWim.label(),
+            reference: name.to_string_lossy().into_owned(),
+            searched: Vec::new(),
+            native: Box::new(name),
+        }
+    }
+
+    /// Whether a file that was chosen has none of the `used` data while some is still
+    /// missing: it is the wrong one.
+    pub(super) fn check_bases(
+        &self,
+        used: impl Iterator<Item = Sha1Hash>,
+    ) -> Result<(), ArchiveError> {
+        let own = usize::from(self.total);
+        let (mut missing, mut from) = (false, vec![false; self.bases.len()]);
+        for hash in used {
+            match self.find(&hash) {
+                None => missing = true,
+                Some(index) => {
+                    let part = self.part_of(&self.blobs[index]);
+                    if let Some(from) = part.checked_sub(own).and_then(|base| from.get_mut(base)) {
+                        *from = true;
+                    }
+                }
+            }
+        }
+        let wrong = from.iter().position(|has| !has).filter(|_| missing);
+        let refusal = wrong.and_then(|base| {
+            self.bases[base].refused_choice(
+                "has none of the data that the archive leaves out, so it is not the one that the archive is based on",
+            )
+        });
+        refusal.map_or(Ok(()), Err)
     }
 
     fn coding(&self, part: usize) -> (Codec, u32) {
@@ -401,10 +445,12 @@ fn join_parts(
     Ok(joined)
 }
 
-/// The name that a file is chosen under when an image is based on it. A WIM of
-/// `wimlib-imagex capture --delta-from` has only what is new, and does not say
-/// where the rest is.
-pub(super) const BASE: &str = "base.wim";
+/// The name that file `number` from 1 is chosen under when an image is based on it.
+/// A WIM of `wimlib-imagex capture --delta-from` has only what is new, and does not
+/// say where the rest is.
+fn base_name(number: u16) -> OsString {
+    part_name("base".as_ref(), Some("wim".as_ref()), number)
+}
 
 /// The file as it was chosen, for an error, and what it is.
 type Base = (Arc<PartFile>, WimFile, Header);
@@ -428,14 +474,14 @@ fn bases(
     let mut chain = vec![access.selected];
     let mut bases = Vec::new();
     for number in 1..=u16::MAX {
-        let name = part_name("base".as_ref(), Some("wim".as_ref()), number);
+        let name = base_name(number);
         let shown = name.to_string_lossy().into_owned();
         let reference = SidecarReference::Derived(name);
         if (parts.resolver().policy().chosen_path(&reference)).is_none() {
             break;
         }
         cancel.check()?;
-        let file = parts.resolve(SidecarKind::BackingFile, reference, &chain, &access.budget)?;
+        let file = parts.resolve(SidecarKind::BaseWim, reference, &chain, &access.budget)?;
         let wim = part_cabinet(Arc::clone(&file), &shown);
         let header =
             read_header(&wim).map_err(|error| refused(&file, "is not a WIM file", error))?;
@@ -477,6 +523,7 @@ pub(super) fn open(
         solids: Vec::new(),
         images: Vec::new(),
         damage: Vec::new(),
+        bases: Vec::with_capacity(bases.len()),
     };
     let cancel = || opening.cancel.check();
     let own = files.len();
@@ -487,6 +534,7 @@ pub(super) fn open(
         let part = own + number;
         read_part(&mut set, part, file, header, opening, decoding, &cancel)
             .map_err(|error| refused(&chosen, "is damaged", error))?;
+        set.bases.push(chosen);
     }
     // Only the data of a base counts, and not the images in it.
     set.images.retain(|(part, _)| *part < usize::from(total));

@@ -17,6 +17,7 @@ use std::time::Duration;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+use super::super::diagnosis::program_kind;
 use super::super::registry::{
     ArchiveContents, ArchivePlacement, OpenedArchive, ProviderRegistry, ProviderSource,
     RegisteredProvider, refuse_encrypted, snapshot_id, unrecognized, validate_entry_ids,
@@ -24,6 +25,8 @@ use super::super::registry::{
 use super::super::source_files::SourceFiles;
 use super::super::stream::{STREAM_PROVIDER, StreamFailure, StreamFormat};
 use super::super::temporary::TemporaryCopy;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+use super::super::views;
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot,
     DecoderMemory, EntryId, EntryKind, EntryVerdict, FilenamePolicy, IntegrityMode, OpenPhase,
@@ -34,7 +37,7 @@ use super::detect::{CABINET, Confidence, Route};
 use tar::volumes::Ending;
 
 use super::{
-    Detection, FileKey, HostFile, Interpretation, ReadMeter, ReadSource, SidecarAccess,
+    Detection, FileKey, FileState, HostFile, Interpretation, ReadMeter, ReadSource, SidecarAccess,
     SidecarPolicy, SidecarResolver, SourceCursor, SourceIdentity, SourceLayer, SourceSlice,
     SpoolWriter, TraversalBudget, TraversalLimits, detect,
 };
@@ -91,6 +94,9 @@ pub struct OpenRequest<'a> {
     /// joined. ArcForge just wrote them, so no other reading of the selected
     /// file is looked for.
     pub(in crate::archive) in_place: bool,
+    /// The file when an earlier look at it began, for an open that follows it. A file
+    /// that is another one since is refused with [`ArchiveError::SourceChanged`].
+    pub since: Option<FileState>,
 }
 
 impl<'a> OpenRequest<'a> {
@@ -113,6 +119,7 @@ impl<'a> OpenRequest<'a> {
             default_limits: false,
             lent_copy: 0,
             in_place: false,
+            since: None,
         }
     }
 
@@ -222,12 +229,27 @@ pub(in crate::archive) fn open_host(
         .policy
         .validate()
         .map_err(ArchiveError::Unsupported)?;
-    let metadata = std::fs::metadata(path)?;
+    let metadata = match std::fs::metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if request.since.is_some() => return Err(super::look_failed(path, true, error)),
+        Err(error) => return Err(error.into()),
+    };
+    let state = FileState::new(path, &metadata);
+    if let Some(since) = &request.since
+        && (!metadata.is_file() || since != &state)
+    {
+        return Err(ArchiveError::SourceChanged);
+    }
     if !metadata.is_file() {
         return Err(ArchiveError::Unsupported(
             "source is not a regular file".into(),
         ));
     }
+    let budget = request.budget.for_open();
+    let request = &OpenRequest {
+        budget: &budget,
+        ..request.clone()
+    };
     // The snapshot counts everything the open read: detection, a private
     // copy and, for a split, the readings tried.
     let before = request.budget.usage().read_bytes;
@@ -236,7 +258,14 @@ pub(in crate::archive) fn open_host(
     let snapshot = match super::SplitName::of(path) {
         Some(split) => open_named_part(registry, path, &split, request),
         None => open_file(registry, path, request),
-    }?;
+    }
+    .and_then(|snapshot| {
+        // A list of what is left of a cut file can look like the whole one.
+        state.check()?;
+        request.budget.check_beside()?;
+        Ok(snapshot)
+    })
+    .map_err(|error| request.budget.or_changed(state.or_changed(error)))?;
     let read = request.budget.usage().read_bytes.saturating_sub(before);
     Ok(snapshot.with_opened_read(read))
 }
@@ -457,8 +486,9 @@ fn open_named_part(
     if let Some(None) = chosen {
         // An interpretation of the file itself: nothing is joined.
         let snapshot = open_file(registry, path, request)?;
-        let offered = match super::split::open_split(path, split, request.sidecars, request.budget)
-        {
+        let (joined, neighbors) = look_for_parts(path, split, request);
+        request.budget.forget_beside(neighbors);
+        let offered = match joined {
             Ok(joined) => (joined.joined_parts() > 1).then(|| split_interpretation(&joined)),
             Err(ArchiveError::Cancelled) => return Err(ArchiveError::Cancelled),
             Err(_) => None,
@@ -481,7 +511,16 @@ fn open_named_part(
         );
     }
     let Some(Some(inner)) = chosen else {
-        return open_part_or_file(registry, path, split, request);
+        let (joined, neighbors) = look_for_parts(path, split, request);
+        let snapshot = open_part_or_file(registry, path, split, joined, request)?;
+        let layers = snapshot.location.as_ref().map(|location| &location.layers);
+        let is_joined = layers
+            .and_then(|layers| layers.last())
+            .is_some_and(|layer| layer.interpretation.id.starts_with(SPLIT_PREFIX));
+        if !is_joined {
+            request.budget.forget_beside(neighbors);
+        }
+        return Ok(snapshot);
     };
     let joined = super::split::open_split(path, split, request.sidecars, request.budget)?;
     let snapshot = open_joined(registry, joined, split, path, inner, request)?;
@@ -489,6 +528,22 @@ fn open_named_part(
     Ok(alone
         .into_iter()
         .fold(snapshot, |snapshot, choice| offer(snapshot, Some(choice))))
+}
+
+/// Find the files whose names belong to one set with `path`. The result has their
+/// places among the files that the budget remembers. They may change when the file
+/// opens alone.
+fn look_for_parts(
+    path: &Path,
+    split: &super::SplitName,
+    request: &OpenRequest<'_>,
+) -> (
+    Result<super::JoinedSource, ArchiveError>,
+    std::ops::Range<usize>,
+) {
+    let first = request.budget.count_beside();
+    let joined = super::split::open_split(path, split, request.sidecars, request.budget);
+    (joined, first..request.budget.count_beside())
 }
 
 /// Open a file whose name is one of a set. Archives of one day each and the
@@ -499,9 +554,10 @@ fn open_part_or_file(
     registry: &ProviderRegistry,
     path: &Path,
     split: &super::SplitName,
+    joined: Result<super::JoinedSource, ArchiveError>,
     request: &OpenRequest<'_>,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
-    let joined = match super::split::open_split(path, split, request.sidecars, request.budget) {
+    let joined = match joined {
         Err(ArchiveError::Cancelled) => return Err(ArchiveError::Cancelled),
         joined => joined,
     };
@@ -525,11 +581,18 @@ fn open_part_or_file(
     let aside = |path: &Path| {
         let budget = request.default_limits.then(|| {
             let limits = request.budget.limits().clone();
-            TraversalBudget::new(limits, request.budget.cancellation())
+            TraversalBudget::new(limits, request.budget.cancellation()).for_open()
         });
         let mut request = request.clone();
         request.budget = budget.as_ref().unwrap_or(request.budget);
-        open_file(registry, path, &request)
+        let opened = open_file(registry, path, &request);
+        // The files that this one needs are not among those of the open then.
+        match &budget {
+            Some(budget) => opened
+                .and_then(|snapshot| budget.check_beside().map(|()| snapshot))
+                .map_err(|error| budget.or_changed(error)),
+            None => opened,
+        }
     };
     let alone = match aside(path) {
         // A limit of the open does not hold the copy of joined parts.
@@ -570,12 +633,21 @@ fn open_part_or_file(
     if let Some(missing) = missing_end {
         return Err(missing);
     }
+    let mut lengths = joined.parts().files().into_iter().map(|file| file.len());
+    let length = lengths.next();
+    let is_even = lengths.all(|other| Some(other) == length);
     match open_joined(registry, joined, split, path, None, request) {
         Ok(mut snapshot) => {
             if let Some(Ok(alone)) = alone
                 && !part.belongs(&alone, &snapshot)
             {
                 return Ok(offer(beside_others(alone, count), Some(offered)));
+            }
+            // The last part is shorter than the others in nearly every set.
+            if is_even && !shows_its_end(&snapshot) {
+                snapshot.warnings.push(format!(
+                    "All {count} parts have the same length, so parts can be missing at the end. The archive does not say where it ends."
+                ));
             }
             if end == End::Unknown {
                 snapshot.warnings.push(
@@ -645,6 +717,14 @@ fn without_a_part(
     }
 }
 
+/// Whether an archive that opened from joined parts has its end in them, as far
+/// as opening it shows.
+fn shows_its_end(joined: &ArchiveSnapshot) -> bool {
+    let cautions = joined.session.cautions();
+    let is_open = joined.capabilities().provider == STREAM_PROVIDER && !Part::has_index(joined);
+    lists_all(joined) && !is_open && !cautions.iter().any(|caution| caution == tar::NO_END_MARKER)
+}
+
 /// The bytes of a part can start as a split ZIP does. Its files have other
 /// names.
 fn looks_like_a_split_zip(error: &ArchiveError) -> bool {
@@ -709,8 +789,24 @@ impl Part {
         }
     }
 
-    /// The format of the compressed file that starts at `at`.
-    fn stream(joined: &super::JoinedSource, at: u64) -> Result<Option<StreamFormat>, ArchiveError> {
+    /// Whether the file is a program with other data behind it.
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
+    fn has_data_behind(alone: &ArchiveSnapshot) -> bool {
+        alone.capabilities().provider == views::PROVIDER
+            && alone
+                .entries
+                .iter()
+                .any(|entry| entry.name.display == views::OVERLAY)
+    }
+
+    // Unpacker Free has no program resource view to mistake for an installer.
+    #[cfg(arcforge_variant = "unpacker-free")]
+    fn has_data_behind(_: &ArchiveSnapshot) -> bool {
+        false
+    }
+
+    /// The first bytes from `at` on.
+    fn start(joined: &super::JoinedSource, at: u64) -> Result<Vec<u8>, ArchiveError> {
         let mut head = vec![0; super::detect::PROBE_BYTES];
         let mut filled = 0;
         while filled < head.len() {
@@ -719,7 +815,13 @@ impl Part {
                 count => filled += count,
             }
         }
-        Ok(StreamFormat::detect("", &head[..filled]))
+        head.truncate(filled);
+        Ok(head)
+    }
+
+    /// The format of the compressed file that starts at `at`.
+    fn stream(joined: &super::JoinedSource, at: u64) -> Result<Option<StreamFormat>, ArchiveError> {
+        Ok(StreamFormat::detect("", &Self::start(joined, at)?))
     }
 
     /// Where the archive ends that this file opens as.
@@ -736,6 +838,16 @@ impl Part {
             STREAM_PROVIDER => return self.end_of_stream(alone, joined, request),
             provider if Self::WITH_END.contains(&provider) => return Ok(End::Here),
             _ => {}
+        }
+        // An installer has its files behind the program, and the rest of them can
+        // be in the next file. That one can be a program of its own.
+        if Self::has_data_behind(alone) {
+            let next = Self::start(joined, self.start + self.length)?;
+            return Ok(if program_kind(&next).is_some() {
+                End::Here
+            } else {
+                End::Further
+            });
         }
         let end = alone
             .entries
@@ -928,6 +1040,12 @@ impl Part {
         };
         let is_damaged = |snapshot: &ArchiveSnapshot| snapshot.session.damage().is_some();
         if self.index == 0 {
+            // An installer lists its files, and the program its own parts.
+            if Self::has_data_behind(alone)
+                && alone.capabilities().format.id != joined.capabilities().format.id
+            {
+                return lists_all(joined);
+            }
             // The other files do not repair an archive that is damaged and has
             // its end in this one.
             let adds_nothing = same_entries(alone, joined)
@@ -1024,7 +1142,7 @@ fn ends_in_the_file(alone: &ArchiveSnapshot) -> bool {
 
 /// Whether the compressed stream that opened from the file alone, named as
 /// part `split.index` of a split, also ends there. `None` when only reading more
-/// than [`Part::DECODED`] can tell. A `.Z` does not say where it ends, but a
+/// than [`Part::LOOKED_AT`] can tell. A `.Z` does not say where it ends, but a
 /// later part of one would not start as a `.Z` does.
 fn is_whole_stream(
     alone: &ArchiveSnapshot,
@@ -1043,6 +1161,9 @@ fn is_whole_stream(
     };
     if Part::has_index(alone) {
         return Ok(Some(true));
+    }
+    if entry.compressed_size > Part::LOOKED_AT {
+        return Ok(None);
     }
     let report = Part::test(alone, entry.id, request)?;
     Ok(report.map(|report| {
@@ -1089,16 +1210,25 @@ fn open_joined(
     };
     let mut joined_request = request.clone();
     joined_request.open_as = inner;
-    let source: Arc<dyn ReadSource> = Arc::new(joined);
-    match open_detected(
-        registry,
-        source,
-        &split.joined(),
-        path,
-        None,
-        &joined_request,
-    ) {
+    let name = split.joined();
+    let mut source: Arc<dyn ReadSource> = Arc::new(joined);
+    let mut uncharged = 0;
+    // An installer is found by a search through a file. Every reader of a program
+    // needs the copy anyway.
+    if !request.in_place && super::detect::is_searched(&source, &name)? {
+        let range = (0, source.len());
+        let (copy, read) = copy_parts(&source, range, &name, request)?;
+        source = Arc::new(CopiedParts {
+            parts: source,
+            copy,
+        });
+        uncharged = read;
+    }
+    match open_detected(registry, source, &name, path, None, &joined_request) {
         Ok(mut snapshot) => {
+            if uncharged > 0 {
+                snapshot = snapshot.with_uncharged_read(uncharged);
+            }
             if let Some(layer) = snapshot
                 .location
                 .as_mut()
@@ -1121,6 +1251,77 @@ fn open_joined(
         }),
         Err(error) => Err(error),
     }
+}
+
+/// The parts of a split with their private copy, which is read in their place.
+#[derive(Debug)]
+struct CopiedParts {
+    parts: Arc<dyn ReadSource>,
+    copy: Arc<dyn ReadSource>,
+}
+
+impl ReadSource for CopiedParts {
+    fn len(&self) -> u64 {
+        self.copy.len()
+    }
+    fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
+        self.copy.read_at(offset, buffer)
+    }
+    fn identity(&self) -> &SourceIdentity {
+        self.copy.identity()
+    }
+    fn check_unchanged(&self) -> Result<(), ArchiveError> {
+        self.copy.check_unchanged()
+    }
+    fn check_private_copy(&self) -> Result<(), ArchiveError> {
+        self.copy.check_private_copy()
+    }
+    fn host_window(&self) -> Option<Result<super::HostWindow, ArchiveError>> {
+        self.copy.host_window()
+    }
+    fn joined_parts(&self) -> usize {
+        self.parts.joined_parts()
+    }
+    fn joined_modified(&self) -> Option<std::time::SystemTime> {
+        self.parts.joined_modified()
+    }
+    fn set_files(&self) -> Vec<PathBuf> {
+        self.parts.set_files()
+    }
+}
+
+/// Copy a range of the joined parts into a private file. The result is the copy,
+/// and how much was read without a charge to the budget of the open: joining a
+/// split is work the user started by opening it. Like extraction, the copy is not
+/// held to an open's default size or time limit. It shows its progress, stops when
+/// cancelled, at an explicit spool limit, or while its volume keeps its free-space
+/// reserve. What it read still counts in what the open read.
+fn copy_parts(
+    source: &Arc<dyn ReadSource>,
+    range: (u64, u64),
+    name: &str,
+    request: &OpenRequest<'_>,
+) -> Result<(Arc<dyn ReadSource>, u64), ArchiveError> {
+    let own = request.default_limits.then(|| {
+        TraversalBudget::new(
+            TraversalLimits {
+                time_limit: Duration::MAX,
+                ..TraversalLimits::default()
+            },
+            request.budget.cancellation(),
+        )
+    });
+    let (budget, limit) = match &own {
+        Some(own) => (own, request.spool_limit.unwrap_or(u64::MAX)),
+        None => (request.budget, request.spool_limit()),
+    };
+    // The copy takes the latest time of the parts, so its archive keeps its
+    // revision while they stay.
+    let writer = SpoolWriter::create(budget, name, Some(range.1), limit)?
+        .with_progress(&request.progress)
+        .with_modified(source.joined_modified());
+    let copy = spool_window(source, range, budget, writer)?;
+    Ok((copy, own.map_or(0, |own| own.usage().read_bytes)))
 }
 
 /// The Open As choice of a split's parts joined.
@@ -1431,7 +1632,8 @@ fn open_interpretation(
                 provider.adapter.meters_reads().then_some(&meter),
                 attempt.as_ref().ok().and_then(Option::as_ref),
             )?;
-            saveable = true;
+            // A new file would have to begin with the program in the first part.
+            saveable = joined < 2;
             attempt?.ok_or_else(unrecognized)?
         }
         Route::Window | Route::ZipWindow { .. } => {
@@ -1587,16 +1789,17 @@ fn open_interpretation(
                 host => {
                     // The provider reads only whole files: copy the bytes
                     // it needs into a private file first.
-                    // The copy of a split's parts takes their latest time,
-                    // so its archive keeps its revision while they stay.
+                    let range = (chosen.offset, chosen.length);
                     let mut mark_warning = None;
-                    let mut copy = |budget: &TraversalBudget, limit| {
-                        let mut writer =
-                            SpoolWriter::create(budget, name, Some(chosen.length), limit)?
-                                .with_progress(&request.progress);
-                        if joined > 1 {
-                            writer = writer.with_modified(source.joined_modified());
-                        } else if let Some(host) = &host {
+                    let spool = if joined > 1 {
+                        let (spool, read) = copy_parts(source, range, name, request)?;
+                        uncharged = read;
+                        spool
+                    } else {
+                        let limit = request.spool_limit();
+                        let writer = SpoolWriter::create(budget, name, Some(range.1), limit)?
+                            .with_progress(&request.progress);
+                        if let Some(host) = &host {
                             // A partition may open in place and then require a
                             // private file for its contents (such as a TAR).
                             let mark = super::super::DownloadMark::read(&host.file, &host.path)?;
@@ -1604,28 +1807,7 @@ fn open_interpretation(
                         } else if let Some(origin) = source.image_origin() {
                             mark_warning = keep_download_mark(origin.mark()?, &writer);
                         }
-                        spool_window(source, chosen, budget, writer)
-                    };
-                    let spool = if joined > 1 && request.default_limits {
-                        // Joining a split is work the user started by
-                        // opening it. Like extraction, the copy is not held
-                        // to an open's default size or time limit: it shows
-                        // its progress, stops when cancelled, at an explicit
-                        // spool limit, or while its volume keeps its
-                        // free-space reserve. What it read still counts in
-                        // what the open read.
-                        let copying = TraversalBudget::new(
-                            TraversalLimits {
-                                time_limit: Duration::MAX,
-                                ..TraversalLimits::default()
-                            },
-                            budget.cancellation(),
-                        );
-                        let spool = copy(&copying, request.spool_limit.unwrap_or(u64::MAX))?;
-                        uncharged = copying.usage().read_bytes;
-                        spool
-                    } else {
-                        copy(budget, request.spool_limit())?
+                        spool_window(source, range, budget, writer)?
                     };
                     let mut opened = open_copy(&spool)?;
                     opened.contents.warnings.extend(mark_warning);
@@ -1720,8 +1902,7 @@ fn open_interpretation(
         Some(parent) => chain_revision(parent, chosen, &opened.metadata_revision),
         None => opened.metadata_revision.clone(),
     };
-    let checks_origin =
-        origin.is_some() || parent.is_some() || source.in_place_set().is_some() || source.lent();
+    let checks_origin = origin.is_some() || parent.is_some() || joined > 1 || source.lent();
     let (path, file) = match &parent {
         Some(parent) => (
             parent.snapshot.path().to_owned(),
@@ -1862,7 +2043,8 @@ fn copy_lent(
     );
     let writer = SpoolWriter::create(&copying, name, Some(chosen.length), request.lent_copy)?
         .with_progress(&request.progress);
-    let spool = spool_window(source, chosen, &copying, writer)?;
+    let range = (chosen.offset, chosen.length);
+    let spool = spool_window(source, range, &copying, writer)?;
     Ok((spool, copying.usage().read_bytes))
 }
 
@@ -1993,15 +2175,12 @@ fn charge_attempt(
 /// and download mark before the first byte was written.
 fn spool_window(
     source: &Arc<dyn ReadSource>,
-    chosen: &Interpretation,
+    (offset, length): (u64, u64),
     budget: &TraversalBudget,
     mut writer: SpoolWriter,
 ) -> Result<Arc<dyn ReadSource>, ArchiveError> {
-    let slice: Arc<dyn ReadSource> = Arc::new(SourceSlice::new(
-        Arc::clone(source),
-        chosen.offset,
-        chosen.length,
-    )?);
+    let slice: Arc<dyn ReadSource> =
+        Arc::new(SourceSlice::new(Arc::clone(source), offset, length)?);
     let mut cursor = SourceCursor::new(Arc::clone(&slice), budget);
     let _memory = budget.reserve_memory(super::READ_CHUNK as u64)?;
     std::io::copy(&mut cursor, &mut writer)?;
@@ -2025,6 +2204,7 @@ pub fn open_nested(
     request: &OpenRequest<'_>,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
     open_nested_with(registry, parent, entry, request, &mut None)
+        .map_err(|error| parent.or_changed(error))
 }
 
 /// An entry that did not open as an archive.
@@ -2046,8 +2226,12 @@ pub fn open_nested_diagnosed(
     request: &OpenRequest<'_>,
 ) -> Result<ArchiveSnapshot, Box<NestedOpenFailure>> {
     let mut diagnosis = None;
-    open_nested_with(registry, parent, entry, request, &mut diagnosis)
-        .map_err(|error| Box::new(NestedOpenFailure { error, diagnosis }))
+    open_nested_with(registry, parent, entry, request, &mut diagnosis).map_err(|error| {
+        let error = parent.or_changed(error);
+        // What it is now says nothing about the copy.
+        let diagnosis = diagnosis.filter(|_| error != ArchiveError::SourceChanged);
+        Box::new(NestedOpenFailure { error, diagnosis })
+    })
 }
 
 fn open_nested_with(
@@ -2410,6 +2594,19 @@ impl<'a> Siblings<'a> {
     #[cfg(not(arcforge_variant = "unpacker-free"))]
     pub(in crate::archive) fn itself(&self) -> EntryId {
         self.entry
+    }
+
+    /// The other partitions of the disk image that the archive is a partition of.
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
+    pub(in crate::archive) fn partitions(&self) -> Result<Vec<Arc<dyn ReadSource>>, ArchiveError> {
+        let mut found = Vec::new();
+        for entry in &self.parent.entries {
+            self.request.budget.check()?;
+            if entry.id != self.entry && self.parent.session.entry_window(entry.id)?.is_some() {
+                found.push(entry_source(self.parent, entry.id, self.request)?.0);
+            }
+        }
+        Ok(found)
     }
 
     /// The file at `path` from the root of the parent. Of several with one

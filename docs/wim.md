@@ -52,8 +52,19 @@ named and not used. A set cannot be saved or created.
 `base.wim` does not have ([#1116](https://github.com/stokaro/arcforge/issues/1116)).
 The file does not say so, and it does not name the other WIM. ArcForge lists all
 files, says how many have no data here, and extracts the others. Those without
-data are left out with the reason, and the exit code is 11. To read them, name the
-other WIM with the option for a missing file. More than one can be needed:
+data are left out with the reason, and the exit code of `afc extract` is 11.
+
+The app asks for the other WIM when such a file opens
+([#1139](https://github.com/stokaro/arcforge/issues/1139)). **Choose File…** shows
+the system's open panel. Without that WIM the archive stays open, and ArcForge does not
+ask again for it until you quit. The button is in Info too, and in the preview of a
+file without data. Opening such a file also asks for the WIM. When data is still
+missing, because the other WIM was made the same way, the button takes the next one.
+Info names the files that were chosen under **Based on**. Preview, Open, Quick Look, Test
+and extraction read from them, and a change of one of them is noticed like a change of
+the archive.
+
+On the command line, name the other WIM with the option for a missing file:
 
 ```sh
 afc extract new.wim --output new/ --sidecar base.wim=/images/base.wim
@@ -61,11 +72,16 @@ afc list new.wim --sidecar base.wim=/images/2025.wim --sidecar base2.wim=/images
 ```
 
 The names before `=` are always `base.wim`, `base2.wim` and so on, whatever the
-files are called. The data is compared with the SHA-1 in the new WIM, so a wrong
-base gives no wrong files. The app shows the warning, and has no way to choose the
-other WIM yet. With the other WIM chosen, the archive cannot be changed. Without it,
-a save works: it copies what the file has, and the new WIM is based on the same other
-WIM as before.
+files are called. Each needs the one before it. `afc test` and `afc extract` name a
+file that was given for another name, because it has no effect.
+
+A chosen file that is not a WIM, that is damaged, or that has none of the missing data is
+refused by name, and another one can be chosen. `afc` ends with exit code 18. The data
+is compared with the SHA-1 in the new WIM, so a wrong base gives no wrong files.
+
+With the other WIM chosen, the archive cannot be changed. Without it, a save works: it
+copies what the file has, and the new WIM is based on the same other WIM as before. In
+an archive inside another one, no other WIM can be chosen.
 
 ## Extract
 

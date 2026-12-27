@@ -1783,3 +1783,264 @@ pub(super) fn read_changed(manifest: &Manifest, fixture: &Fixture, seed: u64) {
         );
     }
 }
+
+/// What another program does to an archive while it is read.
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Change {
+    /// Other bytes in the same place, and as many.
+    Written,
+    Cut,
+    Removed,
+    /// Another file with its name.
+    Replaced,
+}
+
+/// When it happens.
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug)]
+pub(super) enum During {
+    Open,
+    Test,
+    Extract,
+    Messages,
+    Preview,
+    PrivateCopy,
+    Save,
+    Convert,
+}
+
+#[cfg(unix)]
+impl Change {
+    fn apply(self, path: &Path) {
+        use std::os::unix::fs::FileExt as _;
+        let bytes = fs::read(path).unwrap();
+        let other: Vec<u8> = bytes.iter().map(|byte| byte ^ 0x5a).collect();
+        match self {
+            Self::Written => {
+                let file = fs::File::options().write(true).open(path).unwrap();
+                file.write_all_at(&other, 0).unwrap();
+            }
+            Self::Cut => {
+                let file = fs::File::options().write(true).open(path).unwrap();
+                file.set_len(bytes.len() as u64 / 3).unwrap();
+            }
+            Self::Removed => fs::remove_file(path).unwrap(),
+            Self::Replaced => {
+                let beside = path.with_extension("other");
+                fs::write(&beside, other).unwrap();
+                fs::rename(beside, path).unwrap();
+            }
+        }
+    }
+}
+
+/// Read `fixture` while `change` happens to its file, or to the first one beside it.
+/// Returns what the user is told when that is not that the archive changed.
+#[cfg(unix)]
+pub(super) fn read_while(
+    (manifest, fixture): (&Manifest, &Fixture),
+    beside: bool,
+    change: Change,
+    during: During,
+) -> Result<(), String> {
+    use crate::archive::{
+        ConversionConsent, ConversionFormat, ConversionOptions, OpenProgressSink, OpenRequest,
+        TraversalBudget, TraversalLimits, WorkProgressSink, builtin_registry, convert_archive,
+        prepare_entry_preview_range, preview_entry_payload, save_archive_with_progress,
+        scan_entries_with_progress,
+    };
+    use std::sync::atomic::AtomicBool;
+    let scratch = Scratch::new(&fixture.id);
+    let path = scratch.path(&fixture.name);
+    fs::write(&path, manifest.bytes(fixture)).unwrap();
+    write_sidecars(fixture, &scratch).map_or(Ok(()), Err)?;
+    let victim = match fixture.sidecars.first().filter(|_| beside) {
+        Some(sidecar) => scratch.path(&sidecar.name),
+        None => path.clone(),
+    };
+    // The clock of some file systems has long steps.
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(1000);
+    let file = fs::File::options().write(true).open(&victim).unwrap();
+    file.set_modified(old).unwrap();
+    drop(file);
+    let cancel = CancellationToken::new();
+    let secret = password(fixture.password.as_deref());
+    let done = Arc::new(AtomicBool::new(false));
+    let now = |wanted: bool| {
+        let (done, path) = (Arc::clone(&done), victim.clone());
+        move || {
+            if wanted && !done.swap(true, Ordering::Relaxed) {
+                change.apply(&path);
+            }
+        }
+    };
+    let opening = now(matches!(during, During::Open));
+    let sink = OpenProgressSink::every_report(move |_| opening());
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::user_started();
+    let budget = TraversalBudget::new(TraversalLimits::default(), &cancel);
+    let mut request = OpenRequest::new(&policy, &limits, &budget);
+    request.password = secret.as_ref();
+    request.progress = sink;
+    if fixture.entry_point == EntryPoint::Explicit {
+        request.open_as = Some(&fixture.format);
+    }
+    let told = |error: &ArchiveError| match error {
+        ArchiveError::SourceChanged => Ok(()),
+        error => Err(format!("{}: {error}", kind(error))),
+    };
+    let opened = if fixture.entry_point == EntryPoint::Scan {
+        scan_entries_with_progress(&path, &policy, &limits, &cancel, &request.progress)
+    } else {
+        builtin_registry().open_request(&path, &request)
+    };
+    let snapshot = match opened {
+        Ok(snapshot) => snapshot,
+        Err(error) => return told(&error),
+    };
+    if matches!(during, During::Open) {
+        if done.load(Ordering::Relaxed) {
+            return Err(format!("opened with {} entries", snapshot.entries.len()));
+        }
+        return Ok(());
+    }
+    match during {
+        During::Open => unreachable!("answered above"),
+        During::Test => {
+            let step = now(true);
+            let limits = StreamLimits::user_started();
+            let report = test_archive(
+                &snapshot,
+                &BTreeSet::new(),
+                IntegrityMode::Test,
+                &limits,
+                &cancel,
+                &mut |_| step(),
+            );
+            match report {
+                Ok(report) if done.load(Ordering::Relaxed) => Err(format!(
+                    "test {:?} {:?}",
+                    report.outcome, report.archive_damage
+                )),
+                Ok(_) => Ok(()),
+                Err(error) => told(&error),
+            }
+        }
+        During::Extract => {
+            let step = now(true);
+            let report = extract_archive_with(
+                &snapshot,
+                &ExtractionSelection::All,
+                &scratch.path("out"),
+                &ExtractionOptions::default(),
+                &ExtractionLimits::default(),
+                &cancel,
+                &mut |_| step(),
+            );
+            match report {
+                Ok(report) => match &report.error {
+                    Some(error) => told(error),
+                    None if !done.load(Ordering::Relaxed) => Ok(()),
+                    None => Err(format!(
+                        "extracted, {:?} {:?}",
+                        report.archive_damage, report.skipped
+                    )),
+                },
+                Err(error) => told(&error),
+            }
+        }
+        During::Messages => {
+            if !snapshot.exports_messages() {
+                return Ok(());
+            }
+            now(true)();
+            let folder = scratch.path("messages");
+            fs::create_dir(&folder).unwrap();
+            let limits = ExtractionLimits::default();
+            let written = message_files(&snapshot, &ExtractionSelection::All, &cancel)
+                .and_then(|files| files.write_into(&folder, &limits, &cancel, &mut |_| {}));
+            match written.map(|report| report.error) {
+                Err(error) | Ok(Some(error)) => told(&error),
+                Ok(None) => Err("messages".into()),
+            }
+        }
+        During::Preview | During::PrivateCopy => {
+            now(true)();
+            let file = |entry: &&ArchiveEntry| entry.kind == EntryKind::File && entry.size > 0;
+            let Some(entry) = snapshot.entries.iter().rfind(file) else {
+                return Ok(());
+            };
+            let private = matches!(during, During::PrivateCopy);
+            if private && !snapshot.supports_spooled_preview(entry.id) {
+                return Ok(());
+            }
+            let read = if !private {
+                preview_entry_payload(&snapshot, entry.id, &limits, &cancel).map(drop)
+            } else {
+                let limits = StreamLimits::user_started();
+                let progress = OpenProgressSink::default();
+                prepare_entry_preview_range(&snapshot, entry.id, &limits, &cancel, &progress)
+                    .map(drop)
+            };
+            match read {
+                Ok(()) => Err("read".into()),
+                Err(error) => told(&error),
+            }
+        }
+        During::Convert => {
+            let step = now(true);
+            let consent = ConversionConsent {
+                allow_comment_loss: true,
+                allow_encryption_loss: true,
+                follow_links: false,
+            };
+            let options = ConversionOptions {
+                format: ConversionFormat::Tar,
+                consent,
+            };
+            let converted = convert_archive(
+                &snapshot,
+                &scratch.path("converted.tar"),
+                options,
+                &ExtractionLimits::default(),
+                &cancel,
+                &mut |_| step(),
+            );
+            match converted {
+                Err(error) if done.load(Ordering::Relaxed) => told(&error),
+                // An archive with entries that the other format cannot have.
+                Err(_) => Ok(()),
+                Ok(_) if done.load(Ordering::Relaxed) => Err("converted".into()),
+                Ok(_) => Ok(()),
+            }
+        }
+        During::Save => {
+            let step = now(true);
+            let last = snapshot.entries.iter().map(|entry| entry.id).max();
+            let removed = last.into_iter().collect();
+            let saved = save_archive_with_progress(
+                &snapshot,
+                ArchiveEdits {
+                    removed: &removed,
+                    renamed: &Renames::default(),
+                    utf8: &Utf8Conversions::new(),
+                    archive_comment: None,
+                    new_folders: &crate::archive::editing::NO_NEW_FOLDERS,
+                    files: &NO_STAGED_FILES,
+                },
+                SaveTarget::NewFile(&scratch.path("saved.out")),
+                &StreamLimits::user_started(),
+                &cancel,
+                &WorkProgressSink::new(move |_| step()),
+            );
+            match saved {
+                Err(error) if done.load(Ordering::Relaxed) => told(&error),
+                // Not a format or an archive that can be changed.
+                Err(_) => Ok(()),
+                Ok(_) if done.load(Ordering::Relaxed) => Err("saved".into()),
+                Ok(_) => Ok(()),
+            }
+        }
+    }
+}

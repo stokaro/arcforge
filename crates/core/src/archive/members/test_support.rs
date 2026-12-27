@@ -8,7 +8,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::archive::registry::{ArchiveProvider, builtin_registry, preview_entry};
-use crate::archive::source::{HostFile, ReadMeter, ReadSource};
+use crate::archive::source::{
+    BudgetUsage, HostFile, OpenRequest, ReadMeter, ReadSource, TraversalBudget, TraversalLimits,
+};
 use crate::archive::{
     ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken,
     EntryId, EntryKind, ExtractionLimits, ExtractionOptions, ExtractionReport, ExtractionSelection,
@@ -79,6 +81,19 @@ pub(in crate::archive) fn refused(bytes: &[u8]) -> ArchiveError {
     let folder = Folder::new();
     let path = folder.write("test", bytes);
     open_with(&path, &ArchiveLimits::default()).unwrap_err()
+}
+
+/// [`refused`], and how much was read and decoded until then.
+pub(in crate::archive) fn refused_after(bytes: &[u8]) -> (ArchiveError, BudgetUsage) {
+    let folder = Folder::new();
+    let path = folder.write("test", bytes);
+    let (policy, limits) = (FilenamePolicy::default(), ArchiveLimits::default());
+    let budget = TraversalBudget::new(TraversalLimits::default(), &CancellationToken::new());
+    let request = OpenRequest::new(&policy, &limits, &budget);
+    let error = builtin_registry()
+        .open_request(&path, &request)
+        .unwrap_err();
+    (error, budget.usage())
 }
 
 pub(in crate::archive) fn names(snapshot: &ArchiveSnapshot) -> Vec<String> {

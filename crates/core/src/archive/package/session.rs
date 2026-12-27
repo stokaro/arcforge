@@ -52,12 +52,9 @@ impl Stamp {
     /// A handle held open across a callback still refers to the old file
     /// after a rename. Check both the current path and its contents stamp.
     pub(super) fn reopen(self, path: &Path, identity: &Handle) -> Result<File, ArchiveError> {
-        let file =
-            super::super::source::open_regular(path).map_err(|_| ArchiveError::SourceChanged)?;
-        if Self::of(&file)? != self
-            || Handle::from_file(file.try_clone()?).map_err(|_| ArchiveError::SourceChanged)?
-                != *identity
-        {
+        let file = super::super::source::open_regular(path)
+            .map_err(|error| super::super::source::look_failed(path, true, error))?;
+        if Self::of(&file)? != self || Handle::from_file(file.try_clone()?)? != *identity {
             return Err(ArchiveError::SourceChanged);
         }
         Ok(file)

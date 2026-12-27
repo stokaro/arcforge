@@ -219,8 +219,36 @@ fn a_wim_extracts_with_the_one_that_it_is_based_on() {
     let archive = everyday(&fixture, "delta.wim");
     let base = everyday(&fixture, "base.wim");
     let choice = |path: &Path| format!("base.wim={}", path.display());
+    let tested = cli("test", &archive, &["--json"]);
+    assert_eq!(tested.status.code(), Some(11));
+    let value: serde_json::Value = serde_json::from_slice(&tested.stdout).unwrap();
+    let missing: Vec<_> = value["data"]["report"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| entry["result"] == "missing_file")
+        .collect();
+    assert_eq!(missing.len(), 2);
+    assert!(missing.iter().all(|entry| entry["needs"] == "base WIM"));
+    let listed = cli("list", &archive, &[]);
+    assert_eq!(listed.status.code(), Some(0), "{listed:?}");
+    let notes = String::from_utf8(listed.stderr).unwrap();
+    assert!(
+        notes.contains("The data of 2 files is not in this file."),
+        "{notes}"
+    );
+    assert!(notes.contains("with --sidecar base.wim="), "{notes}");
+    let listed = cli("list", &archive, &["--sidecar", &choice(&base)]);
+    assert!(listed.stderr.is_empty(), "{listed:?}");
     let (code, text) = extract_text(&archive, &fixture.0.join("alone"), &[]);
     assert_eq!(code, Some(11), "{text}");
+    assert!(text.contains("with --sidecar base.wim="), "{text}");
+    // The names of the bases begin with the first.
+    let other = format!("base2.wim={}", base.display());
+    let (code, text) = extract_text(&archive, &fixture.0.join("second"), &["--sidecar", &other]);
+    assert_eq!(code, Some(11), "{text}");
+    assert!(text.contains("--sidecar base2.wim was not used"), "{text}");
+    assert!(text.contains("with --sidecar base.wim="), "{text}");
     let out = fixture.0.join("out");
     let (code, text) = extract_text(&archive, &out, &["--sidecar", &choice(&base)]);
     assert_eq!(code, Some(0), "{text}");
@@ -249,6 +277,28 @@ fn a_wim_extracts_with_the_one_that_it_is_based_on() {
     );
     assert_eq!(refused.0, Some(18), "{}", refused.1);
     assert!(refused.1.contains("cut.wim” is damaged"), "{}", refused.1);
+    // A WIM of something else.
+    let refused = extract_text(
+        &archive,
+        &fixture.0.join("no"),
+        &["--sidecar", &choice(&archive_without_the_data(&fixture))],
+    );
+    assert_eq!(refused.0, Some(18), "{}", refused.1);
+    assert!(refused.1.contains("has none of the data"), "{}", refused.1);
+}
+
+/// A WIM that has nothing in common with those of the corpus.
+fn archive_without_the_data(fixture: &Fixture) -> std::path::PathBuf {
+    let text = fixture.0.join("other.txt");
+    let archive = fixture.0.join("other.wim");
+    fs::write(&text, "other\n").unwrap();
+    let made = Command::new(env!("CARGO_BIN_EXE_afc"))
+        .args(["create", "--format", "wim"])
+        .args([&archive, &text])
+        .output()
+        .unwrap();
+    assert!(made.status.success(), "{made:?}");
+    archive
 }
 
 /// A clock that is set forward never shows the times between.

@@ -150,8 +150,21 @@ func finderServices(_ selection: [URL], _ action: String) throws -> (AXUIElement
         return nil
     }
     if let target = point(services) { mouse(.mouseMoved, target) }
-    let command = try wait("Finder did not offer \(action)") {
-        tree(services).first { title($0) == action && availableMenuItem($0) }
+    // Finder can report a menu item before its submenu has settled. Only
+    // click a position that belongs to the active Finder across samples.
+    var previous: CGPoint?
+    var samples = 0
+    let command = try wait("Finder did not present a stable \(action) command") { () -> AXUIElement? in
+        guard workspace.frontmostApplication?.processIdentifier == finder.processIdentifier,
+              let item = tree(services).first(where: { title($0) == action && availableMenuItem($0) }),
+              let position = point(item) else {
+            previous = nil
+            samples = 0
+            return nil
+        }
+        samples = position == previous ? samples + 1 : 1
+        previous = position
+        return samples >= 3 ? item : nil
     }
     return (services, command)
 }
@@ -195,6 +208,15 @@ do {
     }
     try capture("02-finder-test-result")
     try click(closeTest)
+    // Posting the mouse-up does not mean AppKit has finished dismissing
+    // the sheet. Do not send Finder another request until it has (#1181).
+    _ = try wait("The Test result stayed open before Extract") { () -> Bool? in
+        guard let windows = attribute(app, "AXWindows") as? [AXUIElement],
+              !windows.isEmpty else { return nil }
+        return !includesText(verified, in: app) && !windows.contains(where: {
+            tree($0).contains { role($0) == "AXSheet" }
+        }) ? true : nil
+    }
 
     let (_, extract) = try finderServices([archive], "Extract with ArcForge")
     try click(extract)

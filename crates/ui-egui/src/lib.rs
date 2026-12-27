@@ -236,6 +236,7 @@ use std::task::{Context as TaskContext, Poll, Wake, Waker};
 use arcforge_core::archive::nesting::{FolderHistory, Levels, NestedEntry};
 use arcforge_core::archive::post_action::SourceAction;
 use arcforge_core::archive::preset::proposed_extraction_folder;
+use arcforge_core::archive::source::SidecarKind;
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveEntry, ArchiveError, CancellationToken, EntryAccess, EntryId,
     EntryKind, ExtractionOptions, ExtractionPhase, ExtractionProgress, ExtractionReport,
@@ -4812,6 +4813,7 @@ impl ArchiveWorkspace {
                     self.describe_recovered();
                     self.opened_with_password();
                     self.opened_for_file_manager(reply.ticket);
+                    self.offer_missing_source();
                 }
             },
             Ok(Completed::OpenFailed(failed)) => {
@@ -4875,13 +4877,16 @@ impl ArchiveWorkspace {
             }
             Err(error) if reloading.is_some() => {
                 self.restore_filter();
-                self.status = if matches!(reloading, Some(lifecycle::Reload::Source(_))) {
+                let chosen = matches!(reloading, Some(lifecycle::Reload::Source(_)));
+                self.status = if chosen {
                     "The chosen file could not be used. The archive is still open."
                 } else {
                     "The archive was not reverted. Your changes are still staged."
                 }
                 .into();
-                self.error = Some(native_path::archive_error(&error));
+                // The alert says why.
+                self.error = (!(chosen && self.missing_source_refused(&error)))
+                    .then(|| native_path::archive_error(&error));
             }
             Ok(Completed::Saved {
                 report,
@@ -7059,10 +7064,10 @@ impl ArchiveWorkspace {
             self.pump_filename_review(context);
             return;
         }
+        if self.choose_entry_source(entry) {
+            return;
+        }
         if let Err(error) = password_prompt::check_file(&document, entry) {
-            if self.choose_entry_source(entry) {
-                return;
-            }
             self.error = Some(native_path::archive_error(&error));
             return;
         }
@@ -12344,7 +12349,7 @@ impl ArchiveWorkspace {
                             ui.small(
                                 "Payload integrity has not been verified for the entire archive.",
                             );
-                            show_diagnostics(ui, &document.snapshot.warnings);
+                            self.archive_diagnostics(ui, document);
                         }
                     });
             });
@@ -12489,7 +12494,7 @@ impl ArchiveWorkspace {
             show_unavailable_reasons(ui, document);
             ui.add_space(8.0);
             ui.small("Payload integrity has not been verified.");
-            show_diagnostics(ui, &document.snapshot.warnings);
+            self.archive_diagnostics(ui, document);
             show_hex(ui, "archive_comment", &document.snapshot.comment_hex);
         });
     }
@@ -12884,7 +12889,7 @@ impl ArchiveWorkspace {
                 }
                 show_unavailable_reasons(ui, document);
                 ui.small("Payload integrity has not been verified.");
-                show_diagnostics(ui, &document.snapshot.warnings);
+                self.archive_diagnostics(ui, document);
                 show_hex(ui, "archive_comment", &document.snapshot.comment_hex);
             });
         }
@@ -13031,11 +13036,35 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Choose File… for the file that has the data which the archive lacks.
+    fn choose_missing_source_button(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(6.0);
+        let button = egui::Button::new(open_failure::FailureAction::ChooseFile.label());
+        let enabled = self.can_choose_missing_source();
+        if ui.add_enabled(enabled, button).clicked() {
+            self.choose_missing_source();
+        }
+    }
+
+    /// The warnings of the archive, and what can be done about missing data.
+    fn archive_diagnostics(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
+        show_diagnostics(ui, &document.snapshot.warnings);
+        if document.snapshot.missing_source().is_some() {
+            self.choose_missing_source_button(ui);
+        }
+    }
+
     /// Why an entry has no preview. An encrypted entry offers Enter
     /// Password, which asks with the platform's prompt and then loads the
     /// preview with the password the session keeps.
     fn preview_unavailable(&mut self, ui: &mut egui::Ui, error: &ArchiveError, entry: EntryId) {
-        if let Some((_, name, _)) = open_failure::selectable_source(error) {
+        if let Some((kind, name, _)) = open_failure::selectable_source(error) {
+            if kind == SidecarKind::BASE_WIM {
+                ui.label("The data of this file is in another WIM.");
+                ui.weak("The archive was made against that WIM and does not name it.");
+                self.choose_missing_source_button(ui);
+                return;
+            }
             ui.label(format!("This file needs “{name}”."));
             ui.weak("Choose Preview to locate it. The rest of the archive stays open.");
             return;

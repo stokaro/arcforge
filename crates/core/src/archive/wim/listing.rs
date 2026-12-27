@@ -262,6 +262,19 @@ impl Listing {
             .ok_or(ArchiveError::EntryNotFound(id))
     }
 
+    /// The data that the files and their alternate data streams name.
+    pub(super) fn data(&self) -> impl Iterator<Item = Sha1Hash> + '_ {
+        self.images
+            .iter()
+            .filter_map(|image| image.metadata.as_ref().ok())
+            .flat_map(|metadata| &metadata.entries)
+            .flat_map(|entry| {
+                let streams = entry.named_streams().map(|stream| stream.hash);
+                entry.data().into_iter().chain(streams)
+            })
+            .filter(|hash| *hash != NO_HASH)
+    }
+
     pub(super) fn image(&self, node: Node) -> &Image {
         &self.images[node.image as usize]
     }

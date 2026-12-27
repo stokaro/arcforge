@@ -1,7 +1,9 @@
 //! Read-only disk images. Each reader receives just the selected window.
 //! Partition labels describe the table's claim, not a filesystem verdict.
 mod apfs;
+mod btrfs;
 pub(super) use apfs::{COPY_NOTE, SNAPSHOTS};
+pub(super) use btrfs::{Data as BtrfsData, is_btrfs};
 mod apple;
 mod cramfs;
 mod squashfs;
@@ -37,11 +39,14 @@ mod filesystem;
 pub(super) use filesystem::{Problem, apart, text_component};
 mod gpt;
 mod hfs;
+mod lvm;
 mod mac;
 mod mbr;
 mod ntfs;
 pub(super) use ntfs::Packed as NtfsPacked;
 mod optical;
+mod tree;
+mod xfs;
 pub(super) use optical::{BOOT, ISO, SESSIONS, UDF};
 mod disc;
 pub(super) use disc::{CUE, ISZ, MDS, NRG, is_set as is_disc_set};
@@ -75,6 +80,15 @@ const QCOW2: &str = "qcow2";
 pub(super) fn is_virtual(format: &str) -> bool {
     matches!(format, VDI | VHD | VHDX | VMDK | QCOW | QCOW2)
 }
+/// Physical volumes of LVM, with the logical volumes of their group.
+const LVM: &str = "lvm";
+const XFS: &str = "xfs";
+use btrfs::{BTRFS, SUBVOLUMES};
+
+/// Formats that can have a part of their data on other partitions.
+pub(super) fn uses_partitions(format: &str) -> bool {
+    matches!(format, LVM | BTRFS | SUBVOLUMES)
+}
 const FAT: &str = "fat";
 const EXFAT: &str = "exfat";
 const NTFS: &str = "ntfs";
@@ -85,7 +99,18 @@ const EXT4: &str = "ext4";
 pub(super) fn is_volume(format: &str) -> bool {
     matches!(
         format,
-        FAT | EXFAT | NTFS | EXT2 | EXT3 | EXT4 | hfs::HFS | hfs::HFSPLUS | hfs::HFSX | apfs::APFS
+        FAT | EXFAT
+            | NTFS
+            | EXT2
+            | EXT3
+            | EXT4
+            | XFS
+            | BTRFS
+            | SUBVOLUMES
+            | hfs::HFS
+            | hfs::HFSPLUS
+            | hfs::HFSX
+            | apfs::APFS
     )
 }
 
@@ -95,7 +120,7 @@ pub(super) fn is_volume(format: &str) -> bool {
 pub(super) fn target_from_top<'a>(format: &str, target: &'a str) -> Option<&'a str> {
     let path = target.strip_prefix('/')?;
     match format {
-        SQUASHFS | CRAMFS | EXT2 | EXT3 | EXT4 => Some(path),
+        SQUASHFS | CRAMFS | EXT2 | EXT3 | EXT4 | XFS => Some(path),
         // Two slashes are the start of a network path of Windows.
         NTFS => Some(path).filter(|path| !path.starts_with('/')),
         _ => None,
@@ -130,6 +155,8 @@ enum View {
     Raw,
     /// An image of each snapshot of an APFS container.
     Snapshots,
+    /// All subvolumes of a Btrfs volume.
+    Subvolumes,
     /// A partition table of an image that opens as something else.
     Table(&'static str),
     /// The images that a computer starts from an optical disc.
@@ -149,7 +176,13 @@ pub(super) fn table_label(prefix: &[u8]) -> Option<&'static str> {
         .filter(|id| !is_table(id))
         .or_else(|| superblock(prefix.get(1024..)?))
         .or_else(|| optical_prefix(prefix))
-        .or_else(|| signature(prefix));
+        .or_else(|| signature(prefix))
+        .or_else(|| label(prefix))
+        .or_else(|| {
+            let (at, len) = btrfs::SIGNATURE;
+            let magic = prefix.get(at as usize..at as usize + len)?;
+            btrfs::identify(magic).then_some(BTRFS)
+        });
     match found? {
         ISO => Some("ISO 9660 image"),
         UDF => Some("UDF image"),
@@ -180,8 +213,21 @@ pub(super) fn table_label(prefix: &[u8]) -> Option<&'static str> {
         hfs::HFSPLUS => Some("HFS+ volume"),
         hfs::HFSX => Some("HFSX volume"),
         apfs::APFS => Some("APFS container"),
+        LVM => Some("LVM physical volume"),
+        XFS => Some("XFS volume"),
+        BTRFS => Some("Btrfs volume"),
         _ => None,
     }
+}
+
+/// A physical volume of LVM has its label in one of the first sectors.
+fn label(prefix: &[u8]) -> Option<&'static str> {
+    let mut sectors = prefix
+        .as_chunks::<512>()
+        .0
+        .iter()
+        .take(lvm::LABELS as usize);
+    sectors.any(|sector| lvm::identify(sector)).then_some(LVM)
 }
 
 /// The optical decision for bytes already in memory, such as a long
@@ -237,6 +283,9 @@ fn signature(prefix: &[u8]) -> Option<&'static str> {
     if prefix.starts_with(b"conectix") {
         return Some(VHD);
     }
+    if xfs::identify(prefix) {
+        return Some(XFS);
+    }
     if le32(prefix, 64) == 0xbeda107f {
         return Some(VDI);
     }
@@ -286,6 +335,10 @@ fn variant(id: &str, label: &str) -> FormatCapabilities {
         vec!["stored".into(), "deflate".into()]
     } else if id == QCOW2 {
         vec!["stored".into(), "deflate".into(), "zstd".into()]
+    } else if is_btrfs(id) {
+        ["stored", "deflate", "lzo", "zstd"]
+            .map(String::from)
+            .to_vec()
     } else if id == ISZ {
         vec!["stored".into(), "deflate".into(), "bzip2".into()]
     } else if id == CRAMFS {
@@ -330,13 +383,23 @@ fn variant(id: &str, label: &str) -> FormatCapabilities {
         encrypted_content: false,
         encrypted_headers: false,
         // Descriptors, split images and overlays can read neighboring files.
-        multi_disk: disc::is_set(id) || id == ISZ || is_linked(id),
+        multi_disk: disc::is_set(id) || id == ISZ || uses_partitions(id) || is_linked(id),
         solid_streams: false,
         metadata_policies: match id {
-            SQUASHFS | CRAMFS | EXT2 | EXT3 | EXT4 | hfs::HFSPLUS | hfs::HFSX | apfs::APFS => {
-                vec![POLICY, RESTORE_TIMES_AND_PERMISSIONS]
-            }
-            FAT | EXFAT | NTFS | hfs::HFS | ISO | UDF | SNAPSHOTS => vec![POLICY, RESTORE_TIMES],
+            SQUASHFS
+            | CRAMFS
+            | EXT2
+            | EXT3
+            | EXT4
+            | XFS
+            | BTRFS
+            | SUBVOLUMES
+            | hfs::HFSPLUS
+            | hfs::HFSX
+            | apfs::APFS
+            | ISO
+            | UDF => vec![POLICY, RESTORE_TIMES_AND_PERMISSIONS],
+            FAT | EXFAT | NTFS | hfs::HFS | SNAPSHOTS => vec![POLICY, RESTORE_TIMES],
             _ => vec![POLICY],
         },
         write: false,
@@ -417,6 +480,9 @@ impl DiskProvider {
         let format = if self.view == View::Snapshots {
             apfs::read_snapshots(&mut ix, whole)?;
             apfs::SNAPSHOTS
+        } else if self.view == View::Subvolumes {
+            btrfs::read(&mut ix, whole, &beside, true)?;
+            SUBVOLUMES
         } else if let View::Table(format) = self.view {
             let head = ix.read(whole.part(0, 512)?)?;
             match format {
@@ -474,6 +540,18 @@ impl DiskProvider {
                 None
             };
             let mut found = trailer.or(at_1024).or(optical).or(first);
+            // Other systems leave the sector of the label alone, so it can be old.
+            if found.is_none() {
+                let start = whole.part(0, whole.len.min(lvm::LABELS * 512))?;
+                found = label(&ix.read(start)?);
+            }
+            let (at, len) = btrfs::SIGNATURE;
+            if found.is_none()
+                && let Ok(magic) = whole.part(at, len as u64)
+                && btrfs::identify(&ix.read(magic)?)
+            {
+                found = Some(BTRFS);
+            }
             if found.is_none()
                 && let Some(at) = fat::table_start(&head)
                 && let Ok(table) = whole.part(at, 3)
@@ -529,6 +607,9 @@ impl DiskProvider {
                 EXFAT => exfat::read(&mut ix, whole, &head)?,
                 NTFS => ntfs::read(&mut ix, whole, &head)?,
                 apfs::APFS => apfs::read(&mut ix, whole)?,
+                LVM => lvm::read(&mut ix, whole, &beside)?,
+                XFS => xfs::read(&mut ix, whole)?,
+                BTRFS => btrfs::read(&mut ix, whole, &beside, false)?,
                 _ => unreachable!(),
             }
             format
@@ -553,11 +634,15 @@ impl ArchiveProvider for DiskProvider {
                 variant(EXT2, "ext2 volume"),
                 variant(EXT3, "ext3 volume"),
                 variant(EXT4, "ext4 volume"),
+                variant(XFS, "XFS volume"),
+                variant(BTRFS, "Btrfs volume"),
+                variant(SUBVOLUMES, "Btrfs subvolumes"),
                 variant(hfs::HFS, "HFS volume"),
                 variant(hfs::HFSPLUS, "HFS+ volume"),
                 variant(hfs::HFSX, "HFSX volume"),
                 variant(apfs::APFS, "APFS container"),
                 variant(apfs::SNAPSHOTS, "APFS snapshots"),
+                variant(LVM, "LVM physical volume"),
                 variant(DMG, "DMG (UDIF)"),
                 variant(CRAMFS, "CramFS volume"),
                 variant(SQUASHFS, "SquashFS volume"),
@@ -629,6 +714,17 @@ impl ArchiveProvider for DiskProvider {
                 identify: |b| fat::is_table(b).then_some(FAT),
             });
         }
+        if first.is_none() {
+            // The first sector is there already.
+            let is_first = lvm::identify(prefix);
+            probes.extend(lvm::PROBES.into_iter().skip(usize::from(!is_first)));
+            let (offset, length) = btrfs::SIGNATURE;
+            probes.push(SignatureProbe {
+                offset,
+                length,
+                identify: |magic| btrfs::identify(magic).then_some(BTRFS),
+            });
+        }
         if first.is_none_or(is_table) {
             probes.push(SignatureProbe {
                 offset: optical::FIRST * 2048,
@@ -695,6 +791,20 @@ impl ArchiveProvider for DiskProvider {
                 }),
             });
         }
+        if format == BTRFS {
+            views.push(SourceView {
+                format: SUBVOLUMES,
+                evidence: "All subvolumes and snapshots, each in its folder.",
+                reader: || {
+                    Box::new(Self {
+                        view: View::Subvolumes,
+                    })
+                },
+                check: Some(|source, meter, limits, cancel| {
+                    look(source, meter, limits, cancel, btrfs::has_others)
+                }),
+            });
+        }
         views
     }
     fn recognizes_after_program(&self, prefix: &[u8]) -> bool {
@@ -746,7 +856,7 @@ impl ArchiveProvider for DiskProvider {
         true
     }
     fn needs_sidecars(&self, format: &str) -> bool {
-        disc::is_set(format) || format == ISZ || is_linked(format)
+        disc::is_set(format) || format == ISZ || uses_partitions(format) || is_linked(format)
     }
     fn reads_siblings(&self) -> bool {
         true
@@ -982,8 +1092,9 @@ fn other_views(format: &str) -> Vec<SourceView> {
         .collect()
 }
 
-const CRC32C: [u32; 256] = {
-    let mut table = [0; 256];
+/// The table for each byte of eight that are taken at a time.
+const CRC32C: [[u32; 256]; 8] = {
+    let mut tables = [[0; 256]; 8];
     let mut i = 0;
     while i < 256 {
         let mut r = i as u32;
@@ -996,17 +1107,35 @@ const CRC32C: [u32; 256] = {
             };
             n += 1;
         }
-        table[i] = r;
+        tables[0][i] = r;
         i += 1;
     }
-    table
+    let mut n = 1;
+    while n < 8 {
+        let mut i = 0;
+        while i < 256 {
+            let r = tables[n - 1][i];
+            tables[n][i] = tables[0][(r & 0xff) as usize] ^ (r >> 8);
+            i += 1;
+        }
+        n += 1;
+    }
+    tables
 };
 
-/// Update the uncomplemented CRC-32C state (ext4 and VHDX).
+/// Update the uncomplemented CRC-32C state.
 fn crc32c(seed: u32, bytes: &[u8]) -> u32 {
-    bytes
-        .iter()
-        .fold(seed, |v, &b| CRC32C[usize::from(v as u8 ^ b)] ^ (v >> 8))
+    let (blocks, rest) = bytes.as_chunks::<8>();
+    let state = blocks.iter().fold(seed, |state, block| {
+        let block = (u64::from_le_bytes(*block) ^ u64::from(state)).to_le_bytes();
+        let tables = CRC32C.iter().rev();
+        tables
+            .zip(block)
+            .fold(0, |sum, (table, byte)| sum ^ table[usize::from(byte)])
+    });
+    rest.iter().fold(state, |v, &b| {
+        CRC32C[0][usize::from(v as u8 ^ b)] ^ (v >> 8)
+    })
 }
 
 fn be64(b: &[u8], i: usize) -> u64 {

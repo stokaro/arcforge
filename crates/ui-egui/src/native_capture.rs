@@ -176,6 +176,8 @@ pub enum Scene {
     /// not beside it asks the native alert that names the missing volume
     /// and offers Choose File… (#84).
     MissingVolumeAlert,
+    /// The delta WIM is open, but two files need a separate base WIM.
+    MissingBaseWim,
     SplitZipMissing,
     SplitZipDamaged,
     /// From the empty window, a Zstandard file whose decoder needs more
@@ -482,6 +484,7 @@ impl Scene {
         Self::OpenAsAlert,
         Self::PdfAlert,
         Self::MissingVolumeAlert,
+        Self::MissingBaseWim,
         Self::SplitZipMissing,
         Self::SplitZipDamaged,
         Self::MemoryOpenAlert,
@@ -677,6 +680,7 @@ impl Scene {
             Self::OpenAsAlert => "82-open-as-alert",
             Self::PdfAlert => "169-pdf-alert",
             Self::MissingVolumeAlert => "86-missing-volume-alert",
+            Self::MissingBaseWim => "190-missing-base-wim",
             Self::CompoundStream => "132-compound-stream",
             Self::InstallerFile => "133-installer-file",
             Self::InstallerMedia => "134-installer-media",
@@ -839,6 +843,7 @@ impl Scene {
                 | Self::OpenAsAlert
                 | Self::PdfAlert
                 | Self::MissingVolumeAlert
+                | Self::MissingBaseWim
                 | Self::SplitZipMissing
                 | Self::SplitZipDamaged
                 | Self::MemoryOpenAlert
@@ -1280,10 +1285,11 @@ pub struct ReadyTestFailure {
     pub status: String,
 }
 
-/// Scene 45: the alert about a file that did not open, as the shell was
-/// asked to present it.
+/// The alert about an archive that could not open or needs a companion file.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadyOpenFailure {
+    /// An open archive can still ask for a file containing some of its data.
+    pub missing_data: Option<u64>,
     pub file_name: String,
     pub question: String,
     pub detail: String,
@@ -2374,7 +2380,30 @@ impl ArchiveWorkspace {
                         .join(MISSING_VOLUME_FIXTURE),
                 );
             }
+            Scene::MissingBaseWim => {
+                return self.prepare_open_failure_capture(
+                    context,
+                    &saved_copy
+                        .with_file_name(storage::STORAGE_FOLDER)
+                        .join("Update.wim"),
+                );
+            }
             Scene::SplitZipMissing | Scene::SplitZipDamaged => {
+                // Cancel on the base question leaves the WIM open. The next
+                // missing-volume scene must start with an empty window.
+                let delta = saved_copy
+                    .with_file_name(storage::STORAGE_FOLDER)
+                    .join("Update.wim");
+                if self
+                    .document
+                    .as_ref()
+                    .is_some_and(|doc| doc.snapshot.path() == delta)
+                {
+                    if self.open_failure.is_none() && self.current.is_none() {
+                        self.dispatch_command(WorkspaceCommand::CloseArchive, context);
+                    }
+                    return Ok(None);
+                }
                 if let Some(width) = self.capture_wide_inspector.take() {
                     let width_id = crate::side_pane::capture_width_id();
                     context.data_mut(|data| data.insert_temp(width_id, width));
@@ -2875,7 +2904,22 @@ impl ArchiveWorkspace {
             .ok_or("the open-failure alert has no question")?;
         // The next open-failure scene opens its own file.
         self.capture_open_failure_requested = false;
+        let missing_data = if let Some(document) = &self.document {
+            if document.snapshot.path() != fixture {
+                return Err("the alert belongs to a different archive".into());
+            }
+            Some(
+                document
+                    .snapshot
+                    .missing_source()
+                    .ok_or("no missing source")?
+                    .files,
+            )
+        } else {
+            None
+        };
         Ok(Some(ReadyScene::OpenFailure(ReadyOpenFailure {
+            missing_data,
             file_name: super::archive_label(fixture),
             question: alert.question,
             detail: alert.detail,

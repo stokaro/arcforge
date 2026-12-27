@@ -181,6 +181,17 @@ impl Fixtures {
             fs::write(&path, bytes)?;
             inputs.insert(name.into(), file_sha256(&path)?);
         }
+        // A delta WIM references two files in a base WIM. Leave that base out.
+        let delta = include_str!("../../../tests/fixtures/everyday-corpus.txt")
+            .lines()
+            .find_map(|line| line.strip_prefix("delta.wim "))
+            .ok_or("missing delta WIM fixture")?;
+        let packed = decode_hex(delta)?;
+        let mut bytes = Vec::new();
+        flate2::read::ZlibDecoder::new(packed.as_slice()).read_to_end(&mut bytes)?;
+        let path = directory.join("Update.wim");
+        fs::write(&path, bytes)?;
+        inputs.insert("Update.wim".into(), file_sha256(&path)?);
         // Only the repository transport uses gzip. The desktop receives
         // the original volume or disk image, with its own extension.
         for (name, packed, length) in [

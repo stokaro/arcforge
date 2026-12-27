@@ -2,6 +2,7 @@
 //! between options, the limits, and the rules for names. Nothing here opens
 //! the archive.
 
+use std::cell::OnceCell;
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -14,9 +15,9 @@ use arcforge_core::archive::preset::{
 };
 use arcforge_core::archive::{
     ArchiveLimits, ArchiveSnapshot, CancellationToken, CommentChoice, ConversionFormat,
-    DecoderMemory, EntryId, ExtractionOptions, FilenameChoice, FilenamePolicy, ListingFormat,
-    MAX_ARCHIVE_COMMENT_BYTES, OutputAccess, Placement, Publication, StreamLimits, TraversalBudget,
-    TraversalLimits, UpdateMode,
+    DecoderMemory, EntryId, ExtractionOptions, FileState, FilenameChoice, FilenamePolicy,
+    ListingFormat, MAX_ARCHIVE_COMMENT_BYTES, OutputAccess, Placement, Publication, SidecarPolicy,
+    SidecarReference, StreamLimits, TraversalBudget, TraversalLimits, UpdateMode,
 };
 use arcforge_core::settings::{AppleDoublePolicy, ZipWriteProfile};
 
@@ -185,6 +186,11 @@ pub(crate) struct ArchiveOptions {
     /// such as the volumes of a set, by the name as the file system has
     /// it.
     pub sidecars: Vec<(OsString, PathBuf)>,
+    /// What may be read beside the archive, with these files: see
+    /// [`Self::beside`].
+    pub beside: OnceCell<SidecarPolicy>,
+    /// The archive when the command first looked at it, once it did.
+    pub since: Option<FileState>,
     /// The entries to work on by rules instead of IDs, or for `update` the
     /// files to take.
     pub filter: Filter,
@@ -253,10 +259,24 @@ impl ArchiveOptions {
             max_spool_bytes: None,
             traversal_limits: TraversalLimits::default(),
             sidecars: Vec::new(),
+            beside: OnceCell::new(),
+            since: None,
             filter: Filter::default(),
             preset: None,
             after: None,
         }
+    }
+
+    /// Plain names beside the archive, and the files given for names. One policy for
+    /// the whole command, which knows in the end what was asked for.
+    pub fn beside(&self) -> &SidecarPolicy {
+        self.beside.get_or_init(|| {
+            let mut policy = SidecarPolicy::siblings_of(&self.path);
+            for (name, path) in &self.sidecars {
+                policy.approve(&SidecarReference::Derived(name.clone()), path.clone());
+            }
+            policy
+        })
     }
 
     /// A command that opens `path`.

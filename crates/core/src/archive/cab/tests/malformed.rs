@@ -570,3 +570,49 @@ fn limits_apply(name: &str) {
     );
     assert!(!snapshot.session.preview_within(last, &limits));
 }
+
+/// A cabinet in memory whose reads fail after the first `left`.
+#[derive(Debug)]
+struct Failing {
+    bytes: MemoryBytes,
+    left: std::sync::atomic::AtomicUsize,
+}
+
+impl super::super::bytes::CabinetBytes for Failing {
+    fn len(&self) -> u64 {
+        self.bytes.len()
+    }
+
+    fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
+        use std::sync::atomic::Ordering::Relaxed;
+        self.left
+            .try_update(Relaxed, Relaxed, |left| left.checked_sub(1))
+            .map_err(|_| ArchiveError::Io("the disk failed".into()))?;
+        self.bytes.read_at(offset, buffer)
+    }
+
+    fn check_unchanged(&self) -> Result<(), ArchiveError> {
+        Ok(())
+    }
+}
+
+/// A cabinet that cannot be read is neither short nor damaged.
+#[test]
+fn a_disk_that_fails_does_not_make_a_cabinet_damaged() {
+    let bytes = build_folders(&[(file("a.txt", b"text"), 0), (file("b.txt", b"more"), 0)]);
+    for left in 0.. {
+        let failing = Arc::new(Failing {
+            bytes: MemoryBytes(bytes.clone()),
+            left: left.into(),
+        });
+        match Cabinet::read(CabinetFile::new(failing, "a.cab"), &|| Ok(())) {
+            Err(ArchiveError::Io(reason)) => assert_eq!(reason, "the disk failed"),
+            Ok(cabinet) => {
+                assert!(cabinet.damage.is_empty(), "{:?}", cabinet.damage);
+                assert!(left > 2);
+                break;
+            }
+            Err(other) => panic!("{left}: {other:?}"),
+        }
+    }
+}

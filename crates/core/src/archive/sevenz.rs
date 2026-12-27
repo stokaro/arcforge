@@ -346,16 +346,8 @@ impl Binding<'_> {
         match self {
             // Never waits on a FIFO or a device put at the path: anything
             // but a regular file there is a changed source.
-            Self::Archive(path) => super::source::open_regular(path).map_err(|error| {
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::NotFound | io::ErrorKind::InvalidInput
-                ) {
-                    ArchiveError::SourceChanged
-                } else {
-                    error.into()
-                }
-            }),
+            Self::Archive(path) => super::source::open_regular(path)
+                .map_err(|error| super::source::look_failed(path, true, error)),
             Self::Stage(stage) => stage.open_file(),
             Self::Parts(_) => Err(unsupported("one file of an archive in parts")),
         }
@@ -370,15 +362,10 @@ impl Binding<'_> {
         identity: &Handle,
     ) -> Result<bool, ArchiveError> {
         if let Self::Parts(source) = self {
-            return Ok(source.check_unchanged().is_ok());
+            return source.check_unchanged().map(|()| true);
         }
-        Ok(SourceStamp::read(reader.one_file()?)? == *stamp && self.matches(identity))
-    }
-
-    fn matches(self, expected: &Handle) -> bool {
-        self.open()
-            .and_then(|file| Handle::from_file(file).map_err(Into::into))
-            .is_ok_and(|handle| &handle == expected)
+        Ok(SourceStamp::read(reader.one_file()?)? == *stamp
+            && Handle::from_file(self.open()?)? == *identity)
     }
 }
 

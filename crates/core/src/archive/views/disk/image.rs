@@ -244,6 +244,17 @@ impl Mapping {
         Ok(())
     }
 
+    /// Where the bytes are, when all of them are stored in one piece.
+    pub(super) fn single(&self) -> Option<Span> {
+        match self.runs.as_slice() {
+            [run] if self.stride.is_none() => match run.place() {
+                Place::Stored(at) => Some(Span { at, len: self.len }),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     /// Drop the map of a disk that another one was made from.
     pub(super) fn leave(self, ix: &mut Index<'_>) {
         ix.release(self.held);
