@@ -181,7 +181,9 @@ pub use file_transfer::{FileClipboard, FileClipboardSupport};
 pub use filename_review::native::{
     FilenameReviewAction, FilenameReviewPreview, FilenameReviewView,
 };
-pub use forms::{FilterStart, FormHost, FormUpdate, FormWindow, SettingsPage};
+pub use forms::{
+    FilterStart, FormHost, FormUpdate, FormWindow, ParentWindow, SettingsPage, ViewportWindows,
+};
 pub use help::{Desktop, HelpItem, TrashFile};
 pub use keys::shortcut_text;
 pub use open_path::{
@@ -1933,6 +1935,9 @@ impl ArchiveWorkspace {
     /// staged. macOS shows the archive name and the close button's edited dot
     /// through AppKit instead.
     pub fn portable_window_title(&self) -> String {
+        if self.new_archive_is_alone() {
+            return new_archive::platform_case("New Archive");
+        }
         let separator = if cfg!(windows) { " - " } else { " — " };
         match &self.document {
             None => "ArcForge".into(),
@@ -4006,6 +4011,9 @@ impl ArchiveWorkspace {
             self.open_routed_from_outside(path, ui.ctx());
         }
         self.service_system_open(ui.ctx());
+        if self.show_new_archive_alone(ui) {
+            return;
+        }
         self.track_drop_bar_pointer(ui.ctx());
         let dropped = ui.input_mut(|input| std::mem::take(&mut input.raw.dropped_files));
         if !dropped.is_empty() {
@@ -7209,20 +7217,9 @@ impl ArchiveWorkspace {
         if self.modal_archive_alert_pending()
             || (self.native_extraction_progress_attached && self.extraction_active())
             || self.new_archive_window_open()
+                && (!self.new_archive_is_alone() || self.new_archive_asks())
         {
-            input.events.retain(|event| {
-                !matches!(
-                    event,
-                    egui::Event::PointerButton { pressed: true, .. }
-                        | egui::Event::MouseWheel { .. }
-                        | egui::Event::Zoom(_)
-                        | egui::Event::Key { pressed: true, .. }
-                        | egui::Event::Text(_)
-                        | egui::Event::Cut
-                        | egui::Event::Copy
-                        | egui::Event::Paste(_)
-                )
-            });
+            input.events.retain(|event| !is_held(event));
         }
     }
 
@@ -16969,6 +16966,21 @@ fn unavailable_reasons(capabilities: &arcforge_core::archive::ArchiveCapabilitie
         reasons.push(reason.clone());
     }
     reasons
+}
+
+/// An event that a window under a dialog must not get.
+fn is_held(event: &egui::Event) -> bool {
+    matches!(
+        event,
+        egui::Event::PointerButton { pressed: true, .. }
+            | egui::Event::MouseWheel { .. }
+            | egui::Event::Zoom(_)
+            | egui::Event::Key { pressed: true, .. }
+            | egui::Event::Text(_)
+            | egui::Event::Cut
+            | egui::Event::Copy
+            | egui::Event::Paste(_)
+    )
 }
 
 fn disabled_action(ui: &mut egui::Ui, label: &str) {

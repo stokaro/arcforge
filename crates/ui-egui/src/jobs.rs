@@ -1256,7 +1256,9 @@ pub(super) enum Task {
         destination: PathBuf,
         options: CreateOptions,
         /// The password for a new RAR archive, shared with New Archive.
-        encryption: Option<Arc<arcforge_core::archive::NewArchiveEncryption>>,
+        /// The answers and the password together: the job refuses when one
+        /// asks for more than the other has.
+        protection: super::new_archive::Protection,
         mode: ViewMode,
         /// What follows once it is written (#64).
         after: Option<FollowUp>,
@@ -2755,10 +2757,11 @@ pub(super) fn execute(
             inputs,
             destination,
             options,
-            encryption,
+            protection,
             mode,
             after,
         } => {
+            let encryption = protection.encryption()?;
             // The ZIP write profile covers a ZIP only: another format has no
             // limits here.
             let creation_limits = match options.format {
@@ -2776,13 +2779,13 @@ pub(super) fn execute(
                         batch,
                         destination,
                         options,
-                        encryption.as_deref(),
+                        encryption,
                         creation_limits,
                         &request.cancel,
                         &mut |sample| progress(JobProgress::CreationBatch(sample)),
                     )?;
                     if let Some(after) = after {
-                        after.wrote_each(&created.archives, encryption.as_deref(), &request.cancel);
+                        after.wrote_each(&created.archives, encryption, &request.cancel);
                     }
                     return Ok(Completed::CreatedBatch(created));
                 }
@@ -2795,7 +2798,7 @@ pub(super) fn execute(
                 inputs,
                 destination,
                 options,
-                encryption.as_deref(),
+                encryption,
                 creation_limits,
                 &request.cancel,
                 &mut |sample| progress(JobProgress::Creation(sample)),
@@ -2811,12 +2814,7 @@ pub(super) fn execute(
                 Err(reason) => Err(reason.clone()),
             };
             if let Some(after) = after {
-                after.wrote(
-                    &created.report,
-                    created.snapshot,
-                    destination,
-                    encryption.as_deref(),
-                );
+                after.wrote(&created.report, created.snapshot, destination, encryption);
             }
             return Ok(Completed::Created {
                 report: created.report,

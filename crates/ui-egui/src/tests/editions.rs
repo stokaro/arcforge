@@ -592,7 +592,7 @@ fn no_task_writes_an_archive_in_several_files() {
                         inputs: inputs.clone(),
                         destination: fixture.directory.join(name),
                         options: options.clone(),
-                        encryption: None,
+                        protection: crate::new_archive::Protection::none(),
                         mode: ViewMode::Outline,
                         after: None,
                     },

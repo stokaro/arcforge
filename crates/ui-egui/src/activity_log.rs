@@ -144,9 +144,7 @@ impl Running {
         let snapshot = document.map(|document| &document.source);
         let secret_title = snapshot.is_some_and(|snapshot| snapshot.inside_encrypted_layer());
         let hides_names = match task {
-            Task::Create { encryption, .. } => encryption
-                .as_ref()
-                .is_some_and(|encryption| encryption.encrypt_names),
+            Task::Create { protection, .. } => protection.hides_names(),
             _ => snapshot.is_some_and(|snapshot| snapshot.names_encrypted()),
         };
         Some(Self {

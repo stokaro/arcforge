@@ -265,12 +265,12 @@ pub(super) fn check(edition: BuildVariant, task: &Task) -> Result<(), ArchiveErr
         }
         Task::Create {
             options,
-            encryption,
+            protection,
             after,
             ..
         } => {
             edition.creates(options.format)
-                && ((encryption.is_none() && options.volumes().is_none())
+                && ((!protection.is_asked() && options.volumes().is_none())
                     || edition.has(ProtectedArchives))
                 && (after.is_none() || edition.has(Automation))
         }

@@ -257,8 +257,9 @@ def run(application, output, source):
                 node = next((node for node in walk(app) if text in node.name), None) if app else None
                 return node.queryAction().doAction(0) if node and press else node
 
-            compression_window = wait("the separate compression workspace", compression_workspace)
             new_archive = wait("the window of New Archive", new_archive_window)
+            # It becomes the archive window, so there is no empty one beside it.
+            assert compression_workspace() is None
             wait("the selected option-like Unicode file", lambda: listed(note.name))
             wait("the selected directory", lambda: listed(directory.name))
             wait("the list of all contents", lambda: listed("All Contents", press=True))
@@ -267,8 +268,6 @@ def run(application, output, source):
             activate(new_archive)
             keys("Escape")
             wait("New Archive to close", lambda: new_archive_window() is None)
-            activate(compression_window)
-            keys("alt+F4")
             wait("only the original archive windows after canceling compression", lambda: (
                 visible_windows(process.pid) == {first: f"*{TITLE}", second: TITLE}
             ))

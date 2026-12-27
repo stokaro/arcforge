@@ -10,6 +10,13 @@
 mod activity;
 mod commands;
 mod drawn;
+pub use drawn::{ParentWindow, ViewportWindows};
+
+/// The viewport of `window` over the first archive window.
+#[cfg(test)]
+pub(super) fn drawn_viewport(window: FormWindow) -> egui::ViewportId {
+    drawn::viewport(egui::ViewportId::ROOT, window)
+}
 mod filter;
 mod formats;
 mod preset;
@@ -110,6 +117,18 @@ pub(super) struct Forms {
     preset: Option<preset::State>,
     /// New Archive has its own state and says when its window is open.
     new_archive: bool,
+    /// The archive window shows New Archive itself.
+    stands_alone: bool,
+    /// The archive window has the keyboard while New Archive waits behind
+    /// it: when to ask for its place in front again, and how many times.
+    raising: Option<(f64, u8)>,
+    /// The system's windows of the drawn ones.
+    windows: Option<std::sync::Arc<dyn drawn::ViewportWindows>>,
+    own_window: super::AlertParent,
+    /// The window of New Archive that is tied to its archive window.
+    tied: Option<raw_window_handle::RawWindowHandle>,
+    /// The viewport of the archive window.
+    owner: egui::ViewportId,
     /// The rules of Select by Filter when it closed.
     last_filter: Option<filter::Rules>,
     /// Rules that are not saved, of the filters the window does not show.
@@ -217,18 +236,28 @@ impl ArchiveWorkspace {
         self.forms.host == FormHost::Modeless || self.workspace_idle() && !self.extraction.open
     }
 
+    /// A question, a panel or the prompt of the system is over New Archive.
+    pub(super) fn new_archive_asks(&self) -> bool {
+        self.new_archive
+            .as_ref()
+            .filter(|it| it.window_open())
+            .is_some_and(|it| it.asking() || self.native_picker_pending())
+    }
+
     /// The window that asks the question on screen, where the platform
     /// shows it beside the archive window. Its alerts belong to it.
     pub fn question_window(&self) -> Option<FormWindow> {
         if self.forms.host == FormHost::Drawn {
-            return None;
+            let own = self.forms.windows.is_some() && !self.new_archive_is_alone();
+            return (own && self.new_archive_asks()).then_some(FormWindow::NewArchive);
         }
         if self.clear_log.is_some() {
             return Some(FormWindow::Activity);
         }
-        if let Some(creation) = self.new_archive.as_ref().filter(|it| it.window_open()) {
-            let asks = creation.asking() || self.native_picker_pending();
-            return asks.then_some(FormWindow::NewArchive);
+        if self.new_archive_window_open() {
+            return self
+                .new_archive_asks()
+                .then_some(FormWindow::NewArchive);
         }
         let asks = self.write_limits_dialog.is_some()
             || self.mac_metadata_dialog.is_some()

@@ -85,8 +85,10 @@ impl Session<'_> {
         let last = page + 1 >= form.pages.len();
         // A button that is turned off gives its focus to another one.
         enable(self.accept.get(), assistant.can_finish, self.close.get());
-        enable(steps.next.get(), !last, self.accept.get());
-        enable(steps.back.get(), page > 0, steps.next.get());
+        let open = !assistant.locked;
+        enable(steps.next.get(), !last && open, self.accept.get());
+        enable(steps.back.get(), page > 0 && open, steps.next.get());
+        enable(self.pages.get().0, open, self.close.get());
         self.set_default(if last { ACCEPT } else { NEXT });
         moves
     }

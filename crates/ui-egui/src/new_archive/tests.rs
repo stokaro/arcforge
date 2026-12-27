@@ -1026,6 +1026,7 @@ fn an_archive_that_was_not_opened_is_there_all_the_same() {
         window.workspace.set_desktop(desktop.clone());
         let creation = window.workspace.new_archive.as_mut().unwrap();
         creation.draft.after.sources = SourceAction::Trash;
+        creation.order = Some(creation.order().unwrap());
         creation.stage = Stage::Writing;
         let Some(CreationPlan::Combined(inputs)) = creation.inputs.clone() else {
             panic!("one archive");
@@ -1758,4 +1759,405 @@ fn the_text_of_a_file_has_its_place_time_and_permissions() {
     assert_eq!(text.contains(" · Permissions 0"), cfg!(unix), "{text}");
     assert!(!text.contains("mode") && !text.contains("disk"), "{text}");
     assert_eq!(contents::counted(3000, "file", "files"), "3,000 files");
+}
+
+/// One way to change an answer behind the window, in the state itself.
+type Change = (&'static str, fn(&mut NewArchive));
+
+/// Every answer that Create reads, each changed alone.
+fn changes() -> Vec<Change> {
+    vec![
+        ("the format", |it| it.draft.kind = ArchiveKind::Tar(None)),
+        ("the purpose", |it| {
+            it.draft
+                .choose_purpose(kinds::Purpose::Linux, BuildVariant::Full);
+        }),
+        ("the protection", |it| {
+            it.draft.password = PasswordPolicy::None
+        }),
+        ("the hidden names", |it| it.draft.hide_names = false),
+        ("the password, gone", |it| it.typed = Typed::Nothing),
+        ("the password, two different", |it| {
+            it.typed = Typed::Differs;
+        }),
+        ("the password, another", |it| {
+            it.typed = Typed::Password(ArchivePassword::new("other".into()).unwrap());
+        }),
+        ("the stored password", |it| {
+            it.stored = ArchivePassword::new("stored".into());
+        }),
+        ("what is remembered", |it| it.remember_password = true),
+        ("the level", |it| {
+            it.draft.effort = Some(kinds::Effort::Store);
+        }),
+        ("solid blocks", |it| it.draft.solid = Some(true)),
+        ("the dictionary", |it| {
+            it.draft.dictionary = Some(1 << 20);
+        }),
+        ("the parts", |it| it.draft.parts = Some(1 << 20)),
+        ("the kind of parts", |it| {
+            it.draft.cut = Some(VolumeKind::Numbered);
+        }),
+        ("the recovery data", |it| it.draft.recovery = Some(Some(10))),
+        ("one for each", |it| {
+            it.draft.kind = ArchiveKind::Zip;
+            it.draft.each = true;
+        }),
+        ("the name", |it| it.draft.name = Some("Other.7z".into())),
+        ("the folder", |it| {
+            it.draft.folder = Some(std::env::temp_dir());
+        }),
+        ("what follows", |it| {
+            it.draft.after.sources = SourceAction::Trash;
+        }),
+        ("the filter", |it| it.draft.gitignore = true),
+        ("the files", |it| it.sources.clear()),
+        ("the plan", |it| {
+            it.inputs = None;
+            it.planned = None;
+            it.summary = PlanSummary::default();
+        }),
+        ("an own size", |it| {
+            it.view.own_size = Some(("x".into(), Some("wrong".into())));
+        }),
+        ("everything", |it| {
+            it.draft = Draft::default();
+            it.typed = Typed::Nothing;
+            it.stored = None;
+            it.sources.clear();
+            it.inputs = None;
+            it.view = Default::default();
+        }),
+    ]
+}
+
+/// What the job was started with. The passwords stay out of the texts.
+fn started(request: &crate::jobs::Request) -> (String, Option<(ArchivePassword, bool)>) {
+    let Task::Create {
+        inputs,
+        destination,
+        options,
+        protection,
+        after,
+        ..
+    } = &request.task
+    else {
+        panic!("a creation");
+    };
+    let mut files = Vec::new();
+    inputs.for_each(&mut |plan| {
+        files.extend(plan.items.iter().map(|item| item.source.clone()));
+    });
+    let encryption = protection.encryption().unwrap();
+    let encryption = encryption.map(|it| (it.password.share(), it.encrypt_names));
+    let what = format!("{files:?} {destination:?} {options:?} {}", after.is_some());
+    (what, encryption)
+}
+
+/// Create is pressed for a 7z whose names are hidden. Then an answer changes,
+/// at each moment before the job starts. The job is the one that Create was
+/// pressed for, with its password.
+#[test]
+fn no_answer_that_changes_after_create_reaches_the_archive() {
+    /// When the answer changes.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum When {
+        Never,
+        /// While the worker looks at the place.
+        Checking,
+        /// While the question about the name is on screen.
+        Asked,
+        /// After the check, before the work starts.
+        Checked,
+    }
+    let run = |when: When, change: Option<Change>| {
+        let mut window = Window::open(&["notes.txt"]);
+        window.kind("7z");
+        window.choose(
+            Step::Protection,
+            key::PROTECT,
+            "A password for the files and their names",
+        );
+        window.password(same("tree frog"));
+        window.settle();
+        if when == When::Asked {
+            window.write("notes.txt.7z", b"another archive");
+        }
+        let root = window.folder.path().display().to_string();
+        let held = hold_jobs(&mut window.workspace);
+        let apply = |window: &mut Window| {
+            if let Some((_, change)) = change {
+                change(window.workspace.new_archive.as_mut().unwrap());
+            }
+        };
+        window.send(FormEvent::Finish);
+        assert!(window.creation().locked());
+        if when == When::Checking {
+            assert_eq!(window.creation().stage, Stage::Checking);
+            apply(&mut window);
+        }
+        while window.workspace.current.is_some() {
+            window.workspace.poll();
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        if when == When::Checked {
+            assert_eq!(window.creation().stage, Stage::Checked);
+            apply(&mut window);
+        }
+        if when == When::Asked {
+            window
+                .workspace
+                .service_creation(&NoNativeParent, &window.context);
+            assert_eq!(window.creation().stage, Stage::Taken);
+            apply(&mut window);
+            let label = window.asked().last().unwrap().labels[0].clone();
+            window.answers.lock().unwrap().push_back(label);
+        }
+        for _ in 0..2 {
+            window
+                .workspace
+                .service_creation(&NoNativeParent, &window.context);
+        }
+        let request = held
+            .try_recv()
+            .unwrap_or_else(|_| panic!("{when:?} {:?}: no job", change.map(|it| it.0)));
+        let (what, encryption) = started(&request);
+        (what.replace(&root, "ROOT"), encryption)
+    };
+    for when in [When::Checking, When::Checked, When::Asked] {
+        let place = if when == When::Asked {
+            when
+        } else {
+            When::Never
+        };
+        let (expected, _) = run(place, None);
+        for change in changes() {
+            let (what, encryption) = run(when, Some(change));
+            assert_eq!(what, expected, "{when:?}: {}", change.0);
+            let (password, names) =
+                encryption.unwrap_or_else(|| panic!("{when:?}: {}: no password", change.0));
+            assert!(names, "{when:?}: {}: the names are readable", change.0);
+            assert!(password.matches(b"tree frog"), "{when:?}: {}", change.0);
+        }
+    }
+}
+
+/// The same to the end: the password is gone from the window, and the archive
+/// still needs it.
+#[test]
+fn an_archive_that_lost_its_password_on_the_way_is_encrypted_all_the_same() {
+    let mut window = Window::open(&["notes.txt"]);
+    window.choose(Step::Protection, key::PROTECT, "A password for the files");
+    window.password(same("tree frog"));
+    window.send(FormEvent::Finish);
+    // What the system's fields and lists still had to say.
+    window.send(FormEvent::Password {
+        row: key::PASSWORD,
+        entry: PasswordEntry::Empty,
+    });
+    window.send(FormEvent::Choose {
+        row: key::PROTECT,
+        option: 0,
+    });
+    window.settle();
+    let document = window.workspace.document.clone().expect("it is written");
+    assert!(
+        document
+            .snapshot
+            .entries
+            .iter()
+            .all(|entry| entry.encrypted)
+    );
+}
+
+/// What the window sends while the check runs waits until the pages are open
+/// again: then they have it, and the archive that failed never did.
+#[test]
+fn a_late_answer_waits_for_the_pages() {
+    let mut window = Window::open(&["notes.txt"]);
+    window.write("notes.txt.zip", b"another archive");
+    window.send(FormEvent::Finish);
+    window.settle();
+    assert_eq!(window.creation().stage, Stage::Taken);
+    window.send(FormEvent::Choose {
+        row: key::PROTECT,
+        option: 1,
+    });
+    window.send(FormEvent::Files(vec![window.path("gone.txt")]));
+    let folder = window.path("output");
+    std::fs::create_dir(&folder).unwrap();
+    window
+        .workspace
+        .creation_folder_picked(Some(folder.clone()));
+    assert!(!window.draft().protected());
+    assert_eq!(window.creation().sources.len(), 1);
+    window.answer("");
+    window.settle();
+    assert!(window.draft().protected());
+    assert_eq!(window.creation().sources.len(), 2);
+    assert_eq!(window.creation().folder(), Some(folder));
+    assert!(!window.can_create(), "the password is missing");
+}
+
+/// The job looks itself: an archive that was to have a password is not
+/// written without one, or with readable names.
+#[test]
+fn the_job_refuses_an_archive_without_its_protection() {
+    let password = || ArchivePassword::new("tree frog".into());
+    let draft = |kind, hide_names| Draft {
+        kind,
+        hide_names,
+        password: PasswordPolicy::Ask,
+        ..Draft::default()
+    };
+    for (draft, password, works) in [
+        (draft(ArchiveKind::Zip, false), password(), true),
+        (draft(ArchiveKind::SevenZip, true), password(), true),
+        (draft(ArchiveKind::Zip, false), None, false),
+        (draft(ArchiveKind::Zip, true), password(), false),
+        (draft(ArchiveKind::Tar(None), false), password(), false),
+        (Draft::default(), password(), true),
+        (Draft::default(), None, true),
+    ] {
+        let protected = draft.protected();
+        let protection = Protection::of(&draft, password);
+        assert_eq!(protection.encryption().is_ok(), works, "{draft:?}");
+        assert_eq!(protection.is_asked(), protected);
+
+        let mut window = Window::open(&["notes.txt"]);
+        window.settle();
+        let mut order = window.creation().order().unwrap();
+        order.protection = protection.clone();
+        let refusal = order.refusal();
+        assert_eq!(refusal.is_none(), works);
+        if let Some(refusal) = refusal {
+            assert_eq!(refusal.step, Step::Protection);
+        }
+        // Without the window: the job alone.
+        let request = crate::jobs::Request {
+            ticket: crate::jobs::Ticket {
+                generation: 1,
+                request: 1,
+            },
+            edition: BuildVariant::Full,
+            order: Default::default(),
+            cancel: arcforge_core::archive::CancellationToken::new(),
+            task: Task::Create {
+                inputs: order.inputs.clone(),
+                destination: window.path("made.zip"),
+                options: draft.options(),
+                protection,
+                mode: ViewMode::List,
+                after: None,
+            },
+            zip_write_profile: ZipWriteProfile::NoLimits,
+        };
+        let result = crate::jobs::execute(&request, &(Arc::new(|_| {}) as _));
+        assert_eq!(result.is_ok(), works, "{draft:?}");
+        assert_eq!(window.path("made.zip").exists(), works);
+    }
+}
+
+/// A name leads to no other folder, whoever puts it into the answers.
+#[test]
+fn a_name_never_leaves_the_folder() {
+    let mut window = Window::open(&["notes.txt"]);
+    window.settle();
+    let creation = window.workspace.new_archive.as_mut().unwrap();
+    creation.draft.name = Some("../up.zip".into());
+    let obstacle = creation.order().err().unwrap();
+    assert_eq!(obstacle.step, Step::Save);
+    creation.draft.name = None;
+    let mut order = creation.order().unwrap();
+    order.rename(Path::new("/elsewhere/free.zip"));
+    let folder = window.folder.path();
+    assert_eq!(order.destination().unwrap(), folder.join("free.zip"));
+}
+
+/// While Create works the window is locked: nothing can be chosen, no other
+/// page opens and a second Create does nothing. A reason opens it again.
+#[test]
+fn the_pages_are_locked_while_create_works() {
+    let mut window = Window::open(&["notes.txt"]);
+    window.send(FormEvent::Page(window.page_of(Step::Save)));
+    assert!(!window.form().assistant.unwrap().locked);
+    window.write("notes.txt.zip", b"another archive");
+    window.send(FormEvent::Finish);
+    for _ in 0..2 {
+        let form = window.form();
+        let assistant = form.assistant.clone().unwrap();
+        assert!(assistant.locked && !assistant.can_finish);
+        let open = form.pages.iter().flat_map(|page| &page.rows);
+        assert!(open.into_iter().all(|row| !row.enabled));
+        window.send(FormEvent::Page(0));
+        window.send(FormEvent::Finish);
+        assert_eq!(window.form().page, form.page);
+        // The second time the question about the name is on screen.
+        window.settle();
+    }
+    assert_eq!(window.creation().stage, Stage::Taken);
+    window.answer(platform_case("Change Name…").as_str());
+    let assistant = window.form().assistant.unwrap();
+    assert!(!assistant.locked && assistant.can_finish);
+    assert!(window.creation().order.is_none());
+}
+
+/// Create that waits for the files is not pressed any more once an answer
+/// changes, because nobody has seen the two together.
+#[test]
+fn a_change_while_create_waits_for_the_files_takes_it_back() {
+    let mut window = Window::open(&["notes.txt"]);
+    window.write("more.txt", b"more");
+    window.send(FormEvent::Files(vec![window.path("more.txt")]));
+    window.send(FormEvent::Finish);
+    assert!(window.creation().create_when_ready && window.creation().locked());
+    window.send(FormEvent::Toggle {
+        row: key::EACH,
+        on: true,
+    });
+    assert!(!window.creation().create_when_ready);
+    window.settle();
+    assert_eq!(window.creation().stage, Stage::Open);
+    assert!(!window.path("notes.txt.zip").exists());
+}
+
+/// The archive window closes while New Archive is open. Nobody is asked about
+/// answers that nobody gave; answers of a person are asked about once.
+#[test]
+fn the_archive_window_asks_before_the_answers_are_lost() {
+    let mut window = Window::new();
+    window.write("notes.txt", b"notes");
+    let files = vec![window.path("notes.txt")];
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    window
+        .workspace
+        .new_archive_from_files(files.clone(), &window.context);
+    window.settle();
+    window.send(FormEvent::Page(window.page_of(Step::Compression)));
+    window.send(FormEvent::Toggle {
+        row: key::ADVANCED,
+        on: true,
+    });
+    assert!(!window.workspace.hold_window_close(), "nothing was answered");
+    assert!(window.asked().is_empty());
+
+    for (label, stays) in [("", true), ("Discard", false)] {
+        let mut window = Window::open(&["notes.txt"]);
+        window.choose(Step::Compression, key::LEVEL, "Smallest");
+        assert!(window.workspace.hold_window_close());
+        assert!(window.workspace.hold_window_close(), "it waits");
+        window.settle();
+        let asked = window.asked().clone();
+        assert_eq!(asked.len(), 1);
+        assert_eq!(asked[0].question, "Discard the new archive?");
+        window.answer(label);
+        assert_eq!(window.workspace.new_archive.is_some(), stays);
+        assert_eq!(window.workspace.take_window_close_canceled(), stays);
+        if stays {
+            assert_eq!(window.chosen(Step::Compression, key::LEVEL), "Smallest");
+        } else {
+            assert!(!window.workspace.hold_window_close());
+        }
+        assert_eq!(window.asked().len(), 1, "once");
+    }
 }

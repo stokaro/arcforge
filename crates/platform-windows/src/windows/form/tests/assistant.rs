@@ -303,6 +303,7 @@ pub(super) fn on(page: usize) -> Form {
             forward: "Next".into(),
             finish: "Create".into(),
             can_finish: true,
+            locked: false,
         }),
         ..Form::default()
     }

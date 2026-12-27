@@ -11,8 +11,8 @@ use arcforge_form::{NewPassword, PasswordEntry};
 use objc2::rc::Retained;
 use objc2::{MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSButton, NSColor, NSControlStateValueOff, NSControlStateValueOn, NSFont,
-    NSResponder, NSSecureTextField, NSTextField, NSView,
+    NSAccessibility, NSButton, NSColor, NSControl, NSControlStateValueOff, NSControlStateValueOn,
+    NSFont, NSResponder, NSSecureTextField, NSTextField, NSView,
 };
 
 use super::super::password::{current_text, plain_field, secure_field, take_text};
@@ -120,8 +120,16 @@ impl PasswordPane {
         entry
     }
 
-    pub(super) fn apply(&self, fields: &NewPassword) {
+    pub(super) fn apply(&self, fields: &NewPassword, enabled: bool) {
         self.fields.replace(fields.clone());
+        let secure = self.secure.iter().map(|field| -> &NSControl { field });
+        let plain = self.plain.iter().map(|field| -> &NSControl { field });
+        let buttons = [&self.reveal, &self.suggest].map(|button| -> &NSControl { button });
+        for control in secure.chain(plain).chain(buttons) {
+            if control.isEnabled() != enabled {
+                control.setEnabled(enabled);
+            }
+        }
     }
 
     /// Show what is typed, or hide it, and keep the keyboard where it is.

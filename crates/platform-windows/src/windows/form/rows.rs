@@ -543,7 +543,9 @@ impl RowControls {
                     moves |= self.control.set_text(&texts.button);
                 }
             }
-            (Kind::Password(password), Value::NewPassword(form)) => password.sync(form),
+            (Kind::Password(password), Value::NewPassword(form)) => {
+                password.sync(form, row.enabled);
+            }
             (Kind::Table(controls), Value::Table(table)) => {
                 controls.sync_search(table, row.enabled, answered);
                 moves |= controls.sync(table, texts, query, row.enabled, accept, ruler);

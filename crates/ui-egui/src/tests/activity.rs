@@ -460,10 +460,10 @@ fn a_failed_creation_with_hidden_names_is_logged_without_them() {
             inputs: crate::new_archive::CreationPlan::Combined(Arc::new(inputs)),
             destination: fixture.directory.join("new.rar"),
             options: CreateOptions::default(),
-            encryption: Some(Arc::new(NewArchiveEncryption {
+            protection: crate::new_archive::Protection::with(NewArchiveEncryption {
                 password: ArchivePassword::new("password".into()).unwrap(),
                 encrypt_names,
-            })),
+            }),
             mode: ViewMode::Outline,
             after: None,
         };

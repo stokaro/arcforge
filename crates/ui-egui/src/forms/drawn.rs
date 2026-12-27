@@ -10,12 +10,15 @@
 use arcforge_form::{
     Assistant, Control, Form, FormEvent, Order, Page, RadioOption, Row, Search, Table,
 };
+use std::sync::Arc;
+
 use egui::accesskit::{Action, Live, Role, SortDirection};
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use super::{FormHost, FormWindow};
 use crate::appearance::{self, ContrastScroll as _};
 use crate::row_menu::{MenuCommand, MenuEntry, popup_button};
-use crate::{ArchiveWorkspace, keys};
+use crate::{AlertParent, ArchiveWorkspace, keys};
 
 const PAGES_WIDTH: f32 = 180.0;
 /// The steps of an assistant have a second line that says what was chosen.
@@ -73,7 +76,131 @@ fn sizes(window: FormWindow) -> ([f32; 2], [f32; 2]) {
     }
 }
 
+/// How often the archive window asks the system to show New Archive in front
+/// of it, and the pause between.
+const RAISE_TRIES: u8 = 10;
+const RAISE_PAUSE: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// A window that a dialog of the system can belong to.
+pub trait ParentWindow: HasWindowHandle + HasDisplayHandle {}
+
+impl<T: HasWindowHandle + HasDisplayHandle> ParentWindow for T {}
+
+/// What the app knows of the system's windows behind the viewports.
+pub trait ViewportWindows {
+    /// Lend the window of the viewport that is drawn now.
+    fn lend(&self, id: egui::ViewportId, use_window: &mut dyn FnMut(&dyn ParentWindow));
+
+    /// Keep `window` over `owner`, as a dialog, where the system lets a
+    /// program do that.
+    fn tie(&self, window: AlertParent, owner: AlertParent);
+}
+
 impl ArchiveWorkspace {
+    /// Let the questions of a drawn window belong to it. Without this they
+    /// belong to the archive window.
+    pub fn set_viewport_windows(&mut self, windows: Arc<dyn ViewportWindows>) {
+        self.forms.windows = Some(windows);
+    }
+
+    /// The system's window of this archive window, in each frame.
+    pub fn set_own_window(&mut self, window: AlertParent) {
+        self.forms.own_window = window;
+    }
+
+    /// The viewport of this archive window.
+    pub(crate) fn forms_owner(&self) -> egui::ViewportId {
+        self.forms.owner
+    }
+
+    /// New Archive stays over its archive window. Its window can be another
+    /// one after it was closed.
+    fn tie_new_archive(&mut self, viewport: egui::ViewportId) {
+        let Some(windows) = self.forms.windows.clone() else {
+            return;
+        };
+        windows.lend(viewport, &mut |window| {
+            let window = AlertParent::of(window);
+            if self.forms.tied != window.window {
+                self.forms.tied = window.window;
+                windows.tie(window, self.forms.own_window);
+            }
+        });
+    }
+
+    /// New Archive was asked for from outside, and there is no archive
+    /// window yet: this window shows New Archive itself, and becomes the
+    /// archive window when the archive is made. Where the platform shows
+    /// New Archive, nothing changes.
+    pub fn let_new_archive_stand_alone(&mut self) {
+        self.forms.stands_alone =
+            self.forms.host == FormHost::Drawn && self.new_archive_window_open();
+    }
+
+    /// This window shows New Archive and nothing else.
+    pub(crate) fn new_archive_is_alone(&self) -> bool {
+        self.forms.stands_alone && self.new_archive_window_open()
+    }
+
+    /// Draw New Archive in place of the archive window. False when that is
+    /// not what this window shows.
+    pub(crate) fn show_new_archive_alone(&mut self, ui: &mut egui::Ui) -> bool {
+        if self.forms.stands_alone && self.new_archive.is_none() {
+            self.forms.stands_alone = false;
+            if self.has_nothing_to_show() {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
+        let window = FormWindow::NewArchive;
+        if !self.new_archive_is_alone() {
+            return false;
+        }
+        self.sync_new_archive_window();
+        let context = ui.ctx().clone();
+        let Some(form) = self.form(window, &context) else {
+            return false;
+        };
+        let mut query = String::new();
+        let mut outcome = Outcome::default();
+        self.show_drawn_menu(&context);
+        let asks = self.new_archive_asks();
+        if !asks && closes(&context, window, &form, &mut query, &mut outcome)
+            || ui.input(|input| input.viewport().close_requested())
+        {
+            outcome.events.push(FormEvent::Closed);
+        } else {
+            keys::drop_modified_activation(&context, true);
+            egui::CentralPanel::default().show(ui, |ui| {
+                held_contents(ui, window, &form, asks, &mut query, &mut outcome);
+            });
+        }
+        self.finish_drawn(window, outcome, context.viewport_id(), &context);
+        true
+    }
+
+    /// The window that was drawn: open the menu of its pop-up button, and
+    /// apply what the user did.
+    fn finish_drawn(
+        &mut self,
+        window: FormWindow,
+        outcome: Outcome,
+        shown_in: egui::ViewportId,
+        context: &egui::Context,
+    ) {
+        if let Some((entries, button)) = outcome.menu
+            && !self.menu_open()
+        {
+            self.open_choice_menu_in(shown_in, entries, button.rect.left_bottom(), button.id);
+        }
+        // A text belongs to what was selected while it was typed, and
+        // one frame can end it and select something else.
+        let (edits, others): (Vec<_>, Vec<_>) =
+            outcome.events.into_iter().partition(FormEvent::is_text);
+        for event in edits.into_iter().chain(others) {
+            self.apply_form_event(window, event, context);
+        }
+    }
+
     /// Draw the open windows, unless the platform shows them.
     pub(crate) fn show_form_windows(&mut self, context: &egui::Context) {
         if self.forms.host != FormHost::Drawn {
@@ -81,7 +208,9 @@ impl ArchiveWorkspace {
         }
         self.sync_new_archive_window();
         self.reopen_forms(context);
+        self.raise_new_archive(context);
         let owner = context.viewport_id();
+        self.forms.owner = owner;
         for window in FormWindow::ALL {
             let id = viewport(owner, window);
             let activate = std::mem::take(&mut self.forms.activate[window as usize]);
@@ -121,11 +250,29 @@ impl ArchiveWorkspace {
                     .with_transparent(false)
                     .with_app_id("org.stokaro.arcforge");
                 context.show_viewport_immediate(id, builder, |ui, _| {
-                    keys::drop_modified_activation(ui.ctx(), false);
+                    // Ctrl+Return creates in New Archive.
+                    let creates = window == FormWindow::NewArchive;
+                    keys::drop_modified_activation(ui.ctx(), creates);
                     crate::accessible_bounds::name_window(ui.ctx(), &form.title);
                     // The menu of a pop-up button here takes its keys first.
                     self.show_drawn_menu(ui.ctx());
-                    if closes(ui.ctx(), window, &form, &mut query, &mut outcome)
+                    if window == FormWindow::NewArchive {
+                        self.tie_new_archive(ui.ctx().viewport_id());
+                    }
+                    let asks = self.question_window() == Some(window);
+                    if asks {
+                        let viewport = ui.ctx().viewport_id();
+                        let context = ui.ctx().clone();
+                        if let Some(windows) = self.forms.windows.clone() {
+                            windows.lend(viewport, &mut |parent| {
+                                self.service_native_picker(parent, &context);
+                            });
+                        }
+                        if ui.input(|input| input.viewport().close_requested()) {
+                            ui.ctx()
+                                .send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                        }
+                    } else if closes(ui.ctx(), window, &form, &mut query, &mut outcome)
                         || ui.input(|input| input.viewport().close_requested())
                     {
                         end_edits(ui.ctx(), window, &form, &mut outcome);
@@ -136,25 +283,53 @@ impl ArchiveWorkspace {
                         return;
                     }
                     egui::CentralPanel::default().show(ui, |ui| {
-                        contents(ui, window, &form, &mut query, &mut outcome)
+                        held_contents(ui, window, &form, asks, &mut query, &mut outcome);
                     });
                 });
             }
             self.forms.queries[window as usize] = query;
-            if let Some((entries, button)) = outcome.menu
-                && !self.menu_open()
-            {
-                let shown_in = if embedded { context.viewport_id() } else { id };
-                self.open_choice_menu_in(shown_in, entries, button.rect.left_bottom(), button.id);
-            }
-            // A text belongs to what was selected while it was typed, and
-            // one frame can end it and select something else.
-            let (edits, others): (Vec<_>, Vec<_>) =
-                outcome.events.into_iter().partition(FormEvent::is_text);
-            for event in edits.into_iter().chain(others) {
-                self.apply_form_event(window, event, context);
-            }
+            let shown_in = if embedded { context.viewport_id() } else { id };
+            self.finish_drawn(window, outcome, shown_in, context);
         }
+    }
+
+    /// The archive window waits for New Archive. When it comes to the front,
+    /// by a click or from the file manager, New Archive comes with it.
+    fn raise_new_archive(&mut self, context: &egui::Context) {
+        let (focused, now) =
+            context.input(|input| (input.viewport().focused == Some(true), input.time));
+        if !focused || !self.forms.new_archive {
+            self.forms.raising = None;
+            return;
+        }
+        // A window manager ignores this until it knows the new window, and
+        // Wayland ignores it always.
+        let (next, left) = self.forms.raising.unwrap_or((now, RAISE_TRIES));
+        if left > 0 && now >= next {
+            self.forms.activate[FormWindow::NewArchive as usize] = true;
+            self.forms.raising = Some((now + RAISE_PAUSE.as_secs_f64(), left - 1));
+            context.request_repaint_after(RAISE_PAUSE);
+        }
+    }
+}
+
+/// The contents of a window that a question of the system can be over. It
+/// takes nothing then, as the window under a sheet on macOS does.
+fn held_contents(
+    ui: &mut egui::Ui,
+    window: FormWindow,
+    form: &Form,
+    asks: bool,
+    query: &mut String,
+    outcome: &mut Outcome,
+) {
+    if asks {
+        ui.disable();
+        ui.input_mut(|input| input.events.retain(|event| !crate::is_held(event)));
+    }
+    contents(ui, window, form, query, outcome);
+    if asks {
+        *outcome = Outcome::default();
     }
 }
 
@@ -334,9 +509,12 @@ fn assistant_window(
         let files = input.raw.dropped_files.iter();
         files.map(|file| file.path().to_path_buf()).collect()
     });
-    if !dropped.is_empty() {
+    if !dropped.is_empty() && !assistant.locked {
         outcome.events.push(FormEvent::Files(dropped));
     }
+    // egui would take it as a click on what has the keyboard.
+    let create = !egui::Popup::is_any_open(ui.ctx())
+        && ui.input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, egui::Key::Enter));
     egui::Panel::bottom(egui::Id::unique(("form-buttons", window)))
         .resizable(false)
         .show(ui, |ui| assistant_buttons(ui, form, assistant, outcome));
@@ -345,7 +523,8 @@ fn assistant_window(
         .resizable(false)
         .show(ui, |ui| {
             let list = egui::Id::unique(("form-page-list", window));
-            if let Some(page) = page_list(ui, list, form, Some(form.page)) {
+            let page = page_list(ui, list, form, Some(form.page));
+            if let Some(page) = page.filter(|_| !assistant.locked) {
                 outcome.events.push(FormEvent::Page(page));
             }
         });
@@ -361,6 +540,13 @@ fn assistant_window(
             ui.add_space(8.0);
             page_rows(ui, window, page, outcome);
         });
+    // The page comes first: a field that has the keyboard ends its text at
+    // Return, and what has the keyboard can be a button.
+    assistant_keys(ui, form, assistant, create, outcome);
+    let leaves = |event: &FormEvent| matches!(event, FormEvent::Page(_) | FormEvent::Finish);
+    if outcome.events.iter().any(leaves) {
+        end_edits(ui.ctx(), window, form, outcome);
+    }
 }
 
 /// Cancel at the left, Back, Next and Create at the right, as in the
@@ -379,13 +565,14 @@ fn assistant_buttons(ui: &mut egui::Ui, form: &Form, assistant: &Assistant, outc
                 outcome.events.push(FormEvent::Finish);
             }
             let forward = default_button(ui, &assistant.forward, next.is_some());
-            let forward = ui.add_enabled(next.is_some(), forward);
+            let forward = ui.add_enabled(next.is_some() && !assistant.locked, forward);
             if forward.clicked()
                 && let Some(next) = next
             {
                 outcome.events.push(FormEvent::Page(next));
             }
-            let back = ui.add_enabled(form.page > 0, egui::Button::new(&assistant.back));
+            let back = egui::Button::new(&assistant.back);
+            let back = ui.add_enabled(form.page > 0 && !assistant.locked, back);
             if back.clicked() {
                 outcome.events.push(FormEvent::Page(form.page - 1));
             }
@@ -406,27 +593,30 @@ fn assistant_buttons(ui: &mut egui::Ui, form: &Form, assistant: &Assistant, outc
         });
     });
     ui.add_space(4.0);
-    assistant_keys(ui, form, assistant, outcome);
 }
 
-/// Return goes on, on the last page it creates. Ctrl+Return creates on every
-/// page. A focused button takes Return itself.
-fn assistant_keys(ui: &egui::Ui, form: &Form, assistant: &Assistant, outcome: &mut Outcome) {
-    if egui::Popup::is_any_open(ui.ctx()) {
+/// Return goes on, on the last page it creates. `create` is Ctrl+Return, which
+/// creates on every page. A focused button takes Return itself.
+fn assistant_keys(
+    ui: &egui::Ui,
+    form: &Form,
+    assistant: &Assistant,
+    create: bool,
+    outcome: &mut Outcome,
+) {
+    if assistant.locked {
         return;
     }
-    let pressed =
-        |modifiers| ui.input_mut(|input| keys::consume(input, modifiers, egui::Key::Enter));
-    let finish = pressed(egui::Modifiers::COMMAND)
-        || form.next_page().is_none() && pressed(egui::Modifiers::NONE);
-    if finish {
-        if assistant.can_finish {
+    let pressed = outcome.menu.is_none()
+        && outcome.events.iter().all(FormEvent::is_text)
+        && !egui::Popup::is_any_open(ui.ctx())
+        && ui.input_mut(|input| keys::consume(input, egui::Modifiers::NONE, egui::Key::Enter));
+    match form.next_page() {
+        Some(next) if pressed && !create => outcome.events.push(FormEvent::Page(next)),
+        _ if (create || pressed) && assistant.can_finish => {
             outcome.events.push(FormEvent::Finish);
         }
-    } else if let Some(next) = form.next_page()
-        && pressed(egui::Modifiers::NONE)
-    {
-        outcome.events.push(FormEvent::Page(next));
+        _ => {}
     }
 }
 
@@ -706,7 +896,7 @@ fn form_row(
         } => scale(ui, row, stops, *selected, ends, outcome),
         Control::Disclosure(open) => {
             let id = egui::Id::unique(("form-disclosure", window, row.key));
-            if disclosure(ui, id, &row.label, *open) {
+            if disclosure(ui, id, &row.label, *open) && row.enabled {
                 outcome.events.push(FormEvent::Toggle {
                     row: row.key,
                     on: !open,

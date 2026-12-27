@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use std::time::{Duration, Instant};
 
 use arcforge_core::archive::source::FileKey;
@@ -18,7 +18,7 @@ use crate::{DesktopApp, configured_workspace, platform};
 
 /// How long after its start a request can be the reason for the program to
 /// run.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 const STARTING: Duration = Duration::from_secs(2);
 
 struct Child {
@@ -107,7 +107,7 @@ impl ResolvedRequests {
 pub(crate) struct DocumentDesktop {
     root: DesktopApp,
     root_hidden: bool,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     started: Instant,
     last_focused: ViewportId,
     #[cfg(windows)]
@@ -147,7 +147,7 @@ impl DocumentDesktop {
         Self {
             root,
             root_hidden: false,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             started: Instant::now(),
             last_focused: ViewportId::ROOT,
             #[cfg(windows)]
@@ -777,6 +777,10 @@ impl DocumentDesktop {
             self.root
                 .workspace
                 .new_archive_from_files(request.paths, context);
+            #[cfg(target_os = "linux")]
+            if self.started.elapsed() < STARTING {
+                self.root.workspace.let_new_archive_stand_alone();
+            }
             ViewportId::ROOT
         } else {
             let id = self.new_child(None, context);
@@ -785,6 +789,8 @@ impl DocumentDesktop {
                     .window
                     .workspace
                     .new_archive_from_files(request.paths, context);
+                #[cfg(target_os = "linux")]
+                child.window.workspace.let_new_archive_stand_alone();
                 #[cfg(target_os = "macos")]
                 {
                     child.behind_new_archive = child.window.workspace.new_archive_window_open();

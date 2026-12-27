@@ -83,6 +83,9 @@ pub struct Assistant {
     /// last page this is the default button; on the others it is the one
     /// that goes on.
     pub can_finish: bool,
+    /// The work is about to start with the answers as they are. The window
+    /// keeps them: no page can be opened or changed, and only Cancel works.
+    pub locked: bool,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]

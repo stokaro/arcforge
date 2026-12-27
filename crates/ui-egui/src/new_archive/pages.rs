@@ -29,7 +29,7 @@ use super::contents::{self, View as Files, counted};
 use super::kinds::{ArchiveKind, Purpose};
 use super::parts::{self, Missing, WayOut};
 use super::room::Room;
-use super::{Draft, NewArchive, Stage, Typed, platform_case};
+use super::{Draft, Late, NewArchive, Stage, Typed, platform_case};
 use crate::forms::rows::{binary_size, column, press, row, table_button};
 use crate::password_prompt::{CONFIRM, FIELD, new_password_aids};
 use crate::preferences::{PresetChange, write_profile_summary};
@@ -347,9 +347,8 @@ impl NewArchive {
             back: "Back".into(),
             forward: forward.into(),
             finish: if problems { "Create Anyway" } else { "Create" }.into(),
-            can_finish: matches!(self.stage, Stage::Open | Stage::Planning)
-                && !self.create_when_ready
-                && self.obstacle().is_none(),
+            can_finish: !self.locked() && self.obstacle().is_none(),
+            locked: self.locked(),
         }
     }
 
@@ -1478,15 +1477,19 @@ impl ArchiveWorkspace {
             .new_archive
             .as_ref()
             .filter(|creation| creation.window_open())?;
+        let locked = creation.locked();
         let pages = creation
             .steps()
             .map(|step| {
                 // Only the page on screen needs its rows.
-                let rows = if step == creation.view.step {
+                let mut rows = if step == creation.view.step {
                     self.creation_rows(creation, step)
                 } else {
                     Vec::new()
                 };
+                for row in rows.iter_mut().filter(|_| locked) {
+                    row.enabled = false;
+                }
                 Page {
                     title: step.title().into(),
                     symbol: step.symbol(),
@@ -1523,6 +1526,31 @@ impl ArchiveWorkspace {
         let Some(creation) = &mut self.new_archive else {
             return;
         };
+        let acts = matches!(event, FormEvent::Page(_) | FormEvent::Finish);
+        if creation.locked() && acts {
+            return;
+        }
+        if creation.order.is_some() {
+            creation.late.push(Late::Event(event));
+            return;
+        }
+        let looks = matches!(
+            event,
+            FormEvent::Page(_)
+                | FormEvent::Finish
+                | FormEvent::Filter { .. }
+                | FormEvent::Select { row: key::FILES, .. }
+                | FormEvent::Toggle {
+                    row: key::ADVANCED | key::LEAVE_OUT,
+                    ..
+                }
+        );
+        if !looks {
+            creation.touched = true;
+            // Create waited for the files, and this is another answer than
+            // the one that it was pressed for.
+            creation.create_when_ready = false;
+        }
         match event {
             FormEvent::Page(page) => {
                 let step = creation.steps().nth(page);

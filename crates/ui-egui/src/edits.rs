@@ -1126,6 +1126,9 @@ impl ArchiveWorkspace {
         if self.transition.is_some() || self.native_alert_pending() {
             return true;
         }
+        if self.hold_for_new_archive() {
+            return true;
+        }
         self.cancel_add_review();
         self.cancel_cleanup_review();
         // A job that holds its decoder and staged files for the review ends
@@ -1195,6 +1198,7 @@ impl ArchiveWorkspace {
         }
         self.modal_archive_alert_pending()
             || self.native_picker_pending()
+            || self.new_archive_asks()
             || self.post_actions.has_failed()
             || self.temporary.asks()
     }

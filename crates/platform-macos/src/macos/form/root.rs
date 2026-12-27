@@ -220,8 +220,16 @@ impl Footer {
     fn apply(&self, form: &Form, assistant: &Assistant) {
         let next = form.next_page();
         for (button, title, enabled) in [
-            (&self.back, &assistant.back, form.page > 0),
-            (&self.forward, &assistant.forward, next.is_some()),
+            (
+                &self.back,
+                &assistant.back,
+                form.page > 0 && !assistant.locked,
+            ),
+            (
+                &self.forward,
+                &assistant.forward,
+                next.is_some() && !assistant.locked,
+            ),
             (&self.finish, &assistant.finish, assistant.can_finish),
         ] {
             if button.title().to_string() != *title {
@@ -312,6 +320,10 @@ impl FormHost {
         if *sidebar.pages.borrow() != pages {
             sidebar.pages.replace(pages);
             sidebar.table.reloadData();
+        }
+        let open = form.assistant.as_ref().is_none_or(|it| !it.locked);
+        if sidebar.table.isEnabled() != open {
+            sidebar.table.setEnabled(open);
         }
         // No page is selected beside the results, so a click on any page
         // goes there.

@@ -210,6 +210,22 @@ empty archive window opens behind it, also when the Finder has to start
 ArcForge first. The archive window comes when the archive is being written.
 Cancel leaves no window behind, and ends ArcForge if there was none before.
 
+On Linux it is the same: when Compress starts ArcForge, or when it needs a new
+window, that window shows New Archive and nothing else, and becomes the archive
+window when the archive is made. Beside an archive window New Archive is a
+dialog of it: it stays in front, and comes to the front when somebody clicks
+the archive window. X11 gets this relation from ArcForge. On Wayland only the
+toolkit of a window can set it, and winit does not, so the order is up to the
+compositor there.
+
+An alert, a file panel and the password prompt belong to New Archive, not to
+the archive window behind it. While one of them is open, New Archive takes no
+input.
+
+Closing the archive window while New Archive is open asks once, with an alert,
+when somebody has given answers. When nobody has changed anything, both close
+without a word.
+
 ## Options
 
 | Option | For | Against |
@@ -240,7 +256,14 @@ Only concepts were taken.
 
 ## The result
 
-Writing starts when Create is pressed. The window closes, and the archive
+Create takes a copy of all answers. The check of the place, the question about
+a name and the job work on this copy, and never read the pages again. The copy
+holds the password together with the wish for one. If the two do not agree, the
+job refuses, and Protection says why. Until there is a result the pages are
+off, and only Cancel works. An answer that arrives late, for example a folder
+from a panel, waits until the pages are open again.
+
+Then the writing starts. The window closes, and the archive
 window shows the progress with Stop, as before. When the writing fails before
 anything is saved, for example because the name is taken, the window comes
 back on the page where the problem can be solved, with everything that was

@@ -666,6 +666,7 @@ pub(crate) fn assistant() -> Form {
             forward: "Continue".into(),
             finish: "Create".into(),
             can_finish: true,
+            locked: false,
         }),
         ..Form::default()
     }

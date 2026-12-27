@@ -323,7 +323,7 @@ impl Block {
                 moved
             }
             (Kind::Password { labels, pane }, Control::NewPassword(fields)) => {
-                pane.apply(fields);
+                pane.apply(fields, row.enabled);
                 labels.set(&row.label, &row.detail)
             }
             _ => false,

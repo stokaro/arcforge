@@ -326,6 +326,8 @@ fn configured_workspace(
     });
     #[cfg(target_os = "macos")]
     platform::install_embedded_quick_look(&mut workspace);
+    #[cfg(target_os = "linux")]
+    workspace.set_viewport_windows(std::sync::Arc::new(platform::SystemWindows));
     workspace.set_managed_windows();
     workspace.begin_independent_temporary_session(context, recover);
     workspace
@@ -479,6 +481,9 @@ impl eframe::App for DesktopApp {
             .before_frame(&mut self.workspace, ui.ctx(), frame);
         #[cfg(all(windows, feature = "winui"))]
         self.winui_strip.show(&mut self.workspace, ui, frame);
+        #[cfg(target_os = "linux")]
+        self.workspace
+            .set_own_window(arcforge_ui_egui::AlertParent::of(frame));
         self.workspace.show(ui);
         platform::place_x11_input_method_spot(ui.ctx(), frame);
         if self.workspace.take_inline_rename_ime_discard() {
@@ -500,7 +505,7 @@ impl eframe::App for DesktopApp {
         let show_native_picker =
             show_native_picker && !self.native_shell.linux_extraction_progress_active();
         // `logic` presents a question over the window it was asked in.
-        #[cfg(any(windows, target_os = "macos"))]
+        // Where ArcForge draws New Archive, that window presents its own.
         let show_native_picker = show_native_picker && self.workspace.question_window().is_none();
         if show_native_picker {
             self.workspace.service_native_picker(frame, ui.ctx());

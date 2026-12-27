@@ -11,6 +11,7 @@
 mod contents;
 mod draft;
 mod kinds;
+mod order;
 mod pages;
 mod parts;
 mod room;
@@ -29,7 +30,7 @@ use arcforge_core::archive::preset::{
 use arcforge_core::archive::{
     ArchiveError, ArchivePassword, BatchOutput, CreateBatchPlan, CreateFormat, CreateOptions,
     CreatePhase, CreateProgress, CreateReport, CreatedArchiveBatch, FilterRules, InputPlan,
-    NewArchiveEncryption, NewArchiveInputs, NotOpened, PlanSummary, StoredNames, escape_display,
+    NewArchiveInputs, NotOpened, PlanSummary, StoredNames, escape_display,
 };
 use arcforge_core::settings::{Settings, ZipWriteProfile};
 use arcforge_core::{BuildVariant, EditionFeature};
@@ -51,6 +52,8 @@ use super::{ArchiveWorkspace, PickerRepaint, PresetChoice, native_path};
 use contents::Contents;
 use draft::Draft;
 pub(crate) use kinds::ArchiveKind;
+use order::Order;
+pub(crate) use order::Protection;
 pub(crate) use pages::Step;
 #[cfg(feature = "native-capture")]
 pub(crate) use pages::button as page_button;
@@ -201,6 +204,22 @@ struct Obstacle {
     text: String,
 }
 
+impl Obstacle {
+    fn at(step: Step, text: &str) -> Self {
+        Self {
+            step,
+            text: text.into(),
+        }
+    }
+}
+
+/// What came from the window, or from a panel of the system, after Create was
+/// pressed.
+enum Late {
+    Event(arcforge_form::FormEvent),
+    Folder(PathBuf),
+}
+
 #[derive(Default)]
 pub(super) struct NewArchive {
     /// What the edition can write decides which formats are offered: the
@@ -220,6 +239,17 @@ pub(super) struct NewArchive {
     sources: Vec<PathBuf>,
     /// The user wants an archive without files, to fill it later.
     empty: bool,
+    /// The answers as they were when Create was pressed, from then until the
+    /// archive is written or the pages are open again.
+    order: Option<Order>,
+    /// A person has changed an answer, so the window does not go without a
+    /// question.
+    touched: bool,
+    /// The archive window closes, and the alert that asks about the answers.
+    closing: Option<Option<(NativeAlertFuture, Waker)>>,
+    /// It takes effect when the pages are open again, so that they always
+    /// have what the window shows. The archive never gets it.
+    late: Vec<Late>,
     inputs: Option<CreationPlan>,
     summary: PlanSummary,
     contents: Contents,
@@ -644,32 +674,8 @@ impl NewArchive {
     }
 
     /// Where Create writes: the new file, or the folder for several.
-    fn destination(&self) -> Option<PathBuf> {
-        let folder = self.folder()?;
-        Some(if self.draft.each() {
-            folder
-        } else {
-            folder.join(self.name())
-        })
-    }
-
-    /// The password for the new archive, if it is to have one.
-    fn encryption(&self) -> Option<Arc<NewArchiveEncryption>> {
-        if !self.draft.protected() || !self.draft.kind.has_password() {
-            return None;
-        }
-        let password = match &self.typed {
-            Typed::Password(password) => password.share(),
-            _ => self.stored.as_ref()?.share(),
-        };
-        Some(Arc::new(NewArchiveEncryption {
-            password,
-            encrypt_names: self.draft.hide_names && self.draft.kind.hides_names(),
-        }))
-    }
-
     /// What the progress line calls the output.
-    pub(super) fn output_name(&self) -> &'static str {
+    fn output_name(&self) -> &'static str {
         match self.draft.kind {
             ArchiveKind::Zip => "ZIP",
             ArchiveKind::Cab => "CAB archive",
@@ -680,6 +686,12 @@ impl NewArchive {
             ArchiveKind::SevenZip => "7z archive",
             ArchiveKind::Tar(_) => "TAR archive",
         }
+    }
+
+    /// Create was pressed: until there is a result, the window lets nobody
+    /// change an answer, and only Cancel works.
+    pub(super) fn locked(&self) -> bool {
+        self.create_when_ready || !matches!(self.stage, Stage::Open | Stage::Planning)
     }
 
     /// Whether its window with the pages is open.
@@ -715,7 +727,10 @@ impl NewArchive {
     /// An alert, a panel or the prompt of the system belongs to its window.
     pub(super) fn asking(&self) -> bool {
         self.window_open()
-            && (self.stage == Stage::Taken || self.prompting.is_some() || self.alert.is_some())
+            && (self.stage == Stage::Taken
+                || self.prompting.is_some()
+                || self.alert.is_some()
+                || self.closing.is_some())
     }
 
     /// Nothing is read, checked, asked or written.
@@ -740,7 +755,8 @@ impl NewArchive {
     fn answers(&self) -> Vec<Answer> {
         let mut answers = vec![Answer::SaveAs];
         // One finished archive is not in the way: another name is enough.
-        if self.can_trash && self.draft.part_size().is_some() {
+        let parts = |order: &Order| order.options.volumes().is_some();
+        if self.can_trash && self.order.as_ref().is_some_and(parts) {
             answers.push(Answer::Trash);
         }
         answers.push(Answer::Rename);
@@ -757,7 +773,8 @@ impl NewArchive {
                         .map_or_else(String::new, |name| native_path::bounded(Path::new(name)))
                 };
                 let free = name(self.found.free.as_deref()?);
-                let parts = self.draft.part_size().is_some();
+                let order = self.order.as_ref()?;
+                let parts = order.options.volumes().is_some();
                 let (question, detail) = if parts {
                     let named = self.found.taken.iter().take(3).map(|path| name(path));
                     let named: Vec<_> = named.map(|name| format!("“{name}”")).collect();
@@ -774,7 +791,7 @@ impl NewArchive {
                     )
                 } else {
                     (
-                        format!("“{}” is there already.", escape_display(&self.name())),
+                        format!("“{}” is there already.", name(self.found.taken.first()?)),
                         format!(
                             "ArcForge does not replace it. The new archive can be saved as “{free}”."
                         ),
@@ -1052,6 +1069,8 @@ impl NewArchive {
     /// Show `text` on the page `step`, with everything as it was.
     fn fail(&mut self, step: Step, text: String) {
         self.stage = Stage::Open;
+        self.order = None;
+        self.create_when_ready = false;
         self.job = None;
         self.cancel_requested = false;
         self.view.step = step;
@@ -1085,7 +1104,75 @@ impl ArchiveWorkspace {
         if !paths.is_empty() && self.document.is_none() && self.workspace_idle() {
             self.request_new_archive(None, context);
             self.creation_sources_picked(Some(paths));
+            // Nobody has answered anything yet.
+            if let Some(creation) = &mut self.new_archive {
+                creation.touched = false;
+            }
         }
+    }
+
+    /// The archive window closes while New Archive is open beside it. True
+    /// when the window has to stay for the question about the answers.
+    pub(super) fn hold_for_new_archive(&mut self) -> bool {
+        let apart = self.new_archive_window_open() && !self.new_archive_is_alone();
+        let Some(creation) = self.new_archive.as_mut().filter(|_| apart) else {
+            return false;
+        };
+        if creation.touched && creation.closing.is_none() {
+            creation.closing = Some(None);
+        }
+        creation.closing.is_some()
+    }
+
+    fn ask_about_the_answers<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
+        &mut self,
+        parent: &W,
+        context: &egui::Context,
+    ) {
+        let Some(creation) = &mut self.new_archive else {
+            return;
+        };
+        let Some(shown) = &mut creation.closing else {
+            return;
+        };
+        let (future, waker) = match shown {
+            Some(shown) => shown,
+            None => {
+                let question = NativeAlert {
+                    loses_data: true,
+                    destructive: Some(0),
+                    ..alert(
+                        "Discard the new archive?".into(),
+                        "It is not created yet. Your answers are lost when the window closes.".into(),
+                        None,
+                        vec![("Discard".into(), 'D')],
+                        AlertKind::Question,
+                        Dismiss::Cancel,
+                        self.appearance,
+                    )
+                };
+                let Some(future) = present_alert(&mut self.native_alerts, question, parent) else {
+                    // Without a question nothing is thrown away.
+                    creation.closing = None;
+                    self.window_close_canceled = true;
+                    return;
+                };
+                let waker = Waker::from(Arc::new(PickerRepaint(context.clone())));
+                shown.insert((future, waker))
+            }
+        };
+        let Poll::Ready(answer) = future.as_mut().poll(&mut TaskContext::from_waker(waker)) else {
+            return;
+        };
+        creation.closing = None;
+        if answer == NativeAlertAnswer::Action(0) {
+            self.cancel_new_archive();
+            // The window that asked to close goes on with it.
+            context.send_viewport_cmd_to(self.forms_owner(), egui::ViewportCommand::Close);
+        } else {
+            self.window_close_canceled = true;
+        }
+        context.request_repaint();
     }
 
     /// The window of New Archive is open or about to open.
@@ -1141,15 +1228,28 @@ impl ArchiveWorkspace {
     /// panel.
     pub(super) fn creation_sources_picked(&mut self, paths: Option<Vec<PathBuf>>) {
         if let (Some(creation), Some(paths)) = (&mut self.new_archive, paths) {
-            creation.add_sources(paths);
+            if creation.order.is_some() {
+                let event = arcforge_form::FormEvent::Files(paths);
+                creation.late.push(Late::Event(event));
+            } else {
+                creation.create_when_ready = false;
+                creation.touched = true;
+                creation.add_sources(paths);
+            }
         }
     }
 
     /// The folder from the panel of the page Save.
     pub(super) fn creation_folder_picked(&mut self, folder: Option<PathBuf>) {
         if let (Some(creation), Some(folder)) = (&mut self.new_archive, folder) {
-            creation.draft.folder = Some(folder);
-            creation.problem = None;
+            if creation.order.is_some() {
+                creation.late.push(Late::Folder(folder));
+            } else {
+                creation.create_when_ready = false;
+                creation.touched = true;
+                creation.draft.folder = Some(folder);
+                creation.problem = None;
+            }
         }
     }
 
@@ -1160,6 +1260,8 @@ impl ArchiveWorkspace {
         parent: &W,
         context: &egui::Context,
     ) {
+        self.ask_about_the_answers(parent, context);
+        self.apply_late_answers(context);
         self.plan_creation(context);
         if let Some(creation) = &mut self.new_archive {
             creation.look_at_the_room(context);
@@ -1217,6 +1319,22 @@ impl ArchiveWorkspace {
         if let Poll::Ready(answer) = future.as_mut().poll(&mut TaskContext::from_waker(waker)) {
             self.answer_creation_alert(answer, context);
             context.request_repaint();
+        }
+    }
+
+    /// The pages are open again: they take what came meanwhile.
+    fn apply_late_answers(&mut self, context: &egui::Context) {
+        let Some(creation) = &mut self.new_archive else {
+            return;
+        };
+        if creation.locked() {
+            return;
+        }
+        for late in std::mem::take(&mut creation.late) {
+            match late {
+                Late::Event(event) => self.apply_new_archive_event(event, context),
+                Late::Folder(folder) => self.creation_folder_picked(Some(folder)),
+            }
         }
     }
 
@@ -1309,6 +1427,14 @@ impl ArchiveWorkspace {
                 text,
             });
         }
+        // The preset asks for something that is not there. The user decides,
+        // also when Create was pressed already.
+        if let Some(problem) = &creation.problem
+            && creation.create_when_ready
+        {
+            creation.create_when_ready = false;
+            creation.view.step = problem.step;
+        }
         self.status = format!("New archive: {}.", creation.contents.summary());
     }
 
@@ -1344,10 +1470,13 @@ impl ArchiveWorkspace {
         let Some(creation) = &mut self.new_archive else {
             return;
         };
-        if !matches!(creation.stage, Stage::Open | Stage::Planning) {
+        // The prompt for the password is one of the answers.
+        if !matches!(creation.stage, Stage::Open | Stage::Planning) || creation.prompting.is_some()
+        {
             return;
         }
         if let Some(obstacle) = creation.obstacle() {
+            creation.create_when_ready = false;
             creation.view.step = obstacle.step;
             return;
         }
@@ -1356,31 +1485,40 @@ impl ArchiveWorkspace {
             creation.create_when_ready = true;
             return;
         }
-        self.open_place(context);
+        creation.create_when_ready = false;
+        match creation.order() {
+            Ok(order) => {
+                creation.order = Some(order.clone());
+                self.open_place(&order, context);
+            }
+            Err(obstacle) => creation.fail(obstacle.step, obstacle.text),
+        }
     }
 
     /// Get access to the place, which the check reads and the writer fills.
-    fn open_place(&mut self, context: &egui::Context) {
-        let Some(creation) = &mut self.new_archive else {
-            return;
+    fn open_place(&mut self, order: &Order, context: &egui::Context) {
+        let destination = match order.destination() {
+            Ok(destination) => destination,
+            Err(obstacle) => {
+                if let Some(creation) = &mut self.new_archive {
+                    creation.fail(obstacle.step, obstacle.text);
+                }
+                return;
+            }
         };
-        let Some(destination) = creation.destination() else {
-            return;
-        };
-        let each = creation.draft.each();
         // The other files of a set lie beside the first one.
-        let several = creation.draft.part_size().is_some() || creation.draft.spare().is_some();
-        let mut needs = vec![if each {
+        let mut needs = vec![if !order.is_one() {
             Need::change_folder(&destination, "save the new archives there")
-        } else if several {
+        } else if order.several_files {
             let folder = destination.parent().unwrap_or(&destination);
             Need::change_folder(folder, "save the parts there")
         } else {
             Need::save(&destination)
         }];
-        creation.stage = Stage::Starting;
-        let (after, sources) = (creation.draft.after.clone(), creation.sources.clone());
-        let after = match self.follow_up(&after, &sources) {
+        if let Some(creation) = &mut self.new_archive {
+            creation.stage = Stage::Starting;
+        }
+        let after = match self.follow_up(&order.after, &order.sources) {
             Ok(after) => after,
             Err(reason) => {
                 if let Some(creation) = &mut self.new_archive {
@@ -1411,23 +1549,25 @@ impl ArchiveWorkspace {
         let Some(creation) = &mut self.new_archive else {
             return;
         };
-        let (Some(inputs), Some(destination)) = (creation.inputs.clone(), creation.destination())
-        else {
+        // New Archive was canceled while the system asked for access, and may
+        // have been started again since.
+        let Some(order) = creation.order.clone() else {
             return;
         };
-        let mut options = creation.draft.options();
-        // The sentence beside Create says how many files stay out.
-        options.skip_problems = creation.summary.problems != 0;
+        let destination = match order.destination() {
+            Ok(destination) => destination,
+            Err(obstacle) => return creation.fail(obstacle.step, obstacle.text),
+        };
         let task = Task::CheckCreation {
-            inputs,
-            encrypted: creation.draft.protected() && creation.draft.kind.has_password(),
+            encrypted: order.protection.is_asked(),
             place: Some(Box::new(PlaceCheck {
                 destination,
-                suffix: (!creation.draft.each()).then(|| creation.draft.kind.extension()),
-                options: options.clone(),
+                suffix: order.suffix(),
+                options: order.options.clone(),
                 trash: host.filter(|_| !trash.is_empty()).map(|host| (host, trash)),
             })),
-            options,
+            inputs: order.inputs,
+            options: order.options,
         };
         creation.stage = Stage::Checking;
         let previous = self.current;
@@ -1435,7 +1575,11 @@ impl ArchiveWorkspace {
         if (self.current.is_none() || self.current == previous)
             && let Some(creation) = &mut self.new_archive
         {
-            creation.stage = Stage::Open;
+            let reason = self.error.clone();
+            creation.fail(
+                Step::Save,
+                reason.unwrap_or_else(|| "The place could not be checked.".into()),
+            );
         }
     }
 
@@ -1448,6 +1592,9 @@ impl ArchiveWorkspace {
         let Some(creation) = &mut self.new_archive else {
             return;
         };
+        if creation.stage != Stage::Checking {
+            return;
+        }
         if found.free.is_some() {
             creation.found = found;
             creation.can_trash = can_trash;
@@ -1469,24 +1616,28 @@ impl ArchiveWorkspace {
         if creation.stage != Stage::Taken {
             return;
         }
-        creation.stage = Stage::Open;
         let found = std::mem::take(&mut creation.found);
         let chosen = match answer {
             NativeAlertAnswer::Action(index) => creation.answers().get(index).copied(),
             _ => None,
         };
-        match chosen {
-            Some(Answer::SaveAs) => {
-                if let Some(name) = found.free.as_deref().and_then(Path::file_name) {
-                    creation.draft.name = Some(name.to_string_lossy().into_owned());
+        match (chosen, &mut creation.order) {
+            (Some(Answer::SaveAs), Some(order)) => {
+                if let Some(free) = found.free.as_deref() {
+                    order.rename(free);
+                    // The pages show it too when the work fails.
+                    let name = free.file_name().map(|name| name.to_string_lossy());
+                    creation.draft.name = name.map(|name| name.into_owned());
                 }
                 self.start_creation(context);
                 return;
             }
-            Some(Answer::Trash) => return self.check_creation(found.taken, context),
-            Some(Answer::Rename) => creation.view.step = Step::Save,
-            None => {}
+            (Some(Answer::Trash), Some(_)) => return self.check_creation(found.taken, context),
+            (Some(Answer::Rename), _) => creation.view.step = Step::Save,
+            _ => {}
         }
+        creation.stage = Stage::Open;
+        creation.order = None;
         if let NativeAlertAnswer::Unavailable(reason) = answer {
             eprintln!("arcforge: {}", escape_display(&reason));
             creation.fail(
@@ -1552,19 +1703,18 @@ impl ArchiveWorkspace {
         self.new_archive = None;
     }
 
-    /// The checks are done: write.
+    /// The checks are done: write what was checked.
     fn start_creation(&mut self, context: &egui::Context) {
         let Some(creation) = &mut self.new_archive else {
             return;
         };
-        let (Some(inputs), Some(destination)) = (creation.inputs.clone(), creation.destination())
-        else {
+        let Some(order) = creation.order.clone() else {
+            creation.stage = Stage::Open;
             return;
         };
         creation.stage = Stage::Starting;
-        let (after, sources) = (creation.draft.after.clone(), creation.sources.clone());
-        match self.follow_up(&after, &sources) {
-            Ok(after) => self.create_at(&sources, inputs, destination, after, context),
+        match self.follow_up(&order.after, &order.sources) {
+            Ok(after) => self.create(order, after, context),
             Err(reason) => {
                 if let Some(creation) = &mut self.new_archive {
                     creation.fail(Step::Save, reason);
@@ -1573,31 +1723,31 @@ impl ArchiveWorkspace {
         }
     }
 
-    fn create_at(
-        &mut self,
-        sources: &[PathBuf],
-        inputs: CreationPlan,
-        destination: PathBuf,
-        after: Option<FollowUp>,
-        context: &egui::Context,
-    ) {
+    fn create(&mut self, order: Order, after: Option<FollowUp>, context: &egui::Context) {
         let Some(creation) = &mut self.new_archive else {
             return;
         };
-        creation.after.clone_from(&after);
-        let mut options = creation.draft.options();
-        options.skip_problems = creation.summary.problems != 0;
-        let encryption = creation.encryption();
-        let message = match creation.draft.kind {
-            ArchiveKind::Stream(_) => "Compressing file…".to_owned(),
-            _ => format!("Creating {}…", creation.output_name()),
+        let destination = match (order.refusal(), order.destination()) {
+            (None, Ok(destination)) => destination,
+            (Some(obstacle), _) | (_, Err(obstacle)) => {
+                return creation.fail(obstacle.step, obstacle.text);
+            }
         };
-        let remember = creation.draft.to_remember();
+        creation.after.clone_from(&after);
+        let Order {
+            inputs,
+            sources,
+            options,
+            protection,
+            message,
+            remember,
+            ..
+        } = order;
         // It reads its inputs and writes the destination: another job
         // that writes either waits for it, and the window's worker stays
         // free (#46).
         let mut claims = arcforge_core::jobs::Claims::default().write(&destination);
-        for source in sources {
+        for source in &sources {
             claims = claims.read(source);
         }
         let label = super::archive_label(&destination);
@@ -1607,7 +1757,7 @@ impl ArchiveWorkspace {
                 inputs,
                 destination,
                 options,
-                encryption,
+                protection,
                 mode: self.preferred_view,
                 after,
             })),
@@ -1646,7 +1796,9 @@ impl ArchiveWorkspace {
         } else {
             native_path::archive_error(error)
         };
+        let unprotected = |order: &Order| order.protection.encryption().is_err();
         let step = match error {
+            _ if creation.order.as_ref().is_some_and(unprotected) => Step::Protection,
             ArchiveError::LimitExceeded(_) => Step::Compression,
             ArchiveError::DestinationExists(_)
             | ArchiveError::EarlierVolumes { .. }
@@ -1857,14 +2009,19 @@ impl ArchiveWorkspace {
         {
             return;
         }
-        if let Some(creation) = &self.new_archive
-            && let ArchiveKind::Stream(stream) = creation.draft.kind
+        let order = self
+            .new_archive
+            .as_ref()
+            .and_then(|creation| creation.order.as_ref());
+        if let Some(order) = order
+            && let ArchiveKind::Stream(stream) = order.kind
         {
             // Separate Outputs names the file being compressed and counts
             // the files.
-            let file = match (number, &creation.inputs) {
-                (Some((index, _)), Some(plan)) => plan.batch_file(index),
-                _ => creation.single_file(),
+            let file = match (number, &order.inputs) {
+                (Some((index, _)), plan) => plan.batch_file(index),
+                (None, CreationPlan::Combined(plan)) => plan.single_file(),
+                (None, CreationPlan::Separate(_)) => None,
             };
             self.status = stream_progress(
                 sample,
@@ -1894,10 +2051,7 @@ impl ArchiveWorkspace {
                 return;
             }
         };
-        let output = self
-            .new_archive
-            .as_ref()
-            .map_or("ZIP", NewArchive::output_name);
+        let output = order.map_or("ZIP", |order| order.output);
         let zip = number.map_or_else(
             || output.into(),
             |(index, total)| format!("ZIP {index} of {total}"),
@@ -1937,8 +2091,8 @@ impl ArchiveWorkspace {
         let links = self
             .new_archive
             .as_ref()
-            .and_then(|creation| creation.inputs.as_ref())
-            .map(CreationPlan::link_warnings)
+            .and_then(|creation| creation.order.as_ref())
+            .map(|order| order.inputs.link_warnings())
             .unwrap_or_default();
         if !links.is_empty() {
             message.push(' ');
@@ -1967,7 +2121,8 @@ impl ArchiveWorkspace {
         let output = self
             .new_archive
             .as_ref()
-            .and_then(|creation| BatchOutput::of(&creation.draft.format()).ok())
+            .and_then(|creation| creation.order.as_ref())
+            .and_then(|order| BatchOutput::of(&order.options.format).ok())
             .unwrap_or_default();
         let status = format!(
             "Saved {} before stopping.",
@@ -2064,14 +2219,15 @@ impl ArchiveWorkspace {
         let creation = self.new_archive.take();
         let remember = creation
             .as_ref()
-            .is_some_and(|creation| creation.remember_password && creation.encryption().is_some());
+            .and_then(|creation| creation.order.as_ref())
+            .is_some_and(|it| it.remember_password && it.protection.is_asked());
         // The links the archive stores with a warning, said again after
         // the save.
         let links = creation
             .as_ref()
-            .filter(|creation| creation.draft.format().stores_links())
-            .and_then(|creation| creation.inputs.as_ref())
-            .map(CreationPlan::link_warnings)
+            .and_then(|creation| creation.order.as_ref())
+            .filter(|order| order.options.format.stores_links())
+            .map(|order| order.inputs.link_warnings())
             .unwrap_or_default();
         match view {
             Ok((document, rows)) if self.next_generation() => {
@@ -2093,7 +2249,8 @@ impl ArchiveWorkspace {
                 self.error = (!warnings.is_empty()).then(|| warnings.join(" "));
             }
             Err(reason) => {
-                let moves = creation.is_some_and(|it| it.draft.after.sources != SourceAction::Keep);
+                let order = creation.and_then(|creation| creation.order);
+                let moves = order.is_some_and(|it| it.after.sources != SourceAction::Keep);
                 self.show_unopened_archive(path, &reason, moves);
             }
             Ok(_) => {}

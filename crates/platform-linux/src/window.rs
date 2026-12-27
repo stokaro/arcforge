@@ -75,18 +75,64 @@ fn x11_startup_time(startup_id: &str) -> Option<u32> {
     time.parse().ok().filter(|time| *time != 0)
 }
 
+#[cfg(target_os = "linux")]
+fn x11_window(window: RawWindowHandle) -> Option<u32> {
+    match window {
+        RawWindowHandle::Xlib(handle) => u32::try_from(handle.window).ok(),
+        RawWindowHandle::Xcb(handle) => Some(handle.window.get()),
+        _ => None,
+    }
+}
+
+/// Make `window` a dialog of `owner` for the X11 window manager, which keeps
+/// it over its owner and hides both together. On Wayland it does nothing.
+#[cfg(target_os = "linux")]
+pub fn keep_x11_window_over(window: RawWindowHandle, owner: RawWindowHandle) {
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, PropMode};
+    use x11rb::wrapper::ConnectionExt as _;
+
+    let (Some(window), Some(owner)) = (x11_window(window), x11_window(owner)) else {
+        return;
+    };
+    fn tie(window: u32, owner: u32) -> Result<(), Box<dyn std::error::Error>> {
+        let (connection, _) = x11rb::connect(None)?;
+        let atom = |name: &[u8]| -> Result<u32, Box<dyn std::error::Error>> {
+            Ok(connection.intern_atom(false, name)?.reply()?.atom)
+        };
+        let (kind, dialog) = (atom(b"_NET_WM_WINDOW_TYPE")?, atom(b"_NET_WM_WINDOW_TYPE_DIALOG")?);
+        connection
+            .change_property32(PropMode::REPLACE, window, kind, AtomEnum::ATOM, &[dialog])?
+            .check()?;
+        connection
+            .change_property32(
+                PropMode::REPLACE,
+                window,
+                AtomEnum::WM_TRANSIENT_FOR,
+                AtomEnum::WINDOW,
+                &[owner],
+            )?
+            .check()?;
+        Ok(())
+    }
+    let started = std::thread::Builder::new()
+        .name("arcforge-x11-owner".into())
+        .spawn(move || {
+            if let Err(error) = tie(window, owner) {
+                eprintln!("arcforge: could not tie a window to its owner: {error}");
+            }
+        });
+    if let Err(error) = started {
+        eprintln!("arcforge: could not tie a window to its owner: {error}");
+    }
+}
+
 /// Ask the X11 window manager to honor a launcher's user event on an open document.
 /// Completing startup notification alone doesn't request activation of a mapped window.
 #[cfg(target_os = "linux")]
 pub fn focus_x11_from_startup_id(window: RawWindowHandle, startup_id: &str) {
     use x11rb::protocol::xproto::{ClientMessageEvent, ConnectionExt as _, EventMask};
 
-    let window = match window {
-        RawWindowHandle::Xlib(handle) => u32::try_from(handle.window).ok(),
-        RawWindowHandle::Xcb(handle) => Some(handle.window.get()),
-        _ => None,
-    };
-    let (Some(window), Some(time)) = (window, x11_startup_time(startup_id)) else {
+    let (Some(window), Some(time)) = (x11_window(window), x11_startup_time(startup_id)) else {
         return;
     };
 

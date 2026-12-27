@@ -18,6 +18,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use super::super::password::{scrub, take_text};
 use super::controls::{BUTTON, Builder, Control, EDIT, STATIC};
+use super::rows::enable;
 use super::{SS_EDITCONTROL, SS_NOPREFIX};
 
 /// What the user typed, while the fields are not on screen.
@@ -67,8 +68,11 @@ impl PasswordControls {
         }
     }
 
-    pub(super) fn sync(&self, form: &NewPassword) {
+    pub(super) fn sync(&self, form: &NewPassword, enabled: bool) {
         self.form.replace(form.clone());
+        for control in self.fields.into_iter().chain([self.reveal, self.suggest]) {
+            enable(control, enabled, Control::NONE);
+        }
     }
 
     /// What both fields have now, which the line under them says too. `None`

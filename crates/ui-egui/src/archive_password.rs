@@ -25,7 +25,7 @@ use super::{ArchiveWorkspace, PickerRepaint};
 pub(super) enum Dialog {
     /// Change or remove the password the files have, or will have once
     /// saved.
-    Choice(Option<(NativeAlertFuture, Waker)>),
+    Choice(Option<(NativeAlertFuture, Waker, Vec<PasswordChoice>)>),
     /// The new password, twice.
     Prompt {
         encrypt_names: Option<bool>,
@@ -43,7 +43,7 @@ impl Dialog {
     }
 }
 
-enum PasswordChoice {
+pub(super) enum PasswordChoice {
     Set(Option<bool>),
     Remove,
 }
@@ -215,7 +215,8 @@ impl ArchiveWorkspace {
                     self.error = Some("ArcForge could not show the password question.".into());
                     return;
                 };
-                self.archive_password = Some(Dialog::Choice(Some((future, waker()))));
+                let choices = self.password_choices();
+                self.archive_password = Some(Dialog::Choice(Some((future, waker(), choices))));
             }
             Some(Dialog::Prompt {
                 encrypt_names,
@@ -243,14 +244,16 @@ impl ArchiveWorkspace {
             Some(_) => {}
         }
         match &mut self.archive_password {
-            Some(Dialog::Choice(Some((future, waker)))) => {
+            Some(Dialog::Choice(Some((future, waker, choices)))) => {
                 let Poll::Ready(answer) = future.as_mut().poll(&mut TaskContext::from_waker(waker))
                 else {
                     return;
                 };
+                // The answer is one of the choices that were on screen.
+                let choices = std::mem::take(choices);
                 self.archive_password = None;
                 match answer {
-                    NativeAlertAnswer::Action(index) => match self.password_choices().get(index) {
+                    NativeAlertAnswer::Action(index) => match choices.get(index) {
                         Some(PasswordChoice::Set(encrypt_names)) => {
                             self.archive_password = Some(Dialog::Prompt {
                                 encrypt_names: *encrypt_names,
