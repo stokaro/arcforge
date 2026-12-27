@@ -56,6 +56,17 @@ def noise_payload(size: int) -> bytes:
     return out[:size]
 
 
+def branch_payload(size: int) -> bytes:
+    """Calls for x86 and ARM64 between words, for the filters of XZ."""
+    out = bytearray()
+    while len(out) < size:
+        at = len(out)
+        out += b"\x90" * (at // 40 % 5) + b"\xe8" + ((9000 - at) & 0xFFFFFFFF).to_bytes(4, "little")
+        out += b"word" * (at // 24 % 3) + bytes(-len(out) % 4)
+        out += (0x94000000 | (len(out) // 4 * 7) & 0x3FFFFFF).to_bytes(4, "little")
+    return bytes(out[:size])
+
+
 PAYLOADS = {
     "text": text_payload(),
     "text2": text_payload() * 2,
@@ -64,6 +75,7 @@ PAYLOADS = {
     "varied": varied_payload(24 * 1024),
     "noise": noise_payload(1500),
     "long": text_payload() * 30,
+    "branches": branch_payload(20_001),
 }
 
 FIXED_TIME = 1_700_000_000
@@ -175,6 +187,10 @@ def main():
     add("xz/padded.xz", "text", stream + bytes(4))
     add("xz/empty.xz", "empty", run(["xz", "-c"], b""))
     add("xz/zeros.xz", "zeros", run(["xz", "-c"], PAYLOADS["zeros"]))
+    # Up to three filters before LZMA2.
+    for name, filters in (("one-filter", ["--x86"]), ("two-filters", ["--arm64", "--x86"]),
+                          ("three-filters", ["--x86", "--delta=dist=4", "--riscv"])):
+        add(f"xz/{name}.xz", "branches", run(["xz", *filters, "--lzma2=preset=6", "-c"], PAYLOADS["branches"]))
 
     # LZMA alone, as xz writes it: unknown size and an end marker.
     add("lzma/text.lzma", "text", run(["xz", "--format=lzma", "-c"], PAYLOADS["text"]))

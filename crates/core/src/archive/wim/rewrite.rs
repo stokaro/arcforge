@@ -67,6 +67,9 @@ impl WimSession {
         if self.set.total > 1 {
             return Some("it is split into several files, and ArcForge writes a WIM as one".into());
         }
+        if self.set.parts.len() > 1 {
+            return Some("it is based on another file, which has the rest of its data".into());
+        }
         if !self.set.solids.is_empty() {
             return Some(
                 "its data is solid, as in an ESD file: the files share chunks that would have to be compressed again".into(),

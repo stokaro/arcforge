@@ -14,7 +14,7 @@ use super::source::{
     Beside, HostFile, ReadMeter, ReadSource, Siblings, SidecarAccess, SourceSlice, SourceWindow,
     name_of,
 };
-use super::zip_metadata::policy::EXTRACT_DEFAULT;
+use super::zip_metadata::policy::{EXTRACT_DEFAULT, RESTORE_TIMES_AND_PERMISSIONS};
 use super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken,
     FilenamePolicy, FormatCapabilities, MetadataOperation, MetadataPolicy, OpenProgressSink,
@@ -36,7 +36,7 @@ pub(super) const METHODS: [&str; 5] = ["stored", "arj1", "arj2", "arj3", "arj4"]
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extract files with filesystem defaults. A time from a DOS or Windows program has no time zone, so it is shown and not restored. Times and safe permissions from a Unix program are restored only when selected.",
+    "Extract files with filesystem defaults. Times, and safe permissions from a Unix program, are restored only when selected.",
     &[EXTRACT_DEFAULT],
 );
 
@@ -77,7 +77,7 @@ impl ArchiveProvider for ArjProvider {
                 encrypted_headers: false,
                 multi_disk: true,
                 solid_streams: false,
-                metadata_policies: vec![POLICY],
+                metadata_policies: vec![POLICY, RESTORE_TIMES_AND_PERMISSIONS],
                 write: false,
             }],
         }

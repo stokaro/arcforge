@@ -49,8 +49,8 @@ A file opens as a TAR when its first 512 bytes are a TAR header with a valid
 checksum. A compressed file opens as a TAR in one step when the first 512
 bytes its stream decodes to are such a header: `.tar.gz`/`.tgz`,
 `.tar.bz2`/`.tbz2`, `.tar.xz`/`.txz`, `.tar.zst`/`.tzst`,
-`.tar.lz4`/`.tlz4`, `.tar.lz`, `.tar.lzma`, `.tar.br`, `.tar.zz` and
-`.tar.Z`. A `.gz` or other stream that
+`.tar.lz4`/`.tlz4`, `.tar.lz`, `.tar.lzma`, `.tlz` for both of them,
+`.tar.br`, `.tar.zz` and `.tar.Z`. A `.gz` or other stream that
 holds anything else keeps opening as a stream with one file.
 
 Detection offers both readings of a compressed TAR
@@ -187,7 +187,11 @@ file at the end of a large archive then needs only the data near it.
   listing also takes a CRC-32 of each member's data. A read that starts in
   the middle compares it and fails if the archive changed.
 - Test, and an extraction that has to verify the whole stream, decode it from
-  its start.
+  its start. `afc test` opens the archive only to test it, and the list needs
+  the whole stream already. So when that decode compared the check of the
+  stream, the test counts it and does not decode again
+  ([#1118](https://github.com/stokaro/arcforge/issues/1118)). Test in the app
+  reads the file again, because the archive can have been open for hours.
 - bzip2 blocks decode on several processors, for the listing too. A block of
   more than 4 MiB, which only repeated data makes, is checked for its end
   there and decodes in order. All decoders together use at most 16 threads.

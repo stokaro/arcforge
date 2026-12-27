@@ -1,5 +1,6 @@
 //! Unix inode facts from a read-only image. The extraction policy handles
-//! links and special records. The displayed mode never grants permissions.
+//! links and special records. An extraction restores a safe part of the mode when
+//! it is asked to.
 use super::super::index::{Index, Piece, bad};
 use crate::archive::{ArchiveError, EntryId, EntryKind, EntryLink, FormatDetail};
 
@@ -54,6 +55,8 @@ impl Inode {
         let row = ix.row_mut(id);
         row.unix_mode = Some(self.mode);
         row.kind = kind;
+        row.posix_permissions =
+            matches!(kind, EntryKind::File | EntryKind::Directory).then_some(self.mode & 0o7777);
         row.is_directory = kind == EntryKind::Directory;
         if kind == EntryKind::Symlink {
             row.link = Some(EntryLink::Symbolic {

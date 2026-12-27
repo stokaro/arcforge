@@ -114,7 +114,7 @@ const EXTRACT_RULES: &[MetadataRule] = &[
     MetadataRule {
         field: MetadataField::ModificationTime,
         action: MetadataAction::Drop,
-        description: "The file gets the time it is written. A time in a gzip header is shown, not applied.",
+        description: "The file gets the time it is written. The time in a gzip header is restored only when selected.",
     },
     MetadataRule {
         field: MetadataField::Permissions,
@@ -139,7 +139,7 @@ pub const STREAM_CREATE_POLICY: MetadataPolicy = MetadataPolicy::new(
 
 pub(in crate::archive) const STREAM_EXTRACT_POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "The decompressed file gets the current time and default permissions. A name or time stored in a gzip header is shown, never applied.",
+    "The decompressed file gets the current time and default permissions. The time in a gzip header is restored only when selected, and the name in it is shown.",
     &[MetadataRuleGroup {
         scope: MetadataScope::ExtractionOutputs,
         rules: EXTRACT_RULES,

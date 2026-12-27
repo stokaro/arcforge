@@ -508,7 +508,12 @@ fn decompress_xz_block(
     check_type: CheckType,
     uncompressed_size: u64,
 ) -> io::Result<Vec<u8>> {
-    let (filters, properties, header_size) = BlockHeader::parse_from_slice(&block_data)?;
+    let BlockHeader {
+        filters,
+        properties,
+        header_size,
+        ..
+    } = BlockHeader::parse_from_slice(&block_data)?;
 
     let checksum_size = check_type.checksum_size() as usize;
     let padding_in_block_data = (4 - (block_data.len() % 4)) % 4;

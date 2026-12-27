@@ -15,7 +15,7 @@ use arcforge_core::archive::{
     ArchiveError, ArchiveSnapshot, CancellationToken, ChecksumCheckError, ChecksumChecks,
     ChecksumList, ChecksumListFile, ChecksumResult, EntryId, EntryVerdict, IntegrityMode,
     StreamLimits, TestOutcome, TestProgress, TestReport, WorkPhase, WorkProgress, check_checksums,
-    checksum_list, escape_display, escape_message, list_line, test_archive,
+    checksum_list, escape_display, escape_message, list_line, test_opened_archive,
 };
 
 use crate::work_progress::WorkLine;
@@ -175,7 +175,7 @@ pub(crate) fn report(
         IntegrityMode::Test => "Testing the archive",
         IntegrityMode::Sha256 => "Hashing the files",
     });
-    let tested = test_archive(
+    let tested = test_opened_archive(
         snapshot,
         selected,
         mode,

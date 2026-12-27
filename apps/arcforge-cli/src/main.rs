@@ -1862,9 +1862,6 @@ fn preview_text(preview: &ExtractionPreview) -> String {
                     "directory modification time unsupported on this platform".to_owned()
                 }
                 ExtractionTimeAction::Unknown => "modification time unknown".to_owned(),
-                ExtractionTimeAction::TimeZoneUnknown => {
-                    "keep filesystem time (archive time zone unknown)".to_owned()
-                }
             };
             let permissions = match entry.metadata.permissions {
                 ExtractionPermissionsAction::Restore {

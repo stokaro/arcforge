@@ -3778,10 +3778,10 @@ fn preview_selected(
                 entries.push(ExtractionMetadataItem {
                     entry_id: entry.entry_id,
                     path: entry.path.clone(),
-                    metadata: ExtractionEntryMetadata::from_entry(
-                        entry_by_id(snapshot, entry.entry_id)?,
-                        snapshot.session.restores_local_times(),
-                    ),
+                    metadata: ExtractionEntryMetadata::from_entry(entry_by_id(
+                        snapshot,
+                        entry.entry_id,
+                    )?),
                 });
             }
         }
@@ -4166,10 +4166,7 @@ fn directory_needs_staging(
     options.preserve_metadata
         && entry
             .and_then(|id| snapshot.entry(id))
-            .is_some_and(|entry| {
-                ExtractionEntryMetadata::from_entry(entry, snapshot.session.restores_local_times())
-                    .has_restorable_fields()
-            })
+            .is_some_and(|entry| ExtractionEntryMetadata::from_entry(entry).has_restorable_fields())
 }
 
 /// The folders with metadata of a new destination below `parent` that
@@ -5126,24 +5123,6 @@ impl<'p> Output<'_, 'p> {
         );
     }
 
-    /// TAR checks the member headers and reads all declared bytes when it
-    /// copies a member or writes the source used by a hard link. TAR has no
-    /// member CRC. An ASAR archive from before version 3.1 has no checksums
-    /// either, and still says which files are programs. Keep this decision
-    /// separate from the checksum report.
-    fn can_restore_streamed_metadata(&self, crc32_verified: bool) -> bool {
-        let provider = &self.snapshot.capabilities().provider;
-        crc32_verified
-            || [
-                super::tar::TAR_PROVIDER,
-                super::package::CONTAINER_PROVIDER,
-                super::package::PACKAGE_PROVIDER,
-                #[cfg(not(arcforge_variant = "unpacker-free"))]
-                super::asar::PROVIDER,
-            ]
-            .contains(&provider.as_str())
-    }
-
     /// Place a folder entry and read its record. Returns the folder this
     /// extraction created for it when its metadata is restored later.
     fn write_directory(
@@ -5156,12 +5135,7 @@ impl<'p> Output<'_, 'p> {
         let restore = self
             .options
             .preserve_metadata
-            .then(|| {
-                ExtractionEntryMetadata::from_entry(
-                    archived,
-                    self.snapshot.session.restores_local_times(),
-                )
-            })
+            .then(|| ExtractionEntryMetadata::from_entry(archived))
             .filter(|metadata| metadata.has_restorable_fields());
         let placed =
             self.placer
@@ -5188,9 +5162,7 @@ impl<'p> Output<'_, 'p> {
             self.crc32_verified &= verified;
             if let Some((id, directory)) = self.placer.new_explicit_directory.take() {
                 debug_assert_eq!(id, entry.entry_id);
-                if let Some(metadata) = restore
-                    && self.can_restore_streamed_metadata(verified)
-                {
+                if let Some(metadata) = restore {
                     pending = Some((actual, directory, metadata));
                 }
             }
@@ -5214,12 +5186,7 @@ impl<'p> Output<'_, 'p> {
         let restore = self
             .options
             .preserve_metadata
-            .then(|| {
-                ExtractionEntryMetadata::from_entry(
-                    archived,
-                    self.snapshot.session.restores_local_times(),
-                )
-            })
+            .then(|| ExtractionEntryMetadata::from_entry(archived))
             .filter(|metadata| metadata.has_restorable_fields());
         // A hard link or copy may name this file: keep its identity.
         let track = self.links.is_source(entry.entry_id);
@@ -5395,9 +5362,7 @@ impl<'p> Output<'_, 'p> {
             // Before the mode is restored, which may make the file read-only,
             // and before a replacement is renamed into place.
             applied_apple_double = self.apple.apply_to_file(&entry.path, &file);
-            if let Some(metadata) = restore
-                && self.can_restore_streamed_metadata(verified)
-            {
+            if let Some(metadata) = restore {
                 applied_metadata = Some(metadata.restore_file(&file, &output_path));
             }
             // A replacement is flushed before it is renamed over the
@@ -5615,9 +5580,7 @@ impl Output<'_, '_> {
             }
             (applied_apple_double, taken_apple_double) =
                 self.apple.apply_to_staged(&entry.path, file);
-            if let Some(metadata) = restore
-                && self.can_restore_streamed_metadata(verified)
-            {
+            if let Some(metadata) = restore {
                 applied_metadata = Some(metadata.restore_file(file, &planned_path));
             }
             #[cfg(target_os = "macos")]

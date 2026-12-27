@@ -1181,12 +1181,6 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         false
     }
 
-    /// Whether a time without a zone is restored as the local time of this
-    /// computer. That is what every ZIP program does.
-    fn restores_local_times(&self) -> bool {
-        false
-    }
-
     /// The path below the top folder that the link target `target` names when
     /// it starts at the top of a file system, in an archive whose top folder is
     /// that top: a package, or the image of a disk with Linux.
@@ -1411,6 +1405,12 @@ pub trait EntryStream {
     /// it and the ones after it need, so agreeing to that amount once lets
     /// the whole read finish. A stream that does not use it ignores it.
     fn will_read(&mut self, _entries: &mut dyn Iterator<Item = EntryId>) {}
+
+    /// The archive was opened for this work, so what the open checked counts:
+    /// `verify_entry` need not read data again that the open decoded to its end
+    /// and compared. Not for a test of a document that has been open for some
+    /// time, which is to say what the disk has now.
+    fn count_the_open(&mut self) {}
 
     /// After `copy_entry` or `verify_entry` failed on the entry's own data
     /// (a size or CRC mismatch, data that does not decode, or a method or

@@ -209,7 +209,7 @@ impl Preview {
             }
             time_count += u64::from(matches!(
                 entry.metadata.modification_time,
-                ExtractionTimeAction::Restore { .. }
+                ExtractionTimeAction::Restore { .. } | ExtractionTimeAction::RestoreLocal { .. }
             ));
             permission_count += u64::from(matches!(
                 entry.metadata.permissions,
@@ -343,7 +343,6 @@ fn time_description(time: ExtractionTimeAction) -> String {
             "Archive time unsupported on this platform".into()
         }
         ExtractionTimeAction::Unknown => "Archive time unknown".into(),
-        ExtractionTimeAction::TimeZoneUnknown => "Archive time zone unknown".into(),
     }
 }
 

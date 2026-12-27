@@ -17,6 +17,7 @@ use super::super::source::{
     ReadMeter, ReadSource, SidecarAccess, SidecarKind, SidecarReference, SidecarRequest,
     SourceFile, open_regular, split,
 };
+use super::super::zip_metadata::policy::RESTORE_TIMES;
 use super::super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken,
     DownloadMark, EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind, EntryStream,
@@ -49,6 +50,9 @@ fn variant(format: StreamFormat) -> FormatCapabilities {
     ];
     let codec = vec![format.codec().to_owned()];
     let mut metadata_policies = vec![STREAM_EXTRACT_POLICY];
+    if format == StreamFormat::Gzip {
+        metadata_policies.push(RESTORE_TIMES);
+    }
     if format.writes() {
         operations.push(ArchiveCapability::Create);
         metadata_policies.insert(0, STREAM_CREATE_POLICY);

@@ -314,6 +314,35 @@ pub(in crate::archive) const EXTRACT_SELECTED: MetadataRuleGroup = MetadataRuleG
     rules: &[EXTRACT_TIME, EXTRACT_PERMISSIONS],
 };
 
+/// For a format that has times and no permissions of Unix, or none that are
+/// restored.
+pub(in crate::archive) const RESTORE_TIMES: MetadataPolicy = MetadataPolicy::new(
+    ExtractWithMetadata,
+    "Modification times can be restored. A time without a time zone is taken for the local time of this computer.",
+    &[MetadataRuleGroup {
+        scope: ExtractionOutputs,
+        rules: &[
+            EXTRACT_TIME,
+            MetadataRule {
+                field: Permissions,
+                action: Unsupported,
+                description: "Use destination permissions.",
+            },
+        ],
+    }],
+);
+
+/// For a format that has times and permissions of Unix.
+pub(in crate::archive) const RESTORE_TIMES_AND_PERMISSIONS: MetadataPolicy = MetadataPolicy::new(
+    ExtractWithMetadata,
+    if can_restore_permissions(false) {
+        "Modification times and safe POSIX modes can be restored. A time without a time zone is taken for the local time of this computer."
+    } else {
+        "Modification times can be restored. A time without a time zone is taken for the local time of this computer. The destination supplies permissions."
+    },
+    &[EXTRACT_SELECTED],
+);
+
 const EXTRACT_RECOVERED: MetadataRuleGroup = MetadataRuleGroup {
     scope: ExtractionOutputs,
     rules: &[

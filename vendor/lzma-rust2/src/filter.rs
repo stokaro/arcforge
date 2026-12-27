@@ -4,7 +4,7 @@ pub mod bcj;
 pub mod bcj2;
 pub mod delta;
 
-use alloc::boxed::Box;
+use alloc::{boxed::Box, vec::Vec};
 
 use crate::{
     error_unsupported,
@@ -213,5 +213,50 @@ impl StreamFilter {
     /// [`Self::held_back`] returns zero afterwards.
     pub fn finish(&mut self) {
         self.held_back = 0;
+    }
+}
+
+/// ArcForge addition: the filters of a block, one after the other, for the
+/// sans-I/O decoders. The first one is next to LZMA2.
+///
+/// Each filter holds back the bytes that it can not settle yet. The bytes of the
+/// last filter come first in the buffer, and those of the first one are at its end.
+#[derive(Default)]
+pub(crate) struct StreamFilters(Vec<StreamFilter>);
+
+impl StreamFilters {
+    pub(crate) fn push(&mut self, filter: StreamFilter) {
+        self.0.push(filter);
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Returns how many bytes at the end of the buffer are held back.
+    pub(crate) fn held_back(&self) -> usize {
+        self.0.iter().map(StreamFilter::held_back).sum()
+    }
+
+    /// Decodes `buf`, which starts with the bytes that were held back.
+    pub(crate) fn decode(&mut self, buf: &mut [u8]) {
+        let mut end = buf.len();
+        for at in 0..self.0.len() {
+            let start: usize = self.0[at + 1..].iter().map(StreamFilter::held_back).sum();
+            end = start + self.0[at].decode(&mut buf[start..end]);
+        }
+    }
+
+    /// Settles `buf`, the bytes that are held back, at the end of the block.
+    pub(crate) fn finish(&mut self, buf: &mut [u8]) {
+        for at in 0..self.0.len() {
+            let start: usize = self.0[at + 1..].iter().map(StreamFilter::held_back).sum();
+            let filter = &mut self.0[at];
+            // What the filters before this one settled just now is new to it.
+            if buf.len() - start > filter.held_back() {
+                filter.decode(&mut buf[start..]);
+            }
+            filter.finish();
+        }
     }
 }
