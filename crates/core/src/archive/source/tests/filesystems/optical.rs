@@ -348,6 +348,14 @@ fn a_file_that_iso_9660_has_a_part_of_gets_its_data_from_udf() {
     let doc = open(&large(&data), &budget(), None).unwrap();
     let row = doc.entry(entry(&doc, "README.txc")).unwrap();
     assert!(row.warnings[0].contains("is empty"), "{:?}", row.warnings);
+    // The files that UDF has without data as well are really empty.
+    let empty = doc
+        .entries
+        .iter()
+        .filter(|row| row.size == 0 && row.kind == EntryKind::File);
+    assert!(empty.count() > 1);
+    let marked = doc.entries.iter().filter(|row| !row.warnings.is_empty());
+    assert_eq!(marked.count(), 1);
     // The compressed files of a bridge disc are read as before.
     let doc = opened(&f, "both", BOTH);
     assert_eq!(doc.capabilities().format.id, "iso9660");
@@ -535,6 +543,17 @@ fn files_that_can_be_cut_are_named_when_udf_cannot_be_read() {
     let marked = doc.entries.iter().filter(|row| !row.warnings.is_empty());
     assert_eq!(marked.count(), 1);
     assert!(doc.session.contents_in_doubt());
+
+    // A size of exactly 4 GiB is zero, and the file in front of it is whole.
+    iso_record(&mut data, b"README.TXT;1", Some(last), 0);
+    iso_record(&mut data, b"SAMPLES.BIN;1", Some(last - 1), 1);
+    let path = f.write("exact", &data);
+    let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+    file.set_len(u64::from(sectors) * 2048).unwrap();
+    let doc = open(&path, &budget(), None).unwrap();
+    let marked = doc.entries.iter().filter(|row| !row.warnings.is_empty());
+    let marked: Vec<_> = marked.map(|row| &*row.name.display).collect();
+    assert_eq!(marked, ["README.txt"]);
 }
 
 #[test]

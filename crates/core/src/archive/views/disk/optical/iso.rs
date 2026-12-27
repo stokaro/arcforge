@@ -1002,6 +1002,15 @@ impl<'a, 'b> Walk<'a, 'b> {
             self.ix.retain(size_of::<EntryId>() as u64)?;
             self.empty.push(id);
         }
+        // An empty file has a place, too, and genisoimage says that a file of
+        // exactly 4 GiB is empty.
+        let start = match start {
+            None if kind == Kind::File && size == 0 => {
+                let place = self.locate(file.first.extent(), 0).ok();
+                place.map(|span| span.at)
+            }
+            _ => start,
+        };
         if let Some(start) = start.filter(|_| self.can_be_short()) {
             self.ix
                 .retain(size_of::<(u64, u64, Option<EntryId>)>() as u64)?;
@@ -1053,16 +1062,20 @@ impl<'a, 'b> Walk<'a, 'b> {
         // From the last one on, to know where the next data starts. Files can
         // have the same data.
         let (mut here, mut next) = (end, end);
+        let mut has_data = false;
         for (start, until, id) in extents.iter().rev() {
             self.ix.check()?;
             if *start != here {
                 (here, next) = (*start, here);
+                has_data = false;
             }
+            // The data belongs to the file with a size, which comes first.
+            has_data |= until > start;
             let is_most = until - start == MOST;
-            if let Some(id) = id
+            if let Some(id) = id.filter(|_| !has_data || until > start)
                 && (is_most || until.next_multiple_of(SECTOR).saturating_add(LOST) <= next)
             {
-                let row = self.ix.row_mut(*id);
+                let row = self.ix.row_mut(id);
                 row.warnings.push(if is_most {
                     "This file can be cut: it has the largest size that ISO 9660 can say.".into()
                 } else {

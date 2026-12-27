@@ -55,6 +55,8 @@ pub(super) struct Twins {
     files: Vec<Twin>,
     by_place: HashMap<u64, usize>,
     by_path: HashMap<String, usize>,
+    /// The paths of the files without data.
+    empty: HashSet<String>,
     /// What the ISO tree has, too.
     places: HashSet<u64>,
     paths: HashSet<usize>,
@@ -85,10 +87,15 @@ impl Twins {
             }
         };
         for (row, item) in found {
-            if row.kind != EntryKind::File || item.size == 0 {
+            if row.kind != EntryKind::File {
                 continue;
             }
             let path = row.name.display;
+            if item.size == 0 {
+                ix.retain((size_of::<String>() + 16 + path.len()) as u64)?;
+                twins.empty.insert(path);
+                continue;
+            }
             let pieces = item.parts.len() * size_of::<Piece>();
             ix.retain((size_of::<Twin>() + 128 + 2 * path.len() + pieces) as u64)?;
             let place = match item.parts.first() {
@@ -139,7 +146,7 @@ impl Twins {
     }
 
     pub fn has_path(&self, path: &str) -> bool {
-        self.by_path.contains_key(path)
+        self.by_path.contains_key(path) || self.empty.contains(path)
     }
 
     /// Whether UDF has a file whose size ISO 9660 would call zero.
