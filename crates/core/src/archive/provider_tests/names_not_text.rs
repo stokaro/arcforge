@@ -212,6 +212,28 @@ fn two_different_names_of_one_entry_do_not_stop_an_extraction() {
     );
 }
 
+/// The two names can also be in the Unicode fields, with the same old name in
+/// both headers. The old name of a ZIP from Unix is then not the one to take.
+#[test]
+fn two_unicode_names_of_one_entry_do_not_stop_an_extraction() {
+    let hex: String = include_str!("../../../../../tests/fixtures/zip-name-evidence.hex")
+        .split_whitespace()
+        .collect();
+    let (pairs, _) = hex.as_bytes().as_chunks::<2>();
+    let bytes: Vec<u8> = (pairs.iter())
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+        .collect();
+    let archive = TempArchive::new(&bytes);
+    let snapshot = open_with(&archive.path, &FilenamePolicy::default());
+    assert_eq!(snapshot.entries[0].name.state, NameState::Conflict);
+    assert!(snapshot.entries[0].posix_permissions.is_some());
+    let out = archive.directory.join("out");
+    let report = extract(&snapshot, &out, &ExtractionOptions::default()).unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    assert_eq!(names(&out), [b"Central name.txt".to_vec()].into());
+    assert!(report.guessed_names[0].two_names);
+}
+
 /// Every way to place a file goes through the name on the disk.
 #[cfg(all(unix, not(target_os = "macos")))]
 #[test]

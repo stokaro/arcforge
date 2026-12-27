@@ -1689,7 +1689,7 @@ pub(super) enum Completed {
         copy: Option<arcforge_core::archive::temporary::TemporaryCopy>,
         found: super::open_choice::Found,
     },
-    Extraction(ExtractionReport),
+    Extraction(Box<ExtractionReport>),
     ExtractionPreview(Box<ExtractionPreview>),
     Tested(Box<arcforge_core::archive::TestReport>),
     Recovery(super::recovery::RecoveryCompleted),
@@ -3942,7 +3942,7 @@ impl ExtractionJob<'_> {
                         super::filter_selection::many(undecided, "entry was", "entries were")
                     ));
                 }
-                Completed::Extraction(*report)
+                Completed::Extraction(report)
             }
         })
     }

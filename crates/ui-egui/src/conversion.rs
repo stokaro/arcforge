@@ -80,10 +80,10 @@ pub(super) struct Request {
 
 pub(super) enum Completed {
     Reviewed {
-        request: Request,
-        review: ConversionReview,
+        request: Box<Request>,
+        review: Box<ConversionReview>,
     },
-    Written(ConversionReport),
+    Written(Box<ConversionReport>),
 }
 
 struct Review {
@@ -444,8 +444,8 @@ impl ArchiveWorkspace {
                 }
                 self.status = "Review the new archive.".into();
                 self.conversion.review = Some(Review {
-                    request,
-                    review,
+                    request: *request,
+                    review: *review,
                     page: None,
                     alert: None,
                 });
@@ -805,7 +805,10 @@ pub(super) fn review(
     )?;
     let mut request = request.clone();
     request.target = Some(Arc::new(target));
-    Ok(Completed::Reviewed { request, review })
+    Ok(Completed::Reviewed {
+        request: Box::new(request),
+        review: Box::new(review),
+    })
 }
 
 pub(super) fn write(
@@ -841,7 +844,7 @@ pub(super) fn write(
                 }
             },
         )
-        .map(Completed::Written)
+        .map(|report| Completed::Written(Box::new(report)))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

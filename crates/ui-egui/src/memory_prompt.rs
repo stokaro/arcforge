@@ -518,7 +518,7 @@ mod tests {
     #[test]
     fn an_extraction_that_wrote_anything_does_not_ask() {
         let report = |bytes_written, incomplete: bool| {
-            Ok(Completed::Extraction(ExtractionReport {
+            Ok(Completed::Extraction(Box::new(ExtractionReport {
                 destination: "existing".into(),
                 destination_created: false,
                 status: arcforge_core::archive::ExtractionStatus::Failed,
@@ -556,7 +556,7 @@ mod tests {
                 metadata_policy: None,
                 warnings: Vec::new(),
                 apple_double: Vec::new(),
-            }))
+            })))
         };
         assert_eq!(
             needed(&report(0, false)),

@@ -337,6 +337,34 @@ fn a_single_stream_has_the_file_as_it_was_read() {
     assert!(!output.exists());
 }
 
+/// An archive with nothing in it would look like a success.
+#[test]
+fn an_archive_of_which_nothing_is_left_is_refused() {
+    let place = TempArchive::new(b"");
+    let files = ["one", "two"].map(|name| place.directory.join(name));
+    let names = || -> BTreeSet<_> {
+        let items = fs::read_dir(&place.directory).unwrap();
+        items.map(|item| item.unwrap().file_name()).collect()
+    };
+    let before = names();
+    for (name, options) in formats() {
+        for file in &files {
+            fs::write(file, b"data").unwrap();
+        }
+        let inputs = plan(&files);
+        for file in &files {
+            fs::remove_file(file).unwrap();
+        }
+        let output = place.directory.join(name);
+        let refused = create(&inputs, &output, &options, &mut |_| {});
+        assert!(
+            matches!(refused, Err(ArchiveError::InputUnavailable { .. })),
+            "{name}: {refused:?}"
+        );
+        assert_eq!(names(), before, "{name}");
+    }
+}
+
 /// A link that points elsewhere now, and a folder under another name.
 #[cfg(unix)]
 #[test]

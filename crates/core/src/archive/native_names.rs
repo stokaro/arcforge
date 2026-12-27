@@ -112,11 +112,12 @@ pub(super) fn planned_name(entry: &ArchiveEntry, provider: &str) -> Option<Strin
         return None;
     }
     let shown = &*entry.name.display;
-    let resolved = entry.name.state == NameState::Resolved;
+    // Of two names the one that is shown counts, which other programs take.
+    let unknown = !matches!(entry.name.state, NameState::Resolved | NameState::Conflict);
     // These programs give back the bytes of the disk that they packed.
     let from_unix = provider == super::tar::TAR_PROVIDER
         || provider == "zip-rs" && entry.posix_permissions.is_some();
-    if !resolved && from_unix && !entry.raw_name_hex.is_empty() {
+    if unknown && from_unix && !entry.raw_name_hex.is_empty() {
         let raw = hex_bytes(&entry.raw_name_hex);
         return (!raw.contains(&0)).then(|| planned(&raw));
     }

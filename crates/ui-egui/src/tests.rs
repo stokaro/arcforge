@@ -6299,9 +6299,9 @@ fn extraction_runs_beside_the_window_and_reports_a_result_that_raced_stop() {
     ));
     held.send(Reply {
         ticket: request.ticket,
-        result: Ok(Completed::Extraction(extraction_report(
+        result: Ok(Completed::Extraction(Box::new(extraction_report(
             ExtractionStatus::Completed,
-        ))),
+        )))),
     });
     workspace.poll();
     assert!(matches!(
@@ -11722,7 +11722,7 @@ fn storage_full_reports_render_failure_and_placement() {
             std::io::Error::new(std::io::ErrorKind::StorageFull, "no space left on device");
         report.error = Some(ArchiveError::Io(reason.to_string()));
 
-        workspace.apply_extraction_result(ticket, Ok(Completed::Extraction(report)));
+        workspace.apply_extraction_result(ticket, Ok(Completed::Extraction(Box::new(report))));
 
         assert!(workspace.current.is_none());
         assert!(workspace.extraction.open);

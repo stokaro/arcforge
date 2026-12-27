@@ -219,7 +219,7 @@ impl ArchiveWorkspace {
                 self.hold_extraction_actions();
                 self.extraction.open = true;
                 self.extraction.checking = false;
-                self.extraction.state = ExtractionState::Finished(Ok(Box::new(report)));
+                self.extraction.state = ExtractionState::Finished(Ok(report));
             }
             Ok(Completed::ExtractionPreview(preview)) => {
                 self.apply_extraction_preview(*preview);
