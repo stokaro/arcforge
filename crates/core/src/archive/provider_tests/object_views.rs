@@ -227,9 +227,8 @@ fn rejected(b: &[u8]) {
 }
 
 #[test]
-fn section_directory_and_leaf_ranges_must_fit_without_recursion_or_overlap() {
+fn section_directory_and_leaf_ranges_must_fit_without_recursion() {
     for (field, invalid) in [
-        (384 + 20, 256), // A section covers the PE header.
         (384 + 16, u32::MAX),
         (532, 0x80000000), // The type directory points to itself.
         (532, 0x80000078), // Overlapping subdirectories.
@@ -242,7 +241,10 @@ fn section_directory_and_leaf_ranges_must_fit_without_recursion_or_overlap() {
     ] {
         let mut b = reference!("library64.bin").to_vec();
         number(&mut b, field, invalid);
-        rejected(&b);
+        let file = TempArchive::new(&b);
+        let doc = read(&file, &Default::default()).unwrap();
+        assert!(doc.session.damage().is_some(), "{field}");
+        assert!(doc.entries[0].name.display.starts_with("Sections/1 "));
     }
     let mut fat = reference!("universal.bin").to_vec();
     let first = fat[16..20].to_vec();
@@ -253,10 +255,9 @@ fn section_directory_and_leaf_ranges_must_fit_without_recursion_or_overlap() {
     rejected(&linux);
     let mut te = reference!("te.bin").to_vec();
     number(&mut te, 40 + 20, 0);
-    rejected(&te);
-    let mut win = reference!("windows.bin").to_vec();
-    number(&mut win, 20 + 40 + 20, 10);
-    rejected(&win);
+    let file = TempArchive::new(&te);
+    let doc = read(&file, &Default::default()).unwrap();
+    assert!(doc.session.damage().unwrap().contains("Sections/1 "));
     let mut thin = reference!("silicon.bin").to_vec();
     number(&mut thin, 36, 0);
     rejected(&thin);
@@ -370,7 +371,116 @@ fn a_certificate_range_is_preserved_in_the_overlay_and_does_not_authorize_edits(
     assert_eq!(bytes(&doc, "Overlay.bin"), record);
     assert!(!doc.capabilities().format.write);
     number(&mut b, table, at + 8);
-    rejected(&b);
+    let file = TempArchive::new(&b);
+    let doc = read(&file, &Default::default()).unwrap();
+    assert!(doc.session.damage().unwrap().contains("certificates"));
+}
+
+/// Compilers of C++ make names of any length, and binutils made these files.
+#[test]
+fn section_names_of_any_length_are_read() {
+    let name = format!("_ZN8ArcForge7Section{}4nameEv", "ILi1ELi2ELi3EE".repeat(24));
+    for (sample, prefix) in [
+        (reference!("long-names.o"), ".text."),
+        (reference!("long-names.obj"), ".rdata$"),
+        (reference!("many-sections.obj"), ".rdata$"),
+    ] {
+        let file = TempArchive::new(sample);
+        let doc = read(&file, &Default::default()).unwrap();
+        assert_eq!(doc.capabilities().format.id, "object-files");
+        let raw = format!("{prefix}{name}");
+        let hex: String = raw.bytes().map(|b| format!("{b:02x}")).collect();
+        let row = doc
+            .entries
+            .iter()
+            .find(|row| row.raw_name_hex == hex)
+            .unwrap_or_else(|| panic!("no {raw}"));
+        // COFF fills the rest of 16 bytes with zeros.
+        assert!(bytes(&doc, &row.name.display).starts_with(b"A line of blue text.\n"));
+        assert!(doc.session.damage().is_none());
+    }
+}
+
+/// An ELF file with `count` sections of one byte and a table of names, whose
+/// number does not fit into the header.
+fn many(count: u32) -> Vec<u8> {
+    let names = b"\0.many\0";
+    let mut data = vec![0; 64];
+    data[..8].copy_from_slice(b"\x7fELF\x02\x01\x01\0");
+    data[16..20].copy_from_slice(&[1, 0, 0x3e, 0]);
+    data[20] = 1;
+    data.extend((0..count).map(|i| i as u8));
+    let strings = data.len();
+    data.extend(names);
+    data.resize(data.len().next_multiple_of(8), 0);
+    let table = data.len() as u64;
+    data[40..48].copy_from_slice(&table.to_le_bytes());
+    data[52..54].copy_from_slice(&64u16.to_le_bytes());
+    data[58..60].copy_from_slice(&64u16.to_le_bytes());
+    data[62..64].copy_from_slice(&[0xff, 0xff]);
+    let mut section = |name: u32, kind: u32, at: u64, size: u64, link: u32| {
+        data.extend(name.to_le_bytes());
+        data.extend(kind.to_le_bytes());
+        data.extend([0; 16]);
+        data.extend(at.to_le_bytes());
+        data.extend(size.to_le_bytes());
+        data.extend(link.to_le_bytes());
+        data.extend([0; 20]);
+    };
+    section(0, 0, 0, u64::from(count) + 2, count + 1);
+    for i in 0..u64::from(count) {
+        section(1, 1, 64 + i, 1, 0);
+    }
+    section(1, 3, strings as u64, names.len() as u64, 0);
+    data
+}
+
+#[test]
+fn more_sections_than_the_elf_header_can_count_are_read() {
+    let sample = many(66_000);
+    let file = TempArchive::new(&sample);
+    let doc = read(&file, &Default::default()).unwrap();
+    assert_eq!(doc.entries.len(), 66_001);
+    assert!(doc.session.damage().is_none());
+    assert_eq!(bytes(&doc, "Sections/65999 .many"), [(65_998 % 256) as u8]);
+    // A limit is no damage.
+    let limits = ArchiveLimits {
+        max_entries: 1000,
+        ..Default::default()
+    };
+    assert!(matches!(
+        read(&file, &limits),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+}
+
+/// EFI programs of iPXE have sections whose memory overlaps, and some tools
+/// store one piece of data for two sections.
+#[test]
+fn sections_can_share_their_bytes_and_their_memory() {
+    let mut b = reference!("windows.bin").to_vec();
+    let first = b[20 + 16..20 + 24].to_vec();
+    b[20 + 40 + 16..20 + 40 + 24].copy_from_slice(&first);
+    let file = TempArchive::new(&b);
+    let doc = read(&file, &Default::default()).unwrap();
+    assert!(doc.session.damage().is_none(), "{:?}", doc.warnings);
+}
+
+#[test]
+fn a_cut_program_lists_its_sections_and_marks_the_missing_ones() {
+    let whole = reference!("library64.bin");
+    let file = TempArchive::new(&whole[..600]);
+    let doc = read(&file, &Default::default()).unwrap();
+    let row = &doc.entries[0];
+    assert!(row.name.display.starts_with("Sections/1 "));
+    assert!(
+        row.warnings[0].contains("ends before"),
+        "{:?}",
+        row.warnings
+    );
+    assert!(doc.session.damage().is_some());
+    // The table of an ELF file is at its end.
+    rejected(&reference!("linux.bin")[..100]);
 }
 
 fn budget() -> TraversalBudget {
@@ -731,8 +841,15 @@ fn coff_resolves_long_section_names_only_inside_its_string_table() {
     );
     let mut bad = b.to_vec();
     bad[140..148].copy_from_slice(b"/9999999");
-    rejected(&bad);
-    rejected(&b[..b.len() - 1]);
+    for sample in [&bad[..], &b[..b.len() - 1]] {
+        let file = TempArchive::new(sample);
+        let doc = read(&file, &Default::default()).unwrap();
+        let damage = doc.session.damage().unwrap();
+        assert!(damage.contains("name of one section"), "{damage}");
+        let row = &doc.entries[3];
+        assert!(row.name.display.starts_with("Sections/4 %2F"));
+        assert_eq!(bytes(&doc, &row.name.display), b"ArcForge archive sample\n");
+    }
 }
 
 fn exported_row<'a>(doc: &'a ArchiveSnapshot, path: &str) -> &'a ArchiveEntry {

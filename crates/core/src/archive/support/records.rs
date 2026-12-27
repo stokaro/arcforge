@@ -5659,7 +5659,7 @@ pub const RECORDS: &[FormatRecord] = &[
             "Original lines and decoded contiguous address ranges.",
         )],
         pending: &[],
-        boundary: "Records 00–05 with matching lengths and checksums, one address mode and no overlaps. See [Firmware files](firmware-files.md).",
+        boundary: "Records 00–05 with segments, 32-bit addresses or both. A damaged record is marked and its data left out. The lines of a file over 1 MiB are not listed one by one. See [Firmware files](firmware-files.md#intel-hex).",
     },
     FormatRecord {
         id: "uefi",

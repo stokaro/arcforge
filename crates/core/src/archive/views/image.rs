@@ -2,7 +2,9 @@
 //! the physical bytes of one section. The certificate directory instead
 //! uses a file offset, and never constitutes a signature check.
 use super::super::{ArchiveError, FormatDetail};
-use super::index::{Index, Ranges, Span, bad, component, le16, le32};
+use super::disk::apart;
+use super::index::{Index, Span, bad, component, le16, le32};
+use super::objects::stored;
 use super::resources;
 use std::collections::BTreeMap;
 
@@ -21,6 +23,22 @@ pub(super) fn is_coff(b: &[u8]) -> bool {
         && (le32(b, 8) == 0 && le32(b, 12) == 0 || le32(b, 8) >= 20 + 40 * le16(b, 2))
         && b[20] != 0
 }
+/// A COFF object with more than 65,279 sections, as `/bigobj` and `-mbig-obj`
+/// make for C++. It starts with the mark of a record without a machine, a
+/// version and a GUID of its own.
+pub(super) fn is_big_coff(b: &[u8]) -> bool {
+    b.len() >= BIG_HEADER as usize
+        && b.starts_with(&[0, 0, 0xff, 0xff])
+        && le16(b, 4) >= 2
+        && machine(le16(b, 6))
+        && b[12..28]
+            == [
+                0xc7, 0xa1, 0xba, 0xd1, 0xee, 0xba, 0xa9, 0x4b, 0xaf, 0x20, 0xfa, 0xf6, 0x6a, 0xa4,
+                0xdc, 0xb8,
+            ]
+}
+const BIG_HEADER: u64 = 56;
+
 pub(super) fn is_te(b: &[u8]) -> bool {
     b.len() >= 40 && b.starts_with(b"VZ") && machine(le16(b, 2)) && b[4] > 0
 }
@@ -33,172 +51,187 @@ pub(super) struct Sections {
 
 impl Sections {
     pub fn map(&self, rva: u64, size: u64) -> Result<Span, ArchiveError> {
-        let (&start, span) = self
-            .by_rva
+        self.by_rva
             .range(..=rva)
-            .next_back()
-            .ok_or_else(|| bad("unmapped resource address"))?;
-        span.part(rva - start, size)
+            .rev()
+            .find_map(|(start, span)| span.part(rva - start, size).ok())
+            .ok_or_else(|| bad("unmapped resource address"))
     }
 }
 
-/// COFF names longer than eight bytes use a decimal offset into the
-/// string table after the symbol records. The leading size includes itself.
-#[derive(Clone, Copy)]
-struct Strings {
-    symbols: Span,
-    names: Span,
-}
-fn strings(index: &mut Index<'_>, whole: Span, b: &[u8]) -> Result<Option<Strings>, ArchiveError> {
-    if le32(b, 8) == 0 {
+/// The names behind `count` symbols of `width` bytes at `at`. An image can say
+/// that it has symbols when they were stripped.
+fn strings(
+    index: &mut Index<'_>,
+    whole: Span,
+    (at, count, width): (u64, u64, u64),
+) -> Result<Option<Span>, ArchiveError> {
+    if at == 0 {
         return Ok(None);
     }
-    let symbols = whole.table(le32(b, 8), le32(b, 12), 18)?;
-    let size = le32(&index.read(whole.part(symbols.end(), 4)?)?, 0);
+    let Ok(symbols) = whole.table(at, count, width) else {
+        return Ok(None);
+    };
+    let Ok(head) = whole.part(symbols.end() - whole.at, 4) else {
+        return Ok(None);
+    };
+    let size = le32(&index.read(head)?, 0);
+    // The strings come last, so a cut file has a part of them.
+    let there = size.min(whole.end() - symbols.end());
     if size < 4 {
-        return Err(bad("COFF string table size"));
+        return Ok(None);
     }
-    Ok(Some(Strings {
-        symbols,
-        names: whole.part(symbols.end(), size)?,
-    }))
-}
-fn coff_name(
-    index: &mut Index<'_>,
-    strings: Option<Strings>,
-    digits: &[u8],
-) -> Result<Vec<u8>, ArchiveError> {
-    let offset = std::str::from_utf8(digits)
-        .ok()
-        .and_then(|s| s.parse::<u64>().ok())
-        .filter(|&v| v >= 4)
-        .ok_or_else(|| bad("COFF section name offset"))?;
-    let table = strings
-        .ok_or_else(|| bad("COFF string table missing"))?
-        .names;
-    let mut name = Vec::new();
-    let mut i = offset;
-    while i < table.len {
-        let part = index.read(table.part(i, (table.len - i).min(256))?)?;
-        let n = part.iter().position(|&b| b == 0).unwrap_or(part.len());
-        index.retain(n as u64)?;
-        name.extend_from_slice(&part[..n]);
-        if n < part.len() {
-            return Ok(name);
-        }
-        i += n as u64;
-    }
-    Err(bad("unterminated COFF section name"))
+    whole.part(symbols.end() - whole.at, there).map(Some)
 }
 
+/// A name of more than eight bytes: "/" and its place among the strings as a
+/// decimal number, or "//" and the place in base64 when that has more than
+/// seven digits.
+fn long_name(
+    index: &mut Index<'_>,
+    strings: Option<Span>,
+    short: &[u8],
+) -> Result<Option<Vec<u8>>, ArchiveError> {
+    let (Some(strings), Some(digits)) = (strings, short.strip_prefix(b"/")) else {
+        return Ok(None);
+    };
+    let at = if let Some(digits) = digits.strip_prefix(b"/") {
+        digits.iter().try_fold(0u64, |value, digit| {
+            let digit = match digit {
+                b'A'..=b'Z' => digit - b'A',
+                b'a'..=b'z' => digit - b'a' + 26,
+                b'0'..=b'9' => digit - b'0' + 52,
+                b'+' => 62,
+                b'/' => 63,
+                _ => return None,
+            };
+            Some(value << 6 | u64::from(digit))
+        })
+    } else {
+        std::str::from_utf8(digits)
+            .ok()
+            .and_then(|s| s.parse().ok())
+    };
+    let Some(mut at) = at.filter(|at| (4..strings.len).contains(at)) else {
+        return Ok(None);
+    };
+    let mut name = Vec::new();
+    while at < strings.len {
+        let part = index.read(strings.part(at, (strings.len - at).min(256))?)?;
+        let n = part.iter().position(|&b| b == 0).unwrap_or(part.len());
+        name.extend_from_slice(&part[..n]);
+        if n < part.len() || name.len() >= LONGEST_NAME {
+            return Ok(Some(name));
+        }
+        at += n as u64;
+    }
+    Ok(None)
+}
+/// Names of C++ can have thousands of bytes. This is a bound for a wrong table.
+const LONGEST_NAME: usize = 1 << 16;
+
 enum Layout {
-    Coff(Option<Strings>),
+    Coff,
     Pe { headers: u64 },
     Te { removed: u64 },
 }
+
+/// List the sections of a table that can be cut off.
 fn sections(
     index: &mut Index<'_>,
     whole: Span,
-    table: Span,
-    layout: Layout,
+    (at, count): (u64, u64),
+    layout: &Layout,
+    strings: Option<Span>,
 ) -> Result<Sections, ArchiveError> {
-    let mut raw = Ranges::default();
-    let mut mapped = Ranges::default();
-    let first = match layout {
-        Layout::Pe { headers } if headers < table.end() => return Err(bad("PE header length")),
-        Layout::Pe { headers } => headers,
-        _ => table.end(),
-    };
-    raw.add(whole.part(0, first)?)?;
-    if let Layout::Coff(Some(table)) = layout {
-        raw.add(table.symbols)?;
-        raw.add(table.names)?;
+    let there = count.min(whole.len.saturating_sub(at) / 40);
+    if there < count {
+        index.damaged(format!(
+            "The file ends before {} of its {count} section records.",
+            count - there
+        ));
     }
-    let count = table.len / 40;
-    index.check_count(count)?;
-    index.retain(256 * count)?;
+    let table = whole.table(at.min(whole.len), there, 40)?;
+    index.check_count(there)?;
     let mut result = Sections {
-        end: first,
+        end: match layout {
+            Layout::Pe { headers } => (*headers).max(table.end()).min(whole.end()),
+            _ => table.end(),
+        },
         ..Default::default()
     };
-    for i in 0..count {
+    let mut unnamed = 0;
+    for i in 0..there {
         let row = index.read(table.part(40 * i, 40)?)?;
         let size = le32(&row, 16);
         let at = le32(&row, 20);
         let rva = le32(&row, 12);
         // Uninitialized COFF sections describe storage without file data.
-        let empty = matches!(layout, Layout::Coff(_)) && at == 0 && le32(&row, 36) & 0x80 != 0;
+        let empty = matches!(layout, Layout::Coff) && at == 0 && le32(&row, 36) & 0x80 != 0;
         let span = if size == 0 || empty {
-            whole.part(0, 0)?
+            Some(whole.part(0, 0)?)
         } else {
             let at = match layout {
-                Layout::Te { removed } => at
-                    .checked_sub(removed)
-                    .ok_or_else(|| bad("TE stripped offset"))?,
-                _ => at,
+                Layout::Te { removed } => at.checked_sub(*removed),
+                _ => Some(at),
             };
-            let span = whole.part(at, size)?;
-            raw.add(span)?;
+            at.and_then(|at| whole.part(at, size).ok())
+        };
+        if let Some(span) = span.filter(|span| span.len != 0) {
             result.end = result.end.max(span.end());
-            span
-        };
-        let name = row[..8].split(|b| *b == 0).next().unwrap_or_default();
-        let long;
-        let name = if let (Layout::Coff(table), Some(digits)) = (&layout, name.strip_prefix(b"/")) {
-            long = coff_name(index, *table, digits)?;
-            &long[..]
-        } else {
-            name
-        };
+        }
+        let short = row[..8].split(|b| *b == 0).next().unwrap_or_default();
+        let long = long_name(index, strings, short)?;
+        unnamed += u64::from(long.is_none() && short.starts_with(b"/"));
+        let name = long.as_deref().unwrap_or(short);
         let mut details = vec![FormatDetail::new(
             "Section record",
             format!("{} at byte {}", i + 1, table.at + i * 40),
         )];
-        if !matches!(layout, Layout::Coff(_)) {
-            let virtual_size = le32(&row, 8);
-            let coverage = virtual_size.max(size);
-            if coverage != 0 {
-                mapped.add(Span::whole(1 << 32).part(rva, coverage)?)?;
-                result.by_rva.insert(rva, span);
+        if !matches!(layout, Layout::Coff) {
+            if let Some(span) = span {
+                index.retain(64)?;
+                let known = result.by_rva.entry(rva).or_insert(span);
+                if known.len < span.len {
+                    *known = span;
+                }
             }
             details.push(FormatDetail::new(
                 "Relative virtual address",
                 format!("0x{rva:X}"),
             ));
         }
-        index.raw(
-            format!("Sections/{} {}", i + 1, component(name)),
-            name,
-            span,
-            details,
-        )?;
+        let path = format!("Sections/{} {}", i + 1, component(name));
+        stored(index, path, name, span, size, details)?;
+    }
+    // A program can lose the strings when its symbols are removed.
+    if unnamed != 0 && matches!(layout, Layout::Coff) {
+        index.damaged(match unnamed {
+            1 => "The name of one section cannot be read.".into(),
+            count => format!("The names of {count} sections cannot be read."),
+        });
     }
     Ok(result)
 }
 
 pub(super) fn object(index: &mut Index<'_>, whole: Span, b: &[u8]) -> Result<(), ArchiveError> {
-    if is_te(b) {
+    let (table, layout, strings) = if is_te(b) {
         let removed = le16(b, 6)
             .checked_sub(40)
             .ok_or_else(|| bad("TE header length"))?;
         index.fact("Object", "UEFI terse image");
-        sections(
-            index,
-            whole,
-            whole.table(40, b[4].into(), 40)?,
-            Layout::Te { removed },
-        )?;
+        ((40, b[4].into()), Layout::Te { removed }, None)
+    } else if is_big_coff(b) {
+        index.fact("Object", "COFF with many sections");
+        let symbols = (le32(b, 48), le32(b, 52), 20);
+        let strings = strings(index, whole, symbols)?;
+        ((BIG_HEADER, le32(b, 44)), Layout::Coff, strings)
     } else {
         index.fact("Object", "COFF");
-        let names = strings(index, whole, b)?;
-        sections(
-            index,
-            whole,
-            whole.table(20, le16(b, 2), 40)?,
-            Layout::Coff(names),
-        )?;
-    }
-    Ok(())
+        let strings = strings(index, whole, (le32(b, 8), le32(b, 12), 18))?;
+        ((20, le16(b, 2)), Layout::Coff, strings)
+    };
+    sections(index, whole, table, &layout, strings).map(drop)
 }
 
 pub(super) fn pe(index: &mut Index<'_>, whole: Span, at: u64) -> Result<(), ArchiveError> {
@@ -232,36 +265,42 @@ pub(super) fn pe(index: &mut Index<'_>, whole: Span, at: u64) -> Result<(), Arch
     };
     index.fact("Object", if start == 96 { "PE32" } else { "PE32+" });
     index.fact("Machine", format!("0x{:04X}", le16(&header, 4)));
-    let table = whole.table(optional.end(), le16(&header, 6), 40)?;
-    let sections = sections(
-        index,
-        whole,
-        table,
-        Layout::Pe {
-            headers: le32(&b, 60),
-        },
-    )?;
+    // Programs of MinGW and EDK II have the names of their debug sections among
+    // the strings, as an object has.
+    let strings = strings(index, whole, (le32(&header, 12), le32(&header, 16), 18))?;
+    let layout = Layout::Pe {
+        headers: le32(&b, 60),
+    };
+    let table = (optional.end() - whole.at, le16(&header, 6));
+    let sections = sections(index, whole, table, &layout, strings)?;
     let (rva, size) = directory(2);
     if size != 0 {
-        let root = sections.map(rva, size)?;
-        resources::read(index, &sections, root)?;
+        let found = sections
+            .map(rva, size)
+            .and_then(|root| resources::read(index, &sections, root));
+        if let Err(problem) = apart(found)? {
+            index.damaged(format!(
+                "The resources of the program cannot be read as a whole. {}",
+                problem.reason
+            ));
+        }
     }
     let (at, size) = directory(4);
     if size != 0 {
-        if at < sections.end || at % 8 != 0 {
-            return Err(bad("certificate table offset"));
+        if whole.part(at, size).is_ok() {
+            index.fact(
+                "Certificate table",
+                format!("{size} bytes at byte {at}. Signature not verified."),
+            );
+        } else {
+            index.damaged("The file ends before its certificates.".into());
         }
-        whole.part(at, size)?;
-        index.fact(
-            "Certificate table",
-            format!("{size} bytes at byte {at}. Signature not verified."),
-        );
     }
     if sections.end < whole.end() {
         index.raw(
             "Overlay.bin".into(),
             b"overlay",
-            whole.part(sections.end, whole.end() - sections.end)?,
+            whole.part(sections.end - whole.at, whole.end() - sections.end)?,
             vec![FormatDetail::new(
                 "Region",
                 "All bytes after the last stored section, including any certificates.".into(),

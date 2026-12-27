@@ -1,7 +1,7 @@
 //! File-backed ELF sections and Mach-O sections, including universal files.
 //! Keep fat slice offsets relative to their own architecture's start.
 use super::super::{ArchiveError, FormatDetail};
-use super::index::{Index, Ranges, Span, bad, component};
+use super::index::{Index, Piece, Ranges, Span, bad, component};
 
 /// The order of the bytes in the headers, and whether addresses have 64 bits.
 #[derive(Clone, Copy)]
@@ -209,28 +209,39 @@ fn elf(index: &mut Index<'_>, file: Span, b: &[u8], o: Order) -> Result<(), Arch
     }
     let offset = o.address(b, o.choose(32, 40));
     let stride = o.half(b, o.choose(46, 58));
-    let count = o.half(b, o.choose(48, 60));
-    let names = o.half(b, o.choose(50, 62));
-    if count == 0 || names == 0xffff {
+    let mut count = o.half(b, o.choose(48, 60));
+    let mut names = o.half(b, o.choose(50, 62));
+    if offset == 0 {
         return Err(ArchiveError::Unsupported(
-            "ELF without an ordinary section count and name index.".into(),
+            "This ELF file has no section table.".into(),
         ));
     }
-    if stride != if o.wide { 64 } else { 40 } || names >= count {
+    if stride != if o.wide { 64 } else { 40 } {
         return Err(bad("ELF section table"));
     }
-    let rows = file.table(offset, count, stride)?;
-    let mut used = Ranges::default();
-    used.add(file.part(0, header as u64)?)?;
-    used.add(rows)?;
-    let phnum = o.half(b, o.choose(44, 56));
-    if phnum != 0 {
-        used.add(file.table(
-            o.address(b, o.choose(28, 32)),
-            phnum,
-            o.half(b, o.choose(42, 54)),
-        )?)?;
+    let table = file
+        .len
+        .checked_sub(offset)
+        .filter(|len| *len >= stride)
+        .ok_or_else(|| bad("the file ends before its section table"))?;
+    let table = file.part(offset, table)?;
+    // Numbers that do not fit into the header are in the first section, which
+    // is no real one. Objects of C++ can have that many.
+    let first = index.read(table.part(0, stride)?)?;
+    if count == 0 {
+        count = o.address(&first, o.choose(20, 32));
     }
+    if names == 0xffff {
+        names = o.word(&first, o.choose(24, 40));
+    }
+    let there = count.min(table.len / stride);
+    if there < count {
+        index.damaged(format!(
+            "The file ends before {} of its {count} section records.",
+            count - there
+        ));
+    }
+    index.check_count(there)?;
     index.fact("Object", if o.wide { "ELF64" } else { "ELF32" });
     let range = |r: &[u8]| {
         file.part(
@@ -238,40 +249,72 @@ fn elf(index: &mut Index<'_>, file: Span, b: &[u8], o: Order) -> Result<(), Arch
             o.address(r, o.choose(20, 32)),
         )
     };
-    let strings = if names == 0 {
-        None
-    } else {
-        let record = index.read(rows.part(names * stride, stride)?)?;
-        if o.word(&record, 4) != 3 {
-            return Err(bad("ELF section name table type"));
+    // All names together, because they can share their ends.
+    let mut strings = Vec::new();
+    if names != 0 {
+        let found = if names < there {
+            range(&index.read(table.part(names * stride, stride)?)?).ok()
+        } else {
+            None
+        };
+        match found.filter(|span| span.len <= NAMES) {
+            Some(span) => strings = index.read(span)?,
+            None => {
+                index.damaged("The names of the sections cannot be read. They have numbers.".into())
+            }
         }
-        Some(range(&record)?)
-    };
-    for i in 1..count {
-        let row = index.read(rows.part(i * stride, stride)?)?;
-        let kind = o.word(&row, 4);
-        if matches!(kind, 0 | 8) {
-            continue;
-        }
-        let span = range(&row)?;
-        used.add(span)?;
-        let mut bytes = Vec::new();
-        let name = o.word(&row, 0);
-        if name != 0 {
-            let table = strings.ok_or_else(|| bad("ELF section name table missing"))?;
-            let data = index.read(table.part(name, table.len.saturating_sub(name).min(256))?)?;
-            let end = data
-                .iter()
-                .position(|&b| b == 0)
-                .ok_or_else(|| bad("unterminated or long ELF section name"))?;
-            bytes.extend_from_slice(&data[..end]);
-        }
-        index.raw(
-            format!("Sections/{i} {}", component(&bytes)),
-            &bytes,
-            span,
-            vec![FormatDetail::new("ELF section type", kind.to_string())],
-        )?;
     }
-    Ok(())
+    let held = strings.len() as u64;
+    index.with_list(held, |index| {
+        let mut row = 0;
+        while row < there {
+            let part = (there - row).min(ROWS);
+            let rows = index.read(table.table(row * stride, part, stride)?)?;
+            for (i, data) in rows.chunks_exact(stride as usize).enumerate() {
+                let number = row + i as u64;
+                let kind = o.word(data, 4);
+                if number == 0 || matches!(kind, 0 | 8) {
+                    continue;
+                }
+                let name = usize::try_from(o.word(data, 0)).unwrap_or(usize::MAX);
+                let name = strings.get(name..).unwrap_or_default();
+                let name = name.split(|b| *b == 0).next().unwrap_or_default();
+                let path = format!("Sections/{number} {}", component(name));
+                let details = vec![FormatDetail::new("ELF section type", kind.to_string())];
+                let size = o.address(data, o.choose(20, 32));
+                stored(index, path, name, range(data).ok(), size, details)?;
+            }
+            row += part;
+        }
+        Ok(())
+    })
+}
+
+/// More bytes for the names of the sections are a wrong number.
+const NAMES: u64 = 1 << 28;
+/// How many section records are read at a time.
+const ROWS: u64 = 1024;
+
+/// List the bytes of a section, or say that the file does not have them.
+pub(super) fn stored(
+    index: &mut Index<'_>,
+    path: String,
+    name: &[u8],
+    span: Option<Span>,
+    size: u64,
+    details: Vec<FormatDetail>,
+) -> Result<(), ArchiveError> {
+    let (at, piece) = match span {
+        Some(span) => (span.at, Piece::Source(span)),
+        None => {
+            index.damaged(format!("The file ends before the data of “{path}”."));
+            let piece = Piece::NotRead {
+                reason: "The file ends before the end of this section.".into(),
+                size: Some(size),
+                damaged: true,
+            };
+            (0, piece)
+        }
+    };
+    index.add(path, name, at, vec![piece], details).map(drop)
 }

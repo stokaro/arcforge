@@ -145,55 +145,127 @@ fn intel_hex_segments_unknown_records_and_starts_are_distinct() {
     );
 }
 
+/// The first damage, or what a warning says, and the data at address 0.
+fn hex(parts: &[Vec<u8>]) -> (TempArchive, ArchiveSnapshot) {
+    let file = TempArchive::new(&parts.concat());
+    let doc = read(&file, &Default::default()).unwrap();
+    (file, doc)
+}
+
 #[test]
-fn intel_hex_refuses_bad_lengths_sums_overlaps_and_invalid_extension_sequences() {
+fn a_damaged_intel_hex_record_leaves_the_others_alone() {
     let eof = record(1, 0, &[]);
-    let row = record(0, 7, b"four");
-    let top = record(4, 0, &[255, 255]);
-    for (parts, reason) in [
-        (vec![b":010000004100\n".to_vec(), eof.clone()], "checksum"),
-        (vec![b":0200000041BE\n".to_vec(), eof.clone()], "length"),
-        (vec![row.clone()], "end-of-file"),
-        (vec![row.clone(), eof.clone(), row.clone()], "after"),
-        (
-            vec![row.clone(), record(0, 9, b"other"), eof.clone()],
-            "overlap",
-        ),
-        (vec![row.clone(), row.clone(), eof.clone()], "overlap"),
-        (
-            vec![top.clone(), record(0, 65535, b"two"), eof.clone()],
-            "boundary",
-        ),
-        (
-            vec![record(4, 1, &[1, 2]), row.clone(), eof.clone()],
-            "address",
-        ),
-        (vec![record(2, 0, &[1]), row.clone(), eof.clone()], "length"),
-        (
-            vec![top.clone(), record(2, 0, &[1, 2]), eof.clone()],
-            "mode",
-        ),
-        (
-            vec![
-                record(5, 0, &[1, 2, 3, 4]),
-                record(5, 0, &[1, 2, 3, 4]),
-                eof.clone(),
-            ],
-            "start",
-        ),
-        (vec![record(7, 0, b"?"), row, eof.clone()], "unknown"),
-        (vec![record(1, 1, &[])], "address"),
+    let row = record(0, 0, b"four");
+    let next = record(0, 6, b"six");
+    for (line, reason) in [
+        (b":020004004100B8\n".to_vec(), "checksum"),
+        (b":0200040041B9\n".to_vec(), "length"),
+        (b":02000400410xB9\n".to_vec(), "digits"),
+        (record(2, 0, &[1]), "length"),
+        (record(5, 0, &[1]), "length"),
     ] {
-        malformed(&parts.concat(), reason);
+        let (_file, doc) = hex(&[row.clone(), line.clone(), next.clone(), eof.clone()]);
+        assert_eq!(bytes(&doc, "Data/0x00000000.bin"), b"four", "{reason}");
+        assert_eq!(bytes(&doc, "Data/0x00000006.bin"), b"six", "{reason}");
+        assert_eq!(bytes(&doc, "Records/000002.hex"), line);
+        let damage = doc.session.damage().unwrap();
+        assert!(
+            damage.contains(reason) && damage.contains("line 2"),
+            "{damage}"
+        );
     }
-    let file = TempArchive::new(&[top, record(0, 65535, b"x"), eof].concat());
-    assert_eq!(
-        bytes(
-            &read(&file, &Default::default()).unwrap(),
-            "Data/0xFFFFFFFF.bin"
-        ),
-        b"x"
-    );
+    let (_file, doc) = hex(&[row.clone(), next]);
+    assert!(doc.session.damage().unwrap().contains("no end record"));
+    assert_eq!(bytes(&doc, "Data/0x00000006.bin"), b"six");
+    malformed(b":010000004100\n", "checksum");
+}
+
+#[test]
+fn two_intel_hex_records_for_one_address_are_reported() {
+    let eof = record(1, 0, &[]);
+    let row = record(0, 0, b"four");
+    // The same data once more is odd and changes nothing.
+    let (_file, doc) = hex(&[row.clone(), record(0, 2, b"ur"), eof.clone()]);
+    assert_eq!(bytes(&doc, "Data/0x00000000.bin"), b"four");
+    assert!(doc.warnings[0].contains("same data"), "{:?}", doc.warnings);
+    assert!(doc.session.damage().is_none());
+    // GNU objcopy takes the later record, too.
+    let (_file, doc) = hex(&[record(0, 2, b"other"), row, eof]);
+    assert_eq!(bytes(&doc, "Data/0x00000000.bin"), b"fourher");
+    assert!(doc.session.damage().unwrap().contains("other data"));
+}
+
+/// GNU objcopy uses segments below 1 MiB and 32-bit addresses above that.
+#[test]
+fn intel_hex_with_both_kinds_of_addresses_opens() {
+    let eof = record(1, 0, &[]);
+    let (_file, doc) = hex(&[
+        record(2, 0, &[0xf0, 0]),
+        record(0, 0xfffe, b"ab"),
+        record(2, 0, &[0, 0]),
+        record(4, 0, &[0, 0x10]),
+        record(0, 0, b"cd"),
+        eof.clone(),
+    ]);
+    assert_eq!(bytes(&doc, "Data/0x000FFFFE.bin"), b"abcd");
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+    // Without the empty segment programs do not agree.
+    let (_file, doc) = hex(&[
+        record(2, 0, &[0x10, 0]),
+        record(4, 0, &[0, 2]),
+        record(0, 0, b"cd"),
+        eof,
+    ]);
+    assert_eq!(bytes(&doc, "Data/0x00020000.bin"), b"cd");
+    assert!(doc.warnings[0].contains("add the two"));
+}
+
+#[test]
+fn text_around_the_intel_hex_records_is_kept_and_mentioned() {
+    let eof = record(1, 0, &[]);
+    let row = record(0, 0, b"four");
+    let (file, doc) = hex(&[
+        row.clone(),
+        b"\r\n; a comment\n".to_vec(),
+        eof.clone(),
+        b"\nBuilt on a Monday.\n".to_vec(),
+        row.clone(),
+    ]);
+    assert_eq!(bytes(&doc, "Data/0x00000000.bin"), b"four");
+    assert_eq!(bytes(&doc, "Records/000003.hex"), b"; a comment\n");
+    let rest = bytes(&doc, "Behind the end record.txt");
+    assert!(rest.starts_with(b"\nBuilt") && fs::read(&file.path).unwrap().ends_with(&rest));
+    assert_eq!(doc.warnings.len(), 2, "{:?}", doc.warnings);
+    assert!(doc.session.damage().is_none());
+    // Empty lines and the mark of CP/M for the end of a text say nothing.
+    let (_file, doc) = hex(&[row, eof, b"\r\n\x1a\x1a\0".to_vec()]);
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+    assert_eq!(doc.entries.len(), 3);
+}
+
+#[test]
+fn the_lines_of_a_large_intel_hex_file_are_not_listed_one_by_one() {
+    let mut input = Vec::new();
+    for i in 0..30_000u32 {
+        if i % 4096 == 0 {
+            input.extend(record(4, 0, &((i / 4096) as u16).to_be_bytes()));
+        }
+        input.extend(record(0, (i * 16) as u16, &i.to_be_bytes().repeat(4)));
+    }
+    input.extend(record(1, 0, &[]));
+    assert!(input.len() > 1 << 20);
+    let (_file, doc) = hex(&[input]);
+    assert_eq!(doc.entries.len(), 1);
+    let limits = ArchiveLimits {
+        max_preview_bytes: 1 << 20,
+        ..Default::default()
+    };
+    let data = preview_entry(&doc, 0, &limits, &CancellationToken::new())
+        .unwrap()
+        .bytes;
+    assert_eq!(data.len(), 480_000);
+    assert!(data.ends_with(&29_999u32.to_be_bytes()));
+    assert!(detail(&doc, "Data/0x00000000.bin", "Source records").starts_with("2-4097, 4099-"));
 }
 
 const ROOT: &str = "Files/001/Sections/001";
@@ -613,15 +685,15 @@ fn linear_data_may_cross_a_64k_boundary_without_wrapping() {
         detail(&doc, path, "Address"),
         "0x0001FFFF through 0x00020001"
     );
-    malformed(
-        &[
-            record(2, 0, &[0, 1]),
-            record(0, 0xffff, b"ab"),
-            record(1, 0, &[]),
-        ]
-        .concat(),
-        "boundary",
-    );
+    // In a segment the data goes on at its start.
+    let (_file, doc) = hex(&[
+        record(2, 0, &[0, 1]),
+        record(0, 0xffff, b"ab"),
+        record(1, 0, &[]),
+    ]);
+    assert_eq!(bytes(&doc, "Data/0x0001000F.bin"), b"a");
+    assert_eq!(bytes(&doc, "Data/0x00000010.bin"), b"b");
+    assert!(doc.warnings[0].contains("segment"));
 }
 
 #[test]

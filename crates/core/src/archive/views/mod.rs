@@ -161,7 +161,10 @@ impl ArchiveProvider for ObjectProvider {
                 .and_then(|i| prefix.get(i..))
                 .is_some_and(pe_header);
         }
-        objects::recognizes(prefix) || image::is_coff(prefix) || image::is_te(prefix)
+        objects::recognizes(prefix)
+            || image::is_coff(prefix)
+            || image::is_big_coff(prefix)
+            || image::is_te(prefix)
     }
     fn prefer_embedded_archive(&self, prefix: &[u8]) -> bool {
         objects::sectionless(prefix)
@@ -276,7 +279,7 @@ fn open_source(
         image::pe(&mut index, whole, at)?;
         PE
     } else {
-        if image::is_te(bytes) || image::is_coff(bytes) {
+        if image::is_te(bytes) || image::is_big_coff(bytes) || image::is_coff(bytes) {
             image::object(&mut index, whole, bytes)?;
         } else {
             objects::read(&mut index, whole, bytes)?;

@@ -10,29 +10,37 @@ does not authenticate a publisher.
 ## Intel HEX
 
 **Records** keeps each original line, including its line ending. The names
-start at `000001.hex`. **Data** joins adjacent bytes in address order.
+have the number of the line and start at `000001.hex`. A file of more than 1 MiB has
+tens of thousands of lines, and then only the data is listed. **Data** joins adjacent
+bytes in address order.
 A gap starts another file named for its first address. For example, the
 [sparse sample](../tests/fixtures/firmware/sparse.ihex) exports two 11-byte
 files at `0x00010200` and `0xFFFFFE00`. It never allocates or writes the
 gap. The decoded entry identifies its inclusive address range and source
 record numbers. The original lines have their input offsets.
 
-ArcForge reads ASCII lines with LF or CRLF and an optional final newline.
-It checks each byte count and checksum, requires a final end record and
-accepts one address mode per file. The [record definitions](https://www.keil.com/support/docs/1584/_hlp_hexfile.htm)
+The [record definitions](https://www.keil.com/support/docs/1584/_hlp_hexfile.htm)
 and [address rules](https://manpages.debian.org/bookworm/srecord/srec_intel.5.en.html)
-guide this subset.
+guide the reader.
 
 | Type | Interpretation |
 | --- | --- |
-| 00, 01 | Data and end of file. Plain 16-bit spans stay within 64 KiB. |
-| 02, 03 | Segment base and optional CS:IP start address. A data record cannot wrap around its segment. |
-| 04, 05 | Linear base and optional 32-bit start address. A record can cross a 64 KiB boundary but cannot wrap past 0xFFFFFFFF. |
-| Others | Preserve the line and warn. Data following an unknown type needs a new, explicit base. |
+| 00, 01 | Data and end of file. |
+| 02, 03 | Segment base and optional CS:IP start address. Data that goes on behind the end of its segment goes on at the start, with a warning. |
+| 04, 05 | Linear base and optional 32-bit start address. A record can cross a 64 KiB boundary. |
+| Others | Preserve the line and warn. |
 
-Mixed modes, multiple start records, overlapping ranges even with identical
-bytes, control records with incorrect lengths or nonzero offsets, and text
-after the end record are errors. Start addresses are metadata only.
+A file can have both kinds of addresses (#1107): GNU objcopy uses segments below
+1 MiB and 32-bit addresses above that. The last base counts, as in SRecord. objcopy
+adds the two, which is the same in its own files; ArcForge warns when it is not.
+
+What is wrong with one line is said there, and the others are read. The data of a
+record with a wrong checksum or length is left out, and a test does not pass. The
+same holds when the end record is missing. When two records have different data for
+one address, the later one counts, as in objcopy, and that is damage as well; the same
+data twice is only a warning. Lines that are not records have no data. What comes
+after the end record is one entry, `Behind the end record.txt`, and is not read.
+Start addresses are metadata only.
 
 ## UEFI volumes and files
 
