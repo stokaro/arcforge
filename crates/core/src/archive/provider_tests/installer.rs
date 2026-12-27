@@ -239,7 +239,10 @@ fn a_test_names_the_file_that_is_missing_beside_an_installer() {
         assert_eq!(report.outcome, TestOutcome::Unverified);
         let files = report.missing_files();
         assert_eq!(files, [(name, std::ffi::OsStr::new(name))]);
-        let missing = report.problems().next().unwrap();
+        let missing = report
+            .problems()
+            .find(|entry| matches!(entry.verdict, EntryVerdict::MissingFile { .. }))
+            .unwrap();
         assert!(
             missing.verdict.reason().unwrap().contains(name),
             "{missing:?}"
@@ -253,13 +256,28 @@ fn a_test_names_the_file_that_is_missing_beside_an_installer() {
             &SidecarReference::Derived("other.cab".into()),
             file.path.clone(),
         );
-        let report = test(&with_policy(&file, &policy).unwrap());
-        // The tables of an installer have no checksums, so all of it is never verified.
+        let chosen = with_policy(&file, &policy).unwrap();
+        let report = test(&chosen);
         assert_eq!(report.damaged, 0, "{report:?}");
         assert!(report.missing_files().is_empty());
-        let file = |entry: &&TestedEntry| entry.name.ends_with("Read me.txt");
-        let found = report.entries.iter().find(file).unwrap();
-        assert!(found.verdict.verified(), "{found:?}");
+        // The chosen file supplies the bytes. Compound storage does not
+        // authenticate them, so a successful read alone remains unverified.
+        let path = if bytes == EXTERNAL {
+            NOTES
+        } else {
+            "Files/Read me.txt"
+        };
+        assert_eq!(read(&chosen, path).unwrap(), b"Read me.\n");
+        let found = report
+            .entries
+            .iter()
+            .find(|entry| entry.name == path)
+            .unwrap();
+        assert!(
+            matches!(&found.verdict, EntryVerdict::Unsupported { reason }
+            if reason.contains("nothing in the archive checks")),
+            "{found:?}"
+        );
         assert_eq!(policy.unused(), ["other.cab"], "nobody asked for it");
     }
 }

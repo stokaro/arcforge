@@ -606,9 +606,16 @@ fn a_missing_cabinet_is_named_and_the_installer_is_not_called_unreadable() {
     // The tables of an installer have no checksums, so all of it is never verified.
     assert_eq!(output.status.code(), Some(11), "{output:?}");
     let text = String::from_utf8(output.stdout).unwrap();
-    assert!(
-        !text.contains("Missing file") && !text.contains("Read me.txt"),
-        "{text}"
-    );
+    assert!(!text.contains("Missing file"), "{text}");
+    for file in ["Read me.txt", "Guide.txt"] {
+        assert!(
+            text.lines().any(|line| {
+                line.starts_with("Unsupported\t")
+                    && line.contains(file)
+                    && line.contains("nothing in the archive checks")
+            }),
+            "{text}"
+        );
+    }
     assert!(output.stderr.is_empty(), "{:?}", output.stderr);
 }
