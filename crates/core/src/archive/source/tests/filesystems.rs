@@ -3,6 +3,7 @@ mod apfs_snapshots;
 mod apple;
 mod compressed;
 mod discs;
+mod exfat;
 mod ext;
 mod fat;
 mod hfs;
@@ -273,35 +274,6 @@ fn exfat_valid_data_length_never_exposes_unwritten_bytes() {
 }
 
 #[test]
-fn exfat_checks_both_boot_regions_allocation_names_and_directory_lengths() {
-    let source = image(XF);
-    for (at, bit, reason) in [
-        (100, 1, "boot checksum"),
-        (12 * 512 + 100, 1, "boot checksum"),
-        (NOTE + 66, 1, "set checksum"),
-        (2 << 20, 16, "unallocated"),
-        ((2 << 20) + 4096, 1, "up-case"),
-        ((1 << 20) + 7 * 4, 14, "leads back"),
-    ] {
-        let mut b = source.clone();
-        b[at] ^= bit;
-        invalid(&b, reason);
-    }
-    for (off, value, reason) in [
-        (36, 1, "name hash"),
-        (40, 18, "valid data"),
-        (52, 5, "overlap"),
-    ] {
-        let mut b = source.clone();
-        xf_change(&mut b, NOTE, |x| x[off] = value);
-        invalid(&b, reason);
-    }
-    let mut b = source;
-    xf_change(&mut b, BLOCKS + 96, |x| x[40] = 1);
-    invalid(&b, "valid data");
-}
-
-#[test]
 fn the_fat_type_text_is_informational() {
     for (sample, at) in [(FAT12, 54), (FAT16, 54), (FAT32, 82)] {
         let f = Folder::new();
@@ -346,20 +318,7 @@ fn a_tar_member_name_does_not_identify_a_volume() {
 }
 
 #[test]
-fn an_exfat_volume_that_was_not_unmounted_opens_with_a_warning() {
-    let f = Folder::new();
-    let mut b = image(XF);
-    b[106] = 2;
-    let doc = open(&f.write("volume", &b), &budget(), None).unwrap();
-    assert_eq!(doc.warnings.len(), 1);
-    assert!(doc.warnings[0].contains("Not unmounted cleanly"));
-    for row in doc.entries.iter().filter(|row| !row.is_directory) {
-        read_entry(&doc, row.id).unwrap();
-    }
-}
-
-#[test]
-fn exfat_directory_scratch_space_is_reused_between_siblings() {
+fn exfat_folders_need_no_memory_of_their_own() {
     let mut b = image(XF);
     let base = BLOCKS + 96;
     for i in 1..=24u8 {
@@ -393,10 +352,10 @@ fn exfat_directory_scratch_space_is_reused_between_siblings() {
         )
     };
     assert!(matches!(
-        check(128 << 10),
+        check(16 << 10),
         Err(ArchiveError::MemoryNeeded { .. })
     ));
-    assert_eq!(check(208 << 10).unwrap().entries.len(), 28);
+    assert_eq!(check(64 << 10).unwrap().entries.len(), 28);
 }
 
 #[test]

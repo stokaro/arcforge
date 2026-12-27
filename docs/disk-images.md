@@ -125,12 +125,11 @@ be read-only. Independent tools are needed only to make the fixtures.
 | Volume | Checked data and supported layout | Limit |
 | --- | --- | --- |
 | FAT12, FAT16, FAT32 | Sectors of 512 bytes to 4 KiB, 1 to 128 sectors in a cluster, any number of table copies. See [FAT](#fat-1105). | FAT32 version 0. |
-| exFAT | Version 1.0 with one allocation table. Verify both boot regions, the allocation bitmap, up-case table, name hash and file sets. Follow contiguous or fragmented streams. A recorded time zone offset permits a UTC timestamp. A volume that is marked as in use opens with a warning. | No TexFAT. Bytes after the valid data length read as zeros up to the logical length. |
+| exFAT | Version 1.0 with one allocation table, clusters of up to 32 MiB. A recorded time zone offset permits a UTC timestamp. See [exFAT](#exfat-1131). | No TexFAT. Bytes after the valid data length read as zeros up to the logical length. |
 | NTFS | Versions 1.2 to 3.1. See [NTFS](#ntfs-1098). | See there. |
 | ext2, ext3, ext4 | Revisions 0 and 1 with every block size from 1 to 64 KiB. See [ext2, ext3 and ext4](#ext2-ext3-and-ext4-1097). | See there. |
 
-No reader replays a journal or repairs an image. On exFAT, a
-structure that ArcForge does not support stops the reader. On FAT, NTFS and
+No reader replays a journal or repairs an image. On FAT, exFAT, NTFS and
 ext an item that cannot be read stays in the list with a **Not read**
 detail that says why, and the others open. The original bytes remain
 available through **Raw disk image** on a recognized image. **Test** checks
@@ -173,6 +172,25 @@ when the image ends before its data. A chain that is longer than the file is
 normal. A damaged folder is marked, and the rest of the volume is listed.
 ArcForge ignores what the `.` and `..` records say, because `mcopy -b` writes
 cluster 0 there.
+
+### exFAT (#1131)
+
+A card that was pulled out of a camera can have damage in one place. ArcForge
+follows the same rules as for [FAT](#fat-1105): what is wrong with one item is
+said there, and the others are read. On exFAT it can also check more:
+
+- The records of a file have a checksum. A file whose checksum does not match is
+  **Not read**; a folder is marked and still listed, because each item in it has
+  its own checksum.
+- The volume has a list of the clusters that are in use. A file with clusters
+  that this list calls free is read, with a warning that other data can have
+  replaced its contents.
+- The volume begins with a description of itself and a copy. When the first one
+  does not match its checksum and the copy does, ArcForge reads the copy.
+
+Records of a kind that the specification lets a reader skip are skipped. The name
+hash and the table of capital letters only serve a search by name, so ArcForge
+does not use them.
 
 ### ext2, ext3 and ext4 (#1097)
 

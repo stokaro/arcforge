@@ -16,14 +16,13 @@ pub(in crate::archive::views::disk) struct Links {
     data: Span,
     table: Span,
     mirror: Option<Span>,
-    unit: u64,
+    pub unit: u64,
     /// How many clusters there are.
     count: u64,
     /// Where the image ends, which can be before the volume does.
-    end: u64,
+    pub end: u64,
     cache: Vec<u8>,
     start: u64,
-    used: Ranges,
     /// The copies of the table are not the same.
     pub differ: bool,
 }
@@ -63,7 +62,6 @@ impl Links {
             end,
             cache: Vec::new(),
             start: u64::MAX,
-            used: Ranges::default(),
             differ: false,
         })
     }
@@ -76,9 +74,9 @@ impl Links {
         }
     }
 
-    /// The first two entries, which belong to no cluster.
-    pub fn reserved(&mut self, ix: &mut Index<'_>) -> Result<(u64, u64), ArchiveError> {
-        Ok((self.link(ix, 0)?, self.link(ix, 1)?))
+    /// The entry for cluster 1, which has marks for the state of the volume.
+    pub fn mark(&mut self, ix: &mut Index<'_>) -> Result<u64, ArchiveError> {
+        self.link(ix, 1)
     }
 
     fn link(&mut self, ix: &mut Index<'_>, cluster: u64) -> Result<u64, ArchiveError> {
@@ -130,22 +128,12 @@ impl Links {
         Ok(())
     }
 
-    /// With NoFatChain the allocation bitmap alone covers the run.
-    pub fn contiguous(
-        &mut self,
-        ix: &mut Index<'_>,
-        first: u64,
-        len: u64,
-    ) -> Result<Vec<Span>, ArchiveError> {
-        self.check(first)?;
-        let count = len.div_ceil(self.unit);
-        self.data.table((first - 2) * self.unit, count, self.unit)?;
-        ix.retain(128)?;
-        self.used.add(Span {
-            at: first,
-            len: count,
-        })?;
-        Ok(self.spans(&[(first, count)], Some(len)))
+    /// The `count` clusters from `first` on, for an item that needs no table.
+    pub fn row(&self, first: u64, count: u64) -> Result<Run, ArchiveError> {
+        if first < 2 || count > self.count.saturating_sub(first - 2) {
+            return Err(bad("its clusters are outside the volume"));
+        }
+        Ok((first, count))
     }
 
     /// Follow the chain of clusters from `first` to its end, or as far as the
@@ -221,34 +209,5 @@ impl Links {
                 }
             })
             .collect()
-    }
-
-    /// The data of one item of exFAT. Its chain has to have the length of the
-    /// file, and no cluster is used twice.
-    pub fn chain(
-        &mut self,
-        ix: &mut Index<'_>,
-        first: u64,
-        size: Option<u64>,
-    ) -> Result<Vec<Span>, ArchiveError> {
-        if size == Some(0) {
-            if first != 0 {
-                return Err(bad("allocated cluster on an empty exFAT file"));
-            }
-            return Ok(vec![]);
-        }
-        let mut runs = Vec::new();
-        let need = size.map(|n| n.div_ceil(self.unit));
-        self.follow(ix, first, need, &mut runs)?;
-        if let Some(&(first, count)) = runs.last()
-            && need.is_some()
-            && self.next(ix, first + count - 1)?.is_some()
-        {
-            return Err(bad("exFAT chain longer than file"));
-        }
-        for &(at, len) in &runs {
-            self.used.add(Span { at, len })?;
-        }
-        Ok(self.spans(&runs, size))
     }
 }

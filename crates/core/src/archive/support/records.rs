@@ -5642,7 +5642,7 @@ pub const RECORDS: &[FormatRecord] = &[
         "exFAT volume",
         30,
         &["exfat"],
-        "exFAT 1.0, single FAT, allocation bitmap, file sets, valid data length and contiguous or chained files. A volume that is marked as in use opens with a warning.",
+        "exFAT 1.0 with one allocation table, valid data length and contiguous or chained files. A volume that was not unmounted cleanly opens with a warning, and an item that cannot be read is marked. See [Disk images](disk-images.md#exfat-1131).",
     ),
     FormatRecord {
         id: "ihex",

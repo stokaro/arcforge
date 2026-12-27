@@ -3,20 +3,15 @@
 //! wrong with one item is said there, and the others are read.
 pub(super) mod links;
 mod names;
+pub(super) mod tree;
 
 use super::super::super::{ArchiveError, EntryId, FormatDetail, ModifiedTime, derived::dos_time};
-use super::super::index::{Index, Piece, Ranges, Span, bad, le16, le32};
+use super::super::index::{Index, Piece, Span, bad, le16, le32};
 use super::super::names::first_guess;
-use super::claims::Claims;
-use super::filesystem::{self, Node, Problem, apart};
+use super::filesystem::{self, Node, apart};
 use links::Links;
 use names::LongName;
-use std::collections::VecDeque;
-
-/// The owner of the clusters of the top folder.
-const TOP: u64 = 1;
-/// The owner of the clusters of entry 0.
-const FIRST: u64 = 2;
+use tree::{Folder, Tree};
 
 pub(super) fn recognizes(b: &[u8]) -> bool {
     b.len() >= 512
@@ -57,30 +52,10 @@ pub(super) fn volume_size(b: &[u8]) -> Option<u64> {
     recognizes(b).then(|| le16(b, 19).max(le32(b, 32)) * le16(b, 11))
 }
 
-struct Folder {
-    path: String,
-    /// Its own entry in the list. The top folder has none.
-    id: Option<EntryId>,
-    areas: Vec<Span>,
-}
-
-struct Walk<'i, 'a> {
-    ix: &'i mut Index<'a>,
-    links: Links,
-    /// Where the image ends, which can be before the volume does.
-    end: u64,
-    unit: u64,
+/// The items of a volume, and what is odd about their names.
+struct Items {
+    /// FAT32 has cluster numbers of 28 bits.
     wide: bool,
-    queue: VecDeque<Folder>,
-    claims: Claims,
-    /// The clusters of the folders. Each folder is listed once.
-    folders: Ranges,
-    /// Files whose data is behind the end of the image.
-    cut: u64,
-    /// The same for a part of a folder.
-    cut_folder: bool,
-    /// Files whose clusters are wrong.
-    broken: u64,
     /// Long names that belong to no file.
     strays: u64,
     /// Long names that are not UTF-16.
@@ -156,167 +131,88 @@ pub(super) fn read(ix: &mut Index<'_>, image: Span, b: &[u8]) -> Result<(), Arch
     ix.fact("File system", format!("FAT{bits}"));
     ix.fact("Sector size", sector.to_string());
     ix.fact("Cluster size", unit.to_string());
-    let mut walk = Walk {
-        ix,
-        links,
-        end,
-        unit,
+    let mut tree = Tree::new(links);
+    let marks = marks(ix, &mut tree.links, b, bits)?;
+    tree::state(ix, marks.0, marks.1);
+    if bits == 32 {
+        let top = tree.place(ix, le32(b, 44), None, false)?;
+        tree.top(ix, top)?;
+    } else {
+        tree.top_at(ix, root)?;
+    }
+    let mut items = Items {
         wide: bits == 32,
-        queue: VecDeque::new(),
-        claims: Claims::default(),
-        folders: Ranges::default(),
-        cut: 0,
-        cut_folder: false,
-        broken: 0,
         strays: 0,
         unreadable: 0,
     };
-    walk.state(b, bits)?;
-    walk.top(root, (bits == 32).then(|| le32(b, 44)))?;
-    while let Some(folder) = walk.queue.pop_front() {
-        walk.ix.release(128 + folder.path.len() as u64);
-        walk.list(&folder)?;
+    while let Some(folder) = tree.next(ix) {
+        items.list(ix, &mut tree, &folder)?;
     }
-    walk.report(volume)
+    items.report(ix);
+    tree.report(ix, volume.end())
 }
 
-/// Say what the volume records about its own state. None of it stops the
-/// reader: every item is checked when it is read.
-pub(super) fn state(ix: &mut Index<'_>, dirty: bool, errors: bool) {
-    let mut text = Vec::new();
-    if dirty {
-        text.push("Not unmounted cleanly. Files and folders that changed last can be incomplete, and a file can have the data of another file.");
-    }
-    if errors {
-        text.push("The system that used the volume had errors when it read or wrote it, so a part of the medium can be bad.");
-    }
-    if text.is_empty() {
-        ix.fact("State", "Clean");
-        return;
-    }
-    let text = text.join(" ");
-    ix.note(text.clone());
-    ix.fact("State", text);
+/// Whether the volume was in use, and whether there were errors.
+fn marks(
+    ix: &mut Index<'_>,
+    links: &mut Links,
+    b: &[u8],
+    bits: u32,
+) -> Result<(bool, bool), ArchiveError> {
+    let at = if bits == 32 { 65 } else { 37 };
+    // The byte has this meaning only in an extended boot record.
+    let boot = if matches!(b[at + 1], 0x28 | 0x29) {
+        b[at]
+    } else {
+        0
+    };
+    // A bit that is not set says it in the table, which FAT12 has no room for.
+    let (clean, sound) = match bits {
+        32 => (0x0800_0000, 0x0400_0000),
+        16 => (0x8000, 0x4000),
+        _ => (0, 0),
+    };
+    let entry = match apart(links.mark(ix))? {
+        Ok(entry) if entry != 0 => entry,
+        _ => u64::MAX,
+    };
+    Ok((
+        boot & 1 != 0 || entry & clean != clean,
+        boot & 2 != 0 || entry & sound != sound,
+    ))
 }
 
-impl Walk<'_, '_> {
-    fn state(&mut self, b: &[u8], bits: u32) -> Result<(), ArchiveError> {
-        let at = if bits == 32 { 65 } else { 37 };
-        // The byte has this meaning only in an extended boot record.
-        let boot = if matches!(b[at + 1], 0x28 | 0x29) {
-            b[at]
-        } else {
-            0
-        };
-        // A bit that is not set says it in the table, which FAT12 has no room
-        // for.
-        let (clean, sound) = match bits {
-            32 => (0x0800_0000, 0x0400_0000),
-            16 => (0x8000, 0x4000),
-            _ => (0, 0),
-        };
-        let entry = match apart(self.links.reserved(self.ix))? {
-            Ok((_, entry)) if entry != 0 => entry,
-            _ => u64::MAX,
-        };
-        state(
-            self.ix,
-            boot & 1 != 0 || entry & clean != clean,
-            boot & 2 != 0 || entry & sound != sound,
-        );
-        Ok(())
-    }
-
-    /// The top folder has a place of its own, and in FAT32 a chain of clusters.
-    fn top(&mut self, root: Span, cluster: Option<u64>) -> Result<(), ArchiveError> {
-        let mut runs = Vec::new();
-        let areas = match cluster {
-            None => vec![root],
-            Some(cluster) => {
-                let found = apart(self.links.follow(self.ix, cluster, None, &mut runs))?;
-                if let Err(problem) = found {
-                    if runs.is_empty() {
-                        return Err(bad("the FAT32 volume has no top folder"));
-                    }
-                    filesystem::damaged_folder(self.ix, "", None, clause(&problem));
-                }
-                self.links.spans(&runs, None)
-            }
-        };
-        if areas.first().is_none_or(|area| area.at >= self.end) {
-            return Err(bad("the image ends before the list of its files"));
-        }
-        self.claim(&runs, TOP)?;
-        self.once(&runs);
-        self.ix.retain(128 + 4096 + 520)?;
-        self.queue.push_back(Folder {
-            path: String::new(),
-            id: None,
-            areas,
-        });
-        Ok(())
-    }
-
-    fn claim(&mut self, runs: &[links::Run], owner: u64) -> Result<(), ArchiveError> {
-        for &(first, count) in runs {
-            self.claims.take(self.ix, first, count, owner)?;
-        }
-        Ok(())
-    }
-
-    /// Whether no other folder has these clusters.
-    fn once(&mut self, runs: &[links::Run]) -> bool {
-        runs.iter().fold(true, |free, &(at, len)| {
-            self.folders.add(Span { at, len }).is_ok() && free
-        })
-    }
-
-    fn list(&mut self, folder: &Folder) -> Result<(), ArchiveError> {
+impl Items {
+    fn list(
+        &mut self,
+        ix: &mut Index<'_>,
+        tree: &mut Tree,
+        folder: &Folder,
+    ) -> Result<(), ArchiveError> {
         let mut long = LongName::default();
         let mut hidden = 0;
-        'areas: for span in &folder.areas {
-            let mut start = 0;
-            while start < span.len {
-                let run = span.part(start, (span.len - start).min(4096))?;
-                start += run.len;
-                if run.end() > self.end {
-                    self.cut_folder = true;
-                    let reason = "the image ends before its end";
-                    filesystem::damaged_folder(self.ix, &folder.path, folder.id, reason);
-                    break 'areas;
+        tree.records(ix, folder, |tree, ix, at, record| {
+            match (record[0], record[11]) {
+                (0, _) => return Ok(false),
+                (0xe5, _) => long = LongName::default(),
+                (_, attributes) if attributes & 0x3f == 0x0f => long.push(record),
+                // The label of the volume, and the two records that lead to the
+                // folder itself and to the one above.
+                (_, attributes) if attributes & 8 != 0 => long = LongName::default(),
+                (b'.', _) if matches!(&record[1..11], b"          " | b".         ") => {
+                    long = LongName::default();
                 }
-                let data = match apart(self.ix.read(run))? {
-                    Ok(data) => data,
-                    Err(problem) => {
-                        let reason = clause(&problem);
-                        filesystem::damaged_folder(self.ix, &folder.path, folder.id, reason);
-                        break 'areas;
-                    }
-                };
-                for (i, record) in data.as_chunks::<32>().0.iter().enumerate() {
-                    match (record[0], record[11]) {
-                        (0, _) => break 'areas,
-                        (0xe5, _) => long = LongName::default(),
-                        (_, attributes) if attributes & 0x3f == 0x0f => long.push(record),
-                        // The label of the volume, and the two records that lead
-                        // to the folder itself and to the one above.
-                        (_, attributes) if attributes & 8 != 0 => long = LongName::default(),
-                        (b'.', _) if matches!(&record[1..11], b"          " | b".         ") => {
-                            long = LongName::default();
-                        }
-                        _ => {
-                            let at = run.at + 32 * i as u64;
-                            let long = std::mem::take(&mut long);
-                            if !self.item(folder, record, at, long)? {
-                                hidden += 1;
-                            }
-                        }
+                _ => {
+                    let long = std::mem::take(&mut long);
+                    if !self.item(ix, tree, folder, record, at, long)? {
+                        hidden += 1;
                     }
                 }
             }
-        }
+            Ok(true)
+        })?;
         if hidden != 0 {
-            filesystem::long_paths(self.ix, folder.id, hidden)?;
+            filesystem::long_paths(ix, folder.id, hidden)?;
         }
         Ok(())
     }
@@ -324,6 +220,8 @@ impl Walk<'_, '_> {
     /// List one file or folder. `false` when its path is too long.
     fn item(
         &mut self,
+        ix: &mut Index<'_>,
+        tree: &mut Tree,
         folder: &Folder,
         s: &[u8; 32],
         at: u64,
@@ -344,41 +242,25 @@ impl Walk<'_, '_> {
             let text = match std::str::from_utf8(&raw) {
                 Ok(text) if raw.is_ascii() => shape(text),
                 _ => {
-                    let text = first_guess(&raw, shape, &self.ix.policy);
+                    let text = first_guess(&raw, shape, &ix.policy);
                     undeclared = Some((raw, shape));
                     text
                 }
             };
             (text, s[..11].to_vec())
         };
-        self.ix.check_count(1)?;
+        ix.check_count(1)?;
         let path = match filesystem::unix_path(&folder.path, &filesystem::text_component(&text)) {
             Err(ArchiveError::Unsupported(_)) => return Ok(false),
             path => path?,
         };
-        let mut runs = Vec::new();
-        let need = (!directory).then(|| size.div_ceil(self.unit));
-        let followed = if need == Some(0) {
-            Ok(())
+        let place = tree.place(ix, cluster, (!directory).then_some(size), false)?;
+        let parts = if directory {
+            Vec::new()
+        } else if let Some(problem) = tree.loss(&place, size) {
+            vec![problem.piece(Some(size))]
         } else {
-            apart(self.links.follow(self.ix, cluster, need, &mut runs))?
-        };
-        let areas = self.links.spans(&runs, (!directory).then_some(size));
-        let parts = match &followed {
-            _ if directory => Vec::new(),
-            Err(problem) => {
-                self.broken += 1;
-                vec![problem.clone().piece(Some(size))]
-            }
-            Ok(()) if areas.iter().any(|area| area.end() > self.end) => {
-                self.cut += 1;
-                vec![Piece::NotRead {
-                    reason: "The image ends before the end of this file.".into(),
-                    size: Some(size),
-                    damaged: true,
-                }]
-            }
-            Ok(()) => areas.iter().copied().map(Piece::Source).collect(),
+            place.areas.iter().copied().map(Piece::Source).collect()
         };
         let (dos_seconds, modified) = dos_time(le16(s, 24) as u16, le16(s, 22) as u16);
         let id = Node {
@@ -397,54 +279,20 @@ impl Walk<'_, '_> {
                 FormatDetail::new("FAT attributes", format!("0x{:02X}", s[11])),
             ],
         }
-        .publish(self.ix, parts)?;
-        self.ix.place(id, folder.id)?;
+        .publish(ix, parts)?;
+        ix.place(id, folder.id)?;
         if let Some((raw, shape)) = undeclared {
-            self.ix.undeclared(id, raw, shape, true)?;
+            ix.undeclared(id, raw, shape, true)?;
         }
-        self.claim(&runs, id + FIRST)?;
         if directory {
-            if let Err(problem) = &followed {
-                filesystem::damaged_folder(self.ix, &path, Some(id), clause(problem));
-            }
-            if !self.once(&runs) {
-                let reason = "its clusters belong to another folder as well";
-                filesystem::damaged_folder(self.ix, &path, Some(id), reason);
-            } else if !runs.is_empty() {
-                self.ix.retain(128 + path.len() as u64)?;
-                self.queue.push_back(Folder {
-                    path,
-                    id: Some(id),
-                    areas,
-                });
-            }
+            tree.folder(ix, id, path, place)?;
+        } else {
+            tree.file(ix, id, &place)?;
         }
         Ok(true)
     }
 
-    /// Say what is true for the volume and not only for one item.
-    fn report(self, volume: Span) -> Result<(), ArchiveError> {
-        let files = |count: u64| if count == 1 { "file" } else { "files" };
-        let ix = &mut *self.ix;
-        if self.cut != 0 {
-            ix.damaged(format!(
-                "The disk image ends before the data of {} {}.",
-                self.cut,
-                files(self.cut)
-            ));
-        } else if volume.end() > self.end && !self.cut_folder {
-            ix.warnings.push("The disk image is shorter than its volume. The part that is missing has no data of a listed file.".into());
-        }
-        if self.broken != 0 {
-            ix.damaged(format!(
-                "The clusters of {} {} are wrong in the allocation table.",
-                self.broken,
-                files(self.broken)
-            ));
-        }
-        if self.links.differ {
-            ix.note("The copies of the allocation table are not the same. ArcForge reads the first one, as other systems do.".into());
-        }
+    fn report(&self, ix: &mut Index<'_>) {
         if self.strays != 0 {
             ix.warnings.push(format!(
                 "{} {} a long name that belongs to no file, so the short name is shown. A program that knows only short names leaves that.",
@@ -453,17 +301,5 @@ impl Walk<'_, '_> {
             ));
         }
         filesystem::note_names(ix, self.unreadable, "UTF-16");
-        let count = ix.count();
-        let room = count * size_of::<(EntryId, u64)>() as u64;
-        ix.with_list(room, |ix| {
-            let items: Vec<_> = (0..count).map(|id| (id, id + FIRST)).collect();
-            self.claims.mark(ix, &items, TOP, "clusters")
-        })
     }
-}
-
-/// The reason of a problem as a part of a sentence.
-fn clause(problem: &Problem) -> &str {
-    let reason = problem.reason.trim_start_matches("Damaged: ");
-    reason.trim_end_matches('.')
 }
