@@ -21,29 +21,29 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 
 | Provider | Version | Route | Distribution | Dependencies | Targets | Entry point |
 | --- | --- | --- | --- | --- | --- | --- |
-| `zip-rs` | 9.10.1 | native Rust | bundled | `arcforge-zip 9.10.1+arcforge` (aes-crypto, deflate-flate2-zlib-rs, deflate-miniz-oxide), `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `miniz_oxide 0.9.1` (with-alloc), `crc32fast 1.5.6`, `deflate64 0.1.10`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz), `ruzstd 0.9.1` (std, hash), `ppmd-rust 1.5.0`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `pbkdf2 0.13.0`, `getrandom 0.4.3` (std) | all six release targets | registered: opening a file whose first bytes are a ZIP signature |
+| `zip-rs` | 9.10.1 | native Rust | bundled | `arcforge-zip 9.10.1+arcforge` (aes-crypto, deflate-flate2-zlib-rs, deflate-miniz-oxide), `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `miniz_oxide 0.9.1` (with-alloc), `crc32fast 1.5.6`, `deflate64 0.1.10`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `arcforge-lzma-rust2 0.27.1+arcforge` (std, xz), `ruzstd 0.9.1` (std, hash), `ppmd-rust 1.5.0`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `pbkdf2 0.13.0`, `getrandom 0.4.3` (std) | all six release targets | registered: opening a file whose first bytes are a ZIP signature |
 | `zip-scan` | 0.4.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9` | all six release targets | explicit: Scan for Entries on a ZIP whose directory is missing or damaged |
-| `stream-rs` | 0.4.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `miniz_oxide 0.9.1` (with-alloc), `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `arcforge-lzma-rust2 0.27.0+arcforge` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `zstd-codec 0.10.2` (std), `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `twox-hash 2.1.5` (xxhash32), `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: a stream signature, a .br, .zz or .lzma name when no signature matches, or explicit selection of raw Deflate or raw LZMA2 |
-| `tar-rs` | 0.4.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `miniz_oxide 0.9.1` (with-alloc), `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `arcforge-lzma-rust2 0.27.0+arcforge` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `zstd-codec 0.10.2` (std), `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `twox-hash 2.1.5` (xxhash32), `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: opening a file whose first 512 bytes are a TAR header with a valid checksum, or a compressed stream whose first 512 decoded bytes are |
+| `stream-rs` | 0.4.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `miniz_oxide 0.9.1` (with-alloc), `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `arcforge-lzma-rust2 0.27.1+arcforge` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `zstd-codec 0.10.2` (std), `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `twox-hash 2.1.5` (xxhash32), `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: a stream signature, a .br, .zz or .lzma name when no signature matches, or explicit selection of raw Deflate or raw LZMA2 |
+| `tar-rs` | 0.4.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `miniz_oxide 0.9.1` (with-alloc), `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `arcforge-lzma-rust2 0.27.1+arcforge` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `zstd-codec 0.10.2` (std), `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `twox-hash 2.1.5` (xxhash32), `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: opening a file whose first 512 bytes are a TAR header with a valid checksum, or a compressed stream whose first 512 decoded bytes are |
 | `container-rs` | 0.4.0-dev | native Rust | bundled | `ferrosys-lzfse 0.9.0`, `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9`, `sha3 0.10.8` | all six release targets | registered: opening a file that starts with an ar, Apple Archive or XAR signature or a valid CPIO header, or a compressed stream whose decoded start is a CPIO header |
 | `package-rs` | 0.4.0-dev | native Rust | bundled | `ferrosys-lzfse 0.9.0`, `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9`, `sha3 0.10.8` | all six release targets | registered: opening a file that starts with the RPM signature or an old DEB's version line, an ar archive whose first member is debian-binary, or a XAR whose table of contents names PackageInfo or Distribution |
 | `cab-rs` | 0.4.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `lzxd 0.2.7` | all six release targets | registered: opening a file that starts with MSCF and four zero bytes |
 | `wim-rs` | 0.4.0-dev | native Rust | bundled | `sha1 0.11.0`, `quick-xml 0.41.0` | all six release targets | registered: opening a file whose first bytes are the MSWIM signature |
-| `disk-images-rs` | 0.4.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `flate2 1.1.11` (zlib-rs, runtime_detection), `bzip2 0.6.1` (default), `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz), `lz4_flex 0.14.2` (std, safe-decode, checked-decode), `zstd-codec 0.10.2` (std), `ferrosys-lzfse 0.9.0`, `encoding_rs 0.8.44` | all six release targets | registered: checked disk signatures and an explicit raw disk view |
-| `object-views-rs` | 0.4.0-dev | native Rust | bundled | `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz), `flate2 1.1.11` (zlib-rs, runtime_detection), `aes 0.9.4`, `cbc 0.2.1`, `md-5 0.11.0`, `sha2 0.10.9` | all six release targets | registered: object headers, game resource directories, Intel HEX lines and UEFI file or volume headers, or explicit PDF contents |
+| `disk-images-rs` | 0.4.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `flate2 1.1.11` (zlib-rs, runtime_detection), `bzip2 0.6.1` (default), `arcforge-lzma-rust2 0.27.1+arcforge` (std, xz), `lz4_flex 0.14.2` (std, safe-decode, checked-decode), `zstd-codec 0.10.2` (std), `ferrosys-lzfse 0.9.0`, `encoding_rs 0.8.44` | all six release targets | registered: checked disk signatures and an explicit raw disk view |
+| `object-views-rs` | 0.4.0-dev | native Rust | bundled | `arcforge-lzma-rust2 0.27.1+arcforge` (std, xz), `flate2 1.1.11` (zlib-rs, runtime_detection), `aes 0.9.4`, `cbc 0.2.1`, `md-5 0.11.0`, `sha2 0.10.9` | all six release targets | registered: object headers, game resource directories, Intel HEX lines and UEFI file or volume headers, or explicit PDF contents |
 | `mail-rs` | 0.4.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `encoding_rs 0.8.44`, `jiff 1.0.3` | all six release targets | registered: a mail header block, a mailbox From line, the signature of a TNEF stream or a message base of The Bat!, or a .eml, .mht, .mbox or .tbb name |
 | `mac-files-rs` | 0.4.0-dev | native Rust | bundled | `jiff 1.0.3` | all six release targets | registered: the BinHex line, the AppleSingle or AppleDouble signature, a MacBinary header, or a .hqx name |
 | `stuffit-rs` | 0.4.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `crc32fast 1.5.6`, `jiff 1.0.3` | all six release targets | registered: the signatures of StuffIt 1.5 to 4.5 and of StuffIt 5 to 7 at the start of the supplied file or archive entry |
 | `compound-rs` | 0.4.0-dev | native Rust | bundled | none | all six release targets | registered: the eight-byte compound file signature and a checked sector layout |
 | `rars` | 0.13.6+arcforge | native Rust | bundled | `arcforge-rars 0.13.6+arcforge` (default), `crc32fast 1.5.6`, `blake2s_simd 1.0.5`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `sha2 0.11.3`, `chardetng 1.0.0`, `encoding_rs 0.8.44`, `rayon 1.12.0` | all six release targets | registered: opening a file whose first bytes are a RAR signature, or a program with a RAR archive in its first 8 MiB that no other provider claims |
-| `sevenz-rust2` | 0.30.0 | native Rust | bundled | `sevenz-rust2 0.30.0` (compress, aes256), `lzma-rust2 0.27.0` (std, optimization), `arcforge-lzma-rust2 0.27.0+arcforge` (std, encoder, lzip, xz), `flate2 1.1.11` (zlib-rs, runtime_detection), `bzip2 0.6.1` (default), `deflate64 0.1.10`, `ppmd-rust 1.5.0`, `ruzstd 0.9.1` (std, hash), `brotli 9.1.3` (std), `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are the 7z signature |
+| `sevenz-rust2` | 0.30.0 | native Rust | bundled | `sevenz-rust2 0.30.0` (compress, aes256), `lzma-rust2 0.27.0` (std, optimization), `arcforge-lzma-rust2 0.27.1+arcforge` (std, encoder, lzip, xz), `flate2 1.1.11` (zlib-rs, runtime_detection), `bzip2 0.6.1` (default), `deflate64 0.1.10`, `ppmd-rust 1.5.0`, `ruzstd 0.9.1` (std, hash), `brotli 9.1.3` (std), `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are the 7z signature |
 | `lha-rs` | 0.4.0-dev | native Rust | bundled | `delharc 0.8.0` (std, no-unsafe-assertions, lh1, lhx, lz, pm, extend) | all six release targets | registered: LHA, LArc and PMarc member headers at the start of the supplied file or archive entry |
 | `arj-rs` | 0.4.0-dev | native Rust | bundled | `crc32fast 1.5.6` | all six release targets | registered: an ARJ main header with the right size and CRC-32 at the start of the supplied file or archive entry |
 | `chm-rs` | 0.4.0-dev | native Rust | bundled | `lzxd 0.2.7` | all six release targets | registered: the ITSF signature and a version number at the start of the supplied file or archive entry |
 | `installshield-rs` | 0.4.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `md-5 0.11.0` | all six release targets | registered: the signature of an InstallShield cabinet or of an InstallShield 3 archive at the start of the supplied file or archive entry |
-| `installers-rs` | 0.4.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz), `crc32fast 1.5.6` | all six release targets | registered: the header of an install4j, Wise or CreateInstall installer after a Windows program, or the lengths that an install4j shell script states |
+| `installers-rs` | 0.4.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `arcforge-lzma-rust2 0.27.1+arcforge` (std, xz), `crc32fast 1.5.6` | all six release targets | registered: the header of an install4j, Wise or CreateInstall installer after a Windows program, or the lengths that an install4j shell script states |
 | `game-archives-rs` | 0.4.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `lzma-rust2 0.27.0` (std, optimization), `md-5 0.11.0`, `crc32fast 1.5.6` | all six release targets | registered: the signature of a Valve VPK, a Source map, a FreeSpace VP, a Homeworld BIG, a Relic SGA or a packed file of an X game at the start of the supplied file or archive entry, or the whole index of a Quake map, a Zanzarah PAK or a catalog of an X game |
-| `engines-rs` | 0.4.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `md-5 0.11.0`, `flate2 1.1.11` (zlib-rs, runtime_detection), `bzip2 0.6.1` (default), `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz), `ruzstd 0.9.1` (std, hash) | all six release targets | registered: the signature of a game archive at the start of the supplied file or archive entry, or of a Godot PCK at the end of a program |
+| `engines-rs` | 0.4.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `md-5 0.11.0`, `flate2 1.1.11` (zlib-rs, runtime_detection), `bzip2 0.6.1` (default), `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `arcforge-lzma-rust2 0.27.1+arcforge` (std, xz), `ruzstd 0.9.1` (std, hash) | all six release targets | registered: the signature of a game archive at the start of the supplied file or archive entry, or of a Godot PCK at the end of a program |
 | `asar-rs` | 0.4.0-dev | native Rust | bundled | `serde_json 1.0.157` (default), `sha2 0.10.9` | all six release targets | registered: the four lengths and the start of the JSON list at the start of the supplied file or archive entry |
 | `outlook-rs` | 0.4.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `encoding_rs 0.8.44`, `flate2 1.1.11` (zlib-rs, runtime_detection), `jiff 1.0.3` | all six release targets | registered: the signature of an Outlook file at the start of the supplied file or archive entry |
 | `arc-rs` | 0.4.0-dev | native Rust | bundled | `delharc 0.8.0` (std, no-unsafe-assertions, lh1, lhx, lz, pm, extend) | all six release targets | registered: an ARC header at the start of the supplied file or archive entry, and the start of another one where its file ends; or the first header alone in a file named .arc, .ark or .pak |
@@ -198,7 +198,7 @@ Epic #6 row: 7z, solid/non-solid, codecs/filters, encrypted headers/content; 7z 
 | content_encryption | partial |  | AES-256 with the archive's one password: read, written on create and kept by a save. 7z has no password check value, so a wrong password shows as a CRC mismatch, reported as Wrong password. Set Password rewrites content with a new AES-256 key or removes encryption. A password change refuses blocks that need recoding if ArcForge cannot decode them or cannot check the retained data against file or block CRCs. |
 | header_encryption | partial |  | An encrypted header is read with the password, written on create when the names are to be encrypted, and changed explicitly with Set Password. |
 | solid_streams | partial |  | Reads solid blocks, keeping decoder and filter state across members; creates solid blocks of up to 256 MiB; a save codes a block again when it loses or replaces a file, or when changing its encryption. |
-| volumes | unsupported |  | The format has no volume layout of its own: 7-Zip writes volumes as numbered byte splits of one archive (name.7z.001, name.7z.002, …), which the shared split reader opens from any part as the joined 7z, naming a missing or short part, and which `afc split` writes from a 7z (#84). Swapped or repeated parts are refused by the 7z they make, its signature or checksums. New Archive does not offer 7z volumes. |
+| volumes | unsupported |  | The format has no volume layout of its own: 7-Zip writes volumes as numbered byte splits of one archive (name.7z.001, name.7z.002, …), which the shared split reader opens from any part as the joined 7z, naming a missing or short part, and which `afc split` writes from a 7z (#84). Swapped or repeated parts are refused by the 7z they make, its signature or checksums. New Archive and `create --volume-size` write them (#1125). |
 | comments | unsupported |  | 7z has no archive comment. A header with entry comments, which some writers add as a file property, lists, and is not edited, as a save would lose them. |
 | metadata_preservation | partial |  | The explicit metadata option restores recorded UTC modification times on verified outputs. A save keeps every entry's names, times, attributes and anti-item flag. AppleDouble files (._name) follow the macOS metadata choice of docs/apple-double.md. |
 
@@ -992,7 +992,7 @@ Epic #6 row: CAB None/MSZIP/LZX/Quantum, cabinet sets. Provider: `cab-rs`. Micro
 | solid_streams | partial |  | A compressed folder is one stream for its files: a test or an extraction decodes it once from its start, a preview up to the file. |
 | volumes | partial |  | A cabinet set opens from any of its cabinets: the others are found through the names each cabinet records, in the same folder, or chosen with Choose File… or `--sidecar`, and a missing cabinet or one of another set, place or method is named. A file that continues across cabinets reads as one. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | A file's time is an MS-DOS local time without a time zone: it is shown and not restored. Attributes are shown and not applied. |
+| metadata_preservation | partial |  | Times can be restored. They have no time zone and are taken for the local time of this computer. Attributes are shown and not applied. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1101,7 +1101,7 @@ Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `arj-rs`. Archives in one file, in v
 | solid_streams | unsupported |  | Each file is compressed on its own. |
 | volumes | partial |  | Sets named .arj, .a01 to .a99, then .100, opened from any volume. A split file is joined, and each part is compared with its CRC-32. A volume that is missing or of another set is named, and the files that do not need it are read. Volumes are not written. |
 | comments | unsupported |  | The comments of the archive and of its files are shown, as text when they are ASCII or UTF-8 and as bytes otherwise. They cannot be edited. |
-| metadata_preservation | partial |  | Modification times and safe permissions from Unix programs can be restored, as for TAR. DOS times have no time zone and are shown. DOS attributes are shown. |
+| metadata_preservation | partial |  | Modification times and safe permissions from Unix programs can be restored, as for TAR. DOS times have no time zone and are taken for the local time of this computer. DOS attributes are shown. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1166,7 +1166,7 @@ Epic #6 row: PE EXE/DLL/SYS sections/resource tree/overlay; SFX and embedded arc
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1196,7 +1196,7 @@ Epic #6 row: ELF/Mach-O universal/COFF/TE. Provider: `object-views-rs`. Also: el
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1326,7 +1326,7 @@ Epic #6 row: InstallShield CAB/HDR/old .Z/EXE wrappers. Provider: `installshield
 | solid_streams | unsupported |  | Each file is compressed on its own. |
 | volumes | partial |  | A set opens from data1.hdr or from any of its volumes, in a folder or inside another archive, and a file that goes on in the next volume reads as one. A missing file of the set is named, and it can be chosen with Choose File… or `--sidecar`. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Times have no time zone, so they are shown and not restored. DOS attributes are shown. |
+| metadata_preservation | partial |  | Times can be restored. They have no time zone and are taken for the local time of this computer. DOS attributes are shown. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1357,7 +1357,7 @@ Epic #6 row: InstallShield CAB/HDR/old .Z/EXE wrappers. Provider: `installshield
 | solid_streams | unsupported |  | Each file is compressed on its own. |
 | volumes | unsupported |  | An archive in several volumes is refused by name, from any of its files. No sample of one was found. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Times have no time zone, so they are shown and not restored. DOS attributes are shown. |
+| metadata_preservation | partial |  | Times can be restored. They have no time zone and are taken for the local time of this computer. DOS attributes are shown. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1419,7 +1419,7 @@ Epic #6 row: Wise/Setup Factory/CreateInstall/Gentee/VISE. Provider: `installers
 | solid_streams | unsupported |  | Each file is compressed on its own. |
 | volumes | unsupported |  | All files are in the installer. Installers for several floppy disks are not read. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Times have no time zone, so they are shown and not restored. |
+| metadata_preservation | partial |  | Times can be restored. They have no time zone and are taken for the local time of this computer. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1450,7 +1450,7 @@ Epic #6 row: Wise/Setup Factory/CreateInstall/Gentee/VISE. Provider: `installers
 | solid_streams | partial |  | Files that share a solid block are reached through the ones before them. |
 | volumes | unsupported |  | An archive in several volumes is refused by name. No sample of one was found. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Times and attributes are shown and not restored. |
+| metadata_preservation | partial |  | Times can be restored. Attributes are shown. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1481,7 +1481,7 @@ Epic #6 row: Install4j. Provider: `installers-rs`. Installers of versions 7, 10 
 | solid_streams | partial |  | Files in an LZMA data file are reached through the ones before them. |
 | volumes | unsupported |  | All files are in the installer. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Times have no time zone, so they are shown and not restored. The Unix modes that the ZIP can have are not restored. |
+| metadata_preservation | partial |  | Times can be restored. They have no time zone and are taken for the local time of this computer. The Unix modes that the ZIP can have are not restored. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1513,7 +1513,7 @@ Epic #6 row: ISO-9660/Joliet/Rock Ridge/UDF. Provider: `disk-images-rs`. Also: j
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1544,7 +1544,7 @@ Epic #6 row: ISO-9660/Joliet/Rock Ridge/UDF. Provider: `disk-images-rs`. UDF 1.0
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1574,7 +1574,7 @@ Epic #6 row: NRG/CUE-BIN/MDF-MDS/ISZ. Provider: `disk-images-rs`. BINARY and MOT
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | partial |  | Read the files that a descriptor, a segment table or the image itself names, beside the selected file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1604,7 +1604,7 @@ Epic #6 row: NRG/CUE-BIN/MDF-MDS/ISZ. Provider: `disk-images-rs`. Nero 5.5 and l
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1634,7 +1634,7 @@ Epic #6 row: NRG/CUE-BIN/MDF-MDS/ISZ. Provider: `disk-images-rs`. MDS version 1 
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | partial |  | Read the files that a descriptor, a segment table or the image itself names, beside the selected file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1664,7 +1664,7 @@ Epic #6 row: NRG/CUE-BIN/MDF-MDS/ISZ. Provider: `disk-images-rs`. ISZ version 1 
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | partial |  | Read the files that a descriptor, a segment table or the image itself names, beside the selected file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1696,7 +1696,7 @@ Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. 512-byte s
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1726,7 +1726,7 @@ Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. Version 1.
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1756,7 +1756,7 @@ Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. Big-endian
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1786,7 +1786,7 @@ Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. Choose thi
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1816,7 +1816,7 @@ Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. Choose the
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1846,7 +1846,7 @@ Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. S
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1876,7 +1876,7 @@ Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. S
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1906,7 +1906,7 @@ Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. C
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1936,7 +1936,7 @@ Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. S
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | partial |  | Read the files that a descriptor, a segment table or the image itself names, beside the selected file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1967,7 +1967,7 @@ Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. Q
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | partial |  | Read the files that a descriptor, a segment table or the image itself names, beside the selected file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1998,7 +1998,7 @@ Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. T
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | partial |  | Read the files that a descriptor, a segment table or the image itself names, beside the selected file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2030,7 +2030,7 @@ Epic #6 row: DMG/UDIF compressed/encrypted. Provider: `disk-images-rs`. Read sin
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2064,7 +2064,7 @@ Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. FAT12, FAT16 a
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2094,7 +2094,7 @@ Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. NTFS 1.2 to 3.
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2127,7 +2127,7 @@ Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. Revisions 0 an
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2157,7 +2157,7 @@ Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. Read as ext2. 
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2187,7 +2187,7 @@ Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. Read as ext3, 
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2217,7 +2217,7 @@ Epic #6 row: HFS/HFS+/APFS. Provider: `disk-images-rs`. Mac OS Standard volumes,
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data. On macOS a `._name` AppleDouble member becomes the item's resource fork, Finder info and extended attributes; elsewhere it is written as a file. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. On macOS a `._name` AppleDouble member becomes the item's resource fork, Finder info and extended attributes; elsewhere it is written as a file. Modification times can be restored, and so can the permissions of HFS+ and APFS, as for TAR. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2247,7 +2247,7 @@ Epic #6 row: HFS/HFS+/APFS. Provider: `disk-images-rs`. Clean or journaled HFS+ 
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data. On macOS a `._name` AppleDouble member becomes the item's resource fork, Finder info and extended attributes; elsewhere it is written as a file. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. On macOS a `._name` AppleDouble member becomes the item's resource fork, Finder info and extended attributes; elsewhere it is written as a file. Modification times can be restored, and so can the permissions of HFS+ and APFS, as for TAR. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2279,7 +2279,7 @@ Epic #6 row: HFS/HFS+/APFS. Provider: `disk-images-rs`. Case-sensitive HFS+, rea
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data. On macOS a `._name` AppleDouble member becomes the item's resource fork, Finder info and extended attributes; elsewhere it is written as a file. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. On macOS a `._name` AppleDouble member becomes the item's resource fork, Finder info and extended attributes; elsewhere it is written as a file. Modification times can be restored, and so can the permissions of HFS+ and APFS, as for TAR. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2311,7 +2311,7 @@ Epic #6 row: HFS/HFS+/APFS. Provider: `disk-images-rs`. The newest checkpoint of
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data. On macOS a `._name` AppleDouble member becomes the item's resource fork, Finder info and extended attributes; elsewhere it is written as a file. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. On macOS a `._name` AppleDouble member becomes the item's resource fork, Finder info and extended attributes; elsewhere it is written as a file. Modification times can be restored, and so can the permissions of HFS+ and APFS, as for TAR. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2343,7 +2343,7 @@ Epic #6 row: HFS/HFS+/APFS. Provider: `disk-images-rs`. Choose this view in Open
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2373,7 +2373,7 @@ Epic #6 row: SquashFS/CramFS. Provider: `disk-images-rs`. CramFS v2 in either by
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2403,7 +2403,7 @@ Epic #6 row: SquashFS/CramFS. Provider: `disk-images-rs`. SquashFS 4.0 with each
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2439,7 +2439,7 @@ Epic #6 row: exFAT. Provider: `disk-images-rs`. exFAT 1.0, single FAT, allocatio
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2469,7 +2469,7 @@ Epic #6 row: UEFI/FFS/Intel HEX. Provider: `object-views-rs`. Also: intel hex, i
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2499,7 +2499,7 @@ Epic #6 row: UEFI/FFS/Intel HEX. Provider: `object-views-rs`. Also: ffs2, ffs3, 
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2560,7 +2560,7 @@ Epic #6 row: MIME/EML/MHT/MBox. Provider: `mail-rs`. Also: mime, rfc822, message
 | solid_streams | unsupported |  | Each part is read on its own. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the part names and data. The message date shows in the listing but is not written to the files. |
+| metadata_preservation | partial |  | Extraction keeps the part names and data. The date of the message can be restored as the time of the files. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2593,7 +2593,7 @@ Epic #6 row: MIME/EML/MHT/MBox. Provider: `mail-rs`. Pages saved as multipart/re
 | solid_streams | unsupported |  | Each part is read on its own. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the part names and data. The message date shows in the listing but is not written to the files. |
+| metadata_preservation | partial |  | Extraction keeps the part names and data. The date of the message can be restored as the time of the files. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2626,7 +2626,7 @@ Epic #6 row: MIME/EML/MHT/MBox. Provider: `mail-rs`. Also: mailbox. mboxo and mb
 | solid_streams | unsupported |  | Each part is read on its own. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the part names and data. The message date shows in the listing but is not written to the files. |
+| metadata_preservation | partial |  | Extraction keeps the part names and data. The date of the message can be restored as the time of the files. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2659,7 +2659,7 @@ Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: outlook, personal folders. F
 | solid_streams | unsupported |  | Each part is read on its own. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the names of folders and parts and the data. The date of a message shows in the listing but is not written to the files. |
+| metadata_preservation | partial |  | Extraction keeps the names of folders and parts and the data. The date of a message can be restored as the time of its files. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2690,7 +2690,7 @@ Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: outlook 97. Files of Outlook
 | solid_streams | unsupported |  | Each part is read on its own. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the names of folders and parts and the data. The date of a message shows in the listing but is not written to the files. |
+| metadata_preservation | partial |  | Extraction keeps the names of folders and parts and the data. The date of a message can be restored as the time of its files. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2721,7 +2721,7 @@ Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: offline outlook. Files of Ou
 | solid_streams | unsupported |  | Each part is read on its own. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the names of folders and parts and the data. The date of a message shows in the listing but is not written to the files. |
+| metadata_preservation | partial |  | Extraction keeps the names of folders and parts and the data. The date of a message can be restored as the time of its files. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2752,7 +2752,7 @@ Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: ost 4k. Files of Outlook 201
 | solid_streams | unsupported |  | Each part is read on its own. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the names of folders and parts and the data. The date of a message shows in the listing but is not written to the files. |
+| metadata_preservation | partial |  | Extraction keeps the names of folders and parts and the data. The date of a message can be restored as the time of its files. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2784,7 +2784,7 @@ Epic #6 row: TBB/TNEF-winmail.dat. Provider: `mail-rs`. Also: the bat, messages.
 | solid_streams | unsupported |  | Each part is read on its own. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the part names and data. The message date shows in the listing but is not written to the files. |
+| metadata_preservation | partial |  | Extraction keeps the part names and data. The date of the message can be restored as the time of the files. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2817,7 +2817,7 @@ Epic #6 row: TBB/TNEF-winmail.dat. Provider: `mail-rs`. Also: winmail.dat, ms-tn
 | solid_streams | unsupported |  | Each part is read on its own. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the part names and data. The message date shows in the listing but is not written to the files. |
+| metadata_preservation | partial |  | Extraction keeps the part names and data. The date of the message can be restored as the time of the files. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2848,7 +2848,7 @@ Epic #6 row: PDF attachments/annotations/scripts/metadata/images/media. Provider
 | solid_streams | unsupported |  | Each file is packed alone. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Shows the dates of attachments. Extracted files get names and data only. |
+| metadata_preservation | partial |  | Extracted files get names and data. The dates of attachments can be restored. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2883,7 +2883,7 @@ Epic #6 row: Egosoft CAT/PCK/PBD/PBB; FreeSpace VP; Relic BIG/SGA. Provider: `ga
 | solid_streams | unsupported |  | Each file is stored on its own. |
 | volumes | partial |  | The files are in a .dat file with the name of the catalog. It is found beside the catalog, and the user can give it when it is elsewhere. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Dates are shown and not restored. |
+| metadata_preservation | partial |  | Dates can be restored. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2913,7 +2913,7 @@ Epic #6 row: Egosoft CAT/PCK/PBD/PBB; FreeSpace VP; Relic BIG/SGA. Provider: `ga
 | solid_streams | unsupported |  | A packed file holds one file. |
 | volumes | unsupported |  | A packed file is one file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | The date is shown and not restored. |
+| metadata_preservation | partial |  | The date can be restored. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2943,7 +2943,7 @@ Epic #6 row: Egosoft CAT/PCK/PBD/PBB; FreeSpace VP; Relic BIG/SGA. Provider: `ga
 | solid_streams | unsupported |  | Each file is stored on its own. |
 | volumes | unsupported |  | An archive is one file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Dates are shown and not restored. |
+| metadata_preservation | partial |  | Dates can be restored. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2973,7 +2973,7 @@ Epic #6 row: Egosoft CAT/PCK/PBD/PBB; FreeSpace VP; Relic BIG/SGA. Provider: `ga
 | solid_streams | unsupported |  | Each file is packed on its own. |
 | volumes | unsupported |  | An archive is one file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Dates are shown and not restored. |
+| metadata_preservation | partial |  | Dates can be restored. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -3004,7 +3004,7 @@ Epic #6 row: Egosoft CAT/PCK/PBD/PBB; FreeSpace VP; Relic BIG/SGA. Provider: `ga
 | solid_streams | unsupported |  | Each file is packed on its own. |
 | volumes | unsupported |  | An archive is one file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Dates are shown and not restored. |
+| metadata_preservation | partial |  | Dates can be restored. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -3065,7 +3065,7 @@ Epic #6 row: Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP. Provider: `object-views-rs`. Al
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -3341,7 +3341,7 @@ Epic #6 row: SIT/SITX/HQX/MacBinary/AppleDouble/resource forks. Provider: `mac-f
 | solid_streams | unsupported |  | One file. BinHex decodes past the data fork to read the resource fork. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | A Finder comment is shown in the inspector. It cannot be edited, and it is not written to the extracted file. |
-| metadata_preservation | partial |  | On macOS, extraction gives the file its resource fork and Finder information. Elsewhere they can be kept as a ._name file. The dates are shown, not written. |
+| metadata_preservation | partial |  | On macOS, extraction gives the file its resource fork and Finder information. Elsewhere they can be kept as a ._name file. Modification times can be restored, and those without a time zone are taken for the local time of this computer. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -3371,7 +3371,7 @@ Epic #6 row: SIT/SITX/HQX/MacBinary/AppleDouble/resource forks. Provider: `mac-f
 | solid_streams | unsupported |  | One file. BinHex decodes past the data fork to read the resource fork. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | A Finder comment is shown in the inspector. It cannot be edited, and it is not written to the extracted file. |
-| metadata_preservation | partial |  | On macOS, extraction gives the file its resource fork and Finder information. Elsewhere they can be kept as a ._name file. The dates are shown, not written. |
+| metadata_preservation | partial |  | On macOS, extraction gives the file its resource fork and Finder information. Elsewhere they can be kept as a ._name file. Modification times can be restored, and those without a time zone are taken for the local time of this computer. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -3401,7 +3401,7 @@ Epic #6 row: SIT/SITX/HQX/MacBinary/AppleDouble/resource forks. Provider: `mac-f
 | solid_streams | unsupported |  | One file. BinHex decodes past the data fork to read the resource fork. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | A Finder comment is shown in the inspector. It cannot be edited, and it is not written to the extracted file. |
-| metadata_preservation | partial |  | On macOS, extraction gives the file its resource fork and Finder information. Elsewhere they can be kept as a ._name file. The dates are shown, not written. |
+| metadata_preservation | partial |  | On macOS, extraction gives the file its resource fork and Finder information. Elsewhere they can be kept as a ._name file. Modification times can be restored, and those without a time zone are taken for the local time of this computer. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -3431,7 +3431,7 @@ Epic #6 row: SIT/SITX/HQX/MacBinary/AppleDouble/resource forks. Provider: `mac-f
 | solid_streams | unsupported |  | One file. BinHex decodes past the data fork to read the resource fork. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | A Finder comment is shown in the inspector. It cannot be edited, and it is not written to the extracted file. |
-| metadata_preservation | partial |  | On macOS, extraction gives the file its resource fork and Finder information. Elsewhere they can be kept as a ._name file. The dates are shown, not written. |
+| metadata_preservation | partial |  | On macOS, extraction gives the file its resource fork and Finder information. Elsewhere they can be kept as a ._name file. Modification times can be restored, and those without a time zone are taken for the local time of this computer. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -3461,7 +3461,7 @@ Epic #6 row: SIT/SITX/HQX/MacBinary/AppleDouble/resource forks. Provider: `stuff
 | solid_streams | unsupported |  | Each fork is compressed on its own. |
 | volumes | unsupported |  | The segments of StuffIt are not joined. |
 | comments | unsupported |  | The comment of a file is shown in the inspector. It cannot be edited. Where an archive comment would be is not known. |
-| metadata_preservation | partial |  | On macOS, extraction gives a file its resource fork and Finder information. Elsewhere they can be kept as a ._name file. The dates are shown, not written. |
+| metadata_preservation | partial |  | On macOS, extraction gives a file its resource fork and Finder information. Elsewhere they can be kept as a ._name file. Modification times can be restored, and those without a time zone are taken for the local time of this computer. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -3497,7 +3497,7 @@ Epic #6 row: ACE/classic ARC/HA. Provider: `ace-rs`. Archives of ACE 1 and 2 in 
 | solid_streams | partial |  | Read. When a file in front is damaged, the later ones are still tried, and the CRC-32 of each says whether it is right. |
 | volumes | partial |  | Sets named .ace, .c00 to .c99, then .100, opened from any volume. A volume that is missing or of another set is named, and the files that do not need it are read. Volumes are not written. |
 | comments | unsupported |  | The comments of the archive and of its files are shown, as text when they are ASCII or UTF-8 and as bytes otherwise. They cannot be edited. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Times have no time zone and are shown. DOS attributes are shown. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Times can be restored. They have no time zone and are taken for the local time of this computer. DOS attributes are shown. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -3529,7 +3529,7 @@ Epic #6 row: ACE/classic ARC/HA. Provider: `arc-rs`. Archives of ARC, PKARC, PKP
 | solid_streams | unsupported |  | Each file is compressed on its own. |
 | volumes | unsupported |  | An ARC archive is one file. |
 | comments | unsupported |  | The comments that PKPAK and PAK add are shown, as text when they are ASCII or UTF-8 and as bytes otherwise. They cannot be edited. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. DOS times have no time zone and are shown. The format has no attributes. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Times can be restored. They have no time zone and are taken for the local time of this computer. The format has no attributes. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
