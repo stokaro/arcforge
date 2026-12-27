@@ -178,7 +178,10 @@ def run(application, output, source):
             (window for window, title in windows().items() if title == TITLE), None))
         wait("it to have the keyboard", lambda: active_window() == window)
         assert set(windows()) == {archive_window, window}
-        xdotool("windowactivate", "--sync", archive_window)
+        # New Archive can be back before anybody sees the archive window active,
+        # so nothing waits for that.
+        xdotool("windowactivate", archive_window)
+        time.sleep(1)
         wait("New Archive to come back to the front", lambda: active_window() == window)
         press("Protection, ", "page tab")
         wait("the page", lambda: named(PASSWORD))
