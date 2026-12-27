@@ -31,7 +31,7 @@
 //!   several payloads or other outer content the caller must choose.
 
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::Arc;
 
 use serde::Serialize;
@@ -557,14 +557,15 @@ pub(in crate::archive) fn detect_with_progress(
                 let found = check(Arc::clone(source), &meter, &granted, budget.cancellation());
                 budget.charge_read(meter.total())?;
                 budget.check()?;
-                // A limit leaves the answer open. The view then reports it
-                // when it is chosen.
-                if !matches!(
-                    found,
+                match found {
+                    // A limit leaves the answer open. The view then reports
+                    // it when it is chosen.
                     Ok(true)
-                        | Err(ArchiveError::LimitExceeded(_) | ArchiveError::MemoryNeeded { .. })
-                ) {
-                    continue;
+                    | Err(ArchiveError::LimitExceeded(_) | ArchiveError::MemoryNeeded { .. }) => {}
+                    Err(error @ (ArchiveError::Io(_) | ArchiveError::SourceChanged)) => {
+                        return Err(error);
+                    }
+                    Ok(false) | Err(_) => continue,
                 }
             }
             interpretations.push(Interpretation {
@@ -737,6 +738,23 @@ fn packages(
         interpretations.append(&mut found);
     }
     Ok(())
+}
+
+/// Whether [`detect`] searches all of `source` for what a program or a script
+/// carries. It does that only in a file.
+pub(super) fn is_searched(source: &Arc<dyn ReadSource>, name: &str) -> Result<bool, ArchiveError> {
+    let mut prefix = [0; PROBE_BYTES];
+    let mut filled = 0;
+    while filled < prefix.len() {
+        match source.read_at(filled as u64, &mut prefix[filled..])? {
+            0 => break,
+            count => filled += count,
+        }
+    }
+    let prefix = &prefix[..filled];
+    Ok(program_kind(prefix).is_some()
+        || prefix.starts_with(b"#!")
+        || old_program(name, prefix).is_some())
 }
 
 /// The archives after a program: those that providers find, each by its own
@@ -1156,16 +1174,14 @@ fn zip_start(
             return Ok(None);
         };
         let mut bytes = [0; 20];
-        if read_at(cursor, locator, &mut bytes).is_err() || !bytes.starts_with(b"PK\x06\x07") {
+        if !read_at(cursor, locator, &mut bytes)? || !bytes.starts_with(b"PK\x06\x07") {
             return Ok(None);
         }
         let Some(record_offset) = locator.checked_sub(56) else {
             return Ok(None);
         };
         let mut record = [0; 56];
-        if read_at(cursor, record_offset, &mut record).is_err()
-            || !record.starts_with(b"PK\x06\x06")
-        {
+        if !read_at(cursor, record_offset, &mut record)? || !record.starts_with(b"PK\x06\x06") {
             return Ok(None);
         }
         count = u64_at(&record, 32);
@@ -1187,12 +1203,11 @@ fn zip_start(
         return Ok(None);
     };
     let mut central = [0; 46];
-    if read_at(cursor, first_central, &mut central).is_err() || !central.starts_with(b"PK\x01\x02")
-    {
+    if !read_at(cursor, first_central, &mut central)? || !central.starts_with(b"PK\x01\x02") {
         return Ok(None);
     }
     let mut signature = [0; 4];
-    if read_at(cursor, start, &mut signature).is_err() {
+    if !read_at(cursor, start, &mut signature)? {
         return Ok(None);
     }
     let local_offset = u64::from(u32_at(&central, 42));
@@ -1213,7 +1228,7 @@ fn zip_start(
             return Ok(None);
         }
         let mut header = [0; 4];
-        if read_at(cursor, local, &mut header).is_err() || &header != b"PK\x03\x04" {
+        if !read_at(cursor, local, &mut header)? || &header != b"PK\x03\x04" {
             return Ok(None);
         }
     }
@@ -1223,10 +1238,18 @@ fn zip_start(
     }))
 }
 
-fn read_at(cursor: &mut SourceCursor, offset: u64, buffer: &mut [u8]) -> Result<(), ArchiveError> {
+/// Fill `buffer` from `offset`. False when the source ends first.
+fn read_at(
+    cursor: &mut SourceCursor,
+    offset: u64,
+    buffer: &mut [u8],
+) -> Result<bool, ArchiveError> {
     cursor.seek(SeekFrom::Start(offset))?;
-    cursor.read_exact(buffer)?;
-    Ok(())
+    match cursor.read_exact(buffer) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(false),
+        Err(error) => Err(error.into()),
+    }
 }
 
 fn u16_at(bytes: &[u8], at: usize) -> u16 {

@@ -820,7 +820,7 @@ fn a_header_change_by_another_application_is_still_refused() {
 }
 
 #[test]
-fn a_payload_change_behind_unchanged_headers_fails_verification() {
+fn a_payload_change_behind_unchanged_headers_is_found_and_named_as_a_change() {
     let fixture = two_entries();
     let file = TempArchive::new(&fixture.bytes);
     let source = file.open();
@@ -831,10 +831,10 @@ fn a_payload_change_behind_unchanged_headers_fails_verification() {
         .unwrap();
     changed[payload] = b'K';
     fs::write(&file.path, &changed).unwrap();
-    let error = save_in_place(&source).unwrap_err();
-    assert!(
-        matches!(&error, ArchiveError::InvalidArchive(reason) if reason.contains("checksum")),
-        "the payload must fail CRC verification, not a change check: {error:?}"
+    // The headers are the same, so the save goes on until the payload fails its CRC.
+    assert_eq!(
+        save_in_place(&source).unwrap_err(),
+        ArchiveError::SourceChanged
     );
     assert_eq!(fs::read(&file.path).unwrap(), changed);
     assert_eq!(

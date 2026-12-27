@@ -271,7 +271,7 @@ pub(crate) const PAGES: &[Page] = &[
         short: &["entry", "include", "json", "ask-password"],
         more: " and exit codes",
         detail: &[
-            "It goes on after a damaged entry and reports each one. The exit code is 10 when an entry is damaged, 11 when nothing is damaged but an entry could not be checked, and 12 when a limit stopped it.",
+            "It goes on after a damaged entry and reports each one. The exit code is 10 when an entry is damaged or cannot be read, 11 when nothing is damaged but an entry could not be checked, and 12 when a limit stopped it.",
             "Nothing is written to disk.",
         ],
         topics: &["filters", "passwords", "exit-codes", "limits"],

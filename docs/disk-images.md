@@ -128,13 +128,18 @@ be read-only. Independent tools are needed only to make the fixtures.
 | exFAT | Version 1.0 with one allocation table, clusters of up to 32 MiB. A recorded time zone offset permits a UTC timestamp. See [exFAT](#exfat-1131). | No TexFAT. Bytes after the valid data length read as zeros up to the logical length. |
 | NTFS | Versions 1.2 to 3.1. See [NTFS](#ntfs-1098). | See there. |
 | ext2, ext3, ext4 | Revisions 0 and 1 with every block size from 1 to 64 KiB. See [ext2, ext3 and ext4](#ext2-ext3-and-ext4-1097). | See there. |
+| XFS | Versions 4 and 5. See [XFS](#xfs-1143). | See there. |
+| Btrfs | Every checksum, compression and profile. See [Btrfs](#btrfs-1144). | See there. |
 
-No reader replays a journal or repairs an image. On FAT, exFAT, NTFS and
-ext an item that cannot be read stays in the list with a **Not read**
+A partition can also be a physical volume of LVM, which most installations of
+Linux for companies use. See [Volume groups of LVM](#volume-groups-of-lvm-1143).
+
+No reader replays a journal or repairs an image. On FAT, exFAT, NTFS, ext,
+XFS and Btrfs an item that cannot be read stays in the list with a **Not read**
 detail that says why, and the others open. The original bytes remain
 available through **Raw disk image** on a recognized image. **Test** checks
 referenced structures and reads the files. It cannot certify file data
-without a stored checksum.
+without a stored checksum. Of these volumes only Btrfs has one.
 
 The entry ID belongs to one open listing. Directory records, file
 references and inode numbers are evidence for that entry, never host
@@ -143,9 +148,10 @@ and creates files, folders and links with host defaults. With
 `--preserve-metadata` it sets the modification times of files and folders
 ([#1130](https://github.com/stokaro/arcforge/issues/1130)). FAT and HFS have no
 time zone, and exFAT need not have one: such a time is taken for the
-[local time of this computer](zip-browser.md#restoring-times). ext, SquashFS, CramFS, HFS+
-and APFS also give their permissions, with the [rules of TAR](tar.md). The
-permissions of ISO, UDF and NTFS are not applied. Neither are ownership, special
+[local time of this computer](zip-browser.md#restoring-times). ext, SquashFS, CramFS, HFS+,
+APFS, ISO with Rock Ridge and UDF also give their permissions, with the [rules of
+TAR](tar.md) ([discs](#permissions-of-a-disc-1140)). NTFS has access rules instead, which
+are not applied. Neither are ownership, special
 mode bits, device settings, ACLs, extended attributes or alternate streams. Reading a sparse file counts
 every zero against the output budget. A canceled operation or a replaced
 source stops the read.
@@ -264,6 +270,100 @@ What is damaged is marked, and the rest is read:
 The bitmaps of free space are not used. They matter to a program that
 writes.
 
+### XFS (#1143)
+
+ArcForge reads versions 4 and 5, with blocks of 512 bytes to 64 KiB and
+folder blocks of up to 64 KiB. Folders are read in each of their forms, from
+the names in the inode to the tree with many blocks, and so are the maps of
+files. A file reads as zeros where it has a hole or space that was reserved and
+never written. Two files that share blocks both open (`cp --reflink`).
+
+Links, devices, times and extended attributes are shown as for ext. Times go to
+the year 2486 on a volume with `bigtime`. Info shows a time with a part of a
+second in full under **Exact time**.
+
+On version 5 every block of metadata has a checksum, its own address and the
+number of its owner, and ArcForge checks them. An item with a wrong one is
+marked, and the others are read. Version 4 has no checksums, so ArcForge checks
+only that the numbers fit. No version has a checksum of the data.
+
+These are named and not read:
+
+- files whose data is in the area for real time. The other files open
+- folders of version 1, which SGI IRIX used before 1998
+- a volume with a feature that a reader must know and ArcForge does not. Its
+  number is in the message
+
+The log is not replayed. A volume that was not unmounted cleanly opens with a
+warning, and files that changed last can be missing or old.
+
+### Btrfs (#1144)
+
+ArcForge reads volumes with each of the four checksums (CRC-32C, xxHash,
+SHA-256 and BLAKE2b), and extents that are compressed with zlib, LZO or
+Zstandard. Holes, reserved space, shared extents and small files in the metadata
+are read, and links, devices, times and extended attributes are shown.
+
+A volume can have several subvolumes, and one of them is the default one that
+Linux mounts. ArcForge shows that one. Subvolumes and snapshots in it are
+folders, and Info says which of them are snapshots. When the default subvolume
+is not the top one, as in an installation of openSUSE, the view **Btrfs
+subvolumes** in Open As shows all of them. A snapshot does not contain the
+subvolumes of its original, so there is an empty folder in their place, as in
+Linux.
+
+A volume can have several systems, each in a subvolume. So the start of an absolute
+link target, such as `/usr/lib`, is not known, and an extraction does not make such a
+link and says so.
+
+Every node of the trees has a checksum and the number of the transaction that
+wrote it, and each block of data has a checksum, too. Reading a file checks it.
+When one copy is damaged and the volume has another one (DUP, RAID1, RAID1C3,
+RAID1C4 or RAID10), that one is used. When all copies are damaged, the file is
+marked. Files with the attribute `C` (no copy on write) have no checksums, and
+Info says so.
+
+A volume over several devices opens when the devices are partitions of one disk
+image. If a device is missing, items with a good copy on the others are read.
+ArcForge does not compute data from the parity of RAID5 and RAID6.
+
+These are named and not read:
+
+- a volume over several image files. The one that you open says how many devices
+  are missing
+- volumes for disks with zones, and the experimental second version of the extent
+  tree
+- the log of files that were written with `fsync` right before a crash. The volume
+  opens with a warning, and these files can be missing or old
+
+### Volume groups of LVM (#1143)
+
+A physical volume of LVM opens as the list of the logical volumes in its group.
+Each of them is an image that opens as a partition does, so the way to a file of
+an installation is the disk, the partition, the logical volume and the file:
+
+```sh
+afc list server.qcow2 --inner 0 --inner 2 --inner 0
+```
+
+The group can have several physical volumes. ArcForge finds the others when they
+are partitions of the same disk image, and takes the newest description of the
+group. If one is missing, a warning says so. The volumes that do not need it
+open, and the others are marked.
+
+| Kind of volume | What ArcForge does |
+| --- | --- |
+| Linear, striped, in several segments | Reads it. |
+| `mirror`, `raid1`, `raid10` | Reads a complete copy whose physical volume is there. A copy of a RAID that was still being filled, or that was left out for a time, is not used. The other copies of a `mirror` do not say so themselves, and a warning tells when the first one is not there. |
+| `raid0`, `raid4`, `raid5`, `raid6` in each layout | Reads it when all parts with data are there. Nothing is computed from the parity. |
+| Thin volumes and their snapshots | Reads the blocks from the pool. What was never written is zeros. |
+| Snapshots with a volume for their changes | Reads the snapshot. The original is read as it is now. |
+| Volumes with a cache that writes through | Reads the volume without its cache. |
+| Volumes with a cache that writes back, VDO, `writecache`, integrity, and a RAID whose layout is being changed | Named and marked. |
+
+LVM keeps no checksum of the data. The checksums of the label, of the description
+of the group and of the metadata of a thin pool are checked.
+
 ### NTFS (#1098)
 
 ArcForge shows the names that are in the indexes of the folders, in their
@@ -329,6 +429,9 @@ arm64 checks used these tool versions.
 | [ntfs_windows.py](../research/disk-fixtures/ntfs_windows.py) | Packs the part of a Windows volume that a test reads. The hashes are from Windows. |
 | [ext.py](../research/disk-fixtures/ext.py) | e2fsprogs 1.47.4 with e2fsck, debugfs and icat 4.14.0. Three generations, a 4 KiB variant and a multi-group ext4 image. |
 | [ext_features.py](../research/disk-fixtures/ext_features.py) | e2fsprogs 1.47.2. Seven volumes with the features above, and one with paths that are too long, compared with what debugfs reads: names, types, modes, owners, times, link targets, attributes, device numbers and contents. |
+| [linux_volumes.py](../research/disk-fixtures/linux_volumes.py) | xfsprogs 6.13 and btrfs-progs 6.14. Linux 7.2 mounts, fills and reads the volumes; mkfs.xfs fills the one of version 4, which this kernel does not mount. Btrfs has each compression, a snapshot as the default subvolume, two copies on one device and on two partitions. It needs root and loop devices. |
+| [lvm.py](../research/disk-fixtures/lvm.py) | LVM 2.03.31 and the device mapper of Linux 7.2: a group on three partitions, and one on a single physical volume. It needs root and loop devices. |
+| [lvm_kinds.sh](../research/disk-fixtures/lvm_kinds.sh), [lvm_kinds.py](../research/disk-fixtures/lvm_kinds.py) | LVM 2.03.16 and Linux 7.0 on a runner of GitHub: every kind of volume, on five physical volumes. The second tool packs the start of each. |
 
 ```sh
 for kind in fat exfat ntfs ntfs_features ext ext_features; do
@@ -351,10 +454,18 @@ The readers use the [FAT specification](https://academy.cba.mit.edu/classes/netw
 [exFAT specification](https://learn.microsoft.com/en-us/windows/win32/fileio/exfat-specification),
 [NTFS master file table](https://learn.microsoft.com/en-us/windows/win32/devnotes/master-file-table),
 [LZNT1 compression](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-xca/),
-[reparse tags](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fscc/)
-and [ext data structures](https://www.kernel.org/doc/html/latest/filesystems/ext4/index.html).
+[reparse tags](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fscc/),
+[ext data structures](https://www.kernel.org/doc/html/latest/filesystems/ext4/index.html),
+[XFS algorithms and data structures](https://git.kernel.org/pub/scm/fs/xfs/xfs-documentation.git/)
+and the [on-disk format of Btrfs](https://btrfs.readthedocs.io/en/latest/dev/On-disk-format.html).
+What these do not say about XFS and Btrfs was found with `xfs_db` and
+`btrfs inspect-internal` on volumes made for it. BLAKE2b follows
+[RFC 7693](https://www.rfc-editor.org/rfc/rfc7693). LVM has no description of its
+format; the reader follows what `pvck --dump` and `vgcfgbackup` show, `lvmraid(7)`,
+and the bytes of volumes that LVM and `thin_dump` wrote and showed.
 XPRESS and LZX use the decoders of the [WIM reader](burnout-wim-reuse.md).
-No code of the Linux kernel, e2fsprogs, ntfs-3g or 7-Zip was read or ported.
+No code of the Linux kernel, e2fsprogs, xfsprogs, btrfs-progs, LVM, GRUB, ntfs-3g or
+7-Zip was read or ported.
 
 What was compared, and what was not:
 
@@ -379,6 +490,17 @@ What was compared, and what was not:
   with mkntfs and libntfs-3g 2022.10.3. Names, types, times, link targets
   and contents equal the folder they were made from, and on ext also what
   `debugfs` reads.
+- The images of Rocky Linux 9 and 10 with LVM, and of Fedora 44 and openSUSE
+  Tumbleweed for clouds, whose hashes were checked with the published ones. Every
+  item on the XFS and Btrfs volumes in them, about 38,000 on the largest, equals
+  what Linux shows of the mounted volume: names, types, modes, times, link targets,
+  hard links and contents. The systems were not started.
+- XFS volumes of version 5 with blocks of 1 and 4 KiB, folder blocks of up to 64
+  KiB and inodes of 512 bytes and 2 KiB, one of version 4 from Linux 7.0, and
+  Btrfs volumes with each checksum, compression and node size from 4 to 64 KiB, all
+  filled by Linux with a file tree, fragmented files and names of every kind.
+- Btrfs over four devices in the profiles RAID0, RAID1, RAID10, RAID1C3, RAID5 and
+  RAID6, and one LVM volume of every kind, with the hashes that Linux 7.0 gave.
 - Not compared with another system: files over 4 GiB that Windows
   compressed, NTFS before version 3.1, revision 0 of ext as an old kernel
   wrote it, attribute lists of the master file table and files of cloud
@@ -829,17 +951,16 @@ cargo test --locked -p arcforge-core --all-features --lib -- source::tests::file
 ArcForge does not read these, and says what they are instead of "not an archive",
 for a file as well as for a partition of a disk:
 
-- Btrfs, XFS, EROFS, F2FS, ReiserFS, Reiser4, JFS, NILFS2, Minix, UFS, romfs, JFFS2,
-  UBIFS and UBI images
-- Linux swap space, LUKS volumes and physical volumes of LVM
+- EROFS, F2FS, ReiserFS, Reiser4, JFS, NILFS2, Minix, UFS, romfs, JFFS2, UBIFS and
+  UBI images
+- Linux swap space and LUKS volumes
 - Android sparse and boot images, U-Boot images and device trees
 - CHD, EnCase (E01), QED and Parallels disk images
 
 A magic number has two to eight bytes, and other data can have them by accident. So
 each name needs a second sign: a checksum, a size that fits, or a field that repeats
 what is known. The [generator](../research/disk-fixtures/unread.py) makes the samples
-with the program that usually writes each kind. A label of LVM is built in the test,
-and Reiser4 has no sample.
+with the program that usually writes each kind. Reiser4 has no sample.
 
 ## Optical images (#106)
 
@@ -894,6 +1015,35 @@ stays. When the data cannot be taken from UDF, as for a file that zisofs compres
 the file is **Not read** and names `--open-as udf`. When
 the UDF tree is damaged, a warning says so and names the files that can be cut:
 those with the largest size, or with more than 4 GiB of free space behind their data.
+
+### Permissions of a disc (#1140)
+
+Rock Ridge and UDF record the permissions of files and folders, and an extraction
+gives them like those of a TAR: set-ID and sticky bits never. The list and Info show
+what the disc says.
+
+`mkisofs -r`, with which most Linux discs are made, records that nobody can write to
+anything, and gives every file to root. The UDF of genisoimage does the same with one
+mode for all files. That describes a disc. It does not say that somebody wanted a file
+to be read-only. This is what other programs make of it:
+
+| File on the computer | On the disc with `-R` | On the disc with `-r` | bsdtar 3.7.4 and 7-Zip 25.01, from `-r` | Mounted by macOS, from `-r` | ArcForge, from `-r` |
+| --- | --- | --- | --- | --- | --- |
+| `0644` | `0644` | `0444` | `0444` | `0444` | `0644` |
+| `0600` | `0600` | `0444` | `0444` | `0444` | `0644` |
+| `0444` | `0444` | `0444` | `0444` | `0444` | `0644` |
+| `0755` | `0755` | `0555` | `0555` | `0555` | `0755` |
+| Folder `0755` | `0755` | `0555` | `0555`, 7-Zip `0755` | `0555` | `0755` |
+
+The other programs leave files that their owner cannot change or save. ArcForge decides
+by the whole disc. When no file or folder has a write permission for anybody, the owner
+of the extracted files gets it, and Info says so under **Permissions**. A single write
+permission on the disc shows that the modes are those of the files, as with `-R`. Then a
+file with `0444` stays read-only, as with the other programs.
+
+A system without owners writes -1 for user and group in UDF, and its permissions stand
+for nothing. Files of such a disc get the usual permissions of new files, as those of an
+ISO without Rock Ridge do. No disc that Windows wrote was compared.
 
 ### Damaged and cut images (#1104)
 
@@ -1000,7 +1150,8 @@ Rock Ridge with Joliet, a relocated deep directory and zisofs files, and
 genisoimage 1.1.11 writes the UDF 1.02 bridge image. `optical.py writers` adds
 images of bsdtar and makefs, a disc for Mac and PC, a session for sector 1000 of
 a disc, zisofs2 files, a bridge disc with zisofs files and KOI8-R names, and reads them back with xorriso or
-isoinfo. On macOS, `hdiutil
+isoinfo. `optical.py modes` writes the discs for the permissions and prints what bsdtar, 7z and
+a mounted disc make of them. On macOS, `hdiutil
 makehybrid` writes Joliet and UDF 1.02 and 1.50 images, and `newfs_udf`
 formats UDF 2.01, 2.50 and 2.60 volumes that the system driver fills
 through a temporary mount. [large.py](../research/optical-fixtures/large.py)
@@ -1017,7 +1168,10 @@ partition libudfread cannot read.
 python3 research/optical-fixtures/optical.py linux optical-out
 python3 research/optical-fixtures/optical.py writers writers-out
 python3 research/optical-fixtures/optical.py pack writers-out
+python3 research/optical-fixtures/optical.py modes modes-out
 # macOS
+python3 research/optical-fixtures/optical.py modes modes-out
+python3 research/optical-fixtures/optical.py pack modes-out
 python3 research/optical-fixtures/optical.py macos optical-out
 python3 research/optical-fixtures/optical.py mounted optical-out
 # Debian again

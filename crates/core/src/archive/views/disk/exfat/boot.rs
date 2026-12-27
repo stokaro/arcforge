@@ -19,6 +19,10 @@ pub(super) fn region(
         return Err(bad("the image ends before the list of its files"));
     };
     let first = ix.read(image.part(0, len)?)?;
+    // The sizes were checked in `head`, which is another read of the same bytes.
+    if first[108..110] != head[108..110] {
+        return Err(bad("the start of the volume changed while it was read"));
+    }
     let second = ix.read(copy)?;
     let same_layout =
         second.starts_with(b"\xeb\x76\x90EXFAT   ") && second[108..110] == head[108..110];

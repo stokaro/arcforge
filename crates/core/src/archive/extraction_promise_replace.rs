@@ -191,8 +191,8 @@ fn refuse_source(snapshot: &ArchiveSnapshot, target: &Handle) -> Result<(), Arch
         return Err(refused());
     }
     for path in volumes {
-        let volume =
-            crate::archive::source::identity_at(&path).map_err(|_| ArchiveError::SourceChanged)?;
+        let volume = crate::archive::source::identity_at(&path)
+            .map_err(|error| crate::archive::source::look_failed(&path, true, error))?;
         if volume == *target {
             return Err(refused());
         }

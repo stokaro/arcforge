@@ -81,6 +81,14 @@ impl<'a> Beside<'a> {
         }
     }
 
+    /// The other partitions of the disk that the source is a partition of.
+    pub fn partitions(&self) -> Result<Vec<Arc<dyn ReadSource>>, ArchiveError> {
+        match self {
+            Self::Archive(siblings) => siblings.partitions(),
+            _ => Ok(Vec::new()),
+        }
+    }
+
     /// Whether the user can be asked for a file that is missing.
     pub fn asks(&self) -> bool {
         matches!(self, Self::Folder { .. })

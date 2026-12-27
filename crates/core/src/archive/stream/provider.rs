@@ -163,6 +163,8 @@ impl ArchiveProvider for StreamProvider {
             }
             // A complete short payload, or the sink saying it has enough.
             _ if sink.bytes.len() == limit || result.is_ok() => Ok(Some(sink.bytes)),
+            // What cannot be read is not a stream of unknown content.
+            Err(failure @ super::StreamFailure::Io { .. }) => Err(failure.into()),
             _ => Ok(None),
         }
     }
@@ -631,11 +633,9 @@ impl StreamSession {
             set.check_unchanged()?;
             return Ok(SourceFile::set(set));
         }
-        let file = open_regular(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
-        let identity = file
-            .try_clone()
-            .and_then(Handle::from_file)
-            .map_err(|_| ArchiveError::SourceChanged)?;
+        let file = open_regular(&self.path)
+            .map_err(|error| super::super::source::look_failed(&self.path, true, error))?;
+        let identity = file.try_clone().and_then(Handle::from_file)?;
         if Stamp::of(&file)? != self.stamp || identity != self.identity {
             return Err(ArchiveError::SourceChanged);
         }
@@ -712,13 +712,11 @@ impl StreamSession {
             progress,
         );
         let read = layout_bytes.saturating_add(counted.count);
-        let result = match result {
+        let result = match (self.check_unchanged(&file), result) {
             // A failure of the source says nothing about the stream.
-            Err(_) | Ok(_) if self.check_unchanged(&file).is_err() => {
-                Err(ArchiveError::SourceChanged)
-            }
-            Err(failure) => Err(failure.into()),
-            Ok(decoded) => {
+            (Err(source), _) => Err(source),
+            (Ok(()), Err(failure)) => Err(failure.into()),
+            (Ok(()), Ok(decoded)) => {
                 *self.trailing.lock().unwrap_or_else(PoisonError::into_inner) = decoded.trailing;
                 Ok(decoded)
             }

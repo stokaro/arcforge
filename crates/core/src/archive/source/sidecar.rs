@@ -26,11 +26,12 @@
 //! at once, including the handles providers reopen from them, are bounded
 //! per traversal through its budget.
 
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _};
 use cap_std::ambient_authority;
@@ -65,12 +66,17 @@ pub enum SidecarKind {
     Extent,
     /// The image a differencing image is based on.
     BackingFile,
+    /// The WIM that has the data which another one, made against it, leaves out
+    /// (#1139). That one does not name it.
+    BaseWim,
     /// The dictionary a Zstandard frame was compressed with, by its ID.
     Dictionary { id: u32 },
 }
 
 impl SidecarKind {
     pub(crate) const DICTIONARY: &'static str = "Zstandard dictionary";
+    /// [`Self::BaseWim`] in an error, for a host that has to say it in a sentence.
+    pub const BASE_WIM: &'static str = "base WIM";
 
     pub fn label(self) -> String {
         match self {
@@ -82,6 +88,7 @@ impl SidecarKind {
             Self::Data => "data file".into(),
             Self::Extent => "image extent".into(),
             Self::BackingFile => "backing file".into(),
+            Self::BaseWim => Self::BASE_WIM.into(),
             Self::Dictionary { .. } => Self::DICTIONARY.into(),
         }
     }
@@ -97,7 +104,7 @@ impl SidecarKind {
             | Self::Data
             | Self::Extent => true,
             Self::BackingFile => policy.backing_files_in_roots,
-            Self::Dictionary { .. } => false,
+            Self::BaseWim | Self::Dictionary { .. } => false,
         }
     }
 }
@@ -224,6 +231,8 @@ impl FileKey {
 pub struct SidecarPolicy {
     roots: Vec<PathBuf>,
     approved: Vec<(OsString, PathBuf)>,
+    /// The approved names that an archive asked for, shared by the copies of the policy.
+    asked: Arc<Mutex<BTreeSet<OsString>>>,
     /// Whether a root may provide a backing file without the user choosing
     /// it. Off by default.
     pub backing_files_in_roots: bool,
@@ -236,6 +245,7 @@ impl Default for SidecarPolicy {
         Self {
             roots: Vec::new(),
             approved: Vec::new(),
+            asked: Arc::default(),
             backing_files_in_roots: false,
             max_open_handles: 64,
         }
@@ -280,10 +290,27 @@ impl SidecarPolicy {
 
     pub(in crate::archive) fn chosen_path(&self, reference: &SidecarReference) -> Option<&Path> {
         let name = reference.native();
-        self.approved
+        let (_, path) = self
+            .approved
             .iter()
-            .find(|(approved, _)| approved == &name)
-            .map(|(_, path)| path.as_path())
+            .find(|(approved, _)| *approved == name)?;
+        self.asked().insert(name);
+        Some(path.as_path())
+    }
+
+    fn asked(&self) -> MutexGuard<'_, BTreeSet<OsString>> {
+        self.asked.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The names that [`Self::approve`] got and no archive asked for until now. Such a
+    /// file has no effect, and the user should know.
+    pub fn unused(&self) -> Vec<OsString> {
+        let asked = self.asked();
+        let names = self.approved.iter().map(|(name, _)| name);
+        names
+            .filter(|name| !asked.contains(*name))
+            .cloned()
+            .collect()
     }
 
     pub fn roots(&self) -> &[PathBuf] {
@@ -644,7 +671,11 @@ impl SidecarResolver {
             SidecarFound::Chosen => self.open_chosen_file(request, path, budget, &deny),
             SidecarFound::Root(index) => {
                 let root = self.roots.get(index).ok_or(ArchiveError::SourceChanged)?;
-                let dir = root.dir().map_err(|_| ArchiveError::SourceChanged)?;
+                let dir = root.dir().map_err(|error| match error {
+                    RootError::Io(kind) => super::look_failed(path, false, io::Error::from(kind)),
+                    #[cfg(unix)]
+                    RootError::Replaced => ArchiveError::SourceChanged,
+                })?;
                 let components: Vec<OsString> = path
                     .strip_prefix(&root.path)
                     .map_err(|_| ArchiveError::SourceChanged)?
@@ -662,7 +693,8 @@ impl SidecarResolver {
                         budget,
                         &deny,
                     ),
-                    _ => Err(ArchiveError::SourceChanged),
+                    Err(Refusal::Io(error)) => Err(super::look_failed(path, false, error)),
+                    Ok(None) | Err(_) => Err(ArchiveError::SourceChanged),
                 }
             }
         }
@@ -783,9 +815,11 @@ impl SidecarResolver {
         budget: &TraversalBudget,
         deny: &dyn Fn(String, bool) -> ArchiveError,
     ) -> Result<ResolvedSidecar, ArchiveError> {
-        if !file.metadata()?.is_file() {
+        let metadata = file.metadata()?;
+        if !metadata.is_file() {
             return Err(deny("it is not a regular file".into(), false));
         }
+        budget.remember(&path, &metadata);
         let key = FileKey::of(&file)?;
         if request.chain.contains(&key) {
             return Err(deny(

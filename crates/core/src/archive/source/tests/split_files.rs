@@ -540,3 +540,197 @@ fn a_name_alone_is_no_reason_to_look_for_parts() {
     alone("log-01");
     alone("log-03");
 }
+
+/// An installer in parts opens as the one in a file does, from each of them.
+#[test]
+fn an_installer_in_parts_opens_as_one() {
+    let samples: [(&str, &[u8]); 6] = [
+        (
+            "nsis",
+            include_bytes!("../../../../../../tests/fixtures/nsis/solid-lzma.bin"),
+        ),
+        (
+            "wise",
+            include_bytes!("../../../../../../tests/fixtures/installers/wise.exe"),
+        ),
+        (
+            "install4j",
+            include_bytes!("../../../../../../tests/fixtures/installers/install4j.exe"),
+        ),
+        (
+            "install4j",
+            include_bytes!("../../../../../../tests/fixtures/installers/install4j.sh"),
+        ),
+        (
+            "createinstall",
+            include_bytes!("../../../../../../tests/fixtures/installers/createinstall.exe"),
+        ),
+        (
+            "inno",
+            include_bytes!("../../../../../../tests/fixtures/inno/plain-table.bin"),
+        ),
+    ];
+    for (format, bytes) in samples {
+        for names in [
+            ["setup.exe.001", "setup.exe.002", "setup.exe.003"],
+            ["setup.exe.aa", "setup.exe.ab", "setup.exe.ac"],
+        ] {
+            let folder = Folder::new();
+            let whole = open(&folder.write("whole.exe", bytes), &budget(), None).unwrap();
+            assert_eq!(whole.capabilities().format.id, format);
+            for (name, part) in names.iter().zip(bytes.chunks(bytes.len().div_ceil(3))) {
+                folder.write(name, part);
+            }
+            for name in names {
+                let doc = open(&folder.0.join(name), &budget(), None).unwrap();
+                assert_eq!(doc.capabilities().format.id, format, "{name}");
+                assert_eq!(paths(&doc), paths(&whole), "{format} {name}");
+                for entry in &whole.entries {
+                    let wanted = read_entry(&whole, entry.id).ok();
+                    assert_eq!(read_entry(&doc, entry.id).ok(), wanted, "{format} {name}");
+                }
+                let capabilities = doc.capabilities();
+                assert!(!capabilities.supports(ArchiveCapability::ReplaceArchive));
+                doc.check_backing().unwrap();
+            }
+            // A part that changes is found, also behind the private copy.
+            let doc = open(&folder.0.join(names[0]), &budget(), None).unwrap();
+            replace(&folder.0.join(names[1]), b"another part");
+            assert!(doc.check_backing().is_err(), "{format}");
+        }
+    }
+}
+
+/// Programs with data behind them that are only named like parts open alone.
+#[test]
+fn installers_with_numbers_open_alone() {
+    let folder = Folder::new();
+    let bytes = include_bytes!("../../../../../../tests/fixtures/installers/wise.exe");
+    for name in ["tool.001", "tool.002", "tool.003"] {
+        folder.write(name, bytes);
+    }
+    for name in ["tool.001", "tool.002", "tool.003"] {
+        let doc = open(&folder.0.join(name), &budget(), None).unwrap();
+        assert_eq!(doc.capabilities().format.id, "wise");
+        let layers = &doc.location.as_ref().unwrap().layers;
+        assert_eq!(layers[0].neighbors, Some(3), "{name}");
+    }
+}
+
+/// Nearly every set ends with a part that is shorter. Without one, a format that
+/// does not say where it ends can lack the last part.
+#[test]
+fn parts_of_one_length_can_lack_the_last_one() {
+    let folder = Folder::new();
+    let mut seed = 7_u32;
+    let data: Vec<u8> = (0..90_000)
+        .map(|_| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) as u8
+        })
+        .collect();
+    let mut packed = Vec::new();
+    let mut encoder = flate2::write::GzEncoder::new(&mut packed, flate2::Compression::fast());
+    encoder.write_all(&data).unwrap();
+    encoder.finish().unwrap();
+    for (number, part) in packed.chunks(20_000).enumerate() {
+        folder.write(&format!("log.gz.{:03}", number + 1), part);
+    }
+    let path = folder.0.join("log.gz.001");
+    let has_warning = || {
+        let doc = open(&path, &budget(), None).unwrap();
+        doc.warnings
+            .iter()
+            .any(|w| w.contains("missing at the end"))
+    };
+    assert!(!has_warning());
+    fs::remove_file(folder.0.join("log.gz.005")).unwrap();
+    assert!(has_warning());
+}
+
+/// The next backup can still be written while a complete one opens. A part of the
+/// same archive cannot.
+#[test]
+fn a_neighbor_may_change_while_a_complete_archive_opens() {
+    let bytes = zip(&[("a.txt", &[b'a'; 3000])]);
+    let half = bytes.len().div_ceil(2);
+    for (parts, is_complete) in [
+        ([&bytes[..], &bytes[..]], true),
+        ([&bytes[..half], &bytes[half..]], false),
+    ] {
+        let folder = Folder::new();
+        let paths = ["backup.001", "backup.002"].map(|name| folder.0.join(name));
+        for (path, part) in paths.iter().zip(parts) {
+            fs::write(path, part).unwrap();
+        }
+        let neighbor = paths[1].clone();
+        // The first look at the file finds its neighbors.
+        let (opens, guard) = on_open_of("backup.001", 2, move |_| {
+            fs::write(&neighbor, b"longer than before, and other data").unwrap();
+        });
+        let opened = open(&paths[0], &budget(), None);
+        drop(guard);
+        assert!(opens.load(Ordering::SeqCst) >= 2);
+        match opened {
+            Ok(doc) => assert!(is_complete && doc.entries.len() == 1),
+            Err(error) => assert!(
+                !is_complete && error == ArchiveError::SourceChanged,
+                "{error:?}"
+            ),
+        }
+    }
+}
+
+#[test]
+fn a_shared_budget_does_not_recheck_parts_of_an_earlier_open() {
+    let folder = Folder::new();
+    let bytes = zip(&[("a.txt", &text())]);
+    let (a, b) = bytes.split_at(bytes.len() / 2);
+    let first = folder.write("set.001", a);
+    let last = folder.write("set.002", b);
+    let other = folder.write("other.zip", &bytes);
+    let shared = budget();
+    let snapshot = open(&first, &shared, None).unwrap();
+    let used = shared.usage().read_bytes;
+    fs::write(last, b"changed").unwrap();
+    assert!(snapshot.check_backing().is_err());
+    let independent = open(&other, &shared, None).unwrap();
+    assert_eq!(paths(&independent), ["a.txt"]);
+    assert!(shared.usage().read_bytes > used);
+}
+
+#[test]
+fn concurrent_opens_with_a_shared_budget_forget_only_their_own_neighbors() {
+    use std::sync::mpsc::channel;
+
+    let folder = Folder::new();
+    let bytes = zip(&[("a.txt", &text())]);
+    let first = folder.write("first.001", &bytes);
+    folder.write("first.002", &bytes);
+    let second = folder.write("second.001", &bytes);
+    folder.write("second.002", &bytes);
+    let shared = budget();
+    // Both opens discover their neighbors before either file opens alone.
+    // Finish the first open while the second still holds its list of parts.
+    let (start, started) = channel();
+    let (ready, discovered) = channel();
+    let (finish, finished) = channel();
+    std::thread::scope(|scope| {
+        let other = shared.clone();
+        let worker = scope.spawn(move || {
+            started.recv_timeout(Duration::from_secs(30)).unwrap();
+            let (_, _guard) = on_open_of("second.001", 2, move |_| {
+                ready.send(()).unwrap();
+                finished.recv_timeout(Duration::from_secs(30)).unwrap();
+            });
+            assert_eq!(paths(&open(&second, &other, None).unwrap()), ["a.txt"]);
+        });
+        let (_, _guard) = on_open_of("first.001", 2, move |_| {
+            start.send(()).unwrap();
+            discovered.recv_timeout(Duration::from_secs(30)).unwrap();
+        });
+        assert_eq!(paths(&open(&first, &shared, None).unwrap()), ["a.txt"]);
+        finish.send(()).unwrap();
+        worker.join().unwrap();
+    });
+}

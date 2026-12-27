@@ -1107,6 +1107,15 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/disk/ext4-1024.img.gz#disk" => {
             include_bytes!("../../../tests/fixtures/disk/ext4-1024.img.gz")
         }
+        "tests/fixtures/disk/xfs-4.img.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/xfs-4.img.gz")
+        }
+        "tests/fixtures/disk/btrfs-cards.img.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/btrfs-cards.img.gz")
+        }
+        "tests/fixtures/disk/lvm-single.img.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/lvm-single.img.gz")
+        }
         "tests/fixtures/disk/hfs.img.gz#disk" => {
             include_bytes!("../../../tests/fixtures/disk/hfs.img.gz")
         }

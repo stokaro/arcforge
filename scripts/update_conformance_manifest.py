@@ -32,6 +32,8 @@ SHA-256.
                   AppleDouble files ditto wrote for its metadata; the same
                   for the HFS+ sample inside an HFS wrapper
   apfs-snapshots  the image of each snapshot that macOS mounted with its files
+  xfs, btrfs, btrfs-subvolumes, lvm  what Linux read from the mounted volume, and
+                  the list from which mkfs.xfs filled a volume of version 4
   hfs             forks and Finder info that hfsutils and machfs both read
   iso9660, udf      generator trees checked by bsdtar, libudfread and the macOS UDF driver
   cue, nrg, mds, isz  generator tracks, each read back by libmirage
@@ -812,6 +814,38 @@ def read_apfs_snapshots(data):
     return {"name": "macOS", "version": report["macos"]}, entries
 
 
+def read_linux_volume(fixture, data):
+    """The generator records what Linux showed of the mounted volume, or what
+    it put into the XFS volume of version 4, in the order of the folders."""
+    report = json.loads((ROOT / "tests/fixtures/disk/linux-volumes.json").read_text())
+    volume = pathlib.PurePath(fixture["name"]).stem
+    assert gzip.decompress((ROOT / f"tests/fixtures/disk/{volume}.img.gz").read_bytes()) == data
+    kinds = {0o040000: "directory", 0o100000: "file", 0o120000: "symlink"}
+    entries = []
+    for path, item in report["volumes"][volume].items():
+        row = {"path": path, "kind": kinds.get(item["mode"] & 0o170000, "special")}
+        if row["kind"] == "file":
+            row.update(size=item["size"], sha256=item["sha256"])
+        entries.append(row)
+    if fixture["format"] == "btrfs":
+        # The subvolume that Linux mounts.
+        prefix = "main/"
+        entries = [{**row, "path": row["path"].removeprefix(prefix)} for row in entries
+                   if row["path"].startswith(prefix)]
+    if fixture["id"] == "xfs/version-4":
+        return {"name": "research/disk-fixtures/linux_volumes.py", "version": "1"}, entries
+    return {"name": "Linux", "version": report["kernel"]}, entries
+
+
+def read_lvm(data):
+    """What Linux read from each logical volume."""
+    record = json.loads((ROOT / "tests/fixtures/disk/lvm.json").read_text())["single"]
+    assert gzip.decompress((ROOT / "tests/fixtures/disk/lvm-single.img.gz").read_bytes()) == data
+    kernel = json.loads((ROOT / "tests/fixtures/disk/linux-volumes.json").read_text())["kernel"]
+    entries = [{"path": f"{name}.img", "kind": "file", **item} for name, item in record.items()]
+    return {"name": "Linux", "version": kernel}, entries
+
+
 def read_hfs(fixture, data):
     """hfsutils and machfs each read every item of the HFS sample, and the
     generator keeps what both report. Folders come in breadth-first order
@@ -1470,6 +1504,10 @@ def expectations(fixture, manifest, scratch):
         reader, entries = read_apple(fixture, data)
     elif format_id == "apfs-snapshots":
         reader, entries = read_apfs_snapshots(data)
+    elif format_id in ("xfs", "btrfs", "btrfs-subvolumes"):
+        reader, entries = read_linux_volume(fixture, data)
+    elif format_id == "lvm":
+        reader, entries = read_lvm(data)
     elif format_id == "hfs":
         reader, entries = read_hfs(fixture, data)
     elif format_id in ("ihex", "uefi"):

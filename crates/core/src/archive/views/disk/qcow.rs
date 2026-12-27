@@ -62,6 +62,8 @@ impl Header {
 
     /// Read the header from the first cluster, or all of a shorter file.
     pub fn read(h: &[u8]) -> Result<Self, ArchiveError> {
+        // The length was taken from an earlier read, and the file can change since.
+        Self::length(h)?;
         let version = be32(h, 4);
         let minimum = match version {
             1 => 48,

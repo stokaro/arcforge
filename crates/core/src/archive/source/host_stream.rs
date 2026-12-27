@@ -142,8 +142,7 @@ impl ReadSource for HostStream {
             .reader
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .stamp()
-            .map_err(|_| ArchiveError::SourceChanged)?;
+            .stamp()?;
         if now == self.opened {
             Ok(())
         } else {

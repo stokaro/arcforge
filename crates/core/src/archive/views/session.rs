@@ -116,6 +116,7 @@ impl ArchiveSession for Session {
             .map(|item| match item.parts.as_slice() {
                 [Piece::Disk(map)] => map.retained(),
                 [Piece::Udif(image)] => image.retained(),
+                [Piece::Btrfs(data)] => data.retained(),
                 _ => 0,
             })
             .fold(self.payload_map_bytes, u64::saturating_add)
@@ -138,12 +139,14 @@ impl ArchiveSession for Session {
             // The tracks of a CUE sheet or an MDS descriptor are in the
             // files it names, which only the session's own source joins. A
             // virtual disk can need other files, too.
-            let backing =
-                if super::disk::is_disc_set(&self.format) || super::disk::is_linked(&self.format) {
-                    &self.source
-                } else {
-                    parent
-                };
+            let backing = if super::disk::is_disc_set(&self.format)
+                || super::disk::is_linked(&self.format)
+                || super::disk::uses_partitions(&self.format)
+            {
+                &self.source
+            } else {
+                parent
+            };
             let tracks = self.items.iter().enumerate().filter_map(|(id, item)| {
                 match item.parts.as_slice() {
                     [Piece::Disk(other)] => Some((id as EntryId, other)),
@@ -156,6 +159,11 @@ impl ArchiveSession for Session {
                 Arc::clone(&self.origin),
                 tracks,
             )));
+        }
+        if let [Piece::Btrfs(data)] = self.item(id)?.parts.as_slice() {
+            self.check()?;
+            let origin = Arc::clone(&self.origin);
+            return Ok(Some(data.source(&self.source, identity, origin)));
         }
         Ok(None)
     }
@@ -257,6 +265,9 @@ impl ArchiveSession for Session {
             format if super::disk::is_virtual(format) => {
                 "ArcForge checked the logical block map. The image provides no checksum for the contents of the guest disk."
             }
+            "lvm" => {
+                "The checksums of the label and of the description of the volume group were checked, and that each volume is inside of the image. LVM keeps no checksum of the data."
+            }
             format if super::disk::is_table(format) => {
                 "Partition bounds and overlaps were checked. A GUID partition table also has a checksum of its header and one of its entries, which were checked in the copy that is shown. A warning says what is wrong with the other copy. File contents have no partition-level checksum."
             }
@@ -280,6 +291,12 @@ impl ArchiveSession for Session {
             }
             "ext2" | "ext3" | "ext4" => {
                 "Opening checks the inode, the names and the file map of every item that a folder names, with their checksums where the volume has them, and that no two of these items have the same blocks. Inodes that no folder names are not looked at. The file system keeps no checksum of file contents."
+            }
+            "xfs" => {
+                "Opening checks the inode, the names and the map of every item that a folder names, with their checksums on a volume of version 5, and that no two of these items have the same blocks unless files can share them. Inodes that no folder names are not looked at. The file system keeps no checksum of file contents."
+            }
+            "btrfs" | "btrfs-subvolumes" => {
+                "Opening checks every node of the trees that it reads, with its checksum, and the inode, the names and the map of every item that a folder names. The data of files is checked with its checksums when it is read, but for files that have none. If one copy is damaged, another one is used."
             }
             "ntfs" => {
                 "Opening checks the file records and index blocks of every item that a folder names, with their update sequence, and that no two of these items have the same clusters. Records that no folder names are not looked at. The file system keeps no checksum of file contents."
@@ -590,6 +607,9 @@ impl Reader<'_> {
                     Piece::Ntfs(packed) => {
                         packed.copy(session.source.as_ref(), &mut self.totals, &mut output)?
                     }
+                    Piece::Btrfs(data) => {
+                        data.copy(session.source.as_ref(), &mut self.totals, &mut output)?
+                    }
                     Piece::BinHex(fork) => {
                         fork.copy(session.source.as_ref(), &mut self.totals, &mut output)?
                     }
@@ -716,10 +736,15 @@ impl Reader<'_> {
             bytes_written: written,
             // BinHex and StuffIt have a CRC for each fork. The copy above
             // failed if it is wrong.
-            crc32_verified: matches!(
-                session.format.as_str(),
-                super::mac::BINHEX | super::mac::stuffit::FORMAT
-            ),
+            crc32_verified: match session.format.as_str() {
+                super::mac::BINHEX | super::mac::stuffit::FORMAT => true,
+                // What is in the metadata was checked when it was read.
+                format if super::disk::is_btrfs(format) => {
+                    let mut parts = item.parts.iter();
+                    parts.all(|part| !matches!(part, Piece::Btrfs(data) if !data.is_checked()))
+                }
+                _ => false,
+            },
         })
     }
 }

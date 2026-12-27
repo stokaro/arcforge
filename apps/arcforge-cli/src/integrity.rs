@@ -90,6 +90,7 @@ fn label(verdict: &EntryVerdict) -> &'static str {
         EntryVerdict::Unsupported { .. } => "Unsupported",
         EntryVerdict::Skipped { .. } => "Skipped",
         EntryVerdict::Unreadable { .. } => "Unreadable",
+        EntryVerdict::MissingFile { .. } => "Missing file",
         EntryVerdict::NotTested => "Not tested",
     }
 }
@@ -138,12 +139,24 @@ pub(crate) fn summary(report: &TestReport) -> String {
             report.verified,
             report.unverified + report.not_tested
         ),
-        TestOutcome::Damaged => format!(
-            "Damaged: {} of {total} entries failed; {} verified, {} not checked.",
-            report.damaged,
-            report.verified,
-            report.unverified + report.not_tested
-        ),
+        TestOutcome::Damaged => {
+            let (failed, unreadable) = (report.damaged, report.unreadable());
+            let mut text = if unreadable == failed {
+                format!("Unreadable: the file could not be read at {failed} of {total} entries")
+            } else {
+                format!("Damaged: {failed} of {total} entries failed")
+            };
+            if (1..failed).contains(&unreadable) {
+                let _ = write!(text, ", {unreadable} of them could not be read");
+            }
+            let _ = write!(
+                text,
+                "; {} verified, {} not checked.",
+                report.verified,
+                report.unverified + report.not_tested
+            );
+            text
+        }
         TestOutcome::Unverified => format!(
             "Not verified: {} of {total} entries could not be checked; {} verified.",
             report.unverified, report.verified
@@ -279,7 +292,19 @@ pub(crate) fn report(
                     let _ = writeln!(text, "Warning: {}", escape_display(warning));
                 }
             }
-            emit(stdout, &text, code, String::new())
+            // A file that the whole archive is based on has its own line.
+            let mut hints = String::new();
+            if snapshot.missing_source().is_none() {
+                for (file, native) in report.missing_files() {
+                    let _ = writeln!(
+                        hints,
+                        "If you have {}, give it with --sidecar {}.",
+                        escape_display(file),
+                        crate::sidecar_argument(native, file)
+                    );
+                }
+            }
+            emit(stdout, &text, code, hints)
         }
         IntegrityMode::Sha256 => {
             // A match is exit 0; stdout stays a list sha256sum can read.

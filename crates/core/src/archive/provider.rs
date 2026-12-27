@@ -2212,8 +2212,8 @@ fn open_source_reader(
         reader.show_only(source.window.len());
         return Ok(reader);
     }
-    let file =
-        super::source::open_regular(&source.path).map_err(|_| ArchiveError::SourceChanged)?;
+    let file = super::source::open_regular(&source.path)
+        .map_err(|error| super::source::look_failed(&source.path, true, error))?;
     let current_identity = Handle::from_file(file.try_clone()?)?;
     if Some(&current_identity) != source.identity.as_ref() {
         return Err(ArchiveError::SourceChanged);
@@ -2243,14 +2243,13 @@ fn check_source_identity(
         return reader.check();
     };
     let current = SourceStamp::of(file)?;
-    if !stamp.admits(file, &current)
-        || !SourceStamp::of_path(path).is_ok_and(|named| named.same_data(&current))
-    {
+    if !stamp.admits(file, &current) {
         return Err(ArchiveError::SourceChanged);
     }
-    let path_identity =
-        super::source::identity_at(path).map_err(|_| ArchiveError::SourceChanged)?;
-    if Some(&path_identity) != identity {
+    let named = super::source::open_regular(path)
+        .map_err(|error| super::source::look_failed(path, true, error))?;
+    if !SourceStamp::of(&named)?.same_data(&current) || Some(&Handle::from_file(named)?) != identity
+    {
         return Err(ArchiveError::SourceChanged);
     }
     reader.check()?;

@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -801,10 +802,17 @@ fn several_files_in_one_of_lzop_are_mentioned() {
 }
 
 fn facts_of(format: StreamFormat, bytes: &[u8]) -> super::StreamFacts {
+    facts_from(format, &mut std::io::Cursor::new(bytes)).unwrap()
+}
+
+fn facts_from(
+    format: StreamFormat,
+    file: &mut (impl Read + Seek),
+) -> Result<super::StreamFacts, StreamFailure> {
     let cancel = CancellationToken::new();
     read_facts(
         format,
-        &mut std::io::Cursor::new(bytes),
+        file,
         &DecodeBudget {
             max_output: 0,
             output_limit: "test output",
@@ -818,7 +826,53 @@ fn facts_of(format: StreamFormat, bytes: &[u8]) -> super::StreamFacts {
         },
         &mut |_| {},
     )
-    .unwrap()
+}
+
+/// A file whose reads fail after the first `left`.
+struct FailingFile<'a> {
+    bytes: std::io::Cursor<&'a [u8]>,
+    left: usize,
+}
+
+impl Read for FailingFile<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        self.left =
+            (self.left.checked_sub(1)).ok_or_else(|| io::Error::other("the disk failed"))?;
+        self.bytes.read(buffer)
+    }
+}
+
+impl Seek for FailingFile<'_> {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        self.bytes.seek(to)
+    }
+}
+
+/// A trailer that cannot be read is not one that is absent.
+#[test]
+fn facts_that_cannot_be_read_are_not_left_out() {
+    for fixture in corpus().fixtures {
+        let (format, bytes) = (format_of(fixture.name), fixture.bytes);
+        let whole = facts_of(format, &bytes);
+        for left in 0.. {
+            let mut file = FailingFile {
+                bytes: std::io::Cursor::new(&bytes),
+                left,
+            };
+            match facts_from(format, &mut file) {
+                Err(StreamFailure::Io { detail }) => assert_eq!(detail, "the disk failed"),
+                Ok(facts) => {
+                    assert_eq!(
+                        format!("{facts:?}"),
+                        format!("{whole:?}"),
+                        "{format:?} {left}"
+                    );
+                    break;
+                }
+                Err(other) => panic!("{format:?} {left}: {other:?}"),
+            }
+        }
+    }
 }
 
 /// Decode `bytes` with decoders held to `memory`, knowing the payload's

@@ -847,10 +847,13 @@ impl ArchiveWorkspace {
                 // Only an archive that can be saved has changes to revert,
                 // and such an archive opens by default, from one file.
                 open_as: None,
-                sidecars: source
-                    .as_ref()
-                    .map(|choice| choice.files.clone())
-                    .unwrap_or_default(),
+                sidecars: match (&source, &self.sidecar_files) {
+                    (Some(choice), _) => choice.files.clone(),
+                    (None, Some((path, files))) if path == document.snapshot.path() => {
+                        files.clone()
+                    }
+                    (None, _) => Vec::new(),
+                },
                 // The same file, with the memory agreed for it.
                 memory: document.agreed_memory(),
             },

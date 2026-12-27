@@ -4,7 +4,7 @@
 //! a field that repeats what is known.
 
 /// How much of the start of a file [`name`] looks at. The super blocks of
-/// Btrfs, ReiserFS and UFS 2 are behind the first 64 KiB.
+/// ReiserFS and UFS 2 are behind the first 64 KiB.
 pub(super) const HEAD: usize = 0x11000;
 
 /// The start of a file or partition.
@@ -26,13 +26,10 @@ impl Head<'_> {
     fn be32(&self, at: usize) -> Option<u32> {
         self.le32(at).map(u32::swap_bytes)
     }
-    fn le64(&self, at: usize) -> Option<u64> {
-        Some(u64::from_le_bytes(self.0.get(at..at + 8)?.try_into().ok()?))
-    }
 }
 
 /// The kind of a file system or image that starts with `head`, as in
-/// "Btrfs file system".
+/// "EROFS file system".
 pub(super) fn name(head: &[u8]) -> Option<&'static str> {
     let head = Head(head);
     KINDS
@@ -48,9 +45,7 @@ pub(super) fn is_kind(name: &str) -> bool {
 
 type Check = fn(&Head<'_>) -> Option<bool>;
 
-const KINDS: [(&str, Check); 25] = [
-    ("XFS file system", xfs),
-    ("Btrfs file system", btrfs),
+const KINDS: [(&str, Check); 22] = [
     ("EROFS file system", erofs),
     ("F2FS file system", f2fs),
     ("ReiserFS file system", reiserfs),
@@ -65,7 +60,6 @@ const KINDS: [(&str, Check); 25] = [
     ("UBIFS file system", ubifs),
     ("Linux swap space", swap),
     ("LUKS encrypted volume", luks),
-    ("LVM physical volume", lvm),
     ("Android sparse image", android_sparse),
     ("Android boot image", android_boot),
     ("U-Boot image", uboot),
@@ -79,20 +73,6 @@ const KINDS: [(&str, Check); 25] = [
 /// A block or sector size: a power of two between two others.
 fn is_size(size: u32, least: u32, most: u32) -> bool {
     size.is_power_of_two() && (least..=most).contains(&size)
-}
-
-fn xfs(head: &Head<'_>) -> Option<bool> {
-    Some(
-        head.has(0, b"XFSB")
-            && is_size(head.be32(4)?, 512, 65536)
-            && is_size(head.be16(102)?.into(), 512, 32768),
-    )
-}
-
-/// The super block says where it is.
-fn btrfs(head: &Head<'_>) -> Option<bool> {
-    const AT: usize = 0x10000;
-    Some(head.has(AT + 0x40, b"_BHRfS_M") && head.le64(AT + 0x30)? == AT as u64)
 }
 
 fn erofs(head: &Head<'_>) -> Option<bool> {
@@ -239,16 +219,6 @@ fn swap(head: &Head<'_>) -> Option<bool> {
 
 fn luks(head: &Head<'_>) -> Option<bool> {
     Some(head.has(0, b"LUKS\xba\xbe") && matches!(head.be16(6)?, 1 | 2))
-}
-
-/// The label is in one of the first four sectors and says in which.
-fn lvm(head: &Head<'_>) -> Option<bool> {
-    Some((0..4usize).any(|sector| {
-        let at = sector * 512;
-        head.has(at, b"LABELONE")
-            && head.le64(at + 8) == Some(sector as u64)
-            && head.has(at + 24, b"LVM2 001")
-    }))
 }
 
 fn android_sparse(head: &Head<'_>) -> Option<bool> {

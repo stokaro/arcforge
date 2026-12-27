@@ -15,12 +15,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use flate2::read::DeflateDecoder;
+use same_file::Handle;
 use sha2::{Digest, Sha256};
 
 use super::registry::{
     ArchiveContents, ArchiveSession, ProviderSource, refuse_encrypted, snapshot_id,
 };
-use super::source::layout;
+use super::source::{FileState, layout, open_regular};
 use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits,
     ArchiveSnapshot, ArchiveStream, CancellationToken, DownloadMark, EntryAccess, EntryChecksum,
@@ -149,13 +150,19 @@ pub fn scan_entries_with_progress(
     policy.validate().map_err(ArchiveError::Unsupported)?;
     let ProviderSource { path, mut file, .. } = ProviderSource::open(path)?;
     let stamp = Stamp::of(&file)?;
-    let scan = scan(&mut file, stamp.length, limits, cancel, progress)?;
-    if scan.records.is_empty() {
-        return Err(ArchiveError::InvalidArchive(match &scan.stopped {
-            Some(reason) => format!("no entries were found: {reason}"),
-            None => "no entries were found".into(),
-        }));
-    }
+    let before = FileState::new(&path, &file.metadata()?);
+    let scan = scan(&mut file, stamp.length, limits, cancel, progress)
+        .and_then(|scan| {
+            if scan.records.is_empty() {
+                return Err(ArchiveError::InvalidArchive(match &scan.stopped {
+                    Some(reason) => format!("no entries were found: {reason}"),
+                    None => "no entries were found".into(),
+                }));
+            }
+            before.check()?;
+            Ok(scan)
+        })
+        .map_err(|error| before.or_changed(error))?;
     let entries = entries(&scan.records, policy, (cancel, progress), scan.deadline)?;
     refuse_encrypted(&entries)?;
     let Scan {
@@ -904,7 +911,12 @@ impl RecoveredSession {
     }
 
     fn check_unchanged(&self, file: &File) -> Result<(), ArchiveError> {
-        if Stamp::of(file)? == self.stamp {
+        // The path has to name the file that is read.
+        let named = open_regular(&self.path)
+            .map_err(|error| super::source::look_failed(&self.path, true, error))?;
+        if Stamp::of(file)? == self.stamp
+            && Handle::from_file(named)? == Handle::from_file(file.try_clone()?)?
+        {
             Ok(())
         } else {
             Err(ArchiveError::SourceChanged)

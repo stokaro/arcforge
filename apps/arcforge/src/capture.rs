@@ -2443,7 +2443,10 @@ fn scene_metadata(
             });
         }
         ReadyScene::OpenFailure(failure) => {
-            value["archive_open"] = json!(false);
+            value["archive_open"] = json!(failure.missing_data.is_some());
+            if let Some(count) = failure.missing_data {
+                value["files_without_data"] = json!(count);
+            }
             value["native_picker_pending"] = json!(false);
             value["archive_name"] = json!(failure.file_name);
             value["open_failure"] = json!({

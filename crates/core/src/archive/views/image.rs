@@ -301,7 +301,7 @@ pub(super) fn pe(index: &mut Index<'_>, whole: Span, at: u64) -> Result<(), Arch
     }
     if sections.end < whole.end() {
         index.raw(
-            "Overlay.bin".into(),
+            super::OVERLAY.into(),
             b"overlay",
             whole.part(sections.end - whole.at, whole.end() - sections.end)?,
             vec![FormatDetail::new(

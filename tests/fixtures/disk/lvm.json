@@ -1,0 +1,24 @@
+{
+  "root": {
+    "size": 3145728,
+    "sha256": "067210f383d3dcf2e133330f0e70f91df2a439c89fbe030516a6ebb8b236ed03"
+  },
+  "only-first": {
+    "size": 131072,
+    "sha256": "f1b4dc3f8f9acb374bb5fbad4c81e5c373a2ef5b7d9b858052ca3857b2951cc0"
+  },
+  "striped": {
+    "size": 786432,
+    "sha256": "99b8e0fccbf4c8bd7448248512daa3ddd6739b91e929a2c5ae32a6f7f931b356"
+  },
+  "single": {
+    "notes": {
+      "size": 262144,
+      "sha256": "223a4a00f27edc8ccedfc70eef88bb6f09f5014571993e4922ca69ded71beea3"
+    },
+    "cards": {
+      "size": 131072,
+      "sha256": "f271414463a2060371aded050b9d8a8ecdee3efb32d08bc3c362f1f51fd36d78"
+    }
+  }
+}

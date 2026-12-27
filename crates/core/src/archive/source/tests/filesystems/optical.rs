@@ -33,6 +33,11 @@ const MAKEFS: &[u8] = optical!("makefs.iso");
 const MACPC: &[u8] = optical!("mac-pc.iso");
 const SESSION: &[u8] = optical!("later-session.iso");
 const KOI8: &[u8] = optical!("koi8.iso");
+/// The permissions of a tree, as `optical.py modes` made them.
+const MODES: &[u8] = optical!("modes.iso");
+const MODES_UDF: &[u8] = optical!("modes-hdiutil-udf.iso");
+const MODES_DISC: &[u8] = optical!("modes-disc.iso");
+const MODES_DISC_UDF: &[u8] = optical!("modes-disc-udf.iso");
 /// The test that uses it writes sparse files of more than 4 GiB.
 #[cfg(unix)]
 const BOTH: &[u8] = optical!("bridge-zisofs.iso");
@@ -821,6 +826,119 @@ fn optical_links_and_specials_go_through_the_extraction_plan() {
     .unwrap();
     let link = entry(&doc, "Link");
     assert!(plan.entries.iter().any(|e| e.entry_id == link));
+}
+
+/// The files and folders of `doc` with the permissions that an extraction gets.
+fn permissions(doc: &ArchiveSnapshot) -> Vec<(&str, Option<u32>)> {
+    let mut found: Vec<_> = (doc.entries.iter())
+        .map(|row| (row.name.display.as_str(), row.posix_permissions))
+        .collect();
+    found.sort_unstable();
+    found
+}
+
+/// The modes of the disc, as bsdtar, 7z and a mounted image show them (#1140). The
+/// extraction decides what it applies of them.
+#[test]
+fn optical_files_have_the_permissions_that_their_disc_records() {
+    let f = Folder::new();
+    let recorded = [
+        ("Fixed.txt", Some(0o444)),
+        ("Own.txt", Some(0o600)),
+        ("Plain.txt", Some(0o644)),
+        ("Run.sh", Some(0o755)),
+        ("Shared", Some(0o2775)),
+        ("Special", Some(0o4755)),
+    ];
+    for (name, data) in [("rock", MODES), ("udf", MODES_UDF)] {
+        let doc = opened(&f, name, data);
+        assert_eq!(permissions(&doc), recorded, "{name}");
+        assert_eq!(fact(&doc, "Permissions"), None);
+    }
+    // No Rock Ridge, so there is nothing to give.
+    let doc = opened(&f, "plain", PLAIN);
+    assert!(
+        doc.entries
+            .iter()
+            .all(|row| row.posix_permissions.is_none())
+    );
+    // The UDF of a program that knows no owner.
+    let doc = open(&f.write("bridge", &image(BRIDGE)), &budget(), Some("udf")).unwrap();
+    assert!(
+        doc.entries
+            .iter()
+            .all(|row| row.posix_permissions.is_none())
+    );
+    // Links have no permissions of their own.
+    let doc = opened(&f, "links", ROCK);
+    let given = |name: &str| doc.entry(entry(&doc, name)).unwrap().posix_permissions;
+    assert_eq!(given("Link"), None);
+    assert_eq!(given("README.txt"), Some(0o644));
+}
+
+/// A disc of `mkisofs -r` lets nobody write to anything, whatever the files had.
+/// Files that are extracted from it are no more read-only than others.
+#[test]
+fn a_disc_without_any_write_permission_does_not_make_files_read_only() {
+    let f = Folder::new();
+    for (name, data, view, run) in [
+        ("rock", MODES_DISC, None, 0o755),
+        ("bridge", MODES_DISC_UDF, Some("iso9660"), 0o755),
+        // genisoimage gives every file of its UDF the same mode.
+        ("udf", MODES_DISC_UDF, Some("udf"), 0o644),
+    ] {
+        let doc = open(&f.write(name, &image(data)), &budget(), view).unwrap();
+        let given = [
+            ("Fixed.txt", Some(0o644)),
+            ("Own.txt", Some(0o644)),
+            ("Plain.txt", Some(0o644)),
+            ("Run.sh", Some(run)),
+            ("Shared", Some(0o755)),
+            ("Special", Some(run)),
+        ];
+        assert_eq!(permissions(&doc), given, "{name}");
+        // The list has what the disc says, and Info that this is not what is given.
+        let plain = doc.entry(entry(&doc, "Plain.txt")).unwrap();
+        assert_eq!(plain.unix_mode.unwrap() & 0o7777, 0o444, "{name}");
+        assert!(fact(&doc, "Permissions").unwrap().contains("owner"));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_extraction_with_metadata_restores_the_permissions_of_a_disc() {
+    use crate::archive::{ExtractionOptions, extract_archive_with};
+    use std::os::unix::fs::PermissionsExt as _;
+    let f = Folder::new();
+    for (name, data, fixed) in [("rock", MODES, 0o400), ("disc", MODES_DISC, 0o600)] {
+        let doc = opened(&f, name, data);
+        let out = f.0.join(format!("{name}-out"));
+        let report = extract_archive_with(
+            &doc,
+            &ExtractionSelection::All,
+            &out,
+            &ExtractionOptions {
+                preserve_metadata: true,
+                ..ExtractionOptions::default()
+            },
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(report.metadata.unwrap().permissions_restored, 6, "{name}");
+        let owner = |file: &str| {
+            let mode = fs::metadata(out.join(file)).unwrap().permissions().mode();
+            // No special bit of a disc is ever given.
+            assert_eq!(mode & 0o7000, 0, "{name} {file}");
+            mode & 0o700
+        };
+        assert_eq!(owner("Fixed.txt"), fixed, "{name}");
+        assert_eq!(owner("Plain.txt"), 0o600, "{name}");
+        assert_eq!(owner("Run.sh"), 0o700, "{name}");
+        assert_eq!(owner("Special"), 0o700, "{name}");
+        assert_eq!(owner("Shared"), 0o700, "{name}");
+    }
 }
 
 fn refused(data: &[u8], message: &str, unsupported: bool) {

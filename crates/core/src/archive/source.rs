@@ -41,6 +41,7 @@ mod sidecar;
 pub(in crate::archive) use sidecar::LISTINGS;
 pub(in crate::archive) mod split;
 pub(in crate::archive) mod split_zip;
+mod state;
 #[cfg(test)]
 mod tests;
 
@@ -75,6 +76,7 @@ pub use sidecar::{
 };
 pub use split::SplitName;
 pub(in crate::archive) use split::{missing_part, os_string_from_bytes};
+pub use state::FileState;
 
 use std::fmt;
 use std::fs::File;
@@ -547,8 +549,8 @@ impl HostFile {
     /// in its place is not waited on, and a link is not followed unless the
     /// user chose the path.
     fn reopen(&self) -> Result<File, ArchiveError> {
-        let file =
-            open_for_reading(&self.path, self.follow).map_err(|_| ArchiveError::SourceChanged)?;
+        let file = open_for_reading(&self.path, self.follow)
+            .map_err(|error| look_failed(&self.path, self.follow, error))?;
         if !file.metadata()?.is_file()
             || Handle::from_file(file.try_clone()?)? != self.handle
             || !self.stamp.admits(&file, &SourceStamp::of(&file)?)
@@ -601,6 +603,43 @@ pub(in crate::archive) fn open_regular(path: &Path) -> std::io::Result<File> {
     Ok(file)
 }
 
+/// What it means that a file which was opened before cannot be opened at `path` again.
+/// The archive changed when the path names no file now, and its folder is still there.
+/// Otherwise a disk was taken out, a connection ended or access is denied. The archive
+/// can be whole then, so `error` stays (#1141).
+pub(in crate::archive) fn look_failed(
+    path: &Path,
+    follow: bool,
+    error: impl Into<ArchiveError>,
+) -> ArchiveError {
+    let found = if follow {
+        std::fs::metadata(path)
+    } else {
+        std::fs::symlink_metadata(path)
+    };
+    let changed = match found {
+        Ok(metadata) => !metadata.is_file(),
+        Err(missing) => missing.kind() == std::io::ErrorKind::NotFound && has_folder(path),
+    };
+    if changed {
+        ArchiveError::SourceChanged
+    } else {
+        error.into()
+    }
+}
+
+fn has_folder(path: &Path) -> bool {
+    path.parent().is_some_and(|folder| {
+        let here = Path::new(".");
+        std::fs::metadata(if folder.as_os_str().is_empty() {
+            here
+        } else {
+            folder
+        })
+        .is_ok_and(|metadata| metadata.is_dir())
+    })
+}
+
 /// The identity of the file at `path`, opened without waiting on a FIFO
 /// or a device put there.
 pub(in crate::archive) fn identity_at(path: &Path) -> std::io::Result<Handle> {
@@ -621,14 +660,12 @@ impl ReadSource for HostFile {
     }
 
     fn check_unchanged(&self) -> Result<(), ArchiveError> {
-        let current = SourceStamp::of(&self.file).map_err(|_| ArchiveError::SourceChanged)?;
+        let current = SourceStamp::of(&self.file)?;
         if !self.stamp.admits(&self.file, &current) {
             return Err(ArchiveError::SourceChanged);
         }
         // The path must still name the same, unchanged file.
-        self.reopen()
-            .map(drop)
-            .map_err(|_| ArchiveError::SourceChanged)
+        self.reopen().map(drop)
     }
 
     fn host_window(&self) -> Option<Result<HostWindow, ArchiveError>> {
@@ -1144,8 +1181,9 @@ impl ReadSource for Spool {
     }
 
     fn check_private_copy(&self) -> Result<(), ArchiveError> {
-        let current = SourceStamp::of(&self.file).map_err(|_| ArchiveError::SourceChanged)?;
-        let named = identity_at(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
+        let current = SourceStamp::of(&self.file)?;
+        let named =
+            identity_at(&self.path).map_err(|error| look_failed(&self.path, true, error))?;
         if !current.same_data(&self.stamp) || named != self.handle {
             return Err(ArchiveError::SourceChanged);
         }
@@ -1168,7 +1206,8 @@ impl ReadSource for Spool {
 
     fn host_window(&self) -> Option<Result<HostWindow, ArchiveError>> {
         let reopen = || -> Result<HostWindow, ArchiveError> {
-            let file = open_regular(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
+            let file =
+                open_regular(&self.path).map_err(|error| look_failed(&self.path, true, error))?;
             if Handle::from_file(file.try_clone()?)? != self.handle
                 || !SourceStamp::of(&file)?.same_data(&self.stamp)
             {

@@ -1210,6 +1210,226 @@ fn a_status_change_keeps_nested_snapshots() {
     assert_eq!(child.check_backing(), Err(ArchiveError::SourceChanged));
 }
 
+/// When a disk goes away, nothing was changed and nothing says that the archive is
+/// damaged. A file that is gone while its folder is there was moved or deleted.
+#[cfg(unix)]
+#[test]
+fn a_disk_that_goes_away_did_not_change_the_archive() {
+    use crate::archive::{IntegrityMode, test_archive};
+    let folder = Folder::new();
+    let disk = folder.0.join("disk");
+    fs::create_dir(&disk).unwrap();
+    let path = disk.join("a.zip");
+    let archive = zip(&[("deep.txt", b"deep")]);
+    fs::write(&path, &archive).unwrap();
+    let damaged = || ArchiveError::InvalidArchive("no directory".into());
+    let failed = || ArchiveError::Io("Input/output error (os error 5)".into());
+    let budget = budget();
+    let snapshot = open(&path, &budget, None).unwrap();
+    let before = FileState::of(&path).unwrap();
+    let told = |error: ArchiveError| [before.or_changed(error.clone()), snapshot.or_changed(error)];
+    let says = |error: ArchiveError, expected: &ArchiveError| {
+        for said in told(error) {
+            assert_eq!(said, *expected);
+        }
+    };
+    says(damaged(), &damaged());
+    says(failed(), &failed());
+
+    let away = folder.0.join("away");
+    fs::rename(&disk, &away).unwrap();
+    says(failed(), &failed());
+    for said in told(damaged()) {
+        assert!(matches!(said, ArchiveError::Io(_)), "{said:?}");
+    }
+    let test = test_archive(
+        &snapshot,
+        &Default::default(),
+        IntegrityMode::Test,
+        &StreamLimits::user_started(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    );
+    assert!(matches!(test, Err(ArchiveError::Io(_))), "{test:?}");
+    fs::rename(&away, &disk).unwrap();
+    says(damaged(), &damaged());
+
+    fs::remove_file(&path).unwrap();
+    says(failed(), &ArchiveError::SourceChanged);
+    says(damaged(), &ArchiveError::SourceChanged);
+    // Something else has its name.
+    fs::create_dir(&path).unwrap();
+    says(damaged(), &ArchiveError::SourceChanged);
+}
+
+/// Another volume that is cut while the set opens.
+#[test]
+fn a_volume_that_changes_while_the_set_opens_is_not_called_damaged() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    let folder = Folder::new();
+    let whole = zip(&[("a.txt", &[7; 3000][..]), ("b.txt", &[9; 3000][..])]);
+    let third = whole.len().div_ceil(3);
+    let paths: Vec<_> = (1..)
+        .zip(whole.chunks(third))
+        .map(|(number, bytes)| folder.write(&format!("set.zip.{number:03}"), bytes))
+        .collect();
+    assert_eq!(paths.len(), 3);
+    for victim in &paths[1..] {
+        let bytes = fs::read(victim).unwrap();
+        let cut = Rc::new(Cell::new(false));
+        let result = {
+            let (cut, victim) = (Rc::clone(&cut), victim.clone());
+            let _hook = nested::on_open_for_tests(move |path| {
+                if path == victim && !cut.replace(true) {
+                    fs::write(path, b"cut").unwrap();
+                }
+            });
+            open(&paths[0], &budget(), None).map(|snapshot| snapshot.entries.len())
+        };
+        assert!(cut.get(), "{}", victim.display());
+        assert_eq!(
+            result,
+            Err(ArchiveError::SourceChanged),
+            "{}",
+            victim.display()
+        );
+        fs::write(victim, bytes).unwrap();
+    }
+    open(&paths[0], &budget(), None).unwrap();
+}
+
+/// A TAR ends where its members end, so one that was cut between the first look and the
+/// extraction can look like a whole one with fewer files.
+#[test]
+fn a_tar_that_is_cut_before_its_only_pass_is_not_extracted_as_a_whole_one() {
+    use crate::archive::{
+        ExtractionLimits, ExtractionOptions, ExtractionStatus, StreamedExtraction,
+        extract_archive_streaming,
+    };
+    use std::cell::Cell;
+    use std::rc::Rc;
+    let mut whole = Vec::new();
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        let mut member = vec![0; 1024];
+        member[..5].copy_from_slice(name.as_bytes());
+        member[100..107].copy_from_slice(b"0000644");
+        member[124..135].copy_from_slice(b"00000000004");
+        member[136..147].copy_from_slice(b"00000000000");
+        member[148..156].fill(b' ');
+        member[156] = b'0';
+        member[257..265].copy_from_slice(b"ustar\x0000");
+        let sum: u32 = member[..512].iter().map(|byte| u32::from(*byte)).sum();
+        member[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+        member[512..516].copy_from_slice(b"text");
+        whole.extend(member);
+    }
+    whole.extend([0; 1024]);
+    for nth in 1..=4 {
+        let folder = Folder::new();
+        let path = folder.write("a.tar", &whole);
+        let opened = Rc::new(Cell::new(0));
+        let result = {
+            let opened = Rc::clone(&opened);
+            let _hook = nested::on_open_for_tests(move |path| {
+                opened.set(opened.get() + 1);
+                if opened.get() == nth {
+                    // Two of the members.
+                    fs::File::options()
+                        .write(true)
+                        .open(path)
+                        .unwrap()
+                        .set_len(2048)
+                        .unwrap();
+                }
+            });
+            let (policy, limits) = (FilenamePolicy::default(), ArchiveLimits::default());
+            let budget = budget();
+            extract_archive_streaming(
+                &path,
+                &OpenRequest::new(&policy, &limits, &budget),
+                &folder.0.join("out"),
+                &ExtractionOptions::default(),
+                &ExtractionLimits::default(),
+                &CancellationToken::new(),
+                &mut |_| {},
+            )
+        };
+        let whole = match &result {
+            Ok(StreamedExtraction::Extracted(streamed)) => {
+                streamed.report.status == ExtractionStatus::Completed
+            }
+            _ => false,
+        };
+        assert_eq!(whole, opened.get() < nth, "{nth}: {result:?}");
+        assert!(opened.get() > 0);
+    }
+}
+
+/// An open that follows an earlier look at the same file knows how the file was then.
+#[test]
+fn a_second_look_knows_the_file_of_the_first() {
+    let folder = Folder::new();
+    let whole = zip(&[("a.txt", b"text")]);
+    let path = folder.write("a.zip", &whole);
+    let since = FileState::of(&path).unwrap();
+    let again = || {
+        let (policy, limits) = (FilenamePolicy::default(), ArchiveLimits::default());
+        let budget = budget();
+        let mut request = OpenRequest::new(&policy, &limits, &budget);
+        request.since = Some(since.clone());
+        builtin_registry()
+            .open_request(&path, &request)
+            .map(|snapshot| snapshot.entries.len())
+    };
+    assert_eq!(again(), Ok(1));
+    // Without the first look it is an archive that ends too early.
+    fs::write(&path, &whole[..whole.len() - 8]).unwrap();
+    assert!(open(&path, &budget(), None).is_err_and(|error| error != ArchiveError::SourceChanged));
+    assert_eq!(again(), Err(ArchiveError::SourceChanged));
+    // A whole archive that is another one was not what the look began with either.
+    fs::write(&path, zip(&[("b.txt", b"other"), ("c.txt", b"")])).unwrap();
+    assert_eq!(again(), Err(ArchiveError::SourceChanged));
+    fs::remove_file(&path).unwrap();
+    assert_eq!(again(), Err(ArchiveError::SourceChanged));
+    fs::create_dir(&path).unwrap();
+    assert_eq!(again(), Err(ArchiveError::SourceChanged));
+    fs::remove_dir(&path).unwrap();
+    fs::remove_dir(&folder.0).unwrap();
+    assert!(matches!(again(), Err(ArchiveError::Io(_))));
+}
+
+/// A damaged file on FAT gets another number while ArcForge reads it (#1134). It
+/// did not change for that, and one that was written to did.
+#[test]
+fn a_file_with_a_number_that_does_not_last_is_not_taken_for_a_changed_one() {
+    use super::super::stamp::{Forgetting, Identities};
+    let folder = Folder::new();
+    let path = folder.write("damaged.zip", b"some bytes");
+    let damaged = || ArchiveError::InvalidArchive("no directory".into());
+    for identities in [Identities::MadeUp, Identities::Unsure, Identities::Last] {
+        let _volume = Forgetting::on(identities);
+        let metadata = fs::metadata(&path).unwrap();
+        let before = FileState::new(&path, &metadata);
+        assert_eq!(before.or_changed(damaged()), damaged());
+        Forgetting::forget();
+        let told = before.or_changed(damaged());
+        if cfg!(unix) && matches!(identities, Identities::Last) {
+            // On such a volume it is another file.
+            assert_eq!(told, ArchiveError::SourceChanged);
+        } else {
+            assert_eq!(told, damaged(), "{identities:?}");
+        }
+        fs::write(&path, format!("more and more bytes {identities:?}")).unwrap();
+        assert_eq!(before.or_changed(damaged()), ArchiveError::SourceChanged);
+        // The file did not make this error.
+        assert_eq!(
+            before.or_changed(ArchiveError::Cancelled),
+            ArchiveError::Cancelled
+        );
+    }
+}
+
 /// Count each open of a file named `name` on this thread, and run
 /// `change` on the `nth` one (from 1), until the guard is dropped.
 fn on_open_of(

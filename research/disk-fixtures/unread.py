@@ -1,10 +1,9 @@
 """Make an image of each kind that ArcForge only names, with the program that
 usually writes it, and keep the start of it. Nothing is mounted. Debian trixie
-with btrfs-progs, xfsprogs, erofs-utils, f2fs-tools, reiserfsprogs, jfsutils,
+with erofs-utils, f2fs-tools, reiserfsprogs, jfsutils,
 nilfs-tools, util-linux, makefs, genromfs, mtd-utils, cryptsetup-bin,
 android-sdk-libsparse-utils, mkbootimg, u-boot-tools, device-tree-compiler,
-mame-tools, ewf-tools and qemu-utils. A test writes the label of LVM, because
-pvcreate needs the device mapper."""
+mame-tools, ewf-tools and qemu-utils."""
 
 import argparse
 import gzip
@@ -49,8 +48,6 @@ def main():
                     packed.write(file.read(keep))
 
         uuid = "00000000-1111-4222-8333-444444444444"
-        make("btrfs", 128 * MIB, "mkfs.btrfs", "-U", uuid, "@")
-        make("xfs", 300 * MIB, "mkfs.xfs", "-m", f"uuid={uuid}", "@")
         make("erofs", 0, "mkfs.erofs", "-U", uuid, "-T", "0", "@", source)
         make("f2fs", 64 * MIB, "mkfs.f2fs", "-U", uuid, "@")
         make("reiserfs", 64 * MIB, "mkfs.reiserfs", "-ff", "-u", uuid, "@")

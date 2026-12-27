@@ -139,6 +139,96 @@ fn damaged_entries_are_reported_in_an_error_alert_that_can_select_them() {
     );
 }
 
+/// The report of a test of three entries, two of them intact.
+fn damaged_report() -> arcforge_core::archive::TestReport {
+    let fixture = damaged_fixture();
+    let snapshot = open_archive(
+        &fixture.path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::default(),
+    )
+    .unwrap();
+    arcforge_core::archive::test_archive(
+        &snapshot,
+        &Default::default(),
+        arcforge_core::archive::IntegrityMode::Test,
+        &arcforge_core::archive::StreamLimits::user_started(),
+        &CancellationToken::default(),
+        &mut |_| {},
+    )
+    .unwrap()
+}
+
+/// A disk that cannot be read says nothing about what the archive holds.
+#[test]
+fn entries_that_could_not_be_read_are_not_called_damaged() {
+    use arcforge_core::archive::EntryVerdict;
+    let mut report = damaged_report();
+    let entry = (report.entries.iter_mut())
+        .find(|entry| entry.verdict.damaged())
+        .unwrap();
+    entry.verdict = EntryVerdict::Unreadable {
+        reason: "Input/output error (os error 5)".into(),
+    };
+    assert_eq!(
+        crate::testing::status_line(&report, "a.zip"),
+        "Tested “a.zip”: 1 entry could not be read · 2 intact"
+    );
+    let alert = crate::testing::finding(&report, "a.zip", 1, Default::default())
+        .unwrap()
+        .alert;
+    assert_eq!(alert.question, "An entry in “a.zip” could not be read.");
+    assert_eq!(
+        alert.detail,
+        "2 other entries are intact. Reading the archive's file failed, which says nothing \
+         about what it holds. Check the disk or the connection to it, then test again."
+    );
+    let label = if cfg!(windows) {
+        "Select unreadable entries"
+    } else {
+        "Select Unreadable Entries"
+    };
+    assert_eq!(alert.actions[0].label, label);
+
+    // One of each.
+    report.entries[0].verdict = EntryVerdict::Damaged {
+        reason: "its CRC32 does not match".into(),
+    };
+    (report.damaged, report.verified) = (2, 1);
+    assert_eq!(
+        crate::testing::status_line(&report, "a.zip"),
+        "Tested “a.zip”: 1 damaged entry · 1 entry could not be read · 1 intact"
+    );
+}
+
+#[test]
+fn archive_damage_does_not_imply_that_entries_are_missing() {
+    let mut report = damaged_report();
+    report.entries.retain(|entry| entry.verdict.verified());
+    report.damaged = 0;
+    for (name, reason) in [
+        ("a.tar", "the archive ends inside an entry's header"),
+        ("a.wim", "the XML document could not be read"),
+    ] {
+        report.archive_damage = Some(reason.into());
+        let alert = crate::testing::finding(&report, name, 1, Default::default())
+            .unwrap()
+            .alert;
+        assert_eq!(alert.question, format!("“{name}” is damaged."));
+        assert_eq!(
+            alert.detail,
+            "2 entries are intact. See Details for the archive error."
+        );
+        assert!(alert.actions.is_empty());
+        assert_eq!(alert.details.as_deref(), Some(reason));
+        assert_eq!(
+            crate::testing::status_line(&report, name),
+            format!("Tested “{name}”: the archive is damaged · 2 intact")
+        );
+    }
+}
+
 #[test]
 fn a_result_is_dropped_when_the_archive_is_opened_again() {
     let fixture = damaged_fixture();
@@ -857,4 +947,39 @@ fn a_package_test_says_what_it_compared() {
         logged.iter().any(|report| report.contains(compared)),
         "{logged:?}"
     );
+}
+
+/// The disk is fine when a file beside the archive is missing.
+#[test]
+fn a_test_names_a_missing_file_and_how_to_choose_it() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"entry.txt");
+    let installer = fixture.directory.join("Files.msi");
+    let external = include_bytes!("../../../../tests/fixtures/compound/external.msi");
+    fs::write(&installer, external).unwrap();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(installer, &context);
+    finish_job(&mut workspace);
+    let asked = recorded_alerts(&mut workspace, NativeAlertAnswer::Cancel);
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    finish_job(&mut workspace);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    let alerts = asked.lock().unwrap();
+    let [alert] = &alerts[..] else {
+        panic!("{alerts:?}");
+    };
+    assert_eq!(
+        alert.question,
+        "Some entries in “Files.msi” could not be checked."
+    );
+    assert_eq!(alert.kind, AlertKind::Warning);
+    assert!(
+        alert
+            .detail
+            .contains("2 entries whose data is in a missing file. “notes.cab” is missing."),
+        "{}",
+        alert.detail
+    );
+    assert!(alert.detail.contains("choose Preview"), "{}", alert.detail);
+    assert!(!alert.detail.contains("disk"), "{}", alert.detail);
 }

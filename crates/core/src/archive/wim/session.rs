@@ -19,8 +19,8 @@ use super::super::write_budget::WriteBudget;
 use super::super::{
     ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream,
     CancellationToken, DownloadMark, EntryId, EntryKind, EntryStream, FilenamePolicy, FormatDetail,
-    OpenPhase, OpenProgress, OpenProgressSink, ProviderMetadataProperties, Publication,
-    ReviewRewrite, RewriteMetadataPreview, StreamLimits, StreamProgress, StreamTotals,
+    MissingSource, OpenPhase, OpenProgress, OpenProgressSink, ProviderMetadataProperties,
+    Publication, ReviewRewrite, RewriteMetadataPreview, StreamLimits, StreamProgress, StreamTotals,
     StreamedEntry, WorkProgressSink, ZipReplacementMetadata, ZipReplacementPermissions,
 };
 use super::blobs::Sha1Hash;
@@ -43,6 +43,8 @@ pub(super) struct WimSession {
     pub kinds: Vec<EntryKind>,
     /// The parts of a split image, which reopen through the resolver.
     pub parts: Option<Arc<Parts>>,
+    /// The files whose data is not in the parts that are open.
+    pub missing: u64,
     pub opened_read: u64,
     /// The file is the one the user opened, whole, so a save can replace it.
     pub whole_file: bool,
@@ -64,7 +66,9 @@ impl Failed {
     fn entry(error: ArchiveError) -> Self {
         let entry = matches!(
             error,
-            ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_)
+            ArchiveError::InvalidArchive(_)
+                | ArchiveError::Unsupported(_)
+                | ArchiveError::MissingSidecar { .. }
         );
         Self { error, entry }
     }
@@ -476,8 +480,24 @@ impl ArchiveSession for WimSession {
         self.check_unchanged()
     }
 
-    fn check_entry(&self, _access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
-        self.kind(id).map(|_| ())
+    /// An extraction and a test read on after a file whose data is not there. For one
+    /// that the user wants to see, the error names what can be chosen.
+    fn check_entry(&self, access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
+        self.kind(id)?;
+        match self.blob(id) {
+            Err(_) if access == EntryAccess::Preview && self.missing_source().is_some() => {
+                Err(self.set.needs_base())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn missing_source(&self) -> Option<MissingSource> {
+        // Without parts, the WIM is inside another file, where nothing can be chosen.
+        (self.missing > 0 && self.parts.is_some()).then(|| MissingSource {
+            files: self.missing,
+            error: self.set.needs_base(),
+        })
     }
 
     fn preview(
@@ -646,7 +666,17 @@ impl WimEntries<'_> {
         if self.totals.entries >= self.limits.max_entries {
             return Err(ArchiveError::LimitExceeded("streamed entry count".into()).into());
         }
-        let size = self.session.size(entry).map_err(Failed::entry)?;
+        // Test can name the base WIM. Extraction skips absent data and
+        // continues with the entries that the delta contains.
+        let size = self.session.size(entry).map_err(|error| {
+            if streams
+                && matches!(error, ArchiveError::Unsupported(_))
+                && let Some(missing) = self.session.missing_source()
+            {
+                return Failed::entry(missing.error);
+            }
+            Failed::entry(error)
+        })?;
         self.size_fits(size)?;
         let before = self.totals.bytes_written;
         let discarded_before = self.totals.bytes_discarded;

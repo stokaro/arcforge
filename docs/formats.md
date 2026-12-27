@@ -1234,7 +1234,7 @@ Epic #6 row: PE EXE/DLL/SYS sections/resource tree/overlay; SFX and embedded arc
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1264,7 +1264,7 @@ Epic #6 row: ELF/Mach-O universal/COFF/TE. Provider: `object-views-rs`. Also: el
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1581,7 +1581,7 @@ Epic #6 row: ISO-9660/Joliet/Rock Ridge/UDF. Provider: `disk-images-rs`. Also: j
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1612,7 +1612,7 @@ Epic #6 row: ISO-9660/Joliet/Rock Ridge/UDF. Provider: `disk-images-rs`. UDF 1.0
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1642,7 +1642,7 @@ Epic #6 row: NRG/CUE-BIN/MDF-MDS/ISZ. Provider: `disk-images-rs`. BINARY and MOT
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | partial |  | Read the files that a descriptor, a segment table or the image itself names, beside the selected file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1672,7 +1672,7 @@ Epic #6 row: NRG/CUE-BIN/MDF-MDS/ISZ. Provider: `disk-images-rs`. Nero 5.5 and l
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1702,7 +1702,7 @@ Epic #6 row: NRG/CUE-BIN/MDF-MDS/ISZ. Provider: `disk-images-rs`. MDS version 1 
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | partial |  | Read the files that a descriptor, a segment table or the image itself names, beside the selected file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1732,7 +1732,7 @@ Epic #6 row: NRG/CUE-BIN/MDF-MDS/ISZ. Provider: `disk-images-rs`. ISZ version 1 
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | partial |  | Read the files that a descriptor, a segment table or the image itself names, beside the selected file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1794,7 +1794,7 @@ Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. 512-byte s
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1824,7 +1824,7 @@ Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. Version 1.
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1854,7 +1854,7 @@ Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. Big-endian
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1884,7 +1884,7 @@ Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. Choose thi
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1944,7 +1944,7 @@ Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. Choose the
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1974,7 +1974,7 @@ Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. S
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2004,7 +2004,7 @@ Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. S
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2034,7 +2034,7 @@ Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. C
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2064,7 +2064,7 @@ Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. S
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | partial |  | Read the files that a descriptor, a segment table or the image itself names, beside the selected file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2095,7 +2095,7 @@ Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. Q
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | partial |  | Read the files that a descriptor, a segment table or the image itself names, beside the selected file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2126,7 +2126,7 @@ Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. T
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | partial |  | Read the files that a descriptor, a segment table or the image itself names, beside the selected file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2158,7 +2158,7 @@ Epic #6 row: DMG/UDIF compressed/encrypted. Provider: `disk-images-rs`. Read sin
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2175,7 +2175,7 @@ Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. FAT12, FAT16 a
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
 | detect | partial |  | Read boot data or a superblock inside the selected window. |
-| list | partial |  | List files and folders, and on NTFS and ext also links and special files. An item that cannot be read is marked. |
+| list | partial |  | List files and folders, and on NTFS and the file systems of Unix also links and special files. An item that cannot be read is marked. |
 | metadata | partial |  | Report the entry location, logical length, file attributes and modification time where available. |
 | read_stream | partial |  | Follow allocated ranges and produce zeros for logical holes within the output limit. |
 | raw_extract | partial |  | Use the common extraction plan and link policy. Keep device nodes and privileged modes off the host. |
@@ -2192,7 +2192,7 @@ Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. FAT12, FAT16 a
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2205,7 +2205,7 @@ Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. NTFS 1.2 to 3.
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
 | detect | partial |  | Read boot data or a superblock inside the selected window. |
-| list | partial |  | List files and folders, and on NTFS and ext also links and special files. An item that cannot be read is marked. |
+| list | partial |  | List files and folders, and on NTFS and the file systems of Unix also links and special files. An item that cannot be read is marked. |
 | metadata | partial |  | Report the entry location, logical length, file attributes and modification time where available. |
 | read_stream | partial |  | Follow allocated ranges and produce zeros for logical holes within the output limit. |
 | raw_extract | partial |  | Use the common extraction plan and link policy. Keep device nodes and privileged modes off the host. |
@@ -2222,7 +2222,7 @@ Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. NTFS 1.2 to 3.
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2238,7 +2238,7 @@ Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. Revisions 0 an
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
 | detect | partial |  | Read boot data or a superblock inside the selected window. |
-| list | partial |  | List files and folders, and on NTFS and ext also links and special files. An item that cannot be read is marked. |
+| list | partial |  | List files and folders, and on NTFS and the file systems of Unix also links and special files. An item that cannot be read is marked. |
 | metadata | partial |  | Report the entry location, logical length, file attributes and modification time where available. |
 | read_stream | partial |  | Follow allocated ranges and produce zeros for logical holes within the output limit. |
 | raw_extract | partial |  | Use the common extraction plan and link policy. Keep device nodes and privileged modes off the host. |
@@ -2255,7 +2255,7 @@ Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. Revisions 0 an
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2268,7 +2268,7 @@ Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. Read as ext2. 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
 | detect | partial |  | Read boot data or a superblock inside the selected window. |
-| list | partial |  | List files and folders, and on NTFS and ext also links and special files. An item that cannot be read is marked. |
+| list | partial |  | List files and folders, and on NTFS and the file systems of Unix also links and special files. An item that cannot be read is marked. |
 | metadata | partial |  | Report the entry location, logical length, file attributes and modification time where available. |
 | read_stream | partial |  | Follow allocated ranges and produce zeros for logical holes within the output limit. |
 | raw_extract | partial |  | Use the common extraction plan and link policy. Keep device nodes and privileged modes off the host. |
@@ -2285,7 +2285,7 @@ Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. Read as ext2. 
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2298,7 +2298,37 @@ Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. Read as ext3, 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
 | detect | partial |  | Read boot data or a superblock inside the selected window. |
-| list | partial |  | List files and folders, and on NTFS and ext also links and special files. An item that cannot be read is marked. |
+| list | partial |  | List files and folders, and on NTFS and the file systems of Unix also links and special files. An item that cannot be read is marked. |
+| metadata | partial |  | Report the entry location, logical length, file attributes and modification time where available. |
+| read_stream | partial |  | Follow allocated ranges and produce zeros for logical holes within the output limit. |
+| raw_extract | partial |  | Use the common extraction plan and link policy. Keep device nodes and privileged modes off the host. |
+| transformed_export | unsupported |  | Read the original file contents. |
+| test | partial |  | Validate referenced metadata and allocation. File contents have no independent checksum. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | File data from a volume, including logical zeros where supported. |
+
+### XFS volume (`xfs`)
+
+Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. Versions 4 and 5, with checksums of the metadata on version 5. Folders and extents in all their forms, holes, shared extents and extended attributes. The log is not replayed: a volume that was not unmounted cleanly opens with a warning. Files in the area for real time are marked. See [Disk images](disk-images.md#xfs-1143).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Read boot data or a superblock inside the selected window. |
+| list | partial |  | List files and folders, and on NTFS and the file systems of Unix also links and special files. An item that cannot be read is marked. |
 | metadata | partial |  | Report the entry location, logical length, file attributes and modification time where available. |
 | read_stream | partial |  | Follow allocated ranges and produce zeros for logical holes within the output limit. |
 | raw_extract | partial |  | Use the common extraction plan and link policy. Keep device nodes and privileged modes off the host. |
@@ -2320,6 +2350,72 @@ Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. Read as ext3, 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | File data from a volume, including logical zeros where supported. |
+
+### Btrfs volume (`btrfs`)
+
+Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. The subvolume that Linux mounts, with the subvolumes and snapshots in it as folders. All checksums, compressed files and all profiles. A volume over several devices opens when they are partitions of one image. The log is not replayed. See [Disk images](disk-images.md#btrfs-1144).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Read boot data or a superblock inside the selected window. |
+| list | partial |  | List files and folders, and on NTFS and the file systems of Unix also links and special files. An item that cannot be read is marked. |
+| metadata | partial |  | Report the entry location, logical length, file attributes and modification time where available. |
+| read_stream | partial |  | Follow allocated ranges and produce zeros for logical holes within the output limit. |
+| raw_extract | partial |  | Use the common extraction plan and link policy. Keep device nodes and privileged modes off the host. |
+| transformed_export | unsupported |  | Read the original file contents. |
+| test | partial |  | Validate referenced metadata and check the data with the checksums of the volume, but for files that have none. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | partial |  | Read the other partitions of the same disk image that belong to it. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Data that is not compressed, small files in the metadata, and logical zeros. |
+| deflate | partial | unsupported |  | Extents that are compressed with zlib. |
+| lzo | partial | unsupported |  | LZO1X, a sector at a time. |
+| zstd | partial | unsupported |  | Zstandard frames. |
+
+### Btrfs subvolumes (`btrfs-subvolumes`)
+
+Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. Choose this view in Open As on a Btrfs volume that shows one subvolume. It has all of them in their folders. See [Disk images](disk-images.md#btrfs-1144).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Read boot data or a superblock inside the selected window. |
+| list | partial |  | List files and folders, and on NTFS and the file systems of Unix also links and special files. An item that cannot be read is marked. |
+| metadata | partial |  | Report the entry location, logical length, file attributes and modification time where available. |
+| read_stream | partial |  | Follow allocated ranges and produce zeros for logical holes within the output limit. |
+| raw_extract | partial |  | Use the common extraction plan and link policy. Keep device nodes and privileged modes off the host. |
+| transformed_export | unsupported |  | Read the original file contents. |
+| test | partial |  | Validate referenced metadata and check the data with the checksums of the volume, but for files that have none. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | partial |  | Read the other partitions of the same disk image that belong to it. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Data that is not compressed, small files in the metadata, and logical zeros. |
+| deflate | partial | unsupported |  | Extents that are compressed with zlib. |
+| lzo | partial | unsupported |  | LZO1X, a sector at a time. |
+| zstd | partial | unsupported |  | Zstandard frames. |
 
 ### HFS volume (`hfs`)
 
@@ -2471,11 +2567,41 @@ Epic #6 row: HFS/HFS+/APFS. Provider: `disk-images-rs`. Choose this view in Open
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Blocks of the container. |
+
+### LVM physical volume (`lvm`)
+
+Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. Each logical volume is an entry that opens. Linear and striped volumes, mirrors, RAID of each level, thin volumes, snapshots, and volumes with a cache that writes through. The other physical volumes of the group can be partitions of the same image; a volume that needs one that is missing is marked. Mirrors and RAID 1 and 10 need one complete copy, and RAID 4, 5 and 6 all of the data. See [Disk images](disk-images.md#volume-groups-of-lvm-1143).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Inspect supported table headers. Raw disk is an explicit choice on a recognized image. |
+| list | partial |  | List only the data partitions, or one complete disk in the raw view. |
+| metadata | partial |  | Record the original slot, sector size, type and byte range for each partition. |
+| read_stream | partial |  | Read and hash bytes inside the selected range. |
+| raw_extract | partial |  | Copy a range to a regular file. Do not mount or write the disk. |
+| transformed_export | unsupported |  | Each entry is an original byte range. |
+| test | partial |  | Check geometry and both GPT tables. No data checksums are implied. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | partial |  | Read the other partitions of the same disk image that belong to it. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Exact ranges in the table or disk view. |
 
 ### CramFS volume (`cramfs`)
 
@@ -2501,7 +2627,7 @@ Epic #6 row: SquashFS/CramFS. Provider: `disk-images-rs`. CramFS v2 in either by
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2531,7 +2657,7 @@ Epic #6 row: SquashFS/CramFS. Provider: `disk-images-rs`. SquashFS 4.0 with each
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2550,7 +2676,7 @@ Epic #6 row: exFAT. Provider: `disk-images-rs`. exFAT 1.0 with one allocation ta
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
 | detect | partial |  | Read boot data or a superblock inside the selected window. |
-| list | partial |  | List files and folders, and on NTFS and ext also links and special files. An item that cannot be read is marked. |
+| list | partial |  | List files and folders, and on NTFS and the file systems of Unix also links and special files. An item that cannot be read is marked. |
 | metadata | partial |  | Report the entry location, logical length, file attributes and modification time where available. |
 | read_stream | partial |  | Follow allocated ranges and produce zeros for logical holes within the output limit. |
 | raw_extract | partial |  | Use the common extraction plan and link policy. Keep device nodes and privileged modes off the host. |
@@ -2567,7 +2693,7 @@ Epic #6 row: exFAT. Provider: `disk-images-rs`. exFAT 1.0 with one allocation ta
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2597,7 +2723,7 @@ Epic #6 row: UEFI/FFS/Intel HEX. Provider: `object-views-rs`. Also: intel hex, i
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -2627,7 +2753,7 @@ Epic #6 row: UEFI/FFS/Intel HEX. Provider: `object-views-rs`. Also: ffs2, ffs3, 
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -3195,7 +3321,7 @@ Epic #6 row: Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP. Provider: `object-views-rs`. Al
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes also give their permissions, as TAR does. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Modification times can be restored, and those without a time zone are taken for the local time of this computer. ext, SquashFS and CramFS volumes, ISO images with Rock Ridge and UDF also give their permissions, as TAR does. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -3691,7 +3817,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | IMP, AIN, UC2, RK, LIMIT and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #6 | The known decoders have terms or origins that ArcForge cannot take, or none was found. An old .j archive is not a Java JAR. See [old archives and classic Mac files](research/legacy-archives.md). |
 | Plugin formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-128 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+132 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 
 ## Other extensions
 

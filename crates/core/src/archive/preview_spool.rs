@@ -193,6 +193,18 @@ fn prepare_preview_spool(
     cancel: &CancellationToken,
     progress: &OpenProgressSink,
 ) -> Result<(Spool, PreviewRangeIntegrity), ArchiveError> {
+    copy_to_spool(snapshot, entry, name, limits, cancel, progress)
+        .map_err(|error| snapshot.or_changed(error))
+}
+
+fn copy_to_spool(
+    snapshot: &ArchiveSnapshot,
+    entry: EntryId,
+    name: &str,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    progress: &OpenProgressSink,
+) -> Result<(Spool, PreviewRangeIntegrity), ArchiveError> {
     cancel.check()?;
     snapshot.check_entry(EntryAccess::Preview, entry)?;
     snapshot.check_entry(EntryAccess::Extract, entry)?;

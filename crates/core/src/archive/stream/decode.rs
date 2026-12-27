@@ -1760,15 +1760,26 @@ fn xz_first_block(
     }
     file.seek(SeekFrom::Start(12)).map_err(io)?;
     let mut size = [0];
-    if file.read_exact(&mut size).is_err() || size[0] == 0 {
+    if !read_whole(file.read_exact(&mut size))? || size[0] == 0 {
         // A zero byte starts the index: the stream has no block.
         return Ok(None);
     }
     let mut header = vec![0; (usize::from(size[0]) + 1) * 4 - 1];
-    if file.read_exact(&mut header).is_err() {
+    if !read_whole(file.read_exact(&mut header))? {
         return Ok(None);
     }
     Ok(parse_xz_block_header(&header))
+}
+
+/// Whether `read` got all it asked for. False only when the file ends first.
+fn read_whole(read: io::Result<()>) -> Result<bool, StreamFailure> {
+    match read {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(false),
+        Err(error) => Err(StreamFailure::Io {
+            detail: error.to_string(),
+        }),
+    }
 }
 
 /// Parse an XZ block header after its size byte (xz file format 3.1).
@@ -1884,7 +1895,7 @@ fn lzip_members(
         let read = file
             .seek(SeekFrom::Start(end - 20))
             .and_then(|_| file.read_exact(&mut trailer));
-        if read.is_err() {
+        if !read_whole(read)? {
             return Ok(None);
         }
         let member_size = u64::from_le_bytes(trailer[12..20].try_into().unwrap_or_default());
@@ -1893,11 +1904,10 @@ fn lzip_members(
         }
         let start = end - member_size;
         let mut header = [0; 6];
-        if file
+        let read = file
             .seek(SeekFrom::Start(start))
-            .and_then(|_| file.read_exact(&mut header))
-            .is_err()
-        {
+            .and_then(|_| file.read_exact(&mut header));
+        if !read_whole(read)? {
             return Ok(None);
         }
         let Some(dictionary) = lzip_dictionary(&header) else {
@@ -1995,10 +2005,10 @@ fn read_fact_bytes(
     if *reads > budget.max_input {
         return Err(StreamFailure::limit(budget.input_limit));
     }
-    Ok(file
+    let read = file
         .seek(SeekFrom::Start(offset))
-        .and_then(|_| file.read_exact(buffer))
-        .is_ok())
+        .and_then(|_| file.read_exact(buffer));
+    read_whole(read)
 }
 
 /// An XZ multibyte integer at the start of `bytes`, and its length.

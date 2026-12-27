@@ -13,10 +13,8 @@ macro_rules! images {
     };
 }
 
-fn all() -> [(&'static str, &'static str, &'static [u8]); 32] {
+fn all() -> [(&'static str, &'static str, &'static [u8]); 30] {
     images![
-        "btrfs" => "Btrfs file system",
-        "xfs" => "XFS file system",
         "erofs" => "EROFS file system",
         "f2fs" => "F2FS file system",
         "reiserfs" => "ReiserFS file system",
@@ -66,28 +64,11 @@ fn images_of_the_usual_programs_have_their_names() {
     }
 }
 
-/// The label that pvcreate writes, which needs the device mapper to run.
-#[test]
-fn a_label_of_lvm_has_a_name() {
-    for sector in 0..4usize {
-        let mut head = vec![0; HEAD];
-        let at = sector * 512;
-        head[at..at + 8].copy_from_slice(b"LABELONE");
-        head[at + 8..at + 16].copy_from_slice(&(sector as u64).to_le_bytes());
-        head[at + 24..at + 32].copy_from_slice(b"LVM2 001");
-        assert_eq!(name(&head), Some("LVM physical volume"));
-        head[at + 8] = 9;
-        assert_eq!(name(&head), None);
-    }
-}
-
 /// Every name needs a second sign beside the magic number, so other data with
 /// the same bytes in the same place has none.
 #[test]
 fn a_magic_number_alone_has_no_name() {
     for (file, at, len) in [
-        ("btrfs", 0x10040, 8),
-        ("xfs", 0, 4),
         ("erofs", 1024, 4),
         ("f2fs", 1024, 4),
         ("reiserfs", 0x10034, 10),

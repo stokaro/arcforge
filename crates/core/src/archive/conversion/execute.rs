@@ -80,6 +80,7 @@ impl ReviewedConversionTarget {
         progress: &mut dyn FnMut(ConversionProgress),
     ) -> Result<ConversionReport, ArchiveError> {
         convert_to_target(snapshot, &self.0, options, limits, cancel, progress)
+            .map_err(|error| snapshot.or_changed(error))
     }
 }
 
