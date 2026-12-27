@@ -63,6 +63,9 @@ pub(super) use encode::{
 pub use encode::{STREAM_CREATE_POLICY, StreamWriteOptions, check_stream_creation, create_stream};
 pub(super) use provider::StreamProvider;
 
+/// Pictures that have a suffix of their own when they are packed with gzip.
+const PICTURES: [(&str, &str); 3] = [("svgz", "svg"), ("emz", "emf"), ("wmz", "wmf")];
+
 /// The provider ID in descriptors and support records.
 pub const STREAM_PROVIDER: &str = "stream-rs";
 
@@ -203,12 +206,9 @@ impl StreamFormat {
             Self::Zstd => &["tzst"],
             Self::Lz4 => &["tlz4"],
             Self::Compress => &["taz"],
-            Self::Zlib
-            | Self::LzmaAlone
-            | Self::Brotli
-            | Self::Lzip
-            | Self::DeflateRaw
-            | Self::Lzma2Raw => &[],
+            // GNU tar gives the name to LZMA, and lzip to its own format.
+            Self::LzmaAlone | Self::Lzip => &["tlz"],
+            Self::Zlib | Self::Brotli | Self::DeflateRaw | Self::Lzma2Raw => &[],
         }
     }
 
@@ -311,13 +311,16 @@ impl StreamFormat {
         let format = [Self::Brotli, Self::Zlib, Self::LzmaAlone]
             .into_iter()
             .filter(|format| Self::ALL.contains(format))
-            .find(|format| format.suffixes().contains(&suffix.as_str()))?;
+            .find(|format| {
+                let mut own = format.suffixes().iter().chain(format.tar_suffixes());
+                own.any(|own| *own == suffix)
+            })?;
         decode::plausible_start(format, prefix).then_some(format)
     }
 
     /// The payload's name: the file's name without the format's suffix, with
-    /// `.tar` for a short TAR suffix, or with `.out` added when the file has
-    /// neither. Bounded to 255 bytes.
+    /// `.tar` for a short TAR suffix or the one of a packed picture, or with
+    /// `.out` added when the file has none of them. Bounded to 255 bytes.
     pub fn payload_name(self, source: &Path) -> String {
         let file = source
             .file_name()
@@ -330,6 +333,10 @@ impl StreamFormat {
                     stem.to_owned()
                 } else if self.tar_suffixes().contains(&suffix.as_str()) {
                     format!("{stem}.tar")
+                } else if self == Self::Gzip
+                    && let Some((_, inner)) = PICTURES.iter().find(|(own, _)| *own == suffix)
+                {
+                    format!("{stem}.{inner}")
                 } else {
                     format!("{file}.out")
                 }

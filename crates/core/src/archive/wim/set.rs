@@ -53,7 +53,8 @@ pub(super) struct Blob {
 #[derive(Debug)]
 pub(super) struct WimSet {
     pub parts: Vec<Part>,
-    /// How many parts the image has, open or not.
+    /// How many parts the image has, open or not. The files after them are those
+    /// that the image is based on.
     pub total: u16,
     pub blobs: Vec<Blob>,
     by_hash: HashMap<Sha1Hash, u32>,
@@ -400,6 +401,45 @@ fn join_parts(
     Ok(joined)
 }
 
+/// The name that a file is chosen under when an image is based on it. A WIM of
+/// `wimlib-imagex capture --delta-from` has only what is new, and does not say
+/// where the rest is.
+pub(super) const BASE: &str = "base.wim";
+
+/// The files that the user chose for the image to be based on: `base.wim`, then
+/// `base2.wim` and so on when that is based on another one.
+fn bases(
+    (parts, access): (&Arc<Parts>, &SidecarAccess),
+    cancel: &CancellationToken,
+) -> Result<Vec<(WimFile, Header)>, ArchiveError> {
+    let mut chain = vec![access.selected];
+    let mut bases = Vec::new();
+    for number in 1..=u16::MAX {
+        let name = part_name("base".as_ref(), Some("wim".as_ref()), number);
+        let shown = name.to_string_lossy().into_owned();
+        let reference = SidecarReference::Derived(name);
+        if (parts.resolver().policy().chosen_path(&reference)).is_none() {
+            break;
+        }
+        cancel.check()?;
+        let file = parts.resolve(SidecarKind::BackingFile, reference, &chain, &access.budget)?;
+        let wim = part_cabinet(Arc::clone(&file), &shown);
+        let header = match read_header(&wim) {
+            Ok(header) => header,
+            Err(ArchiveError::InvalidArchive(problem)) => {
+                let problem = format!("is not a WIM file: {problem}");
+                return Err(file
+                    .refused_choice(&problem)
+                    .unwrap_or(ArchiveError::InvalidArchive(problem)));
+            }
+            Err(error) => return Err(error),
+        };
+        chain.push(file.key());
+        bases.push((wim, header));
+    }
+    Ok(bases)
+}
+
 /// Open the WIM in `selected`, found at `path`, with the other parts of a
 /// split image when `opening` can find them.
 pub(super) fn open(
@@ -420,8 +460,12 @@ pub(super) fn open(
         }
         _ => vec![(selected, header)],
     };
+    let bases = match opening.parts {
+        Some(parts) => bases(parts, opening.cancel)?,
+        None => Vec::new(),
+    };
     let mut set = WimSet {
-        parts: Vec::with_capacity(files.len()),
+        parts: Vec::with_capacity(files.len() + bases.len()),
         total,
         blobs: Vec::new(),
         by_hash: HashMap::new(),
@@ -430,9 +474,11 @@ pub(super) fn open(
         damage: Vec::new(),
     };
     let cancel = || opening.cancel.check();
-    for (part, (file, header)) in files.into_iter().enumerate() {
+    for (part, (file, header)) in files.into_iter().chain(bases).enumerate() {
         read_part(&mut set, part, file, header, opening, decoding, &cancel)?;
     }
+    // Only the data of a base counts, and not the images in it.
+    set.images.retain(|(part, _)| *part < usize::from(total));
     let declared = set.parts[0].header.images as usize;
     if declared != set.images.len() {
         set.damage.push(format!(

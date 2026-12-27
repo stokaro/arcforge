@@ -310,6 +310,10 @@ fn payload_names_drop_the_suffix_and_never_take_a_path() {
     assert_eq!(name(StreamFormat::Compress, "/tmp/old.Z"), "old");
     assert_eq!(name(StreamFormat::Lz4, "/tmp/log.LZ4"), "log");
     assert_eq!(name(StreamFormat::Lz4, "/tmp/backup.tlz4"), "backup.tar");
+    assert_eq!(name(StreamFormat::Gzip, "/tmp/logo.svgz"), "logo.svg");
+    assert_eq!(name(StreamFormat::Gzip, "/tmp/logo.EMZ"), "logo.emf");
+    assert_eq!(name(StreamFormat::LzmaAlone, "/tmp/old.tlz"), "old.tar");
+    assert_eq!(name(StreamFormat::Lzip, "/tmp/old.tlz"), "old.tar");
     assert_eq!(name(StreamFormat::Gzip, "/tmp/download"), "download.out");
     assert_eq!(
         name(StreamFormat::Gzip, "/tmp/report.pdf"),
@@ -453,6 +457,80 @@ fn bytes_after_the_last_member_are_trailing_data() {
             decode_all(StreamFormat::Xz, &xz).unwrap_err(),
             StreamFailure::TrailingData { offset: Some(end) },
             "{zeros} zero bytes"
+        );
+    }
+}
+
+/// An XZ stream with one block of `arcforge`, whose header has `fields` after the
+/// flags `flags`, and zeros for padding.
+fn xz_with_header(flags: u8, fields: &[u8]) -> Vec<u8> {
+    let with_crc = |bytes: &[u8]| [bytes, &crc32fast::hash(bytes).to_le_bytes()].concat();
+    let mut header = vec![0, flags];
+    header.extend_from_slice(fields);
+    header.resize(header.len().next_multiple_of(4), 0);
+    header[0] = (header.len() / 4) as u8;
+    let mut block = with_crc(&header);
+    // One chunk of LZMA2 that is stored, and its end.
+    let data = [&[1, 0, 7][..], b"arcforge", &[0]].concat();
+    block.extend_from_slice(&data);
+    let unpadded = block.len() + 4;
+    block.resize(block.len().next_multiple_of(4), 0);
+    block.extend_from_slice(&crc32fast::hash(b"arcforge").to_le_bytes());
+    let index = with_crc(&[0, 1, unpadded as u8, 8]);
+    let mut footer = (index.len() as u32 / 4 - 1).to_le_bytes().to_vec();
+    footer.extend_from_slice(&[0, 1]);
+    let mut stream = b"\xfd7zXZ\0".to_vec();
+    stream.extend_from_slice(&with_crc(&[0, 1]));
+    for part in [
+        &block,
+        &index,
+        &crc32fast::hash(&footer).to_le_bytes().to_vec(),
+        &footer,
+    ] {
+        stream.extend_from_slice(part);
+    }
+    stream.extend_from_slice(b"YZ");
+    stream
+}
+
+/// Headers that xz refuses, although the data behind them is good (#1116).
+#[test]
+fn an_xz_block_with_an_invalid_header_is_refused() {
+    // LZMA2 with a dictionary of 4 KiB.
+    const LZMA2: [u8; 3] = [0x21, 1, 0];
+    let read = |flags, sizes: &[u8], rest: &[u8]| {
+        let fields = [sizes, &LZMA2, rest].concat();
+        decode_all(StreamFormat::Xz, &xz_with_header(flags, &fields))
+            .map(|(decoded, _)| decoded.bytes)
+    };
+    for (flags, sizes) in [(0, &[][..]), (0x40, &[12]), (0x80, &[8]), (0xc0, &[12, 8])] {
+        assert_eq!(read(flags, sizes, &[]), Ok(8), "{flags:x} {sizes:?}");
+    }
+    let huge = [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f];
+    let ten = [0x88, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0];
+    for (flags, sizes) in [
+        // The packed size: zero, too large, and another one.
+        (0x40, &[0][..]),
+        (0x40, &huge),
+        (0x40, &[13]),
+        // The size of the data: another one, and numbers with too many bytes.
+        (0x80, &[9]),
+        (0x80, &[0x88, 0]),
+        (0x80, &ten),
+    ] {
+        let failure = read(flags, sizes, &[]).unwrap_err();
+        assert!(
+            matches!(failure, StreamFailure::Damaged { .. }),
+            "{sizes:?}: {failure:?}"
+        );
+    }
+    // A field and a filter that a later xz can add are no damage.
+    let field = read(0, &[], &[1]).unwrap_err();
+    let filter = xz_with_header(0, &[0x7f, 0, 0]);
+    for failure in [field, decode_all(StreamFormat::Xz, &filter).unwrap_err()] {
+        assert!(
+            matches!(failure, StreamFailure::Unsupported { .. }),
+            "{failure:?}"
         );
     }
 }
@@ -2108,6 +2186,13 @@ fn detection_and_headers_match_what_the_records_say() {
         decode_all(StreamFormat::Lzip, &lzip).unwrap_err(),
         StreamFailure::Unsupported { .. }
     ));
+    // LZMA has no signature, so the name has to say it, also for a TAR.
+    let lzma = &corpus.get("lzma/text.lzma").bytes;
+    for file in ["text.lzma", "backup.TLZ"] {
+        let found = StreamFormat::detect(file, lzma);
+        assert_eq!(found, Some(StreamFormat::LzmaAlone), "{file}");
+    }
+    assert_eq!(StreamFormat::detect("backup.dat", lzma), None);
     // Brotli: the large-window code is the one invalid first byte.
     assert_eq!(StreamFormat::from_name("page.br", &[0x11]), None);
     assert_eq!(StreamFormat::from_name("page.br", &[0x91]), None);

@@ -8,7 +8,9 @@ use crate::{
     ByteReader, CountingReader, Lzma2Reader, Read, Result,
     crc::Crc32,
     error_eof, error_invalid_data, error_invalid_input, error_out_of_memory, error_unsupported,
-    filter::{FilterConfig, FilterType, StreamFilter, bcj::BcjReader, delta::DeltaReader},
+    filter::{
+        FilterConfig, FilterType, StreamFilter, StreamFilters, bcj::BcjReader, delta::DeltaReader,
+    },
     is_out_of_memory,
     lzma2_reader::{Lzma2Stream, get_memory_usage, get_stream_memory_usage},
     read_some,
@@ -474,12 +476,7 @@ enum XzStreamState {
 /// Implements a buffer-pair API: call `process()` repeatedly with input/output
 /// buffers until `Status::StreamEnd` is returned.
 ///
-/// # Limitations
-///
-/// A block may contain at most one non-LZMA2 filter (a single BCJ or Delta
-/// filter) preceding the terminating LZMA2 filter. Streams that chain multiple
-/// non-LZMA2 filters in a block are rejected with an error. Use the blocking
-/// [`XzReader`] to decode those.
+/// ArcForge change: a block can have several filters before LZMA2.
 pub struct XzStream {
     state: XzStreamState,
     accum: Vec<u8>,
@@ -512,7 +509,9 @@ pub struct XzStream {
     failed: bool,
     total_in: u64,
     total_out: u64,
-    filter: Option<StreamFilter>,
+    filters: StreamFilters,
+    /// ArcForge addition: the sizes that the header of the block has.
+    block_sizes: (Option<u64>, Option<u64>),
     filter_buf: Vec<u8>,
     filter_pos: usize,
 }
@@ -548,7 +547,8 @@ impl XzStream {
             failed: false,
             total_in: 0,
             total_out: 0,
-            filter: None,
+            filters: StreamFilters::default(),
+            block_sizes: (None, None),
             filter_buf: Vec::new(),
             filter_pos: 0,
         }
@@ -749,7 +749,7 @@ impl XzStream {
                 }
 
                 XzStreamState::Lzma2Data => {
-                    if self.filter.is_some() {
+                    if !self.filters.is_empty() {
                         if self.process_lzma2_filtered(
                             input,
                             output,
@@ -1041,10 +1041,7 @@ impl XzStream {
                 .checked_sub(self.filter_held_back())
                 .ok_or_else(|| error_invalid_data("invalid XZ filter buffer state"))?;
             let filter_slice = &mut self.filter_buf[filter_start..];
-            self.filter
-                .as_mut()
-                .ok_or_else(|| error_invalid_data("XZ filter not initialized"))?
-                .decode(filter_slice);
+            self.filters.decode(filter_slice);
         }
         Ok(new_bytes)
     }
@@ -1077,19 +1074,18 @@ impl XzStream {
         if self.filter_pos < ready_end {
             return Ok(1);
         }
-        self.filter.take();
+        self.filters = StreamFilters::default();
         self.finish_lzma2_block()?;
         Ok(1)
     }
 
     fn filter_held_back(&self) -> usize {
-        self.filter.as_ref().map_or(0, |filter| filter.held_back())
+        self.filters.held_back()
     }
 
     fn flush_filter_pending(&mut self) {
-        if let Some(filter) = self.filter.as_mut() {
-            filter.finish();
-        }
+        let settled = (self.filter_buf.len()).saturating_sub(self.filters.held_back());
+        self.filters.finish(&mut self.filter_buf[settled..]);
     }
 
     fn finish_lzma2_block(&mut self) -> Result<()> {
@@ -1099,6 +1095,14 @@ impl XzStream {
             .ok_or_else(|| error_invalid_data("LZMA2 decoder not initialized"))?;
         self.block_compressed_size = lzma2.total_in();
         self.block_uncompressed_size = lzma2.total_out();
+        let (compressed, uncompressed) = self.block_sizes;
+        if compressed.is_some_and(|size| size != self.block_compressed_size)
+            || uncompressed.is_some_and(|size| size != self.block_uncompressed_size)
+        {
+            return Err(error_invalid_data(
+                "an XZ block does not have the size in its header",
+            ));
+        }
 
         let pad_needed = ((4 - (self.block_compressed_size % 4)) % 4) as usize;
         if pad_needed > 0 {
@@ -1217,28 +1221,24 @@ impl XzStream {
             return Err(error_invalid_data("block header CRC32 mismatch"));
         }
 
-        let (filters, properties, _) = BlockHeader::parse_from_slice(data)?;
+        let header = BlockHeader::parse_from_slice(data)?;
+        let block_sizes = (header.compressed_size, header.uncompressed_size);
 
         let mut lzma2_dict_size = 0u32;
         let mut found_lzma2 = false;
-        let mut pre_filter: Option<StreamFilter> = None;
-        for i in 0..4 {
-            if let Some(ft) = filters[i] {
-                if ft == FilterType::Lzma2 {
-                    lzma2_dict_size = properties[i];
+        let mut pre_filters = StreamFilters::default();
+        // The last filter of the header is the first one to decode.
+        for (filter_type, property) in header.filters.iter().zip(header.properties).rev() {
+            match *filter_type {
+                Some(FilterType::Lzma2) => {
+                    lzma2_dict_size = property;
                     found_lzma2 = true;
-                } else {
-                    // TODO: Support multiple filters for sans-I/O API.
-                    if pre_filter.is_some() {
-                        return Err(error_invalid_data(
-                            "multiple non-LZMA2 filters not supported yet for stream API",
-                        ));
-                    }
-                    pre_filter = Some(StreamFilter::new(&FilterConfig {
-                        filter_type: ft,
-                        property: properties[i],
-                    })?);
                 }
+                Some(filter_type) => pre_filters.push(StreamFilter::new(&FilterConfig {
+                    filter_type,
+                    property,
+                })?),
+                None => {}
             }
         }
         if !found_lzma2 {
@@ -1262,7 +1262,8 @@ impl XzStream {
         if let Some(ct) = self.check_type {
             self.checksum = Some(ChecksumCalculator::new(ct));
         }
-        self.filter = pre_filter;
+        self.filters = pre_filters;
+        self.block_sizes = block_sizes;
         self.filter_buf.clear();
         self.filter_pos = 0;
         self.block_count += 1;
