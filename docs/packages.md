@@ -82,8 +82,11 @@ What follows an archive can be one of three things:
   or data with parts of a CPIO in its first 16 MiB. The list and the extraction
   name the format and say that files can be missing, and the exit code is 11.
 - Anything else, such as the boot settings of Linux or a text in a stream that
-  decodes well. The list and the extraction give a warning. LZMA and the old form of
-  LZ4 have no check, so such a stream is also searched for parts of a CPIO.
+  decodes well. The list and the extraction give a warning. When the end of such a
+  stream is known, ArcForge goes on behind it, and an archive behind other data that
+  has no end of its own counts as missed. A stream that is empty or has only zeros
+  is passed over without a word. LZMA and the old form of LZ4 have no check, so such
+  a stream is also searched for parts of a CPIO.
 
 ### Links to absolute paths
 
