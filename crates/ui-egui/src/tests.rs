@@ -646,7 +646,12 @@ fn an_extraction_asks_nothing_about_names_and_offers_another_encoding() {
         "{}",
         alert.detail
     );
-    assert_eq!(alert.actions[1].label, "Choose Encoding…");
+    let choose = if cfg!(windows) {
+        "Choose encoding…"
+    } else {
+        "Choose Encoding…"
+    };
+    assert_eq!(alert.actions[1].label, choose);
     assert!(!workspace.extraction.open);
     assert!(workspace.filename_review.open);
 }
