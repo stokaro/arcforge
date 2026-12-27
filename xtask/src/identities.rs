@@ -27,12 +27,14 @@ const READERS: &[(&str, usize, &str)] = &[
     ),
     ("archive/folder.rs", 4, "the open files of a test"),
     ("archive/inputs.rs", 1, "with stamp::Facts"),
+    ("archive/network_flush.rs", 1, "the root folder of a volume"),
     ("archive/network_times.rs", 3, "right after it was opened"),
     (
         "archive/provider/rewrite/metadata/binding.rs",
         1,
         "left out where it does not last",
     ),
+    ("archive/source/named.rs", 1, "a name and the open file"),
     ("archive/source/sidecar.rs", 2, "stamp::FileKey"),
     ("archive/stamp.rs", 1, "macOS keeps the numbers"),
     (
