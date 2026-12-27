@@ -20,15 +20,22 @@ fn sentence(not_shown: &NotShown) -> Option<String> {
         NotShown::Rows {
             missing: Some(0), ..
         } => return None,
-        NotShown::Rows { missing, why, .. } => {
+        NotShown::Rows {
+            missing,
+            at_least,
+            why,
+            ..
+        } => {
             let why = match why {
                 Gap::EndMissing => "The file ends too early",
                 Gap::Damaged => "The image is damaged",
             };
-            let rows = missing.map_or_else(
-                || "a part of it can be missing or wrong".into(),
-                |rows| count(rows, "row is missing", "rows are missing"),
-            );
+            let missing_rows = |rows| count(rows, "row is missing", "rows are missing");
+            let rows = match (missing, at_least) {
+                (Some(rows), _) => missing_rows(rows),
+                (None, 0) => "a part of it can be missing or wrong".into(),
+                (None, rows) => format!("at least {}", missing_rows(rows)),
+            };
             format!("{why}: {rows}.")
         }
         // The window has no more colors either.
@@ -60,8 +67,15 @@ mod tests {
 
     #[test]
     fn a_note_says_what_is_missing_and_how_much() {
-        let rows = |missing, why| NotShown::Rows {
+        let at_least = |rows, why| NotShown::Rows {
+            missing: None,
+            at_least: rows,
+            why,
+            instead: Instead::White,
+        };
+        let rows = |missing: Option<u32>, why| NotShown::Rows {
             missing,
+            at_least: missing.unwrap_or(0),
             why,
             instead: Instead::White,
         };
@@ -82,6 +96,10 @@ mod tests {
             (
                 vec![rows(None, Gap::Damaged)],
                 Some("The image is damaged: a part of it can be missing or wrong."),
+            ),
+            (
+                vec![at_least(12, Gap::EndMissing)],
+                Some("The file ends too early: at least 12 rows are missing."),
             ),
             (
                 vec![

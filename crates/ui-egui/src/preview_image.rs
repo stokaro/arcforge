@@ -331,6 +331,25 @@ mod tests {
         assert_eq!(jpeg.resolution(), [3, 2]);
     }
 
+    /// Some cameras and programs write a few bytes too many in front of a
+    /// marker, and every other program shows these files.
+    #[test]
+    fn a_jpeg_with_extra_bytes_in_front_of_a_marker_is_shown() {
+        let photo = encoded(64, 48, ImageFormat::Jpeg);
+        let table = photo
+            .windows(2)
+            .position(|marker| marker == [0xff, 0xdb])
+            .expect("a quantization table");
+        for extra in [&[0_u8][..], &[0, 0, 0, 0], &[0xff, 0]] {
+            let mut photo = photo.clone();
+            photo.splice(table..table, extra.iter().copied());
+            let preview = decode(&photo, Some("photo.jpg")).unwrap().unwrap();
+            assert_eq!(preview.resolution(), [64, 48], "{extra:?}");
+            let small = thumbnail(&photo, "photo.jpg", 48, &CancellationToken::new());
+            assert_eq!(small.unwrap().resolution(), [48, 36], "{extra:?}");
+        }
+    }
+
     #[test]
     fn previews_a_full_size_jpeg_as_a_bounded_thumbnail() {
         let photo = encoded(4032, 3024, ImageFormat::Jpeg);

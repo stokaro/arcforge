@@ -1082,7 +1082,7 @@ checksum = "993ad287eb20e8ba755312801cfe1413e0f25d604075863acaddca10b04c1833"
 [[package]]
 name = "uturis-hayro-syntax"
 version = "0.10.0"
-source = "git+https://github.com/stokaro/uturis?rev=26fcf5cf7eba8fc892793d414ac89a165456b693#26fcf5cf7eba8fc892793d414ac89a165456b693"
+source = "git+https://github.com/stokaro/uturis?rev=59f3c6e7031d0576cbcbd5cdb84e5b9002896358#59f3c6e7031d0576cbcbd5cdb84e5b9002896358"
 dependencies = [
  "hayro-ccitt",
  "hayro-jbig2",

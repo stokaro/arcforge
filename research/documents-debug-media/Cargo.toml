@@ -13,7 +13,7 @@ description = "Extraction prototypes for PDF, PDB/MSF, SWF and FLV (#111)"
 
 [dependencies]
 # The parser the desktop's PDF preview already builds, without image decoders.
-hayro-syntax = { package = "uturis-hayro-syntax", git = "https://github.com/stokaro/uturis", rev = "26fcf5cf7eba8fc892793d414ac89a165456b693", default-features = false, features = ["std", "encryption"] }
+hayro-syntax = { package = "uturis-hayro-syntax", git = "https://github.com/stokaro/uturis", rev = "59f3c6e7031d0576cbcbd5cdb84e5b9002896358", default-features = false, features = ["std", "encryption"] }
 # Decoders the archive core already uses.
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 lzma-rust2 = { package = "arcforge-lzma-rust2", path = "../../vendor/lzma-rust2", default-features = false, features = ["std"] }

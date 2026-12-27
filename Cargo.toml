@@ -5,7 +5,7 @@ exclude = ["vendor/accesskit_macos", "vendor/eframe", "vendor/lzma-rust2", "vend
 default-members = ["apps/arcforge", "apps/arcforge-cli"]
 
 [workspace.package]
-version = "0.3.0-dev"
+version = "0.4.0-dev"
 edition = "2024"
 rust-version = "1.100.1"
 license = "MIT"
@@ -16,17 +16,17 @@ repository = "https://github.com/stokaro/arcforge"
 # other, so they are released together (docs/development.md#publishing-on-cratesio).
 # Cargo refuses a build where a version here differs from the crate's own.
 # arcforge-asar has a version of its own (docs/development.md#a-crate-with-its-own-version).
-arcforge-core = { path = "crates/core", version = "=0.3.0-dev" }
+arcforge-core = { path = "crates/core", version = "=0.4.0-dev" }
 arcforge-sdk = { path = "crates/sdk" }
 arcforge-ui-egui = { path = "crates/ui-egui" }
 arcforge-platform-macos = { path = "crates/platform-macos" }
 arcforge-platform-windows = { path = "crates/platform-windows" }
-arcforge-platform-fs = { path = "crates/platform-fs", version = "=0.3.0-dev" }
+arcforge-platform-fs = { path = "crates/platform-fs", version = "=0.4.0-dev" }
 arcforge-form = { path = "crates/form" }
 arcforge-save-name = { path = "crates/save-name" }
-arcforge-quantum = { path = "crates/quantum", version = "=0.3.0-dev" }
+arcforge-quantum = { path = "crates/quantum", version = "=0.4.0-dev" }
 arcforge-asar = { path = "crates/asar", version = "0.1.0" }
-arcforge-sfx = { path = "crates/sfx-windows", version = "=0.3.0-dev" }
+arcforge-sfx = { path = "crates/sfx-windows", version = "=0.4.0-dev" }
 arcforge-platform-linux = { path = "crates/platform-linux" }
 # The published libraries (core and the crates it needs) name the lowest
 # version of another project's crate, never an exact one, so that a program
@@ -38,9 +38,9 @@ eframe = { version = "=0.38.1", default-features = false, features = ["accesskit
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
 # Pictures and PDF pages for previews, libraries that ArcForge shares with other programs. Only the
 # desktop crates use them. All three are at the same commit.
-uturis-base = { git = "https://github.com/stokaro/uturis", rev = "26fcf5cf7eba8fc892793d414ac89a165456b693" }
-uturis-pdf = { git = "https://github.com/stokaro/uturis", rev = "26fcf5cf7eba8fc892793d414ac89a165456b693", default-features = false }
-uturis-picture = { git = "https://github.com/stokaro/uturis", rev = "26fcf5cf7eba8fc892793d414ac89a165456b693", default-features = false }
+uturis-base = { git = "https://github.com/stokaro/uturis", rev = "59f3c6e7031d0576cbcbd5cdb84e5b9002896358" }
+uturis-pdf = { git = "https://github.com/stokaro/uturis", rev = "59f3c6e7031d0576cbcbd5cdb84e5b9002896358", default-features = false }
+uturis-picture = { git = "https://github.com/stokaro/uturis", rev = "59f3c6e7031d0576cbcbd5cdb84e5b9002896358", default-features = false }
 rfd = { version = "=0.18.0", default-features = false, features = ["xdg-portal", "wayland", "common-controls-v6"] }
 raw-window-handle = "=0.6.2"
 # The clipboard of egui under Wayland; its local copy also reports dropped files.
