@@ -314,15 +314,20 @@ pub(in crate::archive) fn detect_with_progress(
     let mut ranks = Vec::new();
     for provider in registry.providers() {
         let mut extra = None;
-        // Read a nearby signature while the first block is still in the
-        // host's read-ahead cache. A recognized wrapper at the end of the
-        // file still takes precedence over its guest's file system.
-        for probe in provider
+        // A Btrfs probe just past 64 KiB must not evict the host's first
+        // read-ahead block before the optical and ext probes can use it.
+        // Read in offset order, but let the last match in provider order
+        // win, including the trailer of a wrapper around a file system.
+        let mut probes: Vec<_> = provider
             .adapter
             .signatures_at(&prefix)
             .into_iter()
             .chain(provider.adapter.trailer_signature(length))
-        {
+            .enumerate()
+            .collect();
+        probes.sort_unstable_by_key(|(_, probe)| probe.offset);
+        let mut priority = 0;
+        for (index, probe) in probes {
             if !(1..=PROBE_BYTES).contains(&probe.length)
                 || probe.offset > length
                 || probe.length as u64 > length - probe.offset
@@ -331,8 +336,13 @@ pub(in crate::archive) fn detect_with_progress(
             }
             let mut buffer = [0u8; PROBE_BYTES];
             let bytes = &mut buffer[..probe.length];
-            read_at(&mut cursor, probe.offset, bytes)?;
-            extra = (probe.identify)(bytes).or(extra);
+            if read_at(&mut cursor, probe.offset, bytes)?
+                && index >= priority
+                && let Some(id) = (probe.identify)(bytes)
+            {
+                priority = index;
+                extra = Some(id);
+            }
         }
         if let Some(id) = extra {
             let granted = budget.provider_limits(limits)?;

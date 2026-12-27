@@ -25,6 +25,7 @@ use super::super::registry::{
 use super::super::source_files::SourceFiles;
 use super::super::stream::{STREAM_PROVIDER, StreamFailure, StreamFormat};
 use super::super::temporary::TemporaryCopy;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 use super::super::views;
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot,
@@ -789,12 +790,19 @@ impl Part {
     }
 
     /// Whether the file is a program with other data behind it.
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
     fn has_data_behind(alone: &ArchiveSnapshot) -> bool {
         alone.capabilities().provider == views::PROVIDER
             && alone
                 .entries
                 .iter()
                 .any(|entry| entry.name.display == views::OVERLAY)
+    }
+
+    // Unpacker Free has no program resource view to mistake for an installer.
+    #[cfg(arcforge_variant = "unpacker-free")]
+    fn has_data_behind(_: &ArchiveSnapshot) -> bool {
+        false
     }
 
     /// The first bytes from `at` on.

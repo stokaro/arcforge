@@ -207,6 +207,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Open an archive inside another file](open-as/README.md) | The native question for an image with a ZIP inside, naming the ZIP at byte 1,024 and offering Open as ZIP first: the AppKit sheet on macOS 26, the TaskDialog on Windows and the libadwaita message dialog on Linux |
 | [Temporary copies changed in another app](temporary-copies/README.md) | The question on quitting with a changed copy and the startup offer of copies a crashed session left, with Keep… and Recover… as the default, on macOS 26, Windows and Linux |
 | [Editor copy verification timeout](editor-release-timeout/README.md) | The native quit warning when checking a temporary editor copy runs out of time, on macOS 26, Windows and Linux |
+| [Choosing a base WIM](missing-base-wim/README.md) | Native prompt for a delta WIM that has two files in a missing base |
 | [RAR volume sets](volume-sets/README.md) | Info for a six-volume RAR set opened from its last volume, and the missing-volume alert with Choose File…, on macOS 26, Windows and Linux x64 and ARM64 |
 | [RAR recovery data](rar-recovery/README.md) | The New Archive steps for a recovery record and recovery volumes, the check before rebuilding a missing volume, and the Repair Archive result, on macOS 26, Windows and Linux |
 | [Disk images and file systems](disk-images/README.md) | GPT partition details, FAT inside QCOW2 and DMG, and files on exFAT, NTFS, ext4, SquashFS and CramFS on three desktops |
