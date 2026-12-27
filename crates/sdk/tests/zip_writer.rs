@@ -536,14 +536,102 @@ fn only_an_empty_file_that_can_be_changed_is_a_target() {
     assert_eq!(fs::read(&path).unwrap(), b"mine");
 
     fs::write(&path, b"").unwrap();
+    for options in [
+        fs::File::options().append(true),
+        fs::File::options().append(true).read(true),
+    ] {
+        let error = zip_error(writer(open(options)));
+        assert_eq!(error.code(), ErrorCode::InvalidArgument, "{error}");
+        assert!(error.to_string().contains("opened to append"), "{error}");
+    }
+    let mut read_only = writer(open(fs::File::options().read(true))).unwrap();
     let data = Numbers(2).bytes(400_000);
-    let mut zip = writer(open(fs::File::options().append(true))).unwrap();
-    let error = zip
-        .add("a", &data[..], &EntryOptions::default())
-        .map(drop)
-        .and_then(|()| zip.finish().map(drop))
-        .unwrap_err();
+    let error = zip_error(read_only.add("a", &data[..], &EntryOptions::default()));
     assert_eq!(error.code(), ErrorCode::Io, "{error}");
+}
+
+/// A clone has the same position as the file. The caller can move it, also in
+/// the reader of an entry, and the ZIP is the same.
+#[test]
+fn a_caller_that_reads_from_the_file_changes_nothing() {
+    struct Reading<'a>(&'a fs::File, &'a [u8]);
+    impl Read for Reading<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            self.0.seek(SeekFrom::Start(3))?;
+            let _ = self.0.read(&mut [0; 10])?;
+            self.1.read(buffer)
+        }
+    }
+    let stored = EntryOptions::default().with_method(ZipMethod::Stored);
+    let entries = [
+        ("one", Numbers(1).bytes(300_000)),
+        ("two", Numbers(2).bytes(300_000)),
+        ("three", Numbers(3).bytes(10)),
+    ];
+    let write = |file: &fs::File, clone: Option<&fs::File>| {
+        let mut zip = file_writer(file);
+        for (name, data) in &entries {
+            match clone {
+                Some(mut clone) => {
+                    clone.seek(SeekFrom::Start(0)).unwrap();
+                    let _ = clone.read(&mut [0; 10]).unwrap();
+                    zip.add(name, Reading(clone, data), &stored).unwrap();
+                }
+                None => drop(zip.add(name, &data[..], &stored).unwrap()),
+            }
+        }
+        zip.finish().unwrap();
+    };
+    let mut plain = tempfile::tempfile().unwrap();
+    write(&plain, None);
+    let mut read = tempfile::tempfile().unwrap();
+    let clone = read.try_clone().unwrap();
+    write(&read, Some(&clone));
+    let bytes = contents(&mut read);
+    assert_eq!(read_back(&bytes, None).len(), 3);
+    assert!(bytes == contents(&mut plain));
+}
+
+/// What something else writes over an entry does not become a ZIP that
+/// `finish` calls good. A file that cannot be read is written all the same.
+#[test]
+fn a_file_that_something_else_wrote_to_is_not_called_a_zip() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("a.zip");
+    let stored = EntryOptions::default().with_method(ZipMethod::Stored);
+    let data = Numbers(1).bytes(300_000);
+    let write = |options: &mut fs::OpenOptions, at: Option<u64>| {
+        let file = options.create(true).truncate(true).open(&path).unwrap();
+        let mut other = file.try_clone().unwrap();
+        let mut zip = file_writer(&file);
+        for name in ["one", "two", "three"] {
+            zip.add(name, &data[..], &stored).unwrap();
+        }
+        if let Some(at) = at {
+            other.seek(SeekFrom::Start(at)).unwrap();
+            other.write_all(b"mine").unwrap();
+        }
+        zip.finish()
+    };
+    let both = || {
+        let mut options = fs::File::options();
+        options.read(true).write(true);
+        options
+    };
+    let length = write(&mut both(), None).unwrap().bytes_written;
+    // The header of "one", and the header of "two" with the end of "one".
+    let second = 30 + 3 + 20 + 300_000;
+    for at in [0, 20, second - 4, second, length + 5] {
+        let error = zip_error(write(&mut both(), Some(at)));
+        assert_eq!(error.code(), ErrorCode::Io, "{at}");
+        assert!(
+            error.to_string().contains("something else wrote"),
+            "{error}"
+        );
+    }
+    let only_write = &mut fs::File::options();
+    write(only_write.write(true), None).unwrap();
+    assert_eq!(read_back(&fs::read(&path).unwrap(), None).len(), 3);
 }
 
 #[test]

@@ -7,7 +7,9 @@
 
 use std::collections::HashSet;
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, Read, Write};
+#[cfg(not(any(unix, windows)))]
+use std::io::{Seek, SeekFrom};
 use std::time::{Instant, SystemTime};
 
 use super::records::{EntryWriter, Record, Sink, Sizes};
@@ -16,6 +18,7 @@ use crate::archive::capabilities::require_creating;
 use crate::archive::clock::local_zone;
 use crate::archive::extraction::{ExtractionLimits, validate_archive_path};
 use crate::archive::free_space::SpaceChecked;
+use crate::archive::source::read_at;
 use crate::archive::zip_metadata::EntryTime;
 use crate::archive::{
     ArchiveError, ArchivePassword, CancellationToken, CreateCompression, StreamLimits, ZipSizeMode,
@@ -98,7 +101,8 @@ pub struct ZipEntries<'a> {
 }
 
 impl<'a> ZipEntries<'a> {
-    /// Write to `file`, which has to be empty and open for writing.
+    /// Write to `file`, which has to be empty and open for writing, not to
+    /// append. Its position is neither used nor kept.
     pub fn in_file(
         file: File,
         password: Option<ArchivePassword>,
@@ -116,8 +120,9 @@ impl<'a> ZipEntries<'a> {
                 "the target file is not empty".into(),
             ));
         }
+        refuse_to_append(&file)?;
         Self::new(
-            Box::new(FileSink::new(SpaceChecked::new(file))?),
+            Box::new(FileSink::new(SpaceChecked::new(file))),
             password,
             limits,
             cancel,
@@ -214,7 +219,8 @@ impl<'a> ZipEntries<'a> {
         result.map_err(Into::into)
     }
 
-    /// Write the directory. The archive is neither read back nor synced.
+    /// Write the directory. The archive is neither read back nor synced. In
+    /// a file that can be read, both ends of each entry are looked at again.
     pub fn finish(mut self) -> Result<ZipEntriesSummary, ArchiveError> {
         self.resume()?;
         let (_, written) = self.writer.finish(&[])?;
@@ -407,15 +413,76 @@ impl<W: Write> Write for StreamSink<W> {
 
 impl<W: Write> Sink for StreamSink<W> {}
 
-/// A file that can be cut.
-trait Cut {
+/// A file that is read and written at offsets. Its position belongs to the
+/// caller, whose clone of the file has the same one and can move it.
+trait Target {
+    fn write_at(&mut self, at: u64, bytes: &[u8]) -> io::Result<usize>;
+    fn read_at(&mut self, at: u64, bytes: &mut [u8]) -> io::Result<usize>;
+    fn length(&mut self) -> io::Result<u64>;
     fn cut(&mut self, length: u64) -> io::Result<()>;
 }
 
-impl Cut for SpaceChecked<File> {
+impl Target for SpaceChecked<File> {
+    fn write_at(&mut self, at: u64, bytes: &[u8]) -> io::Result<usize> {
+        self.write_with(bytes.len(), |file| {
+            #[cfg(unix)]
+            return std::os::unix::fs::FileExt::write_at(file, bytes, at);
+            #[cfg(windows)]
+            return std::os::windows::fs::FileExt::seek_write(file, bytes, at);
+            #[cfg(not(any(unix, windows)))]
+            {
+                file.seek(SeekFrom::Start(at))?;
+                file.write(bytes)
+            }
+        })
+    }
+
+    fn read_at(&mut self, at: u64, bytes: &mut [u8]) -> io::Result<usize> {
+        read_at(self.get_mut(), bytes, at)
+    }
+
+    fn length(&mut self) -> io::Result<u64> {
+        Ok(self.get_mut().metadata()?.len())
+    }
+
     fn cut(&mut self, length: u64) -> io::Result<()> {
         self.get_mut().set_len(length)
     }
+}
+
+/// Refuse a file that was opened to append: each write goes to its end then,
+/// also one that is meant for a header before it.
+fn refuse_to_append(file: &File) -> Result<(), ArchiveError> {
+    #[cfg(unix)]
+    let appends = rustix::fs::fcntl_getfl(file)
+        .map_err(io::Error::from)?
+        .contains(rustix::fs::OFlags::APPEND);
+    #[cfg(windows)]
+    let appends = arcforge_platform_fs::only_appends(file)?;
+    #[cfg(not(any(unix, windows)))]
+    let appends = {
+        let _ = file;
+        false
+    };
+    if appends {
+        return Err(ArchiveError::InvalidDestination(
+            "the target file was opened to append; open it for writing only".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// The bytes at the end of a record that are looked at again.
+const TAIL: usize = 16;
+
+/// Both ends of an entry or of the directory, as they were written.
+struct Written {
+    start: u64,
+    end: u64,
+    /// The bytes of the header at the start.
+    head: u32,
+    /// Of the header and the last [`TAIL`] bytes.
+    crc32: u32,
 }
 
 /// Gathers small writes, and changes what it holds in place.
@@ -424,30 +491,52 @@ struct FileSink<F> {
     /// What was not written yet, from `at` on.
     gathered: Vec<u8>,
     at: u64,
-    /// The file ends at `at`, and so is its position. Not known after a
-    /// write that failed.
+    /// The file ends at `at`. Not known after a write that failed.
     settled: bool,
+    /// The last bytes that it got.
+    last: [u8; TAIL],
+    written: Vec<Written>,
+    /// The file can be read, too.
+    reads: bool,
 }
 
-impl<F: Write + Seek + Cut> FileSink<F> {
-    fn new(mut file: F) -> io::Result<Self> {
-        file.seek(SeekFrom::Start(0))?;
-        Ok(Self {
+impl<F: Target> FileSink<F> {
+    fn new(mut file: F) -> Self {
+        Self {
+            // An empty file has nothing to read, and says so.
+            reads: file.read_at(0, &mut [0]).is_ok(),
             file,
             gathered: Vec::with_capacity(GATHERED),
             at: 0,
             settled: true,
-        })
+            last: [0; TAIL],
+            written: Vec::new(),
+        }
     }
 
-    fn write_out(&mut self, bytes: &[u8]) -> io::Result<()> {
+    fn write_all_at(&mut self, mut at: u64, mut bytes: &[u8]) -> io::Result<()> {
         if !self.settled {
             return Err(io::Error::other("an earlier write to the file failed"));
         }
         self.settled = false;
-        self.file.write_all(bytes).map_err(full)?;
-        self.at += bytes.len() as u64;
+        while !bytes.is_empty() {
+            match self.file.write_at(at, bytes) {
+                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                Ok(count) => {
+                    at += count as u64;
+                    bytes = &bytes[count..];
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(full(error)),
+            }
+        }
         self.settled = true;
+        Ok(())
+    }
+
+    fn write_out(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.write_all_at(self.at, bytes)?;
+        self.at += bytes.len() as u64;
         Ok(())
     }
 
@@ -460,9 +549,76 @@ impl<F: Write + Seek + Cut> FileSink<F> {
         self.gathered = gathered;
         result
     }
+
+    /// Look at both ends of every entry again. What else wrote to the file
+    /// meanwhile, wherever that was, has most likely changed one of them.
+    fn check(&mut self) -> io::Result<()> {
+        if self.file.length()? != self.at {
+            return Err(changed());
+        }
+        if !self.reads {
+            return Ok(());
+        }
+        let mut window = Window {
+            at: 0,
+            bytes: Vec::new(),
+        };
+        for written in &self.written {
+            let mut crc = crc32fast::Hasher::new();
+            crc.update(window.read(&mut self.file, written.start, written.head as usize)?);
+            crc.update(window.read(&mut self.file, written.end - TAIL as u64, TAIL)?);
+            if crc.finalize() != written.crc32 {
+                return Err(changed());
+            }
+        }
+        Ok(())
+    }
 }
 
-impl<F: Write + Seek + Cut> Write for FileSink<F> {
+fn changed() -> io::Error {
+    io::Error::other(
+        "the target file does not hold what was written to it; something else wrote to it, and the ZIP is damaged",
+    )
+}
+
+/// What was read last, so that small entries do not take a read each.
+struct Window {
+    at: u64,
+    bytes: Vec<u8>,
+}
+
+impl Window {
+    /// The most that is read at once for a short piece.
+    const SIZE: usize = 16 * 1024;
+
+    fn read(&mut self, file: &mut impl Target, at: u64, length: usize) -> io::Result<&[u8]> {
+        let holds = |window: &Self| {
+            let from = usize::try_from(at.checked_sub(window.at)?).ok()?;
+            (from.checked_add(length)? <= window.bytes.len()).then_some(from)
+        };
+        let from = match holds(self) {
+            Some(from) => from,
+            None => {
+                self.at = at;
+                self.bytes.resize(length.max(Self::SIZE), 0);
+                let mut filled = 0;
+                while filled < length {
+                    match file.read_at(at + filled as u64, &mut self.bytes[filled..]) {
+                        Ok(0) => return Err(changed()),
+                        Ok(count) => filled += count,
+                        Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                        Err(error) => return Err(error),
+                    }
+                }
+                self.bytes.truncate(filled);
+                0
+            }
+        };
+        Ok(&self.bytes[from..from + length])
+    }
+}
+
+impl<F: Target> Write for FileSink<F> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         if self.gathered.len() + bytes.len() > GATHERED {
             self.write_gathered()?;
@@ -472,25 +628,23 @@ impl<F: Write + Seek + Cut> Write for FileSink<F> {
         } else {
             self.gathered.extend_from_slice(bytes);
         }
+        if let Some(last) = bytes.last_chunk() {
+            self.last = *last;
+        } else {
+            self.last.rotate_left(bytes.len());
+            self.last[TAIL - bytes.len()..].copy_from_slice(bytes);
+        }
         Ok(bytes.len())
     }
 
-    /// Write out what is gathered, and see that the file holds the archive
-    /// and nothing more: a file that was opened to append puts a changed
-    /// header at its end.
+    /// Write out what is gathered, and see that the file holds it.
     fn flush(&mut self) -> io::Result<()> {
         self.write_gathered()?;
-        self.file.flush().map_err(full)?;
-        if self.file.seek(SeekFrom::End(0))? != self.at {
-            return Err(io::Error::other(
-                "the target file has another length than the ZIP; it was opened to append, or something else wrote to it",
-            ));
-        }
-        Ok(())
+        self.check()
     }
 }
 
-impl<F: Write + Seek + Cut> Sink for FileSink<F> {
+impl<F: Target> Sink for FileSink<F> {
     fn seeks(&self) -> bool {
         true
     }
@@ -501,14 +655,7 @@ impl<F: Write + Seek + Cut> Sink for FileSink<F> {
             .min(bytes.len());
         let (written, gathered) = bytes.split_at(written);
         if !written.is_empty() {
-            if !self.settled {
-                return Err(io::Error::other("an earlier write to the file failed"));
-            }
-            self.settled = false;
-            self.file.seek(SeekFrom::Start(at))?;
-            self.file.write_all(written).map_err(full)?;
-            self.file.seek(SeekFrom::Start(self.at))?;
-            self.settled = true;
+            self.write_all_at(at, written)?;
         }
         if !gathered.is_empty() {
             let from = usize::try_from(at.saturating_sub(self.at)).map_err(io::Error::other)?;
@@ -529,9 +676,20 @@ impl<F: Write + Seek + Cut> Sink for FileSink<F> {
         self.at = self.at.min(end);
         self.settled = false;
         self.file.cut(self.at)?;
-        self.file.seek(SeekFrom::Start(self.at))?;
         self.settled = true;
         Ok(())
+    }
+
+    fn remember(&mut self, start: u64, head: &[u8]) {
+        let mut crc = crc32fast::Hasher::new();
+        crc.update(head);
+        crc.update(&self.last);
+        self.written.push(Written {
+            start,
+            end: self.at + self.gathered.len() as u64,
+            head: head.len() as u32,
+            crc32: crc.finalize(),
+        });
     }
 }
 
@@ -551,6 +709,10 @@ impl Sink for Box<dyn Sink + Send + '_> {
     fn end_entry(&mut self) -> io::Result<()> {
         (**self).end_entry()
     }
+
+    fn remember(&mut self, start: u64, head: &[u8]) {
+        (**self).remember(start, head);
+    }
 }
 
 #[cfg(test)]
@@ -564,7 +726,6 @@ mod tests {
     #[derive(Default)]
     struct Disk {
         bytes: Vec<u8>,
-        at: usize,
         state: u64,
         fails: u64,
         failed: bool,
@@ -590,40 +751,34 @@ mod tests {
     #[derive(Clone)]
     struct Shared(Rc<RefCell<Disk>>);
 
-    impl Write for Shared {
+    impl Target for Shared {
         /// Takes a part of the bytes, also in a call that fails.
-        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        fn write_at(&mut self, at: u64, bytes: &[u8]) -> io::Result<usize> {
             let mut disk = self.0.borrow_mut();
             let count = (1 + disk.next() as usize % 70_000).min(bytes.len());
             let failed = disk.check();
-            let (at, end) = (disk.at, disk.at + count);
+            let (at, end) = (at as usize, at as usize + count);
+            assert!(at <= disk.bytes.len(), "a write leaves no hole");
             if disk.bytes.len() < end {
                 disk.bytes.resize(end, 0);
             }
             disk.bytes[at..end].copy_from_slice(&bytes[..count]);
-            disk.at = end;
             failed.map(|()| count)
         }
 
-        fn flush(&mut self) -> io::Result<()> {
-            self.0.borrow_mut().check()
-        }
-    }
-
-    impl Seek for Shared {
-        fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+        fn read_at(&mut self, at: u64, bytes: &mut [u8]) -> io::Result<usize> {
             let mut disk = self.0.borrow_mut();
             disk.check()?;
-            disk.at = match position {
-                SeekFrom::Start(at) => at as usize,
-                SeekFrom::End(0) => disk.bytes.len(),
-                _ => unreachable!("the sink uses no other seek"),
-            };
-            Ok(disk.at as u64)
+            let rest = disk.bytes.get(at as usize..).unwrap_or_default();
+            let count = rest.len().min(bytes.len());
+            bytes[..count].copy_from_slice(&rest[..count]);
+            Ok(count)
         }
-    }
 
-    impl Cut for Shared {
+        fn length(&mut self) -> io::Result<u64> {
+            Ok(self.0.borrow().bytes.len() as u64)
+        }
+
         fn cut(&mut self, length: u64) -> io::Result<()> {
             let mut disk = self.0.borrow_mut();
             disk.check()?;
@@ -666,7 +821,7 @@ mod tests {
                 state: 0x2545_f491_4f6c_dd1d ^ (seed << 20),
                 ..Disk::default()
             }));
-            let sink = FileSink::new(Shared(Rc::clone(&disk))).unwrap();
+            let sink = FileSink::new(Shared(Rc::clone(&disk)));
             let sizes = Sizes::InHeader { held: HELD };
             let mut writer = EntryWriter::new(sink, sizes, ZipSizeMode::AllowZip64);
             for (name, length, compression) in entries {
@@ -698,6 +853,55 @@ mod tests {
             assert!(*expected == bytes, "seed {seed}");
         }
         assert!(failures > 400, "{failures}");
+    }
+
+    /// Whatever writes to the file besides, `finish` does not call it a ZIP
+    /// when a header, the end of an entry or the directory was hit.
+    #[test]
+    fn a_change_of_either_end_of_an_entry_is_found() {
+        let data = [7; 100_000];
+        let write = |change: Option<usize>| {
+            let disk = Rc::new(RefCell::new(Disk {
+                state: 1,
+                ..Disk::default()
+            }));
+            let sink = FileSink::new(Shared(Rc::clone(&disk)));
+            let sizes = Sizes::InHeader { held: HELD };
+            let mut writer = EntryWriter::new(sink, sizes, ZipSizeMode::AllowZip64);
+            let mut ends = Vec::new();
+            for (name, length) in [
+                ("one", 100_000),
+                ("two", 5),
+                ("three", 0),
+                ("four", 100_000),
+            ] {
+                ends.push(writer.at() as usize);
+                let mut output = writer
+                    .start(&record(name, CreateCompression::Stored))
+                    .unwrap();
+                output.write_all(&data[..length]).unwrap();
+                output.finish().unwrap();
+            }
+            ends.push(writer.at() as usize);
+            if let Some(at) = change
+                && let Some(byte) = disk.borrow_mut().bytes.get_mut(at)
+            {
+                *byte ^= 1;
+            }
+            let result = writer.finish(&[]).map(|_| ());
+            (result, ends, disk.borrow().bytes.len())
+        };
+        let (result, ends, length) = write(None);
+        result.unwrap();
+        // "one" is written out by now, and the others are still gathered.
+        for at in [0, 10, 29, ends[1] - 1, ends[1] - 16] {
+            assert!(at < length);
+            let error = write(Some(at)).0.unwrap_err().to_string();
+            assert!(
+                error.contains("something else wrote to it"),
+                "{at}: {error}"
+            );
+        }
     }
 
     /// What the documentation says of the memory of LZMA.

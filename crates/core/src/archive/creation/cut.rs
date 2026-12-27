@@ -16,7 +16,7 @@ use super::parts::{PartsTarget, StagedPart, check_room, publish};
 use super::{CreateOptions, CreatePhase, CreateProgress, CreateReport, CreatedFiles};
 use crate::archive::free_space::{SpaceChecked, largest_file, size_label};
 use crate::archive::provider::StagingZip;
-use crate::archive::source::FileKey;
+use crate::archive::stamp::FileMark;
 use crate::archive::{
     ArchiveError, CancellationToken, FILE_TOO_LARGE, MetadataPolicy, NewArchiveInputs,
 };
@@ -155,7 +155,7 @@ fn cut(
     staging.rename_named(whole, &first)?;
     let renamed = staging.open_named(&first)?;
     let mut staged = vec![StagedPart {
-        key: FileKey::of(&renamed)?,
+        mark: FileMark::of(&renamed)?,
         length: renamed.metadata()?.len(),
         name: first,
     }];
@@ -166,7 +166,7 @@ fn cut(
             progress(done, total);
             Ok(())
         })?;
-        if FileKey::of(&file)? != part.key {
+        if !part.mark.is(&file)? {
             return Err(ArchiveError::DestinationChanged);
         }
         if length != part.length || found != checksum {
@@ -211,7 +211,7 @@ impl PartCopy<'_, '_> {
         Ok((
             StagedPart {
                 name: self.name,
-                key: FileKey::of(&output)?,
+                mark: FileMark::of(&output)?,
                 length: self.length,
             },
             checksum,

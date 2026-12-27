@@ -180,7 +180,7 @@ pub struct ZipSummary {
 ///
 /// let summary = zip.finish()?;
 /// assert_eq!(summary.entries, 2);
-/// // The clone has the same position.
+/// // The writer leaves the position of the file anywhere.
 /// file.seek(SeekFrom::Start(0))?;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -248,12 +248,18 @@ pub struct ZipWriter<'a> {
 }
 
 impl ZipWriter<'static> {
-    /// Write to `file`, an empty file that is open for writing and not for
-    /// appending. The writer keeps a part of its disk free, as an extraction
+    /// Write to `file`, an empty file that is open for writing. One that was
+    /// opened with [`append`](std::fs::OpenOptions::append) is refused with
+    /// [`ErrorCode::InvalidArgument`], because the system puts every write to
+    /// its end. The writer keeps a part of the disk free, as an extraction
     /// does: 256 MiB, or a twentieth of a disk under 5 GiB.
     ///
-    /// Keep a [clone](File::try_clone) to use the file afterward. Nothing
-    /// else may write to it until then.
+    /// Keep a [clone](File::try_clone) to use the file afterward, or to read
+    /// from it meanwhile: the writer does not use the position that both
+    /// have, and it can leave it anywhere. Nothing else may write to the file
+    /// until [`finish`](Self::finish) returned. When the file is open for
+    /// reading too, `finish` looks at both ends of every entry again and
+    /// fails with [`ErrorCode::Io`] if something else changed one of them.
     pub fn new(file: File, options: &ZipOptions, job: &Job) -> Result<Self> {
         Ok(Self {
             zip: ZipEntries::in_file(

@@ -1445,3 +1445,260 @@ fn a_whole_stream_named_as_a_part_opens_alone() {
         clear(&place);
     }
 }
+
+/// Every format that can be written in parts, with inputs that need one.
+fn one_part_of_each(place: &Place) -> Vec<(String, NewArchiveInputs, CreateOptions)> {
+    let small = || place.file("small.bin", &noise(6, 9_000));
+    let wide = |format, kind| CreateOptions {
+        volumes: Some(VolumeOptions {
+            size: 64 * PART,
+            kind,
+        }),
+        ..options(format, kind)
+    };
+    let numbered = |format| wide(format, VolumeKind::Numbered);
+    let seven = CreateFormat::SevenZip(SevenZipWriteOptions::level(1));
+    let rar = |version| CreateOptions {
+        format: CreateFormat::Rar(RarWriteOptions {
+            version,
+            level: 1,
+            solid: false,
+            volume_size: Some(64 * PART),
+            recovery_record: None,
+            recovery_volumes: None,
+        }),
+        ..CreateOptions::default()
+    };
+    let mut sets = vec![
+        (
+            "a.zip".to_owned(),
+            place.tree(),
+            wide(CreateFormat::Zip, VolumeKind::Native),
+        ),
+        ("a.zip".into(), place.tree(), numbered(CreateFormat::Zip)),
+        ("a.7z".into(), place.tree(), numbered(seven)),
+        ("a.tar".into(), place.tree(), numbered(tar(None))),
+        ("a.cab".into(), small(), numbered(CreateFormat::Cab)),
+        (
+            "a.wim".into(),
+            place.tree(),
+            numbered(CreateFormat::Wim(WimWriteOptions::default())),
+        ),
+        ("a.rar".into(), place.tree(), rar(RarVersion::Rar5)),
+        ("b.rar".into(), place.tree(), rar(RarVersion::Rar4)),
+    ];
+    for format in StreamFormat::ALL {
+        let Some(create) = CreateFormat::stream(format) else {
+            continue;
+        };
+        let suffix = format.extension();
+        sets.push((format!("small.bin.{suffix}"), small(), numbered(create)));
+        let compressed = numbered(tar(Some(format)));
+        if compressed.volumes_problem().is_none() {
+            sets.push((format!("a.tar.{suffix}"), place.tree(), compressed));
+        }
+    }
+    sets
+}
+
+/// A set can need only one part. That part is the archive, whose format some
+/// files say only by their name, before the number of the part.
+#[test]
+fn a_set_of_one_part_opens_and_can_be_changed() {
+    let place = Place::new();
+    let mut formats = 0;
+    for set in one_part_of_each(&place) {
+        let (name, inputs, options) = &set;
+        let limits = StreamLimits::user_started();
+        let cancel = CancellationToken::new();
+        let created = create_and_open_archive(
+            inputs,
+            &place.out().join(name),
+            options,
+            None,
+            &limits,
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap_or_else(|error| panic!("{name}: {error}"));
+        created
+            .snapshot
+            .unwrap_or_else(|reason| panic!("{name}, new: {reason}"));
+        let path = created
+            .report
+            .file_to_open(&place.out().join(name))
+            .to_owned();
+        let open = || {
+            open_archive(
+                &path,
+                &FilenamePolicy::default(),
+                &ArchiveLimits::default(),
+                &cancel,
+            )
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+        };
+        let snapshot = open();
+        tests_clean(&snapshot, name);
+        let files = |snapshot: &ArchiveSnapshot| {
+            let files = snapshot.entries.iter().filter(|entry| !entry.is_directory);
+            files.count()
+        };
+        assert_eq!(files(&snapshot), created.report.files, "{name}");
+        let out = place.0.join("extracted");
+        extract_archive(
+            &snapshot,
+            &ExtractionSelection::All,
+            &out,
+            &ExtractionLimits::default(),
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap();
+        if name.starts_with("small.bin") || name == "a.cab" {
+            assert_eq!(
+                fs::read(out.join("small.bin")).unwrap(),
+                noise(6, 9_000),
+                "{name}"
+            );
+        } else {
+            assert_eq!(largest_in(&out), 200_000, "{name}");
+        }
+        fs::remove_dir_all(&out).unwrap();
+
+        // It is one file, so a change is saved over it.
+        let changes = snapshot
+            .capabilities()
+            .supports(ArchiveCapability::ReplaceArchive);
+        let writes = matches!(
+            options.format,
+            CreateFormat::Zip
+                | CreateFormat::SevenZip(_)
+                | CreateFormat::Tar(_)
+                | CreateFormat::Wim(_)
+                | CreateFormat::Rar(_)
+        );
+        assert_eq!(changes, writes, "{name}");
+        if changes {
+            let removed = snapshot
+                .entries
+                .iter()
+                .filter(|entry| entry.name.display.ends_with("noise.bin"))
+                .map(|entry| entry.id)
+                .collect();
+            let staged = StagedFiles::new();
+            let saved = save_archive(
+                &snapshot,
+                super::add_files::no_edits(&removed, &staged),
+                SaveTarget::ReplaceSource,
+                &limits,
+                &cancel,
+            )
+            .unwrap_or_else(|error| panic!("{name}, saved: {error}"));
+            assert_eq!(saved.snapshot.path(), path, "{name}");
+            drop(saved);
+            let again = open();
+            tests_clean(&again, name);
+            assert_eq!(files(&again), created.report.files - 1, "{name}");
+        }
+        drop(snapshot);
+        formats += 1;
+        clear(&place);
+    }
+    assert!(formats > 20, "{formats}");
+}
+
+/// Linux gives a file on FAT or exFAT another inode number once it has
+/// forgotten the first one, which it does with closed files when memory is
+/// short. A set is written, checked, published, opened and read all the same.
+#[test]
+fn a_file_that_gets_another_identity_while_it_is_closed_is_still_the_same() {
+    use super::super::source::FORGOTTEN;
+    struct Forgetting;
+    impl Drop for Forgetting {
+        fn drop(&mut self) {
+            FORGOTTEN.set(None);
+        }
+    }
+    let forget = || FORGOTTEN.set(FORGOTTEN.get().map(|times| times + 1));
+    let place = Place::new();
+    for set in every_set(&place) {
+        let (name, inputs, options) = &set;
+        FORGOTTEN.set(Some(1));
+        let _forgetting = Forgetting;
+        let mut last = None;
+        let created = create_and_open_archive(
+            inputs,
+            &place.out().join(name),
+            options,
+            None,
+            &StreamLimits::user_started(),
+            &CancellationToken::new(),
+            &mut |at| {
+                if last.replace(at.phase) != Some(at.phase) {
+                    forget();
+                }
+            },
+        )
+        .unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert!(created.report.volumes.len() > 2, "{name}");
+        let snapshot = open_archive(
+            &created.report.volumes[0],
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        tests_clean(&snapshot, name);
+        drop(snapshot);
+        clear(&place);
+    }
+}
+
+/// The same for the reader of a set with more files than it keeps open, and
+/// for the one that was opened first. Another file with that length and time
+/// is found out.
+#[test]
+fn the_files_of_a_long_set_are_known_again_after_they_were_closed() {
+    use super::super::source::{FORGOTTEN, MAX_OPEN_PARTS};
+    let place = Place::new();
+    let inputs = place.file("n.bin", &noise(3, 40 * PART as usize));
+    let split = options(CreateFormat::Zip, VolumeKind::Native);
+    let created = create(&inputs, &place.out().join("a.zip"), &split, None).unwrap();
+    let volumes = created.report.volumes.clone();
+    drop(created);
+    assert!(volumes.len() > MAX_OPEN_PARTS + 1);
+    FORGOTTEN.set(Some(1));
+    let snapshot = open_archive(
+        &volumes[0],
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let test = || {
+        test_archive(
+            &snapshot,
+            &BTreeSet::new(),
+            IntegrityMode::Test,
+            &StreamLimits::user_started(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+    };
+    assert_eq!(test().unwrap().damaged, 0);
+    FORGOTTEN.set(Some(2));
+    let known = test();
+    let changed = &volumes[1];
+    let time = fs::metadata(changed).unwrap().modified().unwrap();
+    let mut bytes = fs::read(changed).unwrap();
+    bytes[5] ^= 1;
+    fs::remove_file(changed).unwrap();
+    fs::write(changed, bytes).unwrap();
+    let file = fs::File::options().write(true).open(changed).unwrap();
+    file.set_modified(time).unwrap();
+    FORGOTTEN.set(Some(3));
+    let other = test();
+    FORGOTTEN.set(None);
+    assert_eq!(known.unwrap().damaged, 0);
+    assert!(matches!(other, Err(ArchiveError::SourceChanged)), "{other:?}");
+}

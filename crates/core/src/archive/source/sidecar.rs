@@ -146,6 +146,15 @@ pub struct FileKey {
     id: arcforge_platform_fs::FileIdentity,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How often the system forgot the numbers of the files on this thread, as
+    /// Linux does on FAT: each file has another identity after it. `None`
+    /// for a volume that keeps them.
+    pub(in crate::archive) static FORGOTTEN: std::cell::Cell<Option<u64>> =
+        const { std::cell::Cell::new(None) };
+}
+
 impl FileKey {
     /// The identity of a file or folder with this device and inode.
     #[cfg(unix)]
@@ -165,9 +174,13 @@ impl FileKey {
         {
             use std::os::unix::fs::MetadataExt as _;
             let metadata = file.metadata()?;
+            #[cfg(test)]
+            let forgotten = FORGOTTEN.get().unwrap_or(0);
+            #[cfg(not(test))]
+            let forgotten = 0;
             Ok(Self {
                 device: metadata.dev(),
-                inode: metadata.ino(),
+                inode: metadata.ino().wrapping_add(forgotten),
             })
         }
         #[cfg(windows)]
@@ -284,7 +297,12 @@ impl SidecarSeal {
     /// Whether `found`, the seal of the open `file`, is this file with the
     /// same data ([`Evidence::admits`]).
     fn admits(&self, found: &Self, file: &std::fs::File) -> bool {
-        self.key == found.key && self.evidence.admits(file, found.evidence.stamp())
+        let current = found.evidence.stamp();
+        if self.key == found.key {
+            self.evidence.admits(file, current)
+        } else {
+            self.evidence.recognizes(file, current)
+        }
     }
 }
 

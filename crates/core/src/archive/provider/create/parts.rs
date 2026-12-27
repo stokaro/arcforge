@@ -28,8 +28,9 @@ use super::super::super::creation::parts::{
 use super::super::super::creation::volumes::most_split_zip_volumes;
 use super::super::super::source::{ReadSource, group_digits, split_zip};
 use super::super::headers::{u16_at, u32_at, u64_at};
-use super::records::{PADDING_FIELD, Sink, needs_zip64};
+use super::records::{Sink, needs_zip64};
 use super::*;
+use crate::archive::zip_metadata::policy::PADDING_FIELD;
 
 const LOCAL: &[u8; 4] = b"PK\x03\x04";
 const DESCRIPTOR: &[u8; 4] = b"PK\x07\x08";

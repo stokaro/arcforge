@@ -20,6 +20,7 @@ use std::time::SystemTime;
 use sha2::{Digest, Sha256};
 
 use super::ArchiveError;
+use super::source::FileKey;
 
 /// How many times data was written to one file, as its volume counts it.
 /// Only counts of the same file can be compared.
@@ -236,6 +237,20 @@ impl Evidence {
         &self.stamp
     }
 
+    /// Whether the open `file`, now with the stamp `current`, is the same one
+    /// although it has another identity, which its volume may give it when it
+    /// is opened again.
+    pub(in crate::archive) fn recognizes(&self, file: &File, current: &SourceStamp) -> bool {
+        !keeps_identity(file)
+            && self.stamp.len == current.len
+            && match (self.stamp.modified, current.modified) {
+                (Some(known), Some(found)) => near(known, found),
+                (known, found) => known == found,
+            }
+            && self.ends.is_some()
+            && ends(file, current.len) == self.ends
+    }
+
     /// Whether the open `file`, now with the stamp `current`, still has the
     /// data it had. The caller checks the file's identity.
     pub(in crate::archive) fn admits(&self, file: &File, current: &SourceStamp) -> bool {
@@ -244,6 +259,14 @@ impl Evidence {
                 && self.ends.is_some()
                 && ends(file, current.len) == self.ends)
     }
+}
+
+/// Whether two times of one file can be the same: FAT keeps a time to two
+/// seconds, and the system knows it better until it forgets the file.
+fn near(one: SystemTime, other: SystemTime) -> bool {
+    one.duration_since(other)
+        .unwrap_or_else(|earlier| earlier.duration())
+        <= std::time::Duration::from_secs(2)
 }
 
 /// What recognizes a file that is not held open and may have no lasting
@@ -272,13 +295,6 @@ impl Likeness {
     /// to 64 KiB, and was written at the same time. FAT keeps that time to
     /// two seconds.
     pub(in crate::archive) fn is(&self, file: &File) -> bool {
-        const COARSE: std::time::Duration = std::time::Duration::from_secs(2);
-        let near = |found: SystemTime, known: SystemTime| {
-            found
-                .duration_since(known)
-                .unwrap_or_else(|earlier| earlier.duration())
-                <= COARSE
-        };
         Self::of(file).is_some_and(|found| {
             found.len == self.len
                 && found.ends == self.ends
@@ -287,6 +303,56 @@ impl Likeness {
                     (found, known) => found == known,
                 }
         })
+    }
+}
+
+/// What finds a file again that was closed meanwhile: its identity, or on a
+/// volume that does not keep one, what the file holds.
+#[derive(Clone, Debug)]
+pub(in crate::archive) struct FileMark {
+    key: FileKey,
+    likeness: Option<Likeness>,
+}
+
+impl FileMark {
+    /// Take it from the handle that wrote the file, once it is complete.
+    pub(in crate::archive) fn of(file: &File) -> Result<Self, ArchiveError> {
+        let likeness = if keeps_identity(file) {
+            None
+        } else {
+            Likeness::of(file)
+        };
+        Ok(Self {
+            key: FileKey::of(file)?,
+            likeness,
+        })
+    }
+
+    /// Whether the open `file` is the one this was taken of.
+    pub(in crate::archive) fn is(&self, file: &File) -> Result<bool, ArchiveError> {
+        Ok(FileKey::of(file)? == self.key
+            || self
+                .likeness
+                .as_ref()
+                .is_some_and(|likeness| likeness.is(file)))
+    }
+}
+
+/// Whether a file on the volume of `file` has the same identity each time it
+/// is opened. Linux makes up the inode numbers of FAT and exFAT, and of some
+/// files of FUSE and SMB, and forgets them when it needs the memory of files
+/// that are closed. The next open gives the file another number.
+pub(in crate::archive) fn keeps_identity(file: &File) -> bool {
+    #[cfg(test)]
+    if super::source::FORGOTTEN.get().is_some() {
+        return false;
+    }
+    #[cfg(target_os = "linux")]
+    return super::network_flush::keeps_inode_numbers(file);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = file;
+        true
     }
 }
 
@@ -329,6 +395,11 @@ impl KeptStamp {
             kept.stamp = current.clone();
         }
         admitted
+    }
+
+    /// [`Evidence::recognizes`].
+    pub(in crate::archive) fn recognizes(&self, file: &File, current: &SourceStamp) -> bool {
+        self.lock().recognizes(file, current)
     }
 
     pub(in crate::archive) fn refresh(&self, current: SourceStamp) {

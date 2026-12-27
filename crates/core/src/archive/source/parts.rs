@@ -390,7 +390,7 @@ impl PartFile {
             Origin::Selected => {
                 let host =
                     HostFile::open_selected(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
-                if host.key()? != self.key {
+                if host.key()? != self.key && !self.stamp.recognizes(&host.file, &host.stamp()) {
                     return Err(ArchiveError::SourceChanged);
                 }
                 Arc::new(host)

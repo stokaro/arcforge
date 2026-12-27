@@ -142,6 +142,17 @@ pub(super) fn is_smb(file: &std::fs::File) -> bool {
     rustix::fs::fstatfs(file).is_ok_and(|volume| smb_volume(volume.f_type as u32))
 }
 
+/// Whether the inode number of `file` is stored on its volume, or found by a
+/// rule, and not made up when the file is opened.
+#[cfg(target_os = "linux")]
+pub(super) fn keeps_inode_numbers(file: &std::fs::File) -> bool {
+    const FUSE_SUPER_MAGIC: u32 = 0x6573_5546;
+    rustix::fs::fstatfs(file).is_ok_and(|volume| {
+        let kind = volume.f_type as u32;
+        !fat_volume(kind) && !smb_volume(kind) && kind != FUSE_SUPER_MAGIC
+    })
+}
+
 #[cfg(any(target_os = "linux", test))]
 const fn smb_volume(kind: u32) -> bool {
     const SMB_SUPER_MAGIC: u32 = 0x517b;

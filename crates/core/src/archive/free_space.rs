@@ -221,16 +221,35 @@ impl<F> SpaceChecked<F> {
     }
 }
 
-impl<F: Write + OnVolume> Write for SpaceChecked<F> {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+impl<F: OnVolume> SpaceChecked<F> {
+    /// Write `length` bytes with `write` when they leave the reserve free.
+    pub(crate) fn write_with(
+        &mut self,
+        length: usize,
+        write: impl FnOnce(&mut F) -> io::Result<usize>,
+    ) -> io::Result<usize> {
+        self.check(length)?;
+        let written = write(&mut self.file)?;
+        self.unchecked = self.unchecked.saturating_add(written as u64);
+        Ok(written)
+    }
+
+    fn check(&mut self, length: usize) -> io::Result<()> {
         if self.unchecked >= CHECK_INTERVAL {
             self.unchecked = 0;
             if let Some(space) = volume_space(&self.file)
-                && space.available < space.reserve.saturating_add(bytes.len() as u64)
+                && space.available < space.reserve.saturating_add(length as u64)
             {
                 return Err(io::Error::other(space.shortage(None)));
             }
         }
+        Ok(())
+    }
+}
+
+impl<F: Write + OnVolume> Write for SpaceChecked<F> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.check(bytes.len())?;
         #[cfg(test)]
         let bytes = match test_space::WRITE_LEFT.get() {
             Some(0) if !bytes.is_empty() => {

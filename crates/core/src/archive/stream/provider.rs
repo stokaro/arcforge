@@ -266,9 +266,7 @@ impl StreamProvider {
             count: head.len() as u64,
             meter: &meter,
         };
-        let name = set
-            .as_ref()
-            .map_or_else(|| path.clone(), |_| split::joined_name(&path))
+        let name = split::joined_name(&path)
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();

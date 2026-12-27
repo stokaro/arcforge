@@ -51,7 +51,7 @@ use super::super::provider::{StagingZip, VerifiedFile, check_zip_destination, ve
 use super::super::registry::{
     ArchivePlacement, ArchiveProvider, ProviderSource, hold_published, snapshot_id,
 };
-use super::super::source::{FileKey, SidecarAccess};
+use super::super::stamp::FileMark;
 use super::super::write_budget::WriteBudget;
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot,
@@ -722,7 +722,7 @@ fn create_single(
 struct StagedVolume {
     name: PathBuf,
     writing: Option<File>,
-    key: Option<FileKey>,
+    mark: Option<FileMark>,
     length: Option<u64>,
 }
 
@@ -755,7 +755,7 @@ impl StageSink<'_, '_> {
         self.volumes.push(StagedVolume {
             name,
             writing: Some(writing),
-            key: None,
+            mark: None,
             length: None,
         });
         Ok(GuardedVolume {
@@ -786,8 +786,8 @@ impl VolumeSink for StageSink<'_, '_> {
             ))?;
         volume.length = Some(len);
         if let Some(file) = volume.writing.take() {
-            volume.key = Some(
-                FileKey::of(&file).map_err(|error| rars::Error::from(self.shared.fail(error)))?,
+            volume.mark = Some(
+                FileMark::of(&file).map_err(|error| rars::Error::from(self.shared.fail(error)))?,
             );
         }
         Ok(())
@@ -955,10 +955,11 @@ fn create_volumes(
         cancel.check()?;
         let file = staging.open_named_to_sync(&volume.name)?;
         let length = file.metadata()?.len();
-        if volume.key.is_none()
-            || Some(FileKey::of(&file)?) != volume.key
-            || Some(length) != volume.length
-        {
+        let known = match &volume.mark {
+            Some(mark) => mark.is(&file)?,
+            None => false,
+        };
+        if !known || Some(length) != volume.length {
             return Err(ArchiveError::DestinationChanged);
         }
         crate::durable::sync_in_turn(&file, index + 1 == count)?;
@@ -970,7 +971,7 @@ fn create_volumes(
         if renamed.metadata()?.len() != length {
             return Err(ArchiveError::DestinationChanged);
         }
-        volume.key = Some(FileKey::of(&renamed)?);
+        volume.mark = Some(FileMark::of(&renamed)?);
     }
 
     sample.phase = CreatePhase::Verifying;
@@ -978,7 +979,7 @@ fn create_volumes(
     sample.bytes_done = 0;
     progress(sample);
     let first = staging.open_named(&names[0])?;
-    if Some(FileKey::of(&first)?) != staged[0].key {
+    if !matches!(&staged[0].mark, Some(mark) if mark.is(&first)?) {
         return Err(ArchiveError::DestinationChanged);
     }
     verify_set(
@@ -996,10 +997,10 @@ fn create_volumes(
         },
     )?;
 
-    let mut linked: Vec<(PathBuf, FileKey)> = staged
+    let mut linked: Vec<(PathBuf, FileMark)> = staged
         .iter()
         .zip(&names)
-        .filter_map(|(volume, name)| Some((name.clone(), volume.key?)))
+        .filter_map(|(volume, name)| Some((name.clone(), volume.mark.clone()?)))
         .collect();
     let mut recovery_names = Vec::new();
     if let Some(recovery) = options.recovery_volumes {
@@ -1010,10 +1011,10 @@ fn create_volumes(
             super::recovery::recovery_volume_names(&names[0], count).ok_or_else(|| {
                 ArchiveError::InvalidDestination("the set's recovery volumes have no names".into())
             })?;
-        let volumes: Vec<(PathBuf, FileKey, u64)> = staged
+        let volumes: Vec<(PathBuf, FileMark, u64)> = staged
             .iter()
             .zip(&names)
-            .filter_map(|(volume, name)| Some((name.clone(), volume.key?, volume.length?)))
+            .filter_map(|(volume, name)| Some((name.clone(), volume.mark.clone()?, volume.length?)))
             .collect();
         sample.phase = CreatePhase::RecoveryVolumes;
         sample.entries_done = 0;

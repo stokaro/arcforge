@@ -506,9 +506,7 @@ pub(super) fn open(
         Some(set) => (SourceFile::set(set), Stamp::of_set(set)),
         None => (pinned.try_clone()?.into(), Stamp::of(&pinned)?),
     };
-    let name = set
-        .as_ref()
-        .map_or_else(|| path.clone(), |_| split::joined_name(&path));
+    let name = split::joined_name(&path);
     let (head, outer_format) = container(&mut file, &name, &meter)?;
     let walk = WalkBudget {
         max_metadata: limits.max_metadata_bytes,

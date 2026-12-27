@@ -19,7 +19,7 @@ use super::super::clock::local_zone;
 use super::super::destination::{DestinationParent, directory_identity};
 use super::super::folder::{self, StageHome};
 use super::super::free_space::SpaceChecked;
-use super::super::source::FileKey;
+use super::super::stamp::FileMark;
 #[cfg(test)]
 use super::super::temporary::crash;
 use super::super::temporary::{SaveJournal, journal_session};
@@ -2519,14 +2519,14 @@ impl<'a> StagingZip<'a> {
         self.cleanup.path().join(name)
     }
 
-    /// Give the staged file `name`, whose identity is `staged`, the name
+    /// Give the staged file `name`, which `staged` recognizes, the name
     /// `leaf` in the destination's folder, never replacing a file there:
     /// see [`publish`] for how.
     pub(in crate::archive) fn publish_named(
         &self,
         name: &Path,
         leaf: &Path,
-        staged: FileKey,
+        staged: &FileMark,
     ) -> Result<Published, ArchiveError> {
         plain_staged_name(name)?;
         self.verify()?;
@@ -2544,7 +2544,7 @@ impl<'a> StagingZip<'a> {
     /// if it is still the same by its length, time and data.
     pub(in crate::archive) fn publish_all(
         &self,
-        files: &[(PathBuf, FileKey)],
+        files: &[(PathBuf, FileMark)],
     ) -> Result<Vec<Published>, ArchiveError> {
         let target = self.cleanup.target;
         let names: Vec<(&Path, &Path)> = files
@@ -2565,8 +2565,8 @@ impl<'a> StagingZip<'a> {
         }
         let mut published: Vec<Published> = Vec::with_capacity(files.len());
         let mut held = 0;
-        for (name, key) in files {
-            match self.publish_named(name, name, *key) {
+        for (name, mark) in files {
+            match self.publish_named(name, name, mark) {
                 Ok(mut file) => {
                     if file.holds_handle() {
                         if held < MAX_HELD_PUBLICATIONS {
@@ -2798,9 +2798,9 @@ impl<'a> StagingZip<'a> {
     pub(in crate::archive) fn publish(&self, staged: &Handle) -> Result<Published, ArchiveError> {
         let target = self.cleanup.target;
         self.mark_verified()?;
-        let key = FileKey::of(staged.as_file())?;
+        let mark = FileMark::of(staged.as_file())?;
         self.verify()?;
-        self.place(Path::new(STAGED_FILE), Path::new(&target.leaf), key)
+        self.place(Path::new(STAGED_FILE), Path::new(&target.leaf), &mark)
             .map_err(|error| match error {
                 ArchiveError::DestinationExists(_) => target.exists_error(),
                 error => error,

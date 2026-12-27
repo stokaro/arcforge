@@ -16,6 +16,7 @@ use super::super::representation::UTF8_FLAG;
 use super::super::rewrite::{CentralFields, archive_footer, write_central};
 use super::compress::{Compressor, Deflated, method_id};
 use crate::archive::zip_metadata::EntryTime;
+use crate::archive::zip_metadata::policy::PADDING_FIELD;
 use crate::archive::{
     ArchiveError, ArchivePassword, CreateCompression, MAX_CLASSIC_FILE_BYTES, ZipSizeMode,
 };
@@ -26,10 +27,9 @@ const END_MARKER: u16 = 1 << 1;
 const DESCRIBED: u16 = 1 << 3;
 /// The version of the format that ZIP64 needs.
 const ZIP64_VERSION: u16 = 45;
-/// The fields of an entry that has two sizes in a ZIP64 field, or room for
-/// one.
+/// The field with the two sizes of an entry that needs it, or a
+/// [`PADDING_FIELD`] in its place.
 const ZIP64_FIELD: u16 = 1;
-pub(super) const PADDING_FIELD: u16 = 0xa11e;
 const SIZES_LENGTH: usize = 16;
 
 /// Where the records go.
@@ -53,6 +53,11 @@ pub(super) trait Sink: Write {
     fn end_entry(&mut self) -> io::Result<()> {
         Ok(())
     }
+
+    /// Records that start at `start` with `head` are complete, and their last
+    /// byte is the last one that was written. A sink that can look again
+    /// checks both ends of them when it is flushed.
+    fn remember(&mut self, _start: u64, _head: &[u8]) {}
 }
 
 /// A writer that takes the records in order and nothing else.
@@ -147,6 +152,11 @@ impl<S: Sink> EntryWriter<S> {
 
     pub(super) fn entries(&self) -> u64 {
         self.entries
+    }
+
+    #[cfg(test)]
+    pub(super) fn at(&self) -> u64 {
+        self.at
     }
 
     /// Whether an entry was given up after its first byte was written.
@@ -253,8 +263,15 @@ impl<S: Sink> EntryWriter<S> {
         if !self.allow_zip64 && footer.len() > 22 + comment.len() {
             return Err(needs_zip64());
         }
+        let start = self.at;
         self.put(&directory)?;
         self.put(&footer)?;
+        let head = if directory.is_empty() {
+            &footer
+        } else {
+            &directory[..46]
+        };
+        self.sink.remember(start, head);
         self.sink.flush()?;
         let written = WrittenZip {
             length: self.at,
@@ -530,8 +547,9 @@ impl<S: Sink> EntryOutput<'_, S> {
         if !self.head.allow_zip64 && data.needs_zip64() {
             return Err(needs_zip64());
         }
+        let mut header = Vec::new();
         if !self.started && !self.described() {
-            let header = self.head.local(LocalSizes::Known { data, room: false })?;
+            header = self.head.local(LocalSizes::Known { data, room: false })?;
             self.writer.unfinished = Some(self.start);
             self.writer.put(&header)?;
             self.writer.put(&self.held)?;
@@ -543,7 +561,7 @@ impl<S: Sink> EntryOutput<'_, S> {
                 let descriptor = self.head.descriptor(data);
                 self.writer.put(&descriptor)?;
             } else {
-                let header = self.head.local(LocalSizes::Known { data, room: true })?;
+                header = self.head.local(LocalSizes::Known { data, room: true })?;
                 self.writer.sink.patch(self.start, &header)?;
             }
         }
@@ -551,6 +569,7 @@ impl<S: Sink> EntryOutput<'_, S> {
         let described = self.described();
         self.head
             .write_central(&mut self.writer.directory, data, self.start, described)?;
+        self.writer.sink.remember(self.start, &header);
         self.writer.entries += 1;
         self.writer.unfinished = None;
         Ok(data)

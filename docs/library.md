@@ -284,9 +284,14 @@ fn download(names: &[&str], file: &mut File) -> arcforge_sdk::Result<u64> {
 - **Equal output.** The same calls give the same bytes, unless there is a
   password. An entry without a time gets 1 January 1980. The local time that a ZIP
   records depends on the time zone of the computer.
+- **The file.** It has to be empty, and one that was opened to append is refused.
+  The writer does not use the position of the file, so a clone can read from it
+  meanwhile, but nothing else may write to it.
 - **The end.** `finish` writes the list of the entries. It neither reads the ZIP
-  back nor syncs it: `Archive::test` and `File::sync_all` do. A file is a ZIP only
-  after `finish` succeeded.
+  back nor syncs it: `Archive::test` and `File::sync_all` do. When the file is open
+  for reading too, `finish` looks at the header and the last bytes of each entry
+  again, which finds a program that wrote over them. A file is a ZIP only after
+  `finish` succeeded.
 
 ## Read-only folder index
 
