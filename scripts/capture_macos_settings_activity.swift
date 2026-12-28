@@ -4978,7 +4978,10 @@ func captureAppStorePurchases() throws {
     try require(!said("waits for an approval"), "Waiting for a parent must not leave a pending status")
     try store("approve \(upgrade)")
     _ = try awaitState("The approval did not arrive", timeout: 30) {
-        said("Bought") && button(upgradeButton) == nil && button("Start 14-day Trial") == nil ? true : nil
+        // The Pro and Ultimate cards must both be owned. Missing prices can
+        // also hide the upgrade button without granting Ultimate.
+        let bought = levels().map(texts)?.filter { $0.contains("Bought") }.count
+        return bought == 2 && button(upgradeButton) == nil && button("Start 14-day Trial") == nil ? true : nil
     }
     try store("approval off")
     try require(!said("waits for an approval"), "The window still asks for approval after it arrived")
