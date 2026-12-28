@@ -451,10 +451,15 @@ impl Source {
 }
 
 impl IDropSource_Impl for Source_Impl {
-    fn QueryContinueDrag(&self, escape: BOOL, _: MODIFIERKEYS_FLAGS) -> HRESULT {
-        if escape.as_bool() || key_down(VK_ESCAPE) {
+    fn QueryContinueDrag(&self, escape: BOOL, keys: MODIFIERKEYS_FLAGS) -> HRESULT {
+        use windows_api::Win32::System::SystemServices::MK_LBUTTON;
+
+        // Once OLE has captured the drag, use the logical button state
+        // from the event it is processing. A second asynchronous read can
+        // belong to a later gesture and miss the only release callback.
+        if escape.as_bool() {
             DRAGDROP_S_CANCEL
-        } else if primary_down() {
+        } else if keys.contains(MK_LBUTTON) {
             S_OK
         } else if over_explorer() {
             #[cfg(feature = "native-capture")]
@@ -1347,6 +1352,27 @@ mod tests {
             wants_frame: Rc::new(|| false),
         }
         .into()
+    }
+
+    #[test]
+    fn ole_button_state_keeps_the_offer_private_while_held_and_escape_cancels() {
+        use windows_api::Win32::System::SystemServices::{MK_CONTROL, MK_LBUTTON};
+
+        let released = Rc::new(Cell::new(None));
+        let source: IDropSource = Source::new(released.clone(), null_mut()).into();
+        // SAFETY: The source is local to this thread. Drive its callbacks
+        // with recorded OLE flags, independently of the real desktop.
+        unsafe {
+            assert_eq!(
+                source.QueryContinueDrag(false, MK_LBUTTON | MK_CONTROL),
+                S_OK
+            );
+            assert_eq!(
+                source.QueryContinueDrag(true, MK_CONTROL),
+                DRAGDROP_S_CANCEL
+            );
+        }
+        assert!(released.get().is_none());
     }
 
     #[test]
