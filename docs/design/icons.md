@@ -1,7 +1,7 @@
 # Application and document icons
 
 This note collects the platform rules, the concept and the image prompts for
-the icons of ArcForge, ArcForge Unpacker Free and the archive files they open.
+the icons of ArcForge, ArcForge Unpacker and the archive files they open.
 The owner chose the curled orange pangolin on December 20, 2026. See the [brand guide](../../assets/brand/README.md) for the approved first edition, its companion and document family, reusable website assets and generation instructions. Work and acceptance criteria are tracked in
 [#863](https://github.com/stokaro/arcforge/issues/863).
 
@@ -138,7 +138,7 @@ The existing arch and ingot are a baseline. The new design should make
 compression and extraction visible in one gesture. Keep the identity
 legible when the system removes color or reduces the icon to a few pixels.
 The arc, color and industrial finish are useful points of continuity.
-On December 20, 2026 the owner confirmed the orange Curl for ArcForge, the teal Curl for Unpacker Free and document icons by format. The square Breeze icons are an optional KDE theme.
+On December 20, 2026 the owner confirmed the orange Curl for ArcForge, the teal Curl for Unpacker and document icons by format. The square Breeze icons are an optional KDE theme.
 
 ### Windows File Explorer
 
@@ -165,9 +165,9 @@ A new mark means new store icons and a new DMG background as well; the
 production work in #863 covers them. Store screenshots show the app window
 and stay valid.
 
-### ArcForge Unpacker Free
+### ArcForge Unpacker
 
-Keep the same mechanism but change how far it opens for Unpacker Free.
+Keep the same mechanism but change how far it opens for Unpacker.
 The editions must remain distinct under a common tint. Color is an
 additional cue. The current blue and teal are optional.
 
@@ -351,7 +351,7 @@ icon of it.
 The symbolic icon is the mark in one flat color, drawn from the SVG; no image
 generation is needed.
 
-### P4. ArcForge Unpacker Free
+### P4. ArcForge Unpacker
 
 Repeat P1, P2 and P3 with this line added:
 

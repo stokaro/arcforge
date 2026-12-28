@@ -511,13 +511,7 @@ impl ArchiveWorkspace {
     fn affected_row(&self, state: &State) -> Row {
         let preview = state.preview().filter(|preview| !preview.is_empty());
         let ready = preview.is_some() && self.can_use_filter();
-        let supports = |capability| {
-            ready
-                && self
-                    .document
-                    .as_ref()
-                    .is_some_and(|document| document.snapshot.capabilities().supports(capability))
-        };
+        let supports = |operation| ready && self.supports(operation);
         use arcforge_core::archive::ArchiveCapability;
         let in_archive = preview.is_some_and(|preview| preview.archive_entries() > 0);
         let rows = state.lines();

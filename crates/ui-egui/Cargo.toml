@@ -37,7 +37,7 @@ two-face = { version = "=0.5.2", default-features = false, features = ["syntect-
 unicode-segmentation = "=1.13.3"
 zeroize.workspace = true
 
-# ArcForge Unpacker Free has no ciphers and no LZMA and Zstandard code, so an
+# ArcForge Unpacker has no ciphers and no LZMA and Zstandard code, so an
 # encrypted PDF and a TIFF with these compressions have no preview there.
 [target.'cfg(not(arcforge_variant = "unpacker-free"))'.dependencies]
 uturis-pdf = { workspace = true, features = ["encryption"] }

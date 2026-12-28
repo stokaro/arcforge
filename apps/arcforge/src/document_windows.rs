@@ -219,6 +219,14 @@ impl DocumentDesktop {
         if self.queued.is_empty() {
             return;
         }
+        // A Finder open can arrive before StoreKit has read the on-device
+        // transactions. Keep the queue intact and let the window draw. A
+        // service failure must not block opening free formats indefinitely.
+        #[cfg(target_os = "macos")]
+        if !arcforge_store_macos::entitlements_ready() && self.started.elapsed() < STARTING {
+            context.request_repaint_after(Duration::from_millis(50));
+            return;
+        }
         let requests = std::mem::take(&mut self.queued);
         let in_window = requests
             .iter()
@@ -1285,7 +1293,7 @@ mod tests {
         assert!(!desktop.root_hidden);
     }
 
-    /// ArcForge Unpacker Free cannot change an archive.
+    /// ArcForge Unpacker cannot change an archive.
     #[cfg(not(arcforge_variant = "unpacker-free"))]
     mod minimized {
         use super::*;

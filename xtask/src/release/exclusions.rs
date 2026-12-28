@@ -1,4 +1,4 @@
-//! ArcForge Unpacker Free leaves code out when it is compiled, not behind a
+//! ArcForge Unpacker leaves code out when it is compiled, not behind a
 //! switch (#643): the RAR and 7-Zip readers, the codecs that only they and
 //! the writers use, and the ciphers of archives and PDF files. This check reads the
 //! application's dependency graph and its packaged executable and fails on
@@ -13,7 +13,7 @@ use super::Target;
 use crate::Result;
 use crate::variant::Variant;
 
-/// The packages ArcForge Unpacker Free must not link: the RAR and 7-Zip
+/// The packages ArcForge Unpacker must not link: the RAR and 7-Zip
 /// providers, the Apple, bzip2, xz, LZMA, LZ4 and Zstandard codecs, the cabinet
 /// codecs, the reader and writer of ASAR archives, the ciphers and key
 /// derivation of encrypted archives, and the SHA-3 backend used only by RPM.
@@ -79,7 +79,45 @@ const STORE_KEEPS: [(&str, &str); 6] = [
     ("zip", "zipcrypto"),
 ];
 
+/// Text that only code of the direct downloads holds: the installer of the
+/// command-line tool with its administrator question, the Spotlight
+/// importer, and the server and disk images of archive folders. The store
+/// editions offer none of it, and App Review forbids most of it (guidelines
+/// 2.4.5 (ii), (iii) and (v)), so its code must not be in them.
+const DIRECT_DOWNLOADS_ONLY: [&str; 5] = [
+    "with administrator privileges",
+    "/usr/local/bin",
+    "/usr/bin/mdimport",
+    "/usr/bin/hdiutil",
+    "--archive-folder-helper",
+];
+
+/// Fails when a store application has code of [`DIRECT_DOWNLOADS_ONLY`].
+fn check_direct_code(executable: &[u8], target: &Target) -> Result<()> {
+    let found: Vec<_> = DIRECT_DOWNLOADS_ONLY
+        .into_iter()
+        .filter(|text| {
+            executable
+                .windows(text.len())
+                .any(|part| part == text.as_bytes())
+        })
+        .collect();
+    if found.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "{} has code that only the direct downloads use: {}; {}",
+        target.gui,
+        found.join(", "),
+        target.rebuild()
+    )
+    .into())
+}
+
 pub(crate) fn check(root: &Path, bundle: &Path, target: &Target) -> Result<()> {
+    if target.variant.sandboxed() {
+        check_direct_code(&fs::read(bundle.join(&target.gui))?, target)?;
+    }
     if target.variant == Variant::AppStore {
         return check_store_ciphers(&fs::read(bundle.join(&target.gui))?, &target.gui);
     }
@@ -94,7 +132,7 @@ pub(crate) fn check(root: &Path, bundle: &Path, target: &Target) -> Result<()> {
             .collect();
         if !linked.is_empty() {
             return Err(format!(
-                "ArcForge Unpacker Free depends on {} for {triple}, which it leaves out; see docs/unpacker-free.md",
+                "ArcForge Unpacker depends on {} for {triple}, which it leaves out; see docs/unpacker.md",
                 linked.join(", ")
             )
             .into());
@@ -104,7 +142,7 @@ pub(crate) fn check(root: &Path, bundle: &Path, target: &Target) -> Result<()> {
     let found = excluded_code(&fs::read(&executable)?);
     if !found.is_empty() {
         return Err(format!(
-            "{} has code of {}, which ArcForge Unpacker Free leaves out; {}",
+            "{} has code of {}, which ArcForge Unpacker leaves out; {}",
             target.gui,
             found.join(", "),
             target.rebuild()
@@ -341,6 +379,32 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_store_application_without_direct_download_code_passes_and_each_trace_fails() -> Result<()>
+    {
+        let manifest = super::super::Manifest::load(&crate::workspace_root()?)?;
+        let target = manifest
+            .targets
+            .iter()
+            .find(|target| target.target == "aarch64-apple-darwin")
+            .ok_or("no 64-bit Arm macOS target")?;
+        for variant in [Variant::AppStore, Variant::UnpackerFree] {
+            let target = target.for_variant(variant)?;
+            check_direct_code(b"/usr/bin/open -R /usr/lib/libobjc.A.dylib", &target)?;
+            for text in DIRECT_DOWNLOADS_ONLY {
+                let executable = format!("\0before {text} after\0");
+                let error = check_direct_code(executable.as_bytes(), &target)
+                    .expect_err(text)
+                    .to_string();
+                assert!(
+                    error.contains(text) && error.contains(variant.name()),
+                    "{error}"
+                );
+            }
+        }
+        Ok(())
+    }
+
     /// The workspace's own graph: the unpacker links none of the excluded
     /// packages, the full application links them all.
     #[test]
@@ -358,7 +422,7 @@ mod tests {
         let unpacker = dependency_graph(&root, Variant::UnpackerFree, &target.target)?;
         for name in EXCLUDED {
             assert!(full.contains(name), "{name} in the full application");
-            assert!(!unpacker.contains(name), "{name} in ArcForge Unpacker Free");
+            assert!(!unpacker.contains(name), "{name} in ArcForge Unpacker");
         }
         for name in [
             "arcforge-zip",

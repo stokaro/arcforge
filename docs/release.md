@@ -5,7 +5,7 @@ ArcForge builds portable development archives for six primary native targets. Or
 ## macOS distribution channels
 
 The [owner's distribution decision](decisions/macos-distribution.md) has four
-macOS products: ArcForge and ArcForge Unpacker Free in the Mac App Store, the
+macOS products: ArcForge and ArcForge Unpacker in the Mac App Store, the
 paid direct download from the owner's site and the free GitHub build. The free
 build is the ad hoc signed artifact of the CI run, packaged as the
 [free variant](#free-variant). The release workflow signs both macOS targets of
@@ -19,7 +19,7 @@ The universal bundle uses the same edition as its two per-architecture inputs.
 The Mac App Store products are separate, explicitly selected build variants under
 [#571](https://github.com/stokaro/arcforge/issues/571): the
 [App Store variant](#app-store-variant) and the
-[Unpacker Free variant](#unpacker-free-variant). App Sandbox, store-only
+[Unpacker variant](#unpacker-variant). App Sandbox, store-only
 file-access changes and feature restrictions must not affect ordinary builds.
 The development packager builds ad hoc Store bundles. Signed submission packaging is tracked in [#636](https://github.com/stokaro/arcforge/issues/636).
 That flavor's Quick Look extension must carry no temporary exception and
@@ -67,7 +67,7 @@ macOS bundle ID.
 
 | Platform | Starting point for the published builds |
 | --- | --- |
-| macOS | [macOS 11](decisions/macos-dmg.md#minimum-macos) on Intel or Apple silicon. The [Shortcuts extension](#shortcuts-actions) requires macOS 15. |
+| macOS | [macOS 11](decisions/macos-dmg.md#minimum-macos) on Intel or Apple silicon. The [Shortcuts extension](#shortcuts-actions) requires macOS 15. The app from the Mac App Store needs macOS 12, because [its purchases](../crates/store-macos/README.md) do. |
 | Windows | [Windows 10 version 1809](#windows-installer) or later on x64 or ARM64. The desktop needs OpenGL 2.0. |
 | Linux | Use glibc 2.39 or later and libgcc on x86-64 or ARM64 for the portable builds. The desktop also needs X11 or Wayland, a graphics driver, GTK 4 and libadwaita for the helper. See [file panels](development.md#linux-native-file-panels-at-runtime) and [tested desktop sessions](verification/desktop-feasibility.md) for GNOME, Plasma and Openbox. |
 
@@ -375,7 +375,7 @@ signatures. The two checksum files also matched.
 | Product | Build jobs | ZIP entries | Bytes | SHA-256 of both product ZIPs |
 | --- | --- | ---: | ---: | --- |
 | ArcForge | [CI](https://github.com/stokaro/arcforge/actions/runs/49691844594/job/153067258522) · [packaging](https://github.com/stokaro/arcforge/actions/runs/49691844549/job/153067257158) | 200 | 72,657,632 | `d0c63b28c6d152c0c616f441c04dd7e1b57d1a404c82ab2e2c303911f3e1018f` |
-| Unpacker Free | [CI](https://github.com/stokaro/arcforge/actions/runs/49691844594/job/153067258436) · [packaging](https://github.com/stokaro/arcforge/actions/runs/49691844549/job/153067256762) | 196 | 47,971,653 | `6ea06331fe08bd7d83656b028a8f66bc122a3bfd11cf8bd3c4f167613b974300` |
+| Unpacker | [CI](https://github.com/stokaro/arcforge/actions/runs/49691844594/job/153067258436) · [packaging](https://github.com/stokaro/arcforge/actions/runs/49691844549/job/153067256762) | 196 | 47,971,653 | `6ea06331fe08bd7d83656b028a8f66bc122a3bfd11cf8bd3c4f167613b974300` |
 
 All four jobs checked out the clean test merge
 `b01ca857d4ea1e9fe9be93fd9cbeae6f2ccadbc3` (same tree as
@@ -390,33 +390,33 @@ in two fresh checkouts with `--target aarch64-apple-darwin` and the same
 `--variant app-store` or `--variant unpacker-free` in both. For the hosted
 jobs, verify each Actions artifact against its own digest and unpack it to
 a separate directory. These outer ZIPs differ in timestamps and, for
-Unpacker Free, entry order. In each directory, run `shasum -a 256 -c *.zip.sha256`
+Unpacker, entry order. In each directory, run `shasum -a 256 -c *.zip.sha256`
 and compare the enclosed product ZIP and sidecar with their counterparts
 using `cmp`. Each product ZIP also passed its entry CRC checks. This sample
 does not measure Intel or universal builds, distribution signatures,
 timestamp services or installer packages.
 
-### Unpacker Free variant
+### Unpacker variant
 
-`cargo xtask package --variant unpacker-free` builds ArcForge Unpacker Free
-([what it is](unpacker-free.md), [how it is built](decisions/build-variants.md#arcforge-unpacker-free))
+`cargo xtask package --variant unpacker-free` builds ArcForge Unpacker
+([what it is](unpacker.md), [how it is built](decisions/build-variants.md#arcforge-unpacker))
 into `dist-unpacker-free/`. Its root folder has the notices, the documents and
-`ArcForge Unpacker Free.app`, and nothing else:
+`ArcForge Unpacker.app`, and nothing else:
 
 - The application is the only executable. It has no CLI, inside or beside it,
   and no Quick Look extension.
 - Its Info.plist has the bundle ID `com.stokaro.arcforge.unpacker`, the name
-  ArcForge Unpacker Free, the icon `ArcForgeUnpackerFree` from
+  ArcForge Unpacker, the icon `ArcForgeUnpackerFree` from
   [`assets/brand/unpacker`](../assets/brand/unpacker), made by
   `python3 scripts/generate_app_icons.py --unpacker-only`, and the document types
   ZIP, TAR in gzip and Android packages as a viewer.
-- It is signed ad hoc with [Unpacker Free's sandbox entitlements](../release/app-store/ArcForgeUnpackerFree.entitlements).
+- It is signed ad hoc with [Unpacker's sandbox entitlements](../release/app-store/ArcForgeUnpackerFree.entitlements).
 - Packaging and `verify-package --variant unpacker-free` fail when the
   application's dependency graph or executable has code of a package or module
   it leaves out ([exclusions](../xtask/src/release/exclusions.rs)). Neither
   starts the application.
 
-The **Unpacker Free variant macOS ARM64** job packages and tests it on
+The **Unpacker variant macOS ARM64** job packages and tests it on
 pushes to main and on pull requests labeled `ci-screenshots`. Those pull
 requests also capture the packaged application's workspace and menus.
 
@@ -577,7 +577,7 @@ read-only temporary exception for `~/Library/Application Support/ArcForge`.
 executable's architectures, deployment target, system libraries and variant
 marker, and requires the three actions in the metadata; the signature check
 compares its entitlements with the committed file. The App Store variants and
-Unpacker Free have no Shortcuts extension, and signing them refuses a bundle
+Unpacker have no Shortcuts extension, and signing them refuses a bundle
 that has one ([decision](decisions/shortcuts.md)).
 
 ### Application icon
@@ -638,7 +638,7 @@ Mac App Store bundles continue to use Open With and the in-app commands.
 
 The [ArcForge brand assets](../assets/brand/README.md) supply a closed
 orange pangolin for the main application and an awake teal companion for
-ArcForge Unpacker Free. macOS uses the same bundle artwork in Finder,
+ArcForge Unpacker. macOS uses the same bundle artwork in Finder,
 the Dock and Cmd+Tab. Keep the layered Icon Composer sources, asset catalogs
 and ten ICNS representations in sync. The previous [Thaw and Crystal Clear
 captures](../screenshots/application-icon/README.md#thaw-in-finder-and-crystal-clear-while-running)

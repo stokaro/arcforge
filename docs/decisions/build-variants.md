@@ -3,15 +3,15 @@
 Status: the owner set the [four products](macos-distribution.md) on 11 December
 2026. The selection and the first two variants are
 [#633](https://github.com/stokaro/arcforge/issues/633), the free one is
-[#784](https://github.com/stokaro/arcforge/issues/784), ArcForge Unpacker Free is
+[#784](https://github.com/stokaro/arcforge/issues/784), ArcForge Unpacker is
 [#643](https://github.com/stokaro/arcforge/issues/643).
 
 | Variant | Product | State | What it leaves out |
 | --- | --- | --- | --- |
 | `full` (the default) | Local builds, Windows, Linux and the paid direct download for macOS | Built | Nothing |
-| `app-store` | ArcForge in the Mac App Store, paid | Development packages and native App Sandbox workflows verified. Signed candidate acceptance is in [#639](https://github.com/stokaro/arcforge/issues/639). | Only what Apple's rules or the sandbox forbid, see [its capabilities](../mac-app-store-capabilities.md) |
-| `free` | The macOS build on GitHub | Built | [The owner's list](macos-distribution.md#what-the-free-github-build-leaves-out), [in detail](#what-the-free-edition-has) |
-| `unpacker-free` | ArcForge Unpacker Free in the Mac App Store, free | Development packages and native ZIP and TAR.GZ workflows verified. Signed candidate acceptance is in [#643](https://github.com/stokaro/arcforge/issues/643). | All but opening and extracting ZIP and TAR in gzip, [in detail](../unpacker-free.md); [how](#arcforge-unpacker-free) |
+| `app-store` | ArcForge in the Mac App Store, with [three levels](levels.md) | Development packages and native App Sandbox workflows verified. Signed candidate acceptance is in [#639](https://github.com/stokaro/arcforge/issues/639). | Only what Apple's rules or the sandbox forbid, see [its capabilities](../mac-app-store-capabilities.md) |
+| `free` | The macOS build on GitHub | Built | All but [the free level](levels.md), [in detail](#what-the-free-edition-has) |
+| `unpacker-free` | ArcForge Unpacker in the Mac App Store, free | Development packages and native ZIP and TAR.GZ workflows verified. Signed candidate acceptance is in [#643](https://github.com/stokaro/arcforge/issues/643). | All but opening and extracting ZIP and TAR in gzip, [in detail](../unpacker-free.md); [how](#arcforge-unpacker) |
 
 ## One explicit input
 
@@ -35,7 +35,7 @@ Developer ID signatures has the free edition for macOS, and a signed set has the
 full one.
 
 `check`, `build` and `test` compile the whole workspace, except for
-`unpacker-free`; [its section](#arcforge-unpacker-free) says what they compile
+`unpacker-free`; [its section](#arcforge-unpacker) says what they compile
 there.
 
 ## A compiler cfg, not a Cargo feature
@@ -67,7 +67,7 @@ name `arcforge_variant`, because they would select a variant behind the option.
 
 ## What keeps the variants apart
 
-| What | Full | Free | App Store | Unpacker Free |
+| What | Full | Free | App Store | Unpacker |
 | --- | --- | --- | --- | --- |
 | Cargo output | The workspace's target folder | `free` inside it | `app-store` inside it | `unpacker-free` inside it |
 | Packages | `dist/` | `dist-free/` | `dist-app-store/` | `dist-unpacker-free/` |
@@ -76,15 +76,16 @@ name `arcforge_variant`, because they would select a variant behind the option.
 | `variant` in `BUILD-INFO.json` | `full` | `free` | `app-store` | `unpacker-free` |
 | `channel` in `BUILD-INFO.json` | `direct-download` on macOS, `github-release` on Windows and Linux | `github-release` | `mac-app-store` | `mac-app-store` |
 | Text in each macOS executable | `arcforge-build-variant=full;` | `arcforge-build-variant=free;` | `arcforge-build-variant=app-store;` | `arcforge-build-variant=unpacker-free;` |
-| Application | ArcForge.app, `com.stokaro.arcforge` | The same | The same | ArcForge Unpacker Free.app, `com.stokaro.arcforge.unpacker`, its own icon |
+| Application | ArcForge.app, `com.stokaro.arcforge` | The same | The same | ArcForge Unpacker.app, `com.stokaro.arcforge.unpacker`, its own icon |
 | In the bundle | The app, `afc` beside it and inside it, the Quick Look extension, the Spotlight importer, the Share extension, the Shortcuts actions | As the full one | The app and its Quick Look extension | The app alone |
 | About | Name and version | Also "Free edition" | Also "Mac App Store edition" | Name and version |
 | Signed entitlements | [Developer ID entitlements](../../release/developer-id) give the application and Quick Look extension their shared App Group. Ad-hoc development bundles use the Free entitlements. The Share extension has its [sandbox entitlement](../../crates/share-macos/ArcForgeShare.entitlements) in every signature, and the Shortcuts actions [theirs](../../crates/shortcuts-macos/ArcForgeShortcuts.entitlements). | The extension's [sandbox entitlements](../../crates/quicklook-macos/ArcForgeQuickLook.entitlements), and those of the Share extension and the Shortcuts actions | Exactly the files in [`release/app-store`](../../release/app-store) | The App Store application's [`ArcForgeUnpackerFree.entitlements`](../../release/app-store/ArcForgeUnpackerFree.entitlements) |
-| Folder of settings and cached files | `ArcForge` | `ArcForge` | `ArcForge`, in the container | `ArcForge Unpacker Free`, in its own container |
+| Oldest macOS | 11.0 | 11.0 | 12.0, for [its purchases](../../crates/store-macos/README.md) | 11.0 |
+| Folder of settings and cached files | `ArcForge` | `ArcForge` | `ArcForge`, in the container | `ArcForge Unpacker`, in its own container |
 
 The first three have the same bundle identifier, so macOS takes them for one
 application: installing one replaces another. The full and the free one also
-share their settings file. ArcForge Unpacker Free is another application with
+share their settings file. ArcForge Unpacker is another application with
 its own container, so it is installed beside any of them.
 
 Packaging reads the text back from every executable before it signs, and
@@ -120,8 +121,10 @@ has no CLI and a core with two readers. A difference goes to one of these places
   feature each command belongs to, and the workspace asks where it makes a
   command. A command that an edition leaves out has no menu item, toolbar button,
   shortcut or drop route, and is not shown disabled. The worker asks once more
-  before it runs a job. The variant is a field of the workspace, so one test run
-  asks for each of them. Do not spread `cfg` over the interface.
+  before it runs a job. The variant is asked together with the
+  [level](levels.md) of the user, which can change while the app runs, as one
+  `Edition`. A test gives the workspace any of them. Do not spread `cfg` over the
+  interface.
 - **Code that must be absent.** A `cfg` on the module or on the dependency. The
   Quick Look extension does this: its App Store build has no code that opens
   ArcForge ([`no_open_in_app.rs`](../../crates/quicklook-macos/src/macos/no_open_in_app.rs)).
@@ -153,12 +156,12 @@ window with its place in the menus and the editions that have it. The compiler
 refuses the table without a new command, and the test fails when the editions in
 it differ from what `edition.rs` says.
 
-## ArcForge Unpacker Free
+## ArcForge Unpacker
 
 The owner decided on 11 December 2026 that it goes to the store with the paid
 application, and that it opens and extracts unencrypted ZIP and TAR in gzip, with
 read-only browsing and previews, and nothing else. What it leaves out must not be
-in its binary. [What it opens and leaves out](../unpacker-free.md) is the user's
+in its binary. [What it opens and leaves out](../unpacker.md) is the user's
 side; this is how the build does it.
 
 | Part | How it is left out |
@@ -168,7 +171,7 @@ side; this is how the build does it.
 | Previews of TIFF pictures | `uturis-picture` is built without its features `tiff-lzma` and `tiff-zstd`. A TIFF with one of these compressions is not shown, and the preview says so. `crates/ui-egui/Cargo.toml` turns these features and `encryption` on for all other editions. |
 | Formats through another route | Detection keeps only the ZIP readers and a TAR archive's payload, so Open As, a nested archive and a renamed file reach the same two. A TAR without gzip and a gzip file without TAR are refused with the reason. |
 | Writers | The operations that create, change, convert or recover archives begin with `capabilities::require_creating()` or `require_editing()`. `BuildVariant::CURRENT` is a constant, so in this edition each returns an error at its first line, and the compiler leaves out what follows and every function only that code calls. `crates/core/src/lib.rs` allows the dead code this leaves. |
-| Commands | `EditionFeature::Creating`, `Editing` and `Passwords` are not in the edition, and `crates/ui-egui/src/edition.rs` maps each command to one. Outside the tests the workspace asks `BuildVariant::CURRENT`, a constant again, so the guards at the start of the interface's writing paths leave their code out too. Help has Create Archives with ArcForge, which opens [the documentation](../unpacker-free.md). |
+| Commands | `EditionFeature::Creating`, `Editing` and `Passwords` are not in the edition, and `crates/ui-egui/src/edition.rs` maps each command to one. Outside the tests the workspace asks `BuildVariant::CURRENT`, a constant again, so the guards at the start of the interface's writing paths leave their code out too. Help has Create Archives with ArcForge, which opens [the documentation](../unpacker.md). |
 | CLI and Quick Look extension | The release target packages the application alone. `Variant::has_quick_look_extension` controls the extension. The CLI creates and changes archives, and the extension previews a wider set of formats. |
 
 `cargo xtask build --variant unpacker-free` builds the application. `test` runs
@@ -186,22 +189,20 @@ the PDF preview links it for character maps.
 
 ## What the free edition has
 
-The owner's list names what is left out. This is what follows from it for each
-part of the window, with the cases that the list leaves open:
+It is the free [level](levels.md), without a store. This is what follows from it for each
+part of the window:
 
-| Part | In the free edition |
+| Part | In the free edition and in the free level |
 | --- | --- |
-| New Archive | ZIP, TAR with its compressions, and one file as gzip, XZ and the other single-file streams. RAR, 7z, CAB and WIM are not in the list of formats. **As small as possible** is a TAR with XZ, and **A backup that can be repaired** is off and says why. There is no page Parts, and the page Protection says that this edition writes archives without a password. |
-| An open RAR, 7z, WIM or ASAR | Read-only. The Information page of the inspector gives the reason, as for other read-only archives. Add, Delete, New Folder, Edit Comment, Save and Save As are off, as they are for those. |
-| An archive in several files | Opens from any of its files, and tests and extracts, in every format, RAR too. It is read-only, also a ZIP or TAR that the edition changes as one file. |
-| An open ZIP or TAR | Files and folders are added, also by a drop and by Paste, and deleted, with Undo, Redo, Save and Save As. Edit Comment, Filename Encoding, Convert Filenames to UTF-8 and Portable Cleanup stay. None of them is on the list: they store the names that the files have in another way, or remove files that another system does not need. |
-| New Folder | Stays, and the folder's name can be typed when it is created, as one step with it. Later it cannot be changed. |
-| Moving entries | Left out with renaming: Cut and Paste of entries, and a drag inside the archive. Copying with Option held stays, because it adds an entry. Edit > Cut stays for text fields. |
+| New Archive | ZIP, and TAR as it is, in gzip or in XZ. Other formats are not in the list. **As small as possible** is a TAR with XZ, and there is no **A backup that can be repaired**. There are no pages Protection and Parts. |
+| An open archive | Read-only: nothing is added, deleted, renamed, moved or saved, by a command, a shortcut, a drop or Paste. The menus and the toolbar do not have these commands. Copy, and a drag to Finder or another app, extract files and stay. |
+| An archive in several files, or with a password | Opens like any other, and the password can be remembered. |
+| A file of another format | Named with the level that opens it, also when it is inside an archive. Open As and Info list only what the level opens. |
 | The archive's own file | File > Rename…, Move To… and Move to Trash stay. They change nothing inside an archive. |
+| Filename Encoding | Stays: it only reads the names in another way. Convert Filenames to UTF-8 writes them, and is Pro. |
 | Opening a file in another application | Stays, with the choice of an application for each type, which is called Preferred App instead of Preferred Editor. ArcForge does not take over what that application saves. A temporary copy that changed is still offered before it is deleted, so that work is not lost. |
-| Repair Archive and Rebuild Volumes | Stay, also for RAR: they recover what a damaged archive has. |
-| Passwords | An encrypted archive opens with its password, and the password can be remembered. |
-| Settings | No Filters and no Presets page. A default preset is ignored, so New Archive starts with ZIP. Formats says "not in this edition" where the full edition creates or changes a format. |
-| Files left by the full edition | The settings are the same file. The free edition does not change the saved presets, filters, default preset or choices of its missing parts, and Reset Settings keeps the presets and filters. Recovery after a crash only moves a finished or temporary file that it finds and writes no archive, so it is the same. |
-| Toolbar | The same buttons. None of them is for something on the list, so a layout saved by either edition fits the other. |
+| Scan for Entries | Stays: it reads a damaged ZIP. Repair Archive and Rebuild Volumes write one, and are Pro. |
+| Settings | No Filters and no Presets page. A default preset is ignored, so New Archive starts with ZIP. Formats says "not in this edition" where a higher level creates or changes a format. |
+| Files left by another edition or a higher level | The settings are the same file. The saved presets, filters, default preset and choices of the missing parts stay unchanged, and Reset Settings keeps the presets and filters. Recovery after a crash only moves a finished or temporary file that it finds and writes no archive, so it is the same. |
+| Toolbar | A group loses the buttons that are left out, and a group without buttons is not there. A layout that the user made keeps the rest. |
 | `afc` | Complete. |

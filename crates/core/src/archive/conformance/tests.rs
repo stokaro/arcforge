@@ -11,6 +11,7 @@ use super::readers::{self, Attempt, ReadEntry};
 use super::report::{self, Outcome};
 use super::run::{Run, compare_tree, read_changed, restored_times};
 use crate::archive::source::{TraversalBudget, TraversalLimits};
+use crate::archive::stream::StreamFormat;
 use crate::archive::support::{PROVIDERS, RECORDS, SupportOperation};
 use crate::archive::{ArchiveError, ArchiveLimits, CancellationToken, builtin_registry};
 
@@ -783,6 +784,98 @@ fn a_disk_that_fails_does_not_change_what_a_file_is() {
                 found => wrong.push(format!("{} {reads}: {found:?}", fixture.id)),
             }
         }
+    }
+    assert!(wrong.is_empty(), "{}\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Every fixture with every level. What a level does not have is named with the level
+/// that has it, and never called damaged or unknown.
+#[test]
+fn each_format_opens_from_its_level_on() {
+    use crate::archive::source::OpenRequest;
+    use crate::archive::{ArchiveError, FilenamePolicy};
+    use crate::level::{Level, needed, tar_level};
+    let (manifest, mut wrong) = (load(), Vec::new());
+    for fixture in &manifest.fixtures {
+        // Scan for Entries is its own command, and free as the ZIP that it reads.
+        if fixture.entry_point == super::manifest::EntryPoint::Scan {
+            continue;
+        }
+        let folder = std::env::temp_dir().join(format!(
+            "arcforge-levels-{}-{}",
+            std::process::id(),
+            fixture.id.replace('/', "-")
+        ));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join(&fixture.name);
+        std::fs::write(&path, manifest.bytes(fixture)).unwrap();
+        for sidecar in &fixture.sidecars {
+            std::fs::write(folder.join(&sidecar.name), source_bytes(&sidecar.source)).unwrap();
+        }
+        let password = fixture
+            .password
+            .as_deref()
+            .map(|text| crate::archive::ArchivePassword::from_utf8(text.into()).unwrap());
+        let open = |level: Level| {
+            let (policy, limits) = (FilenamePolicy::default(), ArchiveLimits::user_started());
+            let budget =
+                TraversalBudget::new(TraversalLimits::default(), &CancellationToken::new());
+            let mut request = OpenRequest::new(&policy, &limits, &budget);
+            request.level = level;
+            request.password = password.as_ref();
+            if fixture.entry_point == super::manifest::EntryPoint::Explicit {
+                request.open_as = Some(&fixture.format);
+            }
+            builtin_registry().open_request(&path, &request)
+        };
+        let whole = open(Level::Ultimate).unwrap_or_else(|error| panic!("{}: {error}", fixture.id));
+        let layer = whole.location.as_ref().unwrap().current().unwrap();
+        // The format that the file is known as, when this is another view of it.
+        let around = layer
+            .alternatives
+            .iter()
+            .map(|item| item.format.as_str())
+            .filter(|format| matches!(*format, "iso9660" | "udf" | "dmg"));
+        let stream = layer.alternatives.iter().find_map(|item| {
+            StreamFormat::ALL
+                .into_iter()
+                .find(|it| it.id() == item.format)
+        });
+        let expected = match stream {
+            Some(stream) if layer.format.starts_with("tar-") => tar_level(stream),
+            _ => needed(&layer.format, around),
+        };
+        for level in Level::ALL {
+            let told = open(level);
+            let right = match &told {
+                // A program that extracts itself is the archive in it for a level that
+                // does not read programs.
+                Ok(snapshot) if level < expected => {
+                    let opened = &snapshot
+                        .location
+                        .as_ref()
+                        .unwrap()
+                        .current()
+                        .unwrap()
+                        .format;
+                    let mut others = layer.alternatives.iter();
+                    needed(opened, []) <= level && others.any(|item| item.format == *opened)
+                }
+                Ok(_) => true,
+                Err(ArchiveError::NeedsLevel { level: named, .. }) => {
+                    level < expected && *named == expected
+                }
+                Err(_) => false,
+            };
+            if !right {
+                let told = told.map(|snapshot| snapshot.capabilities().format.id.clone());
+                wrong.push(format!(
+                    "{} {level:?}, not {expected:?}: {told:?}",
+                    fixture.id
+                ));
+            }
+        }
+        std::fs::remove_dir_all(&folder).unwrap();
     }
     assert!(wrong.is_empty(), "{}\n{}", wrong.len(), wrong.join("\n"));
 }

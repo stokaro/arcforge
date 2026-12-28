@@ -24,7 +24,10 @@ pub fn load(path: PathBuf, ticket: &PreviewTicket) -> PreviewOutcome {
     load_preview_with_exclusions(
         PreviewSource::Path(path),
         ticket,
-        &PreviewLimits::default(),
+        &PreviewLimits {
+            level: arcforge_core::level::of_the_app(),
+            ..PreviewLimits::default()
+        },
         &excluded,
     )
 }

@@ -42,6 +42,23 @@ const APP_STORE_ENTITLEMENTS: [(&str, &str); 2] = [
         include_str!("../../../release/app-store/ArcForge.entitlements"),
     ),
 ];
+/// The same for a package that is signed for App Store Connect. The profile in
+/// the bundle allows the identifier and the team, which TestFlight needs. The
+/// App Group gives the extension the Not Archives list of the application. A
+/// group with the team's prefix needs neither a registration nor a profile,
+/// but only the team's signature, so the ad hoc packages have none.
+const STORE_DISTRIBUTION_ENTITLEMENTS: [(&str, &str); 2] = [
+    (
+        APPEX,
+        include_str!("../../../release/app-store/distribution/ArcForgeQuickLook.entitlements"),
+    ),
+    (
+        APP,
+        include_str!("../../../release/app-store/distribution/ArcForge.entitlements"),
+    ),
+];
+const UNPACKER_DISTRIBUTION_ENTITLEMENTS: &str =
+    include_str!("../../../release/app-store/distribution/ArcForgeUnpackerFree.entitlements");
 /// Every type that the previews and the index claim. The first eighteen are
 /// declared by macOS itself (checked with `mdls -name kMDItemContentType`
 /// on macOS 27.2; StuffIt, BinHex and CAB on macOS 12, 15 and 27.3 too).
@@ -258,7 +275,7 @@ pub(crate) const IMPORTED_TYPES: [(&str, &str, &[&str], Option<&str>); 22] = [
     ),
 ];
 
-/// What ArcForge Unpacker Free opens: ZIP, also in an Android package, and
+/// What ArcForge Unpacker opens: ZIP, also in an Android package, and
 /// TAR in gzip, which macOS types `.tgz` and `.tar.gz` as. A `.gz` file
 /// without a TAR archive in it opens with a message that says so (#643).
 pub(crate) const UNPACKER_CONTENT_TYPES: [&str; 6] = [
@@ -275,7 +292,7 @@ pub(crate) const UNPACKER_CONTENT_TYPES: [&str; 6] = [
 /// Open With menu, at the `Alternate` rank. Launch Services never prefers an `Alternate` handler
 /// to an app that claims a type at `Default` or `Owner`, such as Archive
 /// Utility, so installing ArcForge leaves those defaults as they were. See
-/// docs/decisions/macos-dmg.md. ArcForge Unpacker Free declares only its
+/// docs/decisions/macos-dmg.md. ArcForge Unpacker declares only its
 /// own formats, as a viewer, because it changes no archive.
 pub(crate) fn document_types_plist(variant: Variant) -> String {
     let role = if variant.has_quick_look_extension() {
@@ -476,6 +493,30 @@ pub(crate) fn sign_ad_hoc(
     verify_signatures(staging, target, false)
 }
 
+/// Sign a store application with the team's distribution identity, through the
+/// same script. `profile` is already in the bundle; the script checks that it
+/// allows the entitlements.
+pub(crate) fn sign_for_store(
+    root: &Path,
+    staging: &Path,
+    target: &crate::release::Target,
+    identity: &str,
+    keychain: &Path,
+) -> Result<()> {
+    crate::run(
+        Command::new("python3")
+            .current_dir(root)
+            .arg("-B")
+            .arg(root.join("scripts/macos_sign.py"))
+            .arg("store")
+            .args(["--variant", target.variant.name(), "--identity", identity])
+            .arg("--keychain")
+            .arg(keychain)
+            .arg(staging),
+    )?;
+    verify_signatures(staging, target, true)
+}
+
 /// Check the delivered extension: its Info.plist and architecture. This
 /// runs on any host; the signature check needs macOS.
 pub(crate) fn inspect(directory: &Path, target: &crate::release::Target) -> Result<()> {
@@ -498,7 +539,7 @@ pub(crate) fn inspect(directory: &Path, target: &crate::release::Target) -> Resu
 pub(crate) fn verify_signatures(
     directory: &Path,
     target: &crate::release::Target,
-    developer_id: bool,
+    distribution: bool,
 ) -> Result<()> {
     codesign(&[
         "--verify".as_ref(),
@@ -533,7 +574,7 @@ pub(crate) fn verify_signatures(
             directory.join(super::shortcuts::APPEX).as_os_str(),
         ])?;
     }
-    for (code, committed) in committed_entitlements(target.variant, developer_id) {
+    for (code, committed) in committed_entitlements(target.variant, distribution) {
         for &cpu in super::macho::cpus(&target.target) {
             let architecture = super::macho::architecture(cpu)?.1;
             let signed = signed_entitlements(&directory.join(code), architecture)?;
@@ -544,17 +585,23 @@ pub(crate) fn verify_signatures(
 }
 
 /// The signed code of the app and its committed entitlements, empty for
-/// none. ArcForge Unpacker Free uses its own profile for files the user
+/// none. `distribution` is the signature of the team: a Developer ID, or for
+/// the store editions Apple Distribution. ArcForge Unpacker uses its own profile for files the user
 /// selects. The Share and Shortcuts extensions have the same entitlements in
 /// every signature.
 fn committed_entitlements(
     variant: Variant,
-    developer_id: bool,
+    distribution: bool,
 ) -> Vec<(&'static str, &'static str)> {
     match variant {
+        Variant::AppStore if distribution => STORE_DISTRIBUTION_ENTITLEMENTS.to_vec(),
+        Variant::UnpackerFree if distribution => vec![(
+            variant.application().bundle,
+            UNPACKER_DISTRIBUTION_ENTITLEMENTS,
+        )],
         Variant::AppStore => APP_STORE_ENTITLEMENTS.to_vec(),
         Variant::UnpackerFree => vec![(variant.application().bundle, UNPACKER_ENTITLEMENTS)],
-        Variant::Full if developer_id => vec![
+        Variant::Full if distribution => vec![
             (APPEX, DEVELOPER_APPEX_ENTITLEMENTS),
             (super::share::APPEX, super::share::ENTITLEMENTS),
             (super::shortcuts::APPEX, super::shortcuts::ENTITLEMENTS),
@@ -676,6 +723,15 @@ fn check_exceptions(entitlements: &str) -> Result<()> {
         return Err(format!("{key} of the Quick Look extension must be the string {value}").into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+fn entitlement_keys(plist: &str) -> Vec<&str> {
+    plist
+        .split("<key>")
+        .skip(1)
+        .filter_map(|rest| rest.split_once("</key>").map(|(key, _)| key))
+        .collect()
 }
 
 fn sandboxed(entitlements: &str) -> bool {
@@ -976,7 +1032,7 @@ mod tests {
         Ok(())
     }
 
-    /// ArcForge Unpacker Free opens ZIP and TAR in gzip, as a viewer. Of the
+    /// ArcForge Unpacker opens ZIP and TAR in gzip, as a viewer. Of the
     /// types that macOS lacks it imports only those of Android packages.
     #[test]
     fn the_unpacker_declares_only_its_formats() -> Result<()> {
@@ -984,8 +1040,8 @@ mod tests {
         let app = crate::package::macos_bundle_info_plist(unpacker, "13.0");
         for required in [
             "<key>CFBundleIdentifier</key><string>com.stokaro.arcforge.unpacker</string>",
-            "<key>CFBundleName</key><string>ArcForge Unpacker Free</string>",
-            "<key>CFBundleDisplayName</key><string>ArcForge Unpacker Free</string>",
+            "<key>CFBundleName</key><string>ArcForge Unpacker</string>",
+            "<key>CFBundleDisplayName</key><string>ArcForge Unpacker</string>",
             "<key>CFBundleIconFile</key><string>ArcForgeUnpackerFree.icns</string>",
             "<key>CFBundleIconName</key><string>ArcForgeUnpackerFree</string>",
             "<key>CFBundleTypeRole</key><string>Viewer</string>",
@@ -1009,12 +1065,12 @@ mod tests {
         }
         assert_eq!(
             bundle_files(unpacker),
-            ["ArcForge Unpacker Free.app/Contents/_CodeSignature/CodeResources"]
+            ["ArcForge Unpacker.app/Contents/_CodeSignature/CodeResources"]
         );
         let committed = committed_entitlements(unpacker, false);
         assert_eq!(
             committed,
-            [("ArcForge Unpacker Free.app", UNPACKER_ENTITLEMENTS)]
+            [("ArcForge Unpacker.app", UNPACKER_ENTITLEMENTS)]
         );
         check_entitlements(unpacker, committed[0].0, committed[0].1, committed[0].1)?;
         Ok(())
@@ -1040,6 +1096,38 @@ mod tests {
 
     #[test]
     fn developer_id_entitlements_are_required_in_both_preview_group_members() -> Result<()> {
+        // The signed store editions add the identifier and the team, which the
+        // profile allows, and the App Group, and take nothing away.
+        for variant in [Variant::AppStore, Variant::UnpackerFree] {
+            let development = committed_entitlements(variant, false);
+            let distribution = committed_entitlements(variant, true);
+            assert_eq!(development.len(), distribution.len());
+            for ((code, before), (same, after)) in development.iter().zip(&distribution) {
+                assert_eq!(code, same);
+                assert!(sandboxed(after), "{code}");
+                assert!(!after.contains("temporary-exception"), "{code}");
+                assert!(!after.contains("com.apple.security.network"), "{code}");
+                let added: Vec<_> = entitlement_keys(after)
+                    .into_iter()
+                    .filter(|key| !entitlement_keys(before).contains(key))
+                    .collect();
+                let mut expected = Vec::new();
+                if *code != APPEX {
+                    expected.push("com.apple.application-identifier");
+                    expected.push("com.apple.developer.team-identifier");
+                }
+                if variant == Variant::AppStore {
+                    expected.push("com.apple.security.application-groups");
+                }
+                assert_eq!(added, expected, "{code}");
+                assert!(
+                    entitlement_keys(before)
+                        .iter()
+                        .all(|key| entitlement_keys(after).contains(key)),
+                    "{code}"
+                );
+            }
+        }
         let ad_hoc = committed_entitlements(Variant::Full, false);
         let signed = committed_entitlements(Variant::Full, true);
         for ((code, ad_hoc), (signed_code, signed)) in ad_hoc.into_iter().zip(signed) {

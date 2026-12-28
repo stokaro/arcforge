@@ -337,7 +337,7 @@ whatever the parent was given.
 
 When a child cannot open, the message names the entry and its parent.
 If no action is available, the workspace shows the reason inline.
-[Unpacker Free](../screenshots/unpacker-free/README.md#inside-an-unencrypted-zip)
+[Unpacker](../screenshots/unpacker-free/README.md#inside-an-unencrypted-zip)
 does this for an encrypted ZIP. **Extract Selected…** can still copy the
 ZIP itself. When there is a choice, an alert offers the applicable actions.
 These include **Open in Default App** for a file another application might
@@ -993,7 +993,7 @@ Windows shows the error or warning icon in alerts that report a problem, and non
 
 Open **Help** from the application menu. On macOS, AppKit adds a search field.
 
-- **ArcForge Help** (Command-? on macOS, **View help** or **Help** with F1 on Windows and Linux) opens this guide online, at the commit a release bundle was built from, or at `main` for a development build. **ArcForge Unpacker Free Help** opens the [unpacking guide](unpacker-free.md) for that edition.
+- **ArcForge Help** (Command-? on macOS, **View help** or **Help** with F1 on Windows and Linux) opens this guide online, at the commit a release bundle was built from, or at `main` for a development build. **ArcForge Unpacker Help** opens the [unpacking guide](unpacker.md) for that edition.
 - **Release Notes** and **License and Notices** open [release-notes.md](release-notes.md) and `THIRD_PARTY_NOTICES.md` from the bundle when available. If either file is missing, the command opens its copy on GitHub. On a Mac, the app includes the notices. The release notes can be beside the app in the downloaded ZIP, so moving just the app may require a connection to read them.
 - **Report an Issue…** opens the project's new-issue form with the ArcForge version, edition when applicable, operating system and architecture in the URL. GitHub receives those details when the form opens. Review the report before submitting it.
 - **Copy Diagnostics** puts on the clipboard the version, the build's commit, the operating system, the renderer and display scale, the menu presentation, the providers with their formats, and the settings changed from their defaults. It never contains a path, a file or archive name, or a user or computer name; a test opens an archive with a sentinel name and checks the report.
@@ -1834,8 +1834,7 @@ copy is removed; `join` does the same with its stage.
 
 An archive joined from several parts can be changed when its format can, and
 saves only as a new file: Save As writes the whole archive, and Save, which
-would write one file over the first part, is turned off with that reason. The
-free edition does not change an archive in several files.
+would write one file over the first part, is turned off with that reason.
 
 `afc split FILE
 --part-size SIZE` and `afc join PART --output FILE` write parts
@@ -2749,7 +2748,7 @@ Other apps get all of the copied rows or none: when a device, a pipe or a link t
 
 On Linux ArcForge reads and writes the clipboard's files through the X server, Xwayland in a Wayland session, as `text/uri-list`, which file managers that read that list from the clipboard paste. A session without an X server keeps Paste of archive rows between ArcForge windows, through the text, and the status line at Copy and Cut says that other apps cannot get them and why. Where ArcForge reads the clipboard's files, Ctrl+V reaches the archive also when the clipboard holds files and no text, which the window layer would drop; without an X server Ctrl+V pastes the window layer's text, as before.
 
-The Free edition has no Cut of rows, as it has no moving of entries. ArcForge Unpacker Free, which changes no archive, has neither Copy nor Paste of rows: Extract Selected writes them to disk, and Paste only opens an archive in an empty window ([Unpacker Free](unpacker-free.md)).
+The Free edition has no Cut of rows, as it has no moving of entries. ArcForge Unpacker, which changes no archive, has neither Copy nor Paste of rows: Extract Selected writes them to disk, and Paste only opens an archive in an empty window ([Unpacker](unpacker.md)).
 
 **Staged changes in the list**: until the save, a row the save changes carries a small marker at its icon, ringed in the row color so it stays visible on a selected row. Each kind has its own shape, so the marker does not depend on color: a green plus for a copy or a new folder, an orange text cursor for a renamed item, an orange arrow for a moved one, and a gray dot on a collapsed folder that holds a change, a deleted item included. A folder counts as moved when every item it held now sits under one new path that did not exist before (not a folder the archive had, a staged new folder or a copy); it is marked once, and an item inside it is marked only if it was renamed or moved again within it. The tooltip and accessibility text name the change: "Renamed from guide.txt", "Moved from Docs/", "Moved from the top level", "Copy of Documents/README.txt, written when you save", "Contains staged changes". **View > Only Staged Changes** shows just the changed rows and the folders above them, opened without changing which folders are expanded; a click on a status bar count of renames, moves, new folders or copies does the same. While it is on, the bar above the list says "Only staged changes" with **Show All** next to it, as Mail says what a mailbox is filtered by. Deleted items have no row to show; the status bar counts them. The filter turns itself off when Undo removes the last change, and Close, Save and a new archive reset it. Undo and Redo update markers and the filter with the list.
 

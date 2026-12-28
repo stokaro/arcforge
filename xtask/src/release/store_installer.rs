@@ -1,7 +1,9 @@
-//! Rehearse the Mac App Store installer with a verified universal development bundle.
+//! Make the Mac App Store installer from a verified universal development
+//! bundle: unsigned for a rehearsal, or signed with the identities that
+//! `scripts/mas_package.py` has put into a temporary keychain.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use roxmltree::{Document, Node};
 use std::process::Command;
@@ -69,6 +71,56 @@ impl<'a> StoreVersion<'a> {
     }
 }
 
+/// What signs a package for App Store Connect. The caller owns the keychain
+/// and the files; nothing here is a secret.
+struct Signing {
+    /// The SHA-1 of the application certificate, as `codesign` takes it.
+    application: String,
+    /// The name of the installer certificate, as `productbuild` takes it. A
+    /// rehearsal has none, because `productbuild` refuses a test certificate.
+    installer: Option<String>,
+    keychain: PathBuf,
+    profile: PathBuf,
+}
+
+impl Signing {
+    fn load(path: &Path) -> Result<Self> {
+        let value: serde_json::Value = serde_json::from_slice(&read_small(path, 16 * 1024)?)?;
+        let text = |key: &str| {
+            value[key]
+                .as_str()
+                .filter(|text| !text.is_empty())
+                .map(str::to_owned)
+                .ok_or_else(|| format!("{} has no {key}", path.display()))
+        };
+        let signing = Self {
+            application: text("application_identity")?,
+            installer: match value.get("installer_identity") {
+                Some(serde_json::Value::Null) => None,
+                _ => Some(text("installer_identity")?),
+            },
+            keychain: text("keychain")?.into(),
+            profile: text("profile")?.into(),
+        };
+        // An ad hoc signature, "-", or a name that two certificates share
+        // must not slip in here.
+        if signing.application.len() != 40
+            || !signing
+                .application
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit())
+        {
+            return Err("application_identity must be the SHA-1 of a certificate".into());
+        }
+        super::regular_file(&signing.keychain)?;
+        super::regular_file(&signing.profile)?;
+        Ok(signing)
+    }
+}
+
+/// Where macOS looks for the profile that allows the entitlements.
+const PROFILE: &str = "embedded.provisionprofile";
+
 fn canonical_number(value: &str) -> bool {
     !value.is_empty()
         && value.bytes().all(|byte| byte.is_ascii_digit())
@@ -76,7 +128,7 @@ fn canonical_number(value: &str) -> bool {
         && value.parse::<u32>().is_ok()
 }
 
-pub(crate) fn validate_options(options: &Options) -> Result<()> {
+pub(crate) fn validate_options(command: &str, options: &Options) -> Result<()> {
     if !options.variant().sandboxed() {
         return Err(
             "choose --variant app-store or --variant unpacker-free for the Store installer".into(),
@@ -84,16 +136,29 @@ pub(crate) fn validate_options(options: &Options) -> Result<()> {
     }
     StoreVersion::parse(options)?;
     if options.report.is_none() {
-        return Err("package-store-installer-dev requires --report NEW_DIR".into());
+        return Err(format!("{command} requires --report NEW_DIR").into());
+    }
+    if command == "package-store-installer" && options.store_signing.is_none() {
+        return Err(
+            "package-store-installer requires --store-signing FILE; scripts/mas_package.py starts it. Use package-store-installer-dev for an unsigned rehearsal"
+                .into(),
+        );
     }
     Ok(())
 }
 
-pub(crate) fn rehearse(root: &Path, options: &Options) -> Result<()> {
+/// Make the installer: signed when the options name a signature, otherwise an
+/// unsigned rehearsal around an ad hoc signed application.
+pub(crate) fn package(root: &Path, options: &Options) -> Result<()> {
     if !cfg!(target_os = "macos") {
         return Err("a Store installer requires macOS productbuild and pkgutil".into());
     }
     let version = StoreVersion::parse(options)?;
+    let signing = options
+        .store_signing
+        .as_deref()
+        .map(Signing::load)
+        .transpose()?;
     let output = options.report.as_ref().ok_or("provide --report NEW_DIR")?;
     if output.symlink_metadata().is_ok() {
         return Err("the Store installer output directory must be new".into());
@@ -105,6 +170,9 @@ pub(crate) fn rehearse(root: &Path, options: &Options) -> Result<()> {
         .clone()
         .unwrap_or_else(|| target.variant.delivery_directory(root));
     let (commit, dirty) = source_state(root)?;
+    if signing.is_some() && (dirty || commit.is_none()) {
+        return Err("a package for App Store Connect needs a clean checkout of a commit".into());
+    }
     let parts = universal::parts(root, &dist, &manifest, commit.as_deref(), dirty)?;
     let delivery = universal::inspect(root, &dist, &manifest, &parts, commit.as_deref(), dirty)?;
     let staged = &delivery.directory.0;
@@ -113,16 +181,32 @@ pub(crate) fn rehearse(root: &Path, options: &Options) -> Result<()> {
     exclusions::check(root, staged, target)?;
 
     let application = target.variant.application();
-    // Restamp the privately unpacked verification references as well. The
-    // existing universal comparator can then prove every resource and code
-    // slice survived; neither the universal ZIP nor a thin ZIP is modified.
+    // Restamp the privately unpacked verification references as well, and give
+    // them the profile. The existing universal comparator can then prove every
+    // resource and code slice survived; neither the universal ZIP nor a thin
+    // ZIP is modified.
     for directory in std::iter::once(staged).chain(parts.iter().map(|part| &part.directory.0)) {
         version.set(&directory.join(application.contents("Info.plist")))?;
         if target.variant.has_quick_look_extension() {
             version.set(&directory.join(quicklook::APPEX).join("Contents/Info.plist"))?;
         }
+        if let Some(signing) = &signing {
+            fs::write(
+                directory.join(application.contents(PROFILE)),
+                read_small(&signing.profile, 1024 * 1024)?,
+            )?;
+        }
     }
-    quicklook::sign_ad_hoc(root, staged, target)?;
+    match &signing {
+        Some(signing) => quicklook::sign_for_store(
+            root,
+            staged,
+            target,
+            &signing.application,
+            &signing.keychain,
+        )?,
+        None => quicklook::sign_ad_hoc(root, staged, target)?,
+    }
     let slices = universal::compare(staged, &parts)?;
 
     let parent = output
@@ -130,11 +214,19 @@ pub(crate) fn rehearse(root: &Path, options: &Options) -> Result<()> {
         .filter(|path| !path.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     let work = Directory::new_in(parent)?;
+    let installer_identity = signing
+        .as_ref()
+        .and_then(|signing| Some((signing.installer.as_ref()?, &signing.keychain)));
     let name = format!(
-        "{}-{}-{}-development.pkg",
+        "{}-{}-{}{}.pkg",
         target.variant.name(),
         version.release,
-        version.build
+        version.build,
+        if installer_identity.is_some() {
+            ""
+        } else {
+            "-development"
+        }
     );
     let installer = work.0.join(&name);
     let app = staged.join(application.bundle);
@@ -146,21 +238,26 @@ pub(crate) fn rehearse(root: &Path, options: &Options) -> Result<()> {
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>arch</key><array><string>arm64</string><string>x86_64</string></array><key>os</key><array><string>{minimum}</string></array></dict></plist>\n"
         ),
     )?;
-    crate::run(
-        Command::new("/usr/bin/productbuild")
-            .arg("--product")
-            .arg(&requirements)
-            .args([
-                "--identifier",
-                application.identifier,
-                "--version",
-                version.release,
-            ])
-            .arg("--component")
-            .arg(&app)
-            .arg("/Applications")
-            .arg(&installer),
-    )?;
+    let mut productbuild = Command::new("/usr/bin/productbuild");
+    productbuild
+        .arg("--product")
+        .arg(&requirements)
+        .args([
+            "--identifier",
+            application.identifier,
+            "--version",
+            version.release,
+        ])
+        .arg("--component")
+        .arg(&app)
+        .arg("/Applications");
+    if let Some((identity, keychain)) = installer_identity {
+        productbuild
+            .args(["--sign", identity])
+            .arg("--keychain")
+            .arg(keychain);
+    }
+    crate::run(productbuild.arg(&installer))?;
     let expanded = work.0.join("installer");
     crate::run(
         Command::new("/usr/sbin/pkgutil")
@@ -172,13 +269,23 @@ pub(crate) fn rehearse(root: &Path, options: &Options) -> Result<()> {
     quicklook::verify_signatures(
         &expanded.join(format!("{}.pkg/Payload", application.identifier)),
         target,
-        false,
+        signing.is_some(),
     )?;
+    let (kind, application_signature, installer_signature) =
+        match (signing.is_some(), installer_identity.is_some()) {
+            (_, true) => ("mac-app-store-installer", "distribution", "distribution"),
+            (true, false) => (
+                "mac-app-store-installer-rehearsal",
+                "test-identity",
+                "unsigned",
+            ),
+            (false, false) => ("mac-app-store-installer-rehearsal", "ad-hoc", "unsigned"),
+        };
     let evidence = json!({
         "schema_version": 1,
-        "kind": "mac-app-store-installer-rehearsal",
-        "application_signature": "ad-hoc",
-        "installer_signature": "unsigned",
+        "kind": kind,
+        "application_signature": application_signature,
+        "installer_signature": installer_signature,
         "bundle_id": application.identifier,
         "install_location": "/Applications",
         "minimum_macos": minimum,
@@ -197,7 +304,12 @@ pub(crate) fn rehearse(root: &Path, options: &Options) -> Result<()> {
     fs::rename(&installer, deliver.join(&name))?;
     publish(&deliver, output)?;
     println!(
-        "Verified unsigned Store installer rehearsal: {}",
+        "Verified {}: {}",
+        if installer_identity.is_some() {
+            "signed Store installer"
+        } else {
+            "unsigned Store installer rehearsal"
+        },
         output.join(&name).display()
     );
     Ok(())
@@ -440,6 +552,49 @@ mod tests {
             )
             .is_err()
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_signature_names_a_certificate_a_keychain_and_a_profile() -> Result<()> {
+        let folder = Directory::new()?;
+        let keychain = folder.0.join("signing.keychain-db");
+        let profile = folder.0.join("store.provisionprofile");
+        fs::write(&keychain, b"keychain")?;
+        fs::write(&profile, b"profile")?;
+        let file = folder.0.join("signing.json");
+        let good = json!({
+            "application_identity": "0123456789abcdef0123456789ABCDEF01234567",
+            "installer_identity": "3rd Party Mac Developer Installer: Test Only",
+            "keychain": keychain,
+            "profile": profile,
+        });
+        let load = |value: &serde_json::Value| -> Result<Signing> {
+            fs::write(&file, serde_json::to_vec(value)?)?;
+            Signing::load(&file)
+        };
+        assert_eq!(load(&good)?.profile, profile);
+        // Only a rehearsal says that the installer stays unsigned.
+        let mut rehearsal = good.clone();
+        rehearsal["installer_identity"] = json!(null);
+        assert_eq!(load(&rehearsal)?.installer, None);
+        let mut incomplete = good.clone();
+        incomplete
+            .as_object_mut()
+            .expect("an object")
+            .remove("installer_identity");
+        assert!(load(&incomplete).is_err());
+        for (key, value) in [
+            ("application_identity", json!("-")),
+            ("application_identity", json!("Apple Distribution")),
+            ("installer_identity", json!("")),
+            ("keychain", json!(folder.0.join("missing"))),
+            ("profile", json!(null)),
+        ] {
+            let mut bad = good.clone();
+            bad[key] = value.clone();
+            assert!(load(&bad).is_err(), "{key}: {value}");
+        }
         Ok(())
     }
 

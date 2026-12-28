@@ -43,6 +43,7 @@ fn layer(name: &str) -> Option<i8> {
         | "arcforge-quicklook-macos"
         | "arcforge-spotlight-macos"
         | "arcforge-share-macos"
+        | "arcforge-store-macos"
         | "arcforge-preview-windows"
         | "arcforge-sdk"
         | "arcforge-cli" => Some(1),

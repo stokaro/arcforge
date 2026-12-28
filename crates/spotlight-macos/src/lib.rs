@@ -18,7 +18,8 @@
 use std::path::Path;
 
 use arcforge_core::archive::{
-    PreviewFailure, PreviewOutcome, PreviewRequests, PreviewSource, PreviewState, load_preview,
+    PreviewFailure, PreviewLimits, PreviewOutcome, PreviewRequests, PreviewSource, PreviewState,
+    load_preview,
 };
 
 #[cfg(target_os = "macos")]
@@ -62,7 +63,10 @@ pub fn index(path: &Path) -> Indexed {
     let outcome = load_preview(
         PreviewSource::Path(path.to_path_buf()),
         &ticket,
-        &Default::default(),
+        &PreviewLimits {
+            level: arcforge_core::level::of_the_app(),
+            ..PreviewLimits::default()
+        },
     );
     names(&outcome)
 }

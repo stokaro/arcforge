@@ -15,7 +15,7 @@
 // archive, which it only reads. It starts with settings of the full edition
 // and checks that they are still in the file at the end.
 //
-// With "unpacker" it captures ArcForge Unpacker Free (#643): the empty
+// With "unpacker" it captures ArcForge Unpacker (#643): the empty
 // window, a ZIP and a TAR.GZ archive, the menus, Settings, a preview,
 // Extract All and Extract Selected, About, and unsupported-format alerts.
 // Launch Services starts it, as Finder does, because the App Sandbox does
@@ -28,7 +28,8 @@
 // app-store-extraction, app-store-favorites, app-store-handoff, app-store-recovery,
 // app-store-association, app-store-split-zip, app-store-keychain, app-store-clipboard,
 // app-store-update, app-store-finder-drop, app-store-path, full-editor,
-// app-store-nested, app-store-denied-save, app-store-listing-paid, app-store-listing-free.
+// app-store-nested, app-store-denied-save, app-store-create, app-store-formats,
+// app-store-previews, app-store-not-archives, app-store-purchases, app-store-listing-paid, app-store-listing-free.
 // Run it only on a disposable hosted runner: it drives the real desktop and
 // changes its appearance, keyboard settings and default applications.
 // Set ARCFORGE_CAPTURE_CONCURRENCY=1 to choose one worker, restart and choose three.
@@ -181,12 +182,19 @@ let appStoreRecovery = CommandLine.arguments.count == 4 && CommandLine.arguments
 let appStoreAssociation = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-association"
 let appStoreSplitZip = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-split-zip"
 let appStoreKeychain = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-keychain"
+let appStoreCreation = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-create"
+let appStoreFormats = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-formats"
+let appStorePurchases = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-purchases"
+let appStoreNotArchives = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-not-archives"
+let appStorePreviews = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-previews"
 let listingPaid = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-listing-paid"
 let listingFree = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-listing-free"
 let listingCapture = listingPaid || listingFree
 let packagedReplay = fullEditor || appStorePath || appStoreRecents || appStoreEditor || appStoreExtraction || appStoreFavorites
     || appStoreHandoff || appStoreRecovery || appStoreAssociation || appStoreSplitZip || appStoreKeychain
     || appStoreClipboard || appStoreUpdate || appStoreFinderDrop || appStoreNested || appStoreDeniedSave
+    || appStoreCreation || appStoreFormats || appStorePreviews || appStoreNotArchives
+    || appStorePurchases
 try require(freeEdition || unpacker || packagedReplay || listingCapture || CommandLine.arguments.count == 3,
             "Pass ArcForge.app, an output directory, and any capture mode")
 
@@ -1356,7 +1364,9 @@ func checkSettingsOfTheFullEdition() throws {
 
 /// Fail when a menu or a list has something that the edition leaves out.
 func requireAbsent(_ found: [String], _ place: String) throws {
-    for part in ["preset", "update from", "freshen", "synchronize", "by filter", "upgrade", "buy"] {
+    for part in ["preset", "update from", "freshen", "synchronize", "by filter", "upgrade", "buy", "ultimate",
+                 "add files", "add folder", "new folder", "delete selected", "portable cleanup", "repair archive",
+                 "rebuild volumes", "convert archive", "staged"] {
         try require(!found.contains { $0.localizedCaseInsensitiveContains(part) }, "\(place) has \(part): \(found)")
     }
     for format in ["7z", "RAR"] {
@@ -1398,7 +1408,9 @@ func captureFreeWindow() throws {
         for _ in 0..<4 where highlighted(headings()) != nil || bounds(menu) != nil { try press(Key.escape) }
         pause(0.4)
         try requireAbsent(found, title)
+        // Rename… in File is for the file of the archive, and stays.
         try require(title != "Edit" || !found.contains("Rename…"), "Edit has Rename")
+        try require(title != "File" || !found.contains { ["Save", "Save As…"].contains($0) }, "File has Save: \(found)")
     }
 }
 
@@ -1494,8 +1506,7 @@ func captureFreeNewArchive() throws {
     }
     _ = shoot("12-new-archive-files", area: union([archiveWindow(), sheet]))
     var said: [String] = []
-    for (step, picture) in [("Purpose", "13-new-archive-purpose"), ("Compression", nil),
-                            ("Protection", "13b-new-archive-protection"), ("Parts", nil), ("Save", nil)] {
+    for (step, picture) in [("Purpose", "13-new-archive-purpose"), ("Compression", nil), ("Save", "13b-new-archive-save")] {
         try pressButton("Continue", in: sheet)
         let page = texts(sheet)
         said += page
@@ -1504,9 +1515,7 @@ func captureFreeNewArchive() throws {
     }
     try pressButton("Cancel", in: sheet)
     _ = try awaitState("New Archive did not close") { sheets(archiveWindow()).isEmpty ? true : nil }
-    try require(said.contains("ArcForge Free writes archives without a password."), "Protection does not name the edition: \(said)")
-    try require(said.contains { $0.contains("RAR, which ArcForge Free does not write") }, "Purpose does not say why there is no RAR: \(said)")
-    for part in ["preset", "upgrade", "buy", "encrypt"] {
+    for part in ["preset", "upgrade", "buy", "encrypt", "password", "recovery", "Several parts", "RAR", "7z"] {
         try require(!said.contains { $0.localizedCaseInsensitiveContains(part) }, "New Archive speaks of \(part): \(said)")
     }
 }
@@ -1528,7 +1537,8 @@ func captureAbout() throws {
     try require(said.contains { $0.contains("Free edition") }, "About does not name the edition: \(said)")
 }
 
-/// A RAR opens, Info says why it is read-only, and no command changes it.
+/// A RAR is named with the level that opens it. Nothing calls it damaged, and
+/// the file stays as it is.
 func captureFreeRar() throws {
     quit()
     let archive = fixtures.appendingPathComponent("Field Data.rar")
@@ -1536,28 +1546,25 @@ func captureFreeRar() throws {
         let source = URL(fileURLWithPath: "tests/fixtures/rars/rar50/multifile.rar")
         try FileManager.default.copyItem(at: source, to: archive)
     }
-    try start(archive)
-    pause(2)
-    try press(Key.down)
-    guard let window = archiveWindow() else { throw Failure("The archive is closed") }
-    let pages = headings().first { text($0, "AXTitle") == "View" }.map { descendants($0) } ?? []
-    guard let info = pages.first(where: { role($0) == "AXMenuItem" && text($0, "AXTitle") == "Information" }) else {
-        throw Failure("View > Inspector has no Information")
+    let before = digest(archive)
+    try start(photos)
+    try press(Key.o, .maskCommand)
+    pause(1)
+    try chooseSandboxPath(archive)
+    let alert = try awaitState("Nothing says which level opens the RAR", timeout: 30) {
+        elements(arcforge, "AXWindows").flatMap(sheets).first { texts($0).contains { $0.contains("opens with ArcForge Pro") } }
     }
-    AXUIElementPerformAction(info, "AXPress" as CFString)
-    let reason = (try? awaitState("Information") {
-        let found = texts(window).filter { $0.contains("This edition of ArcForge") }
-        return found.isEmpty ? nil : found
-    }) ?? []
-    record("opened a RAR archive with View > Inspector > Information", keys: "Down, AXPress", ["texts": reason])
-    try shoot("15-rar-read-only", window: window)
-    for title in ["File", "Edit"] {
-        let (menu, how) = try openMenu(title)
-        record("opened \(title) for a RAR archive", keys: how, ["items": lines(menu)])
-        for _ in 0..<4 where highlighted(headings()) != nil || bounds(menu) != nil { try press(Key.escape) }
-        pause(0.4)
+    let said = texts(alert)
+    record("opened a RAR archive", keys: "Command-O", ["texts": said, "buttons": buttons(alert)])
+    _ = shoot("15-rar-needs-pro", area: union([archiveWindow(), alert]))
+    try require(said.contains { $0.contains("The format of this file is RAR") }, "The alert does not name the format: \(said)")
+    try require(buttons(alert).contains("About ArcForge Pro"), "The alert does not lead to the page about the levels: \(buttons(alert))")
+    for part in ["damaged", "buy", "Try Free"] {
+        try require(!said.contains { $0.localizedCaseInsensitiveContains(part) }, "The alert says \(part): \(said)")
     }
-    try require(!reason.isEmpty, "The window does not say why the archive is read-only")
+    try press(Key.escape)
+    _ = try awaitState("Escape did not close the alert") { sheets(archiveWindow()).isEmpty ? true : nil }
+    try require(digest(archive) == before, "The RAR changed")
 }
 
 func captureEdition() {
@@ -1581,7 +1588,7 @@ func captureEdition() {
     write()
 }
 
-// MARK: ArcForge Unpacker Free
+// MARK: ArcForge Unpacker
 
 let tarGz = fixtures.appendingPathComponent("Field Notes.tar.gz")
 let sealed = fixtures.appendingPathComponent("Sealed Letters.zip")
@@ -1600,7 +1607,7 @@ let unpackerRefusals = [
 ]
 let unpackerInputs = [photos, tarGz, sealed, rar]
     + (unpackerAliases.map(\.file) + unpackerRefusals.map(\.file)).map { fixtures.appendingPathComponent($0) }
-let unpackerName = "ArcForge Unpacker Free"
+let unpackerName = "ArcForge Unpacker"
 var digests: [String: String] = [:]
 
 func digest(_ file: URL) -> String {
@@ -1628,7 +1635,7 @@ func makeUnpackerNotesArchives(_ formats: [String: String]) throws {
     try require(result.status == 0, "Could not make the notes archives: \(result.output)")
 }
 
-/// Format fixtures for the Unpacker Free replay.
+/// Format fixtures for the Unpacker replay.
 func makeUnpackerArchives() throws {
     try makeUnpackerNotesArchives([tarGz.lastPathComponent: "x:gz",
                                    "Plain Notes.tar.gz": "x", "Packed Notes.tar.bz2": "x:bz2"])
@@ -1955,8 +1962,14 @@ func captureUnpackerRefusal(_ archive: URL, _ name: String, saying expected: Str
     record("opened \(archive.lastPathComponent)", keys: "open -a", ["texts": found, "windows": windows.compactMap { text($0, "AXTitle") }])
     let area = union([archiveWindow()] + added.map { Optional($0) } + sheets(archiveWindow()).map { Optional($0) })
     try require(shoot(name, area: area), "\(name) was not captured")
+    if let alert = sheets(archiveWindow()).first {
+        // Only for a file that ArcForge opens. OK is the default, and the page
+        // of ArcForge comes only from its own button.
+        try require(buttons(alert).contains("OK"), "The refusal has no OK")
+        try require(buttons(alert).contains("View ArcForge in App Store"), "The refusal does not point to ArcForge")
+    }
     for _ in 0..<3 where !sheets(archiveWindow()).isEmpty || elements(arcforge, "AXWindows").count > before.count {
-        try press(Key.escape)
+        try press(Key.enter)
         pause(0.6)
     }
 }
@@ -3746,7 +3759,7 @@ func captureStoreNested() throws {
     let disguised = "No Archive.zip"
     let tar = "Travel.dat"
     let route = "Cities.txt"
-    let free = bundle.lastPathComponent == "ArcForge Unpacker Free.app"
+    let free = bundle.lastPathComponent == "ArcForge Unpacker.app"
     try require(free || bundle.lastPathComponent == "ArcForge.app", "Expected a packaged Store application")
     report["package_source_commit"] = environment["PACKAGE_COMMIT"]
     report["variant"] = free ? "unpacker-free" : "app-store"
@@ -3884,12 +3897,12 @@ func captureStoreNested() throws {
                     sheets(window).first { panel in
                         let titles = buttons(panel)
                         return texts(panel).contains(message) && titles.contains("Open in Default App")
-                            && titles.contains("Cancel")
+                            && titles.contains("OK")
                     }
                 }
                 try require(shoot(scene, area: union([window, question])), "The gzip refusal was not captured")
-                try pressButton("Cancel", in: question)
-                _ = try awaitState("Cancel did not dismiss the gzip refusal") {
+                try pressButton("OK", in: question)
+                _ = try awaitState("OK did not dismiss the gzip refusal") {
                     sheets(window).isEmpty && foreground() ? true : nil
                 }
             } else {
@@ -4261,6 +4274,559 @@ func captureAppStoreSplitZip() throws {
     try pressButton("Cancel", in: replacementRefusal)
     report["replacement_folder_requested_new_access"] = true
     report["original_and_replacement_volumes_unchanged"] = true
+}
+
+// MARK: App Store creation and every format
+
+/// The sheet that asks for access to `folder`, saying what for.
+func folderAccessQuestion(_ folder: URL, _ purpose: String) -> AXUIElement? {
+    // New Archive is a sheet itself, and the question is a sheet on it.
+    var picker = currentPicker("Allow")
+    while let inner = sheets(picker).first(where: { buttons($0).contains("Allow") }) { picker = inner }
+    return picker.flatMap { picker in
+        texts(picker).contains { $0.contains(folder.lastPathComponent) && $0.contains(purpose) } ? picker : nil
+    }
+}
+
+/// New Archive in the App Sandbox (#1124, #1125): the files come from the
+/// panel, so their folder is not allowed yet. Create asks for it once, and
+/// writes nothing without it. The folder stays allowed after a restart, and an
+/// archive in parts needs no more than that.
+func captureAppStoreCreation() throws {
+    let files = FileManager.default
+    let place = files.homeDirectoryForCurrentUser
+        .appendingPathComponent("Documents/ArcForge Creation Replay \(UUID().uuidString)", isDirectory: true)
+    let input = place.appendingPathComponent("Exhibition", isDirectory: true)
+    try files.createDirectory(at: input, withIntermediateDirectories: true)
+    defer { try? files.removeItem(at: place) }
+    var noise = Data(count: 300_000)
+    var state: UInt64 = 0x9E37_79B9_7F4A_7C15
+    for index in noise.indices {
+        // Not compressible, so the parts have a known size.
+        state ^= state << 13; state ^= state >> 7; state ^= state << 17
+        noise[index] = UInt8(truncatingIfNeeded: state)
+    }
+    let inputs = ["Overview.txt": Data("Design brief for the exhibition.\n".utf8), "Recording.bin": noise,
+                  "Publish.sh": Data("#!/bin/sh\necho published\n".utf8)]
+    for (name, data) in inputs { try data.write(to: input.appendingPathComponent(name)) }
+    try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: input.appendingPathComponent("Publish.sh").path)
+    let names = inputs.keys.sorted()
+    func listed() throws -> [String] { try files.contentsOfDirectory(atPath: input.path).sorted() }
+    func inputsUnchanged() throws -> Bool {
+        try inputs.allSatisfy { try Data(contentsOf: input.appendingPathComponent($0.key)) == $0.value }
+    }
+    /// Open New Archive and choose `chosen` in its panel.
+    func newArchive(_ chosen: [String]) throws -> AXUIElement {
+        try press(Key.n, .maskCommand)
+        for (index, name) in chosen.enumerated() {
+            let sheet = try awaitState("New Archive did not offer to add files") { currentPicker("Add Files…") }
+            try pressButton("Add Files…", in: sheet)
+            _ = try? awaitState("New Archive's file picker", timeout: 3, sandboxOpenPicker)
+            try chooseSandboxPath(input.appendingPathComponent(name))
+            let expected = index == 0 ? "1 file, " : "\(index + 1) files, "
+            _ = try awaitState("New Archive did not accept \(name)") {
+                currentPicker("Create").flatMap { sheet in texts(sheet).contains { $0.contains(expected) } ? sheet : nil }
+            }
+        }
+        return try awaitState("New Archive is gone") { currentPicker("Create") }
+    }
+    /// The files that a step wrote beside the inputs.
+    func written(after before: [String], _ count: (Int) -> Bool) throws -> [String] {
+        try awaitState("New Archive wrote nothing beside its files", timeout: 40) {
+            let new = ((try? listed()) ?? []).filter { !before.contains($0) }
+            return count(new.count) && !new.contains { $0.hasPrefix(".") } ? new : nil
+        }
+    }
+    func closeArchive(named name: String) throws {
+        _ = try awaitState("ArcForge did not open \(name) after it made it", timeout: 40) {
+            archiveWindow().flatMap { text($0, "AXTitle") }?.contains(name) == true ? true : nil
+        }
+    }
+
+    report["package_source_commit"] = environment["PACKAGE_COMMIT"]
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+    _ = try awaitState("The app did not start with an empty window", emptyWorkspace)
+
+    // Without the folder nothing is written, and the answers stay.
+    var sheet = try newArchive(names)
+    try pressButton("Create", in: sheet)
+    let refusal = try awaitState("Create did not ask for the folder beside the files") { folderAccessQuestion(input, "save") }
+    _ = shoot("01-create-asks-for-the-folder", area: union([archiveWindow(), refusal]))
+    try require(listed() == names, "New Archive wrote before it had the folder")
+    try pressButton("Cancel", in: refusal)
+    sheet = try awaitState("Cancel closed New Archive") {
+        currentPicker("Create").flatMap { sheet in texts(sheet).contains { $0.contains("may not write there") } ? sheet : nil }
+    }
+    _ = shoot("02-create-refused", area: union([archiveWindow(), sheet]))
+    try require(listed() == names && inputsUnchanged(), "Cancel wrote or changed a file")
+    report["cancel_wrote_nothing_and_kept_the_answers"] = true
+
+    try pressButton("Create", in: sheet)
+    let question = try awaitState("Create did not ask again") { folderAccessQuestion(input, "save") }
+    try pressButton("Allow", in: question)
+    let first = try written(after: names) { $0 == 1 }
+    try closeArchive(named: first[0])
+    let whole = input.appendingPathComponent(first[0])
+    let check = run("/usr/bin/python3", ["-I", "-c", """
+        import sys, zipfile
+        from pathlib import Path
+        with zipfile.ZipFile(sys.argv[1]) as archive:
+            assert archive.testzip() is None
+            found = {name.rsplit('/', 1)[-1]: archive.read(name) for name in archive.namelist() if not name.endswith('/')}
+            assert found == {name: (Path(sys.argv[2]) / name).read_bytes() for name in sys.argv[3:]}, sorted(found)
+            modes = {info.filename.rsplit('/', 1)[-1]: info.external_attr >> 16 & 0o777 for info in archive.infolist()}
+            assert modes['Publish.sh'] == 0o755, modes
+        """, whole.path, input.path] + names)
+    try require(check.status == 0, "The new ZIP does not hold the files: \(check.output)")
+    try require(inputsUnchanged(), "Creating changed a file")
+    let mode = (try files.attributesOfItem(atPath: whole.path)[.posixPermissions] as? NSNumber)?.intValue ?? 0
+    report["new_archive_mode"] = String(mode, radix: 8)
+    report["created_after_allow"] = first[0]
+
+    // In several parts, into the folder that is allowed now.
+    var before = try listed()
+    sheet = try newArchive(["Recording.bin"])
+    for _ in 0..<4 { try pressButton("Continue", in: sheet) }
+    let several = try awaitState("The page Parts does not offer several parts") {
+        descendants(sheet).first { role($0) == "AXRadioButton" && label($0) == "Several parts" }
+    }
+    AXUIElementPerformAction(several, "AXPress" as CFString)
+    pause(0.8)
+    let sizes = try awaitState("Several parts has no list of sizes") {
+        descendants(sheet).first { role($0) == "AXPopUpButton" && label($0)?.contains("Size of a part") == true }
+    }
+    AXUIElementSetMessagingTimeout(sizes, 0.5)
+    AXUIElementPerformAction(sizes, "AXPress" as CFString)
+    let own = try awaitState("The list of sizes did not open") {
+        descendants(sizes).first { role($0) == "AXMenuItem" && text($0, "AXTitle") == "Another size" && bounds($0) != nil }
+    }
+    AXUIElementPerformAction(own, "AXPress" as CFString)
+    let field = try awaitState("Another size has no field") { descendants(sheet).first { role($0) == "AXTextField" } }
+    AXUIElementSetAttributeValue(field, "AXFocused" as CFString, kCFBooleanTrue)
+    try press(Key.a, .maskCommand)
+    try type("100 kB")
+    try press(Key.tab)
+    pause(0.8)
+    _ = shoot("03-several-parts", area: union([archiveWindow(), sheet]))
+    try pressButton("Create", in: sheet)
+    let parts = try written(after: before) { $0 >= 4 }
+    try require(currentPicker("Allow") == nil, "An archive in parts asked for the folder again")
+    guard let last = parts.first(where: { $0.hasSuffix(".zip") }) else { throw Failure("The set has no .zip: \(parts)") }
+    try closeArchive(named: String(last.dropLast(4)))
+    report["parts"] = parts.sorted()
+    let joined = place.appendingPathComponent("joined.zip")
+    let join = run("/usr/bin/zip", ["-q", "-s", "0", input.appendingPathComponent(last).path, "--out", joined.path])
+    let whether = run("/usr/bin/python3", ["-I", "-c", """
+        import sys, zipfile
+        with zipfile.ZipFile(sys.argv[1]) as archive:
+            assert [archive.read(name) for name in archive.namelist()] == [open(sys.argv[2], 'rb').read()]
+        """, joined.path, input.appendingPathComponent("Recording.bin").path])
+    try require(join.status == 0 && whether.status == 0, "The parts do not make the file again: \(join.output) \(whether.output)")
+    report["parts_joined_by_another_program"] = true
+
+    // The folder is still allowed after a restart.
+    let process = processIdentifier()
+    try press(Key.q, .maskCommand)
+    _ = try awaitState("ArcForge did not quit") { running() ? nil : true }
+    before = try listed()
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+    try require(processIdentifier() != process, "ArcForge did not restart")
+    sheet = try newArchive(["Overview.txt"])
+    try pressButton("Create", in: sheet)
+    let again = try awaitState("New Archive neither wrote nor asked after the restart", timeout: 40) { () -> [String]? in
+        if currentPicker("Allow") != nil { return [] }
+        let new = ((try? listed()) ?? []).filter { !before.contains($0) }
+        return new.isEmpty ? nil : new
+    }
+    try require(!again.isEmpty, "The allowed folder was asked for again after a restart")
+    report["folder_stays_allowed_after_restart"] = true
+    try require(inputsUnchanged(), "Creating changed a file")
+    report["inputs_unchanged"] = true
+}
+
+/// One small archive of every format in the App Sandbox, and the ones that keep
+/// data in files beside them. ARCFORGE_SANDBOX_SAMPLES is the list of
+/// scripts/generate_sandbox_samples.py.
+func captureAppStoreFormats() throws {
+    struct Sample: Decodable { let id, path, folder, entry: String; let files: [String] }
+    struct Samples: Decodable { let alone, sets: [Sample] }
+    guard let list = environment["ARCFORGE_SANDBOX_SAMPLES"] else { throw Failure("Set ARCFORGE_SANDBOX_SAMPLES") }
+    let samples = try JSONDecoder().decode(Samples.self, from: Data(contentsOf: URL(fileURLWithPath: list)))
+    let files = FileManager.default
+    report["package_source_commit"] = environment["PACKAGE_COMMIT"]
+    var opened: [String] = [], problems: [String: String] = [:], tested: [String: String] = [:]
+
+    func bytes(_ sample: Sample) throws -> [String: String] {
+        let folder = URL(fileURLWithPath: sample.folder)
+        return try Dictionary(uniqueKeysWithValues: files.contentsOfDirectory(atPath: sample.folder).map {
+            ($0, digest(folder.appendingPathComponent($0)))
+        })
+    }
+    func listing(_ sample: Sample) -> AXUIElement? {
+        recentArchiveListing(URL(fileURLWithPath: sample.path).lastPathComponent, entry: sample.entry)
+    }
+    /// What is on screen when a sample did not open.
+    func seen() -> String {
+        elements(arcforge, "AXWindows").flatMap { window in sheets(window).flatMap(texts) + [text(window, "AXTitle") ?? ""] }
+            .filter { !$0.isEmpty }.joined(separator: " | ")
+    }
+    func dismiss() throws {
+        for _ in 0..<3 where !sheets(archiveWindow()).isEmpty { try press(Key.escape); pause(0.4) }
+    }
+    func windows() -> Int { elements(arcforge, "AXWindows").count }
+    /// Close the window of a sample. The last one stays, so that the app runs on.
+    func close(_ sample: Sample) throws {
+        let before = windows()
+        guard before > 1 else { return }
+        try press(Key.w, .maskCommand)
+        _ = try awaitState("The window of \(sample.id) did not close") { windows() < before ? true : nil }
+    }
+    /// Open a sample as Finder does, with ArcForge named. macOS opens no .exe
+    /// this way, so those are chosen in the open panel.
+    func open(_ sample: Sample) throws {
+        let file = URL(fileURLWithPath: sample.path)
+        guard file.pathExtension == "exe" else {
+            return try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge", archive: file)
+        }
+        try press(Key.o, .maskCommand)
+        pause(1)
+        try chooseSandboxPath(file)
+    }
+    /// The files below the folder of the samples that ArcForge has open.
+    func openFiles() -> [String] {
+        run("/usr/sbin/lsof", ["-a", "-p", "\(processIdentifier())", "-Fn"]).output.split(separator: "\n")
+            .filter { $0.contains("/Sandbox Samples/") }.map { String($0.dropFirst()) }
+    }
+    func test(_ sample: Sample) throws {
+        try press(Key.t, .maskCommand)
+        let result = try awaitState("Test Archive gave no answer for \(sample.id): \(seen())", timeout: 40) {
+            sheets(archiveWindow()).first { buttons($0).contains("OK") || buttons($0).contains("Done") }
+        }
+        let said = texts(result).joined(separator: " ")
+        tested[sample.id] = String(said.prefix(300))
+        for word in ["not permitted", "permission", "may not read", "missing"] {
+            try require(!said.localizedCaseInsensitiveContains(word), "\(sample.id): \(said)")
+        }
+        try press(Key.enter)
+        _ = try awaitState("The answer for \(sample.id) did not close") { sheets(archiveWindow()).isEmpty ? true : nil }
+    }
+
+    // The log shows how far it came if the job ends early.
+    func say(_ text: String) { print(text); fflush(stdout) }
+    for sample in samples.alone {
+        do {
+            let before = try bytes(sample)
+            try open(sample)
+            let window = try? awaitState("open", timeout: 12) { currentPicker("Allow") ?? listing(sample) }
+            try require(window != nil, "did not open: \(seen())")
+            try require(currentPicker("Allow") == nil, "asked for access although it is one file: \(seen())")
+            try test(sample)
+            try require(bytes(sample) == before, "opening changed a file")
+            try close(sample)
+            opened.append(sample.id)
+            say("opened and tested \(sample.id)")
+        } catch {
+            problems[sample.id] = "\(error)"
+            say("PROBLEM \(sample.id): \(error)")
+            _ = shoot("problem-" + sample.id.replacingOccurrences(of: "/", with: "-"), arguments: [])
+            try? dismiss()
+        }
+    }
+    report["formats_opened"] = opened.sorted()
+
+    var asked: [String] = []
+    for sample in samples.sets {
+        let folder = URL(fileURLWithPath: sample.folder)
+        let question = { folderAccessQuestion(folder, "open the other files of") }
+        do {
+            let before = try bytes(sample)
+            try open(sample)
+            var panel = try awaitState("no question for the folder: \(seen())", question)
+            if asked.count < 4 {
+                _ = shoot("folder-question-" + sample.id.replacingOccurrences(of: "/", with: "-"),
+                          area: union([archiveWindow(), panel]))
+            }
+            // Cancel leaves the files alone, and the next try asks again.
+            try pressButton("Cancel", in: panel)
+            _ = try awaitState("Cancel did not close the question") { question() == nil ? true : nil }
+            try dismiss()
+            try require(bytes(sample) == before, "Cancel changed a file")
+            try open(sample)
+            panel = try awaitState("no second question: \(seen())", question)
+            try pressButton("Allow", in: panel)
+            _ = try awaitState("did not open with its folder: \(seen())", timeout: 25) { listing(sample) }
+            try require(question() == nil, "asked again after Allow")
+            try test(sample)
+            try require(bytes(sample) == before, "opening changed a file")
+            try close(sample)
+            asked.append(sample.id)
+            say("asked for the folder of \(sample.id), opened and tested it")
+        } catch {
+            problems[sample.id] = "\(error)"
+            say("PROBLEM \(sample.id): \(error)")
+            _ = shoot("problem-" + sample.id.replacingOccurrences(of: "/", with: "-"), arguments: [])
+            try? dismiss()
+        }
+    }
+    report["sets_asked_for_their_folder_and_opened"] = asked.sorted()
+    // The files of closed windows are closed, too. Only the last window stays.
+    pause(1)
+    let left = openFiles()
+    report["files_open_at_the_end"] = left
+    report["tested"] = tested
+    report["problems"] = problems
+    try require(problems.isEmpty, "\(problems.count) samples: \(problems.map { "\($0.key): \($0.value)" }.sorted().joined(separator: "; "))")
+}
+
+/// The trial and the purchases in the packaged app, against Apple's local test
+/// store that scripts/check_macos_store_purchases.py keeps open. ARCFORGE_TEST_STORE
+/// is the folder for its commands.
+func captureAppStorePurchases() throws {
+    guard let folder = environment["ARCFORGE_TEST_STORE"].map({ URL(fileURLWithPath: $0) }) else {
+        throw Failure("Set ARCFORGE_TEST_STORE")
+    }
+    let trial = "com.stokaro.arcforge.trial", pro = "com.stokaro.arcforge.pro", upgrade = "com.stokaro.arcforge.ultimate.upgrade"
+    var number = 0
+    func store(_ command: String) throws {
+        number += 1
+        try Data(command.utf8).write(to: folder.appendingPathComponent("\(number)"), options: .atomic)
+        let answer = try awaitState("The test store did not answer \(command)", timeout: 20) {
+            try? String(contentsOf: folder.appendingPathComponent("\(number).answer"), encoding: .utf8)
+        }
+        try require(answer == "done", "The test store: \(command) \(answer)")
+        record("test store: \(command)", keys: "")
+    }
+    func levels() -> AXUIElement? {
+        elements(arcforge, "AXWindows").first { text($0, "AXTitle") == "ArcForge Pro and Ultimate" }
+    }
+    func said(_ part: String) -> Bool { levels().map(texts)?.contains { $0.contains(part) } == true }
+    func shows(_ part: String, timeout: Double = 20) throws {
+        _ = try awaitState("The window does not say \(part): \(levels().map(texts) ?? [])", timeout: timeout) { said(part) ? true : nil }
+    }
+    func button(_ part: String) -> AXUIElement? {
+        levels().flatMap { window in
+            descendants(window).first { role($0) == "AXButton" && (label($0) ?? "").contains(part) }
+        }
+    }
+    func choose(_ part: String) throws {
+        let found = try awaitState("The window has no button \(part)", timeout: 20) { button(part) }
+        try require(AXUIElementPerformAction(found, "AXPress" as CFString) == .success, "\(part) could not be pressed")
+        record("pressed \(part)", keys: "")
+    }
+    func openLevels() throws {
+        let (menu, _) = try openMenu("ArcForge")
+        guard let item = elements(menu).first(where: { text($0, "AXTitle")?.contains("Ultimate") == true }) else {
+            throw Failure("The menu of ArcForge has no command for the levels: \(lines(menu))")
+        }
+        AXUIElementPerformAction(item, "AXPress" as CFString)
+        _ = try awaitState("The window of the levels did not open", levels)
+    }
+    func restart() throws {
+        quit()
+        try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+        try openLevels()
+    }
+    report["package_source_commit"] = environment["PACKAGE_COMMIT"]
+    let place = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents/ArcForge Levels \(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: place) }
+    let notes = place.appendingPathComponent("Notes.zip"), field = place.appendingPathComponent("Field Data.rar")
+    let made = run("/usr/bin/python3", ["-I", "-c", "import sys, zipfile\nwith zipfile.ZipFile(sys.argv[1], 'x') as z: z.writestr('Plan.txt', 'Monday\\n')", notes.path])
+    try require(made.status == 0, "Could not make the ZIP: \(made.output)")
+    try FileManager.default.copyItem(atPath: "tests/fixtures/rars/rar50/multifile.rar", toPath: field.path)
+
+    /// The names of the toolbar's items in their order. It saves its layout by
+    /// itself, and groups come and go with the level.
+    func toolbar() -> [String] {
+        guard let bar = toolbarItem({ role($0) == "AXToolbar" }) ?? archiveWindow().flatMap({ window in
+            elements(window).first { role($0) == "AXToolbar" }
+        }) else { return [] }
+        return descendants(bar, limit: 300).filter { ["AXButton", "AXMenuButton", "AXPopUpButton", "AXRadioButton"].contains(role($0)) }
+            .compactMap(label).filter { !$0.isEmpty }
+    }
+    func checkToolbar(_ name: String) throws {
+        pause(1.5)
+        let items = toolbar()
+        toolbars[name] = items
+        let twice = Dictionary(grouping: items, by: { $0 }).filter { $0.value.count > 1 }.keys
+        try require(twice.isEmpty, "\(name): the toolbar has \(twice.sorted()) twice: \(items)")
+        if let window = archiveWindow() { try shoot("toolbar-\(name)", window: window) }
+    }
+    var toolbars: [String: [String]] = [:]
+    defer { report["toolbars"] = toolbars }
+
+    // A RAR needs Pro. The alert names the format and the level, and leads to the
+    // window with the prices. The file stays as it is.
+    let fieldBytes = digest(field)
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge", archive: field)
+    let alert = try awaitState("Nothing says which level opens the RAR", timeout: 30) {
+        elements(arcforge, "AXWindows").flatMap(sheets).first { texts($0).contains { $0.contains("opens with ArcForge Pro") } }
+    }
+    try require(texts(alert).contains { $0.contains("The format of this file is RAR") }, "The alert does not name RAR: \(texts(alert))")
+    _ = shoot("00-rar-needs-pro", area: union([archiveWindow(), alert]))
+    guard let lead = buttons(alert).first(where: { $0.hasPrefix("Try Free for 14 Days") || $0.hasPrefix("See ArcForge Pro") }) else {
+        throw Failure("The alert does not lead to the levels: \(buttons(alert))")
+    }
+    report["rar_alert_button"] = lead
+    try pressButton(lead, in: alert)
+    try shows("RAR archives open with ArcForge Pro")
+    try shoot("00-window-for-the-rar", window: levels()!)
+    // The button of the alert said "Try Free", so Return starts the trial and buys
+    // nothing.
+    try require(lead.hasPrefix("Try Free"), "The trial was not offered: \(lead)")
+    try press(Key.enter)
+    try shows("The trial runs until")
+    try require(!said("Bought"), "Return bought something: \(levels().map(texts) ?? [])")
+    report["return_after_try_free_starts_the_trial"] = true
+    try require(digest(field) == fieldBytes, "The RAR changed")
+    quit()
+    try store("clear")
+
+    // The free level has no command that changes an archive.
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge", archive: notes)
+    _ = try awaitState("The ZIP did not open", timeout: 30) { recentArchiveListing("Notes.zip", entry: "Plan.txt") }
+    try checkToolbar("free")
+    try openLevels()
+    try shows("Try everything for 14 days")
+    try shoot("01-levels-and-prices", window: levels()!)
+    audits["\(look) levels"] = audit(levels()!)
+
+    // The trial, and what is bought while it runs.
+    try choose("Start 14-day Trial")
+    try shows("The trial runs until")
+    try require(button("Start 14-day Trial") == nil, "The trial is offered again")
+    try shoot("02-trial-runs", window: levels()!)
+    try press(Key.w, .maskCommand)
+    _ = try awaitState("Command-W did not close the window of the levels") { levels() == nil ? true : nil }
+    try require(!elements(arcforge, "AXWindows").isEmpty, "Command-W closed the archive window, too")
+    // The open window has the commands of the trial at once, without a restart.
+    try checkToolbar("trial")
+    try require(toolbars["trial"]!.count > toolbars["free"]!.count, "The toolbar did not follow the trial: \(toolbars)")
+
+    // The trial ends while the app runs. It began 14 days ago but for a minute.
+    quit()
+    try store("clear")
+    try store("buy \(trial) \(14 * 24 * 60 * 60 - 60)")
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+    try checkToolbar("trial-after-start")
+    try openLevels()
+    try shows("The trial runs until")
+    _ = try awaitState("The trial did not end while ArcForge ran", timeout: 90) { said("The trial runs until") ? nil : true }
+    try require(button("Start 14-day Trial") == nil, "A trial that ended is offered again")
+    report["trial_ended_while_running"] = true
+    try press(Key.w, .maskCommand)
+    try checkToolbar("trial-ended")
+    try require(toolbars["trial-ended"]!.count < toolbars["trial-after-start"]!.count, "The toolbar kept the commands of the trial: \(toolbars)")
+
+    // Pro, then the way to Ultimate for its owners, then the money back.
+    quit()
+    try store("clear")
+    try restart()
+    try choose("Buy ArcForge Pro")
+    try shows("Thank you. You have ArcForge Pro.")
+    _ = try awaitState("Owners of Pro do not see the upgrade") { button("Upgrade to ArcForge Ultimate") }
+    // They never had the trial, so they can see whether Ultimate is worth it.
+    try shows("After that you keep ArcForge Pro")
+    _ = try awaitState("Owners of Pro cannot start the trial") { button("Start 14-day Trial") }
+    try shoot("03-pro-bought", window: levels()!)
+    try choose("Upgrade to ArcForge Ultimate")
+    try shows("Thank you. You have ArcForge Ultimate.")
+    try shoot("04-ultimate-bought", window: levels()!)
+    try store("refund \(upgrade)")
+    _ = try awaitState("A refund did not arrive while ArcForge ran", timeout: 30) { button("Upgrade to ArcForge Ultimate") }
+    report["refund_arrived_while_running"] = true
+
+    // Without a network there are no prices. What was bought stays.
+    quit()
+    try store("network off")
+    try restart()
+    try shows("The App Store did not answer")
+    try shows("Bought")
+    try shoot("05-no-network", window: levels()!)
+    try store("network on")
+    try choose("Try Again")
+    _ = try awaitState("Try Again did not bring the prices") { button("Upgrade to ArcForge Ultimate") }
+    report["pro_kept_without_network"] = true
+
+    // A purchase on another Mac arrives, and one that a parent has to allow.
+    quit()
+    try store("clear")
+    try restart()
+    try store("buy \(pro) 60")
+    _ = try awaitState("A purchase elsewhere did not arrive", timeout: 30) { button("Upgrade to ArcForge Ultimate") }
+    try store("approval on")
+    try choose("Upgrade to ArcForge Ultimate")
+    try shows("waits for an approval")
+    try store("approve \(upgrade)")
+    _ = try awaitState("The approval did not arrive", timeout: 30) { button("Upgrade to ArcForge Ultimate") == nil ? true : nil }
+    try store("approval off")
+    report["purchase_and_approval_from_elsewhere"] = true
+}
+
+/// Type the list "Not archives" in Settings, for
+/// scripts/check_macos_store_preview_setting.py.
+func setNotArchives(_ list: String) throws {
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+    _ = try awaitState("The app did not start with an empty window", emptyWorkspace)
+    let window = try openSettings()
+    _ = try select("Opening Files", in: window, table: "pages")
+    let field = try awaitState("Settings has no field for the list") {
+        descendants(window).first { role($0) == "AXTextField" && label($0)?.contains("Not archives") == true }
+    }
+    try require(AXUIElementSetAttributeValue(field, "AXFocused" as CFString, kCFBooleanTrue) == .success, "The field takes no focus")
+    try press(Key.a, .maskCommand)
+    try type(list)
+    try press(Key.tab)
+    pause(2)
+    _ = shoot("not-archives", area: union([window]))
+    let value = text(field, "AXValue")
+    report["not_archives"] = value
+    try require(value?.contains("zip") == true, "The list is \(value ?? "empty")")
+    // Whatever macOS asks about the group is on the screen now.
+    _ = shoot("screen-after-the-setting", arguments: [])
+}
+
+/// Pictures, a PDF, a web page and a text in the preview window of the sandboxed
+/// app. They are decoded in ArcForge's own process.
+func captureAppStorePreviews() throws {
+    guard let path = environment["ARCFORGE_PREVIEW_SAMPLES"] else { throw Failure("Set ARCFORGE_PREVIEW_SAMPLES") }
+    let archive = URL(fileURLWithPath: path)
+    let names = run("/usr/bin/python3", ["-I", "-c", """
+        import sys, zipfile
+        print('\\n'.join(name for name in zipfile.ZipFile(sys.argv[1]).namelist() if '/' not in name))
+        """, path]).output.split(separator: "\n").map(String.init)
+    try require(names.count >= 5, "The preview samples are incomplete: \(names)")
+    let before = digest(archive)
+    report["package_source_commit"] = environment["PACKAGE_COMMIT"]
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge", archive: archive)
+    let window = try awaitState("The samples are not listed") { recentArchiveListing(archive.lastPathComponent, entry: names[0]) }
+    var shown: [String: [String]] = [:]
+    for name in names {
+        let row = try awaitState("There is no row for \(name)") { namedArchiveRow(name, in: window) }
+        try require(AXUIElementSetAttributeValue(row, "AXFocused" as CFString, kCFBooleanTrue) == .success, "Could not select \(name)")
+        pause(0.4)
+        let existing = elements(arcforge, "AXWindows")
+        try press(Key.space)
+        let preview = try awaitState("Space opened no preview of \(name)") {
+            elements(arcforge, "AXWindows").first { candidate in
+                !existing.contains { CFEqual($0, candidate) } && text(candidate, "AXTitle")?.contains(name) == true
+            }
+        }
+        pause(1.5)
+        let said = texts(preview)
+        shown[name] = Array(said.prefix(6))
+        try shoot("preview-" + name.replacingOccurrences(of: " ", with: "-"), window: preview)
+        for word in ["cannot show", "could not", "not permitted", "failed"] {
+            try require(!said.contains { $0.localizedCaseInsensitiveContains(word) }, "The preview of \(name) says \(said)")
+        }
+        try press(Key.escape)
+        _ = try awaitState("The preview of \(name) did not close") {
+            elements(arcforge, "AXWindows").contains { CFEqual($0, preview) } ? nil : true
+        }
+    }
+    report["previews_shown"] = shown
+    try require(digest(archive) == before, "A preview changed the archive")
+    report["preview_archive_unchanged"] = true
 }
 
 // MARK: App Store remembered ZIP password
@@ -4890,6 +5456,16 @@ if packagedReplay {
         stage("App Store default application denial") { try captureAppStoreAssociationDenial() }
     } else if appStoreSplitZip {
         stage("App Store split ZIP folder access") { try captureAppStoreSplitZip() }
+    } else if appStoreCreation {
+        stage("App Store New Archive, folder access and parts") { try captureAppStoreCreation() }
+    } else if appStoreFormats {
+        stage("App Store every format and the files beside it") { try captureAppStoreFormats() }
+    } else if appStorePurchases {
+        stage("App Store trial, purchases, refund and no network") { try captureAppStorePurchases() }
+    } else if appStoreNotArchives {
+        stage("App Store list of files that are no archives") { try setNotArchives("docx, zip") }
+    } else if appStorePreviews {
+        stage("App Store previews") { try captureAppStorePreviews() }
     } else {
         stage("App Store remembered ZIP password") { try captureAppStoreKeychain() }
     }

@@ -542,17 +542,15 @@ impl NewArchive {
             Step::Purpose.question(),
             "",
             Control::Radio {
-                options: Purpose::ALL
-                    .iter()
-                    .map(|purpose| {
-                        let can = *purpose == Purpose::Own || purpose.kind(edition).is_some();
-                        radio(purpose.title(), purpose.line(edition), can)
-                    })
+                options: Purpose::offered(edition)
+                    .map(|purpose| radio(purpose.title(), purpose.line(edition), true))
                     .collect(),
-                selected: Purpose::ALL.iter().position(|it| *it == draft.purpose),
+                selected: Purpose::offered(edition).position(|it| it == draft.purpose),
             },
         )];
-        if draft.purpose == Purpose::Linux {
+        // Without Zstandard there is one way to compress it.
+        let several = edition.has(EditionFeature::RarSevenZipCabAndWimWriting);
+        if draft.purpose == Purpose::Linux && several {
             rows.push(row(
                 key::STREAM,
                 "Compressed with",
@@ -842,14 +840,6 @@ impl NewArchive {
 
     fn protection_rows(&self, workspace: &ArchiveWorkspace) -> Vec<Row> {
         let draft = &self.draft;
-        if !self.has(EditionFeature::ProtectedArchives) {
-            return vec![note(
-                key::NO_PASSWORD,
-                false,
-                "ArcForge Free writes archives without a password.",
-                None,
-            )];
-        }
         let kind = draft.kind;
         let (password, names) = (kind.has_password(), kind.hides_names());
         let mut rows = vec![row(
@@ -1944,11 +1934,8 @@ impl NewArchive {
         let draft = &mut self.draft;
         match row {
             key::PURPOSE => {
-                if let Some(purpose) = Purpose::ALL.get(option) {
-                    let can = |edition| *purpose == Purpose::Own || purpose.kind(edition).is_some();
-                    if can(self.edition()) {
-                        self.change_kind(|draft, edition| draft.choose_purpose(*purpose, edition));
-                    }
+                if let Some(purpose) = Purpose::offered(self.edition()).nth(option) {
+                    self.change_kind(|draft, edition| draft.choose_purpose(purpose, edition));
                 }
             }
             key::STREAM => {

@@ -20,9 +20,12 @@ const TAIL: u64 = 22 + u16::MAX as u64;
 const OPENED: &str = if EVERY_FORMAT {
     "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, StuffIt archives, ARJ, ARC and ACE archives, CHM help files, InstallShield cabinets, InstallShield 3 archives, OLE compound files, MSI and MSM databases, NSIS, Inno Setup, InstallShield, install4j, Wise and CreateInstall installers, PE resources, object files, Intel HEX records, UEFI firmware files, PAK and WAD files of Quake and Doom, Valve VPK, FreeSpace VP, Homeworld BIG, Relic SGA and Zanzarah PAK archives, Egosoft X catalogs and packed files, maps of Quake and Source games, MPQ archives, Unity bundles, Godot PCK files, Ren'Py archives, RPG Maker archives, ASAR archives of Electron apps, files inside PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, Outlook PST and OST files, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
 } else {
-    "ArcForge Unpacker Free opens ZIP archives and TAR archives compressed with gzip (.tar.gz and .tgz)."
+    "ArcForge Unpacker opens ZIP archives and TAR archives compressed with gzip (.tar.gz and .tgz)."
 };
 const EVERY_FORMAT: bool = BuildVariant::CURRENT.has(EditionFeature::EveryFormat);
+/// The formats [`recognize`] names and ArcForge does not read either. The support
+/// records of ArcForge Unpacker do not say it, so a test of ArcForge compares them.
+const NOT_READ_BY_ARCFORGE: [&str; 2] = ["FreeArc", "StuffIt X"];
 
 /// The format of a PDF that was opened as the list of its files.
 const PDF_DOCUMENT: &str = "PDF document";
@@ -41,6 +44,9 @@ pub enum OpenFailure {
     Incomplete,
     /// An archive format this build does not read.
     UnsupportedFormat { format: &'static str },
+    /// ArcForge reads this kind of file with a higher level of the app than the user
+    /// has (#1161). Not a fault of the file.
+    NeedsLevel { label: String, level: crate::Level },
     /// A file of a layout ArcForge recognizes and does not read, such as
     /// a split ZIP, refused rather than read as another layout (#84).
     UnsupportedLayout { layout: UnsupportedLayout },
@@ -177,7 +183,7 @@ impl OpenFailure {
             }
             Self::UnsupportedFormat { format } if !EVERY_FORMAT => {
                 format!(
-                    "“{name}” is in the {format} format, which ArcForge Unpacker Free does not open."
+                    "“{name}” is in the {format} format, which ArcForge Unpacker does not open."
                 )
             }
             Self::UnsupportedFormat { format } => {
@@ -191,6 +197,9 @@ impl OpenFailure {
                     " archive"
                 };
                 format!("“{name}” is {article} {format}{thing}, which ArcForge cannot open yet.")
+            }
+            Self::NeedsLevel { level, .. } => {
+                format!("“{name}” opens with {}.", level.product())
             }
             Self::UnsupportedLayout {
                 layout: UnsupportedLayout::SplitZip,
@@ -248,6 +257,17 @@ impl OpenFailure {
         }
     }
 
+    /// Whether ArcForge opens this file and this edition, ArcForge Unpacker,
+    /// does not. The alert then points to ArcForge (#1163).
+    pub fn opens_in_arcforge(&self) -> bool {
+        !EVERY_FORMAT
+            && match self {
+                Self::UnsupportedFormat { format } => !NOT_READ_BY_ARCFORGE.contains(format),
+                Self::UnsupportedLayout { layout } => *layout == UnsupportedLayout::EncryptedZip,
+                _ => false,
+            }
+    }
+
     /// What it means and what can be done, below the summary.
     pub fn explanation(&self) -> String {
         match self {
@@ -267,12 +287,18 @@ impl OpenFailure {
                 "ArcForge found no archive format it knows in this file.".into()
             }
             Self::Incomplete => "The end of this ZIP archive is missing, which usually means its download or copy did not finish. Download or copy it again, or scan it for the entries that are there.".into(),
+            Self::UnsupportedFormat { .. } if self.opens_in_arcforge() => format!(
+                "{OPENED} ArcForge, the full application, opens this file. Some formats need a purchase there. The file was not changed."
+            ),
             Self::UnsupportedFormat { format } => match planned_issues(format) {
                 Some(issues) => format!(
                     "{OPENED} Support for this format is planned ({issues}); another application may open it now."
                 ),
                 None => format!("{OPENED} Another application may open this one."),
             },
+            Self::NeedsLevel { label, .. } => {
+                format!("The format of this file is {label}. The file was not changed.")
+            }
             Self::UnsupportedLayout {
                 layout: UnsupportedLayout::SplitZip,
             } => "A split ZIP keeps one archive in several files, name.z01, name.z02 and so on, with name.zip last. ArcForge opens the set from any of its files when they keep those names in one folder, where it finds the others. It does not open one of the files alone, the files joined end to end, or a set inside another archive, as a ZIP: each would list the wrong entries. Put the files in one folder with their names as the set gives them, or extract them from the archive that holds them, and open any of them there. The file was not changed.".into(),
@@ -284,7 +310,7 @@ impl OpenFailure {
             } => "ArcForge opens a volume set only from its own files in a folder, where it finds the other volumes. Extract the volumes into one folder and open the first one there. Nothing was changed.".into(),
             Self::UnsupportedLayout {
                 layout: UnsupportedLayout::EncryptedZip,
-            } => "ArcForge Unpacker Free opens archives without a password only. Another application can ask for the password and open this one. The file was not changed.".into(),
+            } => "ArcForge Unpacker opens archives without a password only. ArcForge, the full application, asks for the password and opens this file. The file was not changed.".into(),
             Self::UnsupportedLayout {
                 layout: UnsupportedLayout::InstallShieldVolume,
             } => "The volumes were written for one disk each and hold one archive together, and a file can start in one and go on in the next. ArcForge does not join them yet, and does not list one alone as if it were the whole archive. The file was not changed.".into(),
@@ -466,7 +492,9 @@ impl OpenFailure {
         match self {
             Self::Empty => 5,
             Self::NotArchive { .. } => 6,
-            Self::UnsupportedFormat { .. } | Self::UnsupportedLayout { .. } => 7,
+            Self::UnsupportedFormat { .. }
+            | Self::NeedsLevel { .. }
+            | Self::UnsupportedLayout { .. } => 7,
             Self::Incomplete => 8,
             Self::Damaged { .. } | Self::BrokenArchive { .. } => 9,
             // 10 to 12 belong to test and hash reports.
@@ -547,6 +575,10 @@ fn diagnose(
         ArchiveError::UnsupportedLayout(layout) => {
             OpenFailure::UnsupportedLayout { layout: *layout }
         }
+        ArchiveError::NeedsLevel { label, level, .. } => OpenFailure::NeedsLevel {
+            label: label.clone(),
+            level: *level,
+        },
         ArchiveError::ProviderUnavailable { provider, reason } => {
             OpenFailure::ProviderUnavailable {
                 provider: provider.clone(),
@@ -880,6 +912,9 @@ fn plain_io(reason: &str) -> String {
     let reason = reason
         .strip_prefix("archive I/O failed: ")
         .unwrap_or(reason);
+    if super::source::too_many_open_files(reason) {
+        return "ArcForge or the system has as many files open as it may. Close some windows, and open the file again.".into();
+    }
     let mut chars = reason.chars();
     match chars.next() {
         Some(first) => first.to_uppercase().chain(chars).collect(),
@@ -1611,6 +1646,66 @@ mod tests {
             }
         );
         assert!(diagnosis.technical.contains("archive I/O failed"));
+    }
+
+    /// ArcForge Unpacker says of these that ArcForge does not open them either.
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
+    #[test]
+    fn the_formats_that_arcforge_does_not_read_are_the_ones_named() {
+        for format in NOT_READ_BY_ARCFORGE {
+            assert!(!opened_here(format), "{format}");
+        }
+        for head in [
+            &b"7z\xbc\xaf\x27\x1c"[..],
+            b"Rar!\x1a\x07",
+            b"\x1f\x8b",
+            b"MSCF",
+            b"ArC\x01",
+            b"StuffIt!",
+            b"xar!",
+            b"\x60\xea",
+            b"ITSF",
+            b"\xed\xab\xee\xdb",
+            b"!BDN",
+        ] {
+            let Content::Archive(format) = recognize(head) else {
+                panic!("{head:?} is not named");
+            };
+            assert_eq!(
+                opened_here(format),
+                !NOT_READ_BY_ARCFORGE.contains(&format),
+                "{format}"
+            );
+        }
+        // ArcForge itself points nowhere.
+        assert!(!OpenFailure::UnsupportedFormat { format: "FreeArc" }.opens_in_arcforge());
+    }
+
+    /// The system's words name no way out, and the file is all right.
+    #[test]
+    fn too_many_open_files_ask_to_close_windows() {
+        #[cfg(unix)]
+        let code = rustix::io::Errno::MFILE.raw_os_error();
+        #[cfg(windows)]
+        let code = 4;
+        let full = || io::Error::from_raw_os_error(code);
+        let error = ArchiveError::from(full());
+        let diagnosis = diagnose_open(Path::new("/nonexistent/arcforge.zip"), &error);
+        let said = diagnosis.failure.explanation();
+        assert!(said.contains("Close some windows"), "{said}");
+        assert!(!said.contains("os error"), "{said}");
+        assert!(
+            diagnosis.technical.contains("os error"),
+            "{}",
+            diagnosis.technical
+        );
+
+        // Nor is it a change of the file, when it is opened again.
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        assert_eq!(
+            super::super::source::look_failed(&path, true, full()),
+            error
+        );
     }
 
     /// A file that changed while it was read is named as changed, never as

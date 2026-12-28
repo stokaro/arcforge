@@ -662,12 +662,7 @@ impl ArchiveWorkspace {
     /// closes.
     fn can_save_for_transition(&self) -> bool {
         (!self.source_changed || self.levels.is_nested())
-            && self.document.as_ref().is_some_and(|document| {
-                document
-                    .snapshot
-                    .capabilities()
-                    .supports(ArchiveCapability::SaveCopy)
-            })
+            && self.supports(ArchiveCapability::SaveCopy)
     }
 
     fn run_transition(&mut self, transition: Transition, context: &egui::Context) {

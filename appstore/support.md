@@ -36,7 +36,7 @@ Opening a single part may grant access to that file alone.
 
 ### Why can't I create an archive or enter a password?
 
-Check the app name in the menu bar. [ArcForge Unpacker](../docs/unpacker-free.md)
+Check the app name in the menu bar. [ArcForge Unpacker](../docs/unpacker.md)
 opens unencrypted ZIP and TAR.GZ archives, including `.tgz`. It can preview and
 extract files. It leaves the original archive unchanged and has no commands
 for creating archives or entering passwords.
@@ -44,6 +44,17 @@ for creating archives or entering passwords.
 In [ArcForge](../docs/zip-browser.md), the available operations depend on
 your edition and archive format. The [format table](../docs/formats.md)
 describes the development version. Your installed version may differ.
+
+### How do I restore a purchase?
+
+In the Mac App Store edition of ArcForge, choose **ArcForge > ArcForge Pro and
+Ultimate…**, then **Restore Purchases**. Use the same Apple Account you used
+for the purchase. Apple may ask you to sign in. If the purchase still does
+not appear, tell us which level you bought and what the app shows. Never send
+your sign-in details or payment information.
+
+The trial ends automatically. You keep your files and can continue using the
+[free features](../docs/levels.md). ArcForge Unpacker has no trial or purchases.
 
 ### Where do I find updates, compatibility details and licenses?
 

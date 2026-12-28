@@ -254,8 +254,6 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-use crate::BuildVariant;
-
 /// Provider record ordinal, scoped to one `ArchiveSnapshot::id`.
 pub type EntryId = u64;
 
@@ -395,6 +393,9 @@ pub struct ArchiveSnapshot {
     /// How many files the archive was joined from before its provider read it.
     #[serde(skip)]
     volumes: Option<u32>,
+    /// See [`ArchiveSnapshot::folder_refused`].
+    #[serde(skip)]
+    folder_refused: bool,
     #[serde(skip)]
     path: PathBuf,
     #[serde(skip)]
@@ -467,6 +468,7 @@ impl ArchiveSnapshot {
             location: None,
             cautions: Vec::new(),
             volumes: None,
+            folder_refused: false,
             path,
             session,
             origin: None,
@@ -499,6 +501,7 @@ impl ArchiveSnapshot {
             location: self.location.clone(),
             cautions: self.cautions.clone(),
             volumes: self.volumes,
+            folder_refused: self.folder_refused,
             path: self.path.clone(),
             session: Arc::clone(&self.session),
             origin: self.origin.clone(),
@@ -558,6 +561,14 @@ impl ArchiveSnapshot {
             origin.outer = outer.map(Arc::new);
         }
         self
+    }
+
+    /// Whether the archive has data in files beside it and their folder may
+    /// not be read, as in the App Sandbox. Such a file is listed, and
+    /// cannot be extracted, until the archive is opened again with access to
+    /// the folder.
+    pub fn folder_refused(&self) -> bool {
+        self.folder_refused
     }
 
     /// Record that the whole open of this snapshot read `bytes` under its
@@ -701,14 +712,6 @@ impl ArchiveSnapshot {
 
     pub fn capabilities(&self) -> &ArchiveCapabilities {
         &self.capabilities
-    }
-
-    /// This archive with what `edition` of the desktop app leaves of its
-    /// capabilities. Other views of it, and the snapshot that opening the
-    /// file again gives, keep them.
-    pub fn for_edition(mut self, edition: BuildVariant) -> Self {
-        self.capabilities = self.capabilities.for_edition(edition);
-        self
     }
 
     pub fn require(&self, capability: ArchiveCapability) -> Result<(), ArchiveError> {
@@ -1176,6 +1179,15 @@ pub enum ArchiveError {
     /// The file belongs to a layout of several files that ArcForge
     /// recognizes and does not read, such as a split ZIP (#84).
     UnsupportedLayout(UnsupportedLayout),
+    /// ArcForge reads this kind of file, and the level of the app that the user
+    /// has does not (#1161). Nothing is wrong with the file.
+    NeedsLevel {
+        /// The ID of the format's record.
+        format: String,
+        /// The format as people call it.
+        label: String,
+        level: crate::Level,
+    },
     LimitExceeded(String),
     Cancelled,
     SourceChanged,
@@ -1383,6 +1395,9 @@ impl fmt::Display for ArchiveError {
                 "unsupported archive layout: {}, which ArcForge does not read",
                 layout.description()
             ),
+            Self::NeedsLevel { label, level, .. } => {
+                write!(f, "{label} is a format of {}", level.product())
+            }
             Self::LimitExceeded(message) => write!(f, "archive limit exceeded: {message}"),
             Self::Cancelled => f.write_str("archive operation canceled"),
             Self::SourceChanged => {

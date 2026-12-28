@@ -1,4 +1,4 @@
-//! The support records of ArcForge Unpacker Free: ZIP, and TAR inside gzip,
+//! The support records of ArcForge Unpacker: ZIP, and TAR inside gzip,
 //! to read only. `records.rs` has those of every other build, with their
 //! evidence, which covers the same readers.
 
@@ -9,6 +9,7 @@ use super::{
 };
 use crate::archive::stream::{STREAM_PROVIDER, StreamFormat};
 use crate::archive::tar::{TAR_PROVIDER, TarVariant};
+use crate::level::Level;
 
 pub(super) const SIX_TARGETS: &[&str] = &["x86_64-apple-darwin", "aarch64-apple-darwin"];
 
@@ -211,6 +212,7 @@ const fn zip(
     FormatRecord {
         id,
         label,
+        level: Level::Free,
         matrix_row: MATRIX_ROWS[0],
         further_matrix_rows: &[],
         aliases: &[],
@@ -228,6 +230,7 @@ const fn tar(variant: TarVariant, extensions: &'static [&'static str]) -> Format
     FormatRecord {
         id: variant.id(),
         label: variant.label(),
+        level: Level::Free,
         matrix_row: MATRIX_ROWS[1],
         further_matrix_rows: &[],
         aliases: &[],

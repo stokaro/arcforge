@@ -8,6 +8,7 @@ mod alert_inventory;
 mod alert_process;
 mod appearance;
 mod apple_double_view;
+mod arcforge_page;
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 mod archive_folders;
 #[cfg(target_os = "macos")]
@@ -55,6 +56,7 @@ mod image_damage;
 mod jobs;
 mod kdialog;
 mod keys;
+mod levels;
 mod lifecycle;
 mod listing;
 mod marquee;
@@ -204,6 +206,7 @@ pub use system_clipboard::{
     ClipboardError, SystemClipboard, install_clipboard, install_paste_shortcuts,
 };
 
+pub use levels::{Store, Trial, Wanted};
 pub use lifecycle::{
     AlertAction, AlertKind, AlertParent, Dismiss, NativeAlert, NativeAlertAnswer,
     NativeAlertFuture, NativeAlertPresenter, answer_from_callback, answer_on_thread,
@@ -298,6 +301,8 @@ pub enum WorkspaceCommand {
     ExtractWith(PresetChoice),
     /// Settings at the saved presets.
     OpenPresetSettings,
+    /// What Pro and Ultimate have, in the window of the store (#1162).
+    ShowLevels,
     OpenArchive,
     OpenByPath,
     /// File > Open As: ask which other interpretation of the open file to
@@ -864,9 +869,14 @@ pub enum ArchivePathLevel {
 
 pub struct ArchiveWorkspace {
     /// Which edition of the app this is, for a test; `has` and `offers`
-    /// read it. Outside the tests it is the one that was compiled.
+    /// read it. Outside the tests it is the variant that was compiled with the
+    /// level that the user has.
     #[cfg(test)]
-    edition: arcforge_core::BuildVariant,
+    edition: arcforge_core::Edition,
+    /// The highest level since the archive opened: see [`Self::keep_level`].
+    kept_level: arcforge_core::Level,
+    /// The change of the level that this window has seen.
+    seen_level: u64,
     initial_path: Option<PathBuf>,
     managed_windows: bool,
     new_window_requested: bool,
@@ -1054,6 +1064,8 @@ pub struct ArchiveWorkspace {
     access: arcforge_core::access::Access,
     /// A command that waits for the user to allow a file or folder.
     file_access: Option<file_access::Waiting>,
+    /// The archive that is opened again now that its folder is allowed.
+    reopened_with_folder: Option<PathBuf>,
     /// The folder the user opened in Files last, until its listing is here.
     opened_place: Option<PathBuf>,
     filesystem_initialized: bool,
@@ -1191,6 +1203,8 @@ pub struct ArchiveWorkspace {
     /// The alert about a file that did not open (#150).
     open_failure: Option<open_failure::Pending>,
     /// The part of an archive an open panel is choosing a file for.
+    /// The store of the app, when the shell has one.
+    store: Option<Arc<dyn levels::Store>>,
     sidecar_choice: Option<open_failure::SidecarChoice>,
     /// The files chosen so far for the parts of the archive at the path,
     /// kept for its next open, such as after a password prompt.
@@ -1515,7 +1529,9 @@ impl ArchiveWorkspace {
             system_open: None,
             file_manager_action: None,
             #[cfg(test)]
-            edition: arcforge_core::BuildVariant::Full,
+            edition: arcforge_core::BuildVariant::Full.into(),
+            kept_level: arcforge_core::Level::Free,
+            seen_level: arcforge_core::level::revision(),
             not_opened: None,
             worker: None,
             document: None,
@@ -1623,6 +1639,7 @@ impl ArchiveWorkspace {
             filesystem: None,
             access: arcforge_core::access::Access::default(),
             file_access: None,
+            reopened_with_folder: None,
             opened_place: None,
             filesystem_initialized: false,
             filesystem_startup_expanded: false,
@@ -1734,6 +1751,7 @@ impl ArchiveWorkspace {
             conversion: conversion::Conversion::default(),
             native_input_review: None,
             open_failure: None,
+            store: None,
             sidecar_choice: None,
             sidecar_files: None,
             native_passwords: None,
@@ -1930,6 +1948,8 @@ impl ArchiveWorkspace {
     /// eframe skips the interface of a minimized or covered window. Other
     /// windows may also be waiting for rows cut or copied here (#55).
     pub fn poll_background(&mut self, context: &egui::Context) {
+        self.keep_level();
+        self.follow_level(context);
         self.poll();
         // A minimized window gets only this pass, and the user who hid it
         // waits for the notification of the actions (#785).
@@ -1971,11 +1991,7 @@ impl ArchiveWorkspace {
         // A nested ZIP can still save its private child copy even when the
         // enclosing archive changed. Save-back rechecks the enclosing file.
         let can_save_copy = ready || (can_history && self.levels.is_nested());
-        let supports = |capability| {
-            self.document
-                .as_ref()
-                .is_some_and(|doc| doc.snapshot.capabilities().supports(capability))
-        };
+        let supports = |operation| self.supports(operation);
         let can_extract = ready && supports(ArchiveCapability::Extract);
         let can_preview = ready
             && supports(ArchiveCapability::Preview)
@@ -2041,12 +2057,9 @@ impl ArchiveWorkspace {
                 && !dirty
                 && self.can_read_entry_again()
                 && self.document.as_ref().is_some_and(|document| {
-                    document
-                        .snapshot
-                        .location
-                        .as_ref()
-                        .and_then(arcforge_core::archive::source::SourceLocation::current)
-                        .is_some_and(|layer| !layer.alternatives.is_empty())
+                    document.snapshot.location.as_ref().is_some_and(|location| {
+                        !location.alternatives(self.edition().level).is_empty()
+                    })
                 }),
             can_filename_encoding: ready && supports(ArchiveCapability::ReinterpretNames),
             can_cleanup: ready
@@ -3026,6 +3039,7 @@ impl ArchiveWorkspace {
             WorkspaceCommand::ExtractWith(choice) => {
                 self.open_extraction_with(ExtractionScope::All, Some(choice));
             }
+            WorkspaceCommand::ShowLevels => self.show_levels(),
             WorkspaceCommand::OpenPresetSettings => {
                 self.open_settings(Some(SettingsPage::Presets));
             }
@@ -4810,6 +4824,7 @@ impl ArchiveWorkspace {
                     if let Some(document) = self.document.clone() {
                         self.report_not_opened(document.snapshot.path());
                     }
+                    self.ask_for_files_beside();
                     self.describe_recovered();
                     self.opened_with_password();
                     self.opened_for_file_manager(reply.ticket);
@@ -5249,6 +5264,7 @@ impl ArchiveWorkspace {
             !query.is_empty(),
         );
         self.document = Some(document);
+        self.keep_level();
         self.rows = rows;
         self.applied_list_order = self.list_order;
         self.applied_query = query.clone();
@@ -5322,8 +5338,7 @@ impl ArchiveWorkspace {
         let running = activity_log::Running::new(ticket, &task);
         let request = Request {
             ticket,
-            #[cfg(test)]
-            edition: self.edition,
+            edition: self.edition(),
             cancel: CancellationToken::new(),
             order: self.list_order,
             zip_write_profile: self.new_archive.as_ref().map_or(
@@ -5414,10 +5429,32 @@ impl ArchiveWorkspace {
         memory: Option<u64>,
         context: &egui::Context,
     ) {
+        let again = self
+            .document
+            .as_ref()
+            .is_some_and(|document| document.snapshot.path() == path);
+        self.open_document_keeping(again, path, password, open_as, memory, context);
+    }
+
+    /// `again` is for the archive that is open already, also when ArcForge moved its
+    /// file. It keeps the level that it has.
+    fn open_document_keeping(
+        &mut self,
+        again: bool,
+        path: PathBuf,
+        password: Option<arcforge_core::archive::ArchivePassword>,
+        open_as: Option<String>,
+        memory: Option<u64>,
+        context: &egui::Context,
+    ) {
         if !self.next_generation() {
             return;
         }
+        let kept_level = self.kept_level;
         self.end_document();
+        if again {
+            self.kept_level = kept_level;
+        }
         self.forget_open_failure();
         self.forget_password_prompt();
         self.native_picker_request = None;
@@ -5562,6 +5599,7 @@ impl ArchiveWorkspace {
     /// The current document is going away: a new number for the next one,
     /// and its decrypted copies are released.
     fn end_document(&mut self) {
+        self.kept_level = arcforge_core::Level::Free;
         // An entry of the document that was opening goes with it.
         self.nested_opening = None;
         self.end_direct_mode();
@@ -8484,6 +8522,12 @@ impl ArchiveWorkspace {
             self.collection_view(ui, native_startup);
             return;
         }
+        let arcforge_line = (self.current.is_none() && self.points_to_arcforge()).then(|| {
+            let mut place = ui.available_rect_before_wrap();
+            place.min.y = place.max.y - arcforge_page::HEIGHT;
+            ui.set_max_height((ui.available_height() - arcforge_page::HEIGHT).max(0.0));
+            place
+        });
         let mut content_height = if native_startup { 270.0 } else { 235.0 };
         // The Drop Bar goes under the buttons where the window has room for
         // all of it; a drop then lands on the window's own area.
@@ -8615,6 +8659,9 @@ impl ArchiveWorkspace {
                 self.drop_bar(ui, hovering);
             }
         });
+        if let Some(place) = arcforge_line {
+            self.arcforge_line(ui, place);
+        }
     }
 
     fn toolbar(&mut self, ui: &mut egui::Ui, files_width: f32, sidebar: f32) {
@@ -9397,6 +9444,9 @@ impl ArchiveWorkspace {
         // menu; macOS has its own Help menu in the menu bar.
         ui.menu_button("Help", |ui| {
             for (item, separated) in HelpItem::MENU {
+                if !WorkspaceCommand::Help(item).offered_in(self.edition()) {
+                    continue;
+                }
                 if separated {
                     ui.separator();
                 }
@@ -12298,7 +12348,7 @@ impl ArchiveWorkspace {
                             // Where the archive came from and how it was
                             // read, when not by the signature at the start
                             // of the selected file (#53).
-                            rows.extend(location_rows(&document.snapshot));
+                            rows.extend(location_rows(&document.snapshot, self.edition().level));
                             rows.extend(self.entry_ordinal_row());
                             // Facts only this format has, such as a gzip
                             // header's stored name or an XZ stream's check.
@@ -16673,6 +16723,7 @@ fn general_row_applies(
 /// its file, and the other ways it could have been read.
 fn location_rows(
     snapshot: &arcforge_core::archive::ArchiveSnapshot,
+    level: arcforge_core::Level,
 ) -> Vec<(&'static str, String)> {
     use arcforge_core::archive::source::Confidence;
     let Some(location) = &snapshot.location else {
@@ -16696,11 +16747,11 @@ fn location_rows(
             };
             rows.push(("Opened as", description));
         }
-        if !layer.alternatives.is_empty() {
+        let others = location.alternatives(level);
+        if !others.is_empty() {
             rows.push((
                 "Can also open as",
-                layer
-                    .alternatives
+                others
                     .iter()
                     .map(|item| item.description())
                     .collect::<Vec<_>>()

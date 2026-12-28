@@ -2,13 +2,14 @@
 
 import json
 from pathlib import Path
+import re
 import unittest
 
 
 LISTINGS = Path(__file__).resolve().parents[1] / "appstore"
 PRODUCTS = (
     ("listing.json", "com.stokaro.arcforge", "ArcForge"),
-    ("free-listing.json", "com.stokaro.arcforge.unpacker", "ArcForge Unpacker Free"),
+    ("free-listing.json", "com.stokaro.arcforge.unpacker", "ArcForge Unpacker"),
 )
 
 
@@ -48,6 +49,26 @@ class ListingTests(unittest.TestCase):
                         self.assertGreaterEqual(size, minimum)
                         self.assertLessEqual(size, maximum)
 
+    def test_the_apps_open_the_privacy_policy_of_their_listing(self):
+        source = (LISTINGS.parent / "crates/ui-egui/src/help.rs").read_text(encoding="utf-8")
+        address = re.search(r'const PRIVACY_POLICY: &str =\s*"([^"]+)"', source).group(1)
+        for filename, _, _ in PRODUCTS:
+            listing = self.read_listing(filename)
+            with self.subTest(listing=filename):
+                wanted = listing["privacy_policy_url"] or listing["proposed_unverified_urls"]["privacy_policy"]
+                self.assertEqual(address, wanted)
+
+    def test_the_unpacker_leads_to_the_number_of_arcforge(self):
+        source = (LISTINGS.parent / "crates/ui-egui/src/arcforge_page.rs").read_text(encoding="utf-8")
+        listing = self.read_listing("listing.json")
+        self.assertNotIn("apple_id", listing)
+        number = listing["app_store_apple_id"]
+        self.assertRegex(number, r"^[1-9][0-9]+$")
+        address = f"macappstore://apps.apple.com/app/id{number}"
+        placement = self.read_listing("free-listing.json")["first_party_promotion"]
+        self.assertEqual(placement["destination_url"], address)
+        self.assertIn(f'const ADDRESS: &str = "{address}";', source)
+
     def test_reviewer_notes_use_the_samples_from_the_matching_capture(self):
         draft = (LISTINGS / "review-notes.md").read_text(encoding="utf-8")
         paid = draft.split("## Notes to paste after verification\n", 1)[1]
@@ -56,7 +77,7 @@ class ListingTests(unittest.TestCase):
         free = self.read_listing("free-listing.json")["review_notes_draft_en"]
         for product, notes, samples in (
             ("ArcForge", paid.strip(), ("Design Assets.zip", "Guide.txt", "Overview.txt", "Palette.txt")),
-            ("ArcForge Unpacker Free", free, ("Trip Photos.zip", "Captions.txt", "Field Notes.tar.gz", "Route.txt")),
+            ("ArcForge Unpacker", free, ("Trip Photos.zip", "Captions.txt", "Field Notes.tar.gz", "Route.txt")),
         ):
             with self.subTest(product=product):
                 self.assertLessEqual(len(notes.encode("utf-8")), 4000)

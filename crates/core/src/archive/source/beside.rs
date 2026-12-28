@@ -101,6 +101,12 @@ impl<'a> Beside<'a> {
         }
     }
 
+    /// Whether a file was wanted from the folder and the folder may not be
+    /// read.
+    pub fn folder_refused(&self) -> bool {
+        matches!(self, Self::Folder { access, .. } if access.budget.folder_refused())
+    }
+
     /// The names of the files in the folder of the archive. Those in an
     /// archive are in lowercase, and are paths when they are in a folder.
     pub fn names_here(&mut self) -> Result<Vec<&str>, ArchiveError> {

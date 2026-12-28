@@ -98,7 +98,7 @@ Browse an archive like a folder, preview its contents, extract selected items, e
 - Further desktop and CLI operations through the shared Rust core.
 - Platform integrations and automated build, package, and release workflows.
 
-The macOS packages of CI are the free edition of ArcForge. It opens every format but writes only ZIP and TAR, and it has no passwords or volumes for new archives, no presets and filters, no renaming inside an archive and no Update from Disk; [installing on macOS](docs/install-macos.md#what-the-free-edition-leaves-out) has the list. A build from this source, the Windows and Linux builds, and `afc` everywhere have everything described here.
+The macOS packages of CI are the free edition of ArcForge. It opens and creates ZIP, TAR, TAR.GZ and TAR.XZ. The other formats and the changes to an archive are part of [ArcForge Pro and ArcForge Ultimate](docs/levels.md). A build from this source, the Windows and Linux builds, and `afc` everywhere have everything described here.
 
 The epic defines the format-by-format capability matrix, implementation phases, and acceptance criteria. Planned capabilities are not claims of existing implementation.
 
@@ -126,7 +126,7 @@ egui/eframe is the initial GUI toolkit. Native integration, broader format suppo
 
 ArcForge's original source has two licenses, by folder:
 
-- The code that only the Windows and macOS applications use, in `crates/platform-macos`, `crates/platform-windows`, `crates/quicklook-macos`, `crates/spotlight-macos`, `crates/share-macos`, `crates/shortcuts-macos` and `crates/preview-windows`, is source-available under the [PolyForm Strict License 1.0.0](licenses/PolyForm-Strict-1.0.0.txt). You may read it, and build and use the applications with it for personal and other noncommercial purposes. Changing it, sharing copies, reusing it and any commercial use need written permission from Stokaro.
+- The code that only the Windows and macOS applications use, in `crates/platform-macos`, `crates/platform-windows`, `crates/quicklook-macos`, `crates/spotlight-macos`, `crates/store-macos`, `crates/share-macos`, `crates/shortcuts-macos` and `crates/preview-windows`, is source-available under the [PolyForm Strict License 1.0.0](licenses/PolyForm-Strict-1.0.0.txt). You may read it, and build and use the applications with it for personal and other noncommercial purposes. Changing it, sharing copies, reusing it and any commercial use need written permission from Stokaro.
 - Everything else, which includes the core, the command-line program, the shared interface and the Linux integration, is open source under the [MIT License](LICENSE).
 
 The Windows and macOS applications contain code under both licenses. The command-line program and the Linux application contain ArcForge code under MIT only. Versions published before this change were released under MIT and stay under it. This summary helps you read the licenses; their texts are what applies. The [licensing decision](docs/decisions/licensing.md) has the reasons and the rules for new code.

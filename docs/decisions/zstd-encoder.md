@@ -29,7 +29,7 @@ machine to the next.
   are zstd-codec's Better and Best. They are ArcForge's level numbers, not
   `zstd -2` and `zstd -3`. The default stays 1.
 - zstd-codec is pinned exactly (`=0.10.2`) and built without default
-  features, with `std` only. ArcForge Unpacker Free does not link it.
+  features, with `std` only. ArcForge Unpacker does not link it.
 - ruzstd keeps decoding, including frames with a dictionary: it already
   takes a dictionary (`FrameDecoder::add_dict`), so the reader gains no
   second decoder.

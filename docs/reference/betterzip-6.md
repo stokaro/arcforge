@@ -447,7 +447,7 @@ has the same windows without the commands and pages that it leaves out
 ([captures](../../screenshots/free-edition/README.md)). Nothing in it is dimmed to
 show what another edition has.
 
-[ArcForge Unpacker Free captures](../../screenshots/unpacker-free/README.md)
+[ArcForge Unpacker captures](../../screenshots/unpacker-free/README.md)
 show the separate edition's workspace, menus, and archive refusal alerts.
 
 ### Select by Filter

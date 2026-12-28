@@ -1026,7 +1026,7 @@ fn a_file_with_an_archive_inside_offers_open_as_and_opens_it_read_only() {
             .is_some_and(|reason| reason.contains("part of a larger file")),
         "{reason:?}"
     );
-    let rows = crate::location_rows(&document.snapshot);
+    let rows = crate::location_rows(&document.snapshot, arcforge_core::Level::Ultimate);
     assert_eq!(rows, [("Opened as", "ZIP archive at byte 700".to_owned())]);
     let state = workspace.toolbar_state();
     assert!(state.can_extract_all);
@@ -1354,7 +1354,10 @@ fn open_as_offers_each_archive_and_reopens_the_file_as_another() {
     workspace.answer_open_failure(&failed, Some(open_zip), &context);
     finish_job(&mut workspace);
     assert_eq!(current_interpretation(&workspace), zip_id);
-    let rows = crate::location_rows(&workspace.document.as_ref().unwrap().snapshot);
+    let rows = crate::location_rows(
+        &workspace.document.as_ref().unwrap().snapshot,
+        arcforge_core::Level::Ultimate,
+    );
     assert!(
         rows.contains(&("Can also open as", "RAR archive at byte 4,096".to_owned())),
         "{rows:?}"
@@ -2429,6 +2432,7 @@ fn a_file_that_needs_more_memory_than_is_available_offers_open_anyway() {
         refused: None,
         rejected_choice: false,
         without_data: None,
+        offer: Default::default(),
     };
     let available = failed(MemoryLimit::Available { bytes: GIB });
     let actions = available.actions(true, false);
@@ -2492,6 +2496,7 @@ fn open_anyway_keeps_the_password_and_agrees_to_the_amount_for_that_open() {
         refused: None,
         rejected_choice: false,
         without_data: None,
+        offer: Default::default(),
     };
     workspace.answer_open_failure(&failed, Some(FailureAction::OpenAnyway), &context);
     let request = incoming.try_recv().expect("the open is repeated");

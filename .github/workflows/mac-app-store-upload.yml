@@ -1,0 +1,211 @@
+name: Mac App Store upload
+
+# Started by hand only. It ends with a build in App Store Connect. TestFlight,
+# the review and the release are separate decisions there, and nothing here
+# makes one of them.
+on:
+  workflow_dispatch:
+    inputs:
+      edition:
+        description: Which app to make. "paid" is ArcForge, "free" is ArcForge Unpacker, which comes after it
+        type: choice
+        required: true
+        default: paid
+        options: [paid, free]
+      store_version:
+        description: Version that customers see, three numbers such as 1.0.0
+        type: string
+        required: true
+      store_build:
+        description: Build number, higher than every one uploaded before, such as 1 or 1.0.1
+        type: string
+        required: true
+      step:
+        description: How far to go
+        type: choice
+        required: true
+        default: sign and check only
+        options:
+          - sign and check only
+          - also ask Apple to validate
+          - also upload
+
+permissions:
+  contents: read
+
+# Two uploads at once would compete for the same build number.
+concurrency:
+  group: mac-app-store-upload
+  cancel-in-progress: false
+
+env:
+  RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+
+jobs:
+  plan:
+    name: Check the request
+    if: github.repository == 'stokaro/arcforge'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      editions: ${{ steps.plan.outputs.editions }}
+      variants: ${{ steps.plan.outputs.variants }}
+    steps:
+      - name: Choose the editions
+        id: plan
+        env:
+          EDITION: ${{ inputs.edition }}
+          VERSION: ${{ inputs.store_version }}
+          BUILD: ${{ inputs.store_build }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::error::Start this workflow from the branch main."
+            exit 1
+          fi
+          if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::The version must be three numbers with points between them, such as 1.0.0."
+            exit 1
+          fi
+          if [[ ! "$BUILD" =~ ^[1-9][0-9]{0,3}(\.(0|[1-9][0-9]?)){0,2}$ ]]; then
+            echo "::error::The build number must be up to three numbers, the first from 1 to 9999 and the others up to 99."
+            exit 1
+          fi
+          case "$EDITION" in
+            paid) editions='["paid"]'; variants='["app-store"]' ;;
+            free) editions='["free"]'; variants='["unpacker-free"]' ;;
+          esac
+          printf 'editions=%s\nvariants=%s\n' "$editions" "$variants" >> "$GITHUB_OUTPUT"
+
+  slices:
+    name: Build (${{ matrix.variant }}, ${{ matrix.target }})
+    needs: plan
+    runs-on: macos-15
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        variant: ${{ fromJSON(needs.plan.outputs.variants) }}
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    env:
+      VARIANT: ${{ matrix.variant }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install the pinned toolchain and select the common macOS SDK
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          printf 'DEVELOPER_DIR=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+      # No build cache: what goes to customers is compiled from the source here.
+      - name: Build and verify the slice
+        run: |
+          cargo xtask package --variant "$VARIANT" --target "$TARGET"
+          cargo xtask verify-package --variant "$VARIANT" --target "$TARGET"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # Signed ad hoc, as the development packages of the pull requests.
+          name: store-slice-${{ matrix.variant }}-${{ matrix.target }}
+          path: |
+            dist-${{ matrix.variant }}/*.zip
+            dist-${{ matrix.variant }}/*.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  package:
+    name: Sign and deliver (${{ matrix.edition }})
+    needs: [plan, slices]
+    runs-on: macos-15
+    timeout-minutes: 60
+    # The only job with secrets. The environment allows the branch main alone.
+    environment: mac-app-store
+    strategy:
+      # The apps do not depend on one another.
+      fail-fast: false
+      matrix:
+        edition: ${{ fromJSON(needs.plan.outputs.editions) }}
+    env:
+      EDITION: ${{ matrix.edition }}
+      VARIANT: ${{ matrix.edition == 'paid' && 'app-store' || 'unpacker-free' }}
+      VERSION: ${{ inputs.store_version }}
+      BUILD: ${{ inputs.store_build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Stop here if a secret is missing or still a placeholder
+        env:
+          MAS_APP_CERT_P12: ${{ secrets.MAS_APP_CERT_P12 }}
+          MAS_APP_CERT_PASSWORD: ${{ secrets.MAS_APP_CERT_PASSWORD }}
+          MAS_INSTALLER_CERT_P12: ${{ secrets.MAS_INSTALLER_CERT_P12 }}
+          MAS_INSTALLER_CERT_PASSWORD: ${{ secrets.MAS_INSTALLER_CERT_PASSWORD }}
+          MAS_PROVISIONING_PROFILE: ${{ secrets.MAS_PROVISIONING_PROFILE }}
+          MAS_FREE_PROVISIONING_PROFILE: ${{ secrets.MAS_FREE_PROVISIONING_PROFILE }}
+          ASC_API_KEY: ${{ secrets.ASC_API_KEY }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          MAS_BUNDLE_ID: ${{ vars.MAS_BUNDLE_ID }}
+          MAS_FREE_BUNDLE_ID: ${{ vars.MAS_FREE_BUNDLE_ID }}
+          MAS_TEAM_ID: ${{ vars.MAS_TEAM_ID }}
+        run: python3 -B scripts/check_mas_readiness.py --edition "$EDITION" --summary "$GITHUB_STEP_SUMMARY"
+      - name: Install the pinned toolchain and select the common macOS SDK
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          printf 'DEVELOPER_DIR=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: store-slice-${{ env.VARIANT }}-*
+          merge-multiple: true
+          path: dist-${{ env.VARIANT }}
+      - name: Join both slices and verify the universal bundle
+        run: |
+          cargo xtask package-universal --variant "$VARIANT"
+          cargo xtask verify-package --variant "$VARIANT" --target universal-apple-darwin
+      - name: Sign the app and its installer, and check the finished package
+        env:
+          MAS_APP_CERT_P12: ${{ secrets.MAS_APP_CERT_P12 }}
+          MAS_APP_CERT_PASSWORD: ${{ secrets.MAS_APP_CERT_PASSWORD }}
+          MAS_INSTALLER_CERT_P12: ${{ secrets.MAS_INSTALLER_CERT_P12 }}
+          MAS_INSTALLER_CERT_PASSWORD: ${{ secrets.MAS_INSTALLER_CERT_PASSWORD }}
+          MAS_PROVISIONING_PROFILE: ${{ secrets.MAS_PROVISIONING_PROFILE }}
+          MAS_FREE_PROVISIONING_PROFILE: ${{ secrets.MAS_FREE_PROVISIONING_PROFILE }}
+          MAS_BUNDLE_ID: ${{ vars.MAS_BUNDLE_ID }}
+          MAS_FREE_BUNDLE_ID: ${{ vars.MAS_FREE_BUNDLE_ID }}
+          MAS_TEAM_ID: ${{ vars.MAS_TEAM_ID }}
+        # A canceled job signals only the shell of a step. With `exec` this is Python,
+        # which then deletes the keychain and stops an upload.
+        run: |
+          exec python3 -B scripts/mas_package.py sign --edition "$EDITION" \
+            --store-version "$VERSION" --store-build "$BUILD" \
+            --directory "dist-$VARIANT" --output "$RUNNER_TEMP/store-package" --summary "$GITHUB_STEP_SUMMARY"
+      - name: Ask App Store Connect whether it would take the package
+        if: inputs.step != 'sign and check only'
+        env:
+          ASC_API_KEY: ${{ secrets.ASC_API_KEY }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+        run: exec python3 -B scripts/mas_package.py validate "$RUNNER_TEMP/store-package" --summary "$GITHUB_STEP_SUMMARY"
+      - name: Upload the package to App Store Connect
+        if: inputs.step == 'also upload'
+        env:
+          ASC_API_KEY: ${{ secrets.ASC_API_KEY }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          MAS_SUBMISSION_ENABLED: ${{ vars.MAS_SUBMISSION_ENABLED }}
+        run: exec python3 -B scripts/mas_package.py upload "$RUNNER_TEMP/store-package" --summary "$GITHUB_STEP_SUMMARY"
+      - name: Keep the record, and not the package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # The repository is public, and the package is the paid app. It goes
+          # to App Store Connect only.
+          name: store-package-record-${{ matrix.edition }}-${{ inputs.store_version }}-${{ inputs.store_build }}
+          path: ${{ runner.temp }}/store-package/STORE-PACKAGE.json
+          if-no-files-found: error
+          retention-days: 90
+      - name: Remove the package
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/store-package"

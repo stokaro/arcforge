@@ -1,0 +1,29 @@
+[package]
+name = "arcforge-store-macos"
+description = "The trial and the purchases of ArcForge from the Mac App Store"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "LicenseRef-PolyForm-Strict-1.0.0"
+publish = false
+repository.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+arcforge-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+# The calls to and from the Swift part are the only native boundary. abi.rs
+# documents them and permits them locally; the rest denies unsafe code.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+# As in the workspace's lints, which this crate cannot inherit.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(arcforge_variant, values("app-store", "free", "unpacker-free"))'] }
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"

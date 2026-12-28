@@ -469,21 +469,27 @@ fn unsupported_choices_fail_before_anything_is_written() {
 }
 
 #[test]
-fn the_free_edition_refuses_7z_and_the_full_one_writes_it() {
+fn an_action_writes_and_reads_what_the_level_has() {
     let root = tempfile::tempdir().unwrap();
     let out = root.path().join("out");
     fs::create_dir(&out).unwrap();
     let mut request = create(inputs(root.path()), &out);
     request.format = Some("7z".into());
     let outcome = run(&Request::Create(request), &Job::new());
-    if arcforge_core::BuildVariant::CURRENT
-        .has(arcforge_core::EditionFeature::RarSevenZipCabAndWimWriting)
-    {
+    if crate::edition().has(arcforge_core::EditionFeature::RarSevenZipCabAndWimWriting) {
         assert_eq!(outcome.outputs, [out.join("Photos.7z")]);
     } else {
         assert_eq!(outcome.error.unwrap().code, "edition");
         assert!(names(&out).is_empty());
     }
+    let needed = arcforge_core::archive::ArchiveError::NeedsLevel {
+        format: "rar".into(),
+        label: "RAR".into(),
+        level: arcforge_core::Level::Pro,
+    };
+    let failure = crate::Failure::from(needed);
+    assert_eq!(failure.code, "edition");
+    assert_eq!(failure.message, "RAR is a format of ArcForge Pro.");
 }
 
 #[test]
@@ -500,12 +506,11 @@ fn the_offered_formats_are_the_ones_the_edition_writes() {
             format.value
         );
     }
-    for name in ["zip", "tar", "tar.gz", "tar.bz2", "tar.xz", "tar.zst"] {
+    for name in ["zip", "tar", "tar.gz", "tar.xz"] {
         assert!(values.contains(&name), "{name} is not offered: {values:?}");
     }
-    let full = arcforge_core::BuildVariant::CURRENT
-        .has(arcforge_core::EditionFeature::RarSevenZipCabAndWimWriting);
-    for name in ["7z", "rar", "rar4", "wim"] {
+    let full = crate::edition().has(arcforge_core::EditionFeature::RarSevenZipCabAndWimWriting);
+    for name in ["7z", "rar", "rar4", "wim", "tar.bz2", "tar.zst"] {
         assert_eq!(values.contains(&name), full, "{name}: {values:?}");
     }
     assert!(!values.contains(&"gzip"));

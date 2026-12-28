@@ -13,10 +13,17 @@ not final App Store assets and must not be relabeled as store-build evidence.
 | --- | --- | --- | --- |
 | 1 | Browse archives like folders / Архивы как папки | [Desktop workspace](../screenshots/desktop-workspace/README.md) | One ZIP open, folders expanded, readable filenames, selected sample image or text and the inspector |
 | 2 | Extract only what you need / Распакуйте нужные файлы | [Native archive workflow](../screenshots/native-archive-workflow/README.md) | A small selection and the actual native destination/operation UI, without a permission error |
-| 3 | Create an archive in a few steps / Создайте новый архив | [Creation contract](../docs/zip-browser.md#creating-an-archive), [RAR scenes](../screenshots/rar-support/README.md) | The reviewed inputs and chosen ZIP format; every action button fits in the frame |
+| 3 | Create an archive in one window / Новый архив в одном окне | [New Archive](../screenshots/new-archive-assistant/README.md) | New Archive with the pages at the left and the chosen files; every button fits in the frame |
 | 4 | Inspect files before extracting / Просмотр перед распаковкой | [Archive views](../screenshots/archive-views/README.md) | A supported preview of synthetic content, with the selected file visible in the archive |
 | 5 | Rename, undo and save a copy / Переименуйте и сохраните копию | [ZIP editing](../screenshots/zip-editing/README.md), [ZIP rename](../screenshots/zip-rename/README.md) | A staged rename with a clear edited state; verified Save As behavior in the submitted edition |
 | 6 | Open password-protected archives / Архивы с паролем | [RAR password scenes](../screenshots/rar-support/README.md) | Native password sheet of an encrypted ZIP, 7z or RAR with the password hidden |
+
+The workspace scenes of the rehearsal show a test file with the name
+`Unknown.arcforge-unknown-type-test`. Use a fixture without it for the store.
+The product page of ArcForge should also have a scene of Pro or Ultimate, such as
+a disk image that is open, once the levels are built (#1161). Apple wants the
+picture to say when something in it needs a purchase
+([guideline 2.3.2](https://developer.apple.com/app-store/review/guidelines/#2.3.2)).
 
 The automated rehearsal uses **Check the saved copy** / **Проверьте
 сохранённую копию** as an alternative sixth scene. It shows the native
@@ -27,10 +34,10 @@ Captions are suggestions for optional surrounding artwork, not required overlays
 Use the final application's actual UI language; Russian product-page text does
 not authorize a translated mockup of an English interface.
 
-## ArcForge Unpacker Free
+## ArcForge Unpacker
 
 Use the scenes from [the free listing](free-listing.json) with the
-[Unpacker Free development gallery](../screenshots/unpacker-free/README.md) as
+[Unpacker development gallery](../screenshots/unpacker-free/README.md) as
 the reference. Capture the free candidate browsing `Trip Photos.zip`, previewing
 `Captions.txt`, and extracting only `Route.txt` from `Field Notes.tar.gz`. The
 native replay draws both test archives from synthetic fixtures. On the final
@@ -60,6 +67,11 @@ appearance, and fixture with each export.
 Source: [Apple screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/).
 
 ## Retina capture rehearsal
+
+The [rehearsal of December 27, 2026](https://github.com/stokaro/arcforge/actions/runs/52101424273)
+used the packages of source `3da56dbad` on macOS 26 and captured every scene of
+both apps, with the present New Archive window. The text below describes the
+first rehearsal, whose scenes are the same apart from that window.
 
 Run **Mac App Store development candidates** with `capture_listing_reference`
 enabled to capture both products from the verified ARM64 packages built in that
@@ -91,14 +103,14 @@ It then ran Test Archive on the edited ZIP. The [result sheet](../screenshots/ma
 reported both entries intact. Both ZIPs were byte-identical to their
 respective states before extraction.
 
-Unpacker Free previewed `Captions.txt`, selected `Route.txt` from
+Unpacker previewed `Captions.txt`, selected `Route.txt` from
 `Field Notes.tar.gz`, used the system destination panel, and captured the
 extraction options and completion. Before confirming extraction, the output
 folder was empty. Afterward, it contained only `Route.txt` with the original
-bytes. Unpacker Free preserved its ZIP and TAR.GZ. The workspace stayed at
+bytes. Unpacker preserved its ZIP and TAR.GZ. The workspace stayed at
 1440 × 900 points on a 2× display.
 [Paid ArcForge originals and exports](https://github.com/stokaro/arcforge/actions/runs/49656119867/artifacts/16933109398) ·
-[Unpacker Free originals and exports](https://github.com/stokaro/arcforge/actions/runs/49656119867/artifacts/16934982698).
+[Unpacker originals and exports](https://github.com/stokaro/arcforge/actions/runs/49656119867/artifacts/16934982698).
 
 Before submission, repeat the selected scenes with the signed candidates.
 The password-protected archive option remains uncaptured.

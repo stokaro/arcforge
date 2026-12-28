@@ -1,5 +1,10 @@
 # Free macOS edition
 
+These pictures are from before the [three levels](../../docs/levels.md)
+([#1161](https://github.com/stokaro/arcforge/issues/1161)). The edition opens fewer
+formats now and does not change archives, so the toolbar, the menus, New Archive and
+the RAR archive look different. New pictures have not been taken yet.
+
 The free edition of the macOS application
 ([#784](https://github.com/stokaro/arcforge/issues/784)), which leaves out [a list
 of features](../../docs/decisions/build-variants.md#what-the-free-edition-has). The

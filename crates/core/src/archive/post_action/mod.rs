@@ -46,6 +46,8 @@ pub use plan::{
     SourceAction, SourceKind, shown as display_path,
 };
 pub use process_tree::end_running_programs;
+#[cfg(unix)]
+pub use process_tree::prepare_programs;
 pub use report::{
     KeptReason, PostActionReport, ProgramReport, SourceOutcome, SourceReport, StepOutcome,
     StepReport,

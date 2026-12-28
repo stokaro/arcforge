@@ -23,6 +23,7 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 
 use super::{ArchiveCapability, FormatCapabilities, ProviderDescriptor};
+use crate::level::Level;
 use crate::{BuildVariant, EditionFeature};
 
 #[cfg(test)]
@@ -538,6 +539,11 @@ pub struct FormatRecord {
     /// Stable identity; for a registered variant, its [`FormatCapabilities::id`].
     pub id: &'static str,
     pub label: &'static str,
+    /// The lowest level of the app for the Mac that opens it (#1161). A disk in a DMG or
+    /// an ISO needs less than one by itself: see [`crate::level::needed`]. `afc`, which
+    /// prints these records, has no levels.
+    #[serde(skip)]
+    pub level: Level,
     /// The epic #6 matrix row this record belongs to, verbatim.
     pub matrix_row: &'static str,
     /// Further rows this record answers, such as the one of the packages
@@ -568,6 +574,14 @@ pub struct FormatRecord {
 }
 
 impl FormatRecord {
+    /// Whether the reader of disks has it: a table, a file system or an image.
+    pub(crate) fn is_disk(&self) -> bool {
+        #[cfg(not(arcforge_variant = "unpacker-free"))]
+        return self.provider == Some(super::views::disk::PROVIDER);
+        #[cfg(arcforge_variant = "unpacker-free")]
+        false
+    }
+
     /// Every epic #6 matrix row this record answers.
     pub fn matrix_rows(&self) -> impl Iterator<Item = &'static str> {
         std::iter::once(self.matrix_row).chain(self.further_matrix_rows.iter().copied())
@@ -1718,6 +1732,19 @@ pub(crate) fn render_markdown_with(stale: &dyn Fn(&Evidence) -> bool) -> String 
         SupportOperation::ALL.map(SupportOperation::name).join(", "),
         SupportFeature::ALL.map(SupportFeature::name).join(", ")
     );
+    let _ = writeln!(
+        out,
+        "## Levels of the app for the Mac\n\nThe [levels](levels.md) of ArcForge for the Mac open these formats, each also those of the levels before it. `afc`, the libraries, and ArcForge for Windows and Linux open all of them. A TAR is free as it is, in gzip and in XZ, and in another compressed stream it needs ArcForge Pro. So do partition tables and file systems inside a DMG or an ISO, which need ArcForge Ultimate anywhere else.\n\n| Level | Formats |\n| --- | --- |"
+    );
+    for level in crate::Level::ALL {
+        let labels: Vec<_> = RECORDS
+            .iter()
+            .filter(|record| record.level == level && !record.operations.is_empty())
+            .map(|record| record.label)
+            .collect();
+        let _ = writeln!(out, "| {} | {} |", level.product(), labels.join(", "));
+    }
+    let _ = writeln!(out);
     let _ = writeln!(
         out,
         "## Providers\n\n| Provider | Version | Route | Distribution | Dependencies | Targets | Entry point |\n| --- | --- | --- | --- | --- | --- | --- |"

@@ -24,7 +24,7 @@ use arcforge_core::settings::{
     PaneSizes, Settings, SizeUnits, WindowSize, ZipWriteProfile,
     saved::{Saved, SavedList},
 };
-use arcforge_core::{BuildVariant, EditionFeature};
+use arcforge_core::{Edition, EditionFeature};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use super::lifecycle::{
@@ -94,7 +94,7 @@ pub(super) enum Change {
     Filter(FilterChange),
     Preset(PresetChange),
     /// Reset what this edition shows in Settings.
-    ResetOwned(BuildVariant),
+    ResetOwned(Edition),
     /// Nothing to save: the file is only read again, for what another
     /// window or the command line changed in it.
     Refresh,
@@ -712,7 +712,7 @@ pub(super) struct ResetSettingsDialog {
     alert: Option<(NativeAlertFuture, Waker)>,
 }
 
-fn reset_settings_alert(appearance: Appearance, edition: BuildVariant) -> NativeAlert {
+fn reset_settings_alert(appearance: Appearance, edition: Edition) -> NativeAlert {
     let saved = if edition.has(EditionFeature::Automation) {
         " the saved filters, the presets and their remembered passwords,"
     } else {

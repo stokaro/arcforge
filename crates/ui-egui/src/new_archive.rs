@@ -37,7 +37,7 @@ use arcforge_core::archive::{
     NotOpened, PlanSummary, StoredItems, escape_display,
 };
 use arcforge_core::settings::{Settings, ZipWriteProfile};
-use arcforge_core::{BuildVariant, EditionFeature};
+use arcforge_core::{Edition, EditionFeature};
 use arcforge_form::Secret;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
@@ -242,10 +242,8 @@ enum Late {
 
 #[derive(Default)]
 pub(super) struct NewArchive {
-    /// What the edition can write decides which formats are offered: the
-    /// compiled one, outside a test.
-    #[cfg(test)]
-    edition: BuildVariant,
+    /// What the edition can write decides which formats are offered.
+    edition: Edition,
     /// The list offers a self-extracting 7z (#120): ArcForge for Windows,
     /// outside a test.
     #[cfg(test)]
@@ -338,12 +336,9 @@ pub(super) struct NewArchive {
 }
 
 impl NewArchive {
-    #[inline(always)]
-    fn edition(&self) -> BuildVariant {
-        #[cfg(test)]
-        return self.edition;
-        #[cfg(not(test))]
-        BuildVariant::CURRENT
+    /// The edition that the window was opened in.
+    fn edition(&self) -> Edition {
+        self.edition
     }
 
     /// Whether this build writes self-extracting 7z archives.
@@ -370,13 +365,13 @@ impl NewArchive {
         self.write_profile
     }
 
-    /// The pages of this edition. One that writes no parts and no recovery
-    /// data has no page for them.
+    /// The pages of this edition. One that writes no passwords, no parts and no
+    /// recovery data has no pages for them.
     fn steps(&self) -> impl Iterator<Item = Step> {
-        let parts = self.has(EditionFeature::ProtectedArchives);
+        let protects = self.has(EditionFeature::ProtectedArchives);
         Step::ALL
             .into_iter()
-            .filter(move |step| parts || *step != Step::Parts)
+            .filter(move |step| protects || !matches!(step, Step::Protection | Step::Parts))
     }
 
     /// The place of `step` in the list at the side.
@@ -804,7 +799,7 @@ impl NewArchive {
         self.change_kind(|draft, _| draft.choose_kind(kind));
     }
 
-    fn change_kind(&mut self, change: impl FnOnce(&mut Draft, BuildVariant)) {
+    fn change_kind(&mut self, change: impl FnOnce(&mut Draft, Edition)) {
         let edition = self.edition();
         let before = self.draft.kind;
         change(&mut self.draft, edition);
@@ -1247,8 +1242,7 @@ impl ArchiveWorkspace {
         self.cancel_worker();
         let remembered = self.stored.last_new_archive();
         let mut creation = NewArchive {
-            #[cfg(test)]
-            edition: self.edition(),
+            edition: self.edition_now(),
             write_profile: self.zip_write_profile,
             last_folder: remembered
                 .as_ref()

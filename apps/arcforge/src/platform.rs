@@ -851,6 +851,9 @@ pub(crate) struct NativeShell {
     attempted: bool,
     #[cfg(target_os = "macos")]
     inner: Option<arcforge_platform_macos::NativeShell>,
+    /// The edition that the menus and the toolbar are made for.
+    #[cfg(target_os = "macos")]
+    offered: Option<arcforge_core::Edition>,
     #[cfg(target_os = "macos")]
     archive_drag: Option<arcforge_platform_macos::ArchiveDrag>,
     #[cfg(windows)]
@@ -1205,11 +1208,14 @@ impl NativeShell {
                     Err(arcforge_platform_macos::AttachError::WindowNotFound)
                 } else {
                     let edition = arcforge_platform_macos::Edition {
-                        name: workspace.edition().edition(),
-                        application: workspace.edition().application_name(),
-                        command_line_tool: workspace.edition().installs_command_line_tool()
+                        name: workspace.edition().variant.edition(),
+                        application: workspace.edition().variant.application_name(),
+                        command_line_tool: workspace.edition().variant.installs_command_line_tool()
                             && arcforge_platform_macos::own_bundle().is_some(),
-                        spotlight_importer: workspace.edition().installs_command_line_tool()
+                        spotlight_importer: workspace
+                            .edition()
+                            .variant
+                            .installs_command_line_tool()
                             && arcforge_platform_macos::own_bundle().is_some(),
                         offers: &|command| offers(workspace, command),
                     };
@@ -1799,6 +1805,10 @@ impl NativeShell {
                 let pane_widths = workspace
                     .native_side_pane_widths()
                     .map(|width| f64::from(width * zoom));
+                let edition = workspace.edition();
+                if self.offered.replace(edition) != Some(edition) {
+                    shell.update_offers(&|command| offers(workspace, command));
+                }
                 shell.update(
                     &native_state(state, workspace, zoom, context.text_edit_focused()),
                     pane_widths,
@@ -2870,6 +2880,7 @@ fn workspace_command(
         Native::ForgetRememberedPassword => Workspace::ForgetRememberedPassword,
         Native::ForgetAllRememberedPasswords => Workspace::ForgetAllRememberedPasswords,
         Native::OpenSettings => Workspace::OpenSettings,
+        Native::ShowLevels => Workspace::ShowLevels,
         Native::ZipWriteLimits => Workspace::ZipWriteLimits,
         Native::MacMetadata => Workspace::MacMetadata,
         Native::CloseArchive => Workspace::CloseArchive,
@@ -2987,6 +2998,7 @@ fn workspace_command(
             arcforge_platform_macos::HelpItem::CopyDiagnostics => HelpItem::CopyDiagnostics,
             arcforge_platform_macos::HelpItem::DesktopSetup => HelpItem::DesktopSetup,
             arcforge_platform_macos::HelpItem::RevealSettings => HelpItem::RevealSettings,
+            arcforge_platform_macos::HelpItem::PrivacyPolicy => HelpItem::PrivacyPolicy,
             arcforge_platform_macos::HelpItem::CreatingArchives => HelpItem::CreatingArchives,
         }),
         Native::EditPlaces => Workspace::OpenPlacesSettings,
@@ -3512,9 +3524,9 @@ fn an_alert_reaches_the_macos_shell_with_its_details_and_destructive_action() {
     );
 }
 
-/// The window is the edition that was compiled, and the menu bar of the free
-/// one has the rest of the commands (#784), that of ArcForge Unpacker Free
-/// those that read and extract (#643). `cargo xtask test --variant free` and
+/// The window is the edition that was compiled. The menu bar of the free one has what
+/// the free level has (#1161), and that of ArcForge Unpacker the commands that
+/// read and extract (#643). `cargo xtask test --variant free` and
 /// `--variant unpacker-free` run this in those editions.
 #[cfg(all(test, target_os = "macos"))]
 #[test]
@@ -3522,7 +3534,7 @@ fn the_menu_bar_has_the_commands_of_the_compiled_edition() {
     use arcforge_core::BuildVariant;
     let mut workspace = ArchiveWorkspace::default();
     workspace.set_managed_windows();
-    assert_eq!(workspace.edition(), BuildVariant::CURRENT);
+    assert_eq!(workspace.edition().variant, BuildVariant::CURRENT);
     let left_out: Vec<String> = arcforge_platform_macos::menu_commands()
         .iter()
         .filter(|command| !offers(&workspace, command))
@@ -3530,14 +3542,27 @@ fn the_menu_bar_has_the_commands_of_the_compiled_edition() {
         .collect();
     let expected: &[&str] = if cfg!(arcforge_variant = "free") {
         &[
+            "DeleteSelected",
             "RenameSelected",
+            "NewFolder",
+            "AddFiles",
+            "AddFolder",
             "ArchivePassword",
             "ConvertArchive",
+            "ExportMessages",
+            "Save",
+            "SaveAs",
             "UpdateFiles",
             "UpdateFolder",
             "FreshenFiles",
             "FreshenFolder",
             "SynchronizeFolder",
+            "ConvertFilenamesToUtf8",
+            "PortableCleanup",
+            "RepairArchive",
+            "RebuildVolumes",
+            "ToggleStagedChanges",
+            "ToggleDirectMode",
             "SelectByFilter",
             "EditPresets",
             "ToggleCollectMode",
@@ -3589,11 +3614,15 @@ fn the_menu_bar_has_the_commands_of_the_compiled_edition() {
     } else {
         &[]
     };
-    // Only ArcForge Unpacker Free points to ArcForge.
+    // Only ArcForge Unpacker points to ArcForge.
     let expected: Vec<&str> = expected
         .iter()
         .copied()
+        // A workspace of a test has no store.
+        .chain(["ShowLevels"])
         .chain((!cfg!(arcforge_variant = "unpacker-free")).then_some("Help(CreatingArchives)"))
+        // The privacy policy is that of the store's apps.
+        .chain((!BuildVariant::CURRENT.is_sandboxed()).then_some("Help(PrivacyPolicy)"))
         .collect();
     let sorted = |names: Vec<String>| {
         let mut names = names;

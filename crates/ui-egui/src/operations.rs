@@ -399,8 +399,7 @@ impl ArchiveWorkspace {
             cancel: CancellationToken::new(),
             order: self.list_order,
             zip_write_profile: self.zip_write_profile,
-            #[cfg(test)]
-            edition: self.edition,
+            edition: self.edition(),
             task,
         }
     }

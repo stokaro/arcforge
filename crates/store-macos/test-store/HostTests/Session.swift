@@ -1,0 +1,66 @@
+import StoreKit
+import StoreKitTest
+import XCTest
+
+/// Apple's local test store for the packaged ArcForge. It needs no account and
+/// no network, and nothing is bought. scripts/check_macos_store_purchases.py
+/// starts it; the replay writes its commands into a folder, one after the other.
+final class Session: XCTestCase {
+    func testStore() async throws {
+        let folder = URL(fileURLWithPath: try XCTUnwrap(ProcessInfo.processInfo.environment["ARCFORGE_TEST_STORE"]))
+        let file = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "Store", withExtension: "storekit"))
+        let session = try SKTestSession(contentsOf: file)
+        session.resetToDefaultState()
+        session.disableDialogs = true
+        session.clearTransactions()
+        let seed = folder.appendingPathComponent("seed")
+        if FileManager.default.fileExists(atPath: seed.path) {
+            let product = try String(contentsOf: seed, encoding: .utf8)
+            try await session.buyProduct(identifier: product)
+            XCTAssertTrue(session.allTransactions().contains { $0.productIdentifier == product })
+        }
+        try Data().write(to: folder.appendingPathComponent("ready"))
+        var number = 1
+        while true {
+            let command = folder.appendingPathComponent("\(number)")
+            guard let text = try? String(contentsOf: command, encoding: .utf8) else {
+                try await Task.sleep(nanoseconds: 200_000_000)
+                continue
+            }
+            var answer = "done"
+            do { try await run(text, in: session) } catch { answer = "failed: \(error)" }
+            try Data(answer.utf8).write(to: folder.appendingPathComponent("\(number).answer"), options: .atomic)
+            if text == "end" { return }
+            number += 1
+        }
+    }
+
+    private func run(_ command: String, in session: SKTestSession) async throws {
+        let words = command.split(separator: " ").map(String.init)
+        func transaction(_ product: String) throws -> SKTestTransaction {
+            try XCTUnwrap(session.allTransactions().last { $0.productIdentifier == product })
+        }
+        switch words[0] {
+        case "end":
+            break
+        case "clear":
+            session.clearTransactions()
+        // Bought on another Mac, so many seconds ago.
+        case "buy":
+            let date = Date(timeIntervalSinceNow: -(try XCTUnwrap(Double(words[2]))))
+            try await session.buyProduct(identifier: words[1], options: [.purchaseDate(date)])
+        case "refund":
+            try session.refundTransaction(identifier: transaction(words[1]).identifier)
+        case "approval":
+            session.askToBuyEnabled = words[1] == "on"
+        case "approve":
+            try session.approveAskToBuyTransaction(identifier: transaction(words[1]).identifier)
+        case "network":
+            let error: StoreKitError? = words[1] == "off" ? .networkError(URLError(.notConnectedToInternet)) : nil
+            try await session.setSimulatedError(error.map { .generic($0) }, forAPI: .loadProducts)
+            try await session.setSimulatedError(error.map { .generic($0) }, forAPI: .purchase)
+        default:
+            throw XCTSkip("unknown command \(command)")
+        }
+    }
+}

@@ -3,7 +3,7 @@
 //! The central-directory iterator has already agreed with the raw record's
 //! sizes and CRC-32. Read from the checked local offset, bound the output
 //! and verify its checksum at EOF. Drop stops reading immediately. This
-//! reader also keeps Unpacker Free independent of cipher code (#643).
+//! reader also keeps Unpacker independent of cipher code (#643).
 
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Take};
 

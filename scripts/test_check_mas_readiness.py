@@ -129,6 +129,17 @@ class PreflightTests(unittest.TestCase):
         self.assertIn("MAS_APP_CERT_P12: missing", issues)
         command.assert_not_called()
 
+    def test_the_signing_and_the_api_inputs_can_be_checked_alone(self):
+        signing = {name: value for name, value in self.values.items() if not name.startswith("ASC_")}
+        api = {name: value for name, value in self.values.items() if name.startswith("ASC_")}
+        with patch.object(checker, "command", side_effect=self.local_command):
+            self.assertEqual(checker.validate(signing, self.now, api=False), [])
+            self.assertEqual(checker.validate(api, self.now, signing=False), [])
+        with patch.object(checker, "command") as command:
+            self.assertEqual(len(checker.validate(signing, self.now)), 3)
+            self.assertEqual(len(checker.validate(api, self.now)), 7)
+        command.assert_not_called()
+
     def test_wrong_team_bundle_or_invalid_encoded_inputs_fail_before_tools(self):
         self.values.update({
             "MAS_TEAM_ID": "WRONG12345", "MAS_BUNDLE_ID": "com.other.app",

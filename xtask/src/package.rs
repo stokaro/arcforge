@@ -395,7 +395,7 @@ fn app_store_bundle_text(version: &str, delivery: &crate::release::Target) -> St
     let target = &delivery.target;
     if delivery.variant == Variant::UnpackerFree {
         return format!(
-            "ArcForge Unpacker Free {version}\nTarget: {target}\n\nDevelopment bundle of the sandboxed Mac App Store application, signed ad hoc; not a release and not for distribution.\nIt opens ZIP archives and TAR archives in gzip, previews their files and extracts them. It creates and changes no archive and opens no encrypted one; docs/unpacker-free.md lists what it leaves out.\nOpened on a Mac, ArcForge Unpacker Free.app creates a sandbox container of its own in the user's Library. Test it on a disposable machine; see docs/mac-app-store-capabilities.md.\n"
+            "ArcForge Unpacker {version}\nTarget: {target}\n\nDevelopment bundle of the sandboxed Mac App Store application, signed ad hoc; not a release and not for distribution.\nIt opens ZIP archives and TAR archives in gzip, previews their files and extracts them. It creates and changes no archive and opens no encrypted one; docs/unpacker.md lists what it leaves out.\nOpened on a Mac, ArcForge Unpacker.app creates a sandbox container of its own in the user's Library. Test it on a disposable machine; see docs/mac-app-store-capabilities.md.\n"
         );
     }
     format!(
@@ -416,7 +416,7 @@ pub(crate) fn macos_bundle_info_plist(variant: Variant, minimum: &str) -> String
         .split_once('-')
         .map_or(version, |(number, _)| number);
     format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>CFBundleIdentifier</key><string>{identifier}</string>\n<key>CFBundleName</key><string>{name}</string>\n<key>CFBundleDisplayName</key><string>{name}</string>\n<key>CFBundleExecutable</key><string>arcforge</string>\n<key>CFBundleIconFile</key><string>{icon}.icns</string>\n<key>CFBundleIconName</key><string>{icon}</string>\n<key>CFBundlePackageType</key><string>APPL</string>\n<key>CFBundleShortVersionString</key><string>{numeric_version}</string>\n<key>CFBundleVersion</key><string>{numeric_version}</string>\n<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>\n<key>LSMinimumSystemVersion</key><string>{minimum}</string>\n<key>NSHighResolutionCapable</key><true/>\n{}{}{}</dict></plist>\n",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>CFBundleDevelopmentRegion</key><string>en</string>\n<key>CFBundleIdentifier</key><string>{identifier}</string>\n<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>\n<key>CFBundleName</key><string>{name}</string>\n<key>CFBundleDisplayName</key><string>{name}</string>\n<key>CFBundleExecutable</key><string>arcforge</string>\n<key>CFBundleIconFile</key><string>{icon}.icns</string>\n<key>CFBundleIconName</key><string>{icon}</string>\n<key>CFBundlePackageType</key><string>APPL</string>\n<key>CFBundleShortVersionString</key><string>{numeric_version}</string>\n<key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>\n<key>CFBundleVersion</key><string>{numeric_version}</string>\n<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>\n<key>LSMinimumSystemVersion</key><string>{minimum}</string>\n<key>NSHighResolutionCapable</key><true/>\n{}{}{}</dict></plist>\n",
         quicklook::document_types_plist(variant),
         quicklook::imported_types_plist(variant),
         finder_services_plist(variant, name)
@@ -425,7 +425,7 @@ pub(crate) fn macos_bundle_info_plist(variant: Variant, minimum: &str) -> String
 
 /// Finder provides the selected paths on a Services pasteboard. Keep this
 /// registration separate from Open With, which retains its Alternate rank.
-/// The App Store edition has them too (#635); Unpacker Free neither
+/// The App Store edition has them too (#635); Unpacker neither
 /// compresses nor tests, and is left out.
 fn finder_services_plist(variant: Variant, application: &str) -> String {
     if variant == Variant::UnpackerFree {

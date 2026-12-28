@@ -507,7 +507,14 @@ impl PreviewController {
             .name("arcforge-quicklook-load".into())
             .spawn(move || {
                 let not_archives = arcforge_core::settings::preview_policy::not_archives();
-                let excluded = arcforge_core::settings::is_not_archive(&not_archives, &path);
+                // The system then shows its own view. An offer has no place there (#1161).
+                let level = arcforge_core::level::of_the_app();
+                let excluded = arcforge_core::settings::is_not_archive(&not_archives, &path)
+                    || arcforge_core::archive::builtin_registry().is_above_level(
+                        level,
+                        &path,
+                        ticket.cancellation(),
+                    );
                 let preparation_ticket = ticket.clone();
                 DispatchQueue::main().exec_async(move || {
                     let Some(mtm) = MainThreadMarker::new() else {
@@ -516,7 +523,7 @@ impl PreviewController {
                     let current = preparation_ticket.is_current();
                     if current && excluded {
                         log(&format!(
-                            "declining request {}: excluded by settings",
+                            "declining request {}: excluded by settings or above the level",
                             preparation_ticket.generation()
                         ));
                     }
@@ -528,7 +535,10 @@ impl PreviewController {
                 let outcome = load_preview(
                     PreviewSource::Path(path),
                     &ticket,
-                    &PreviewLimits::default(),
+                    &PreviewLimits {
+                        level,
+                        ..PreviewLimits::default()
+                    },
                 );
                 DispatchQueue::main().exec_async(move || {
                     let Some(mtm) = MainThreadMarker::new() else {

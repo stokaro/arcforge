@@ -2,7 +2,6 @@
 
 use std::path::{Path, PathBuf};
 
-use arcforge_core::BuildVariant;
 use arcforge_core::archive::preset::{
     CreateOutputs, CreatePreset, CreateRequest as Plan, PasswordPolicy, Preset, PresetFormat,
     PresetLevel, proposed_archive_name, resolve_create,
@@ -122,11 +121,11 @@ pub(crate) fn run(request: &CreateRequest, job: &Job) -> Result<Outcome, Failure
         ));
     }
     let format = PresetFormat::of(&resolved.options.format);
-    if !BuildVariant::CURRENT.creates(resolved.options.format) {
+    if !crate::edition().creates(resolved.options.format) {
         return Err(Failure::new(
             "edition",
             format!(
-                "This edition of ArcForge does not create {} archives. Choose ZIP or TAR.",
+                "{} archives are made by ArcForge Pro. Choose ZIP or TAR.",
                 format.label()
             ),
         ));

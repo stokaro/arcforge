@@ -526,7 +526,7 @@ pub(in crate::archive) fn detect_with_progress(
     ) {
         // What the one compressed stream holds, rather than the stream.
         (1, _, _) | (0, 1, _) if count(Confidence::Payload) == 1 => position(Confidence::Payload),
-        // ArcForge Unpacker Free keeps the TAR without the gzip stream
+        // ArcForge Unpacker keeps the TAR without the gzip stream
         // around it.
         (0, 0, 0) if count(Confidence::Payload) == 1 && !every_format => {
             position(Confidence::Payload)
@@ -609,7 +609,7 @@ fn opens_as_zip(prefix: &[u8]) -> bool {
         .any(|start| prefix.starts_with(start))
 }
 
-/// What ArcForge Unpacker Free opens, whatever the file is called and
+/// What ArcForge Unpacker opens, whatever the file is called and
 /// wherever it is: a ZIP, and a TAR that a compressed stream holds, which is
 /// always gzip as it decodes no other. The stream on its own and a raw TAR
 /// are recognized and refused. Every open, Open As and an archive inside

@@ -1,4 +1,4 @@
-//! ArcForge Unpacker Free (#643) changes and creates nothing. These tests
+//! ArcForge Unpacker (#643) changes and creates nothing. These tests
 //! run in the full build, as the interface's other tests do, and with
 //! `cargo xtask test --variant unpacker-free` in the edition's own build,
 //! whose core has only the ZIP and TAR readers; `crates/core/tests/unpacker.rs`
@@ -16,7 +16,7 @@ fn run(workspace: &mut ArchiveWorkspace, command: C, context: &egui::Context) {
 
 fn unpacker(path: &std::path::Path, context: &egui::Context) -> ArchiveWorkspace {
     let mut workspace = ArchiveWorkspace {
-        edition: BuildVariant::UnpackerFree,
+        edition: BuildVariant::UnpackerFree.into(),
         ..ArchiveWorkspace::default()
     };
     workspace.open(path.to_owned(), context);
@@ -25,7 +25,7 @@ fn unpacker(path: &std::path::Path, context: &egui::Context) -> ArchiveWorkspace
     workspace
 }
 
-/// ArcForge Unpacker Free reads and extracts a ZIP. A command that would
+/// ArcForge Unpacker reads and extracts a ZIP. A command that would
 /// create a file or change the archive does nothing when a shell sends it
 /// anyway, and the worker refuses such a job.
 #[test]
@@ -83,13 +83,8 @@ fn the_unpacker_changes_and_creates_nothing() {
         destination: fixture.directory.join("repaired.zip"),
         password: None,
     });
-    for edition in [BuildVariant::Full, BuildVariant::Free] {
-        assert!(
-            crate::edition::check(edition, &repair).is_ok(),
-            "{edition:?}"
-        );
-    }
-    let refused = crate::edition::check(BuildVariant::UnpackerFree, &repair).unwrap_err();
+    assert!(crate::edition::check(BuildVariant::Full.into(), &repair).is_ok());
+    let refused = crate::edition::check(BuildVariant::UnpackerFree.into(), &repair).unwrap_err();
     assert!(refused.to_string().contains("does not have this command"));
     assert_eq!(fs::read(&fixture.path).unwrap(), before);
 }
@@ -122,7 +117,7 @@ fn the_empty_window_offers_no_new_archive() {
     ] {
         let context = egui::Context::default();
         let mut workspace = ArchiveWorkspace {
-            edition,
+            edition: edition.into(),
             ..ArchiveWorkspace::default()
         };
         let frame = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
@@ -132,6 +127,42 @@ fn the_empty_window_offers_no_new_archive() {
             new_archive,
             "{edition:?}"
         );
+    }
+}
+
+/// One line at the lower edge of the empty window points to ArcForge, as one
+/// link (#1163). It moves nothing and is absent from the other editions.
+#[test]
+fn only_the_unpackers_empty_window_points_to_arcforge() {
+    const LINE: &str = "ArcForge also creates archives, and ArcForge Pro opens RAR, 7z and more. View ArcForge in App Store";
+    for size in [egui::vec2(1100.0, 700.0), egui::vec2(760.0, 420.0)] {
+        for (edition, shown) in [
+            (BuildVariant::Full, false),
+            (BuildVariant::AppStore, false),
+            (BuildVariant::UnpackerFree, true),
+        ] {
+            let context = egui::Context::default();
+            context.enable_accesskit();
+            let mut workspace = ArchiveWorkspace {
+                edition: edition.into(),
+                ..ArchiveWorkspace::default()
+            };
+            let frame = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+            let links: Vec<_> = (frame.platform_output.accesskit_update.as_ref())
+                .expect("an accessibility tree")
+                .nodes
+                .iter()
+                .filter(|(_, node)| node.role() == egui::accesskit::Role::Link)
+                .collect();
+            assert_eq!(links.len(), usize::from(shown), "{edition:?} {size:?}");
+            if let [(_, link)] = links[..] {
+                assert_eq!(link.label(), Some(LINE));
+                let bounds = link.bounds().expect("bounds");
+                assert!(bounds.y1 <= f64::from(size.y), "{bounds:?} in {size:?}");
+                let (open, _) = painted_text_rect(&frame, crate::STARTUP_ACTIONS[0]).unwrap();
+                assert!(f64::from(open.max.y) <= bounds.y0, "{open:?} {bounds:?}");
+            }
+        }
     }
 }
 
@@ -160,13 +191,13 @@ fn a_drop_of_what_the_unpacker_does_not_open_is_refused() {
     }
     // The alert's reason, and the start of what the window says without a
     // desktop to hand the file to.
-    const SCOPE: &str = "ArcForge Unpacker Free opens ZIP archives and TAR archives";
-    let password = "ArcForge Unpacker Free opens archives without a password only.";
+    const SCOPE: &str = "ArcForge Unpacker opens ZIP archives and TAR archives";
+    let password = "ArcForge Unpacker opens archives without a password only.";
     for (name, bytes, says, inline) in [
         (
             "Field Data.zip",
             b"Rar!\x1a\x07\x01\x00more".to_vec(),
-            "which ArcForge Unpacker Free does not open",
+            "which ArcForge Unpacker does not open",
             SCOPE,
         ),
         (
@@ -180,7 +211,7 @@ fn a_drop_of_what_the_unpacker_does_not_open_is_refused() {
         let dropped = fixture.directory.join(name);
         fs::write(&dropped, &bytes).unwrap();
         let mut workspace = ArchiveWorkspace {
-            edition: BuildVariant::UnpackerFree,
+            edition: BuildVariant::UnpackerFree.into(),
             ..ArchiveWorkspace::default()
         };
         super::disk_drop::drop_from_disk(&mut workspace, &context, [dropped.clone()]);
@@ -192,6 +223,11 @@ fn a_drop_of_what_the_unpacker_does_not_open_is_refused() {
             .unwrap_or_else(|| panic!("{name}: nothing was said"));
         assert!(
             message.contains(says) || message.starts_with(inline),
+            "{name}: {message}"
+        );
+        // It names the application that opens the file, and no price.
+        assert!(
+            message.contains("ArcForge, the full application, "),
             "{name}: {message}"
         );
         assert!(workspace.document.is_none(), "{name} opened");

@@ -13,6 +13,11 @@ on:
       - release/app-store/**
       - release/targets.json
       - scripts/macos_sign.py
+      - scripts/check_mas_public_api.py
+      - scripts/macos_objc_methods.m
+      - scripts/check_mas_readiness.py
+      - scripts/mas_package.py
+      - scripts/rehearse_mas_package.py
       - xtask/src/package/**
       - xtask/src/package.rs
       - xtask/src/release/**
@@ -77,7 +82,7 @@ jobs:
     name: Verify the universal development bundle (${{ matrix.variant }})
     needs: slices
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -131,6 +136,14 @@ jobs:
             dist-${{ matrix.variant }}/*-universal-apple-darwin-*.zip.sha256
           if-no-files-found: error
           retention-days: 7
+      - name: Look for private API and network functions in both slices
+        run: |
+          set -euo pipefail
+          bundles=("dist-$VARIANT"/*-universal-apple-darwin-*.zip)
+          ditto -x -k "${bundles[0]}" "$RUNNER_TEMP/public-api"
+          apps=("$RUNNER_TEMP"/public-api/*/*.app)
+          test "${#apps[@]}" -eq 1
+          python3 -B scripts/check_mas_public_api.py "${apps[0]}"
       - name: Rehearse versioned Installer packaging
         run: |
           cargo xtask package-store-installer-dev --variant "$VARIANT" \
@@ -140,6 +153,19 @@ jobs:
         with:
           name: mas-dev-installer-verification-${{ matrix.variant }}
           path: ${{ runner.temp }}/arcforge-store-installer-dev/INSTALLER-INFO.json
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Rehearse distribution signing with test identities
+        env:
+          EDITION: ${{ matrix.variant == 'app-store' && 'paid' || 'free' }}
+        run: |
+          python3 -B scripts/rehearse_mas_package.py --edition "$EDITION" \
+            --directory "dist-$VARIANT" --report "$RUNNER_TEMP/signing-rehearsal.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mas-signing-rehearsal-${{ matrix.variant }}
+          path: ${{ runner.temp }}/signing-rehearsal.json
           if-no-files-found: error
           retention-days: 7
 
@@ -157,7 +183,7 @@ jobs:
             bundle: ArcForge.app
             mode: app-store-listing-paid
           - variant: unpacker-free
-            bundle: ArcForge Unpacker Free.app
+            bundle: ArcForge Unpacker.app
             mode: app-store-listing-free
     env:
       PACKAGE_COMMIT: ${{ github.sha }}
@@ -206,11 +232,15 @@ jobs:
           done
           export ARCFORGE_PROBE_DISPLAY_ID
           ARCFORGE_PROBE_DISPLAY_ID=$(jq -er '.display_id' "$output/display.json")
-          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_LISTING_APP" "$output" "$MODE"
+          if [[ "$VARIANT" == "app-store" ]]; then
+            python3 -B scripts/check_macos_store_purchases.py --app "$ARCFORGE_LISTING_APP" --output "$output" --scene "$MODE"
+          else
+            xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_LISTING_APP" "$output" "$MODE"
+          fi
           jq -e --arg sha "$PACKAGE_COMMIT" --arg variant "$VARIANT" '
             ["01-browse-zip", "02-preview-text"] as $zip |
             ($variant == "unpacker-free") as $free |
-            ($zip + (if $free then ["03-extract-selected-options", "04-extract-selected-complete"] else ["03-create-zip-review", "04-rename-zip-entry", "05-extract-selected-zip", "06-test-revised-zip"] end)) as $scenes |
+            ($zip + (if $free then ["03-extract-selected-options", "04-extract-selected-complete"] else ["03-create-zip", "04-rename-zip-entry", "05-extract-selected-zip", "06-test-revised-zip"] end)) as $scenes |
             .package_source_commit == $sha and .development_reference and .listing_backing_scale == 2
             and ([.listing_scenes[].scene] == $scenes)
             and all(.listing_scenes[]; .pixels == [2880, 1800] and (.corner_rgb.png | length) == 4 and (.corner_rgb.jpg | length) == 4)
@@ -303,7 +333,7 @@ jobs:
             app="$root/ArcForge.app"
             identifier=com.stokaro.arcforge
           else
-            app="$root/ArcForge Unpacker Free.app"
+            app="$root/ArcForge Unpacker.app"
             identifier=com.stokaro.arcforge.unpacker
           fi
           plist="$app/Contents/Info.plist"
@@ -333,18 +363,18 @@ jobs:
             finder-drop)
               plutil -extract CFBundleDocumentTypes json -o - "$ARCFORGE_STORE_APP/Contents/Info.plist" | jq -e \
                 'any(.[]; .CFBundleTypeRole == "Editor" and ((.LSItemContentTypes // []) | index("public.zip-archive") != null))'
-              xcrun swift "$driver" "$ARCFORGE_STORE_APP" "$output" app-store-finder-drop
+              python3 -B scripts/check_macos_store_purchases.py --app "$ARCFORGE_STORE_APP" --output "$output" --scene app-store-finder-drop
               check '.finder_drop_opened_zip and .finder_drop_cancel_preserved_inputs and .finder_drop_saved_exact_zip'
               ;;
             synchronize)
-              xcrun swift "$driver" "$ARCFORGE_STORE_APP" "$output" app-store-update
+              python3 -B scripts/check_macos_store_purchases.py --app "$ARCFORGE_STORE_APP" --output "$output" --scene app-store-update
               check '.synchronize_cancel_preserved_inputs and .synchronize_staged_without_writing
                 and .synchronize_cancel_save_preserved_staged_edit and .synchronize_saved_exact_zip'
               ;;
             recents)
               export ARCFORGE_EXPECT_RECENT_BOOKMARK=1 ARCFORGE_CHECK_RECENT_SAVE=1
               export ARCFORGE_CHECK_UNUSABLE_BOOKMARK=1
-              xcrun swift "$driver" "$ARCFORGE_STORE_APP" "$output" app-store-recents
+              python3 -B scripts/check_macos_store_purchases.py --app "$ARCFORGE_STORE_APP" --output "$output" --scene app-store-recents
               check '.reopen_result == "opened_with_no_question" and .moved_bookmark_asked_for_access == true
                 and .saved_archive_reopened_without_question == true and .archive_unchanged == true
                 and .unusable_bookmark_cancel_preserved_source == true
@@ -376,7 +406,7 @@ jobs:
               "$RUNNER_TEMP/finder-services-check" "$ARCFORGE_STORE_APP" "$output/finder-services"
               ;;
             denied-save)
-              xcrun swift "$driver" "$ARCFORGE_STORE_APP" "$output" app-store-denied-save
+              python3 -B scripts/check_macos_store_purchases.py --app "$ARCFORGE_STORE_APP" --output "$output" --scene app-store-denied-save
               check '.refusal_preserved_source_and_rename == true and .reoffered_after_cancel == true
                 and .verified_recovered_entry == "February.txt" and .original_only_and_unchanged == true'
               ;;

@@ -1,8 +1,7 @@
-//! What the free macOS edition (#784) leaves out, and that nothing reaches
-//! it another way. `tests/commands.rs` has the edition of each command and
-//! `tests/unpacker.rs` ArcForge Unpacker Free.
+//! What a level of the app leaves out (#1161), and that nothing reaches it another
+//! way. `tests/commands.rs` has the levels of each command and `tests/unpacker.rs`
+//! ArcForge Unpacker.
 
-use arcforge_core::BuildVariant;
 use arcforge_core::archive::preset::PresetKind;
 use arcforge_core::archive::rar::{RarVersion, RarWriteOptions};
 use arcforge_core::archive::sevenz::SevenZipWriteOptions;
@@ -13,6 +12,7 @@ use arcforge_core::archive::{
     BatchOutput, CreateFormat, CreateOptions, InputLimits, StreamLimits, VolumeKind, VolumeOptions,
     create_archive_files, plan_create_batch_with_names, plan_new_archive_inputs,
 };
+use arcforge_core::{BuildVariant, Edition, Level};
 
 use super::drag_targets::Frames;
 use super::*;
@@ -26,7 +26,7 @@ const SIZE: egui::Vec2 = egui::vec2(1300.0, 780.0);
 
 fn free() -> ArchiveWorkspace {
     ArchiveWorkspace {
-        edition: BuildVariant::Free,
+        edition: BuildVariant::Free.into(),
         ..ArchiveWorkspace::default()
     }
 }
@@ -39,7 +39,7 @@ fn opened(path: &std::path::Path, context: &egui::Context) -> ArchiveWorkspace {
     workspace
 }
 
-/// The ZIP of `moving_workspace` in the free edition.
+/// The ZIP of `moving_workspace`, opened without a purchase.
 fn opened_zip(fixture: &Fixture, context: &egui::Context) -> ArchiveWorkspace {
     drop(moving_workspace(fixture, context));
     opened(&fixture.path, context)
@@ -50,8 +50,15 @@ fn run(workspace: &mut ArchiveWorkspace, command: C, context: &egui::Context) {
     finish_job(workspace);
 }
 
-/// RAR and 7z archives that the full edition can change.
-fn archives_it_only_reads(fixture: &Fixture) -> [PathBuf; 2] {
+fn sold(level: Level) -> Edition {
+    Edition {
+        variant: BuildVariant::AppStore,
+        level,
+    }
+}
+
+/// RAR and 7z archives, which need Pro.
+fn archives_of_pro(fixture: &Fixture) -> [PathBuf; 2] {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
     let rar = fixture.directory.join("fixture.rar");
     fs::copy(fixtures.join("rars/rar50/multifile.rar"), &rar).unwrap();
@@ -66,156 +73,266 @@ fn archives_it_only_reads(fixture: &Fixture) -> [PathBuf; 2] {
     [rar, sevenz]
 }
 
+/// An archive that the free level reads, with every way to change it.
 #[test]
-fn a_rar_and_a_7z_open_read_only_and_nothing_changes_them() {
+fn a_zip_opens_for_free_and_nothing_changes_it() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
-    for path in archives_it_only_reads(&fixture) {
-        let before = fs::read(&path).unwrap();
-        let mut full = ArchiveWorkspace::default();
-        full.open(path.clone(), &context);
-        finish_job(&mut full);
-        full.select_row(0, egui::Modifiers::NONE);
-        assert!(full.toolbar_state().can_delete, "{}", path.display());
-
-        let mut workspace = opened(&path, &context);
-        workspace.select_row(0, egui::Modifiers::NONE);
-        let reason = crate::unavailable_reasons(
-            workspace.document.as_ref().unwrap().snapshot.capabilities(),
-        );
-        let [reason] = &reason[..] else {
-            panic!("{reason:?}");
-        };
-        assert!(
-            reason.starts_with("This edition of ArcForge reads"),
-            "{reason}"
-        );
-        let state = workspace.toolbar_state();
-        assert!(state.can_extract_all && state.can_extract_selected && state.can_test);
-        assert!(!state.can_delete && !state.can_add && !state.can_new_folder);
-        assert!(!state.can_rename && !state.can_move);
-        assert!(!state.can_save && !state.can_save_as && !state.can_undo);
-
-        for command in [
-            C::DeleteSelected,
-            C::RenameSelected,
-            C::NewFolder,
-            C::Copy,
-            C::Paste,
-            C::AddFiles(UpdateMode::AddReplace),
-            C::AddFolder(UpdateMode::Synchronize),
-            C::Undo,
-            C::Redo,
-            C::Save,
-            C::SaveAs,
-        ] {
-            run(&mut workspace, command.clone(), &context);
-            assert!(!workspace.has_staged_edits(), "{command:?}");
-            assert!(workspace.native_picker_request.is_none(), "{command:?}");
-        }
-        // The worker refuses what no command of the window asks for.
-        workspace.edit(
-            EditAction::Delete {
-                ids: BTreeSet::from([0]),
-                folders: BTreeSet::new(),
-                staged: BTreeSet::new(),
-            },
-            &context,
-        );
+    let mut workspace = opened_zip(&fixture, &context);
+    let before = fs::read(&fixture.path).unwrap();
+    select_entry(&mut workspace, "notes.txt");
+    let reasons =
+        crate::unavailable_reasons(workspace.document.as_ref().unwrap().snapshot.capabilities());
+    assert!(reasons.is_empty(), "nothing advertises: {reasons:?}");
+    let state = workspace.toolbar_state();
+    assert!(state.can_extract_all && state.can_extract_selected && state.can_test);
+    assert!(workspace.can_hand_out(), "Copy and a drag extract");
+    assert!(workspace.can_move_archive(), "the file, not what is in it");
+    for command in [
+        C::DeleteSelected,
+        C::RenameSelected,
+        C::NewFolder,
+        C::Copy,
+        C::Paste,
+        C::AddFiles(UpdateMode::AddReplace),
+        C::AddFolder(UpdateMode::Synchronize),
+        C::Undo,
+        C::Redo,
+        C::Save,
+        C::SaveAs,
+        C::ToggleDirectMode,
+        C::ToggleCollectMode,
+        C::ArchivePassword,
+        C::ConvertArchive,
+        C::RepairArchive,
+    ] {
+        run(&mut workspace, command.clone(), &context);
+        assert!(!workspace.has_staged_edits(), "{command:?}");
+        assert!(workspace.native_picker_request.is_none(), "{command:?}");
+    }
+    // Nor does what no command of the window asks for.
+    for action in [
+        EditAction::Delete {
+            ids: BTreeSet::from([0]),
+            folders: BTreeSet::new(),
+            staged: BTreeSet::new(),
+        },
+        EditAction::Rename {
+            key: RowKey::Entry(0),
+            name: "other.txt".into(),
+        },
+    ] {
+        workspace.edit(action, &context);
         if workspace.current.is_some() {
             finish_job(&mut workspace);
         }
         assert!(!workspace.has_staged_edits());
-        let error = workspace.error.take().expect("a reason");
-        assert!(error.contains("This edition of ArcForge"), "{error}");
-        workspace.start_save_as(fixture.directory.join("copy.out"), &context);
-        if workspace.current.is_some() {
-            finish_job(&mut workspace);
-        }
-        assert!(!fixture.directory.join("copy.out").exists());
-        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+    workspace.move_items(vec![RowKey::Entry(0)], "Archive".into(), &context);
+    if workspace.current.is_some() {
+        finish_job(&mut workspace);
+    }
+    assert!(!workspace.has_staged_edits());
+    let copy = fixture.directory.join("copy.zip");
+    workspace.start_save_as(copy.clone(), &context);
+    if workspace.current.is_some() {
+        finish_job(&mut workspace);
+    }
+    assert!(!copy.exists());
+    assert_eq!(fs::read(&fixture.path).unwrap(), before);
+}
+
+/// Where the file of the archive is, is no change of the archive.
+#[test]
+fn the_file_of_an_archive_moves_for_free() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_zip(&fixture, &context);
+    let folder = fixture.directory.join("Moved");
+    fs::create_dir(&folder).unwrap();
+    assert!(workspace.offers(&C::MoveArchive(crate::MoveTarget::Rename)));
+    let move_into = |workspace: &mut ArchiveWorkspace, folder: &std::path::Path| {
+        workspace.start_move(crate::relocation::Move::Into(folder.to_owned()), &context);
+        super::relocation::finish_relocation(workspace, &context);
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    };
+    move_into(&mut workspace, &folder);
+    let name = fixture.path.file_name().unwrap();
+    assert!(folder.join(name).exists() && !fixture.path.exists());
+    assert_eq!(workspace.edition().level, Level::Free);
+
+    // The archive is opened again where it is now, and is still the one that was open.
+    workspace.edition = sold(Level::Pro);
+    workspace.poll_background(&context);
+    workspace.edition = sold(Level::Free);
+    move_into(&mut workspace, &fixture.directory);
+    assert!(fixture.path.exists());
+    assert!(workspace.offers(&C::DeleteSelected));
+    run(&mut workspace, C::ReopenArchive, &context);
+    workspace.poll_background(&context);
+    assert!(workspace.offers(&C::DeleteSelected));
+}
+
+/// The store, with what it was asked to show.
+struct Shop(crate::Trial, std::sync::Mutex<Vec<Option<crate::Wanted>>>);
+
+impl crate::Store for Shop {
+    fn show(&self, wanted: Option<crate::Wanted>) {
+        self.1.lock().unwrap().push(wanted);
+    }
+
+    fn trial(&self) -> crate::Trial {
+        self.0
     }
 }
 
-/// Files dropped on an archive the edition only reads are not added.
+/// The one alert for a file above the level: its kind, the level, and one button.
 #[test]
-fn a_drop_on_an_archive_it_only_reads_adds_nothing() {
+fn a_file_above_the_level_is_named_with_the_level_that_opens_it() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
-    let [rar, _] = archives_it_only_reads(&fixture);
+    let tests = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
+    let mail = fixture.directory.join("mail.pst");
+    fs::copy(tests.join("outlook/items.pst"), &mail).unwrap();
+    let [rar, sevenz] = archives_of_pro(&fixture);
+    let days = crate::Trial::Available { days: 14 };
+    let running = crate::Trial::Running {
+        until: std::time::SystemTime::now(),
+    };
+    let cased = crate::new_archive::platform_case;
+    for (path, label, needed) in [
+        (&rar, "RAR", Level::Pro),
+        (&sevenz, "7z", Level::Pro),
+        (&mail, "Outlook", Level::Ultimate),
+    ] {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let product = needed.product();
+        for (trial, button) in [
+            (Some(days), cased("Try Free for 14 Days…")),
+            (Some(running), format!("See {product}…")),
+            (Some(crate::Trial::Over), format!("See {product}…")),
+            (None, format!("About {product}")),
+        ] {
+            let mut workspace = free();
+            let shop = trial.map(|trial| Arc::new(Shop(trial, Default::default())));
+            if let Some(shop) = &shop {
+                workspace.set_store(shop.clone());
+            }
+            workspace.open(path.clone(), &context);
+            finish_job(&mut workspace);
+            assert!(workspace.document.is_none());
+            assert_eq!(workspace.error, None, "the alert says it");
+            let alert = workspace.open_failure_alert().expect("the alert");
+            assert_eq!(alert.question, format!("“{name}” opens with {product}."));
+            assert!(alert.detail.contains(label), "{}", alert.detail);
+            assert_eq!(alert.detail.contains("14 days"), trial == Some(days));
+            assert_eq!(alert.kind, crate::AlertKind::Information);
+            assert_eq!(alert.details, None);
+            let buttons: Vec<_> = alert.actions.iter().map(|one| &*one.label).collect();
+            assert_eq!(buttons, [button.as_str()]);
+            let text = format!("{} {} {}", alert.question, alert.detail, workspace.status);
+            for word in ["damage", "unknown", "recogni", "support", "error", "fail"] {
+                assert!(!text.to_lowercase().contains(word), "{word}: {text}");
+            }
+
+            let Some(crate::open_failure::Pending::Ask(failed)) = workspace.open_failure.take()
+            else {
+                panic!("the alert waits");
+            };
+            let Some(shop) = shop else { continue };
+            let action = workspace.failure_actions(&failed).remove(0);
+            workspace.answer_open_failure(&failed, None, &context);
+            assert!(shop.1.lock().unwrap().is_empty());
+            workspace.answer_open_failure(&failed, Some(action), &context);
+            let shown = shop.1.lock().unwrap();
+            let [Some(wanted)] = &shown[..] else {
+                panic!("{shown:?}");
+            };
+            assert_eq!(wanted.level, needed);
+            // The window names the format as the alert does.
+            assert!(alert.detail.contains(&wanted.format), "{}", alert.detail);
+        }
+        // With the level it opens.
+        let mut workspace = ArchiveWorkspace {
+            edition: sold(needed),
+            ..ArchiveWorkspace::default()
+        };
+        workspace.open(path.clone(), &context);
+        finish_job(&mut workspace);
+        assert!(workspace.document.is_some(), "{name}: {}", workspace.status);
+    }
+}
+
+/// Somebody who bought Pro and never used the trial can still try Ultimate.
+#[test]
+fn the_trial_is_offered_to_somebody_who_has_pro() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let tests = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
+    let mail = fixture.directory.join("mail.pst");
+    fs::copy(tests.join("outlook/items.pst"), &mail).unwrap();
+    let mut workspace = ArchiveWorkspace {
+        edition: sold(Level::Pro),
+        ..ArchiveWorkspace::default()
+    };
+    let days = crate::Trial::Available { days: 14 };
+    workspace.set_store(Arc::new(Shop(days, Default::default())));
+    workspace.open(mail, &context);
+    finish_job(&mut workspace);
+    let alert = workspace.open_failure_alert().expect("the alert");
+    assert_eq!(alert.question, "“mail.pst” opens with ArcForge Ultimate.");
+    assert!(alert.actions[0].label.starts_with("Try"), "{alert:?}");
+    assert!(alert.detail.contains("ArcForge Ultimate for 14 days"));
+}
+
+/// A damaged file, and one that is no archive, are not for sale.
+#[test]
+fn a_file_that_no_level_opens_is_not_offered_one() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let [_, sevenz] = archives_of_pro(&fixture);
+    let cut = fixture.directory.join("cut.zip");
+    drop(moving_workspace(&fixture, &context));
+    let zip = fs::read(&fixture.path).unwrap();
+    fs::write(&cut, &zip[..zip.len() / 2]).unwrap();
+    let text = fixture.directory.join("text.7z");
+    fs::write(&text, b"This is only text.").unwrap();
+    assert!(sevenz.exists());
+    for path in [cut, text] {
+        let mut workspace = free();
+        workspace.open(path.clone(), &context);
+        finish_job(&mut workspace);
+        let said = workspace
+            .open_failure_alert()
+            .map(|alert| format!("{} {}", alert.question, alert.detail))
+            .unwrap_or_default()
+            + workspace.error.as_deref().unwrap_or_default();
+        assert!(!said.is_empty(), "{}", path.display());
+        for level in [Level::Pro, Level::Ultimate] {
+            assert!(!said.contains(level.product()), "{said}");
+        }
+    }
+}
+
+#[test]
+fn files_dropped_on_a_free_archive_are_not_added() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
     let note = fixture.directory.join("note.txt");
     fs::write(&note, b"note").unwrap();
-    let mut workspace = opened(&rar, &context);
+    let mut workspace = opened_zip(&fixture, &context);
     super::disk_drop::drop_from_disk(&mut workspace, &context, [note]);
     assert!(workspace.add_review.is_none());
     assert!(!workspace.has_staged_edits());
 }
 
 #[test]
-fn a_zip_keeps_delete_undo_new_folder_and_save() {
-    let fixture = Fixture::new(b"unused.txt");
-    let context = egui::Context::default();
-    let mut workspace = opened_zip(&fixture, &context);
-    let reasons =
-        crate::unavailable_reasons(workspace.document.as_ref().unwrap().snapshot.capabilities());
-    assert!(reasons.is_empty(), "nothing is said to be off: {reasons:?}");
-    select_entry(&mut workspace, "notes.txt");
-    let state = workspace.toolbar_state();
-    assert!(state.can_delete && state.can_add && state.can_new_folder);
-    assert!(!state.can_rename && !state.can_move);
-    run(&mut workspace, C::DeleteSelected, &context);
-    run(&mut workspace, C::Undo, &context);
-    assert!(!workspace.has_staged_edits());
-    run(&mut workspace, C::Redo, &context);
-    run(&mut workspace, C::Save, &context);
-    assert!(workspace.error.is_none(), "{:?}", workspace.error);
-    assert!(!entry_names(&workspace).contains(&"notes.txt".to_owned()));
-    // The saved document is still the free edition's.
-    let saved = workspace.document.as_ref().unwrap().snapshot.capabilities();
-    assert!(saved.supports(ArchiveCapability::Delete));
-    assert!(!saved.supports(ArchiveCapability::Rename));
-}
-
-/// The name of a folder is typed when it is created and is one step with it.
-#[test]
-fn a_new_folder_is_named_once_in_the_same_undo_step() {
-    let fixture = Fixture::new(b"unused.txt");
-    let context = egui::Context::default();
-    let mut workspace = opened_zip(&fixture, &context);
-    run(&mut workspace, C::NewFolder, &context);
-    let created = workspace.created_folder.take().expect("a created folder");
-    workspace.name_created_folder(&created, &context);
-    let mut editor = workspace.inline_rename.take().expect("the name editor");
-    editor.text = "Reports".into();
-    workspace.inline_rename = Some(editor);
-    workspace.finish_inline_rename(&context, true);
-    finish_job(&mut workspace);
-    assert!(workspace.error.is_none(), "{:?}", workspace.error);
-    let folders = |workspace: &ArchiveWorkspace| -> Vec<String> {
-        let document = workspace.document.as_ref().unwrap();
-        let folders = document.edits.new_folders();
-        folders.iter().map(ToString::to_string).collect()
-    };
-    assert_eq!(folders(&workspace), ["Reports/"]);
-    assert_eq!(
-        workspace.selected_folders,
-        BTreeSet::from(["Reports/".to_owned()])
-    );
-    assert!(!workspace.toolbar_state().can_rename);
-    run(&mut workspace, C::RenameSelected, &context);
-    assert!(workspace.inline_rename.is_none());
-    run(&mut workspace, C::Undo, &context);
-    assert!(folders(&workspace).is_empty() && !workspace.has_staged_edits());
-    run(&mut workspace, C::Redo, &context);
-    assert_eq!(folders(&workspace), ["Reports/"]);
-}
-
-/// A plain drag would move the entry. The copy modifier still adds one.
-#[test]
 fn dragging_inside_the_archive_moves_nothing() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
     let mut workspace = opened_zip(&fixture, &context);
+    // The drag starts all the same, as the files can go to Finder.
+    workspace.set_native_archive_drag_attached(true);
     let mut frames = Frames::new(&context, SIZE);
     let source = frames.row(&mut workspace, "notes.txt");
     let archive = frames.row(&mut workspace, "Archive");
@@ -224,7 +341,7 @@ fn dragging_inside_the_archive_moves_nothing() {
     assert!(painted_text_rect(&output, "Move 1 item").is_none());
     frames.release(&mut workspace, archive);
     assert!(!workspace.has_staged_edits(), "{}", workspace.status);
-
+    // The copy modifier adds none either.
     frames.modifiers = if cfg!(target_os = "macos") {
         egui::Modifiers::ALT
     } else {
@@ -232,18 +349,7 @@ fn dragging_inside_the_archive_moves_nothing() {
     };
     frames.drag(&mut workspace, source, archive);
     frames.release(&mut workspace, archive);
-    assert!(workspace.error.is_none(), "{:?}", workspace.error);
-    assert_eq!(
-        workspace
-            .document
-            .as_ref()
-            .unwrap()
-            .edits
-            .files()
-            .copied
-            .len(),
-        1
-    );
+    assert!(!workspace.has_staged_edits(), "{}", workspace.status);
 }
 
 #[test]
@@ -300,7 +406,7 @@ fn the_context_menus_have_no_left_out_command() {
     {
         let context = egui::Context::default();
         let mut workspace = opened_zip(&fixture, &context);
-        workspace.edition = edition;
+        workspace.edition = edition.into();
         workspace.open(fixture.path.clone(), &context);
         finish_job(&mut workspace);
         workspace.set_native_context_menus(true);
@@ -326,7 +432,7 @@ fn the_context_menus_have_no_left_out_command() {
         ("rename…", false, false),
         ("cut", false, false),
         ("copy", true, false),
-        ("delete selected", true, false),
+        ("delete selected", false, false),
         ("preview", true, true),
     ] {
         assert!(full.iter().any(|line| line == title), "{title}: {full:?}");
@@ -346,45 +452,21 @@ fn the_context_menus_have_no_left_out_command() {
         }
     }
     for text in ["paste", "new folder", "add", "delete"] {
-        assert!(
-            !unpacker.iter().any(|line| line.contains(text)),
-            "{text}: {unpacker:?}"
-        );
+        for (edition, lines) in [("free", &free), ("unpacker", &unpacker)] {
+            assert!(
+                !lines.iter().any(|line| line.contains(text)),
+                "{edition} {text}: {lines:?}"
+            );
+        }
     }
-}
-
-/// The worker is asked directly, as no command of the window does.
-#[test]
-fn the_worker_refuses_a_left_out_edit() {
-    let fixture = Fixture::new(b"unused.txt");
-    let context = egui::Context::default();
-    let mut workspace = opened_zip(&fixture, &context);
-    workspace.edit(
-        EditAction::Rename {
-            key: RowKey::Entry(0),
-            name: "other.txt".into(),
-        },
-        &context,
-    );
-    if workspace.current.is_some() {
-        finish_job(&mut workspace);
-    }
-    assert!(!workspace.has_staged_edits());
-    assert!(workspace.error.is_some());
-    workspace.error = None;
-    workspace.move_items(vec![RowKey::Entry(0)], "Archive".into(), &context);
-    if workspace.current.is_some() {
-        finish_job(&mut workspace);
-    }
-    assert!(!workspace.has_staged_edits());
 }
 
 #[test]
 fn settings_has_no_page_for_what_is_left_out() {
     let context = egui::Context::default();
-    let pages = |edition| -> Vec<String> {
+    let pages = |edition: BuildVariant| -> Vec<String> {
         let mut workspace = ArchiveWorkspace {
-            edition,
+            edition: edition.into(),
             ..ArchiveWorkspace::default()
         };
         workspace.set_form_host(crate::FormHost::Modeless);
@@ -452,24 +534,160 @@ fn the_menus_lose_whole_submenus_and_no_separator_stays_alone() {
     );
 }
 
-/// A nested archive has no save-back, and one in a format the edition only
-/// reads says so in the same place as at the top level.
+/// The level of an archive inside another is asked in the same way. The outer one
+/// stays open.
 #[test]
-fn an_archive_inside_another_is_read_only_too() {
+fn an_archive_inside_another_needs_its_level_too() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
-    let [rar, _] = archives_it_only_reads(&fixture);
+    let [rar, _] = archives_of_pro(&fixture);
     let inner = fs::read(rar).unwrap();
     fs::write(&fixture.path, stored_zip_entries(&[(b"inner.rar", &inner)])).unwrap();
     let mut workspace = opened(&fixture.path, &context);
+    let days = crate::Trial::Available { days: 14 };
+    workspace.set_store(Arc::new(Shop(days, Default::default())));
+    workspace.open_file(0, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 0);
+    let alert = workspace.open_failure_alert().expect("the alert");
+    assert_eq!(
+        alert.question,
+        "“inner.rar” in “fixture.zip” opens with ArcForge Pro."
+    );
+    assert!(alert.actions[0].label.starts_with("Try"), "{alert:?}");
+    assert!(workspace.document.is_some());
+
+    // After the purchase it opens from the window that is there.
+    workspace.open_failure = None;
+    workspace.edition = sold(Level::Pro);
     workspace.open_file(0, &context);
     finish_job(&mut workspace);
     assert!(workspace.error.is_none(), "{:?}", workspace.error);
     assert_eq!(workspace.levels.depth(), 1);
-    workspace.select_row(0, egui::Modifiers::NONE);
-    let state = workspace.toolbar_state();
-    assert!(state.can_extract_all && !state.can_delete && !state.can_add);
-    assert!(!state.can_save && !state.can_save_as);
+}
+
+/// What was begun with a level can be finished: the staged changes are saved, more are
+/// made, and the archive has them. The next archive has only the level of now.
+#[test]
+fn an_open_archive_keeps_its_commands_when_the_level_goes_down() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    drop(moving_workspace(&fixture, &context));
+    let mut workspace = ArchiveWorkspace {
+        edition: sold(Level::Ultimate),
+        ..ArchiveWorkspace::default()
+    };
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    select_entry(&mut workspace, "notes.txt");
+    run(&mut workspace, C::DeleteSelected, &context);
+    assert!(workspace.has_staged_edits());
+
+    workspace.edition = sold(Level::Free);
+    workspace.poll_background(&context);
+    assert_eq!(workspace.edition().level, Level::Ultimate);
+    run(&mut workspace, C::Undo, &context);
+    run(&mut workspace, C::Redo, &context);
+    run(&mut workspace, C::NewFolder, &context);
+    run(&mut workspace, C::Save, &context);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    let left = entry_names(&workspace);
+    assert!(!left.contains(&"notes.txt".to_owned()), "{left:?}");
+    assert_eq!(left.len(), 4, "with the new folder: {left:?}");
+    assert!(workspace.offers(&C::DeleteSelected), "it is still open");
+
+    let other = fixture.directory.join("other.zip");
+    fs::copy(&fixture.path, &other).unwrap();
+    workspace.open(other, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.edition().level, Level::Free);
+    assert!(!workspace.offers(&C::DeleteSelected));
+}
+
+/// More is there at once, for the archive that is open and without opening it again.
+#[test]
+fn an_open_archive_gets_the_commands_of_a_higher_level() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_zip(&fixture, &context);
+    assert!(!workspace.offers(&C::DeleteSelected));
+    workspace.edition = sold(Level::Pro);
+    workspace.poll_background(&context);
+    select_entry(&mut workspace, "notes.txt");
+    assert!(workspace.offers(&C::DeleteSelected));
+    assert!(workspace.toolbar_state().can_delete);
+    run(&mut workspace, C::DeleteSelected, &context);
+    run(&mut workspace, C::Save, &context);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert!(!entry_names(&workspace).contains(&"notes.txt".to_owned()));
+}
+
+/// The job that runs keeps the level that it began with, up and down.
+#[test]
+fn a_running_job_ends_as_it_began() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    drop(moving_workspace(&fixture, &context));
+    let [rar, _] = archives_of_pro(&fixture);
+    for (begin, then, opens) in [
+        (Level::Pro, Level::Free, true),
+        (Level::Free, Level::Pro, false),
+    ] {
+        let mut workspace = ArchiveWorkspace {
+            edition: sold(begin),
+            ..ArchiveWorkspace::default()
+        };
+        workspace.open(rar.clone(), &context);
+        workspace.edition = sold(then);
+        finish_job(&mut workspace);
+        assert_eq!(workspace.document.is_some(), opens, "{begin:?} {then:?}");
+        assert_eq!(workspace.open_failure_alert().is_none(), opens);
+    }
+
+    let mut workspace = ArchiveWorkspace {
+        edition: sold(Level::Pro),
+        ..ArchiveWorkspace::default()
+    };
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    select_entry(&mut workspace, "notes.txt");
+    run(&mut workspace, C::DeleteSelected, &context);
+    workspace.dispatch_command(C::Save, &context);
+    workspace.edition = sold(Level::Free);
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert!(!workspace.has_staged_edits());
+}
+
+/// Each window keeps the level of its own archive, and an empty one has none to keep.
+#[test]
+fn a_level_that_goes_down_leaves_each_window_its_archive() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    drop(moving_workspace(&fixture, &context));
+    let window = |path: Option<&std::path::Path>| {
+        let mut workspace = ArchiveWorkspace {
+            edition: sold(Level::Pro),
+            ..ArchiveWorkspace::default()
+        };
+        if let Some(path) = path {
+            workspace.open(path.to_owned(), &context);
+            finish_job(&mut workspace);
+        }
+        workspace
+    };
+    let (mut open, mut empty) = (window(Some(&fixture.path)), window(None));
+    for workspace in [&mut open, &mut empty] {
+        workspace.poll_background(&context);
+        workspace.edition = sold(Level::Free);
+        workspace.poll_background(&context);
+    }
+    assert!(open.offers(&C::DeleteSelected) && open.offers(&C::ConvertArchive));
+    assert!(!empty.offers(&C::DeleteSelected) && !empty.offers(&C::ConvertArchive));
+    open.dispatch_command(C::CloseArchive, &context);
+    open.poll_background(&context);
+    assert!(open.document.is_none());
+    assert!(!open.offers(&C::DeleteSelected));
 }
 
 #[cfg(any(target_os = "macos", windows))]
@@ -484,7 +702,7 @@ fn the_native_archive_drag_obeys_the_editions_transfer_capability() {
         (BuildVariant::Free, true),
         (BuildVariant::UnpackerFree, false),
     ] {
-        workspace.edition = edition;
+        workspace.edition = edition.into();
         assert_eq!(workspace.can_begin_archive_drag(), available, "{edition:?}");
     }
 }
@@ -572,8 +790,8 @@ fn planned(fixture: &Fixture) -> (Vec<u8>, [CreationPlan; 2]) {
     )
 }
 
-/// An archive in several files is a part of the full edition, in every
-/// format: the check before the worker refuses each task that writes one.
+/// An archive in several files is a part of Pro, in every format: the check
+/// before the worker refuses each task that writes one.
 #[test]
 fn no_task_writes_an_archive_in_several_files() {
     let fixture = Fixture::new(b"unused.txt");
@@ -599,19 +817,19 @@ fn no_task_writes_an_archive_in_several_files() {
                 ]
             };
             for task in tasks(&options) {
-                let error = crate::edition::check(BuildVariant::Free, &task).unwrap_err();
+                let error = crate::edition::check(BuildVariant::Free.into(), &task).unwrap_err();
                 assert!(
                     error.to_string().contains("this edition"),
                     "{name}: {error}"
                 );
-                crate::edition::check(BuildVariant::Full, &task).unwrap();
+                crate::edition::check(BuildVariant::Full.into(), &task).unwrap();
             }
-            // As one file, the free edition writes the formats it has.
+            // As one file, the free level writes the formats it has.
             let mut one = options.clone();
             one.volumes = None;
-            if BuildVariant::Free.creates(one.format) {
+            if Level::Free.creates(one.format) {
                 for task in tasks(&one) {
-                    crate::edition::check(BuildVariant::Free, &task).unwrap();
+                    crate::edition::check(BuildVariant::Free.into(), &task).unwrap();
                 }
             }
         }
@@ -639,83 +857,6 @@ fn offered(entries: &[MenuEntry]) -> Vec<MenuCommand> {
     commands
 }
 
-/// It says why such an archive is read-only where it says it of the others,
-/// and no menu offers a change of what is in it.
-#[test]
-fn an_archive_in_several_files_says_why_nothing_changes_it() {
-    let fixture = Fixture::new(b"unused.txt");
-    let context = egui::Context::default();
-    let (_, [plan, _]) = planned(&fixture);
-    let CreationPlan::Combined(inputs) = plan else {
-        unreachable!("the first plan is one archive")
-    };
-    let editable = ["a.zip", "b.zip", "a.tar", "a.tar.gz"];
-    for (name, options) in sets()
-        .into_iter()
-        .filter(|(name, _)| editable.contains(name))
-    {
-        let created = create_archive_files(
-            &inputs,
-            &fixture.directory.join(name),
-            &options,
-            None,
-            &StreamLimits::user_started(),
-            &CancellationToken::new(),
-            &mut |_| {},
-        )
-        .unwrap();
-        let mut workspace = opened(&created.report.volumes[0], &context);
-        workspace.select_row(0, egui::Modifiers::NONE);
-        let document = workspace.document.clone().unwrap();
-        let reasons = crate::unavailable_reasons(document.snapshot.capabilities());
-        let [reason] = &reasons[..] else {
-            panic!("{name}: {reasons:?}");
-        };
-        // Every edition only reads a split ZIP, and that reason comes first.
-        let why = match name {
-            "a.zip" => "This ZIP archive is split into",
-            _ => "This edition of ArcForge reads an archive in several files",
-        };
-        assert!(reason.starts_with(why), "{name}: {reason}");
-        assert!(reason.contains("does not change it"), "{name}: {reason}");
-        let state = workspace.toolbar_state();
-        assert!(
-            !state.can_edit_comment && !state.can_change_password,
-            "{name}"
-        );
-        for entries in [
-            workspace.desktop_menus(),
-            workspace.background_menu(),
-            workspace.row_menu(&document, &RowKey::Entry(0)),
-        ] {
-            for command in offered(&entries) {
-                let changes = matches!(
-                    &command,
-                    MenuCommand::Workspace(
-                        C::DeleteSelected
-                            | C::RenameSelected
-                            | C::NewFolder
-                            | C::AddFiles(_)
-                            | C::AddFolder(_)
-                            | C::Cut
-                            | C::Paste
-                            | C::Undo
-                            | C::Redo
-                            | C::Save
-                            | C::SaveAs
-                            | C::ArchivePassword
-                            | C::ConvertFilenamesToUtf8
-                            | C::PortableCleanup
-                            | C::ConvertArchive
-                            | C::ToggleDirectMode
-                    )
-                );
-                assert!(!changes, "{name}: {command:?}");
-            }
-        }
-    }
-}
-
 /// It reads such an archive like any other, and does not change it.
 #[test]
 fn an_archive_in_several_files_opens_and_extracts_and_nothing_changes_it() {
@@ -725,7 +866,8 @@ fn an_archive_in_several_files_opens_and_extracts_and_nothing_changes_it() {
     let CreationPlan::Combined(inputs) = plan else {
         unreachable!("the first plan is one archive")
     };
-    for (name, options) in sets() {
+    let free = ["a.zip", "b.zip", "a.tar", "a.tar.gz"];
+    for (name, options) in sets().into_iter().filter(|(name, _)| free.contains(name)) {
         let created = create_archive_files(
             &inputs,
             &fixture.directory.join(name),
@@ -743,13 +885,35 @@ fn an_archive_in_several_files_opens_and_extracts_and_nothing_changes_it() {
             workspace.select_row(0, egui::Modifiers::NONE);
             let state = workspace.toolbar_state();
             assert!(state.can_extract_all && state.can_test, "{name}");
-            assert!(!state.can_delete && !state.can_add, "{name}");
-            assert!(!state.can_save && !state.can_save_as, "{name}");
-            let capabilities = workspace.document.as_ref().unwrap().snapshot.capabilities();
-            assert!(
-                capabilities.read_only.is_some() || name == "noise.bin.gz",
-                "{name}"
-            );
+            let document = workspace.document.clone().unwrap();
+            for entries in [
+                workspace.desktop_menus(),
+                workspace.background_menu(),
+                workspace.row_menu(&document, &RowKey::Entry(0)),
+            ] {
+                for command in offered(&entries) {
+                    let changes = matches!(
+                        &command,
+                        MenuCommand::Workspace(
+                            C::DeleteSelected
+                                | C::RenameSelected
+                                | C::NewFolder
+                                | C::AddFiles(_)
+                                | C::AddFolder(_)
+                                | C::Cut
+                                | C::Paste
+                                | C::Save
+                                | C::SaveAs
+                                | C::ArchivePassword
+                                | C::ConvertFilenamesToUtf8
+                                | C::PortableCleanup
+                                | C::ConvertArchive
+                                | C::ToggleDirectMode
+                        )
+                    );
+                    assert!(!changes, "{name}: {command:?}");
+                }
+            }
             workspace.edit(
                 EditAction::Delete {
                     ids: BTreeSet::from([0]),
@@ -777,7 +941,7 @@ fn an_archive_in_several_files_opens_and_extracts_and_nothing_changes_it() {
         }
 
         // The full edition changes numbered files and saves them as one.
-        if ["b.zip", "a.7z", "a.tar", "a.tar.gz"].contains(&name) {
+        if name != "a.zip" {
             let before: Vec<_> = volumes.iter().map(|path| fs::read(path).unwrap()).collect();
             let mut full = ArchiveWorkspace::default();
             full.open(volumes[0].clone(), &context);
@@ -790,7 +954,10 @@ fn an_archive_in_several_files_opens_and_extracts_and_nothing_changes_it() {
             full.start_save_as(copy.clone(), &context);
             finish_job(&mut full);
             assert!(full.error.is_none(), "{name}: {:?}", full.error);
-            assert_eq!(entry_names(&opened(&copy, &context)), [""; 0], "{name}");
+            let mut again = ArchiveWorkspace::default();
+            again.open(copy, &context);
+            finish_job(&mut again);
+            assert_eq!(entry_names(&again), [""; 0], "{name}");
             let after: Vec<_> = volumes.iter().map(|path| fs::read(path).unwrap()).collect();
             assert!(before == after, "{name}: the volumes changed");
         }

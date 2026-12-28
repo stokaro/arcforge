@@ -155,7 +155,7 @@ Do not overwrite a theme to obtain a screenshot.
 
 * **ArcForge** shows the pressure point and both states. For 12, use a
   short, taut V and leave room for the spring below the pull.
-* **Unpacker Free** opens the same mechanism farther. For 12, lower the
+* **Unpacker** opens the same mechanism farther. For 12, lower the
   pull and splay the two tracks. For 5, lift a sheet and open the jaw.
   A shape difference lets the two editions coexist when macOS tints them
   the same color. No padlock, price tag or miniature text.

@@ -162,7 +162,7 @@ fn the_drop_bar_shows_test_and_the_chosen_presets_in_the_order_of_the_list() {
 
     // An edition without presets has no Drop Bar.
     let mut free = Stage::new();
-    free.workspace.edition = arcforge_core::BuildVariant::Free;
+    free.workspace.edition = arcforge_core::BuildVariant::Free.into();
     free.frame(egui::RawInput::default());
     assert!(free.workspace.drop_bar_targets().is_empty());
     assert!(free.workspace.drop_bar.drawn().is_empty());

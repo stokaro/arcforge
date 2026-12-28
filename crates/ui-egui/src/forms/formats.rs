@@ -12,7 +12,7 @@ use arcforge_core::archive::support::{
     FormatReport, PackageRecord, ProviderAvailability, SupportOperation, SupportReport,
     support_report,
 };
-use arcforge_core::{BuildVariant, EditionFeature};
+use arcforge_core::{Edition, EditionFeature};
 use arcforge_form::{Column, Control, Order, Row, Search, Table, TableRow};
 
 use super::settings::{column, table_button};
@@ -95,13 +95,14 @@ const OPERATIONS: [(SupportOperation, &str); 6] = [
     (SupportOperation::Repair, "repair"),
 ];
 
-/// Whether the full edition writes this format and `edition` does not.
-fn left_out(edition: BuildVariant, format: &FormatReport, operation: SupportOperation) -> bool {
-    matches!(
-        operation,
-        SupportOperation::Create | SupportOperation::Rewrite
-    ) && format.record.status(operation).offered()
-        && !edition.writes(format.record.id)
+/// Whether `edition` leaves out this operation for every format.
+fn left_out(edition: Edition, operation: SupportOperation) -> bool {
+    match operation {
+        SupportOperation::Create => !edition.has(EditionFeature::Creating),
+        SupportOperation::Rewrite => !edition.has(EditionFeature::Editing),
+        SupportOperation::Repair => !edition.has(EditionFeature::Repair),
+        _ => false,
+    }
 }
 
 /// One row: a format, or files of another name that hold it.
@@ -145,15 +146,15 @@ impl<'a> Listed<'a> {
     }
 
     /// New Archive makes archives of a format and no packages.
-    fn can(self, edition: BuildVariant, operation: SupportOperation) -> bool {
+    fn can(self, edition: Edition, operation: SupportOperation) -> bool {
         can(edition, self.format, operation)
             && !(self.package.is_some() && operation == SupportOperation::Create)
     }
 }
 
-fn can(edition: BuildVariant, format: &FormatReport, operation: SupportOperation) -> bool {
+fn can(edition: Edition, format: &FormatReport, operation: SupportOperation) -> bool {
     format.record.status(operation).offered()
-        && !left_out(edition, format, operation)
+        && !left_out(edition, operation)
         && !format
             .unavailable_here
             .iter()
@@ -208,7 +209,7 @@ fn change_notice(provider: &dyn Applications, names: &[String], reason: &str) ->
 /// "Extract, create, edit", or why the format is unavailable here. A format
 /// that can be extracted can nearly always be browsed and tested too, so the
 /// column names those two only when one is missing; the details have them all.
-fn abilities(edition: BuildVariant, listed: Listed<'_>) -> String {
+fn abilities(edition: Edition, listed: Listed<'_>) -> String {
     let (reading, writing) = OPERATIONS.split_at(3);
     let reads = reading
         .iter()
@@ -243,7 +244,7 @@ fn extensions(listed: Listed<'_>) -> String {
 }
 
 /// The provider, every operation and its limits, for the text field.
-fn details(edition: BuildVariant, listed: Listed<'_>, report: &SupportReport) -> String {
+fn details(edition: Edition, listed: Listed<'_>, report: &SupportReport) -> String {
     let format = listed.format;
     let record = format.record;
     if listed.package.is_some() {
@@ -287,7 +288,7 @@ fn details(edition: BuildVariant, listed: Listed<'_>, report: &SupportReport) ->
     let mut whole = true;
     for (operation, name) in OPERATIONS {
         let _ = write!(text, "\n{}{}: ", name[..1].to_uppercase(), &name[1..]);
-        if left_out(edition, format, operation) {
+        if left_out(edition, operation) {
             whole = false;
             text.push_str("not in this edition");
             continue;
@@ -306,13 +307,6 @@ fn details(edition: BuildVariant, listed: Listed<'_>, report: &SupportReport) ->
             .filter(|note| !note.is_empty())
         {
             let _ = write!(text, ". {note}");
-        }
-        // The notes are about the format, so they speak of renaming too.
-        if operation == SupportOperation::Rewrite
-            && record.status(operation).offered()
-            && !edition.has(EditionFeature::Renaming)
-        {
-            text.push_str(" Renaming is not in this edition.");
         }
     }
     // It sums up every operation, also the ones this edition leaves out.
@@ -380,6 +374,10 @@ impl ArchiveWorkspace {
         let mut rows = Vec::new();
         for listed in Listed::all(&report) {
             let Listed { key, format, .. } = listed;
+            // One of another level is named when a file of it is opened, not here.
+            if !edition.level.includes(format.record.level) {
+                continue;
+            }
             // A planned format has nothing to show here.
             if !OPERATIONS
                 .iter()

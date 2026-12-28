@@ -780,6 +780,72 @@ fn the_other_volumes_of_a_set_ask_for_their_folder() {
     assert_eq!(starts, stops);
 }
 
+/// A list of a Valve game opens without its data files. In the sandbox they
+/// are out of reach, and the open archive asks for the folder, once.
+#[cfg(target_os = "macos")]
+#[test]
+fn an_archive_that_opens_without_its_other_files_asks_for_their_folder() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let fixtures =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../research/game-archives/fixtures");
+    let fixture = Fixture::new(b"unused.txt");
+    let folder = fixture.directory.clone();
+    for name in ["v1_dir.vpk", "v1_000.vpk", "v1_001.vpk"] {
+        fs::copy(fixtures.join(name), folder.join(name)).unwrap();
+    }
+    let list = folder.join("v1_dir.vpk");
+    let mode = |mode| fs::set_permissions(&folder, fs::Permissions::from_mode(mode)).unwrap();
+    let context = egui::Context::default();
+    let (mut workspace, state) = sandboxed(&context);
+    let alerts = script_alerts(&mut workspace, &[]);
+    workspace.set_native_file_picker(panel);
+    state.name(&list);
+
+    mode(0o300);
+    answer(Answer::Cancel);
+    workspace.open(list.clone(), &context);
+    settle(&mut workspace, &context);
+    let [(asked_for, message)] = &asked()[..] else {
+        panic!("one question");
+    };
+    assert_eq!(asked_for, &folder);
+    assert!(
+        message.ends_with("to open the other files of “v1_dir.vpk”."),
+        "{message}"
+    );
+    // Cancel leaves the list open, and says no more.
+    assert!(
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .snapshot
+            .folder_refused()
+    );
+    assert!(alerts.lock().unwrap().is_empty());
+
+    answer(Answer::Allow);
+    workspace.open(list.clone(), &context);
+    finish_job(&mut workspace);
+    mode(0o700);
+    settle(&mut workspace, &context);
+    assert_eq!(asked().len(), 1);
+    let document = workspace.document.as_ref().unwrap();
+    assert!(!document.snapshot.folder_refused());
+    assert!(document.snapshot.warnings.is_empty());
+
+    // With the folder allowed and still out of reach there is no second
+    // question, and no endless opening.
+    mode(0o300);
+    answer(Answer::Allow);
+    workspace.open(list, &context);
+    settle(&mut workspace, &context);
+    mode(0o700);
+    assert!(asked().len() <= 1);
+    assert!(workspace.document.is_some());
+}
+
 #[cfg(unix)]
 #[test]
 fn a_refused_place_closes_again_without_an_answer() {

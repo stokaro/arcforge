@@ -42,12 +42,21 @@ connections. The apps do not use advertising or analytics to track you.
 Quick Look previews and Finder actions work locally. macOS displays
 completion notifications if you allow them.
 
-Apple handles App Store purchases, downloads and updates. If you choose to
-share crash reports with developers in macOS, Apple may provide those reports
+Apple handles App Store downloads, updates and payments. ArcForge uses
+Apple's StoreKit service to show prices, start a trial, make or restore a
+purchase and check which features are available. Apple may connect to its
+servers for these requests. ArcForge checks Apple's transaction records on
+your Mac. It shares the available feature level with its local extensions
+for Finder, Spotlight and Shortcuts. We do not receive your payment details or archive contents through
+StoreKit. ArcForge Unpacker has no in-app purchases.
+
+If you choose to share crash reports with developers in macOS, Apple may provide those reports
 to us under its own terms.
 
 ## Help, diagnostics and GitHub
 
+- When you choose to view ArcForge in ArcForge Unpacker, the Mac App Store
+  opens the ArcForge product page. The link contains only the product ID.
 - **Online Help** opens GitHub in your browser. The URL identifies the guide
   and, when available, the source revision of your build. Missing local
   release notes or license notices can also open on GitHub.

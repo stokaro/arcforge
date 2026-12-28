@@ -2,6 +2,10 @@
 
 Status: owner-decided, 10 December 2026, completed 11 December 2026. It
 replaces the plan of 7 December 2026, which kept every macOS binary off GitHub.
+Since 27 December 2026 ArcForge in the store has [three levels](levels.md), and the
+build on GitHub has the free one. On December 28, 2026, the owner chose
+macOS 12.0 as the minimum for ArcForge with StoreKit 2 purchases. ArcForge
+Unpacker and both direct builds keep macOS 11.0.
 Tracking: [#571](https://github.com/stokaro/arcforge/issues/571),
 [#641](https://github.com/stokaro/arcforge/issues/641) and
 [#784](https://github.com/stokaro/arcforge/issues/784).
@@ -11,11 +15,11 @@ Tracking: [#571](https://github.com/stokaro/arcforge/issues/571),
 ArcForge has four macOS products, each with a build variant of its own. Windows
 and Linux use the `full` variant.
 
-| Concern | ArcForge, Mac App Store | ArcForge Unpacker Free | Paid direct download | Free GitHub build |
+| Concern | ArcForge, Mac App Store | ArcForge Unpacker | Paid direct download | Free GitHub build |
 | --- | --- | --- | --- | --- |
-| Price and priority | Paid, highest | Free, together with the paid store app | Paid, medium | Free, low |
+| Price and priority | Free, with ArcForge Pro and ArcForge Ultimate as purchases inside; highest | Free, together with the other store app | Paid, medium | Free, low |
 | Build variant | `app-store` | `unpacker-free` | `full`, the default | `free` |
-| Functionality | Everything but [what the store does not allow](#what-the-store-edition-leaves-out) | [Unpacking of ZIP and TAR.GZ](#arcforge-unpacker-free) | Everything | [Without creation of RAR and 7z, encryption, automation and renaming](#what-the-free-github-build-leaves-out) |
+| Functionality | [By level](../levels.md), without [what the store does not allow](#what-the-store-edition-leaves-out) | [Unpacking of ZIP and TAR.GZ](#arcforge-unpacker) | Everything | [The free level](#what-the-free-github-build-leaves-out) |
 | Signature | Apple Distribution, with the store profile | Apple Distribution, with its own profile | Developer ID Application | Ad hoc |
 | Notarization | App Store path | App Store path | Notarized and stapled | Never |
 | First launch | Ordinary | Ordinary | Ordinary | Gatekeeper's Open Anyway, again after each downloaded update; see [installing on macOS](../install-macos.md) |
@@ -31,20 +35,17 @@ the desktop application: the `afc` beside it is complete.
 
 ## What the free GitHub build leaves out
 
-- Creating and saving RAR and 7z. New archives are ZIP and TAR.
-- Encryption, split volumes and recovery records when creating an archive.
-- Automation: presets, filters and the actions afterward.
-- Renaming and moving entries inside an archive, editing a file in an external
-  editor with writing back, and Update from Disk.
+Everything of ArcForge Pro and ArcForge Ultimate: [the table](../levels.md) has both. It
+opens and creates ZIP, TAR, TAR.GZ and TAR.XZ, and changes nothing in an archive. Until
+27 December 2026 it opened every format and added and deleted entries
+([#784](https://github.com/stokaro/arcforge/issues/784)); one table for the store and for
+GitHub is easier to explain.
 
-It opens, previews, tests and extracts every format, encrypted and multi-volume
-archives included, and it adds and deletes entries. What is left out has no
-command, button or shortcut, and nothing is shown disabled to advertise the paid
-edition ([#784](https://github.com/stokaro/arcforge/issues/784)). A RAR or 7z
-opens read-only. The settings of the full edition stay in the file for the parts
+What is left out has no command, button or shortcut, and nothing is shown disabled to
+advertise. A file that needs a higher level is named with that level, and one button opens
+the page about the levels. The settings of the full edition stay in the file for the parts
 that are left out, unchanged. The
-[build variants](build-variants.md#what-the-free-edition-has) have the details,
-with the cases that this list leaves open.
+[build variants](build-variants.md#what-the-free-edition-has) have the details.
 
 ## What the store edition leaves out
 
@@ -99,7 +100,14 @@ as a separate Actions artifact for the site.
 Building and verifying all six native targets stays required whatever is
 published where.
 
-## ArcForge Unpacker Free
+## ArcForge Unpacker
+
+The app was called ArcForge Unpacker Free until 27 December 2026. App Review
+does not accept a price in the name of an app, and has rejected names with
+"Free" for that reason ([guideline 2.3.7](https://developer.apple.com/app-store/review/guidelines/#2.3.7),
+[a report](https://developer.apple.com/forums/thread/742716)). The owner
+dropped the word. The bundle ID, the `unpacker-free` variant and the names of
+the GitHub secrets stay.
 
 A separate store app, `com.stokaro.arcforge.unpacker`
 ([#643](https://github.com/stokaro/arcforge/issues/643)). It unpacks unencrypted
@@ -110,13 +118,13 @@ creates or changes an archive. Its final binary contains no code for what it
 leaves out; a hidden command is not enough. It has its own app record, profile,
 container and [listing](../../appstore/free-listing.json), and it may name the
 full ArcForge in one quiet link. The `unpacker-free`
-[variant](build-variants.md#arcforge-unpacker-free) builds it;
-[its page](../unpacker-free.md) says what it opens and leaves out.
+[variant](build-variants.md#arcforge-unpacker) builds it;
+[its page](../unpacker.md) says what it opens and leaves out.
 
 ## Delivery order
 
 1. Establish the variants (#633), the free GitHub edition (#784) and Unpacker
-   Free (#643), all done, and apply security-scoped access through the document
+   (#643), all done, and apply security-scoped access through the document
    lifecycle (#634).
 2. Verify previews, storage, Keychain and helpers (#635); reuse the universal
    bundle (#570).

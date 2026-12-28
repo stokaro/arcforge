@@ -8,6 +8,7 @@ mod names;
 use std::collections::VecDeque;
 use std::sync::{Mutex, MutexGuard};
 
+use arcforge_core::BuildVariant;
 use arcforge_core::archive::rar::{RarRecoveryVolumes, RarVersion};
 use arcforge_core::archive::stream::StreamFormat;
 use arcforge_core::archive::{CreateOptions, FilenamePolicy, VolumeKind, VolumeOptions};
@@ -1486,45 +1487,38 @@ fn the_last_choices_are_remembered_without_the_password() {
     assert_eq!(window.archive(), output.join("data.csv.rar"));
 }
 
+/// What a level leaves out is not there, and nothing says that it could be bought.
 #[test]
-fn the_free_edition_offers_what_it_writes_and_says_the_rest() {
+fn the_free_level_offers_what_it_writes_and_nothing_else() {
     let mut window = Window::new();
-    window.workspace.edition = BuildVariant::Free;
+    window.workspace.edition = BuildVariant::Free.into();
     window.start(&["notes.txt", "data.csv"]);
     let Control::Radio { options, .. } = window.row(Step::Purpose, key::PURPOSE).control else {
         panic!("radio buttons");
     };
-    assert_eq!(
-        options[2].detail,
-        "This needs RAR, which ArcForge Free does not write."
+    assert!(options.iter().all(|option| option.enabled));
+    let titles: Vec<_> = options.iter().map(|option| option.title.as_str()).collect();
+    assert_eq!(titles.len(), 4, "{titles:?}");
+    assert!(
+        !titles.iter().any(|title| title.contains("repair")),
+        "{titles:?}"
     );
-    assert!(!options[2].enabled);
-    // An event that comes anyway changes nothing.
-    window.send(FormEvent::Choose {
-        row: key::PURPOSE,
-        option: 2,
-    });
-    assert_eq!(window.state(Step::Purpose), "ZIP");
     window.choose(Step::Purpose, key::PURPOSE, "As small as possible");
     assert_eq!(window.state(Step::Purpose), "TAR, XZ");
     for kind in window.creation().kinds() {
         assert!(matches!(
             kind,
-            ArchiveKind::Zip | ArchiveKind::Tar(_) | ArchiveKind::Stream(_)
+            ArchiveKind::Zip | ArchiveKind::Tar(None | Some(StreamFormat::Gzip | StreamFormat::Xz))
         ));
     }
-    assert!(window.find(Step::Protection, key::PROTECT).is_none());
     let titles: Vec<_> = window
         .form()
         .pages
         .into_iter()
         .map(|page| page.title)
         .collect();
-    assert_eq!(
-        titles,
-        ["Files", "Purpose", "Compression", "Protection", "Save"]
-    );
-    window.send(FormEvent::Page(4));
+    assert_eq!(titles, ["Files", "Purpose", "Compression", "Save"]);
+    window.send(FormEvent::Page(3));
     let form = window.form();
     assert_eq!(form.pages[form.page].question, "Where does it go?");
     assert!(window.find(Step::Files, key::LEAVE_OUT).is_none());
@@ -1540,7 +1534,7 @@ fn the_free_edition_offers_what_it_writes_and_says_the_rest() {
             encrypted: false,
             place: None,
         };
-        crate::edition::check(BuildVariant::Free, &task)
+        crate::edition::check(BuildVariant::Free.into(), &task)
     };
     assert!(check(None).is_ok());
     assert!(
@@ -1554,6 +1548,18 @@ fn the_free_edition_offers_what_it_writes_and_says_the_rest() {
     assert_eq!(window.entries().len(), 2);
 }
 
+/// An open archive keeps a level that ended. A new one is another document.
+#[test]
+fn a_new_archive_has_the_level_of_now() {
+    let mut window = Window::new();
+    window.workspace.edition = BuildVariant::Free.into();
+    window.workspace.kept_level = arcforge_core::Level::Ultimate;
+    window.start(&["notes.txt"]);
+    for kind in window.creation().kinds() {
+        assert!(matches!(kind, ArchiveKind::Zip | ArchiveKind::Tar(_)));
+    }
+}
+
 #[test]
 fn a_preset_brings_no_parts_into_the_free_edition() {
     let kept = CreatePreset {
@@ -1564,7 +1570,7 @@ fn a_preset_brings_no_parts_into_the_free_edition() {
     };
     for (edition, parts) in [(BuildVariant::Full, true), (BuildVariant::Free, false)] {
         let mut window = Window::new();
-        window.workspace.edition = edition;
+        window.workspace.edition = edition.into();
         window.start(&["notes.txt"]);
         let creation = window.workspace.new_archive.as_mut().unwrap();
         creation.start_with(&kept);
@@ -1799,7 +1805,7 @@ fn changes() -> Vec<Change> {
         ("the format", |it| it.draft.kind = ArchiveKind::Tar(None)),
         ("the purpose", |it| {
             it.draft
-                .choose_purpose(kinds::Purpose::Linux, BuildVariant::Full);
+                .choose_purpose(kinds::Purpose::Linux, BuildVariant::Full.into());
         }),
         ("the protection", |it| {
             it.draft.password = PasswordPolicy::None
@@ -2073,7 +2079,7 @@ fn the_job_refuses_an_archive_without_its_protection() {
                 generation: 1,
                 request: 1,
             },
-            edition: BuildVariant::Full,
+            edition: BuildVariant::Full.into(),
             order: Default::default(),
             cancel: arcforge_core::archive::CancellationToken::new(),
             task: Task::Create {

@@ -133,6 +133,7 @@ mod preview {
             HostStream::new(Box::new(Input(file)), "Preview.zip").map_err(|_| Unreadable)?;
         let requests = PreviewRequests::new();
         let limits = PreviewLimits {
+            level: arcforge_core::Level::Ultimate,
             lent_copy_bytes: 0,
             archive: ArchiveLimits {
                 max_entries: 2048,

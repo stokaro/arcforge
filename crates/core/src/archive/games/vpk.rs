@@ -179,6 +179,8 @@ struct Parts {
     found: BTreeMap<u16, Span>,
     /// The name of each one that is not there, and why it is not read.
     missing: BTreeMap<u16, (String, Arc<str>)>,
+    /// They may be there, in a folder that ArcForge may not read.
+    refused: bool,
 }
 
 fn parts(
@@ -196,6 +198,7 @@ fn parts(
     let mut parts = Parts {
         found: BTreeMap::new(),
         missing: BTreeMap::new(),
+        refused: false,
     };
     if numbers.is_empty() {
         return Ok(parts);
@@ -215,7 +218,9 @@ fn parts(
         opening.cancel.check()?;
         opening.report(done as u64, total);
         let name = part_name(opening.name, number);
-        let reason = if present.contains(&name.to_ascii_lowercase()) {
+        // The first missing file is looked for by its name as well. A folder
+        // that may not be listed holds nothing here, and this says so.
+        let reason = if parts.missing.is_empty() || present.contains(&name.to_ascii_lowercase()) {
             let kind = SidecarKind::Volume {
                 index: u64::from(number),
             };
@@ -229,10 +234,13 @@ fn parts(
                 }
                 Err(ArchiveError::MissingSidecar { .. }) => "is missing".to_owned(),
                 Err(ArchiveError::SidecarDenied { reason, .. }) => {
+                    parts.refused = opening.beside.folder_refused();
                     format!("was not opened: {reason}")
                 }
                 Err(error) => return Err(error),
             }
+        } else if parts.refused {
+            "is in a folder that ArcForge may not read".to_owned()
         } else {
             "is missing".to_owned()
         };
@@ -267,6 +275,9 @@ fn missing_warning(beside: &Beside<'_>, missing: &Parts, files: usize) -> Option
     };
     let place = match beside {
         Beside::Archive(_) => "ArcForge looks for it in the archive around this one.",
+        _ if missing.refused => {
+            "ArcForge may not read the folder of this file. Allow it, and open the file again."
+        }
         _ => "Put what is missing in the folder of this file and open it again.",
     };
     (count > 0).then(|| format!("{files}: {list}. {place}"))

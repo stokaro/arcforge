@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "status": "draft_requires_store_candidate_verification",
-  "reviewed_source_commit": "98ff42712128eb2468e96571f6e8d6d79be0d8a9",
-  "reviewed_on": "2026-12-07",
+  "reviewed_source_commit": "c176a8a69",
+  "reviewed_on": "2026-12-27",
   "implementation_issue": "https://github.com/stokaro/arcforge/issues/643",
   "product_variant": "free_mas_unpacker",
   "platform": "MAC_OS",
@@ -37,15 +37,34 @@
   "age_rating_questionnaire": null,
   "content_rights_answers": null,
   "intended_product_scope": {
-    "formats": ["unencrypted ZIP", "gzip-compressed TAR (.tar.gz and .tgz)"],
-    "operations": ["read-only browsing", "supported file previews", "selected extraction", "whole-archive extraction"],
-    "excluded": ["RAR", "7z", "raw TAR", "standalone gzip payloads", "other TAR compression formats", "archive encryption and decryption", "archive passwords and password storage", "archive creation", "archive update, rename and deletion", "archive Save and Save As"],
-    "verification_note": "The unpacker-free build variant implements this scope (docs/unpacker-free.md). Packaging and verify-package fail when the application's dependency graph or executable has code of the RAR or 7-Zip providers, the other codecs, archive ciphers or the ZIP writer. The exact signed store candidate is not verified yet. No export-compliance answer follows automatically from the scope."
+    "formats": [
+      "unencrypted ZIP",
+      "gzip-compressed TAR (.tar.gz and .tgz)"
+    ],
+    "operations": [
+      "read-only browsing",
+      "supported file previews",
+      "selected extraction",
+      "whole-archive extraction"
+    ],
+    "excluded": [
+      "RAR",
+      "7z",
+      "raw TAR",
+      "standalone gzip payloads",
+      "other TAR compression formats",
+      "archive encryption and decryption",
+      "archive passwords and password storage",
+      "archive creation",
+      "archive update, rename and deletion",
+      "archive Save and Save As"
+    ],
+    "verification_note": "The unpacker-free build variant implements this scope (docs/unpacker.md). Packaging and verify-package fail when the application's dependency graph or executable has code of the RAR or 7-Zip providers, the other codecs, archive ciphers or the ZIP writer. The exact signed store candidate is not verified yet. No export-compliance answer follows automatically from the scope."
   },
   "source_basis": [
     {
-      "path": "docs/unpacker-free.md",
-      "supports": "What ArcForge Unpacker Free opens and leaves out, and how the build leaves it out."
+      "path": "docs/unpacker.md",
+      "supports": "What ArcForge Unpacker opens and leaves out, and how the build leaves it out."
     },
     {
       "path": "docs/decisions/build-variants.md",
@@ -61,11 +80,11 @@
     }
   ],
   "first_party_promotion": {
-    "placement": "last item of the Help menu",
+    "placement": "The empty window, the alert for an unsupported format that ArcForge can open, and the File and Help menus",
     "label_en": "Create Archives with ArcForge",
     "label_ru": "Создание архивов в ArcForge",
-    "destination_url": "https://github.com/stokaro/arcforge/blob/<build commit>/docs/unpacker-free.md#arcforge",
-    "destination_note": "The item opens the ArcForge section of the edition's documentation at the commit the application was built from (crates/ui-egui/src/help.rs, HelpItem::CreatingArchives). Assessment of 17 December 2026 against the App Review Guidelines: the page and the README it links to name no price, have no purchase button or payment link, and describe the free GitHub build and the other editions; the free app works without the click, counts nothing and unlocks nothing (2.3, 3.1.1, 3.2.1(i)). Replace it with the full ArcForge App Store product page once that page is published, after reviewing its wording. No universal approval of an external purchase call to action is assumed.",
+    "destination_url": "macappstore://apps.apple.com/app/id6844269021",
+    "destination_note": "Opens the ArcForge product page in the Mac App Store. Check the live page before submitting Unpacker, which ships after ArcForge. The link never initiates a purchase or unlocks features in Unpacker.",
     "third_party_ad_sdk": false,
     "tracking": false,
     "blocks_extraction": false,
@@ -73,29 +92,35 @@
   },
   "localizations": {
     "en-US": {
-      "name": "ArcForge Unpacker Free",
+      "name": "ArcForge Unpacker",
       "subtitle": "Extract ZIP and TAR.GZ",
       "keywords": "zip,tar,gzip,tgz,unzip,unpack,extract,files,preview",
       "promotional_text": "Open unencrypted ZIP and TAR.GZ archives, inspect their contents, and extract the files you need on your Mac.",
-      "description": "ArcForge Unpacker Free opens unencrypted ZIP and TAR.GZ archives on your Mac. Browse their contents and extract the files and folders you need. TAR.GZ archives using the .tgz extension are supported too.\n\nCHOOSE WHAT TO EXTRACT\nUnpack an entire supported archive or select individual files and folders. Choose the destination with the macOS file panel.\n\nLOOK INSIDE FIRST\nBrowse archive folders, inspect file properties and preview supported files before extracting them. Archive browsing and previews are read-only.\n\nA FOCUSED UNPACKER\nThis app supports unencrypted ZIP and gzip-compressed TAR archives. It does not open RAR, 7z or password-protected archives, and it does not create, rename, delete or update archive contents. Your source archive stays unchanged.\n\nNEED TO CREATE ARCHIVES?\nArcForge, the full archive manager from the same developer, also supports archive creation.\n\nDeveloped by Stokaro, part of V-Media s.r.o.",
+      "description": "ArcForge Unpacker opens unencrypted ZIP and TAR.GZ archives on your Mac. Browse their contents and extract the files and folders you need. TAR.GZ archives using the .tgz extension are supported too.\n\nCHOOSE WHAT TO EXTRACT\nUnpack an entire supported archive or select individual files and folders. Choose the destination with the macOS file panel.\n\nLOOK INSIDE FIRST\nBrowse archive folders, inspect file properties and preview supported files before extracting them. Archive browsing and previews are read-only.\n\nA FOCUSED UNPACKER\nThis app supports unencrypted ZIP and gzip-compressed TAR archives. It does not open RAR, 7z or password-protected archives, and it does not create, rename, delete or update archive contents. Your source archive stays unchanged.\n\nNEED TO CREATE ARCHIVES?\nArcForge, the full archive manager from the same developer, also supports archive creation.\n\nDeveloped by Stokaro, part of V-Media s.r.o.",
       "whats_new": null,
       "screenshots": []
     },
     "ru": {
-      "name": "ArcForge Unpacker Free",
+      "name": "ArcForge Unpacker",
       "subtitle": "Распаковка ZIP и TAR.GZ",
       "keywords": "zip,tar,gzip,tgz,архив,распаковка,файлы",
       "promotional_text": "Открывайте незашифрованные ZIP и TAR.GZ, просматривайте содержимое и распаковывайте нужные файлы на Mac.",
-      "description": "ArcForge Unpacker Free открывает незашифрованные ZIP и TAR.GZ на Mac. Просматривайте содержимое архивов и распаковывайте нужные файлы и папки. Поддерживаются и TAR.GZ с расширением .tgz.\n\nВЫБИРАЙТЕ НУЖНЫЕ ФАЙЛЫ\nРаспакуйте поддерживаемый архив целиком или выберите отдельные файлы и папки. Укажите папку назначения через системный диалог macOS.\n\nПРОСМОТР ПЕРЕД РАСПАКОВКОЙ\nОткрывайте папки внутри архива, проверяйте свойства файлов и просматривайте поддерживаемые файлы перед распаковкой. Просмотр не изменяет архив.\n\nПРИЛОЖЕНИЕ ДЛЯ РАСПАКОВКИ\nПоддерживаются незашифрованные ZIP и TAR, сжатые gzip. Приложение не открывает RAR, 7z и архивы с паролем, не создаёт архивы и не изменяет, не переименовывает и не удаляет их содержимое. Исходный архив остаётся без изменений.\n\nНУЖНО СОЗДАВАТЬ АРХИВЫ?\nПолный архиватор ArcForge от того же разработчика также поддерживает создание архивов.\n\nРазработчик — Stokaro, проект V-Media s.r.o.",
+      "description": "ArcForge Unpacker открывает незашифрованные ZIP и TAR.GZ на Mac. Просматривайте содержимое архивов и распаковывайте нужные файлы и папки. Поддерживаются и TAR.GZ с расширением .tgz.\n\nВЫБИРАЙТЕ НУЖНЫЕ ФАЙЛЫ\nРаспакуйте поддерживаемый архив целиком или выберите отдельные файлы и папки. Укажите папку назначения через системный диалог macOS.\n\nПРОСМОТР ПЕРЕД РАСПАКОВКОЙ\nОткрывайте папки внутри архива, проверяйте свойства файлов и просматривайте поддерживаемые файлы перед распаковкой. Просмотр не изменяет архив.\n\nПРИЛОЖЕНИЕ ДЛЯ РАСПАКОВКИ\nПоддерживаются незашифрованные ZIP и TAR, сжатые gzip. Приложение не открывает RAR, 7z и архивы с паролем, не создаёт архивы и не изменяет, не переименовывает и не удаляет их содержимое. Исходный архив остаётся без изменений.\n\nНУЖНО СОЗДАВАТЬ АРХИВЫ?\nПолный архиватор ArcForge от того же разработчика также поддерживает создание архивов.\n\nРазработчик — Stokaro, проект V-Media s.r.o.",
       "whats_new": null,
       "screenshots": []
     }
   },
-  "review_notes_draft_en": "ArcForge Unpacker Free opens unencrypted ZIP and gzip-compressed TAR (.tar.gz and .tgz). It works independently, without a sign-in or a purchase.\n\n1. Open Trip Photos.zip. Select Captions.txt and press Space. The preview starts with “Trip captions” and lists Lisbon, Porto and Braga. Press Escape.\n2. Open Field Notes.tar.gz. Right-click Route.txt and choose Extract Selected. Choose a new empty folder in the macOS panel. Continue through the options and confirm extraction.\n3. Check that the folder contains only Route.txt. It reads “Lisbon, Porto, Braga.” The two files under Notes stay in the archive. Both source archives remain unchanged.\n\nRAR, 7z, other archive types and encrypted inputs are unsupported. There are no password prompts or archive creation or editing commands. Help > Create Archives with ArcForge opens documentation for the separate full application. Extraction works without using this link.",
+  "review_notes_draft_en": "ArcForge Unpacker opens unencrypted ZIP and gzip-compressed TAR (.tar.gz and .tgz). It works independently, without a sign-in or a purchase.\n\n1. Open Trip Photos.zip. Select Captions.txt and press Space. The preview starts with “Trip captions” and lists Lisbon, Porto and Braga. Press Escape.\n2. Open Field Notes.tar.gz. Right-click Route.txt and choose Extract Selected. Choose a new empty folder in the macOS panel. Continue through the options and confirm extraction.\n3. Check that the folder contains only Route.txt. It reads “Lisbon, Porto, Braga.” The two files under Notes stay in the archive. Both source archives remain unchanged.\n\nRAR, 7z, other archive types and encrypted inputs are unsupported. There are no password prompts or archive creation or editing commands. Help > Create Archives with ArcForge opens documentation for the separate full application. Extraction works without using this link.",
   "planned_screenshot_scenes": [
     "Browse a safe unencrypted ZIP with folders and ordinary text/image files; show the actual free-product title and available actions.",
     "Select and extract files from a TAR.GZ/.tgz fixture using the native destination panel; capture the completed result without exposing personal paths.",
     "Preview a supported ordinary file read-only inside a permitted archive; do not show creation, editing, RAR, 7z or password features."
   ],
-  "proposed_first_release_mode": "manual"
+  "proposed_first_release_mode": "manual",
+  "proposed_age_rating_answers": {
+    "question_groups": "violence, sexual content, profanity, horror, drugs, gambling, contests, medical information, user-generated content, messaging, advertising, unrestricted web access",
+    "answer": "none",
+    "result": "4+"
+  },
+  "proposed_content_rights_answer": "The app does not contain, show or access third-party content. It shows the files that the user opens."
 }

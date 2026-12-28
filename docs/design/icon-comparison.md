@@ -65,7 +65,7 @@ explain how the brief evolved.
 
 I favor **13B** for the most literal read. A tilted block contains distinct
 layers, a zipper closes it and the warm color makes it easy to find. Keep
-the offset fastener and show one lifted top layer for Unpacker Free. The
+the offset fastener and show one lifted top layer for Unpacker. The
 shape should carry that distinction in a common tint. A document could
 use just the three bands and one vertical seam inside the platform's
 page outline.

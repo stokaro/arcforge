@@ -534,7 +534,7 @@ fn the_free_edition_leaves_the_default_preset_alone() {
         let id = add(settings, "Tidy", tidy(folder));
         settings.set_default_preset(&id).unwrap();
     });
-    stage.workspace.edition = arcforge_core::BuildVariant::Free;
+    stage.workspace.edition = arcforge_core::BuildVariant::Free.into();
     let file = stage.folder.path().join("settings.json");
     let before = fs::read(&file).unwrap();
     for kind in [PresetKind::Create, PresetKind::Extract] {

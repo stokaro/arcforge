@@ -274,8 +274,7 @@ impl SavedNestedArchive {
 
 fn copy_capabilities(snapshot: &ArchiveSnapshot) -> Option<super::ArchiveCapabilities> {
     let capabilities = snapshot.origin.as_ref()?.nested_copy_capabilities.clone()?;
-    (!snapshot.inside_encrypted_layer())
-        .then(|| capabilities.for_edition(snapshot.capabilities().edition()))
+    (!snapshot.inside_encrypted_layer()).then_some(capabilities)
 }
 
 impl ArchiveSnapshot {

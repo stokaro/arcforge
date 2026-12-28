@@ -12,7 +12,7 @@ fn fixture(source: &str) -> TempArchive {
     TempArchive::new(&fixture_bytes(source))
 }
 
-fn fixture_bytes(source: &str) -> Vec<u8> {
+pub(super) fn fixture_bytes(source: &str) -> Vec<u8> {
     let hex: String = source.split_whitespace().collect();
     (0..hex.len())
         .step_by(2)

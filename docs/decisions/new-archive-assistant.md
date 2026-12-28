@@ -111,9 +111,9 @@ chosen, and Create waits for them. When the folder is not there, Save names it
 and Create is off until another one is chosen. The archive never goes beside
 the files instead.
 
-In the free edition the second choice is TAR with XZ, and the third is off
-and says that the edition does not write RAR. It has no page Parts: parts and
-recovery data are not in it.
+In the free [level](levels.md) the second choice is TAR with XZ, and the third is
+not there. It has no pages Protection and Parts: passwords, parts and recovery
+data are not in it, and nothing says that they could be bought.
 
 ### Compression
 

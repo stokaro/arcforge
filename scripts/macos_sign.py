@@ -54,11 +54,14 @@ SHORTCUTS_ENTITLEMENTS = SOURCE / "crates/shortcuts-macos/ArcForgeShortcuts.enti
 FULL = "full"
 FREE = "free"
 APP_STORE = "app-store"
-# ArcForge Unpacker Free (#643): the application alone, in the sandbox of
+# ArcForge Unpacker (#643): the application alone, in the sandbox of
 # the App Store application.
 UNPACKER = "unpacker-free"
-UNPACKER_APP = "ArcForge Unpacker Free.app"
+UNPACKER_APP = "ArcForge Unpacker.app"
 APP_STORE_ENTITLEMENTS = SOURCE / "release/app-store"
+# The same and what only the team's signature can have: the identifier and the
+# team, which the embedded profile allows, and the App Group.
+STORE_DISTRIBUTION_ENTITLEMENTS = APP_STORE_ENTITLEMENTS / "distribution"
 EXTENSION = (
     f"{APPEX}/Contents/MacOS/arcforge-quicklook",
     f"{APPEX}/Contents/_CodeSignature/CodeResources",
@@ -279,16 +282,40 @@ def sign_app_store(staging):
 
 
 def sign_unpacker(staging):
-    """Sign ArcForge Unpacker Free ad hoc. It has no command-line tool and
+    """Sign ArcForge Unpacker ad hoc. It has no command-line tool and
     no extension, so its signature is the application's alone."""
     if any((staging / path).exists() for path in (APP, PAYLOADS[2], REPORT)):
-        raise ValueError("this is a bundle of ArcForge, not of ArcForge Unpacker Free")
+        raise ValueError("this is a bundle of ArcForge, not of ArcForge Unpacker")
     for code in ("Contents/MacOS/afc", "Contents/PlugIns", "Contents/Extensions"):
         if (staging / UNPACKER_APP / code).exists():
-            raise ValueError(f"ArcForge Unpacker Free has no {code}")
+            raise ValueError(f"ArcForge Unpacker has no {code}")
     command("codesign", "--force", "--options", "runtime", "--sign", "-", "--entitlements",
             APP_STORE_ENTITLEMENTS / "ArcForgeUnpackerFree.entitlements", staging / UNPACKER_APP)
     command("codesign", "--verify", "--deep", "--strict", "--verbose=2", staging / UNPACKER_APP)
+
+
+def sign_store(staging, variant, identity, keychain):
+    """Sign a store application for App Store Connect, inside out. The identity
+    is the SHA-1 of the certificate, the keychain a temporary one that
+    scripts/mas_package.py made and removes. No secure timestamp: only
+    Developer ID signatures need one."""
+    if any((staging / path).exists() for path in (*PAYLOADS[1:], IMPORTER, SHARE, SHORTCUTS, REPORT)):
+        raise ValueError("this is a bundle of the full variant, not of a store variant")
+    if variant == APP_STORE:
+        code = [(staging / APPEX, staging / EXTENSION[0], "ArcForgeQuickLook.entitlements"),
+                (staging / APP, staging / PAYLOADS[0], "ArcForge.entitlements")]
+    else:
+        code = [(staging / UNPACKER_APP, staging / UNPACKER_APP / "Contents/MacOS/arcforge",
+                 "ArcForgeUnpackerFree.entitlements")]
+    app = code[-1][0]
+    if not (app / "Contents/embedded.provisionprofile").is_file():
+        raise ValueError("the application has no embedded provisioning profile")
+    for bundle, _, entitlements in code:
+        command("codesign", "--force", "--options", "runtime", "--keychain", keychain, "--sign", identity,
+                "--entitlements", STORE_DISTRIBUTION_ENTITLEMENTS / entitlements, bundle)
+    command("codesign", "--verify", "--deep", "--strict", "--verbose=2", app)
+    for bundle, executable, entitlements in code:
+        verify_entitlements(bundle, executable, STORE_DISTRIBUTION_ENTITLEMENTS / entitlements, bundle.name)
 
 
 def verify(staging):
@@ -496,14 +523,21 @@ def smoke(directory, diagnostics):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("sign", "verify", "smoke", "ad-hoc"))
+    parser.add_argument("operation", choices=("sign", "verify", "smoke", "ad-hoc", "store"))
     parser.add_argument("directory", type=Path)
     parser.add_argument("--diagnostics", type=Path)
     parser.add_argument("--variant", choices=(FULL, FREE, APP_STORE, UNPACKER), default=FULL,
-                        help="the bundle's build variant, for ad-hoc")
+                        help="the bundle's build variant, for ad-hoc and store")
+    parser.add_argument("--identity", help="for store: the SHA-1 of the Apple Distribution certificate")
+    parser.add_argument("--keychain", type=Path, help="for store: the temporary keychain that has the identity")
     args = parser.parse_args()
-    if args.variant != FULL and args.operation != "ad-hoc":
-        parser.error("only ad-hoc signs another variant than the full one")
+    if args.variant != FULL and args.operation not in ("ad-hoc", "store"):
+        parser.error("only ad-hoc and store sign another variant than the full one")
+    if args.operation == "store" and (
+        args.variant not in (APP_STORE, UNPACKER) or not args.keychain
+        or not re.fullmatch(r"[0-9A-Fa-f]{40}", args.identity or "")
+    ):
+        parser.error("store needs --variant app-store or unpacker-free, --keychain, and --identity with a SHA-1")
     if platform.system() != "Darwin":
         parser.error("macOS signing and verification require macOS")
     def terminate(_signal, _frame):
@@ -513,6 +547,9 @@ def main():
     try:
         if args.operation == "verify":
             verify(directory)
+        elif args.operation == "store":
+            sign_store(directory, args.variant, args.identity, args.keychain)
+            print("Signed the store application and its nested code for App Store Connect.")
         elif args.operation == "ad-hoc":
             # The signing order and checks of `sign`, with no credentials:
             # for a development bundle, not for distribution.

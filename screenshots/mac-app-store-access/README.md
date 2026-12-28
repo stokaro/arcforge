@@ -596,3 +596,32 @@ The observer compares the source file number, bytes, and folder contents
 before Save, after the refusal, after Quit, after Cancel, before choosing Recover, and
 after recovery.
 The original file remained the only item in its folder throughout.
+
+## New Archive beside its files, and a setting for Quick Look
+
+The packaged development app ran in the App Sandbox on hosted Apple silicon Macs at
+1,024 × 768 points and 1× in light appearance. It was built from `9a798b18b`, with
+the bundle signed ad hoc ([run](https://github.com/stokaro/arcforge/actions/runs/52117071346)).
+The first three pictures are regions of the display with the archive window and its
+sheets, the last one is the whole display.
+
+Three files are chosen in the panel, so ArcForge has access to them and not to their
+folder. **Create** asks for the folder once. After Cancel nothing is written, and the
+page Save says why. After Allow the ZIP is written, and a second archive goes into
+the same folder in several parts without a question.
+
+| Scene | macOS 15.8.3 (24H241) | macOS 27.0.1 (26A434) |
+| --- | --- | --- |
+| Create asks for the folder of the files | [Folder access](macos-15/39-new-archive-asks-for-the-folder.png) | [Folder access](macos-27/39-new-archive-asks-for-the-folder.png) |
+| After Cancel the answers are still there | [Page Save](macos-15/40-new-archive-after-cancel.png) | [Page Save](macos-27/40-new-archive-after-cancel.png) |
+| The same folder takes a ZIP in several parts | [Page Parts](macos-15/41-new-archive-several-parts.png) | [Page Parts](macos-27/41-new-archive-several-parts.png) |
+| "zip" is in **Not archives** in Settings, so Finder shows the ZIP without the preview of ArcForge | [Quick Look](macos-15/42-finder-follows-the-setting.png) | [Quick Look](macos-27/42-finder-follows-the-setting.png) |
+
+For the last scene a copy of the app is signed ad hoc with the entitlements of the
+signature for App Store Connect, without the two that a provisioning profile must
+allow. Reproduce the scenes on a hosted runner with the App Store variant:
+
+```sh
+xcrun swift scripts/capture_macos_settings_activity.swift "$APP" "$OUTPUT" app-store-create
+python3 -B scripts/check_macos_store_preview_setting.py --app "$APP" --output "$OUTPUT" --commit "$COMMIT"
+```

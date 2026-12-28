@@ -212,13 +212,6 @@ pub struct ArchiveCapabilities {
     declared_operations: Arc<[ArchiveCapability]>,
     #[serde(skip)]
     declared_metadata_policies: Arc<[MetadataPolicy]>,
-    /// The edition of the desktop app these are limited to.
-    #[serde(skip)]
-    edition: BuildVariant,
-    /// The archive is in several files, which an edition can leave out of
-    /// what it changes.
-    #[serde(skip)]
-    several_files: bool,
 }
 
 impl ArchiveCapabilities {
@@ -230,8 +223,6 @@ impl ArchiveCapabilities {
             save_as_only: None,
             declared_operations: Arc::from(format.operations.as_slice()),
             declared_metadata_policies: Arc::from(format.metadata_policies.as_slice()),
-            edition: BuildVariant::Full,
-            several_files: false,
             format,
         }
     }
@@ -296,59 +287,6 @@ impl ArchiveCapabilities {
         self
     }
 
-    pub(super) fn in_several_files(mut self) -> Self {
-        self.several_files = true;
-        self
-    }
-
-    /// What `edition` of the desktop app leaves of these. An archive that the
-    /// edition does not write, for its format or as it is in several files, is
-    /// read-only, for that reason unless it has another one.
-    pub(super) fn for_edition(mut self, edition: BuildVariant) -> Self {
-        self.edition = edition;
-        if self.left_out() {
-            let label = &self.format.label;
-            let reason = self.read_only.take().unwrap_or_else(|| {
-                format!(
-                    "This edition of ArcForge reads {label} archives but does not change them; extract the files to work with them."
-                )
-            });
-            return self.read_only(reason);
-        }
-        if self.several_files && !edition.has(EditionFeature::ProtectedArchives) {
-            let reason = self.read_only.take().unwrap_or_else(|| {
-                "This edition of ArcForge reads an archive in several files but does not change it; extract the files to work with them.".into()
-            });
-            return self.read_only(reason);
-        }
-        let available = |capability: &ArchiveCapability| match capability {
-            ArchiveCapability::Rename => edition.has(EditionFeature::Renaming),
-            ArchiveCapability::ChangePassword => edition.has(EditionFeature::ProtectedArchives),
-            _ => true,
-        };
-        let declared = &self.declared_operations;
-        if declared.iter().any(|operation| !available(operation)) {
-            self.declared_operations = declared.iter().copied().filter(available).collect();
-            self.format.operations.retain(available);
-        }
-        if !edition.has(EditionFeature::ProtectedArchives) {
-            self.format.write_encryption.clear();
-        }
-        self
-    }
-
-    pub(super) fn edition(&self) -> BuildVariant {
-        self.edition
-    }
-
-    /// Whether the full edition writes this format and this one does not.
-    fn left_out(&self) -> bool {
-        !self.edition.writes(&self.format.id)
-            && self.declared_operations.iter().any(|capability| {
-                capability.changes_archive() || *capability == ArchiveCapability::Create
-            })
-    }
-
     /// Keep only listing and Info: the bytes stay readable no longer than
     /// the request that lent them (#94), so no payload operation is offered.
     pub(super) fn metadata_only(mut self) -> Self {
@@ -379,7 +317,7 @@ impl ArchiveCapabilities {
     /// saved only as a new file, when it is and the format declares it, or
     /// when this edition of the app does not write the format.
     pub fn read_only_reason(&self, capability: ArchiveCapability) -> Option<&str> {
-        if !self.declares(capability) && !self.left_out() {
+        if !self.declares(capability) {
             return None;
         }
         if capability.changes_archive()

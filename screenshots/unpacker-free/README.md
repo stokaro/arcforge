@@ -1,5 +1,8 @@
 # ArcForge Unpacker Free
 
+The captures show the name the app had until December 27, 2026, ArcForge
+Unpacker Free. It is ArcForge Unpacker now.
+
 The ad hoc signed development package ran on a GitHub-hosted Apple silicon
 Mac with macOS 15.8.3 (24H241) at 1024 × 768 points and 1×. GitHub checked out
 `87c50b27` for PR head `ebd8bb50`. The workspace captures include the system

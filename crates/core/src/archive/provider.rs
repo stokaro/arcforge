@@ -7,7 +7,7 @@ mod added;
 pub(in crate::archive) use added::{
     InputFolders, OpenInput, VerifiedFile, copy_verified, open_as_found,
 };
-// Only the CAB, RAR, 7z and WIM writers, which Unpacker Free leaves out, check
+// Only the CAB, RAR, 7z and WIM writers, which Unpacker leaves out, check
 // a folder input this way; ZIP and TAR keep it open through `InputFolders`.
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 pub(in crate::archive) use added::{Current, changed, look_at, verify_directory};

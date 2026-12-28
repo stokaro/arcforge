@@ -6,6 +6,11 @@ Help > Release Notes opens this file from the installed bundle, so it works offl
 
 No version has been released yet. Development bundles contain the following.
 
+### ArcForge Pro and ArcForge Ultimate
+
+- ArcForge for the Mac has [three levels](levels.md) (#1161). Without a purchase it opens and creates ZIP, TAR, TAR.GZ and TAR.XZ. ArcForge Pro adds the other archive formats, changes to an archive, passwords, volumes and automation. ArcForge Ultimate adds disks, installers, mail, firmware and games. A file that needs a higher level is named with that level when you open it. `afc`, the libraries, and ArcForge for Windows and Linux keep everything.
+- The macOS build on GitHub has the free level. Before, it opened every format, and added and deleted files in a ZIP or TAR.
+
 ### Browsing and previews
 
 - Open ZIP and ZIP64 archives and browse them as an outline or a flat list, with search, Favorites for folders on disk, and an inspector.
@@ -220,6 +225,8 @@ No version has been released yet. Development bundles contain the following.
 
 ### Desktop
 
+- The Mac app can have more than 50 archives open at once (#1167). macOS gives a program that the Finder starts 256 open files, and each window keeps its archive open. ArcForge raises the limit for itself, and a program that a preset runs gets the usual one. When no more files can be opened, the message asks to close some windows. Before, it was "Too many open files (os error 24)", or even that another application is writing the archive.
+- In the app from the Mac App Store, an archive that has data in files beside it asks for their folder once (#639): Valve archives, MSI files with loose cabinets, ARJ sets, ASAR archives and others that open with their list alone. Before, it said that the files are missing. **Help > Privacy Policy** opens the policy.
 - Native menus, toolbars, context menus, alerts and file panels on macOS; Win32 context menus and task dialogs on Windows; libadwaita message dialogs attached to the window (zenity when GTK 4 is missing) and portal file panels on Linux.
 - On Windows and X11 a new window fits between the taskbar and the panels of its display, with its title bar. On a laptop with 1366 × 768 or 1280 × 720 points the status bar with the progress and the results was hidden (#974).
 - On Linux, file managers offer ArcForge for RAR, CAB, WIM, LHA, CPIO, XAR, single compressed files such as `.gz` and `.zst`, DEB and RPM packages and ISO and DMG images, and not only for ZIP, 7z and TAR. RAR archives have **Extract with ArcForge** and **Test with ArcForge** in Dolphin, File Explorer and Finder's Services menu too. The default programs stay as they are (#972).

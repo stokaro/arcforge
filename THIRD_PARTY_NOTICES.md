@@ -158,13 +158,14 @@ directory. The [upstream MIT license](vendor/zip/LICENSE) is unchanged.
 ## winit source
 
 ArcForge builds `winit` 0.30.13 from a pinned commit of the
-[`arcforge/dpi-suggested-rect` branch of stokaro/winit](https://github.com/stokaro/winit/tree/arcforge/dpi-suggested-rect),
+[`arcforge/public-macos-api` branch of stokaro/winit](https://github.com/stokaro/winit/tree/arcforge/public-macos-api),
 a fork of [rust-windowing/winit](https://github.com/rust-windowing/winit)
 that fixes X11 input method preedits after a commit, control characters
 committed during a composition, Escape during a composition, Windows
 mouse presses that arrive before the move to their position, and the place
 of a Windows window after a change of DPI. It exposes the
-active Wayland pointer press for native drag sources. The
+active Wayland pointer press for native drag sources, and uses only public
+macOS API, which the Mac App Store requires. The
 [winit inventory](docs/reference/winit.md) names the commit, its upstream
 base and the modifications. The crate stays under the **Apache-2.0**
 license, and the [dependency notices](licenses/dependencies.md) include it.

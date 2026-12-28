@@ -49,7 +49,7 @@ zeroize.workspace = true
 html5gum.workspace = true
 pulldown-cmark.workspace = true
 
-# The formats and codecs that ArcForge Unpacker Free leaves out (#643). It
+# The formats and codecs that ArcForge Unpacker leaves out (#643). It
 # reads ZIP and .tar.gz, so it needs only Deflate.
 [target.'cfg(not(arcforge_variant = "unpacker-free"))'.dependencies]
 # AES is available to the full ZIP implementation, never to the unpacker.

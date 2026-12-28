@@ -1382,7 +1382,7 @@ impl ArchiveWorkspace {
         ];
         #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
         if !Command::OpenAsFolder.offered_in(self.edition()) {
-            // Unpacker Free says nothing about folders.
+            // Unpacker says nothing about folders.
         } else if self.archive_folders.installed() {
             menu.push(action(
                 if cfg!(target_os = "macos") {

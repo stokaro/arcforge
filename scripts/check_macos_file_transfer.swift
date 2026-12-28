@@ -18,7 +18,7 @@
 // 5. A quit from outside asks about a minimized window's staged changes.
 //
 // The edition comes from the bundle's BUILD-INFO.json. ArcForge Unpacker
-// Free has no Copy or Paste of rows, so the check refuses it.
+// has no Copy or Paste of rows, so the check refuses it.
 //
 // Usage: check_macos_file_transfer ARCFORGE_APP NEW_DIRECTORY
 // Run it only on a disposable hosted runner: it types on the real desktop,
@@ -108,7 +108,7 @@ let package = try JSONSerialization.jsonObject(with: Data(contentsOf: buildInfo)
 let variant = package?["variant"] as? String
 let storeEdition = variant == "app-store"
 try expect(variant != nil, "\(buildInfo.path) names no variant")
-try expect(variant != "unpacker-free", "ArcForge Unpacker Free has no Copy or Paste of rows")
+try expect(variant != "unpacker-free", "ArcForge Unpacker has no Copy or Paste of rows")
 /// The full and App Store editions move entries; the free one does not.
 let moves = variant != "free"
 let output = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true).resolvingSymlinksInPath()

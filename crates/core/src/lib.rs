@@ -1,6 +1,6 @@
 //! Shared application commands and truthful capabilities, independent of the UI.
 
-// ArcForge Unpacker Free leaves out readers and writers that were the only
+// ArcForge Unpacker leaves out readers and writers that were the only
 // users of some shared helpers (#643).
 #![cfg_attr(arcforge_variant = "unpacker-free", expect(dead_code))]
 
@@ -11,13 +11,15 @@ mod build_variant;
 mod durable;
 pub mod formatted;
 pub mod jobs;
+pub mod level;
 pub mod quicklook;
 pub mod settings;
 
 use std::fmt;
 
 use archive::{ArchiveCapability, FormatCapabilities, ProviderDescriptor, builtin_registry};
-pub use build_variant::{BuildVariant, EditionFeature};
+pub use build_variant::{BuildVariant, Edition, EditionFeature};
+pub use level::Level;
 use serde::Serialize;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

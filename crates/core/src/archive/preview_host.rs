@@ -18,8 +18,7 @@ use super::preview_model::bounded_diagnostic;
 use super::{
     ArchiveError, ArchiveLimits, ArchivePreviewModel, CancellationToken, FilenamePolicy,
     HostStream, OpenDiagnosis, OpenFailure, PreviewFailure, PreviewModelLimits,
-    build_archive_preview, diagnose_open, diagnose_source, open_archive_for_preview,
-    open_lent_archive,
+    build_archive_preview, builtin_registry, diagnose_open, diagnose_source, open_lent_archive,
 };
 
 /// Where a preview's bytes come from.
@@ -40,6 +39,9 @@ pub enum PreviewSource {
 pub struct PreviewLimits {
     pub archive: ArchiveLimits,
     pub model: PreviewModelLimits,
+    /// The level of the app that shows the preview (#1161). A file above it is
+    /// refused.
+    pub level: crate::Level,
     /// The most a private copy of a lent stream may hold, for a format
     /// whose provider reads only files, such as 7z, RAR or TAR from
     /// Explorer's `IStream`. 0 refuses those formats; a larger stream is
@@ -56,6 +58,7 @@ impl Default for PreviewLimits {
         Self {
             archive: ArchiveLimits::default(),
             model: PreviewModelLimits::default(),
+            level: crate::Level::Ultimate,
             lent_copy_bytes: LENT_COPY_BYTES,
         }
     }
@@ -245,7 +248,13 @@ fn open_and_build(
     let diagnose: Box<dyn Fn(&ArchiveError) -> OpenDiagnosis>;
     let opened = match source {
         PreviewSource::Path(path) => {
-            let opened = open_archive_for_preview(&path, &policy, &limits.archive, cancel);
+            let opened = builtin_registry().open_for_preview(
+                limits.level,
+                &path,
+                &policy,
+                &limits.archive,
+                cancel,
+            );
             diagnose = Box::new(move |error| diagnose_open(&path, error));
             opened
         }

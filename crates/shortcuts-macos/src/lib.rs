@@ -156,6 +156,9 @@ impl Failure {
 
 impl From<arcforge_core::archive::ArchiveError> for Failure {
     fn from(error: arcforge_core::archive::ArchiveError) -> Self {
+        if let arcforge_core::archive::ArchiveError::NeedsLevel { .. } = error {
+            return Self::new("edition", sentence(&error.to_string()));
+        }
         let error = arcforge_sdk::Error::from(error);
         Self::new(error.code().name(), sentence(error.message()))
     }
@@ -282,26 +285,24 @@ pub struct FormatChoice {
     pub title: String,
 }
 
+/// The edition of the app that the actions belong to.
+pub(crate) fn edition() -> arcforge_core::Edition {
+    arcforge_core::Edition::at(arcforge_core::level::of_the_app())
+}
+
 /// The formats Create Archive offers: every archive format this edition
 /// writes, in the order of ArcForge's menus. A single compressed file, such
 /// as a `.gz`, holds one file, not the items of a shortcut, so it is left
 /// out.
 pub fn formats() -> Vec<FormatChoice> {
+    use arcforge_core::EditionFeature;
     use arcforge_core::archive::preset::PresetFormat;
-    use arcforge_core::{BuildVariant, EditionFeature};
     PresetFormat::writable()
         .into_iter()
-        .filter(|format| match format {
-            PresetFormat::Stream(_) => false,
-            PresetFormat::Zip | PresetFormat::Tar(_) => {
-                BuildVariant::CURRENT.has(EditionFeature::Creating)
-            }
-            PresetFormat::SevenZip
-            | PresetFormat::Rar(_)
-            | PresetFormat::Cab
-            | PresetFormat::Wim => {
-                BuildVariant::CURRENT.has(EditionFeature::RarSevenZipCabAndWimWriting)
-            }
+        .filter(|format| {
+            !matches!(format, PresetFormat::Stream(_))
+                && edition().has(EditionFeature::Creating)
+                && edition().level.includes(format.level())
         })
         .map(|format| FormatChoice {
             value: format.name(),
@@ -321,12 +322,12 @@ pub(crate) fn settings(
     path: Option<&std::path::Path>,
     preset: Option<&str>,
 ) -> Result<arcforge_core::settings::Settings, Failure> {
+    use arcforge_core::EditionFeature;
     use arcforge_core::settings::Settings;
-    use arcforge_core::{BuildVariant, EditionFeature};
-    if preset.is_some() && !BuildVariant::CURRENT.has(EditionFeature::Automation) {
+    if preset.is_some() && !edition().has(EditionFeature::Automation) {
         return Err(Failure::new(
             "edition",
-            "Presets are part of ArcForge's paid edition. Leave Preset empty, or choose the options in the action.",
+            "Presets are part of ArcForge Pro. Leave Preset empty, or choose the options in the action.",
         ));
     }
     match path {

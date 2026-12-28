@@ -282,6 +282,7 @@ dependencies = [
  "arcforge-platform-linux",
  "arcforge-platform-macos",
  "arcforge-platform-windows",
+ "arcforge-store-macos",
  "arcforge-ui-egui",
  "eframe",
  "image",
@@ -598,6 +599,15 @@ version = "0.4.0-dev"
 dependencies = [
  "arcforge-core",
  "tempfile",
+]
+
+[[package]]
+name = "arcforge-store-macos"
+version = "0.4.0-dev"
+dependencies = [
+ "arcforge-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -6264,7 +6274,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 [[package]]
 name = "winit"
 version = "0.30.13"
-source = "git+https://github.com/stokaro/winit?rev=5250787f917ac57b1398670d874e0d2fe77ed8be#5250787f917ac57b1398670d874e0d2fe77ed8be"
+source = "git+https://github.com/stokaro/winit?rev=a8e80ee37c7b031f1a2a3bebd4dd7d92187cd61e#a8e80ee37c7b031f1a2a3bebd4dd7d92187cd61e"
 dependencies = [
  "ahash",
  "android-activity",

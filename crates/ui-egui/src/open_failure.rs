@@ -21,6 +21,7 @@ use std::pin::Pin;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::task::{Context as TaskContext, Poll, Waker};
 
+use arcforge_core::Level;
 use arcforge_core::access::{Access, Use};
 use arcforge_core::archive::source::{Interpretation, SidecarKind};
 use arcforge_core::archive::{
@@ -31,6 +32,7 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use super::file_access::Need;
 use super::jobs::Task;
+use super::levels::Offer;
 use super::lifecycle::{
     AlertAction, AlertKind, Dismiss, NativeAlert, NativeAlertAnswer, present_alert,
 };
@@ -70,6 +72,8 @@ pub(super) struct OpenFailed {
     /// The archive opened, and the data of this many files is in another file,
     /// which the alert offers to choose (#1139).
     pub without_data: Option<u64>,
+    /// What the app can offer for a file above the level.
+    pub offer: Offer,
 }
 
 /// The archives that the user wanted open without the file that has the rest of
@@ -135,6 +139,7 @@ impl OpenFailed {
             refused: None,
             rejected_choice: false,
             without_data: None,
+            offer: Offer::default(),
         }
     }
 
@@ -215,6 +220,7 @@ impl OpenFailed {
             refused: None,
             rejected_choice: false,
             without_data: None,
+            offer: Offer::default(),
         }
     }
 
@@ -239,6 +245,7 @@ impl OpenFailed {
             refused: None,
             rejected_choice: refused.is_some(),
             without_data: Some(missing.files),
+            offer: Offer::default(),
         })
     }
 
@@ -247,18 +254,21 @@ impl OpenFailed {
     /// it is, when it is inside another archive.
     pub(super) fn other_interpretations(
         snapshot: &arcforge_core::archive::ArchiveSnapshot,
+        level: Level,
         generation: u64,
         nested: Option<NestedTarget>,
     ) -> Option<Self> {
-        let layer = snapshot.location.as_ref()?.current()?;
-        if layer.alternatives.is_empty() {
+        let location = snapshot.location.as_ref()?;
+        let layer = location.current()?;
+        let others = location.alternatives(level);
+        if others.is_empty() {
             return None;
         }
         Some(Self {
             path: snapshot.path().to_owned(),
             diagnosis: arcforge_core::archive::OpenDiagnosis {
                 failure: OpenFailure::InterpretationRequired {
-                    interpretations: layer.alternatives.clone(),
+                    interpretations: others.into_iter().cloned().collect(),
                     content: None,
                 },
                 technical: format!("opened as {}", layer.interpretation.id),
@@ -274,6 +284,7 @@ impl OpenFailed {
             refused: None,
             rejected_choice: false,
             without_data: None,
+            offer: Offer::default(),
         })
     }
 
@@ -282,6 +293,11 @@ impl OpenFailed {
             Some(nested) => nested.quoted_name(),
             None => archive_label(&self.path),
         }
+    }
+
+    /// The way to ArcForge, when it opens what ArcForge Unpacker does not.
+    fn points_to_arcforge(&self) -> Option<FailureAction> {
+        (self.diagnosis.failure.opens_in_arcforge()).then_some(FailureAction::ShowArcForge)
     }
 
     /// The steps that can work for this file, the most useful first.
@@ -298,6 +314,11 @@ impl OpenFailed {
         }
         if self.sidecar().is_some() {
             actions.push(FailureAction::ChooseFile);
+        }
+        // The store, or the page about the levels where the app has no store.
+        if let Some(level) = self.needed_level() {
+            let label = self.offer.label(level);
+            return vec![FailureAction::ShowLevel { level, label }];
         }
         if self.rebuilds() {
             actions.push(FailureAction::RebuildVolumes);
@@ -342,6 +363,10 @@ impl OpenFailed {
             if failure.type_example().is_some() {
                 actions.push(FailureAction::OpenInDefaultApp);
             }
+            // Without another step the status line says it, and no alert comes.
+            if !actions.is_empty() {
+                actions.extend(self.points_to_arcforge());
+            }
             return actions;
         }
         if failure.can_scan() {
@@ -351,6 +376,7 @@ impl OpenFailed {
         if can_list && failure.type_example().is_some() {
             actions.push(FailureAction::OpenInDefaultApp);
         }
+        actions.extend(self.points_to_arcforge());
         // Showing the file is offered beside at most one other step, so
         // the alert stays short.
         if can_reveal && actions.len() < 2 {
@@ -437,6 +463,25 @@ impl OpenFailed {
             );
         }
         explanation
+    }
+
+    /// What the window of the store has to know about this file.
+    pub(super) fn wanted(&self) -> Option<super::Wanted> {
+        match &self.diagnosis.failure {
+            OpenFailure::NeedsLevel { label, level } => Some(super::Wanted {
+                level: *level,
+                format: label.clone(),
+            }),
+            _ => None,
+        }
+    }
+
+    /// The level that opens the file, when the user has a lower one (#1161).
+    fn needed_level(&self) -> Option<Level> {
+        match self.diagnosis.failure {
+            OpenFailure::NeedsLevel { level, .. } => Some(level),
+            _ => None,
+        }
     }
 
     /// The part a Choose File… button chooses a file for, a missing one or
@@ -543,6 +588,14 @@ impl OpenFailed {
             )
         } else if let Some(files) = self.without_data {
             self.missing_data_text(files)
+        } else if let Some(level) = self.needed_level() {
+            // Nothing failed, so there is no technical reason to show.
+            let offer = self.offer.sentence(level);
+            (
+                self.diagnosis.failure.summary(&self.name()),
+                format!("{}{offer}", self.explanation()),
+                None,
+            )
         } else if self.reopen {
             let others = match &self.diagnosis.failure {
                 OpenFailure::InterpretationRequired {
@@ -581,6 +634,8 @@ impl OpenFailed {
                 OpenFailure::InterpretationRequired { .. }
             ) {
             AlertKind::Question
+        } else if self.needed_level().is_some() {
+            AlertKind::Information
         } else if self.memory_needed().is_some() {
             AlertKind::Warning
         } else {
@@ -596,7 +651,12 @@ impl OpenFailed {
             destructive: None,
             document_close: false,
             kind,
-            dismiss: Dismiss::Cancel,
+            // This edition can do nothing about the file, so OK is the default.
+            dismiss: if actions.contains(&FailureAction::ShowArcForge) {
+                Dismiss::Ok
+            } else {
+                Dismiss::Cancel
+            },
             appearance,
         }
     }
@@ -690,6 +750,12 @@ pub(super) enum FailureAction {
     /// Let decoders take the memory the open needs, past what is
     /// available, and open the file again.
     OpenAnyway,
+    /// Show the page of ArcForge, which opens the file (#1163). Only in
+    /// ArcForge Unpacker.
+    ShowArcForge,
+    /// Show the level that opens the file: in the store, or on the page about the
+    /// levels.
+    ShowLevel { level: Level, label: String },
 }
 
 impl FailureAction {
@@ -699,7 +765,7 @@ impl FailureAction {
     pub(super) fn label(&self) -> &str {
         let windows = cfg!(target_os = "windows");
         match self {
-            Self::OpenAs { label, .. } => label,
+            Self::OpenAs { label, .. } | Self::ShowLevel { label, .. } => label,
             Self::ScanEntries if windows => "Scan for entries",
             Self::ScanEntries => "Scan for Entries",
             Self::OpenInDefaultApp if windows => "Open in default app",
@@ -709,6 +775,7 @@ impl FailureAction {
             Self::ChooseFile => "Choose File…",
             Self::RebuildVolumes => super::recovery::rebuild_title(),
             Self::Repair => "Repair…",
+            Self::ShowArcForge => super::arcforge_page::SHOW,
             Self::OpenAnyway if windows => "Open anyway",
             Self::OpenAnyway => "Open Anyway",
         }
@@ -726,6 +793,8 @@ impl FailureAction {
                 Self::ChooseFile => 'C',
                 Self::RebuildVolumes | Self::Repair => 'R',
                 Self::OpenAnyway => 'A',
+                Self::ShowArcForge => 'V',
+                Self::ShowLevel { .. } => 'T',
             },
         }
     }
@@ -847,6 +916,7 @@ impl ArchiveWorkspace {
     /// failure without a second alert.
     pub(super) fn report_open_failure(&mut self, mut failed: OpenFailed) {
         failed.generation = self.generation;
+        failed.offer = self.level_offer();
         if failed.nested.is_some() {
             self.report_nested_failure(failed);
             return;
@@ -960,6 +1030,34 @@ impl ArchiveWorkspace {
             } else if workspace.error.is_none() {
                 workspace.status =
                     format!("“{name}” was not opened: ArcForge is not allowed to read it.");
+            }
+        });
+    }
+
+    /// The archive is open, but some of its data is in files beside it, and
+    /// ArcForge may not look into their folder (#639). Ask for the folder
+    /// once, and open the archive again with it. Otherwise it stays open with
+    /// what it has.
+    pub(super) fn ask_for_files_beside(&mut self) {
+        let Some(document) = &self.document else {
+            return;
+        };
+        let path = document.snapshot.path().to_owned();
+        // The answer was yes just now. What is missing still is not there.
+        let reopened = self.reopened_with_folder.take().as_ref() == Some(&path);
+        if reopened || !self.access.is_sandboxed() || !document.snapshot.folder_refused() {
+            return;
+        }
+        let Some(folder) = path.parent().map(Path::to_owned) else {
+            return;
+        };
+        let name = archive_label(&path);
+        let need = Need::read_folder(&folder, &format!("open the other files of “{name}”"));
+        let generation = self.generation;
+        self.ask_access([need], None, move |workspace, allowed, context| {
+            if allowed && workspace.generation == generation {
+                workspace.reopened_with_folder = Some(path.clone());
+                workspace.open_document_within(path, None, None, None, context);
             }
         });
     }
@@ -1221,12 +1319,18 @@ impl ArchiveWorkspace {
                     });
                 }
             }
+            Some(FailureAction::ShowLevel { .. }) => {
+                if let Some(wanted) = failed.wanted() {
+                    self.show_level(wanted);
+                }
+            }
             Some(FailureAction::RebuildVolumes) => {
                 // The check writes nothing and replaces no document, so the
                 // open that failed need not still be the latest.
                 self.start_rebuild(failed.path.clone(), context);
             }
             Some(FailureAction::Repair) => self.start_repair(failed.path.clone()),
+            Some(FailureAction::ShowArcForge) => self.show_arcforge_page(),
             Some(FailureAction::Reveal) => {
                 let Some(desktop) = self.help.desktop.clone() else {
                     return;
@@ -1480,9 +1584,12 @@ impl ArchiveWorkspace {
             return;
         };
         let nested = self.nested_target();
-        if let Some(offer) =
-            OpenFailed::other_interpretations(&document.snapshot, self.generation, nested)
-        {
+        if let Some(offer) = OpenFailed::other_interpretations(
+            &document.snapshot,
+            self.edition().level,
+            self.generation,
+            nested,
+        ) {
             self.open_failure = Some(Pending::Ask(Box::new(offer)));
         }
     }
@@ -1493,9 +1600,12 @@ impl ArchiveWorkspace {
         let Some(document) = &self.document else {
             return Vec::new();
         };
-        let Some(offer) =
-            OpenFailed::other_interpretations(&document.snapshot, self.generation, None)
-        else {
+        let Some(offer) = OpenFailed::other_interpretations(
+            &document.snapshot,
+            self.edition().level,
+            self.generation,
+            None,
+        ) else {
             return Vec::new();
         };
         let enabled = self.toolbar_state().can_open_as;

@@ -59,9 +59,9 @@ const ARCFORGE: Application = Application {
 /// Installed beside ArcForge, with a bundle identifier, and so a sandbox
 /// container and settings, of its own (#643).
 const UNPACKER: Application = Application {
-    bundle: "ArcForge Unpacker Free.app",
+    bundle: "ArcForge Unpacker.app",
     identifier: "com.stokaro.arcforge.unpacker",
-    name: "ArcForge Unpacker Free",
+    name: "ArcForge Unpacker",
     icon: "ArcForgeUnpackerFree",
 };
 
@@ -75,7 +75,7 @@ pub(crate) enum Variant {
     Free,
     /// The sandboxed Mac App Store application, paid.
     AppStore,
-    /// ArcForge Unpacker Free, also in the Mac App Store.
+    /// ArcForge Unpacker, also in the Mac App Store.
     UnpackerFree,
 }
 
@@ -95,7 +95,7 @@ impl Variant {
     pub(crate) fn product(self) -> &'static str {
         match self {
             Self::Full | Self::Free | Self::AppStore => "ArcForge",
-            Self::UnpackerFree => "ArcForge Unpacker Free",
+            Self::UnpackerFree => "ArcForge Unpacker",
         }
     }
 
@@ -109,6 +109,16 @@ impl Variant {
         }
     }
 
+    /// The oldest macOS, where it is another one than in `release/targets.json`.
+    /// Purchases need StoreKit 2, which begins with macOS 12, and the App Store
+    /// offers an application only to those who can run it (#1162).
+    pub(crate) fn minimum_macos(self) -> Option<&'static str> {
+        match self {
+            Self::AppStore => Some("12.0"),
+            Self::Full | Self::Free | Self::UnpackerFree => None,
+        }
+    }
+
     /// The macOS application.
     pub(crate) fn application(self) -> Application {
         match self {
@@ -117,7 +127,7 @@ impl Variant {
         }
     }
 
-    /// Whether the bundle previews archives in Finder. ArcForge Unpacker Free
+    /// Whether the bundle previews archives in Finder. ArcForge Unpacker
     /// previews its two supported formats in its own workspace.
     pub(crate) fn has_quick_look_extension(self) -> bool {
         self != Self::UnpackerFree
@@ -139,7 +149,7 @@ impl Variant {
 
     /// Whether the macOS application carries the Shortcuts actions (#73).
     /// As for the Share extension, the App Store edition's would need that
-    /// edition's signing checked first (#640); Unpacker Free creates
+    /// edition's signing checked first (#640); Unpacker creates
     /// nothing.
     pub(crate) fn has_shortcuts_extension(self) -> bool {
         !self.sandboxed()
@@ -147,7 +157,7 @@ impl Variant {
 
     /// The Cargo commands of `operation` (`build`, `test` or `clippy`), each
     /// as its arguments before and after `--`; `None` for the whole
-    /// workspace. ArcForge Unpacker Free compiles the application and the
+    /// workspace. ArcForge Unpacker compiles the application and the
     /// crates it is made of: the rest of the workspace, the CLI first,
     /// creates and changes archives. Of the core's and the interface's
     /// tests, only those of the edition run in it; the others use the
@@ -368,6 +378,16 @@ mod tests {
     }
 
     #[test]
+    fn only_the_store_build_with_purchases_raises_the_macos_minimum() {
+        for variant in Variant::ALL {
+            assert_eq!(
+                variant.minimum_macos(),
+                (variant == Variant::AppStore).then_some("12.0")
+            );
+        }
+    }
+
+    #[test]
     fn names_are_exact_and_the_full_variant_is_the_default() -> Result<()> {
         assert_eq!(Variant::default(), Variant::Full);
         for variant in Variant::ALL {
@@ -474,7 +494,7 @@ mod tests {
         Ok(())
     }
 
-    /// ArcForge Unpacker Free is an application of its own, which macOS
+    /// ArcForge Unpacker is an application of its own, which macOS
     /// keeps apart from ArcForge: another bundle, identifier and icon.
     #[test]
     fn the_unpacker_is_an_application_of_its_own() -> Result<()> {
@@ -485,7 +505,7 @@ mod tests {
             assert_eq!(variant.operations("test"), None);
         }
         assert_eq!(unpacker.identifier, "com.stokaro.arcforge.unpacker");
-        assert_eq!(unpacker.name, "ArcForge Unpacker Free");
+        assert_eq!(unpacker.name, "ArcForge Unpacker");
         assert_eq!(unpacker.bundle, format!("{}.app", unpacker.name));
         assert_ne!(unpacker.icon, ARCFORGE.icon);
         assert!(!Variant::UnpackerFree.has_quick_look_extension());
