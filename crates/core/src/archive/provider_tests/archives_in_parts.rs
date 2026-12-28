@@ -144,8 +144,21 @@ fn parts(place: &Place, created: &CreatedArchive, case: &str) -> (Vec<String>, V
 }
 
 fn clear(place: &Place) {
-    fs::remove_dir_all(place.out()).unwrap();
-    fs::create_dir(place.out()).unwrap();
+    let output = place.out();
+    // Windows can briefly report ERROR_SHARING_VIOLATION after the last
+    // part was closed. Retry only removal of this test's disposable files.
+    let mut delays = [10, 20, 40, 80, 160, 320].into_iter();
+    while let Err(error) = fs::remove_dir_all(&output) {
+        if cfg!(windows)
+            && error.raw_os_error() == Some(32)
+            && let Some(ms) = delays.next()
+        {
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+            continue;
+        }
+        panic!("could not clear {}: {error}", output.display());
+    }
+    fs::create_dir(output).unwrap();
 }
 
 fn u16_at(bytes: &[u8], at: usize) -> usize {
