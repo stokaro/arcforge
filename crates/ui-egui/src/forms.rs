@@ -153,6 +153,7 @@ pub(super) struct Forms {
     after_close: Option<MenuCommand>,
     /// What the search field of each drawn window holds.
     queries: [String; FormWindow::ALL.len()],
+    settings_return: Option<egui::Id>,
 }
 
 impl Forms {
@@ -233,7 +234,8 @@ impl ArchiveWorkspace {
     /// window does, so they wait for a running operation or an open question.
     /// Beside it, as on macOS, they change only what comes next.
     pub(super) fn can_open_settings(&self) -> bool {
-        self.forms.host == FormHost::Modeless || self.workspace_idle() && !self.extraction.open
+        self.forms.host == FormHost::Modeless
+            || self.workspace_idle() && (!self.extraction.open || self.inline_extraction())
     }
 
     /// A question, a panel or the prompt of the system is over New Archive.
@@ -384,6 +386,11 @@ impl ArchiveWorkspace {
         }
         self.reopen_forms(context);
         for window in FormWindow::ALL {
+            if window == FormWindow::Settings && self.windows_workspace {
+                // The workspace hosts this page, including its search and
+                // keyboard focus. Other windows keep their native owners.
+                continue;
+            }
             let index = window as usize;
             let activate = std::mem::take(&mut self.forms.activate[index]);
             let answer = std::mem::take(&mut self.forms.answer[index]);

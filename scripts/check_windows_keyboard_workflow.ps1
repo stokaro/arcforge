@@ -435,16 +435,18 @@ try {
     $menus = [ArcForgeDesktop]::Popups($app.Id)
     Save-Frame $workspace '07-extract-menu'
     Press 'Enter'
+    $null = Wait-For 'destination review beside the list' { Find-Named $workspace 'Browse…' }
+    $null = Move-FocusTo $app.Id @('Browse…') -Maximum 80
+    Press 'Space'
     $panel = Complete-FolderDialog 'Choose a folder for extraction' $destination '08-extraction-folder'
-    Add-Step 'extract menu and folder' @('Alt+A', 'Down until Extract all', 'Enter',
+    Add-Step 'extract menu and folder' @('Alt+A', 'Down until Extract all', 'Enter', 'Tab until Browse', 'Space',
         'Tab until Folder', 'Ctrl+A', 'type path', 'Enter') ([ordered]@{ popups = $menus; path = $panel.path; route = $panel.route })
 
     $report.stage = 'extraction options by keyboard'
-    # Newer products show the options in a native Win32 dialog owned by the
-    # workspace; older ones draw an Extract window inside it.
+    # Browse returns to the same draft, keeping the list in view.
     $null = Wait-For 'simple extraction sheet' {
         $foreground = [ArcForgeDesktop]::GetForegroundWindow()
-        [ArcForgeDesktop]::Owner($foreground) -eq $workspace -and (Find-Named $foreground 'More options')
+        $foreground -eq $workspace -and (Find-Named $workspace 'More options')
     } 20
     $null = Move-FocusTo $app.Id @('More options') -Maximum 30
     Press 'Space'
@@ -535,7 +537,7 @@ try {
     Move-MenuTo $app.Id 'Inspector tab'
     Press 'Right'
     $null = Wait-For 'the Inspector tab submenu' {
-        -not @('File', 'Info', 'Hex' | Where-Object { -not [ArcForgeDesktop]::PopupContains($app.Id, $_) }).Count
+        -not @('Preview', 'Info', 'Hex' | Where-Object { -not [ArcForgeDesktop]::PopupContains($app.Id, $_) }).Count
     }
     Move-MenuTo $app.Id 'Info'
     $menus = [ArcForgeDesktop]::Popups($app.Id)

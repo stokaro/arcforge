@@ -16,8 +16,8 @@ use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle,
 };
 
-/// Settings is a window of its own in macOS, and a dialog over the archive
-/// window in Windows.
+/// The Windows workspace hosts Settings itself. The rest of the form
+/// windows keep their existing platform ownership.
 const HOST: FormHost = if cfg!(target_os = "macos") {
     FormHost::Modeless
 } else {

@@ -40,6 +40,9 @@ pub(super) struct Changes {
     /// Folders with any staged change inside them, ending in `/`: a moved or
     /// renamed item, a copy or a new folder.
     pub containing: BTreeSet<String>,
+    /// Prepared once for the virtual list of deletions, in archive ID order.
+    deleted: Vec<EntryId>,
+    pub converted: usize,
 }
 
 impl Changes {
@@ -50,7 +53,11 @@ impl Changes {
         staged: &[ArchiveEntry],
         cancel: &CancellationToken,
     ) -> Result<Self, ArchiveError> {
-        let mut changes = Self::default();
+        let mut changes = Self {
+            deleted: edits.removed.iter().copied().collect(),
+            converted: edits.converted_count(),
+            ..Self::default()
+        };
         let mut moves = Vec::new();
         for &id in edits.changes().renamed.keys() {
             check(cancel)?;
@@ -292,5 +299,98 @@ impl<'a> Relocations<'a> {
                 self.containing(parent)
                     .is_none_or(|(from, to)| format!("{to}{}", &old[from.len()..]) != *new)
             })
+    }
+}
+
+impl super::ArchiveWorkspace {
+    pub(super) fn pending_changes_bar(&mut self, ui: &mut egui::Ui) {
+        use super::WorkspaceCommand as Command;
+        let Some(doc) = self.document.as_ref() else {
+            return;
+        };
+        if !self.direct_mode && !self.has_unsaved_changes() {
+            return;
+        }
+        let changes = &doc.changes;
+        let files = doc.edits.files();
+        let count = changes.entries.len()
+            + changes.folders.len()
+            + changes.deleted.len()
+            + doc.edits.new_folders().len()
+            + changes.converted
+            + files.added.len()
+            + files.replaced.len()
+            + files.copied.len()
+            + usize::from(files.password.is_some())
+            + usize::from(
+                doc.edits.archive_comment().is_some() || self.pending_comment_draft().is_some(),
+            );
+        let state = self.toolbar_state();
+        let mut action = None;
+        egui::Panel::bottom("windows-pending")
+            .resizable(false)
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if self.direct_mode {
+                        ui.strong("Direct Mode · Changes save immediately. Undo is unavailable.");
+                        return;
+                    }
+                    ui.strong(super::counted(
+                        count as u64,
+                        "pending change",
+                        "pending changes",
+                    ));
+                    if ui
+                        .add_enabled(state.can_undo, egui::Button::new("Undo"))
+                        .clicked()
+                    {
+                        action = Some(Command::Undo);
+                    }
+                    let save = if state.can_save { "Save" } else { "Save As…" };
+                    if ui
+                        .add_enabled(state.can_save || state.can_save_as, egui::Button::new(save))
+                        .clicked()
+                    {
+                        action = Some(if state.can_save {
+                            Command::Save
+                        } else {
+                            Command::SaveAs
+                        });
+                    }
+                    if state.can_show_changes
+                        && ui
+                            .selectable_label(self.show_changes, "Only staged changes")
+                            .clicked()
+                    {
+                        action = Some(Command::ToggleStagedChanges);
+                    }
+                });
+                if !changes.deleted.is_empty() {
+                    ui.collapsing(
+                        format!("Review deletions ({})", changes.deleted.len()),
+                        |ui| {
+                            let height = ui.text_style_height(&egui::TextStyle::Body);
+                            egui::ScrollArea::vertical()
+                                .max_height(height * 4.0)
+                                .show_rows(ui, height, changes.deleted.len(), |ui, range| {
+                                    for &id in &changes.deleted[range] {
+                                        if let Some(entry) = doc.source.entry(id) {
+                                            let path = &entry.name.display;
+                                            ui.add(
+                                                egui::Label::new(path.as_str())
+                                                    .truncate()
+                                                    .selectable(true),
+                                            )
+                                            .on_hover_text(path);
+                                        }
+                                    }
+                                });
+                        },
+                    );
+                }
+            });
+        if let Some(command) = action {
+            self.dispatch_command(command, ui.ctx());
+        }
     }
 }

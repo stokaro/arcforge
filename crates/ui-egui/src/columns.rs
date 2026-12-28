@@ -173,6 +173,9 @@ impl ColumnOrder {
     /// A column the settings do not name, such as one of a newer version's
     /// default order, follows those they do.
     pub fn from_saved(saved: &[u8]) -> Self {
+        if saved.is_empty() {
+            return Self::default();
+        }
         let mut order = vec![Column::Name];
         let saved = saved
             .iter()
@@ -757,7 +760,7 @@ mod tests {
     #[test]
     fn a_column_moves_past_the_shown_ones_and_never_before_name() {
         let mask = Column::DEFAULT_MASK;
-        let mut order = ColumnOrder::default();
+        let mut order = ColumnOrder(Column::ALL);
         let shown = |order: ColumnOrder| order.shown(mask).collect::<Vec<_>>();
         assert!(!order.move_before(Column::Name, Some(Column::Kind)));
         assert!(!order.move_before(Column::Size, Some(Column::Name)));
@@ -780,7 +783,7 @@ mod tests {
         );
         let before = order.step(Column::Ratio, false, mask).unwrap();
         assert!(order.move_before(Column::Ratio, before));
-        assert_eq!(shown(order), shown(ColumnOrder::default()));
+        assert_eq!(shown(order), shown(ColumnOrder(Column::ALL)));
     }
 
     #[test]

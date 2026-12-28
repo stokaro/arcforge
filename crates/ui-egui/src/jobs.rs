@@ -3872,7 +3872,7 @@ impl ExtractionJob<'_> {
             ..
         } = *self;
         let options = &ExtractionOptions {
-            selected_by_rule: self.takes_by_rule(),
+            selected_by_rule: options.selected_by_rule || self.takes_by_rule(),
             ..options.clone()
         };
         let selection = exact_selection(document, self.selection, self.folders, &request.cancel)?;

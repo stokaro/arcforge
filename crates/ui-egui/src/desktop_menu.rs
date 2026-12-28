@@ -566,7 +566,8 @@ impl ArchiveWorkspace {
         let title = self.portable_window_title();
         let scale = height / 32.0;
         let font = super::typography::regular(12.0 * scale);
-        let enabled = !self.inline_filename_review();
+        let settings = self.windows_workspace && self.form_window_open(super::FormWindow::Settings);
+        let enabled = !settings && !self.inline_filename_review();
         let focused = ui.input(|input| input.focused);
         let alt =
             std::mem::take(&mut self.caption.toggle) && focused && self.caption.active.is_none();
@@ -762,7 +763,7 @@ impl ArchiveWorkspace {
                     );
                     left += side + 8.0 * scale;
                 }
-                if self.windows_workspace && right - left >= 350.0 * scale {
+                if self.windows_workspace && !settings && right - left >= 350.0 * scale {
                     let width = (band.width() * 0.34)
                         .clamp(170.0 * scale, 420.0 * scale)
                         .min(right - left - 140.0 * scale);

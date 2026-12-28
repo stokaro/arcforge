@@ -550,7 +550,7 @@ impl ArchiveWorkspace {
                                 button::DEFAULTS,
                                 "Restore Defaults",
                                 self.column_order != ColumnOrder::default()
-                                    || self.column_mask != ListColumn::DEFAULT_MASK,
+                                    || self.column_mask != ListColumn::initial_mask(),
                             ),
                         ],
                         ..Table::default()
@@ -1166,7 +1166,7 @@ impl ArchiveWorkspace {
             }
             (key::COLUMNS, button::DEFAULTS) => {
                 self.column_order = ColumnOrder::default();
-                self.column_mask = ListColumn::DEFAULT_MASK;
+                self.column_mask = ListColumn::initial_mask();
                 self.save_archive_columns(context);
             }
             (key::COLUMNS, button::UP | button::DOWN) => {

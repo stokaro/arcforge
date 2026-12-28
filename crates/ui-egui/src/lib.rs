@@ -599,6 +599,7 @@ enum ExtractionScope {
     #[default]
     Selected,
     All,
+    Results,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -3939,7 +3940,7 @@ impl ArchiveWorkspace {
                         self.status = "Listing export canceled.".into();
                     }
                     (NativePickerPurpose::ExtractionParent { scope, keep_name }, Some(path)) => {
-                        self.review_extraction_parent(scope, path, keep_name);
+                        self.present_extraction(scope, path, keep_name);
                     }
                     (NativePickerPurpose::MoveFolder, Some(path)) => self.move_into(path, context),
                     (NativePickerPurpose::MoveAs, Some(path)) => self.move_as(path, context),
@@ -4076,6 +4077,19 @@ impl ArchiveWorkspace {
         }
         self.service_system_open(ui.ctx());
         if self.show_new_archive_alone(ui) {
+            return;
+        }
+        if self.windows_workspace && self.form_window_open(FormWindow::Settings) {
+            if ui.input(|input| input.viewport().close_requested()) && self.hold_window_close() {
+                ui.ctx()
+                    .send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            }
+            #[cfg(windows)]
+            if let Some([height, buttons]) = self.windows_title_bar {
+                self.windows_title_menu_right = self.show_windows_title_bar(ui, height, buttons);
+            }
+            self.show_settings_page(ui);
+            self.show_preview_window(ui.ctx(), None);
             return;
         }
         self.track_drop_bar_pointer(ui.ctx());
@@ -4475,54 +4489,57 @@ impl ArchiveWorkspace {
         if self.status_bar_visible() {
             self.status_bar(ui);
         }
+        if self.windows_workspace {
+            self.pending_changes_bar(ui);
+        }
         if self.inline_extraction() && workspace_width < 600.0 {
             egui::CentralPanel::default().show(ui, |ui| {
                 self.register_workspace_pane(ui, pane_focus::Pane::Inspector);
                 self.show_extraction_pane(ui);
             });
             self.show_drawn_menu(ui.ctx());
-            return;
-        }
-        let sidebar = self.favorites(ui, files_limits, sidebar);
-        let after_favorites = ui.available_width();
-        let inspector = self.inspector(ui, inspector_limits, inspector);
-        let archive = ui.available_width();
-        // A held collapse is provisional until the pointer is released.
-        if !(side_pane::SidePane::Favorites.holds_collapsed_drag(ui)
-            || side_pane::SidePane::Inspector.holds_collapsed_drag(ui))
-        {
-            self.save_pane_changes(ui.ctx());
-        }
-        #[cfg(feature = "native-capture")]
-        {
-            self.capture_pane_fractions = Some([sidebar, inspector]);
-        }
-        self.native_favorites_width = workspace_width - after_favorites;
-        self.native_inspector_width = after_favorites - archive;
-        if let Some(bounds) = native_titlebar {
-            self.native_toolbar_width = bounds.width();
-            self.native_favorites_fraction = sidebar;
-            self.native_inspector_fraction = inspector;
-            self.paint_native_titlebar(ui, bounds);
-        }
-        #[cfg(feature = "native-capture")]
-        {
-            self.capture_pane_widths = [
-                self.native_favorites_width,
-                archive,
-                self.native_inspector_width,
-            ];
-        }
-        if self.inline_filename_review() {
-            // The review's encoding menus are drawn over it, and take their
-            // keys before its controls.
-            self.show_drawn_menu(ui.ctx());
-            self.show_filename_review(ui);
         } else {
-            self.filename_banner(ui);
-            self.entries(ui);
-            self.show_drawn_menu(ui.ctx());
-            self.drag_badge(ui.ctx());
+            let sidebar = self.favorites(ui, files_limits, sidebar);
+            let after_favorites = ui.available_width();
+            let inspector = self.inspector(ui, inspector_limits, inspector);
+            let archive = ui.available_width();
+            // A held collapse is provisional until the pointer is released.
+            if !(side_pane::SidePane::Favorites.holds_collapsed_drag(ui)
+                || side_pane::SidePane::Inspector.holds_collapsed_drag(ui))
+            {
+                self.save_pane_changes(ui.ctx());
+            }
+            #[cfg(feature = "native-capture")]
+            {
+                self.capture_pane_fractions = Some([sidebar, inspector]);
+            }
+            self.native_favorites_width = workspace_width - after_favorites;
+            self.native_inspector_width = after_favorites - archive;
+            if let Some(bounds) = native_titlebar {
+                self.native_toolbar_width = bounds.width();
+                self.native_favorites_fraction = sidebar;
+                self.native_inspector_fraction = inspector;
+                self.paint_native_titlebar(ui, bounds);
+            }
+            #[cfg(feature = "native-capture")]
+            {
+                self.capture_pane_widths = [
+                    self.native_favorites_width,
+                    archive,
+                    self.native_inspector_width,
+                ];
+            }
+            if self.inline_filename_review() {
+                // The review's encoding menus are drawn over it, and take their
+                // keys before its controls.
+                self.show_drawn_menu(ui.ctx());
+                self.show_filename_review(ui);
+            } else {
+                self.filename_banner(ui);
+                self.entries(ui);
+                self.show_drawn_menu(ui.ctx());
+                self.drag_badge(ui.ctx());
+            }
         }
         self.finish_native_stops(ui.ctx());
         self.finish_workspace_pane_focus(ui);
@@ -7545,12 +7562,19 @@ impl ArchiveWorkspace {
                 (!parent.as_os_str().is_empty()).then(|| parent.to_owned())
             });
             if let Some(parent) = parent {
-                self.review_extraction_parent(scope, parent, false);
+                self.present_extraction(scope, parent, false);
                 return;
             }
         }
         self.native_picker_request =
             Some(NativePickerPurpose::ExtractionParent { scope, keep_name });
+    }
+
+    fn present_extraction(&mut self, scope: ExtractionScope, parent: PathBuf, keep_name: bool) {
+        self.review_extraction_parent(scope, parent, keep_name);
+        if self.windows_workspace && !keep_name && self.document.is_some() {
+            self.extraction.pane = Some(extraction_pane::Draft::new(self, scope));
+        }
     }
 
     fn review_extraction_parent(
@@ -7594,8 +7618,6 @@ impl ArchiveWorkspace {
         self.extraction_form_serial = self.extraction_form_serial.wrapping_add(1);
         let pane = if keep_name {
             self.extraction.pane.take()
-        } else if self.windows_workspace {
-            Some(extraction_pane::Draft::new(self, scope))
         } else {
             None
         };
@@ -7621,7 +7643,7 @@ impl ArchiveWorkspace {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::hash::DefaultHasher::new();
         self.document.as_ref().map(Arc::as_ptr).hash(&mut hasher);
-        (scope == ExtractionScope::All).hash(&mut hasher);
+        std::mem::discriminant(&scope).hash(&mut hasher);
         if scope == ExtractionScope::Selected {
             self.selected_entries.hash(&mut hasher);
             self.selected_folders.hash(&mut hasher);
@@ -7756,6 +7778,9 @@ impl ArchiveWorkspace {
         // A selected folder holds entries the selection does not list, so
         // any encrypted entry then asks, as extracting everything does.
         let encrypted = match &selection {
+            ExtractionSelection::ExactEntries(ids) => {
+                password_prompt::needed(&document, ids.iter().filter_map(|id| document.entry(*id)))
+            }
             ExtractionSelection::Entries(ids)
                 if self.selected_folders.is_empty()
                     && ids
@@ -7768,6 +7793,10 @@ impl ArchiveWorkspace {
         };
         if encrypted {
             let entry = match &selection {
+                ExtractionSelection::ExactEntries(ids) => ids
+                    .iter()
+                    .copied()
+                    .find(|&id| password_prompt::needed_for(&document, id)),
                 ExtractionSelection::Entries(ids) => ids.first().copied(),
                 _ => None,
             };
@@ -7786,8 +7815,16 @@ impl ArchiveWorkspace {
         let apple_double = self.extraction_apple_double();
         let choices = preset.map(|preset| &preset.used.values);
         let preserve = choices.and_then(|values| values.preserve_metadata);
-        let options = self.effective_extraction_options();
-        let filter = choices.and_then(|values| values.filter.clone());
+        let mut options = self.effective_extraction_options();
+        // Pin the evaluated IDs, including relative-date filters. The queued
+        // writer must not reevaluate them against a later system clock.
+        let filter = if self.extraction.pane.is_some() {
+            options.selected_by_rule = self.extraction.scope == ExtractionScope::Results
+                || choices.is_some_and(|values| values.filter.is_some());
+            None
+        } else {
+            choices.and_then(|values| values.filter.clone())
+        };
         let after = match preset.map(|preset| self.follow_up(&preset.plan(), &[])) {
             Some(Err(reason)) => {
                 self.error = Some(reason);
@@ -7817,7 +7854,16 @@ impl ArchiveWorkspace {
             filter,
             after,
         });
-        if self.extraction.metadata_review_unavailable {
+        if self
+            .extraction
+            .pane
+            .as_ref()
+            .is_some_and(extraction_pane::Draft::needs_review)
+        {
+            // A review action never grants write permission, even when the
+            // last collision disappeared between preview and revalidation.
+            self.run_extraction(true, context);
+        } else if self.extraction.metadata_review_unavailable {
             self.run_extraction(false, context);
         } else if let Some(preserve) = preserve {
             // The preset answered what the review asks first.
@@ -8440,7 +8486,7 @@ impl ArchiveWorkspace {
             && !self.native_text_editing
             && self.inline_rename.is_none()
             && !self.show_open_path
-            && !self.extraction.open
+            && (!self.extraction.open || self.inline_extraction())
     }
 
     fn selected_folder_to_open(&self) -> Option<&str> {
@@ -9711,7 +9757,7 @@ impl ArchiveWorkspace {
                 ),
                 (document.edits.files().copied.len(), "copy", "copies", true),
                 (
-                    document.edits.converted_count(),
+                    document.changes.converted,
                     "UTF-8 conversion",
                     "UTF-8 conversions",
                     false,
@@ -9832,7 +9878,9 @@ impl ArchiveWorkspace {
     }
 
     fn files_search_available(&self) -> bool {
-        !self.show_open_path && !self.extraction.open && self.favorite_label_edit.is_none()
+        !self.show_open_path
+            && (!self.extraction.open || self.inline_extraction())
+            && self.favorite_label_edit.is_none()
     }
 
     /// The native host calls this after laying out the Files controls.
@@ -10876,7 +10924,7 @@ impl ArchiveWorkspace {
             && self.inline_rename.is_none()
             && !self.show_open_path
             && !self.forms_block_workspace(context)
-            && !self.extraction.open
+            && (!self.extraction.open || self.inline_extraction())
             && !self.drawn_menu_open()
             && !egui::Popup::is_any_open(context)
             && !self.preview_window_focused(context)
@@ -11253,7 +11301,7 @@ impl ArchiveWorkspace {
         }
         let document = self.document.clone();
         if !cfg!(target_os = "macos")
-            && !self.extraction.open
+            && (!self.extraction.open || self.inline_extraction())
             && let Some(document) = &document
         {
             egui::Panel::bottom("archive_path")

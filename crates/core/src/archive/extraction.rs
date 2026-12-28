@@ -4025,6 +4025,24 @@ fn preview_selected(
             .chain(homes.take_warnings())
             .collect(),
     };
+    // A folder kept beside an existing folder changes every child path,
+    // including new children that have no separate decision in the preview.
+    let renamed: HashMap<_, _> = preview
+        .items
+        .iter()
+        .filter_map(|item| match &item.action {
+            OutputAction::KeepBoth { written } if item.directory => {
+                Some((item.path.as_str(), written.as_str()))
+            }
+            _ => None,
+        })
+        .collect();
+    if !renamed.is_empty() {
+        for entry in &mut plan.entries {
+            check_job(started, limits, cancel)?;
+            entry.path = written_path(&entry.path, &renamed);
+        }
+    }
     Ok((preview, plan.entries))
 }
 

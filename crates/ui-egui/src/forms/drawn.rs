@@ -211,6 +211,58 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Keep the archive and any extraction draft alive behind Settings.
+    /// The form model also drives the platform hosts, including the native
+    /// confirmations for resets, files, passwords and external applications.
+    pub(crate) fn show_settings_page(&mut self, ui: &mut egui::Ui) {
+        let window = FormWindow::Settings;
+        let index = window as usize;
+        let context = ui.ctx().clone();
+        let Some(form) = self.form(window, &context) else {
+            return;
+        };
+        if self.forms.settings_return.is_none() {
+            self.forms.settings_return = context.memory(|memory| memory.focused());
+        }
+        let mut query = std::mem::take(&mut self.forms.queries[index]);
+        let mut outcome = Outcome::default();
+        let mut back =
+            !self.menu_open() && closes(&context, window, &form, &mut query, &mut outcome);
+        egui::Panel::top("settings-header").show(ui, |ui| {
+            ui.add_space(6.);
+            ui.horizontal(|ui| {
+                back |= ui
+                    .button(if self.document.is_some() {
+                        "Back to archive"
+                    } else {
+                        "Back"
+                    })
+                    .clicked();
+                ui.heading("Settings");
+            });
+            ui.add_space(6.);
+        });
+        egui::CentralPanel::default().show(ui, |ui| {
+            contents(ui, window, &form, &mut query, &mut outcome);
+        });
+        self.forms.queries[index] = query;
+        self.forms.activate[index] = false;
+        if back {
+            end_edits(&context, window, &form, &mut outcome);
+            outcome.events.push(FormEvent::Closed);
+        }
+        self.finish_drawn(window, outcome, context.viewport_id(), &context);
+        if !self.form_window_open(window) {
+            if let Some(id) = self.forms.settings_return.take() {
+                context.memory_mut(|memory| memory.request_focus(id));
+            }
+            context.data_mut(|data| {
+                data.remove::<usize>(shown_page_id(context.viewport_id(), window))
+            });
+        }
+        self.show_drawn_menu(&context);
+    }
+
     /// Draw the open windows, unless the platform shows them.
     pub(crate) fn show_form_windows(&mut self, context: &egui::Context) {
         if self.forms.host != FormHost::Drawn {

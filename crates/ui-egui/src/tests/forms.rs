@@ -595,13 +595,10 @@ fn the_columns_page_orders_hides_and_restores_the_columns() {
         false,
         &context,
     );
-    let expected = [
-        Column::Name,
-        Column::Packed,
-        Column::Modified,
-        Column::Kind,
-        Column::Ratio,
-    ];
+    let mut expected = vec![Column::Name, Column::Packed, Column::Modified];
+    if !cfg!(windows) {
+        expected.extend([Column::Kind, Column::Ratio]);
+    }
     let shown = |workspace: &ArchiveWorkspace| {
         workspace
             .column_order
@@ -620,7 +617,7 @@ fn the_columns_page_orders_hides_and_restores_the_columns() {
     let restore = "Restore Defaults";
     press_button(&mut workspace, SETTINGS, &columns, restore, &context);
     assert_eq!(workspace.column_order, ColumnOrder::default());
-    assert_eq!(workspace.column_mask, Column::DEFAULT_MASK);
+    assert_eq!(workspace.column_mask, Column::initial_mask());
 }
 
 #[test]
@@ -1444,4 +1441,28 @@ fn explorer_archive_icons_switch_back_without_changing_the_default_app() {
         assert_eq!(current(&mut workspace), pick);
     }
     assert!(changed.lock().unwrap().is_empty());
+}
+
+#[test]
+fn windows_pane_settings_uses_the_same_form_and_keeps_the_archive() {
+    let fixture = Fixture::new(b"kept.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    workspace.set_form_host(FormHost::Modal);
+    workspace.selected_entries.insert(0);
+    workspace.open_settings(None);
+    assert!(
+        workspace.take_form_updates(&context).is_empty(),
+        "Settings stays in the archive window"
+    );
+    let screen = frame(&mut workspace);
+    assert!(
+        screen.contains("Back to archive") && screen.contains("Settings"),
+        "{screen}"
+    );
+    assert!(!screen.contains("kept.txt"));
+    workspace.apply_form_event(SETTINGS, FormEvent::Closed, &context);
+    assert!(workspace.selected_entries.contains(&0));
+    assert!(frame(&mut workspace).contains("kept.txt"));
 }

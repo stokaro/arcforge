@@ -66,7 +66,9 @@ fn widget(context: &Context, id: Id) -> Option<WidgetRect> {
 
 impl ArchiveWorkspace {
     pub(super) fn can_cycle_panes(&self) -> bool {
-        (self.show_sidebar || self.show_inspector)
+        ((self.show_sidebar && !self.files_collapsed)
+            || self.show_inspector
+            || self.inline_extraction())
             && self.workspace_idle()
             && self.files_search_available()
             && self.inline_rename.is_none()
@@ -77,7 +79,7 @@ impl ArchiveWorkspace {
         match pane {
             Pane::Files => self.show_sidebar && !self.files_collapsed,
             Pane::Archive => true,
-            Pane::Inspector => self.show_inspector,
+            Pane::Inspector => self.show_inspector || self.inline_extraction(),
         }
     }
 

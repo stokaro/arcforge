@@ -327,6 +327,7 @@ impl ArchiveWorkspace {
                 counted(selected as u64, "selected item", "selected items")
             ),
             ExtractionScope::All => "Extract archive".into(),
+            ExtractionScope::Results => "Extract results".into(),
         });
         ui.add_space(10.0);
         // The options scroll in a window too low for them; the buttons stay.

@@ -19,14 +19,7 @@ use super::{
 pub(super) struct Primary {
     pub label: String,
     pub enabled: bool,
-    choice: Choice,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Choice {
-    All,
-    Selected,
-    Results,
+    choice: ExtractionScope,
 }
 
 #[derive(PartialEq, Eq)]
@@ -50,18 +43,18 @@ struct Scope {
     document: Arc<PreparedDocument>,
     entries: BTreeSet<EntryId>,
     folders: BTreeSet<String>,
-    choice: Choice,
+    choice: ExtractionScope,
     results: Option<Results>,
 }
 
 impl Scope {
-    fn capture(workspace: &ArchiveWorkspace, choice: Choice) -> Self {
+    fn capture(workspace: &ArchiveWorkspace, choice: ExtractionScope) -> Self {
         Self {
             document: workspace.document.clone().expect("an open archive"),
             entries: workspace.selected_entries.clone(),
             folders: workspace.selected_folders.clone(),
             choice,
-            results: (choice == Choice::Results).then(|| Results::current(workspace)),
+            results: (choice == ExtractionScope::Results).then(|| Results::current(workspace)),
         }
     }
 
@@ -73,13 +66,13 @@ impl Scope {
             && !workspace.blocks_selection
             && !workspace.source_changed
             && match self.choice {
-                Choice::All => true,
-                Choice::Selected => {
+                ExtractionScope::All => true,
+                ExtractionScope::Selected => {
                     self.entries == workspace.selected_entries
                         && self.folders == workspace.selected_folders
                         && workspace.archive_selection_count() > 0
                 }
-                Choice::Results => {
+                ExtractionScope::Results => {
                     self.results.as_ref() == Some(&Results::current(workspace))
                         && workspace.query == workspace.applied_query
                 }
@@ -105,7 +98,7 @@ impl Scope {
             }
             return Ok(ExtractionSelection::ExactEntries(ids));
         }
-        let selection = if self.choice == Choice::All {
+        let selection = if self.choice == ExtractionScope::All {
             ExtractionSelection::All
         } else {
             ExtractionSelection::Entries(self.entries.iter().copied().collect())
@@ -137,7 +130,7 @@ fn calculate(
 ) -> Result<Plan, ArchiveError> {
     let doc = &scope.document;
     let selection = scope.selection(cancel)?;
-    let (filtered, _) = jobs::filtered_selection(doc, selection.clone(), rules.as_ref(), cancel)?;
+    let (filtered, undecided) = jobs::filtered_selection(doc, selection, rules.as_ref(), cancel)?;
     let (preview, entries) = preview_extraction_outputs(
         &doc.snapshot,
         &filtered,
@@ -171,13 +164,19 @@ fn calculate(
             paths.push(describe(&target.path, &item.path, Some(&item.action)));
         }
     }
+    let mut warnings = preview.warnings;
+    if undecided > 0 {
+        warnings.push(format!(
+            "{undecided} left out because filter values are missing."
+        ));
+    }
     Ok(Plan {
-        selection,
+        selection: filtered,
         paths,
         files,
         bytes: preview.total_bytes,
         conflicts: preview.blocked,
-        warnings: preview.warnings,
+        warnings,
     })
 }
 
@@ -190,7 +189,10 @@ fn describe(root: &std::path::Path, path: &str, action: Option<&OutputAction>) -
         Some(OutputAction::KeepBoth { written }) => (written.as_str(), " · Keep both"),
         None => (path, ""),
     };
-    format!("{}{note}", native_path::display(&root.join(path)))
+    let output = path
+        .split('/')
+        .fold(root.to_path_buf(), |dir, name| dir.join(name));
+    format!("{}{note}", native_path::display(&output))
 }
 
 // At most one read in flight per draft. A superseded worker must finish
@@ -213,28 +215,27 @@ pub(super) struct Draft {
     plan: Option<Result<Plan, String>>,
     show_all: bool,
     stale: bool,
-    locked: bool,
+    locked: Option<Option<EntryId>>,
 }
 
 impl Draft {
     pub(super) fn new(workspace: &ArchiveWorkspace, scope: ExtractionScope) -> Self {
-        let choice = if scope == ExtractionScope::All {
-            Choice::All
-        } else {
-            Choice::Selected
-        };
         Self {
-            scope: Arc::new(Scope::capture(workspace, choice)),
+            scope: Arc::new(Scope::capture(workspace, scope)),
             target: None,
             running: None,
             plan: None,
             show_all: false,
             stale: false,
-            locked: false,
+            locked: None,
         }
     }
 
-    fn reset(&mut self, workspace: &ArchiveWorkspace, choice: Choice) {
+    pub(super) fn needs_review(&self) -> bool {
+        matches!(&self.plan, Some(Ok(plan)) if plan.conflicts > 0)
+    }
+
+    fn reset(&mut self, workspace: &ArchiveWorkspace, choice: ExtractionScope) {
         self.invalidate();
         self.scope = Arc::new(Scope::capture(workspace, choice));
         self.stale = false;
@@ -246,7 +247,7 @@ impl Draft {
         }
         self.plan = None;
         self.target = None;
-        self.locked = false;
+        self.locked = None;
     }
 
     fn poll(&mut self, workspace: &ArchiveWorkspace, context: &egui::Context) {
@@ -258,8 +259,8 @@ impl Draft {
             let reply = match read.reply.try_recv() {
                 Err(mpsc::TryRecvError::Empty) => return,
                 Err(mpsc::TryRecvError::Disconnected) => Err("Output preview stopped.".to_owned()),
-                Ok(Err(ArchiveError::PasswordRequired { .. })) => {
-                    self.locked = true;
+                Ok(Err(ArchiveError::PasswordRequired { entry_id })) => {
+                    self.locked = Some(entry_id);
                     Err("Unlock the archive to preview the output.".into())
                 }
                 Ok(result) => result.map_err(|error| native_path::archive_error(&error)),
@@ -273,7 +274,7 @@ impl Draft {
             return;
         }
         self.target = Some(target.clone());
-        self.locked = false;
+        self.locked = None;
         let scope = Arc::clone(&self.scope);
         let filter = workspace
             .extraction
@@ -324,21 +325,31 @@ impl ArchiveWorkspace {
             };
             Primary {
                 label,
-                choice: Choice::Selected,
-                enabled: state.can_extract_selected && count != 0,
+                choice: ExtractionScope::Selected,
+                enabled: state.can_extract_selected
+                    && count != 0
+                    && self.query == self.applied_query,
             }
-        } else if !self.query.is_empty() || self.folder.is_some() || self.show_changes {
+        } else if !self.query.is_empty()
+            || !self.applied_query.is_empty()
+            || self.folder.is_some()
+            || self.applied_folder.is_some()
+            || self.show_changes
+            || self.applied_show_changes
+        {
             Primary {
                 label: "Extract results".into(),
-                choice: Choice::Results,
+                choice: ExtractionScope::Results,
                 enabled: state.can_extract_all
                     && !self.rows.is_empty()
-                    && self.query == self.applied_query,
+                    && self.query == self.applied_query
+                    && self.folder == self.applied_folder
+                    && self.show_changes == self.applied_show_changes,
             }
         } else {
             Primary {
                 label: "Extract all".into(),
-                choice: Choice::All,
+                choice: ExtractionScope::All,
                 enabled: state.can_extract_all,
             }
         }
@@ -349,31 +360,19 @@ impl ArchiveWorkspace {
         if !primary.enabled || self.inline_extraction() {
             return;
         }
-        if primary.choice == Choice::Selected {
-            self.dispatch_command(WorkspaceCommand::ExtractSelected, context);
-        } else {
-            self.dispatch_command(WorkspaceCommand::ExtractAll, context);
-            if primary.choice == Choice::Results {
-                self.use_pane_scope(primary.choice);
+        match primary.choice {
+            ExtractionScope::Results => self.open_extraction(ExtractionScope::Results),
+            ExtractionScope::Selected => {
+                self.dispatch_command(WorkspaceCommand::ExtractSelected, context)
             }
-        }
-    }
-
-    fn use_pane_scope(&mut self, choice: Choice) {
-        if let Some(mut pane) = self.extraction.pane.take() {
-            self.extraction.scope = if choice == Choice::Selected {
-                ExtractionScope::Selected
-            } else {
-                ExtractionScope::All
-            };
-            pane.reset(self, choice);
-            self.extraction.pane = Some(pane);
+            ExtractionScope::All => self.dispatch_command(WorkspaceCommand::ExtractAll, context),
         }
     }
 
     pub(super) fn refresh_unlocked_plan(&mut self) {
-        if let Some(pane) = &self.extraction.pane {
-            self.use_pane_scope(pane.scope.choice);
+        if let Some(mut pane) = self.extraction.pane.take() {
+            pane.reset(self, self.extraction.scope);
+            self.extraction.pane = Some(pane);
         }
     }
 
@@ -411,6 +410,7 @@ impl ArchiveWorkspace {
             .then(|| plan.selection.clone());
         }
         Some(match self.extraction.scope {
+            ExtractionScope::Results => return None,
             ExtractionScope::All => ExtractionSelection::All,
             ExtractionScope::Selected => {
                 ExtractionSelection::Entries(self.selected_entries.iter().copied().collect())
@@ -447,9 +447,9 @@ impl ArchiveWorkspace {
                 .show_contrasted(ui, |ui| {
                     ui.set_min_width(ui.available_width());
                     let label = match pane.scope.choice {
-                        Choice::All => "Extract all",
-                        Choice::Selected => "Extract selection",
-                        Choice::Results => "Extract results",
+                        ExtractionScope::All => "Extract all",
+                        ExtractionScope::Selected => "Extract selection",
+                        ExtractionScope::Results => "Extract results",
                     };
                     ui.heading(label);
                     let primary = self.primary_extraction();
@@ -462,16 +462,14 @@ impl ArchiveWorkspace {
                                 .add_enabled(primary.enabled, egui::Button::new(&primary.label))
                                 .clicked()
                             {
-                                self.extraction.scope = if primary.choice == Choice::Selected {
-                                    ExtractionScope::Selected
-                                } else {
-                                    ExtractionScope::All
-                                };
+                                self.extraction.scope = primary.choice;
                                 pane.reset(self, primary.choice);
                             }
-                            if primary.choice != Choice::All && ui.button("Extract all").clicked() {
+                            if primary.choice != ExtractionScope::All
+                                && ui.button("Extract all").clicked()
+                            {
                                 self.extraction.scope = ExtractionScope::All;
-                                pane.reset(self, Choice::All);
+                                pane.reset(self, ExtractionScope::All);
                             }
                         });
                     }
@@ -553,8 +551,17 @@ impl ArchiveWorkspace {
                                 "Skip empty folders",
                             );
                         }
-                        ui.small("Continue to review metadata and permissions.");
-                        action = "Continue…";
+                        if self
+                            .extraction
+                            .preset
+                            .as_ref()
+                            .and_then(|preset| preset.used.values.preserve_metadata)
+                            .is_none()
+                            && !self.extraction.metadata_review_unavailable
+                        {
+                            ui.small("Continue to review metadata and permissions.");
+                            action = "Continue…";
+                        }
                     } else {
                         let note = self.extraction_summary();
                         if !note.is_empty() {
@@ -588,7 +595,7 @@ impl ArchiveWorkspace {
                         }
                         Some(Err(message)) => {
                             ui.label(message);
-                            if pane.locked {
+                            if pane.locked.is_some() {
                                 action = "Unlock…";
                                 allowed = true;
                             } else if ui.button("Check again").clicked() {
@@ -664,12 +671,12 @@ impl ArchiveWorkspace {
             self.close_extraction_sheet();
         } else if browse {
             self.request_extraction_parent(self.extraction.scope, true);
-        } else if start && locked {
+        } else if start && let Some(entry) = locked {
             if let Some(document) = self.document.clone() {
                 self.ask_password(
                     password_prompt::Purpose::Unlock {
                         document,
-                        entry: None,
+                        entry,
                         resume: password_prompt::Resume::Extract,
                     },
                     None,

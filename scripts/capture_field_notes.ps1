@@ -13,7 +13,9 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
         frames = [ordered]@{}
     }
     function Save-Scene([string]$Scene) {
-        Move-PointerAside $window
+        $origin = [ArcForgeDesktop]::Origin($window)
+        [ArcForgeDesktop]::MovePointer($origin[0] + 450, $origin[1] + 18)
+        Start-Sleep -Milliseconds 350
         $manifest.frames[$Scene] = @{
             dpi = [ArcForgeDesktop]::GetDpiForWindow($window)
             pixels = [ArcForgeDesktop]::Capture($window, $process.Id, (Join-Path $Output "$Scene.png"))
@@ -55,7 +57,11 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
             }
             $null = Select-ArchiveRow $process.Id 'Alpine lake.png'
             $null = Wait-For 'Alpine lake selected' { Test-Selected $window 'Alpine lake.png' }
-            $null = Wait-For 'loaded file properties' { Find-NamesContaining $window 'bytes' }
+            $null = Wait-For 'PNG decode and verification complete' {
+                (Find-NamesContaining $window 'bytes') -and
+                    -not (Find-NamesContaining $window 'Loading preview') -and
+                    -not (Find-NamesContaining $window 'Reading and checking preview')
+            } 60
             Save-Scene "$theme-preview"
             Send-Chord $process.Id 'Shift+Down'
             $null = Wait-For 'two files selected' { Test-Selected $window 'Blue hour.png' }
@@ -79,6 +85,66 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
                 (Test-Path (Join-Path $fixture 'Field notes-extracted')) -or
                 (Get-FileHash -LiteralPath $archive).Hash -cne $hash) { throw 'Review changed the fixture.' }
             $manifest["$theme-cancel"] = 'unchanged'
+            Save-Scene "$theme-cancel"
+            if ($theme -eq 'light') {
+                Send-Chord $process.Id 'Ctrl+Comma'
+                $null = Wait-For 'Settings inside the archive window' {
+                    (Find-Named $window 'Back to archive') -and (Find-Named $window 'Find a setting')
+                }
+                Save-Scene "$theme-settings"
+                Send-Chord $process.Id 'Escape'
+                $null = Wait-For 'archive restored after Settings' {
+                    (Test-Selected $window 'First light.png') -and (Find-Named $window 'Extract 3 files')
+                }
+                Send-Chord $process.Id 'Ctrl+F'
+                $null = Wait-For 'archive search has keyboard focus' {
+                    $focus = Get-Focused $process.Id
+                    $focus -and $focus.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit
+                }
+                [ArcForgeDesktop]::TypeText($process.Id, '.png')
+                $null = Wait-For 'filtered archive' {
+                    (Find-Row $window 'Pine valley.png') -and -not (Find-Row $window 'Notes.txt')
+                }
+                Save-Scene "$theme-search"
+                Send-Chord $process.Id 'Alt+F'
+                $null = Wait-For 'File menu from archive search' {
+                    [ArcForgeDesktop]::PopupContains($process.Id, 'Open archive')
+                }
+                Save-Scene "$theme-menu"
+                Send-Chord $process.Id 'Escape'
+                $null = Wait-For 'menu returns to the intact query' {
+                    (Get-ElementValue (Get-Focused $process.Id)) -ceq '.png'
+                }
+            } else {
+                Press-Control 'Extract 3 files'
+                $null = Wait-For 'all three paths prepared' {
+                    Find-NamesContaining $window 'Illustrations\First light.png'
+                } 30
+                Press-Control 'Extract'
+                $null = Wait-For 'completed extraction' {
+                    $dialog = [ArcForgeDesktop]::GetForegroundWindow()
+                    if ([ArcForgeDesktop]::ProcessOf($dialog) -eq $process.Id -and
+                        (Find-Named $dialog 'Done')) { $dialog }
+                } 60
+                Save-Scene "$theme-complete"
+                $written = Join-Path $fixture 'Illustrations'
+                if (@(Get-ChildItem -LiteralPath $written -Recurse -File).Count -ne 3) {
+                    throw 'Wrong output count.'
+                }
+                $manifest.written = [ordered]@{}
+                $zip = [IO.Compression.ZipFile]::OpenRead($archive)
+                try {
+                    foreach ($name in @('Alpine lake.png', 'Blue hour.png', 'First light.png')) {
+                        $member = $zip.GetEntry("Illustrations/$name").Open()
+                        try { $expected = (Get-FileHash -InputStream $member).Hash }
+                        finally { $member.Dispose() }
+                        $actual = (Get-FileHash -LiteralPath (Join-Path $written $name)).Hash
+                        if ($expected -cne $actual) { throw "Different bytes for $name" }
+                        $manifest.written[$name] = $actual
+                    }
+                } finally { $zip.Dispose() }
+                if ((Get-FileHash -LiteralPath $archive).Hash -cne $hash) { throw 'Input ZIP changed.' }
+            }
         } catch {
             $manifest.error = $_.Exception.Message
             if ($window -ne [IntPtr]::Zero) {

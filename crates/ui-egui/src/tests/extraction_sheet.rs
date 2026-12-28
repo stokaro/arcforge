@@ -3404,3 +3404,125 @@ fn short_extraction_goes_to_the_destination_check_without_a_metadata_question() 
     ));
     assert_eq!(fs::read(out.join("one.txt")).unwrap(), b"keep me");
 }
+
+fn windows_plan(workspace: &mut ArchiveWorkspace) -> String {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
+    loop {
+        let rendered = frame(workspace);
+        if workspace.confirmed_selection().is_some() {
+            return rendered;
+        }
+        assert!(
+            rendered.contains("Checking paths") && std::time::Instant::now() < deadline,
+            "{rendered}"
+        );
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn windows_pane_preview_matches_bytes_for_each_placement_and_layout() {
+    for placement in [Placement::NewDirectory, Placement::ExistingDirectory] {
+        for flatten in [true, false] {
+            let fixture = archive(&[(b"Pictures/a.txt", b"alpha"), (b"other.txt", b"exclude")]);
+            let parent = folder(&fixture);
+            let mut workspace = open(&fixture);
+            workspace.windows_workspace = true;
+            workspace.selected_entries.insert(0);
+            workspace.selected_folders.insert("Pictures".into());
+            workspace.present_extraction(ExtractionScope::Selected, parent.clone(), false);
+            workspace.extraction.placement = placement;
+            workspace.extraction.placement_chosen = true;
+            workspace.extraction_defaults.flatten = flatten;
+            let root = workspace.extraction.target();
+            let file = root.join(if flatten { "a.txt" } else { "Pictures/a.txt" });
+            let screen = windows_plan(&mut workspace);
+            assert!(
+                screen.contains(&native_path::display(
+                    &file.components().collect::<PathBuf>()
+                )),
+                "{screen}"
+            );
+            assert!(
+                screen.contains("1 file") && !screen.contains("other.txt"),
+                "{screen}"
+            );
+            assert_eq!(fs::read_dir(&parent).unwrap().count(), 0);
+            workspace.submit_extraction_form(&egui::Context::default());
+            finish_job(&mut workspace);
+            report(&workspace);
+            assert_eq!(fs::read(&file).unwrap(), b"alpha");
+            assert!(!root.join("other.txt").exists());
+        }
+    }
+}
+
+#[test]
+fn windows_pane_kept_folder_moves_the_planned_child_too() {
+    let fixture = archive(&[(b"Pictures/a.txt", b"alpha")]);
+    let parent = folder(&fixture);
+    fs::create_dir(parent.join("Pictures")).unwrap();
+    let mut workspace = open(&fixture);
+    workspace.windows_workspace = true;
+    workspace.present_extraction(ExtractionScope::All, parent.clone(), false);
+    workspace.extraction_defaults.folders = ConflictChoice::KeepBoth;
+    let path = parent.join(keep_both_name("Pictures", "")).join("a.txt");
+    let screen = windows_plan(&mut workspace);
+    assert!(screen.contains(&native_path::display(&path)), "{screen}");
+    assert!(!path.exists());
+    workspace.submit_extraction_form(&egui::Context::default());
+    finish_job(&mut workspace);
+    report(&workspace);
+    assert_eq!(fs::read(path).unwrap(), b"alpha");
+    assert!(!parent.join("Pictures/a.txt").exists());
+}
+
+#[test]
+fn windows_pane_results_never_expand_a_matching_ancestor_or_an_empty_query_change() {
+    let fixture = archive(&[(b"Pictures/one.txt", b"one"), (b"Pictures/two.txt", b"two")]);
+    let parent = folder(&fixture);
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    workspace.dispatch_command(WorkspaceCommand::SearchQuery("one".into()), &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.primary_extraction().label, "Extract results");
+    workspace.present_extraction(ExtractionScope::Results, parent.clone(), false);
+    let screen = windows_plan(&mut workspace);
+    assert!(
+        screen.contains("one.txt") && !screen.contains("two.txt"),
+        "{screen}"
+    );
+    workspace.query = "zero matches".into();
+    assert!(workspace.confirmed_selection().is_none());
+    workspace.submit_extraction_form(&context);
+    assert!(!workspace.extraction_active());
+    workspace.close_extraction_sheet();
+    workspace.dispatch_command(WorkspaceCommand::SearchQuery("absent".into()), &context);
+    finish_job(&mut workspace);
+    assert!(!workspace.primary_extraction().enabled);
+    workspace.prepare_primary_extraction(&context);
+    assert!(!workspace.extraction.open);
+    assert_eq!(fs::read_dir(parent).unwrap().count(), 0);
+}
+
+#[test]
+fn windows_pane_rechecks_the_plan_when_the_source_or_selection_changes() {
+    let fixture = archive(&[(b"one.txt", b"one"), (b"two.txt", b"two")]);
+    let parent = folder(&fixture);
+    let mut workspace = open(&fixture);
+    workspace.windows_workspace = true;
+    workspace.selected_entries.insert(0);
+    workspace.present_extraction(ExtractionScope::Selected, parent.clone(), false);
+    windows_plan(&mut workspace);
+    workspace.source_changed = true;
+    assert!(workspace.confirmed_selection().is_none());
+    workspace.source_changed = false;
+    workspace.selected_entries = BTreeSet::from([1]);
+    assert!(workspace.confirmed_selection().is_none());
+    assert!(frame(&mut workspace).contains("The scope changed"));
+    workspace.selected_entries = BTreeSet::from([0]);
+    assert!(workspace.confirmed_selection().is_none());
+    workspace.close_extraction_sheet();
+    assert_eq!(fs::read_dir(parent).unwrap().count(), 0);
+}

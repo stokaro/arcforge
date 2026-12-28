@@ -9334,6 +9334,7 @@ fn the_view_menu_sorts_and_picks_columns_from_the_keyboard() {
     finish_job(&mut workspace);
     assert_eq!(names(&workspace), ["b.txt", "a.txt"]);
 
+    workspace.column_mask &= !Column::Packed.bit();
     let columns = workspace.column_mask;
     assert!(
         !checked(&workspace.desktop_menus(), "Visible columns")
@@ -9393,7 +9394,7 @@ fn the_view_menu_opens_each_inspector_page() {
         pages(&workspace),
         [
             (
-                "File".into(),
+                if cfg!(windows) { "Preview" } else { "File" }.into(),
                 true,
                 Some(true),
                 WorkspaceCommand::SelectInspectorTab(0)

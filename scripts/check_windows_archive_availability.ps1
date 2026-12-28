@@ -126,7 +126,7 @@ try {
             Select-Member $marker
         }
         $result.toolbar = Assert-Toolbar ([ordered]@{
-            'Add files' = $writable; 'Extract' = $true; 'Save changes' = $false; 'Delete selected' = $writable
+            'Add files' = $writable; 'Extract 1 file' = $true; 'Save changes' = $false; 'Undo' = $false
         })
         if (-not (Test-Selected $workspace $marker)) { throw "$marker lost selection." }
         Save-Frame "$case-01-toolbar"

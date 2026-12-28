@@ -618,6 +618,24 @@ function Compare-Caption([IntPtr]$Window, [string]$Step) {
     [ordered]@{ arcforge = $own; standard_window = $reference }
 }
 
+# The command strip keeps the headings behind F10 while it is visible.
+function Show-MenuHeadings([IntPtr]$Window) {
+    $type = [System.Windows.Automation.ControlType]::Button
+    if (-not (Find-Typed $Window 'Edit' $type)) {
+        Send-Chord $app.Id 'F10'
+        $null = Wait-For 'Edit beside File after F10' {
+            (Find-Typed $Window 'File' $type) -and (Find-Typed $Window 'Edit' $type)
+        } 5
+    }
+}
+
+function Measure-FileHeading([IntPtr]$Window) {
+    Show-MenuHeadings $Window
+    $heading = Get-FileHeading $Window
+    Send-Chord $app.Id 'Escape'
+    $heading
+}
+
 # The File heading of ArcForge's menu bar in the title bar, from UI Automation.
 function Get-FileHeading([IntPtr]$Window) {
     $heading = Find-Typed $Window 'File' ([System.Windows.Automation.ControlType]::Button)
@@ -680,6 +698,7 @@ try {
             Focus-Window $workspace
             $null = Move-ByCaption $workspace ($area[0] + 40) $top $dpi
             Expect-Dpi $workspace $where $step
+            Show-MenuHeadings $workspace
             $file = Get-FileHeading $workspace
             $edit = (Find-Typed $workspace 'Edit' ([System.Windows.Automation.ControlType]::Button)).Current.BoundingRectangle
             if (-not $edit.Width) { throw 'Edit is missing from the title bar.' }
@@ -781,7 +800,7 @@ try {
     # 3. Capture on the 100% monitor.
     $report.stage = '3 capture on 100%'
     Expect-Dpi $workspace 'primary' '3'
-    $heading100 = Get-FileHeading $workspace
+    $heading100 = Measure-FileHeading $workspace
     Add-Step '3 window on the 100% monitor' ([ordered]@{ window = Describe-Window $workspace; caption = Compare-Caption $workspace '3'
         file_heading = $heading100; rows = Get-RowState $workspace; frame = Save-Window $workspace '03-main-on-100' })
 
@@ -802,7 +821,7 @@ try {
     # 5. Capture on the 150% monitor.
     $report.stage = '5 capture on 150%'
     $rowsOn150 = Get-RowState $workspace
-    $heading150 = Get-FileHeading $workspace
+    $heading150 = Measure-FileHeading $workspace
     if ($heading100.Count -eq 4 -and $heading150.Count -eq 4 -and [math]::Abs($heading150[3] - $heading100[3] * 1.5) -gt 2) {
         Add-Problem "5: the File heading is $($heading150[3]) pixels high at 150% and $($heading100[3]) at 100%."
     }
@@ -886,7 +905,7 @@ try {
     if (-not (Test-Report2Selected $rowsBack)) { Add-Problem "7: the selection changed: $($rowsBack.selected -join ', ') $($rowsBack.named_outside_list -join ', ')." }
     if ($rowsBack.first_visible -cne $afterScroll.first_visible) { Add-Problem "7: the scroll position changed: $($rowsBack.first_visible)." }
     Add-Step '7 Win+Shift+Left back to the 100% monitor' ([ordered]@{ before = $beforeKey; changes = $keyMove; window = Describe-Window $workspace; rows = $rowsBack
-        caption = Compare-Caption $workspace '7'; file_heading = Get-FileHeading $workspace; frame = Save-Window $workspace '07-main-back-on-100' })
+        caption = Compare-Caption $workspace '7'; file_heading = Measure-FileHeading $workspace; frame = Save-Window $workspace '07-main-back-on-100' })
 
     # 8. Straddle both monitors.
     $report.stage = '8 straddle'
@@ -959,7 +978,10 @@ try {
             Select-Report $workspace
             Send-Chord $app.Id 'Space'
         }
-        $window = Find-NewWindow $known "the $kind window"
+        $window = if ($kind -eq 'settings') {
+            $null = Wait-For 'Settings in the archive window' { Find-Named $workspace 'Back to archive' }
+            $workspace
+        } else { Find-NewWindow $known "the $kind window" }
         Focus-Window $window
         Start-Sleep -Milliseconds 800
         $first = Describe-Window $window
@@ -978,8 +1000,13 @@ try {
         $secondary[$kind] = [ordered]@{ start = $first; start_frame = $firstFrame; drag = $drag; on_150 = $on150; on_150_frame = $frame150
             key_changes = $keyChanges; back = $back; back_frame = $frameBack }
         Focus-Window $window
-        Send-Chord $app.Id 'Alt+F4'
-        $null = Wait-For "the $kind window closed" { -not (@([ArcForgeMonitors]::Windows($app.Id) | Where-Object { $_['handle'] -eq $window.ToInt64() }).Count) } 10
+        if ($kind -eq 'settings') {
+            Send-Chord $app.Id 'Escape'
+            $null = Wait-For 'return to archive rows' { Find-Row $workspace 'Documents' }
+        } else {
+            Send-Chord $app.Id 'Alt+F4'
+            $null = Wait-For 'the preview window closed' { -not (@([ArcForgeMonitors]::Windows($app.Id) | Where-Object { $_['handle'] -eq $window.ToInt64() }).Count) } 10
+        }
     }
     Add-Step '10 Settings and the Preview window' $secondary
 
