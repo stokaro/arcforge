@@ -11,7 +11,7 @@ Status: the owner set the [four products](macos-distribution.md) on 11 December
 | `full` (the default) | Local builds, Windows, Linux and the paid direct download for macOS | Built | Nothing |
 | `app-store` | ArcForge in the Mac App Store, with [three levels](levels.md) | Development packages and native App Sandbox workflows verified. Signed candidate acceptance is in [#639](https://github.com/stokaro/arcforge/issues/639). | Only what Apple's rules or the sandbox forbid, see [its capabilities](../mac-app-store-capabilities.md) |
 | `free` | The macOS build on GitHub | Built | All but [the free level](levels.md), [in detail](#what-the-free-edition-has) |
-| `unpacker-free` | ArcForge Unpacker in the Mac App Store, free | Development packages and native ZIP and TAR.GZ workflows verified. Signed candidate acceptance is in [#643](https://github.com/stokaro/arcforge/issues/643). | All but opening and extracting ZIP and TAR in gzip, [in detail](../unpacker-free.md); [how](#arcforge-unpacker) |
+| `unpacker-free` | ArcForge Unpacker in the Mac App Store, free | Development packages and native ZIP and TAR.GZ workflows verified. Signed candidate acceptance is in [#643](https://github.com/stokaro/arcforge/issues/643). | All but opening and extracting ZIP and TAR in gzip, [in detail](../unpacker.md); [how](#arcforge-unpacker) |
 
 ## One explicit input
 

@@ -4,11 +4,11 @@ Real ArcForge application captures are grouped by feature. This organization fol
 
 | Topic | Evidence |
 | --- | --- |
-| [Archive windows and short forms](p1-desktop/README.md) | WinUI archive list, command groups, Settings, both New Archive layouts and the Unpacker store link on two macOS versions. |
+| [Archive windows and short forms](p1-desktop/README.md) | Windows 11 comparisons and display scaling, short forms on three desktops, the Xcode store and the ArcForge Unpacker link with Increase Contrast. |
 | [Application and archive icons](icons/README.md) | Finder, Dock, switchers, Launchpad, Explorer, Start, GNOME, Plasma and three browser tabs. Includes two Mac editions, four icon appearances and opt-in Linux themes. |
 | [One archive on three desktops](workspace-acceptance/README.md) | Compare a selection, filtering, compact layout, dark mode and canceled and approved extractions with the same files on Mac, Windows and Linux. |
 | [Desktop controls in an archive workflow](desktop-control-review/README.md) | Compare menus, focus, extraction dialogs, conflict choices, high contrast, volume sizes and recovery across four desktops. |
-| [Mac App Store listing references](app-store/dev-e78f77dca328/README.md) | Development captures of the paid App Store edition and Unpacker Free at 2,880 × 1,800 for the store pages, not store assets |
+| [Mac App Store listing references](app-store/dev-e78f77dca328/README.md) | Earlier 2,880 × 1,800 development captures of both apps before the Unpacker name change. For historical comparison only. |
 | [Empty archive workspace](empty-workspace/README.md) | Empty Inspector and startup Open control, with native macOS keyboard focus, file picker, and Archive Info after opening |
 | [Windows live workspace scale](windows-live-workspace-scale/README.md) | One archive window and its native commands across 100%, 150% and back to 100% |
 | [Window moves between displays](display-moves/README.md) | The archive window, Settings and Preview moved between a 2× and a 1× display on macOS 15 and 26, and between a 100% and a 150% monitor on Windows Server 2025 x64 and Windows 11 ARM64, before and after the placement fix |
@@ -82,7 +82,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [macOS command-line tool](macos-cli-link/README.md) | Install, check PATH, repair a moved app, remove a link and preserve a conflicting file |
 | [Settings, Activity and Find a Command](settings-and-activity/README.md) | Every page of Settings, a running test before and after Stop, the activity log, the command search and the menus |
 | [Free macOS edition](free-edition/README.md) | Menus, toolbar, Settings, New Archive and About of the packaged free edition on macOS 15 and 26, and a RAR archive that it opens read-only |
-| [ArcForge Unpacker Free](unpacker-free/README.md) | Packaged macOS app with ZIP and TAR.GZ archives, preview, menus, and refusal alerts in both appearances |
+| [ArcForge Unpacker](unpacker-free/README.md) | ZIP and TAR.GZ archives, preview, menus and format alerts in both appearances. These captures predate the name change. |
 | [Select by Filter and presets on Linux](filters-presets/linux/README.md) | Saved filters, presets, what they do after an extraction and a creation, their pages in Settings, and Activity, in light and dark on Plasma |
 | [Select by Filter and presets on macOS](filters-presets/macos/README.md) | The same windows in AppKit on macOS 15 and 26 at 2×, a value that counts while it is typed, and a failed action with its second try |
 | [Select by filter and presets on Windows](filters-presets/windows/README.md) | The same windows and menus of Win32 in light and dark on Windows Server 2025, with the control that has the focus after each step |
