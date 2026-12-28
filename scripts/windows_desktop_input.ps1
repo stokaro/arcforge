@@ -505,6 +505,15 @@ public static class ArcForgeDesktop
         return new[] { frame.Left, frame.Top, frame.Right, frame.Bottom };
     }
 
+    [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr dialog, int id);
+    public static int[] ItemBounds(IntPtr dialog, int id)
+    {
+        var item = GetDlgItem(dialog, id);
+        if (item == IntPtr.Zero || !IsWindowVisible(item) || !GetWindowRect(item, out NativeRect bounds))
+            throw new InvalidOperationException($"Dialog item {id} is missing.");
+        return new[] { bounds.Left, bounds.Top, bounds.Right, bounds.Bottom };
+    }
+
     public static bool HasFrameStyle(IntPtr hwnd)
     {
         const int styleIndex = -16; // GWL_STYLE

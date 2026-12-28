@@ -658,8 +658,10 @@ fn short_form_starts_with_the_name_and_goes_to_the_steps() {
         more: "More options".into(),
         fewer: "Fewer options".into(),
     });
+    let short = form.clone();
     let shown = Shown::new(form);
     assert!(!visible(shown.item(PAGES)));
+    let compact = super::client(shown.dialog);
     assert!(!visible(shown.item(NEXT)));
     assert_eq!(default(&shown), ACCEPT);
     assert_eq!(text(shown.focused()), "Photos.zip");
@@ -673,6 +675,13 @@ fn short_form_starts_with_the_name_and_goes_to_the_steps() {
     });
     shown.update(&full);
     assert!(visible(shown.item(PAGES)));
+    let expanded = super::client(shown.dialog);
+    assert!(expanded.bottom > compact.bottom);
+    assert!(expanded.right >= compact.right);
     press(&shown, shown.item(BACK));
     assert_eq!(shown.only(), FormEvent::Detail(false));
+    shown.update(&short);
+    let again = super::client(shown.dialog);
+    assert_eq!((again.right, again.bottom), (compact.right, compact.bottom));
+    assert_eq!(text(shown.focused()), "Photos.zip");
 }

@@ -8,10 +8,13 @@ on:
       - crates/platform-windows/src/windows/caption_menu.rs
       - crates/platform-windows/src/windows/title_bar.rs
       - crates/platform-windows/src/windows/form.rs
+      - crates/platform-windows/src/windows/form/**
+      - crates/platform-windows/src/windows/extraction_form.rs
       - crates/ui-egui/src/desktop_menu.rs
       - crates/ui-egui/src/new_archive/**
       - scripts/check_windows_monitor_moves.ps1
       - scripts/check_windows_narrator_reading.ps1
+      - scripts/windows_desktop_input.ps1
       - scripts/add_windows_virtual_display.ps1
       - scripts/set_windows_display_pair.ps1
   workflow_dispatch:

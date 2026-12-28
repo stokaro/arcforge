@@ -24,12 +24,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     BM_GETCHECK, BM_SETSTYLE, BN_CLICKED, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CB_GETCURSEL,
     CB_GETDROPPEDSTATE, CBN_CLOSEUP, CBN_SELCHANGE, CBN_SELENDOK, CreateDialogIndirectParamW,
     DM_SETDEFID, DS_CENTER, DS_CONTROL, DS_MODALFRAME, DestroyWindow, EN_CHANGE, EN_KILLFOCUS,
-    ES_AUTOHSCROLL, GetNextDlgTabItem, GetWindowRect, IDCANCEL, IDCLOSE, IDOK, IsIconic, MSG,
-    PostMessageW, PostQuitMessage, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow,
-    SetTimer, SetWindowPos, ShowWindow, UIS_CLEAR, UISF_HIDEFOCUS, WM_CHANGEUISTATE, WM_GETFONT,
-    WM_KEYDOWN, WM_MOUSEWHEEL, WM_NEXTDLGCTL, WM_SETFONT, WM_SYSCOLORCHANGE, WS_CAPTION, WS_CHILD,
-    WS_CLIPCHILDREN, WS_EX_CLIENTEDGE, WS_GROUP, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_THICKFRAME,
-    WS_VISIBLE, WS_VSCROLL,
+    ES_AUTOHSCROLL, GetClientRect, GetNextDlgTabItem, GetWindowRect, IDCANCEL, IDCLOSE, IDOK,
+    IsIconic, IsZoomed, MSG, PostMessageW, PostQuitMessage, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER,
+    SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, UIS_CLEAR, UISF_HIDEFOCUS,
+    WM_CHANGEUISTATE, WM_GETFONT, WM_KEYDOWN, WM_MOUSEWHEEL, WM_NEXTDLGCTL, WM_SETFONT,
+    WM_SYSCOLORCHANGE, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_EX_CLIENTEDGE, WS_GROUP, WS_POPUP,
+    WS_SYSMENU, WS_TABSTOP, WS_THICKFRAME, WS_VISIBLE, WS_VSCROLL,
 };
 
 use super::contents::{Rows, Shown};
@@ -68,6 +68,7 @@ const CANCEL: usize = IDCANCEL as usize;
 const SIZE_PAGES: [u16; 2] = [430, 270];
 const SIZE_TABLE: [u16; 2] = [470, 280];
 const SIZE_PAGE: [u16; 2] = [350, 370];
+const SIZE_BRIEF: [u16; 2] = [360, 178];
 const SIZE_STEPS: [u16; 2] = [480, 310];
 
 /// What an assistant has besides its pages. Other windows hide it.
@@ -103,6 +104,8 @@ pub(super) struct Session<'a> {
     pub(super) dialog: Cell<HWND>,
     /// The scrolling child dialog with the rows.
     pub(super) pane: Cell<HWND>,
+    /// Keep a user's resized window when switching back to the other form.
+    other_size: Cell<Option<[i32; 2]>>,
     pub(super) search: Cell<Control>,
     pub(super) pages: Cell<Pages>,
     pub(super) accept: Cell<Control>,
@@ -171,6 +174,7 @@ impl<'a> Session<'a> {
             rows: RefCell::default(),
             dialog: Cell::new(null_mut()),
             pane: Cell::new(null_mut()),
+            other_size: Cell::new(None),
             search: Cell::new(Control::NONE),
             pages: Cell::new(Pages::NONE),
             accept: Cell::new(Control::NONE),
@@ -261,7 +265,7 @@ impl<'a> Session<'a> {
         self.create(points)?;
         self.accept_files();
         self.refresh()?;
-        self.center();
+        self.center(false);
 
         let (form, close) = {
             let mut mail = self.link.mail();
@@ -295,7 +299,9 @@ impl<'a> Session<'a> {
     fn create(&self, points: u16) -> Result<(), String> {
         let _quiet = self.quiet();
         let form = self.form();
-        let size = if form.assistant.is_some() {
+        let size = if form.brief().is_some() {
+            SIZE_BRIEF
+        } else if form.assistant.is_some() {
             SIZE_STEPS
         } else if form.pages.len() > 1 {
             SIZE_PAGES
@@ -386,9 +392,11 @@ impl<'a> Session<'a> {
         frame.failure.map_or(Ok(()), Err)
     }
 
-    /// Put the window over the middle of its owner, within the work area.
-    fn center(&self) {
+    /// Start over the owner. When changing forms, stay on the monitor
+    /// where the user put the dialog and keep its center if there is room.
+    pub(super) fn center(&self, switching: bool) {
         let dialog = self.dialog.get();
+        let anchor = if switching { dialog } else { self.owner };
         let mut window = RECT::default();
         let mut owner = RECT::default();
         let mut monitor = MONITORINFO {
@@ -397,19 +405,39 @@ impl<'a> Session<'a> {
         };
         // SAFETY: The structures state their sizes and receive plain data.
         unsafe {
-            let screen = MonitorFromWindow(self.owner, MONITOR_DEFAULTTONEAREST);
-            if GetWindowRect(dialog, &raw mut window) == 0
-                || GetWindowRect(self.owner, &raw mut owner) == 0
+            let screen = MonitorFromWindow(anchor, MONITOR_DEFAULTTONEAREST);
+            if (switching && (IsIconic(dialog) != 0 || IsZoomed(dialog) != 0))
+                || GetWindowRect(dialog, &raw mut window) == 0
+                || GetWindowRect(anchor, &raw mut owner) == 0
                 || GetMonitorInfoW(screen, &raw mut monitor) == 0
             {
                 return;
             }
             let work = monitor.rcWork;
-            if IsIconic(self.owner) != 0 {
+            if IsIconic(anchor) != 0 {
                 owner = work;
             }
-            let width = (window.right - window.left).min(work.right - work.left);
-            let height = (window.bottom - window.top).min(work.bottom - work.top);
+            let current = [window.right - window.left, window.bottom - window.top];
+            let [width, height] = if switching {
+                self.other_size.replace(Some(current)).unwrap_or_else(|| {
+                    let [w, h] = if self.form().brief().is_some() {
+                        SIZE_BRIEF
+                    } else {
+                        SIZE_STEPS
+                    };
+                    let ruler = self.ruler();
+                    let mut client = RECT::default();
+                    GetClientRect(dialog, &raw mut client);
+                    [
+                        ruler.x(w.into()) + current[0] - client.right,
+                        ruler.y(h.into()) + current[1] - client.bottom,
+                    ]
+                })
+            } else {
+                current
+            };
+            let width = width.min(work.right - work.left);
+            let height = height.min(work.bottom - work.top);
             let x = (owner.left + owner.right - width) / 2;
             let y = (owner.top + owner.bottom - height) / 2;
             SetWindowPos(

@@ -99,7 +99,8 @@ impl Session<'_> {
     /// Show a new form. What the user is doing stays as it is.
     pub(super) fn take(&self, form: Form) -> Result<(), String> {
         self.flush_selections();
-        let entering = self.form().brief().is_none() && form.brief().is_some();
+        let brief = form.brief().is_some();
+        let switching = self.form().brief().is_some() != brief;
         let before = *self.page.borrow().latest();
         self.page.borrow_mut().follow(form.page);
         let navigates = *self.page.borrow().latest() != before;
@@ -110,8 +111,15 @@ impl Session<'_> {
         }
         self.form.replace(Rc::new(form));
         self.refresh()?;
-        if entering {
-            self.focus_first();
+        if switching {
+            self.center(true);
+            // While the pane held WM_SETREDRAW its old rectangle was
+            // hidden from Windows. Repaint the exposed dialog background
+            // too, including the space beside the list of pages.
+            Control(self.dialog.get()).repaint_all();
+            if brief {
+                self.focus_first();
+            }
         }
         Ok(())
     }

@@ -33,6 +33,7 @@ const WM_FONTS: u32 = WM_MAIL + 2;
 /// The least window sizes in dialog units, without the frame.
 const MIN_PAGES: [i32; 2] = [290, 170];
 const MIN_ONE: [i32; 2] = [220, 160];
+const MIN_BRIEF: [i32; 2] = [300, 150];
 const MIN_STEPS: [i32; 2] = [400, 230];
 
 impl Session<'_> {
@@ -42,14 +43,17 @@ impl Session<'_> {
             return;
         }
         let ruler = self.ruler();
-        let (steps, pages) = {
+        let [width, height] = {
             let form = self.form.borrow();
-            (form.assistant.is_some(), form.pages.len() > 1)
-        };
-        let [width, height] = match (steps, pages) {
-            (true, _) => MIN_STEPS,
-            (false, true) => MIN_PAGES,
-            (false, false) => MIN_ONE,
+            if form.brief().is_some() {
+                MIN_BRIEF
+            } else if form.assistant.is_some() {
+                MIN_STEPS
+            } else if form.pages.len() > 1 {
+                MIN_PAGES
+            } else {
+                MIN_ONE
+            }
         };
         let mut window = RECT::default();
         let mut client = RECT::default();

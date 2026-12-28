@@ -167,13 +167,36 @@ try {
         $report.expected = @{ archive_name = $name; button = 'More options' }
         Press 'Insert+Tab'
         Start-Sleep -Seconds 3
-        [void][ArcForgeDesktop]::Capture($form, $app.Id, (Join-Path $Output 'short.png'))
+        $report.short_size = [ArcForgeDesktop]::Capture($form, $app.Id, (Join-Path $Output 'short.png'))
         $report.options = Move-FocusTo $app.Id @('More options') -BeforeKey { Clear-NarratorWindows }
         Press 'Insert+Tab'
         Start-Sleep -Seconds 2
         Press 'Space'
         $null = Wait-For 'the full New archive form' { Find-Named $form 'Fewer options' }
-        [void][ArcForgeDesktop]::Capture($form, $app.Id, (Join-Path $Output 'full.png'))
+        $full = Join-Path $Output 'full.png'
+        $report.full_size = [ArcForgeDesktop]::Capture($form, $app.Id, $full)
+        $report.stage = 'check the space between the page list and the Files pane'
+        # The old name and folder used to show through this uncovered strip.
+        # Locate it relative to PAGES in form/session.rs on the hosted desktop.
+        $frame = [ArcForgeDesktop]::FrameBounds($form)
+        $pages = [ArcForgeDesktop]::ItemBounds($form, 103)
+        $left = $pages[2] - $frame[0] + 4
+        $top = $pages[1] - $frame[1] + 16
+        $end = $pages[3] - $frame[1] - 16
+        $image = [System.Drawing.Bitmap]::new($full)
+        try {
+            $background = $image.GetPixel($left, $top).ToArgb()
+            for ($y = $top; $y -lt $end; $y++) {
+                for ($x = $left; $x -lt $left + 6; $x++) {
+                    if ($image.GetPixel($x, $y).ToArgb() -ne $background) {
+                        throw "The previous form still shows beside the Files pane at ($x, $y)."
+                    }
+                }
+            }
+        } finally { $image.Dispose() }
+        if ($report.short_size[1] -ge $report.full_size[1]) {
+            throw 'The short form still occupies the whole six-page window.'
+        }
         $report.stage = 'check Narrator speech for the form'
         Press 'Insert+Alt+X'
         $report.recap = Read-Recap
