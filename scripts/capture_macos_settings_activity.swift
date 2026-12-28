@@ -1730,7 +1730,11 @@ func captureUnpackerEmptyWindow() throws {
     let window = try awaitState("\(unpackerName) shows no window") { archiveWindow() }
     pause(1)
     let offered = buttons(window)
-    record("started without an archive", keys: "", ["buttons": offered])
+    let links = descendants(window).filter { role($0) == "AXLink" }
+    let names = links.compactMap { label($0) ?? text($0, "AXValue") }
+    record("started without an archive", keys: "", ["buttons": offered, "links": names])
+    try require(links.count == 1 && names == ["ArcForge creates ZIP files. Pro opens RAR and 7z. View in App Store"],
+                "Expected one accessible ArcForge link in the empty window, found \(links.count): \(names)")
     try shoot("01-empty-window", window: window)
     try require(offered.contains("Open Archive…") && !offered.contains("New Archive…"),
                 "The empty window offers \(offered)")
@@ -1782,10 +1786,13 @@ func captureUnpackerMenus() throws {
                 try require(titles.contains(wanted), "The application menu has no \(wanted): \(found)")
             }
         }
+        if title == "File" || title == "Help" {
+            try require(titles.filter { $0 == "Create Archives with ArcForge" }.count == 1,
+                        "\(title) must offer Create Archives with ArcForge once: \(found)")
+        }
         if title == "Help" {
-            for wanted in ["\(unpackerName) Help", "Create Archives with ArcForge"] {
-                try require(titles.contains(wanted), "Help has no \(wanted): \(found)")
-            }
+            let wanted = "\(unpackerName) Help"
+            try require(titles.contains(wanted), "Help has no \(wanted): \(found)")
         }
     }
 }

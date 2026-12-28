@@ -134,8 +134,12 @@ fn the_empty_window_offers_no_new_archive() {
 /// link (#1163). It moves nothing and is absent from the other editions.
 #[test]
 fn only_the_unpackers_empty_window_points_to_arcforge() {
-    const LINE: &str = "ArcForge also creates archives, and ArcForge Pro opens RAR, 7z and more. View ArcForge in App Store";
-    for size in [egui::vec2(1100.0, 700.0), egui::vec2(760.0, 420.0)] {
+    const LINE: &str = "ArcForge creates ZIP files. Pro opens RAR and 7z. View in App Store";
+    for size in [
+        egui::vec2(1100.0, 700.0),
+        egui::vec2(1024.0, 681.0),
+        egui::vec2(760.0, 420.0),
+    ] {
         for (edition, shown) in [
             (BuildVariant::Full, false),
             (BuildVariant::AppStore, false),
@@ -156,8 +160,14 @@ fn only_the_unpackers_empty_window_points_to_arcforge() {
                 .collect();
             assert_eq!(links.len(), usize::from(shown), "{edition:?} {size:?}");
             if let [(_, link)] = links[..] {
-                assert_eq!(link.label(), Some(LINE));
                 let bounds = link.bounds().expect("bounds");
+                if size.x >= 1024.0 {
+                    assert!(
+                        bounds.height() <= 28.0,
+                        "wrapped line at {size:?}: {bounds:?}"
+                    );
+                }
+                assert_eq!(link.label(), Some(LINE));
                 assert!(bounds.y1 <= f64::from(size.y), "{bounds:?} in {size:?}");
                 let (open, _) = painted_text_rect(&frame, crate::STARTUP_ACTIONS[0]).unwrap();
                 assert!(f64::from(open.max.y) <= bounds.y0, "{open:?} {bounds:?}");

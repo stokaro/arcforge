@@ -86,4 +86,4 @@ ArcForge Unpacker works without it and points to it in three places only:
 
 Nothing comes up by itself, and nothing counts or remembers how the app is used.
 The line is drawn by ArcForge Unpacker, because AppKit has no control for a link
-beside a picture. VoiceOver reads it once, as a link.
+beside a picture. The accessibility tree exposes the whole line as one link.

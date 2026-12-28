@@ -1,6 +1,6 @@
 //! Where ArcForge Unpacker points to ArcForge (#1163): one line at the lower
 //! edge of its empty window, the button in the alert about a file that only
-//! ArcForge opens, and Help. Nothing else does, nothing comes up by itself, and
+//! ArcForge opens, and the File and Help menus. Nothing comes up by itself, and
 //! nothing counts how often the application was used.
 
 use std::sync::LazyLock;
@@ -14,12 +14,13 @@ use super::{ArchiveWorkspace, quiet_color};
 /// scripts/test_mas_listing.py checks the ID against the App Store listing.
 pub(super) const ADDRESS: &str = "macappstore://apps.apple.com/app/id6844269021";
 
-/// The button and the end of the line.
+/// The alert button.
 pub(super) const SHOW: &str = "View ArcForge in App Store";
 
 /// True for each level of ArcForge (#1161): the free one creates archives, and
 /// Pro opens the other formats.
-const LINE: &str = "ArcForge also creates archives, and ArcForge Pro opens RAR, 7z and more.";
+const LINE: &str = "ArcForge creates ZIP files. Pro opens RAR and 7z.";
+const LINK: &str = "View in App Store";
 
 /// The height that the line takes from the empty window.
 pub(super) const HEIGHT: f32 = 48.0;
@@ -66,8 +67,24 @@ impl ArchiveWorkspace {
         let part = |color| egui::TextFormat::simple(font.clone(), color);
         let mut text = egui::text::LayoutJob::default();
         text.append(LINE, 0.0, part(quiet_color(ui)));
-        text.append(SHOW, 6.0, part(ui.visuals().hyperlink_color));
-        text.wrap.max_width = (place.width() - ICON - GAP - 24.0).max(80.0);
+        // Keep the full action together on narrow displays.
+        let width = (place.width() - ICON - GAP - 24.0).max(1.0);
+        let same_line = ui
+            .painter()
+            .layout_no_wrap(format!("{LINE}  {LINK}"), font.clone(), quiet_color(ui))
+            .size()
+            .x
+            + 6.0
+            <= width;
+        if !same_line {
+            text.append("\n", 0.0, part(quiet_color(ui)));
+        }
+        text.append(
+            LINK,
+            if same_line { 6.0 } else { 0.0 },
+            part(ui.visuals().hyperlink_color),
+        );
+        text.wrap.max_width = width;
         let text = ui.painter().layout_job(text);
         let size = egui::vec2(ICON + GAP + text.size().x, text.size().y.max(ICON));
         let link = egui::Rect::from_center_size(place.center(), size);
@@ -79,7 +96,7 @@ impl ArchiveWorkspace {
             )
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Link, true, format!("{LINE} {SHOW}"))
+            egui::WidgetInfo::labeled(egui::Role::Link, true, format!("{LINE} {LINK}"))
         });
         if response.has_focus() {
             ui.painter().rect_stroke(
