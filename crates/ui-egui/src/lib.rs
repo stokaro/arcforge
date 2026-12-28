@@ -1958,6 +1958,10 @@ impl ArchiveWorkspace {
     /// Advance the shared document and pending native requests once per UI
     /// turn. The WinUI dispatcher also calls this without an egui viewport.
     pub fn service_document(&mut self, context: &egui::Context, focused: bool) {
+        // Collect results and take ownership of handed-off files even when
+        // a native list replaces the drawn workspace.
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+        self.update_archive_drag();
         self.poll_background(context);
         self.report_clipboard_failures(context);
         self.poll_settings();
@@ -4011,8 +4015,6 @@ impl ArchiveWorkspace {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
-        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
-        self.update_archive_drag();
         // X11 gives the key to this window while the button is held, so
         // Escape cancels the drag here, before it writes anything.
         #[cfg(target_os = "linux")]

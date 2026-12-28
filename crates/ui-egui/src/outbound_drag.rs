@@ -2312,8 +2312,12 @@ mod tests {
                 mark: arcforge_core::archive::DownloadMarkOutcome::Absent,
             });
         }
-        workspace.archive_drags.push(work);
-        workspace.update_archive_drag();
+        let context = egui::Context::default();
+        workspace.native_archive_drag_started(work, &context);
+        // WinUI never draws the egui workspace. It must still report the
+        // result and retire the finished transfer.
+        workspace.service_document(&context, true);
+        assert!(workspace.archive_drags.is_empty());
         assert!(
             workspace.status.ends_with(" · 2 new names"),
             "{}",
