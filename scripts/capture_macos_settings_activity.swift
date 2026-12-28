@@ -4796,6 +4796,9 @@ func captureAppStorePurchases() throws {
             || said("The App Store has no purchase") ? true : nil
     }
     try store("only com.stokaro.arcforge.ultimate")
+    if !said("Your purchases are restored.") {
+        try store("current com.stokaro.arcforge.ultimate")
+    }
     try shows("Your purchases are restored.")
     try shows("Bought")
     try require(button("Buy ArcForge") == nil && button("Upgrade to ArcForge Ultimate") == nil

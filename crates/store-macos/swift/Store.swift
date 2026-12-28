@@ -138,12 +138,22 @@ final class Store: ObservableObject {
 
     private func readEntitlements() async {
         var purchases: [Facts.Purchase] = []
-        for await entitlement in Transaction.currentEntitlements {
-            // An unverified one is not from the App Store. A refunded one is not
-            // in this list, but can be on its way.
-            guard case .verified(let transaction) = entitlement, transaction.revocationDate == nil else { continue }
-            let boughtAt = Int64(transaction.originalPurchaseDate.timeIntervalSince1970 * 1000)
-            purchases.append(.init(product: transaction.productID, boughtAt: boughtAt))
+        // A global currentEntitlements scan came back empty after sync in
+        // the macOS 15 test store. Ask for the current grants for our four
+        // IDs directly. This also works before the price list arrives.
+        for id in offer.all {
+            func collect(_ result: VerificationResult<StoreKit.Transaction>) {
+                guard case .verified(let transaction) = result,
+                      transaction.productID == id, transaction.productType == .nonConsumable,
+                      transaction.revocationDate == nil else { return }
+                let boughtAt = Int64(transaction.originalPurchaseDate.timeIntervalSince1970 * 1000)
+                purchases.append(.init(product: id, boughtAt: boughtAt))
+            }
+            if #available(macOS 15.4, *) {
+                for await result in Transaction.currentEntitlements(for: id) { collect(result) }
+            } else if let result = await Transaction.currentEntitlement(for: id) {
+                collect(result)
+            }
         }
         // The trial must explain the cost of keeping the paid features
         // before it starts. Only Pro owners can buy the upgrade.

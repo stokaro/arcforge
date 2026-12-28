@@ -59,6 +59,27 @@ final class Session: XCTestCase {
                     NSLocalizedDescriptionKey: "Expected \(expected), found \(products)"
                 ])
             }
+        case "current":
+            // Diagnose a disagreement after sync in the independent host.
+            // Recorded purchases can include refunds. Do not equate history
+            // with a current entitlement.
+            let expected = try XCTUnwrap(words.last)
+            var verified = false
+            var unverified = false
+            for await result in Transaction.currentEntitlements {
+                switch result {
+                case .verified(let transaction):
+                    if transaction.productID == expected && transaction.revocationDate == nil { verified = true }
+                case .unverified(let transaction, _):
+                    if transaction.productID == expected { unverified = true }
+                }
+            }
+            guard verified else {
+                let state = unverified ? "unverified" : "missing"
+                throw NSError(domain: "StoreSession", code: 2, userInfo: [
+                    NSLocalizedDescriptionKey: "The test host found the current entitlement for \(expected) \(state)"
+                ])
+            }
         case "refund":
             try session.refundTransaction(identifier: transaction(words[1]).identifier)
         case "approval":

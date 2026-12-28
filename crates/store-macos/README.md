@@ -36,6 +36,21 @@ on the Mac, so it works without a network. A refund, a purchase on another Mac
 and an approval by a parent arrive while ArcForge runs. The end of the trial does
 as well. An open archive keeps what it could do when it was opened.
 
+## Restore Purchases
+
+Only a press on Restore Purchases calls `AppStore.sync()`. The same
+[product-specific entitlement query](https://developer.apple.com/documentation/storekit/transaction/currententitlements%28for%3A%29)
+runs on launch, after sync and on a transaction update. On macOS versions
+before 15.4, use the [single-result method](https://developer.apple.com/documentation/storekit/transaction/currententitlement%28for%3A%29).
+Accept a verified non-consumable only when its product identifier matches
+and StoreKit has not revoked it. Neither the previous level nor the test
+store's history establishes a current entitlement.
+
+The packaged test checks an Ultimate purchase across relaunch and restore,
+then an empty account. It checks the test store independently for a second
+charge. If restore loses the purchase, the XCTest host also checks its own
+view of current entitlements before reporting the failure.
+
 ## The network
 
 The agent of macOS for the App Store makes the connections. ArcForge has no
