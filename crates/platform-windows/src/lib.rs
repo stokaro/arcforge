@@ -792,6 +792,29 @@ impl std::fmt::Debug for PasswordReply {
     }
 }
 
+/// The two-column form needs room for the name and password switch at
+/// 150% text size. On a smaller desktop the body scrolls above the buttons.
+#[cfg(any(test, all(windows, feature = "winui")))]
+fn assistant_bounds(owner: [i32; 4], work: [i32; 4], dpi: u32) -> [i32; 4] {
+    use password_dialog::{Frame, centered};
+
+    let frame = |[x, y, width, height]: [i32; 4]| Frame {
+        x,
+        y,
+        width,
+        height,
+    };
+    let pixels = |dips: u32| (dips * dpi.clamp(96, 768) / 96) as i32;
+    let width = pixels(784).min(work[2]);
+    let height = pixels(608).min(work[3]);
+    let (x, y) = centered(
+        frame([0, 0, width, height]),
+        Some(frame(owner)),
+        frame(work),
+    );
+    [x, y, width, height]
+}
+
 /// Closing may race a job cancellation between the button and the next
 /// dispatcher tick. A canceled question must never sample either control.
 #[cfg(any(test, all(windows, feature = "winui")))]
@@ -848,6 +871,21 @@ pub fn ask_password(owner: Option<OwnerWindow>, prompt: &PasswordPrompt<'_>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_archive_has_room_for_larger_text_on_the_owners_monitor() {
+        let work = [-1024, 0, 1024, 720];
+        let owner = [-1000, 25, 754, 512];
+        let [left, top, width, height] = assistant_bounds(owner, work, 96);
+        assert!(height >= 590 && width >= 760);
+        assert!(left >= -1024 && left + width <= 0);
+        assert!(top >= 0 && top + height <= 720);
+        assert_eq!(assistant_bounds(owner, work, 144), work);
+        let full = [0, 0, 1920, 1080];
+        let [left, top, width, height] = assistant_bounds(full, full, 144);
+        assert_eq!(width + 2 * left, 1920);
+        assert_eq!(height + 2 * top, 1080);
+    }
 
     #[test]
     fn closing_an_unlock_question_does_not_read_the_field_or_remember_choice() {

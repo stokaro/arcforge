@@ -66,6 +66,28 @@ function Measure-Sockets([string]$Stage) {
     })
     $counts | ConvertTo-Json -AsArray | Set-Content "$Output/socket-counts.json"
 }
+function Focus-Archive {
+    $null = Wait-For 'the archive window to get the keyboard' {
+        $front = [ArcForgeDesktop]::GetForegroundWindow()
+        if ($front -ne $window) {
+            $processId = [ArcForgeDesktop]::ProcessOf($front)
+            $frontApp = Get-Process -Id $processId -ErrorAction SilentlyContinue
+            if ($frontApp) {
+                Write-Host "Foreground is $($frontApp.ProcessName) [$([ArcForgeDesktop]::ClassOf($front))]"
+                if ($frontApp.ProcessName -in @('StartMenuExperienceHost', 'SearchHost', 'ShellExperienceHost')) {
+                    Send-Chord $processId 'Escape'
+                } elseif ($frontApp.ProcessName -in @('UserOOBEBroker','CloudExperienceHostBroker','CloudExperienceHost','WWAHost')) {
+                    $null = [ArcForgeDesktop]::CloseWindowsOf($processId)
+                } else {
+                    Send-Chord 0 'Alt'
+                }
+                Start-Sleep -Milliseconds 400
+            }
+            [void][ArcForgeDesktop]::SetForegroundWindow($window)
+        }
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $window
+    }
+}
 function Save-Window([IntPtr]$Handle, [string]$Name) {
     Start-Sleep -Milliseconds 500
     $null = [ArcForgeDesktop]::Capture($Handle, $app.Id, "$Output/$Name.png")
@@ -140,26 +162,7 @@ try {
         if ($handle -ne [IntPtr]::Zero) { $handle }
     } 40
     [ArcForgeDesktop]::MoveIntoView($window)
-    $null = Wait-For 'the archive window to get the keyboard' {
-        $front = [ArcForgeDesktop]::GetForegroundWindow()
-        if ($front -ne $window) {
-            $processId = [ArcForgeDesktop]::ProcessOf($front)
-            $frontApp = Get-Process -Id $processId -ErrorAction SilentlyContinue
-            if ($frontApp) {
-                Write-Host "Foreground is $($frontApp.ProcessName) [$([ArcForgeDesktop]::ClassOf($front))]"
-                if ($frontApp.ProcessName -in @('StartMenuExperienceHost', 'SearchHost', 'ShellExperienceHost')) {
-                    Send-Chord $processId 'Escape'
-                } elseif ($frontApp.ProcessName -in @('UserOOBEBroker','CloudExperienceHostBroker','CloudExperienceHost','WWAHost')) {
-                    $null = [ArcForgeDesktop]::CloseWindowsOf($processId)
-                } else {
-                    Send-Chord 0 'Alt'
-                }
-                Start-Sleep -Milliseconds 400
-            }
-            [void][ArcForgeDesktop]::SetForegroundWindow($window)
-        }
-        [ArcForgeDesktop]::GetForegroundWindow() -eq $window
-    }
+    Focus-Archive
     $null = Wait-For 'the real archive rows' {
         (Find-NamesContaining $window 'Agenda.txt') -and (Find-NamesContaining $window 'Survey.csv')
     }
@@ -189,6 +192,9 @@ try {
     $more = @($details.names | Where-Object { $_ -in @('More commands', 'See more', 'More options') })
     if ($more.Count -ne 1 -or $more[0] -ne 'More commands') { throw "Expected one overflow button, saw $more." }
     Save-Window $window '01-archive'
+    # The first socket query can take several seconds on a hosted machine.
+    # Recheck the target after that pause, before replaying the first key.
+    Focus-Archive
     if ($Scene -eq 'Contrast') {
         $before = [ArcForgeDesktop]::HighContrastOn()
         $details['contrastBefore'] = $before
@@ -282,6 +288,12 @@ try {
             [ArcForgeDesktop]::Owner($form) -ne $window) { throw 'New Archive is not a WinUI window owned by the document.' }
         $null = Wait-For 'a prefilled ZIP name with keyboard focus' {
             (Get-ElementValue (Get-Focused $app.Id)) -like '*.zip'
+        }
+        $null = Wait-For 'Start empty fully visible above the fixed status and buttons' {
+            $empty = Find-Named $form 'Start empty'
+            $status = Find-Named $form 'Add files or folders first.'
+            $empty -and $status -and -not $empty.Current.IsOffscreen -and
+                $empty.Current.BoundingRectangle.Bottom -lt $status.Current.BoundingRectangle.Top
         }
         Save-Window $form '03-new-archive'
         Send-Chord $app.Id 'Ctrl+A'

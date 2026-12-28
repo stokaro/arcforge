@@ -7,9 +7,11 @@ use arcforge_form::{Form, FormEvent};
 use std::num::NonZeroIsize;
 use std::rc::Rc;
 use std::sync::Arc;
+use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GWLP_HWNDPARENT, SetForegroundWindow, SetWindowLongPtrW,
+    GWLP_HWNDPARENT, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW,
+    SetWindowPos,
 };
 use xaml_collections::IVector;
 use xaml_core::{EventRevoker, IInspectable, Interface, Result};
@@ -47,6 +49,24 @@ impl Panel {
             // dispatcher. GWLP_HWNDPARENT sets ownership without reparenting.
             unsafe {
                 SetWindowLongPtrW(owner.0.get() as _, GWLP_HWNDPARENT, parent.0.get());
+            }
+            if let Some(area) = crate::window_space(parent.0.get()) {
+                // SAFETY: Both HWNDs are live on this dispatcher. Position
+                // the new window once, before activation or a user resize.
+                unsafe {
+                    let dpi = GetDpiForWindow(parent.0.get() as _);
+                    let [x, y, width, height] =
+                        crate::assistant_bounds(area.visible, area.work, dpi);
+                    SetWindowPos(
+                        owner.0.get() as _,
+                        std::ptr::null_mut(),
+                        x,
+                        y,
+                        width,
+                        height,
+                        SWP_NOACTIVATE | SWP_NOZORDER,
+                    );
+                }
             }
             super::follow_caption(&window, caption);
             window.Activate()?;
