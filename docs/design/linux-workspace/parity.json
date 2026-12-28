@@ -1,0 +1,2637 @@
+{
+  "revision": "1106d2c4791f419b27187d34ae30fa0b817fdcfe",
+  "routes": [
+    {
+      "linux": [
+        "File",
+        "New Archive…",
+        "Ctrl+N"
+      ],
+      "macos": [
+        "File",
+        "New Archive…",
+        "Command-N"
+      ],
+      "windows": [
+        "File",
+        "New archive…",
+        "Ctrl+N"
+      ],
+      "id": "F01",
+      "outcome": "Start a creation draft. Keep the current archive and its edits intact."
+    },
+    {
+      "linux": [
+        "File",
+        "New Window",
+        "Ctrl+Alt+N"
+      ],
+      "macos": [
+        "File",
+        "New Window",
+        "Option-Command-N"
+      ],
+      "windows": [
+        "File",
+        "New window",
+        "Ctrl+Alt+N"
+      ],
+      "id": "A01",
+      "outcome": "Open an independent empty window with its own navigation and document state."
+    },
+    {
+      "linux": [
+        "File › New Archive with Preset",
+        "Edit Presets…",
+        ""
+      ],
+      "macos": [
+        "File › New Archive with Preset",
+        "Edit Presets…",
+        ""
+      ],
+      "windows": [
+        "File › New archive with preset",
+        "Edit presets…",
+        ""
+      ],
+      "id": "J15",
+      "outcome": "Edit creation presets and inspect the resulting name without writing an archive."
+    },
+    {
+      "linux": [
+        "File",
+        "Open Archive…",
+        "Ctrl+O"
+      ],
+      "macos": [
+        "File",
+        "Open…",
+        "Command-O"
+      ],
+      "windows": [
+        "File",
+        "Open archive…",
+        "Ctrl+O"
+      ],
+      "id": "A05",
+      "outcome": "Choose files through the system picker. A cancelled request preserves the current document."
+    },
+    {
+      "linux": [
+        "File",
+        "Open by Path…",
+        ""
+      ],
+      "macos": [
+        "File",
+        "Open by Path…",
+        ""
+      ],
+      "windows": [
+        "File",
+        "Open by path…",
+        ""
+      ],
+      "id": "A18",
+      "outcome": "Resolve the entered local path. Keep the previous archive if opening fails."
+    },
+    {
+      "linux": [
+        "File",
+        "Open As…",
+        ""
+      ],
+      "macos": [
+        "File",
+        "Open As…",
+        ""
+      ],
+      "windows": [
+        "File",
+        "Open as…",
+        ""
+      ],
+      "id": "A12",
+      "outcome": "Choose a supported interpretation explicitly before replacing the current listing."
+    },
+    {
+      "linux": [
+        "File",
+        "Open as Folder",
+        ""
+      ],
+      "macos": [
+        "File",
+        "Open as Folder in Finder",
+        ""
+      ],
+      "windows": [
+        "File",
+        "Open as folder",
+        ""
+      ],
+      "id": "I01",
+      "outcome": "Mount an eligible saved source read-only. Explain the Flatpak restriction and omit the command in Snap."
+    },
+    {
+      "linux": [
+        "File",
+        "Close Archive",
+        "Ctrl+W"
+      ],
+      "macos": [
+        "File",
+        "Close Archive",
+        "Command-W"
+      ],
+      "windows": [
+        "File",
+        "Close archive",
+        "Ctrl+W"
+      ],
+      "id": "G06",
+      "outcome": "Resolve workers and edits before closing this archive. Cancel preserves the draft."
+    },
+    {
+      "linux": [
+        "File",
+        "Save",
+        "Ctrl+S"
+      ],
+      "macos": [
+        "File",
+        "Save",
+        "Command-S"
+      ],
+      "windows": [
+        "File",
+        "Save",
+        "Ctrl+S"
+      ],
+      "id": "G07",
+      "outcome": "Recheck the source, verify the rewrite and publish only to the reviewed target. Keep edits on failure."
+    },
+    {
+      "linux": [
+        "File",
+        "Save As…",
+        "Ctrl+Shift+S"
+      ],
+      "macos": [
+        "File",
+        "Save As…",
+        "Shift-Command-S"
+      ],
+      "windows": [
+        "File",
+        "Save as…",
+        "Ctrl+Shift+S"
+      ],
+      "id": "G15",
+      "outcome": "Review a separate destination. Preserve the source and reject a changed replacement target."
+    },
+    {
+      "linux": [
+        "File",
+        "Revert to Saved",
+        ""
+      ],
+      "macos": [
+        "File",
+        "Revert to Saved",
+        ""
+      ],
+      "windows": [
+        "File",
+        "Revert to saved",
+        ""
+      ],
+      "id": "G16",
+      "outcome": "Confirm discarding pending changes before reloading the saved archive."
+    },
+    {
+      "linux": [
+        "File",
+        "Rename Archive…",
+        ""
+      ],
+      "macos": [
+        "File",
+        "Rename…",
+        ""
+      ],
+      "windows": [
+        "File",
+        "Rename archive…",
+        ""
+      ],
+      "id": "H17",
+      "outcome": "Rename the archive file itself and refresh its path only after success."
+    },
+    {
+      "linux": [
+        "File › Move Archive To",
+        "Move to Trash",
+        ""
+      ],
+      "macos": null,
+      "windows": [
+        "File › Move archive to",
+        "Move to Recycle Bin",
+        ""
+      ],
+      "id": "H18",
+      "outcome": "Request desktop Trash. If unavailable, keep the original and report the failure."
+    },
+    {
+      "linux": [
+        "File › Move Archive To",
+        "Other Folder…",
+        ""
+      ],
+      "macos": [
+        "File",
+        "Move To…",
+        ""
+      ],
+      "windows": [
+        "File › Move archive to",
+        "Other folder…",
+        ""
+      ],
+      "id": "H16",
+      "outcome": "Move the archive to a chosen folder. Preserve the original until the destination is verified."
+    },
+    {
+      "linux": [
+        "File › Move Archive To",
+        "Edit Places…",
+        ""
+      ],
+      "macos": null,
+      "windows": [
+        "File › Move archive to",
+        "Edit places…",
+        ""
+      ],
+      "id": "J08",
+      "outcome": "Change saved location labels and order without moving any files."
+    },
+    {
+      "linux": [
+        "File",
+        "Direct Mode",
+        ""
+      ],
+      "macos": [
+        "File",
+        "Direct Mode",
+        ""
+      ],
+      "windows": [
+        "File",
+        "Direct mode",
+        ""
+      ],
+      "id": "G08",
+      "outcome": "Resolve pending edits and confirm automatic saves before enabling on an eligible document."
+    },
+    {
+      "linux": [
+        "File",
+        "Collect Copied Files",
+        ""
+      ],
+      "macos": [
+        "File",
+        "Collect Copied Files",
+        ""
+      ],
+      "windows": [
+        "File",
+        "Collect copied files",
+        ""
+      ],
+      "id": "A04",
+      "outcome": "Collect new file lists in the empty window only while collection is enabled."
+    },
+    {
+      "linux": [
+        "File",
+        "New Archive from Collection…",
+        ""
+      ],
+      "macos": [
+        "File",
+        "New Archive from Collection…",
+        ""
+      ],
+      "windows": [
+        "File",
+        "New archive from collection…",
+        ""
+      ],
+      "id": "A04",
+      "outcome": "Start creation with the collected paths. Cancelling returns to the intact collection."
+    },
+    {
+      "linux": [
+        "File",
+        "Clear Collection",
+        ""
+      ],
+      "macos": [
+        "File",
+        "Clear Collection",
+        ""
+      ],
+      "windows": [
+        "File",
+        "Clear collection",
+        ""
+      ],
+      "id": "A04",
+      "outcome": "Clear collected references only. The original files stay on disk."
+    },
+    {
+      "linux": [
+        "File",
+        "Cancel Operation",
+        ""
+      ],
+      "macos": [
+        "File",
+        "Cancel Operation",
+        "Command-Period"
+      ],
+      "windows": [
+        "File",
+        "Cancel operation",
+        ""
+      ],
+      "id": "A06",
+      "outcome": "Request a stop once for the owning operation. Wait for its actual terminal result."
+    },
+    {
+      "linux": [
+        "File",
+        "Quit",
+        "Ctrl+Q"
+      ],
+      "macos": [
+        "ArcForge",
+        "Quit ArcForge",
+        "Command-Q"
+      ],
+      "windows": [
+        "File",
+        "Exit",
+        ""
+      ],
+      "id": "N07",
+      "outcome": "Resolve active work, external copies and edits per owner. Cancel interrupts the quit sequence."
+    },
+    {
+      "linux": [
+        "Edit",
+        "Undo",
+        "Ctrl+Z"
+      ],
+      "macos": [
+        "Edit",
+        "Undo",
+        "Command-Z"
+      ],
+      "windows": [
+        "Edit",
+        "Undo",
+        "Ctrl+Z"
+      ],
+      "id": "G05",
+      "outcome": "Undo in the focused text editor or restore the previous staged document state."
+    },
+    {
+      "linux": [
+        "Edit",
+        "Redo",
+        "Ctrl+Shift+Z"
+      ],
+      "macos": [
+        "Edit",
+        "Redo",
+        "Shift-Command-Z"
+      ],
+      "windows": [
+        "Edit",
+        "Redo",
+        "Ctrl+Y"
+      ],
+      "id": "G05",
+      "outcome": "Redo an undone edit while that history branch remains valid."
+    },
+    {
+      "linux": [
+        "Edit",
+        "Cut",
+        "Ctrl+X"
+      ],
+      "macos": [
+        "Edit",
+        "Cut",
+        "Command-X"
+      ],
+      "windows": [
+        "Edit",
+        "Cut",
+        "Ctrl+X"
+      ],
+      "id": "G24",
+      "outcome": "Defer source removal until the destination commits the exact transferred entries."
+    },
+    {
+      "linux": [
+        "Edit",
+        "Copy",
+        "Ctrl+C"
+      ],
+      "macos": [
+        "Edit",
+        "Copy",
+        "Command-C"
+      ],
+      "windows": [
+        "Edit",
+        "Copy",
+        "Ctrl+C"
+      ],
+      "id": "G29",
+      "outcome": "Keep selected identities available between archive windows. Explain unavailable external clipboard transfers."
+    },
+    {
+      "linux": [
+        "Edit",
+        "Paste",
+        "Ctrl+V"
+      ],
+      "macos": [
+        "Edit",
+        "Paste",
+        "Command-V"
+      ],
+      "windows": [
+        "Edit",
+        "Paste",
+        "Ctrl+V"
+      ],
+      "id": "G18",
+      "outcome": "Review incoming files or copied members at the current destination before staging."
+    },
+    {
+      "linux": [
+        "Edit",
+        "Rename…",
+        "F2"
+      ],
+      "macos": [
+        "Edit",
+        "Rename…",
+        ""
+      ],
+      "windows": [
+        "Edit",
+        "Rename…",
+        "F2"
+      ],
+      "id": "G03",
+      "outcome": "Edit the selected member name inline. Reject collisions and preserve the original on Escape."
+    },
+    {
+      "linux": [
+        "Edit",
+        "Delete",
+        "Delete"
+      ],
+      "macos": [
+        "Edit",
+        "Delete Selected",
+        ""
+      ],
+      "windows": [
+        "Edit",
+        "Delete",
+        "Delete"
+      ],
+      "id": "G19",
+      "outcome": "Stage removal of eligible selected entries and descendants as one undoable change."
+    },
+    {
+      "linux": [
+        "Edit",
+        "Select All",
+        "Ctrl+A"
+      ],
+      "macos": [
+        "Edit",
+        "Select All",
+        "Command-A"
+      ],
+      "windows": [
+        "Edit",
+        "Select all",
+        "Ctrl+A"
+      ],
+      "id": "B17",
+      "outcome": "Select the visible scope of the focused control without extending a filtered selection."
+    },
+    {
+      "linux": [
+        "Edit",
+        "Select None",
+        ""
+      ],
+      "macos": [
+        "Edit",
+        "Deselect All",
+        "Option-Command-A"
+      ],
+      "windows": [
+        "Edit",
+        "Select none",
+        ""
+      ],
+      "id": "B01",
+      "outcome": "Clear the archive selection. Restore the archive summary and disable selection-only commands."
+    },
+    {
+      "linux": [
+        "Edit",
+        "Select by Filter…",
+        ""
+      ],
+      "macos": [
+        "Edit",
+        "Select by Filter…",
+        ""
+      ],
+      "windows": [
+        "Edit",
+        "Select by filter…",
+        ""
+      ],
+      "id": "J14",
+      "outcome": "Preview matching records before selecting, extracting or staging deletion."
+    },
+    {
+      "linux": [
+        "Edit",
+        "Search Archive",
+        "Ctrl+F"
+      ],
+      "macos": [
+        "Edit",
+        "Find…",
+        "Command-F"
+      ],
+      "windows": [
+        "Edit",
+        "Search archive",
+        "Ctrl+F"
+      ],
+      "id": "B10",
+      "outcome": "Focus the archive query. Preserve ancestor context and leave unmatched results empty."
+    },
+    {
+      "linux": [
+        "Edit",
+        "Search in Files",
+        "Ctrl+Shift+F"
+      ],
+      "macos": [
+        "Edit",
+        "Search in Files",
+        "Option-Command-F"
+      ],
+      "windows": [
+        "Edit",
+        "Search in Files",
+        "Ctrl+Shift+F"
+      ],
+      "id": "B12",
+      "outcome": "Filter the Files pane independently of the archive query."
+    },
+    {
+      "linux": [
+        "Edit (except Plasma)",
+        "Preferences…",
+        "Ctrl+,"
+      ],
+      "macos": [
+        "ArcForge",
+        "Settings…",
+        "Command-Comma"
+      ],
+      "windows": [
+        "File",
+        "Settings…",
+        "Ctrl+,"
+      ],
+      "id": "J01",
+      "outcome": "On desktops other than Plasma, open modeless preferences and apply supported changes immediately."
+    },
+    {
+      "linux": [
+        "View",
+        "Outline",
+        "Ctrl+2"
+      ],
+      "macos": [
+        "View",
+        "as Outline",
+        "Command-2"
+      ],
+      "windows": [
+        "View",
+        "Outline",
+        "Ctrl+2"
+      ],
+      "id": "B02",
+      "outcome": "Show the hierarchy, retain expansion and restore the surviving selection by identity."
+    },
+    {
+      "linux": [
+        "View",
+        "Full Paths",
+        "Ctrl+1"
+      ],
+      "macos": [
+        "View",
+        "as List",
+        "Command-1"
+      ],
+      "windows": [
+        "View",
+        "Full paths",
+        "Ctrl+1"
+      ],
+      "id": "B04",
+      "outcome": "Show full paths and preserve the final component when space is limited."
+    },
+    {
+      "linux": [
+        "View",
+        "Flat List",
+        "Ctrl+5"
+      ],
+      "macos": [
+        "View",
+        "as Flat List",
+        "Command-5"
+      ],
+      "windows": [
+        "View",
+        "Flat list",
+        "Ctrl+5"
+      ],
+      "id": "B07",
+      "outcome": "Show basenames with their folders. Distinguish duplicate names by record identity."
+    },
+    {
+      "linux": [
+        "View",
+        "Columns",
+        "Ctrl+3"
+      ],
+      "macos": [
+        "View",
+        "as Columns",
+        "Command-3"
+      ],
+      "windows": [
+        "View",
+        "Columns",
+        "Ctrl+3"
+      ],
+      "id": "B05",
+      "outcome": "Preserve parent context and the selected folder across adjacent columns."
+    },
+    {
+      "linux": [
+        "View",
+        "Icons",
+        "Ctrl+4"
+      ],
+      "macos": [
+        "View",
+        "as Icons",
+        "Command-4"
+      ],
+      "windows": [
+        "View",
+        "Icons",
+        "Ctrl+4"
+      ],
+      "id": "B06",
+      "outcome": "Display bounded thumbnails or file icons without changing the selected records."
+    },
+    {
+      "linux": [
+        "View",
+        "Preview Selected",
+        ""
+      ],
+      "macos": [
+        "View",
+        "Preview Selected",
+        ""
+      ],
+      "windows": [
+        "View",
+        "Preview selected",
+        ""
+      ],
+      "id": "B02",
+      "outcome": "Reveal the Inspector File tab and request the selected member within preview limits."
+    },
+    {
+      "linux": [
+        "View",
+        "Open Preview Window",
+        "Space"
+      ],
+      "macos": [
+        "File",
+        "Quick Look",
+        "Command-Y"
+      ],
+      "windows": [
+        "View",
+        "Open preview window",
+        "Space"
+      ],
+      "id": "C10",
+      "outcome": "Open a separate built-in preview. Dismiss back to the original row or control."
+    },
+    {
+      "linux": [
+        "View",
+        "Browse Images in Full Screen",
+        ""
+      ],
+      "macos": [
+        "View",
+        "Browse Images in Full Screen",
+        ""
+      ],
+      "windows": [
+        "View",
+        "Browse images in full screen",
+        ""
+      ],
+      "id": "C11",
+      "outcome": "Navigate visible images in order. Leave full screen before dismissing the viewer."
+    },
+    {
+      "linux": [
+        "View",
+        "Large List Icons",
+        ""
+      ],
+      "macos": [
+        "View",
+        "Large List Icons",
+        ""
+      ],
+      "windows": [
+        "View",
+        "Large list icons",
+        ""
+      ],
+      "id": "B26",
+      "outcome": "Resize rows and icons together while preserving the current row and scroll anchor."
+    },
+    {
+      "linux": [
+        "View",
+        "Folders First",
+        ""
+      ],
+      "macos": [
+        "View",
+        "Folders First",
+        ""
+      ],
+      "windows": [
+        "View",
+        "Folders first",
+        ""
+      ],
+      "id": "B03",
+      "outcome": "Group sibling folders first in either direction. Keep their children attached."
+    },
+    {
+      "linux": [
+        "View › Sort By",
+        "Archive Order",
+        ""
+      ],
+      "macos": [
+        "View › Sort By",
+        "Archive Order",
+        ""
+      ],
+      "windows": [
+        "View › Sort by",
+        "Archive order",
+        ""
+      ],
+      "id": "B19",
+      "outcome": "Restore provider order without changing entry identities."
+    },
+    {
+      "linux": [
+        "View › Sort By",
+        "Name",
+        ""
+      ],
+      "macos": [
+        "View › Sort By",
+        "Name",
+        ""
+      ],
+      "windows": [
+        "View › Sort by",
+        "Name",
+        ""
+      ],
+      "id": "B19",
+      "outcome": "Order by name within the active view and retain the same selected records."
+    },
+    {
+      "linux": [
+        "View › Sort By",
+        "Modified",
+        ""
+      ],
+      "macos": [
+        "View › Sort By",
+        "Modified",
+        ""
+      ],
+      "windows": [
+        "View › Sort by",
+        "Modified",
+        ""
+      ],
+      "id": "B19",
+      "outcome": "Order by modification time. Keep unknown dates distinct from real timestamps."
+    },
+    {
+      "linux": [
+        "View › Sort By",
+        "Size",
+        ""
+      ],
+      "macos": [
+        "View › Sort By",
+        "Size",
+        ""
+      ],
+      "windows": [
+        "View › Sort by",
+        "Size",
+        ""
+      ],
+      "id": "B19",
+      "outcome": "Order by uncompressed size without reading member payloads."
+    },
+    {
+      "linux": [
+        "View › Sort By",
+        "Kind",
+        ""
+      ],
+      "macos": [
+        "View › Sort By",
+        "Kind",
+        ""
+      ],
+      "windows": [
+        "View › Sort by",
+        "Kind",
+        ""
+      ],
+      "id": "B19",
+      "outcome": "Order by the displayed kind and retain the selected record across ties."
+    },
+    {
+      "linux": [
+        "View › Sort By",
+        "Ratio",
+        ""
+      ],
+      "macos": [
+        "View › Sort By",
+        "Ratio",
+        ""
+      ],
+      "windows": [
+        "View › Sort by",
+        "Ratio",
+        ""
+      ],
+      "id": "B19",
+      "outcome": "Order by compression ratio. Preserve unavailable values for unknown sizes."
+    },
+    {
+      "linux": [
+        "View › Sort By",
+        "Ascending",
+        ""
+      ],
+      "macos": [
+        "View › Sort By",
+        "Ascending",
+        ""
+      ],
+      "windows": [
+        "View › Sort by",
+        "Ascending",
+        ""
+      ],
+      "id": "B19",
+      "outcome": "Apply increasing order to the current key without changing folder grouping."
+    },
+    {
+      "linux": [
+        "View › Sort By",
+        "Descending",
+        ""
+      ],
+      "macos": [
+        "View › Sort By",
+        "Descending",
+        ""
+      ],
+      "windows": [
+        "View › Sort by",
+        "Descending",
+        ""
+      ],
+      "id": "B19",
+      "outcome": "Apply decreasing order to the current key without changing folder grouping."
+    },
+    {
+      "linux": [
+        "View › Visible Columns",
+        "Auto Size Columns",
+        ""
+      ],
+      "macos": [
+        "View › Columns",
+        "Auto Size Columns",
+        ""
+      ],
+      "windows": [
+        "View › Visible columns",
+        "Auto size columns",
+        ""
+      ],
+      "id": "B08",
+      "outcome": "Fit columns to visible content while retaining manual widths for manual mode."
+    },
+    {
+      "linux": [
+        "View › Visible Columns",
+        "Name",
+        ""
+      ],
+      "macos": [
+        "View › Columns",
+        "Name",
+        ""
+      ],
+      "windows": [
+        "View › Visible columns",
+        "Name",
+        ""
+      ],
+      "id": "B08",
+      "outcome": "Keep Name first and visible when changing column order or visibility."
+    },
+    {
+      "linux": [
+        "View › Visible Columns",
+        "Modified",
+        ""
+      ],
+      "macos": [
+        "View › Columns",
+        "Modified",
+        ""
+      ],
+      "windows": [
+        "View › Visible columns",
+        "Modified",
+        ""
+      ],
+      "id": "B08",
+      "outcome": "Toggle the modification time without changing the current order."
+    },
+    {
+      "linux": [
+        "View › Visible Columns",
+        "Size",
+        ""
+      ],
+      "macos": [
+        "View › Columns",
+        "Size",
+        ""
+      ],
+      "windows": [
+        "View › Visible columns",
+        "Size",
+        ""
+      ],
+      "id": "B08",
+      "outcome": "Toggle uncompressed size and preserve unknown values."
+    },
+    {
+      "linux": [
+        "View › Visible Columns",
+        "Kind",
+        ""
+      ],
+      "macos": [
+        "View › Columns",
+        "Kind",
+        ""
+      ],
+      "windows": [
+        "View › Visible columns",
+        "Kind",
+        ""
+      ],
+      "id": "B08",
+      "outcome": "Toggle the file or folder kind without changing the view."
+    },
+    {
+      "linux": [
+        "View › Visible Columns",
+        "Packed",
+        ""
+      ],
+      "macos": [
+        "View › Columns",
+        "Packed",
+        ""
+      ],
+      "windows": [
+        "View › Visible columns",
+        "Packed",
+        ""
+      ],
+      "id": "B08",
+      "outcome": "Toggle packed size. Leave uncomputed staged values unavailable."
+    },
+    {
+      "linux": [
+        "View › Visible Columns",
+        "Ratio",
+        ""
+      ],
+      "macos": [
+        "View › Columns",
+        "Ratio",
+        ""
+      ],
+      "windows": [
+        "View › Visible columns",
+        "Ratio",
+        ""
+      ],
+      "id": "B08",
+      "outcome": "Toggle compression ratio where both required sizes are known."
+    },
+    {
+      "linux": [
+        "View › Visible Columns",
+        "Attributes",
+        ""
+      ],
+      "macos": [
+        "View › Columns",
+        "Attributes",
+        ""
+      ],
+      "windows": [
+        "View › Visible columns",
+        "Attributes",
+        ""
+      ],
+      "id": "B08",
+      "outcome": "Toggle recorded attributes without changing permissions on disk."
+    },
+    {
+      "linux": [
+        "View › Visible Columns",
+        "Path",
+        ""
+      ],
+      "macos": [
+        "View › Columns",
+        "Path",
+        ""
+      ],
+      "windows": [
+        "View › Visible columns",
+        "Path",
+        ""
+      ],
+      "id": "B08",
+      "outcome": "Toggle the path while retaining access to the full unabridged value."
+    },
+    {
+      "linux": [
+        "View › Visible Columns",
+        "CRC-32",
+        ""
+      ],
+      "macos": [
+        "View › Columns",
+        "CRC-32",
+        ""
+      ],
+      "windows": [
+        "View › Visible columns",
+        "CRC-32",
+        ""
+      ],
+      "id": "B08",
+      "outcome": "Toggle the recorded CRC-32 without starting a checksum job."
+    },
+    {
+      "linux": [
+        "View › Visible Columns",
+        "Comment",
+        ""
+      ],
+      "macos": [
+        "View › Columns",
+        "Comment",
+        ""
+      ],
+      "windows": [
+        "View › Visible columns",
+        "Comment",
+        ""
+      ],
+      "id": "B08",
+      "outcome": "Toggle the recorded comment without opening an editor."
+    },
+    {
+      "linux": [
+        "View › Visible Columns",
+        "Index",
+        ""
+      ],
+      "macos": [
+        "View › Columns",
+        "Index",
+        ""
+      ],
+      "windows": [
+        "View › Visible columns",
+        "Index",
+        ""
+      ],
+      "id": "B08",
+      "outcome": "Toggle the archive record index independently of display order."
+    },
+    {
+      "linux": [
+        "View › Visible Columns",
+        "Status",
+        ""
+      ],
+      "macos": [
+        "View › Columns",
+        "Status",
+        ""
+      ],
+      "windows": [
+        "View › Visible columns",
+        "Status",
+        ""
+      ],
+      "id": "B08",
+      "outcome": "Toggle the status text and retain accessible change markers."
+    },
+    {
+      "linux": [
+        "View › Visible Columns",
+        "Total Size",
+        ""
+      ],
+      "macos": [
+        "View › Columns",
+        "Total Size",
+        ""
+      ],
+      "windows": [
+        "View › Visible columns",
+        "Total size",
+        ""
+      ],
+      "id": "B08",
+      "outcome": "Toggle total size and keep incomplete totals distinguishable."
+    },
+    {
+      "linux": [
+        "View › Visible Columns",
+        "Method",
+        ""
+      ],
+      "macos": [
+        "View › Columns",
+        "Method",
+        ""
+      ],
+      "windows": [
+        "View › Visible columns",
+        "Method",
+        ""
+      ],
+      "id": "B08",
+      "outcome": "Toggle the recorded compression method where available."
+    },
+    {
+      "linux": [
+        "View",
+        "Only Staged Changes",
+        ""
+      ],
+      "macos": [
+        "View",
+        "Only Staged Changes",
+        ""
+      ],
+      "windows": [
+        "View",
+        "Only staged changes",
+        ""
+      ],
+      "id": "G04",
+      "outcome": "Limit the view to staged changes and their ancestors without modifying save scope."
+    },
+    {
+      "linux": [
+        "View",
+        "Files Pane",
+        "Ctrl+B"
+      ],
+      "macos": [
+        "View",
+        "Show Sidebar",
+        "Command-B"
+      ],
+      "windows": [
+        "View",
+        "Files pane",
+        "Ctrl+B"
+      ],
+      "id": "M02",
+      "outcome": "Hide or restore Files at its preferred width. Keep the archive selection."
+    },
+    {
+      "linux": [
+        "View",
+        "Info and Preview",
+        ""
+      ],
+      "macos": [
+        "View",
+        "Show Inspector",
+        "Command-I"
+      ],
+      "windows": [
+        "View",
+        "Info and preview",
+        ""
+      ],
+      "id": "B20",
+      "outcome": "Toggle the Inspector independently and retain its chosen tab."
+    },
+    {
+      "linux": [
+        "View › Inspector Tab",
+        "File",
+        ""
+      ],
+      "macos": [
+        "View › Inspector",
+        "Overview",
+        ""
+      ],
+      "windows": [
+        "View › Inspector tab",
+        "File",
+        ""
+      ],
+      "id": "B02",
+      "outcome": "Reveal the File tab with the eligible preview or the applicable selection summary."
+    },
+    {
+      "linux": [
+        "View › Inspector Tab",
+        "Info",
+        ""
+      ],
+      "macos": [
+        "View › Inspector",
+        "Information",
+        ""
+      ],
+      "windows": [
+        "View › Inspector tab",
+        "Info",
+        ""
+      ],
+      "id": "C01",
+      "outcome": "Reveal recorded properties and explicit integrity actions for the current selection."
+    },
+    {
+      "linux": [
+        "View › Inspector Tab",
+        "Hex",
+        ""
+      ],
+      "macos": [
+        "View › Inspector",
+        "Hex",
+        ""
+      ],
+      "windows": [
+        "View › Inspector tab",
+        "Hex",
+        ""
+      ],
+      "id": "C04",
+      "outcome": "Show original bytes and offsets. Mark unchecked ranges accurately."
+    },
+    {
+      "linux": [
+        "View",
+        "Hidden Items",
+        "Ctrl+H"
+      ],
+      "macos": [
+        "View",
+        "Show Hidden Files",
+        "Shift-Command-Period"
+      ],
+      "windows": [
+        "View",
+        "Hidden items",
+        ""
+      ],
+      "id": "N05",
+      "outcome": "Toggle hidden filesystem items in Files without changing the archive filter."
+    },
+    {
+      "linux": [
+        "View",
+        "Refresh Files Pane",
+        "F5"
+      ],
+      "macos": [
+        "View",
+        "Refresh Sidebar",
+        ""
+      ],
+      "windows": [
+        "View",
+        "Refresh Files pane",
+        "F5"
+      ],
+      "id": "B13",
+      "outcome": "Refresh filesystem locations. Clear stale results when access is lost."
+    },
+    {
+      "linux": [
+        "View › Appearance",
+        "Follow System Style",
+        ""
+      ],
+      "macos": [
+        "View › Appearance",
+        "System",
+        ""
+      ],
+      "windows": [
+        "View › Appearance",
+        "Use system setting",
+        ""
+      ],
+      "id": "L16",
+      "outcome": "Follow the desktop appearance portal when available and keep explicit choices usable."
+    },
+    {
+      "linux": [
+        "View › Appearance",
+        "Light",
+        ""
+      ],
+      "macos": [
+        "View › Appearance",
+        "Light",
+        ""
+      ],
+      "windows": [
+        "View › Appearance",
+        "Light",
+        ""
+      ],
+      "id": "J01",
+      "outcome": "Apply Light in place. Preserve focus, selection and pending work."
+    },
+    {
+      "linux": [
+        "View › Appearance",
+        "Dark",
+        ""
+      ],
+      "macos": [
+        "View › Appearance",
+        "Dark",
+        ""
+      ],
+      "windows": [
+        "View › Appearance",
+        "Dark",
+        ""
+      ],
+      "id": "J01",
+      "outcome": "Apply Dark in place. Preserve focus, selection and pending work."
+    },
+    {
+      "linux": [
+        "View",
+        "Customize Toolbar…",
+        ""
+      ],
+      "macos": [
+        "View",
+        "Customize Toolbar…",
+        ""
+      ],
+      "windows": [
+        "View",
+        "Customize toolbar…",
+        ""
+      ],
+      "id": "J02",
+      "outcome": "Change visible commands, order and labels. Keep equivalent menu access."
+    },
+    {
+      "linux": [
+        "View",
+        "Focus Previous Pane",
+        "Shift+F6"
+      ],
+      "macos": [
+        "View",
+        "Focus Previous Pane",
+        "Option-Command-Left Arrow"
+      ],
+      "windows": [
+        "View",
+        "Focus previous pane",
+        "Shift+F6"
+      ],
+      "id": "M09",
+      "outcome": "Move focus to the previous visible pane without changing selection."
+    },
+    {
+      "linux": [
+        "View",
+        "Focus Next Pane",
+        "F6"
+      ],
+      "macos": [
+        "View",
+        "Focus Next Pane",
+        "Option-Command-Right Arrow"
+      ],
+      "windows": [
+        "View",
+        "Focus next pane",
+        "F6"
+      ],
+      "id": "M09",
+      "outcome": "Move focus to the next visible pane without changing selection."
+    },
+    {
+      "linux": [
+        "View",
+        "Hide Toolbar",
+        ""
+      ],
+      "macos": [
+        "View",
+        "Hide Toolbar",
+        "Option-Command-T"
+      ],
+      "windows": [
+        "View",
+        "Hide toolbar",
+        ""
+      ],
+      "id": "N03",
+      "outcome": "Toggle the toolbar and preserve its order for restoration."
+    },
+    {
+      "linux": [
+        "View",
+        "Activity",
+        "Ctrl+J"
+      ],
+      "macos": [
+        "Window",
+        "Activity",
+        "Option-Command-0"
+      ],
+      "windows": [
+        "View",
+        "Activity",
+        "Ctrl+J"
+      ],
+      "id": "E03",
+      "outcome": "Show running, waiting and completed work. Resume decisions on the original job."
+    },
+    {
+      "linux": [
+        "Go",
+        "Back",
+        "Alt+Left"
+      ],
+      "macos": [
+        "Go",
+        "Back",
+        "Command-["
+      ],
+      "windows": [
+        "Go",
+        "Back",
+        "Alt+Left"
+      ],
+      "id": "B24",
+      "outcome": "Restore the previous location and its surviving selection and scroll anchor."
+    },
+    {
+      "linux": [
+        "Go",
+        "Forward",
+        "Alt+Right"
+      ],
+      "macos": [
+        "Go",
+        "Forward",
+        "Command-]"
+      ],
+      "windows": [
+        "Go",
+        "Forward",
+        "Alt+Right"
+      ],
+      "id": "B24",
+      "outcome": "Revisit the next location while forward history remains valid."
+    },
+    {
+      "linux": [
+        "Go",
+        "Open",
+        "Enter"
+      ],
+      "macos": [
+        "Go",
+        "Open",
+        "Command-Down Arrow"
+      ],
+      "windows": [
+        "Go",
+        "Open",
+        "Enter"
+      ],
+      "id": "C17",
+      "outcome": "Enter a folder, open an eligible nested archive or hand a verified copy to the chosen app."
+    },
+    {
+      "linux": [
+        "Go",
+        "Enclosing Folder",
+        "Alt+Up"
+      ],
+      "macos": [
+        "Go",
+        "Enclosing Folder",
+        "Command-Up Arrow"
+      ],
+      "windows": [
+        "Go",
+        "Enclosing folder",
+        "Alt+Up"
+      ],
+      "id": "B24",
+      "outcome": "Return to the parent and reveal the previous folder or nested archive member."
+    },
+    {
+      "linux": [
+        "Archive",
+        "Extract All…",
+        ""
+      ],
+      "macos": [
+        "Archive",
+        "Extract All…",
+        "Command-R"
+      ],
+      "windows": [
+        "Archive",
+        "Extract all…",
+        ""
+      ],
+      "id": "D01",
+      "outcome": "Plan the entire eligible archive explicitly and review the destination."
+    },
+    {
+      "linux": [
+        "Archive",
+        "Extract Selected…",
+        ""
+      ],
+      "macos": [
+        "Archive",
+        "Extract Selected…",
+        "Shift-Command-R"
+      ],
+      "windows": [
+        "Archive",
+        "Extract selected…",
+        ""
+      ],
+      "id": "D01",
+      "outcome": "Plan the selected identities only. Never broaden an empty selection to the whole archive."
+    },
+    {
+      "linux": [
+        "Archive › Extract with Preset",
+        "Edit Presets…",
+        ""
+      ],
+      "macos": [
+        "Archive › Extract with Preset",
+        "Edit Presets…",
+        ""
+      ],
+      "windows": [
+        "Archive › Extract with preset",
+        "Edit presets…",
+        ""
+      ],
+      "id": "J19",
+      "outcome": "Edit extraction defaults and inherited choices without running the preset."
+    },
+    {
+      "linux": [
+        "Archive",
+        "New Folder",
+        "Ctrl+Shift+N"
+      ],
+      "macos": [
+        "Archive",
+        "New Folder",
+        "Shift-Command-N"
+      ],
+      "windows": [
+        "Archive",
+        "New folder",
+        "Ctrl+Shift+N"
+      ],
+      "id": "G20",
+      "outcome": "Stage a named folder at the selected or current location in an editable archive."
+    },
+    {
+      "linux": [
+        "Archive",
+        "Add Files…",
+        "Ctrl+D"
+      ],
+      "macos": [
+        "Archive",
+        "Add Files…",
+        "Command-D"
+      ],
+      "windows": [
+        "Archive",
+        "Add files…",
+        "Ctrl+D"
+      ],
+      "id": "G01",
+      "outcome": "Review files from the system chooser before staging one reversible change."
+    },
+    {
+      "linux": [
+        "Archive",
+        "Add Folder…",
+        ""
+      ],
+      "macos": [
+        "Archive",
+        "Add Folder…",
+        ""
+      ],
+      "windows": [
+        "Archive",
+        "Add folder…",
+        ""
+      ],
+      "id": "G01",
+      "outcome": "Review the chosen directory and its hierarchy before adding it."
+    },
+    {
+      "linux": [
+        "Archive › Update from Disk",
+        "Update Files…",
+        ""
+      ],
+      "macos": [
+        "Archive › Update from Disk",
+        "Update Files…",
+        ""
+      ],
+      "windows": [
+        "Archive › Update from disk",
+        "Update files…",
+        ""
+      ],
+      "id": "H20",
+      "outcome": "Add new files and refresh older copies after reviewing the comparison."
+    },
+    {
+      "linux": [
+        "Archive › Update from Disk",
+        "Update Folder…",
+        ""
+      ],
+      "macos": [
+        "Archive › Update from Disk",
+        "Update Folder…",
+        ""
+      ],
+      "windows": [
+        "Archive › Update from disk",
+        "Update folder…",
+        ""
+      ],
+      "id": "H20",
+      "outcome": "Include the directory name when adding new files and refreshing older copies."
+    },
+    {
+      "linux": [
+        "Archive › Update from Disk",
+        "Freshen Files…",
+        ""
+      ],
+      "macos": [
+        "Archive › Update from Disk",
+        "Freshen Files…",
+        ""
+      ],
+      "windows": [
+        "Archive › Update from disk",
+        "Freshen files…",
+        ""
+      ],
+      "id": "H20",
+      "outcome": "Refresh older existing members only. Skip new input files."
+    },
+    {
+      "linux": [
+        "Archive › Update from Disk",
+        "Freshen Folder…",
+        ""
+      ],
+      "macos": [
+        "Archive › Update from Disk",
+        "Freshen Folder…",
+        ""
+      ],
+      "windows": [
+        "Archive › Update from disk",
+        "Freshen folder…",
+        ""
+      ],
+      "id": "H20",
+      "outcome": "Keep the directory name and refresh only existing members within that scope."
+    },
+    {
+      "linux": [
+        "Archive › Update from Disk",
+        "Synchronize Folder…",
+        ""
+      ],
+      "macos": [
+        "Archive › Update from Disk",
+        "Synchronize Folder…",
+        ""
+      ],
+      "windows": [
+        "Archive › Update from disk",
+        "Synchronize folder…",
+        ""
+      ],
+      "id": "G02",
+      "outcome": "Review additions, updates and proposed removals separately before staging."
+    },
+    {
+      "linux": [
+        "Archive",
+        "Test Archive",
+        "Ctrl+T"
+      ],
+      "macos": [
+        "Archive",
+        "Test Archive",
+        "Command-T"
+      ],
+      "windows": [
+        "Archive",
+        "Test archive",
+        "Ctrl+T"
+      ],
+      "id": "H01",
+      "outcome": "Test the entire saved archive, including hidden entries. Report actual coverage on cancellation."
+    },
+    {
+      "linux": [
+        "Archive",
+        "Repair Archive…",
+        ""
+      ],
+      "macos": [
+        "Archive",
+        "Repair Archive…",
+        ""
+      ],
+      "windows": [
+        "Archive",
+        "Repair archive…",
+        ""
+      ],
+      "id": "H03",
+      "outcome": "Repair a new copy only when recovery data permits and verify the result."
+    },
+    {
+      "linux": [
+        "Archive",
+        "Rebuild Volumes…",
+        ""
+      ],
+      "macos": [
+        "Archive",
+        "Rebuild Volumes…",
+        ""
+      ],
+      "windows": [
+        "Archive",
+        "Rebuild volumes…",
+        ""
+      ],
+      "id": "H04",
+      "outcome": "Validate recovery coverage and every reconstructed part before publishing the set."
+    },
+    {
+      "linux": [
+        "Archive",
+        "Convert Archive…",
+        ""
+      ],
+      "macos": [
+        "Archive",
+        "Convert Archive…",
+        ""
+      ],
+      "windows": [
+        "Archive",
+        "Convert archive…",
+        ""
+      ],
+      "id": "H05",
+      "outcome": "Review format losses and verify separate output before publication."
+    },
+    {
+      "linux": [
+        "Archive",
+        "Portable Cleanup…",
+        ""
+      ],
+      "macos": [
+        "Archive",
+        "Portable Cleanup…",
+        ""
+      ],
+      "windows": [
+        "Archive",
+        "Portable cleanup…",
+        ""
+      ],
+      "id": "H06",
+      "outcome": "Stage approved removals of verified metadata only. Preserve ambiguous and unpaired files."
+    },
+    {
+      "linux": [
+        "Archive › Export Listing › Full Archive",
+        "CSV…",
+        ""
+      ],
+      "macos": [
+        "Archive › Export Listing › Full Archive",
+        "CSV…",
+        ""
+      ],
+      "windows": [
+        "Archive › Export listing › Full archive",
+        "CSV…",
+        ""
+      ],
+      "id": "H14",
+      "outcome": "Export the full listing as CSV in archive order, respecting staged names and deletions."
+    },
+    {
+      "linux": [
+        "Archive › Export Listing › Full Archive",
+        "Text…",
+        ""
+      ],
+      "macos": [
+        "Archive › Export Listing › Full Archive",
+        "Text…",
+        ""
+      ],
+      "windows": [
+        "Archive › Export listing › Full archive",
+        "Text…",
+        ""
+      ],
+      "id": "H14",
+      "outcome": "Export the full listing as text in archive order, respecting staged names and deletions."
+    },
+    {
+      "linux": [
+        "Archive › Export Listing › Current View",
+        "CSV…",
+        ""
+      ],
+      "macos": [
+        "Archive › Export Listing › Current View",
+        "CSV…",
+        ""
+      ],
+      "windows": [
+        "Archive › Export listing › Current view",
+        "CSV…",
+        ""
+      ],
+      "id": "H14",
+      "outcome": "Export the current view as CSV in its visible display order."
+    },
+    {
+      "linux": [
+        "Archive › Export Listing › Current View",
+        "Text…",
+        ""
+      ],
+      "macos": [
+        "Archive › Export Listing › Current View",
+        "Text…",
+        ""
+      ],
+      "windows": [
+        "Archive › Export listing › Current view",
+        "Text…",
+        ""
+      ],
+      "id": "H14",
+      "outcome": "Export the current view as text in its visible display order."
+    },
+    {
+      "linux": [
+        "Archive › Export Listing › Selection",
+        "CSV…",
+        ""
+      ],
+      "macos": [
+        "Archive › Export Listing › Selection",
+        "CSV…",
+        ""
+      ],
+      "windows": [
+        "Archive › Export listing › Selection",
+        "CSV…",
+        ""
+      ],
+      "id": "H14",
+      "outcome": "Export the selection as CSV with each selected descendant included once."
+    },
+    {
+      "linux": [
+        "Archive › Export Listing › Selection",
+        "Text…",
+        ""
+      ],
+      "macos": [
+        "Archive › Export Listing › Selection",
+        "Text…",
+        ""
+      ],
+      "windows": [
+        "Archive › Export listing › Selection",
+        "Text…",
+        ""
+      ],
+      "id": "H14",
+      "outcome": "Export the selection as text with each selected descendant included once."
+    },
+    {
+      "linux": [
+        "Archive",
+        "Export as EML…",
+        ""
+      ],
+      "macos": [
+        "Archive",
+        "Export as EML…",
+        ""
+      ],
+      "windows": [
+        "Archive",
+        "Export as EML…",
+        ""
+      ],
+      "id": "H15",
+      "outcome": "Export eligible messages to EML and identify missing attachments per message."
+    },
+    {
+      "linux": [
+        "Archive",
+        "Set Password…",
+        ""
+      ],
+      "macos": [
+        "Archive",
+        "Set Password…",
+        ""
+      ],
+      "windows": [
+        "Archive",
+        "Set password…",
+        ""
+      ],
+      "id": "H11",
+      "outcome": "Review setting, changing or removing protection. Keep this separate from keyring storage."
+    },
+    {
+      "linux": [
+        "Archive",
+        "Filename Encoding…",
+        ""
+      ],
+      "macos": [
+        "Archive",
+        "Filename Encoding…",
+        "Shift-Command-E"
+      ],
+      "windows": [
+        "Archive",
+        "Filename encoding…",
+        ""
+      ],
+      "id": "H07",
+      "outcome": "Preview and apply a name interpretation without rewriting the archive."
+    },
+    {
+      "linux": [
+        "Archive",
+        "Convert Filenames to UTF-8…",
+        ""
+      ],
+      "macos": [
+        "Archive",
+        "Convert Filenames to UTF-8…",
+        ""
+      ],
+      "windows": [
+        "Archive",
+        "Convert filenames to UTF-8…",
+        ""
+      ],
+      "id": "H08",
+      "outcome": "Review collisions before staging conversion of names and comments to UTF-8."
+    },
+    {
+      "linux": [
+        "Archive",
+        "ZIP Write Limits…",
+        ""
+      ],
+      "macos": [
+        "Archive",
+        "ZIP Write Limits…",
+        ""
+      ],
+      "windows": [
+        "Archive",
+        "ZIP write limits…",
+        ""
+      ],
+      "id": "H09",
+      "outcome": "Review the ZIP write profile. Preserve the free-space reserve and existing drafts."
+    },
+    {
+      "linux": [
+        "Archive",
+        "macOS Metadata in Archives…",
+        ""
+      ],
+      "macos": [
+        "Archive",
+        "macOS Metadata in Archives…",
+        ""
+      ],
+      "windows": [
+        "Archive",
+        "macOS metadata in archives…",
+        ""
+      ],
+      "id": "H10",
+      "outcome": "Skip verified AppleDouble pairs by default, keep them as files or ask each time."
+    },
+    {
+      "linux": [
+        "Settings (Plasma)",
+        "Configure ArcForge…",
+        "Ctrl+,"
+      ],
+      "macos": [
+        "ArcForge",
+        "Settings…",
+        "Command-Comma"
+      ],
+      "windows": null,
+      "id": "J26",
+      "outcome": "On Plasma, open the same modeless preferences through the Settings menu."
+    },
+    {
+      "linux": [
+        "Help",
+        "Help",
+        "F1"
+      ],
+      "macos": [
+        "Help",
+        "ArcForge Help",
+        "Command-Question Mark"
+      ],
+      "windows": [
+        "Help",
+        "View help",
+        "F1"
+      ],
+      "id": "K01",
+      "outcome": "Open the guide corresponding to the installed build."
+    },
+    {
+      "linux": [
+        "Help",
+        "Release Notes",
+        ""
+      ],
+      "macos": [
+        "Help",
+        "Release Notes",
+        ""
+      ],
+      "windows": [
+        "Help",
+        "Release notes",
+        ""
+      ],
+      "id": "K01",
+      "outcome": "Prefer bundled release notes and fall back to the corresponding online document."
+    },
+    {
+      "linux": [
+        "Help",
+        "License and Notices",
+        ""
+      ],
+      "macos": [
+        "Help",
+        "License and Notices",
+        ""
+      ],
+      "windows": [
+        "Help",
+        "License and notices",
+        ""
+      ],
+      "id": "K01",
+      "outcome": "Open bundled notices when present or the corresponding online document."
+    },
+    {
+      "linux": [
+        "Help",
+        "Report an Issue…",
+        ""
+      ],
+      "macos": [
+        "Help",
+        "Report an Issue…",
+        ""
+      ],
+      "windows": [
+        "Help",
+        "Report an issue…",
+        ""
+      ],
+      "id": "K09",
+      "outcome": "Disclose shared build details before opening an editable issue form. Never submit automatically."
+    },
+    {
+      "linux": [
+        "Help",
+        "Copy Diagnostics",
+        ""
+      ],
+      "macos": [
+        "Help",
+        "Copy Diagnostics",
+        ""
+      ],
+      "windows": [
+        "Help",
+        "Copy diagnostics",
+        ""
+      ],
+      "id": "K02",
+      "outcome": "Copy sanitized diagnostics locally and confirm only after the clipboard accepts them."
+    },
+    {
+      "linux": [
+        "Help",
+        "Desktop Setup…",
+        ""
+      ],
+      "macos": [
+        "Help",
+        "Desktop Setup…",
+        ""
+      ],
+      "windows": [
+        "Help",
+        "Desktop setup…",
+        ""
+      ],
+      "id": "K03",
+      "outcome": "Check available integrations and explain missing services without changing desktop settings."
+    },
+    {
+      "linux": [
+        "Help",
+        "Show Settings File",
+        ""
+      ],
+      "macos": [
+        "Help",
+        "Show Settings File in Finder",
+        ""
+      ],
+      "windows": [
+        "Help",
+        "Open settings file location",
+        ""
+      ],
+      "id": "K08",
+      "outcome": "Reveal the active settings file or open its directory if item selection is unavailable."
+    },
+    {
+      "linux": [
+        "Help",
+        "Find a Command…",
+        "Ctrl+Shift+P"
+      ],
+      "macos": null,
+      "windows": [
+        "Help",
+        "Find a command…",
+        "Ctrl+Shift+P"
+      ],
+      "id": "B15",
+      "outcome": "Search by command, menu or synonym. Explain disabled actions and recheck availability on invocation."
+    }
+  ],
+  "other_macos_rows": [
+    {
+      "macos": [
+        "ArcForge",
+        "About ArcForge",
+        ""
+      ],
+      "category": "Package",
+      "id": "K04",
+      "outcome": "Expose version, architecture and build in About or support details."
+    },
+    {
+      "macos": [
+        "ArcForge",
+        "ArcForge Pro and Ultimate…",
+        ""
+      ],
+      "category": "Distribution",
+      "id": "K03",
+      "outcome": "No StoreKit screen on Linux. Determine availability from the Linux package and provider."
+    },
+    {
+      "macos": [
+        "ArcForge",
+        "Install Command-Line Tool…",
+        ""
+      ],
+      "category": "Package",
+      "id": "K03",
+      "outcome": "Install afc through the chosen package where supplied. No in-app privilege prompt."
+    },
+    {
+      "macos": [
+        "ArcForge",
+        "Remove Command-Line Tool…",
+        ""
+      ],
+      "category": "Package",
+      "id": "K03",
+      "outcome": "Let the package manager remove its own files. Preserve user data."
+    },
+    {
+      "macos": [
+        "ArcForge",
+        "Install Spotlight Importer…",
+        ""
+      ],
+      "category": "Host",
+      "id": "I16",
+      "outcome": "Keep the registered desktop handlers. No Spotlight importer belongs on Linux."
+    },
+    {
+      "macos": [
+        "ArcForge",
+        "Remove Spotlight Importer…",
+        ""
+      ],
+      "category": "Host",
+      "id": "K03",
+      "outcome": "Remove only the package-owned integration, preserving user associations."
+    },
+    {
+      "macos": [
+        "ArcForge",
+        "Hide ArcForge",
+        "Command-H"
+      ],
+      "category": "Window manager",
+      "id": "M13",
+      "outcome": "Use the shell window switcher or minimize. Preserve each document."
+    },
+    {
+      "macos": [
+        "ArcForge",
+        "Hide Others",
+        "Option-Command-H"
+      ],
+      "category": "Window manager",
+      "id": "M13",
+      "outcome": "Defer visibility of unrelated programs to the window manager."
+    },
+    {
+      "macos": [
+        "ArcForge",
+        "Show All",
+        ""
+      ],
+      "category": "Window manager",
+      "id": "M13",
+      "outcome": "Let the shell restore windows. Do not steal focus."
+    },
+    {
+      "macos": [
+        "File › Open Recent",
+        "Clear Recent Archives",
+        ""
+      ],
+      "category": "Dynamic",
+      "id": "A20",
+      "outcome": "Verify per-item removal and clearing all eligible recent paths separately."
+    },
+    {
+      "macos": [
+        "File › Archive Folders",
+        "No Open Folders",
+        ""
+      ],
+      "category": "Dynamic",
+      "id": "I04",
+      "outcome": "Use Mounted Archives with a true empty state. Distinguish an unavailable helper."
+    },
+    {
+      "macos": [
+        "View › Sort By",
+        "Packed",
+        ""
+      ],
+      "category": "Dynamic",
+      "id": "B19",
+      "outcome": "Make the column visible. Verify keyboard Sort By, header sorting and the current sort after hiding the column. Never read payloads just to sort."
+    },
+    {
+      "macos": [
+        "View › Sort By",
+        "Attributes",
+        ""
+      ],
+      "category": "Dynamic",
+      "id": "B19",
+      "outcome": "Make the column visible. Verify keyboard Sort By, header sorting and the current sort after hiding the column. Never read payloads just to sort."
+    },
+    {
+      "macos": [
+        "View › Sort By",
+        "Path",
+        ""
+      ],
+      "category": "Dynamic",
+      "id": "B19",
+      "outcome": "Make the column visible. Verify keyboard Sort By, header sorting and the current sort after hiding the column. Never read payloads just to sort."
+    },
+    {
+      "macos": [
+        "View › Sort By",
+        "CRC-32",
+        ""
+      ],
+      "category": "Dynamic",
+      "id": "B19",
+      "outcome": "Make the column visible. Verify keyboard Sort By, header sorting and the current sort after hiding the column. Never read payloads just to sort."
+    },
+    {
+      "macos": [
+        "View › Sort By",
+        "Comment",
+        ""
+      ],
+      "category": "Dynamic",
+      "id": "B19",
+      "outcome": "Make the column visible. Verify keyboard Sort By, header sorting and the current sort after hiding the column. Never read payloads just to sort."
+    },
+    {
+      "macos": [
+        "View › Sort By",
+        "Index",
+        ""
+      ],
+      "category": "Dynamic",
+      "id": "B19",
+      "outcome": "Make the column visible. Verify keyboard Sort By, header sorting and the current sort after hiding the column. Never read payloads just to sort."
+    },
+    {
+      "macos": [
+        "View › Sort By",
+        "Status",
+        ""
+      ],
+      "category": "Dynamic",
+      "id": "B19",
+      "outcome": "Make the column visible. Verify keyboard Sort By, header sorting and the current sort after hiding the column. Never read payloads just to sort."
+    },
+    {
+      "macos": [
+        "View › Sort By",
+        "Total Size",
+        ""
+      ],
+      "category": "Dynamic",
+      "id": "B19",
+      "outcome": "Make the column visible. Verify keyboard Sort By, header sorting and the current sort after hiding the column. Never read payloads just to sort."
+    },
+    {
+      "macos": [
+        "View › Sort By",
+        "Method",
+        ""
+      ],
+      "category": "Dynamic",
+      "id": "B19",
+      "outcome": "Make the column visible. Verify keyboard Sort By, header sorting and the current sort after hiding the column. Never read payloads just to sort."
+    },
+    {
+      "macos": [
+        "View",
+        "Toolbar Icons Only",
+        ""
+      ],
+      "category": "Review",
+      "id": "J02",
+      "outcome": "Check that compact icons remain labelled for assistive tools. No literal Mac display-style promise."
+    },
+    {
+      "macos": [
+        "View",
+        "Toolbar Icons and Text",
+        ""
+      ],
+      "category": "Review",
+      "id": "J02",
+      "outcome": "Review discoverability of labelled commands and overflow across widths."
+    },
+    {
+      "macos": [
+        "View",
+        "Toolbar Text Only",
+        ""
+      ],
+      "category": "Review",
+      "id": "J02",
+      "outcome": "Track text-only toolbar mode as a presentation difference. Preserve command access."
+    },
+    {
+      "macos": [
+        "View",
+        "Enter Full Screen",
+        "Control-Command-F"
+      ],
+      "category": "Review",
+      "id": "M12",
+      "outcome": "Window maximize and full-screen image browsing are distinct. Verify document full screen or record the unresolved difference."
+    },
+    {
+      "macos": [
+        "Archive",
+        "Forget Remembered Password",
+        ""
+      ],
+      "category": "Conditional",
+      "id": "H21",
+      "outcome": "Forget one stored credential through the available Secret Service route. Verify actual menu and ownership."
+    },
+    {
+      "macos": [
+        "Archive",
+        "Forget All Remembered Passwords…",
+        ""
+      ],
+      "category": "Conditional",
+      "id": "J17",
+      "outcome": "Confirm removal of all ArcForge credentials, then surface failures."
+    },
+    {
+      "macos": [
+        "Window",
+        "Minimize",
+        "Command-M"
+      ],
+      "category": "Window manager",
+      "id": "M13",
+      "outcome": "Minimize through the window manager. Preserve the document."
+    },
+    {
+      "macos": [
+        "Window",
+        "Zoom",
+        ""
+      ],
+      "category": "Window manager",
+      "id": "M12",
+      "outcome": "Maximize and restore, retaining the user’s pane widths."
+    },
+    {
+      "macos": [
+        "Window",
+        "Bring All to Front",
+        ""
+      ],
+      "category": "Window manager",
+      "id": "N02",
+      "outcome": "Use shell task switching. Do not force global activation."
+    }
+  ]
+}
