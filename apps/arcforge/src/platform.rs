@@ -2193,7 +2193,7 @@ impl NativeShell {
         &self,
         workspace: &mut ArchiveWorkspace,
         context: &eframe::egui::Context,
-        gesture: &mut Option<(u64, Vec<usize>)>,
+        gesture: &mut Option<(u64, usize)>,
     ) {
         let Some(drag) = &self.archive_drag else {
             *gesture = None;
@@ -2203,9 +2203,12 @@ impl NativeShell {
             *gesture = None;
         }
         if drag.wants_outside_drag()
-            && let Some((revision, indices)) = gesture.take()
+            && let Some((revision, index)) = gesture.take()
         {
-            workspace.begin_native_row_drag(revision, &indices, context);
+            let accepted = workspace.begin_native_row_drag(revision, index, context);
+            if cfg!(debug_assertions) {
+                eprintln!("arcforge: outside row drag accepted={accepted}");
+            }
         }
         self.service_windows_drag(workspace, context);
         // A release between the two native pointer checks must not leave

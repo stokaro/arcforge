@@ -379,7 +379,7 @@ fn key_down(key: u16) -> bool {
     unsafe { GetAsyncKeyState(i32::from(key)) < 0 }
 }
 
-fn primary_down() -> bool {
+pub(super) fn primary_down() -> bool {
     // SAFETY: SM_SWAPBUTTON reads the user's button mapping. GetAsyncKeyState
     // reports a physical button, even when Windows swaps the logical buttons.
     let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) != 0 };

@@ -129,36 +129,23 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// Hand a native list gesture to the existing deferred-copy path. Use
-    /// exactly the rows reported by the gesture, even when a selection
-    /// notification is still in the queue. No extraction starts here.
+    /// Hand a press on a still-current native row to the deferred copy
+    /// path. As in the drawn list, dragging a selected row keeps its group.
+    /// No extraction starts here.
     pub fn begin_native_row_drag(
         &mut self,
         revision: u64,
-        indices: &[usize],
+        index: usize,
         context: &egui::Context,
     ) -> bool {
         egui::DragAndDrop::clear_payload(context);
-        let Some(&first) = indices.first() else {
-            return false;
-        };
-        if !self.accepts_list_input(revision)
-            || !self.can_begin_archive_drag()
-            || indices
-                .last()
-                .is_some_and(|&index| index >= self.rows.len())
-            || indices.windows(2).any(|pair| pair[0] >= pair[1])
-        {
+        if !self.accepts_list_input(revision) || !self.can_begin_archive_drag() {
             return false;
         }
-        let Some(document) = self.document.clone() else {
+        let (Some(document), Some(&row)) = (&self.document, self.rows.get(index)) else {
             return false;
         };
-        self.select_row(first, egui::Modifiers::NONE);
-        for &index in &indices[1..] {
-            self.mark_row(&row_key(&document, self.rows[index]), true);
-        }
-        let Some(payload) = self.drag_payload(&row_key(&document, self.rows[first]), first) else {
+        let Some(payload) = self.drag_payload(&row_key(document, row), index) else {
             return false;
         };
         egui::DragAndDrop::set_payload(context, payload);

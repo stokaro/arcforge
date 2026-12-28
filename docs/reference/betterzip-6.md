@@ -1070,7 +1070,7 @@ Limit each name to its own grid cell so long entries keep their ellipsis.
 | Rename | F2 or the row menu. The native text field replaces the column headings while editing so the selected row stays visible. Enter or leaving the field stages the name. Escape cancels. |
 | Other File, Edit, View, Archive, Go and Help commands | More commands (F10), grouped by the shared command inventory |
 | Drop from Explorer | The list and Home accept Copy for files and folders. Resolve StorageItems asynchronously. Also accept path drops from the Windows Shell, with normal message filtering. Discard stale replies and use the same Open or Add review as the other desktops. |
-| Drag from the list | The [WinUI drag event](https://learn.microsoft.com/en-us/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.listviewbase.dragitemsstarting) supplies row indices. Cancel the default package. Outside the document window, pass a still-current selection to the existing OLE source. This preserves delayed copying, cancellation and ownership of temporary files. |
+| Drag from the list | Record the [pointer press](https://learn.microsoft.com/en-us/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.uielement.pointerpressed) on the visible row. Retire the handler when WinUI recycles the container. Outside the document window, pass a still-current selection to the existing OLE source. This preserves delayed copying, cancellation and ownership of temporary files. |
 | Settings and Activity | Navigation pane |
 | Save or discard changes | ContentDialog in the archive window |
 | Choose files, folders and destinations | Windows Shell panels |

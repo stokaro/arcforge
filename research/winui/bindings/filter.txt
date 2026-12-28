@@ -112,8 +112,7 @@ Microsoft::UI::Xaml::Controls::IAutoSuggestBox::{put_Text, get_Text, add_TextCha
 Microsoft::UI::Xaml::Controls::INavigationView::{put_SelectedItem, get_SettingsItem, put_IsPaneOpen, get_IsPaneOpen, add_ItemInvoked}
 Microsoft::UI::Xaml::Controls::INavigationViewItemInvokedEventArgs::{get_InvokedItem, get_IsSettingsInvoked}
 Microsoft::UI::Xaml::Controls::IItemsControl::put_ItemsSource
-Microsoft::UI::Xaml::Controls::IListViewBase::{add_DragItemsStarting, add_ContainerContentChanging, get_SelectedItems, get_SelectedRanges, SelectRange, ScrollIntoView}
-Microsoft::UI::Xaml::Controls::IDragItemsStartingEventArgs::{put_Cancel, get_Items}
+Microsoft::UI::Xaml::Controls::IListViewBase::{add_ContainerContentChanging, get_SelectedItems, get_SelectedRanges, SelectRange, ScrollIntoView}
 Microsoft::UI::Xaml::Controls::IContainerContentChangingEventArgs::{get_InRecycleQueue, get_ItemContainer, get_ItemIndex, put_Handled}
 Microsoft::UI::Xaml::Controls::Primitives::ISelector::{put_SelectedIndex, get_SelectedIndex, add_SelectionChanged}
 Microsoft::UI::Xaml::Controls::IAppBar::put_IsOpen
@@ -174,5 +173,5 @@ Microsoft::UI::Xaml::Controls::IProgressBar::put_IsIndeterminate
 Microsoft::UI::Xaml::Controls::Primitives::IRangeBase::put_Value
 
 // Keep typing in the same field while the document worker refreshes a page.
-Microsoft::UI::Xaml::IUIElement::add_GotFocus
+Microsoft::UI::Xaml::IUIElement::{add_GotFocus, add_PointerPressed}
 Microsoft::UI::Xaml::Controls::ITextBox::{get_SelectionStart, get_SelectionLength}

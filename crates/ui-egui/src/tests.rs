@@ -16963,23 +16963,27 @@ fn native_list_drag_binds_the_exact_rows_and_rejects_recycled_positions() {
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
     let revision = workspace.native_list_revision();
-    assert!(!workspace.begin_native_row_drag(revision, &[1], &context));
+    assert!(!workspace.begin_native_row_drag(revision, 1, &context));
     workspace.set_native_archive_drag_attached(true);
-    assert!(workspace.begin_native_row_drag(revision, &[0, 2], &context));
+    workspace.select_native_rows(revision, &[0..1, 2..3]);
+    assert!(workspace.begin_native_row_drag(revision, 0, &context));
     assert_eq!(workspace.native_selected_rows(), vec![0, 2]);
     assert!(egui::DragAndDrop::has_payload_of_type::<
         crate::moving::MovePayload,
     >(&context));
-    for indices in [&[][..], &[2, 1], &[0, 0], &[1, 3]] {
-        assert!(!workspace.begin_native_row_drag(revision, indices, &context));
+    for index in [3, usize::MAX] {
+        assert!(!workspace.begin_native_row_drag(revision, index, &context));
         assert!(!egui::DragAndDrop::has_any_payload(&context));
         assert_eq!(workspace.native_selected_rows(), vec![0, 2]);
     }
-    assert!(workspace.begin_native_row_drag(revision, &[1], &context));
+    // Pressing a member of the selection keeps the group for File Explorer.
+    assert!(workspace.begin_native_row_drag(revision, 2, &context));
+    assert_eq!(workspace.native_selected_rows(), vec![0, 2]);
+    assert!(workspace.begin_native_row_drag(revision, 1, &context));
     assert_eq!(workspace.native_selected_rows(), vec![1]);
     workspace.sort_native_list(Column::Size, &context);
     finish_job(&mut workspace);
-    assert!(!workspace.begin_native_row_drag(revision, &[0], &context));
+    assert!(!workspace.begin_native_row_drag(revision, 0, &context));
     assert!(!egui::DragAndDrop::has_any_payload(&context));
 }
 

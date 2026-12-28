@@ -57,7 +57,7 @@ pub enum Command {
 pub enum Action {
     DropFiles(u64, Vec<std::path::PathBuf>),
     DropFailed,
-    DragRows(u64, Vec<usize>),
+    PressRow(u64, usize),
     DismissPreview,
     HideInspector,
     Settings(FormEvent),
@@ -238,6 +238,7 @@ struct Input {
     queue: RefCell<Vec<Action>>,
     pending_drop: RefCell<Option<file_drop::Pending>>,
     listing: RefCell<Option<Listing>>,
+    row_presses: RefCell<std::collections::HashMap<usize, EventRevoker>>,
     syncing: Cell<bool>,
     closing: Cell<bool>,
     home: Cell<bool>,
@@ -321,36 +322,6 @@ impl Input {
         Ok(())
     }
 
-    fn drag(&self, args: &DragItemsStartingEventArgs) -> Result<()> {
-        // WinUI recognized a row gesture. Cancel its automatic data package
-        // before reporting indices. The OLE source controls when files can
-        // be promised, written and released to the receiving application.
-        args.SetCancel(true)?;
-        if self.syncing.get() {
-            return Ok(());
-        }
-        let listing = self.listing.borrow();
-        let Some(rows) = listing.as_ref() else {
-            return Ok(());
-        };
-        let items = args.Items()?;
-        let count = items.Size()?;
-        if count == 0 || count as usize > rows.count {
-            return Ok(());
-        }
-        let mut indices = Vec::new();
-        for index in 0..count {
-            let item = items.GetAt(index)?.cast::<IPropertyValue>()?.GetInt32()?;
-            let Ok(item) = usize::try_from(item) else {
-                return Ok(());
-            };
-            indices.push(item);
-        }
-        indices.sort_unstable();
-        self.send(Action::DragRows(rows.revision, indices));
-        Ok(())
-    }
-
     fn activate(&self, list: &ISelector) -> Result<()> {
         if let Some(rows) = &*self.listing.borrow()
             && let Ok(index) = usize::try_from(list.SelectedIndex()?)
@@ -360,20 +331,35 @@ impl Input {
         Ok(())
     }
 
-    fn fill(&self, args: &ContainerContentChangingEventArgs) -> Result<()> {
+    fn fill(self: &Rc<Self>, args: &ContainerContentChangingEventArgs) -> Result<()> {
+        let container = args.ItemContainer()?;
+        let id = container.as_raw() as usize;
+        self.row_presses.borrow_mut().remove(&id);
         if args.InRecycleQueue()? {
             return Ok(());
         }
-        let Some(row) = self
-            .listing
-            .borrow()
-            .as_ref()
-            .and_then(|list| (list.read)(args.ItemIndex().ok()? as usize))
-        else {
+        let index = args.ItemIndex()? as usize;
+        let listing = self.listing.borrow();
+        let Some(listing) = listing.as_ref() else {
             return Ok(());
         };
-        let container = args.ItemContainer()?;
+        let Some(row) = (listing.read)(index) else {
+            return Ok(());
+        };
         let root = container.cast::<IContentControl>()?.ContentTemplateRoot()?;
+        // Listen on the template before ListViewItem handles the press.
+        // Leave selection and capture to the list. Only an outside drag
+        // starts OLE, with no second WinUI data package competing for it.
+        let input = Local::new(Rc::downgrade(self));
+        let revision = listing.revision;
+        let press = root.cast::<IUIElement>()?.PointerPressed(move |_, _| {
+            if super::super::outbound_drag::primary_down()
+                && let Some(input) = input.get().and_then(std::rc::Weak::upgrade)
+            {
+                input.send(Action::PressRow(revision, index));
+            }
+        })?;
+        self.row_presses.borrow_mut().insert(id, press);
         let cells = root.cast::<IPanel>()?.Children()?;
         let name = cells.GetAt(0)?.cast::<IPanel>()?.Children()?;
         name.GetAt(0)?
@@ -711,16 +697,6 @@ impl Session {
             }
         })?);
         let list: IListViewBase = part(shell, "Entries")?;
-        let input = local();
-        events.push(list.DragItemsStarting(move |_, args| {
-            if let Some(args) = args.as_ref() {
-                if let Some(input) = input.get() {
-                    let _ = input.drag(args);
-                } else {
-                    let _ = args.SetCancel(true);
-                }
-            }
-        })?);
         let input = local();
         events.push(list.ContainerContentChanging(move |_, args| {
             if let Some(input) = input.get()
@@ -1066,6 +1042,7 @@ impl Session {
             let selected = listing.selected.clone();
             self.input.syncing.set(true);
             self.input.home.set(false);
+            self.input.row_presses.borrow_mut().clear();
             self.input.listing.replace(Some(listing));
             let list: IListViewBase = part(&self.shell, "Entries")?;
             list.cast::<IItemsControl>()?
