@@ -62,7 +62,7 @@ jobs:
       - name: Build the desktop and stage the same runtime as the installer
         id: build
         run: |
-          cargo +1.100.1 build --locked -p arcforge --target $env:TARGET --features arcforge-platform-windows/native-capture
+          cargo +1.100.1 build --locked -p arcforge --target $env:TARGET --features native-capture
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo +1.100.1 xtask winui-runtime --target $env:TARGET --directory "$env:RUNNER_TEMP/package"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
