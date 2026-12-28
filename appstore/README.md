@@ -35,8 +35,8 @@ have one quiet link about it. No third-party advertising SDK is part of it.
 | [free-listing.json](free-listing.json) | Separate ArcForge Unpacker Free English/Russian copy, precise scope, reviewer draft and screenshot scenes; the signed store candidate is not verified yet |
 | [review-notes.md](review-notes.md) | Reviewer walkthrough and candidate-verification checklist |
 | [screenshots.md](screenshots.md) | Six concrete shots, existing reference scenes and capture requirements |
-| [privacy-policy.md](privacy-policy.md) | Website policy draft with the support-contact and retention decisions identified |
-| [support.md](support.md) | Support-page draft with report instructions and edition-specific help |
+| [privacy-policy.md](privacy-policy.md) | Privacy policy draft for both apps and their support channels |
+| [support.md](support.md) | Email support, public issue reporting and help for both apps |
 | [audit.md](audit.md) | Source-backed privacy, encryption, licensing and claim inventory |
 
 Both listing files are preparation documents, not App Store Connect API payloads.
@@ -52,6 +52,26 @@ the paid app record, profile or listing for the free product. Resolve coexistenc
 containers and settings migration before the first upload. Private app record
 identifiers, SKUs and account statuses are not kept in these drafts.
 
+## Support and privacy links
+
+Both listing drafts use the same proposed GitHub pages. A support request
+can go directly to [ask@stokaro.com](mailto:ask@stokaro.com) without a GitHub
+account. Keep the private App Review contact separate.
+
+| App Store Connect field | Proposed public URL |
+| --- | --- |
+| Support URL | <https://github.com/stokaro/arcforge/blob/main/appstore/support.md> |
+| Privacy Policy URL | <https://github.com/stokaro/arcforge/blob/main/appstore/privacy-policy.md> |
+
+The URLs in `proposed_unverified_urls` describe where to publish. Leave
+`support_url` and `privacy_policy_url` unset until the corresponding page is
+ready on `main` and opens without a GitHub account. The two apps can use the
+same links even if they ship at different times.
+
+The public copy calls the separate app **ArcForge Unpacker**. The current
+development package, Help menu and listing still use **ArcForge Unpacker
+Free**. Reconcile those names when verifying the release build.
+
 ## Before using these materials
 
 1. Complete the shared MAS-only file-access work and each product's explicit
@@ -62,9 +82,10 @@ identifiers, SKUs and account statuses are not kept in these drafts.
    `-dev` version string is not a finished store versioning policy.
 3. Finish the [privacy, encryption and bundled-license review](audit.md). Do not
    infer an encryption exemption from the fact that archive encryption uses AES.
-4. Publish the completed support and privacy pages at the chosen website URLs.
-   Check them without signing in. The proposed `stokaro.com/arcforge/...` paths
-   are suggestions, not verified live pages.
+4. Complete the [privacy review](audit.md#privacy-and-data-flow), confirm the
+   support contact details, replace the policy draft notice with its effective
+   date, and publish the [two pages](#support-and-privacy-links). Check the
+   email links and open each URL in a signed-out browser before using it.
 5. Capture the [six paid-product scenes](screenshots.md) and the separate free
    ZIP/TAR.GZ browsing, extraction and preview scenes in `free-listing.json`
    from their respective candidates. Free screenshots must not show archive

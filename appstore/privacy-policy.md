@@ -1,111 +1,86 @@
-# ArcForge privacy policy — publication draft
-
-**Not yet published or effective.** Complete the bracketed business fields and
-the [privacy audit](audit.md#privacy-and-data-flow) for both builds before
-publishing this text. The proposed address
-`https://stokaro.com/arcforge/privacy` has not been verified as a live policy page.
-
----
-
 # ArcForge privacy policy
 
-Effective date: [PUBLICATION DATE]
+**Draft for review.** This policy is not yet in effect.
 
-ArcForge is provided by V-Media s.r.o. under the Stokaro brand. This policy
-covers the two Mac App Store apps, **ArcForge** and **ArcForge Unpacker Free**,
-and support provided by V-Media.
+This policy covers the Mac App Store editions of **ArcForge** and
+**ArcForge Unpacker** and the [support](support.md) we provide for them.
+V-Media s.r.o. operates Stokaro and is responsible for handling your support
+requests. Contact us at [ask@stokaro.com](mailto:ask@stokaro.com).
 
-## Files and archive operations
+## Files on your Mac
 
-Both apps read, preview and extract archive contents on your Mac. ArcForge
-also creates and edits archives. Unpacker Free opens unencrypted ZIP and
-TAR.GZ files and leaves the source archive unchanged. It does not ask for or
-save archive passwords.
+Both apps open, preview and extract archives on your Mac. ArcForge can also
+create and edit archives. ArcForge Unpacker reads unencrypted ZIP and TAR.GZ
+archives and leaves the original file unchanged.
 
-Use the macOS file panels to choose files and destination folders when the
-app requests access.
+You choose files and destination folders in macOS. The apps process archive
+contents locally. If you save a file in a folder that another service syncs,
+that service can copy the file to its servers. Its own privacy settings apply.
 
-Previews and opening archive members in another application may create temporary
-local copies. In the paid app, ArcForge decrypts an encrypted file locally
-before displaying it or passing it to the application you chose. A temporary
-copy can remain on your Mac for recovery after a crash or an external edit.
-Files you save or extract remain where you put them. If you choose a folder
-synchronized by another service, its synchronization and privacy settings
-apply to the files in it.
+Opening a file in another app or previewing it can create a temporary copy.
+For encrypted entries, ArcForge decrypts that copy on your Mac. The app you
+choose to open the copy can read it. Temporary copies may remain available
+for recovery after a crash or an external edit. You decide when to delete
+the files you save or extract.
 
-## Settings and remembered passwords
+## Settings and passwords
 
-Each app keeps its own settings on your Mac. These may include favorite
-locations and permission to reopen a file or folder after restarting the app.
+Each app keeps its settings on your Mac. These can include recent archives,
+favorites and permission to reopen folders you selected.
 
-In the paid app, remembering archive passwords is optional. When you select
-the password prompt's remember option, ArcForge uses the macOS credential store.
-Choose **Archive > Forget Remembered Password** to remove a saved password or
-**Archive > Forget All Remembered Passwords** to remove all of ArcForge's saved
-passwords. Closing an archive ends the active password session. A password
-you chose to remember remains in the credential store.
+If you choose to remember a password, ArcForge stores it in the macOS
+credential store. Closing an archive ends the active session. A remembered
+password stays in the credential store until you remove it. Choose
+**Archive > Forget Remembered Password** for one archive or
+**Archive > Forget All Remembered Passwords…** for all of ArcForge's saved
+passwords. ArcForge Unpacker does not ask for or store archive passwords.
 
-## No tracking and no network access
+## Network access and Apple services
 
-Neither app contains analytics, advertising, tracking or crash-reporting code.
-The Mac App Store builds have no permission to connect to the network. If you
-turn on sharing crash reports with app developers in macOS, Apple provides
-those reports to us under Apple's terms.
+The Mac App Store builds use App Sandbox without permission to open network
+connections. The apps do not use advertising or analytics to track you.
+Quick Look previews and Finder actions work locally. macOS displays
+completion notifications if you allow them.
 
-Completion notifications, when you allow them, are shown by macOS on your
-Mac. Finder services and the Quick Look preview of ArcForge work on the files
-you select, on your Mac.
+Apple handles App Store purchases, downloads and updates. If you choose to
+share crash reports with developers in macOS, Apple may provide those reports
+to us under its own terms.
 
-## Help and support
+## Help, diagnostics and GitHub
 
-Online Help opens the guide for your app on GitHub in your browser. The page
-address identifies the guide and the source revision of the build when known.
-The link about creating archives in Unpacker Free opens a section of that
-guide. If the app cannot find release notes or notices locally, it opens
-those documents on GitHub too.
+- **Online Help** opens GitHub in your browser. The URL identifies the guide
+  and, when available, the source revision of your build. Missing local
+  release notes or license notices can also open on GitHub.
+- **Help > Report an Issue…** opens a GitHub form. The URL includes the
+  app name, version, edition, operating system and processor architecture.
+  GitHub receives those details when the page opens, even if you leave
+  without submitting a report.
+- **Help > Copy Diagnostics** puts build, system, renderer, archive provider
+  and selected settings information on your clipboard. The app does not send
+  the report. Review it before sharing it.
 
-**Help > Report an Issue…** opens GitHub with the app version, edition,
-operating system and CPU architecture in the issue form address. GitHub
-receives those details when the page opens. A report becomes public only if
-you submit it.
+If you submit a GitHub issue, the report and attachments are public.
+Closing an issue does not erase it. GitHub handles your use of its website
+under the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+Use email for private requests. Never include archive passwords or confidential
+archives in a report.
 
-**Help > Copy Diagnostics** places information about the app, build, system,
-renderer, providers and selected preferences on your clipboard. It does not send the copied
-report. Review it before sharing it.
+## Support email and deletion requests
 
-Information you send for support may include your contact details, the problem
-description and files or diagnostics you choose to provide. Public GitHub issues
-and their attachments are visible to other people. Use the private contact below
-for private support. Do not send archive passwords or confidential archives in
-public issues.
+When you email us, we use your email address and any name, description,
+diagnostics or attachments you send to answer your question and investigate
+the problem. Our email service provider processes messages on our behalf.
 
-We use support information to respond to your request and investigate the issue.
-Support records are retained for [OWNER-CONFIRMED RETENTION PERIOD AND DELETION
-PROCESS]. Support service providers and any international transfer arrangements:
-[OWNER-CONFIRMED DETAILS].
+We keep correspondence for the time needed to handle your request and any
+related contract, and for any period required by law. To request access,
+correction or deletion, email [ask@stokaro.com](mailto:ask@stokaro.com)
+and identify the original request. For a public report, include the issue
+link. Removing an email does not remove a public issue or change files
+on your Mac.
 
-## App Store and other services
-
-Apple handles App Store purchases, downloads and store-delivered updates under
-its own terms and privacy policy. Websites opened from Help, external viewers
-you choose, and any file-synchronization services have their own privacy
-practices. This policy does not describe the separate direct-download website's
-hosting, cookies or access logs.
-
-## Contact and privacy requests
-
-Controller: V-Media s.r.o.
-
-Business contact address: [OWNER-CONFIRMED BUSINESS ADDRESS]
-
-Privacy and private support email: [OWNER-CONFIRMED EMAIL]
-
-Contact us to request information about support records associated with you or
-to request correction or deletion. We will handle applicable rights requests
-under the law that applies to those records. Local archive files remain under
-your control on your Mac.
+You can also write to V-Media s.r.o., Modrého 1104/3, Hloubětín,
+198 00 Praha 9, Czechia.
 
 ## Changes
 
-The effective date above identifies this version. We will update this page when
-the application's data handling or our support practices change.
+We will update this page when the apps or our support practices change.

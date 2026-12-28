@@ -131,7 +131,22 @@ functionality is not to be removed to simplify this review.
 | Report an Issue | `help.rs::issue_url` includes application version, edition, OS and CPU architecture in the GitHub new-issue URL | Treat opening the URL as sending those fields to GitHub, even before the user submits a public issue |
 | Copy Diagnostics | `help.rs::diagnostics` assembles version/build/system/renderer/provider/preferences into the clipboard; implementation omits archive paths and user/computer names | Verify the exact candidate's output and that there is no automatic submission |
 | Telemetry and crash reporting | A targeted source scan of `apps/` and first-party core/UI/macOS code found no `reqwest`, `ureq`, `TcpStream`, `UdpSocket`, analytics or Sentry integration | This limited scan does not establish behavior of every dependency, OS service or future code change; finish the binary/SDK and runtime audit |
-| Support and website | This directory contains drafts only | Confirm contact, actual service providers, retention, website logging and applicable App Privacy treatment of optional support |
+| Support and website | [Support](support.md) offers private email at `ask@stokaro.com` and public GitHub Issues. Both proposed pages are hosted on GitHub. | Verify the contact routes and the treatment of optional support in App Privacy. |
+
+### Support correspondence
+
+The [policy draft](privacy-policy.md) uses the company address and email
+retention criteria in [V-Media's website privacy notice](https://v-media.cz/privacy/).
+That notice covers `v-media.cz`. Before making the app policy effective,
+confirm that the same retention and deletion practices apply to
+`ask@stokaro.com`, including attachments. Verify the email provider, any
+international transfers, and how requests to remove public GitHub content
+are handled. Confirm any additional business details required on the
+[support page](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/).
+Review the policy against each signed app, including the actual purchase
+flow, before using it for that app.
+
+### Help links
 
 In the source after [the Help change](https://github.com/stokaro/arcforge/commit/a062a2eaac025a43067c4ee3e77df455d896f242), the browser routes are
 `github.com/stokaro/arcforge/blob/<revision>/` followed by `docs/zip-browser.md`

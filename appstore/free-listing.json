@@ -28,8 +28,8 @@
   "privacy_policy_url": null,
   "marketing_url": null,
   "proposed_unverified_urls": {
-    "support": "https://stokaro.com/arcforge/support",
-    "privacy_policy": "https://stokaro.com/arcforge/privacy",
+    "support": "https://github.com/stokaro/arcforge/blob/main/appstore/support.md",
+    "privacy_policy": "https://github.com/stokaro/arcforge/blob/main/appstore/privacy-policy.md",
     "marketing": "https://stokaro.com/arcforge/unpacker"
   },
   "app_privacy_answers": null,
