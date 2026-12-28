@@ -1061,6 +1061,8 @@ pub struct ArchiveWorkspace {
     workspace_focus: Option<egui::Id>,
     /// The headings of the drawn menu bar.
     menu_headings: Vec<egui::Id>,
+    #[cfg(any(windows, test))]
+    caption: desktop_menu::Caption,
     native_files_search_focused: bool,
     favorite_places: Vec<FavoritePlace>,
     favorite_label_edit: Option<(usize, String)>,
@@ -1639,6 +1641,8 @@ impl ArchiveWorkspace {
             last_workspace_pane: None,
             workspace_focus: None,
             menu_headings: Vec::new(),
+            #[cfg(any(windows, test))]
+            caption: desktop_menu::Caption::default(),
             native_files_search_focused: false,
             favorite_places: Vec::new(),
             favorite_label_edit: None,

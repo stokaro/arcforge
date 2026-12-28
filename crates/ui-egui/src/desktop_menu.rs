@@ -53,6 +53,42 @@ pub(super) enum DesktopMenuTarget {
 }
 
 #[cfg(any(windows, test))]
+#[derive(Default)]
+pub(super) struct Caption {
+    pub(super) headings: Vec<egui::Rect>,
+    pub(super) active: Option<usize>,
+    alt_down: bool,
+}
+
+#[cfg(any(windows, test))]
+impl Caption {
+    /// Alt alone enters the bar on release. Alt+letter, AltGr, task
+    /// switching and pointer gestures must never focus it afterward.
+    fn alt_released(&mut self, ui: &egui::Ui, available: bool) -> bool {
+        if !available {
+            self.alt_down = false;
+            return false;
+        }
+        let mut activate = false;
+        ui.input(|input| {
+            for event in &input.events {
+                match event {
+                    egui::Event::ModifiersChanged(modifiers) => {
+                        activate |= self.alt_down && modifiers.is_none();
+                        self.alt_down = *modifiers == egui::Modifiers::ALT;
+                    }
+                    egui::Event::Key { pressed: true, .. }
+                    | egui::Event::PointerButton { .. }
+                    | egui::Event::WindowFocused(false) => self.alt_down = false,
+                    _ => {}
+                }
+            }
+        });
+        activate
+    }
+}
+
+#[cfg(any(windows, test))]
 impl DesktopMenuTarget {
     pub(super) fn entries(self, menus: Vec<MenuEntry>) -> Vec<MenuEntry> {
         match self {
@@ -553,6 +589,9 @@ impl ArchiveWorkspace {
         let font = super::typography::regular(12.0 * scale);
         let enabled = !self.inline_filename_review();
         let focused = ui.input(|input| input.focused);
+        let alt = self
+            .caption
+            .alt_released(ui, enabled && focused && self.caption.active.is_none());
         if !focused || ui.input(|input| input.key_pressed(Key::Escape)) {
             self.dismiss_pending_desktop_menu();
         }
@@ -591,13 +630,27 @@ impl ArchiveWorkspace {
                         }
                         ui.spacing_mut().item_spacing.x = 2.0 * scale;
                         ui.add_space(6.0 * scale);
-                        let button = |label: &str| {
-                            Button::new(RichText::new(label).font(font.clone()))
+                        let selection = ui.visuals().selection;
+                        let button = |label: &str, active: bool| {
+                            let mut text = RichText::new(label).font(font.clone());
+                            if active {
+                                text = text.color(selection.stroke.color);
+                            }
+                            let button = Button::new(text)
                                 .min_size(vec2(38.0 * scale, height - 8.0 * scale))
-                                .frame_when_inactive(false)
+                                .frame_when_inactive(active);
+                            if active {
+                                button.fill(selection.bg_fill)
+                            } else {
+                                button
+                            }
                         };
                         if compact {
-                            let response = menu_heading(ui, enabled, button("Menu"));
+                            let response = menu_heading(
+                                ui,
+                                enabled,
+                                button("Menu", self.caption.active.is_some()),
+                            );
                             menu_point.x = response.rect.left();
                             menu_right = response.rect.right();
                             if response.clicked() || opens_focused_heading(ui, &response) {
@@ -609,7 +662,11 @@ impl ArchiveWorkspace {
                                 let MenuEntry::Submenu { title, .. } = entry else {
                                     continue;
                                 };
-                                let response = menu_heading(ui, enabled, button(title.as_str()));
+                                let response = menu_heading(
+                                    ui,
+                                    enabled,
+                                    button(title.as_str(), self.caption.active == Some(index)),
+                                );
                                 menu_right = response.rect.right();
                                 let key =
                                     enabled && opens_with_access_key(ui, heading_access_key(title));
@@ -626,9 +683,32 @@ impl ArchiveWorkspace {
                     },
                 );
                 self.menu_headings = headings.iter().map(|heading| heading.id).collect();
+                self.caption.headings.clear();
+                for (index, heading) in headings.iter().enumerate() {
+                    let mut bounds = heading.rect;
+                    bounds.set_bottom(band.bottom());
+                    self.caption.headings.push(bounds);
+                    let open = self.caption.active == Some(index);
+                    ui.ctx().accesskit_node_builder(heading.id, |node| {
+                        node.set_has_popup(egui::accesskit::HasPopup::Menu);
+                        node.set_expanded(open);
+                    });
+                }
                 if enabled && let Some(first) = headings.first() {
-                    if consume_plain_key(ui, Key::F10) {
-                        first.request_focus();
+                    if consume_plain_key(ui, Key::F10) || alt {
+                        if let Some(current) = headings.iter().find(|heading| heading.has_focus()) {
+                            current.surrender_focus();
+                            restore_menu_keyboard_focus(ui.ctx());
+                        } else {
+                            remember_menu_focus(ui.ctx());
+                            first.request_focus();
+                        }
+                    } else if let Some(current) =
+                        headings.iter().find(|heading| heading.has_focus())
+                        && ui.input(|input| input.key_pressed(Key::Escape))
+                    {
+                        current.surrender_focus();
+                        restore_menu_keyboard_focus(ui.ctx());
                     } else {
                         arrow_to_heading(ui, &headings.iter().collect::<Vec<_>>());
                     }

@@ -11,6 +11,7 @@
 //! `TaskDialogIndirect` does not retain them after it returns.
 
 pub mod archive_folders;
+mod caption_menu;
 mod outbound_drag;
 pub use outbound_drag::{ArchiveDrag, DropCompletion, PreparedDrop, VirtualContent, VirtualFile};
 
@@ -265,6 +266,7 @@ fn open_pending_menu() {
         request.owner,
         &request.items,
         request.point,
+        request.caption,
         #[cfg(feature = "native-capture")]
         request.inspect_open_with.as_deref(),
     );
@@ -556,6 +558,7 @@ fn show_menu(
     owner: OwnerWindow,
     items: &[MenuItem],
     point: (i32, i32),
+    caption: Option<super::CaptionMenu>,
     #[cfg(feature = "native-capture")] inspect_open_with: Option<
         &dyn Fn(super::MenuBitmapEvidence),
     >,
@@ -587,15 +590,19 @@ fn show_menu(
     // SAFETY: `menu` is live and owned here, `hwnd` is the calling thread's
     // window, and TPMPARAMS is optional. With TPM_RETURNCMD the result is
     // the chosen ID, or 0; TPM_NONOTIFY sends no WM_COMMAND to the window.
-    let chosen = unsafe {
-        TrackPopupMenuEx(
-            menu,
-            align | TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,
-            screen.x,
-            screen.y,
-            hwnd,
-            std::ptr::null(),
-        )
+    let chosen = if let Some(caption) = caption {
+        caption_menu::track(hwnd, menu, caption, align)
+    } else {
+        unsafe {
+            TrackPopupMenuEx(
+                menu,
+                align | TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,
+                screen.x,
+                screen.y,
+                hwnd,
+                std::ptr::null(),
+            )
+        }
     };
     if chosen == 0 {
         // 0 is also a dismissed menu, which leaves no error.

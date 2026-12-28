@@ -888,6 +888,8 @@ pub(crate) struct NativeShell {
     /// The choice in the last Win32 context menu, once it closed.
     #[cfg(windows)]
     menu_answer: std::rc::Rc<std::cell::Cell<Option<Option<usize>>>>,
+    #[cfg(windows)]
+    open_heading: std::rc::Rc<std::cell::Cell<Option<usize>>>,
     /// The last appearance applied to Win32 popup menus.
     #[cfg(windows)]
     menu_appearance: Option<arcforge_platform_windows::MenuAppearance>,
@@ -1398,6 +1400,8 @@ impl NativeShell {
         if let Some(choice) = self.menu_answer.take() {
             workspace.answer_context_menu(choice, context);
         }
+        #[cfg(windows)]
+        workspace.set_windows_open_heading(self.open_heading.get());
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         {
             use arcforge_platform_linux::AppearanceChange;
@@ -1974,8 +1978,27 @@ impl NativeShell {
                     use crate::winui_trial::open_menu;
                     #[cfg(not(feature = "winui"))]
                     use arcforge_platform_windows::open_menu;
-                    open_menu(arcforge_platform_windows::MenuRequest {
+                    let caption = workspace.windows_menu_heading().map(|(initial, headings)| {
+                        let active = self.open_heading.clone();
+                        let paint = context.clone();
+                        arcforge_platform_windows::CaptionMenu {
+                            initial,
+                            headings: headings
+                                .iter()
+                                .map(|rect| {
+                                    [rect.left(), rect.top(), rect.right(), rect.bottom()]
+                                        .map(|point| (point * scale).round() as i32)
+                                })
+                                .collect(),
+                            changed: Box::new(move |index| {
+                                active.set(index);
+                                paint.request_repaint();
+                            }),
+                        }
+                    });
+                    let request = arcforge_platform_windows::MenuRequest {
                         owner,
+                        caption,
                         items: windows_menu(&menu.entries, menu.show_shortcuts.then_some(context)),
                         point: (
                             (menu.anchor.x * scale).round() as i32,
@@ -2000,7 +2023,12 @@ impl NativeShell {
                             answer.set(Some(choice));
                             repaint.request_repaint();
                         }),
-                    });
+                    };
+                    if request.caption.is_some() {
+                        arcforge_platform_windows::open_menu(request);
+                    } else {
+                        open_menu(request);
+                    }
                 }
                 None => workspace.answer_context_menu(None, context),
             }
