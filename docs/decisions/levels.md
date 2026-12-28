@@ -75,8 +75,10 @@ and the Shortcuts actions.
 
 The Mac App Store app starts at Free. Only verified StoreKit purchases can
 raise the level, including the transactions StoreKit holds on the Mac offline.
-A launch request waits up to two seconds for that first local result while the
-app remains responsive. Loading prices does not block opening archives. The
+Finder requests stay queued until that first local result arrives. ArcForge
+keeps drawing and accepting input. If StoreKit has not answered ten seconds
+after launch, the queue proceeds at Free. The next verified result still
+updates the level. Loading prices does not block opening archives. The
 desktop never reads its own level back from the extensions' preferences.
 
 ## Alternatives
