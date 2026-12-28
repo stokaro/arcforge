@@ -509,7 +509,8 @@ impl PreviewController {
                 let not_archives = arcforge_core::settings::preview_policy::not_archives();
                 // The system then shows its own view. An offer has no place there (#1161).
                 let level = arcforge_core::level::of_the_app();
-                let excluded = arcforge_core::settings::is_not_archive(&not_archives, &path)
+                let by_settings = arcforge_core::settings::is_not_archive(&not_archives, &path);
+                let excluded = by_settings
                     || arcforge_core::archive::builtin_registry().is_above_level(
                         level,
                         &path,
@@ -522,8 +523,13 @@ impl PreviewController {
                     };
                     let current = preparation_ticket.is_current();
                     if current && excluded {
+                        let reason = if by_settings {
+                            "excluded by settings"
+                        } else {
+                            "above the level"
+                        };
                         log(&format!(
-                            "declining request {}: excluded by settings or above the level",
+                            "declining request {}: {reason}",
                             preparation_ticket.generation()
                         ));
                     }

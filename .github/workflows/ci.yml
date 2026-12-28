@@ -608,7 +608,15 @@ jobs:
           ARCFORGE_CAPTURE_MOUSEPAD: "1"
           ARCFORGE_CAPTURE_ACCESSIBILITY: "1"
           ARCFORGE_CAPTURE_DISPLAY: "Xvfb X11; Openbox; GTK XDG FileChooser portal; Mesa software OpenGL"
-        run: bash scripts/run_linux_gui_capture.sh --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET"
+        run: |
+          set -euo pipefail
+          # The parent directory doubles as the proposed archive name.
+          # Keep the hosted runner's paths and run ID out of the pictures.
+          output="$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET"
+          mkdir -p "$(dirname "$output")"
+          sample="$(mktemp -d /tmp/ArcForge.XXXXXXXX)/Field notes"
+          trap 'if [[ -d "$sample" ]]; then mv "$sample" "$output"; fi' EXIT
+          bash scripts/run_linux_gui_capture.sh --target "$TARGET" --directory "$sample"
       - name: Verify independent archive windows on Linux X11
         if: runner.os == 'Linux' && env.CI_SCREENSHOTS == 'true'
         env:
@@ -844,7 +852,11 @@ jobs:
           ARCFORGE_VERIFY_OUTLINE_SCROLL: "1"
         run: |
           set -euo pipefail
-          output="$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/macos-26-$TARGET"
+          evidence="$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/macos-26-$TARGET"
+          mkdir -p "$(dirname "$evidence")"
+          # The short form displays its folder, including its proposed name.
+          output="$(mktemp -d /tmp/ArcForge.XXXXXXXX)/Field notes"
+          trap 'if [[ -d "$output" ]]; then mv "$output" "$evidence"; fi' EXIT
           cargo xtask gui-capture --target "$TARGET" --directory "$output"
           jq -e '.editor_edit.application == "com.apple.TextEdit"
             and .editor_edit.status == "saved"

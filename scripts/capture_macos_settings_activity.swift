@@ -359,6 +359,10 @@ func shoot(_ name: String, area: CGRect) -> Bool {
 func shoot(_ name: String, window: AXUIElement) throws {
     pause(0.7)
     let frame = try awaitState("\(name): the window has no frame") { bounds(window) }
+    if appStorePurchases && text(window, "AXTitle") == "ArcForge Pro and Ultimate" {
+        // A window-only screenshot also captures the part outside the display.
+        try require(display.contains(frame), "The purchase window extends beyond the display: \(frame) in \(display)")
+    }
     let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
     let number = list.first { entry in
         guard entry[kCGWindowOwnerPID as String] as? Int32 == processIdentifier(),
@@ -4769,6 +4773,7 @@ func captureAppStorePurchases() throws {
     try shoot("04-ultimate-bought", window: levels()!)
     try store("refund \(upgrade)")
     _ = try awaitState("A refund did not arrive while ArcForge ran", timeout: 30) { button("Upgrade to ArcForge Ultimate") }
+    try require(!said("Thank you. You have ArcForge Ultimate."), "The window still confirms a refunded purchase")
     report["refund_arrived_while_running"] = true
 
     // Without a network there are no prices. What was bought stays.
@@ -4795,6 +4800,7 @@ func captureAppStorePurchases() throws {
     try store("approve \(upgrade)")
     _ = try awaitState("The approval did not arrive", timeout: 30) { button("Upgrade to ArcForge Ultimate") == nil ? true : nil }
     try store("approval off")
+    try require(!said("waits for an approval"), "The window still asks for approval after it arrived")
     report["purchase_and_approval_from_elsewhere"] = true
 
     // If Pro is refunded first, a second copy of the non-consumable upgrade

@@ -3548,6 +3548,9 @@ fn an_alert_reaches_the_macos_shell_with_its_details_and_destructive_action() {
 #[test]
 fn the_menu_bar_has_the_commands_of_the_compiled_edition() {
     use arcforge_core::BuildVariant;
+    // This binary test runs without main. Start at the compiled edition's
+    // level before the menu asks the document what it can do.
+    arcforge_core::level::start();
     let mut workspace = ArchiveWorkspace::default();
     workspace.set_managed_windows();
     assert_eq!(workspace.edition().variant, BuildVariant::CURRENT);

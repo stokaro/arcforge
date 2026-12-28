@@ -7,6 +7,27 @@ import SwiftUI
 
 /// Command-W closes this window. The menu command is for the archive behind it.
 private final class LevelsWindow: NSWindow {
+    private var refresh: Task<Void, Never>?
+
+    /// Updates are delivered asynchronously. While the user is looking at
+    /// the offers, also reconcile with StoreKit's local entitlement list.
+    /// This does not start a store sync or ask the user to sign in.
+    func follow(_ store: Store) {
+        refresh?.cancel()
+        refresh = Task { [weak self] in
+            while !Task.isCancelled, self?.isVisible == true {
+                if store.working == nil { await store.refresh() }
+                do { try await Task.sleep(nanoseconds: 10_000_000_000) } catch { return }
+            }
+        }
+    }
+
+    override func close() {
+        refresh?.cancel()
+        refresh = nil
+        super.close()
+    }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let command = event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command
         if command, event.charactersIgnoringModifiers == "w" {
@@ -23,7 +44,7 @@ private final class LevelsWindow: NSWindow {
 
 @MainActor
 enum StoreWindow {
-    private static var window: NSWindow?
+    private static var window: LevelsWindow?
 
     static func show(_ store: Store) {
         if window == nil {
@@ -31,7 +52,11 @@ enum StoreWindow {
             made.title = "ArcForge Pro and Ultimate"
             made.identifier = NSUserInterfaceItemIdentifier("ArcForgeLevels")
             made.isReleasedWhenClosed = false
-            made.contentViewController = NSHostingController(rootView: LevelsView(store: store) { [weak made] in made })
+            let content = NSHostingController(rootView: LevelsView(store: store) { [weak made] in made })
+            made.contentViewController = content
+            // Center the laid-out content. Centering the initial zero-sized
+            // window puts the rightmost purchase button off a small display.
+            made.setContentSize(content.view.fittingSize)
             made.center()
             window = made
         }
@@ -39,6 +64,7 @@ enum StoreWindow {
         if store.prices == .unavailable { Task { await store.loadPrices() } }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+        window?.follow(store)
     }
 }
 

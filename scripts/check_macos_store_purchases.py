@@ -42,11 +42,14 @@ def main() -> int:
         # environment switch or a settings file that could grant a level.
         if not purchases:
             (commands / "seed").write_text("com.stokaro.arcforge.ultimate", encoding="utf-8")
+        # Leave Host.app in Xcode's normal DerivedData. When the test host
+        # lives in a temporary directory, Launch Services cannot find the
+        # bundle to verify an off-device test purchase (SKServiceError 2).
+        # Only the commands and log belong to this temporary directory.
         log = folder / "xcodebuild.log"
         with log.open("wb") as written:
             session = subprocess.Popen(
-                ["xcodebuild", "test", "-project", str(PROJECT), "-scheme", "Host", "-destination", "platform=macOS",
-                 "-derivedDataPath", str(folder / "derived")],
+                ["xcodebuild", "test", "-project", str(PROJECT), "-scheme", "Host", "-destination", "platform=macOS"],
                 stdout=written, stderr=subprocess.STDOUT,
                 env={**os.environ, "TEST_RUNNER_ARCFORGE_TEST_STORE": str(commands)},
             )

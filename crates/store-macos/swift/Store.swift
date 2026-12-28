@@ -159,12 +159,22 @@ final class Store: ObservableObject {
         guard let data = try? encoder.encode(facts) else { return }
         var state = arcforge_store_state()
         String(decoding: data, as: UTF8.self).withCString { arcforge_store_changed($0, &state) }
-        level = Level(rawValue: state.level) ?? .free
-        owned = Level(rawValue: state.owned) ?? .free
-        needsBase = missingBase
-        trialCanStart = state.trial == 1
-        trialEnds = state.trial == 2 ? Date(timeIntervalSince1970: Double(state.trial_until) / 1000) : nil
-        waitForTheEndOfTheTrial()
+        let current = Level(rawValue: state.level) ?? .free
+        let purchasedLevel = Level(rawValue: state.owned) ?? .free
+        let end = state.trial == 2 ? Date(timeIntervalSince1970: Double(state.trial_until) / 1000) : nil
+        // A confirmation or pending approval must not outlive the purchase
+        // it described. Leave focus and trial timing alone on a no-op refresh.
+        if current != level || purchasedLevel != owned || needsBase != missingBase || end != trialEnds {
+            notice = nil
+        }
+        if current != level { level = current }
+        if purchasedLevel != owned { owned = purchasedLevel }
+        if needsBase != missingBase { needsBase = missingBase }
+        if trialCanStart != (state.trial == 1) { trialCanStart = state.trial == 1 }
+        if trialEnds != end {
+            trialEnds = end
+            waitForTheEndOfTheTrial()
+        }
     }
 
     /// The trial also ends while ArcForge runs, and while the Mac sleeps.
