@@ -27,11 +27,21 @@ def dismiss_chooser(process):
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline and process.poll() is None:
         try:
-            if any("ArcForge desktop test" in (window.name or "")
-                   for app in desktop if app for window in app if window):
+            chooser = next((window for app in desktop if app for window in app
+                            if window and "ArcForge desktop test" in (window.name or "")), None)
+            if chooser is not None:
+                # GTK registers its accessible object before Mutter gives
+                # the dialog keyboard focus. A key sent then is lost.
+                if not chooser.getState().contains(pyatspi.STATE_SHOWING):
+                    time.sleep(0.1)
+                    continue
                 print("AT-SPI found the portal chooser", flush=True)
+                time.sleep(0.4)
                 run("xdotool", "key", "Escape")
-                process.wait(timeout=15)
+                try:
+                    process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    continue
                 if process.returncode:
                     raise RuntimeError("portal did not report cancellation")
                 return
