@@ -4514,13 +4514,30 @@ func captureAppStoreFormats() throws {
     func dismiss() throws {
         for _ in 0..<3 where !sheets(archiveWindow()).isEmpty { try press(Key.escape); pause(0.4) }
     }
-    func windows() -> Int { elements(arcforge, "AXWindows").count }
-    /// Close the window of a sample. The last one stays, so that the app runs on.
+    func sampleWindow(_ sample: Sample) -> AXUIElement? {
+        let name = URL(fileURLWithPath: sample.path).lastPathComponent
+        return elements(arcforge, "AXWindows").first {
+            text($0, "AXSubrole") == "AXStandardWindow" && text($0, "AXTitle")?.contains(name) == true
+        }
+    }
+    /// Command-W closes the archive, leaving an empty workspace. To close an
+    /// extra window use its standard close button, just as the title bar does.
     func close(_ sample: Sample) throws {
-        let before = windows()
-        guard before > 1 else { return }
-        try press(Key.w, .maskCommand)
-        _ = try awaitState("The window of \(sample.id) did not close") { windows() < before ? true : nil }
+        guard let window = sampleWindow(sample) else { throw Failure("No window for \(sample.id): \(seen())") }
+        let documents = elements(arcforge, "AXWindows").filter { text($0, "AXSubrole") == "AXStandardWindow" }
+        if documents.count > 1 {
+            guard let button = element(window, "AXCloseButton"),
+                  AXUIElementPerformAction(button, "AXPress" as CFString) == .success
+            else { throw Failure("Could not close the window of \(sample.id)") }
+            _ = try awaitState("The window of \(sample.id) did not close") {
+                elements(arcforge, "AXWindows").contains { CFEqual($0, window) } ? nil : true
+            }
+        } else {
+            try require(focusedWindow().map { CFEqual($0, window) } == true, "Wrong window for \(sample.id)")
+            try press(Key.w, .maskCommand)
+            _ = try awaitState("The archive \(sample.id) did not close") { emptyWorkspace() }
+        }
+        try require(sampleWindow(sample) == nil, "A second window still has \(sample.id)")
     }
     /// Open a sample as Finder does, with ArcForge named. macOS opens no .exe
     /// this way, so those are chosen in the open panel.
@@ -4592,6 +4609,9 @@ func captureAppStoreFormats() throws {
             _ = try awaitState("Cancel did not close the question") { question() == nil ? true : nil }
             try dismiss()
             try require(bytes(sample) == before, "Cancel changed a file")
+            // VPK, ACE and ARJ can show the index from the first file alone.
+            // Reopening an existing document would only focus that window.
+            if sampleWindow(sample) != nil { try close(sample) }
             try open(sample)
             panel = try awaitState("no second question: \(seen())", question)
             try pressButton("Allow", in: panel)
