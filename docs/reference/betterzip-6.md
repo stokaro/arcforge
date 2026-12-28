@@ -1096,8 +1096,9 @@ requests Per-Monitor V2 before the first window opens so WinUI and secondary
 dialogs can use the scale of their own display.
 
 The [runtime manifest](../../release/windows/winui.json) pins SDK 2.7.2.
-The two portable staging runs each produced 27 runtime files and two notices,
-48,087,882 bytes on x64 and 54,722,778 bytes on ARM64. The MSI uses the
+The two portable staging runs each produced 27 runtime files, the SDK
+license and notice, and the proposed Windows terms. These 30 files total
+48,089,400 bytes on x64 and 54,724,296 bytes on ARM64. The MSI uses the
 same payload. The [release contract](../release.md#windows-app-sdk) covers
 updates and the [third-party notices](../../THIRD_PARTY_NOTICES.md) cover
 redistribution. The Windows platform crate owns SDK calls, the checked-in

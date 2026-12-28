@@ -101,6 +101,17 @@ def run(application, output, source):
         assert len(found) <= 1, f"New Archive is not alone: {found}"
         return next((window for window, title in found.items() if title == TITLE), None)
 
+    def button_box(title, minimum_height=1):
+        try:
+            control = named(title, "push button")
+            if control is not None:
+                box = control.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+                if box.height >= minimum_height and box.width > 0:
+                    return box
+        except GLib.Error:
+            # The zoom step can replace the accessibility tree.
+            return None
+
     def type_into(label, text):
         def bounds():
             field = named(label, "entry") or named(label, "text")
@@ -124,6 +135,25 @@ def run(application, output, source):
         time.sleep(1)
         assert windows() == {window: TITLE}
         capture(output, "01-only-new-archive")
+        passed()
+
+        step("Increase the text size without hiding More Options or Create")
+        before = wait("the height of More Options", lambda: button_box("More Options")).height
+        for _ in range(5):
+            keys("ctrl+equal")
+            time.sleep(0.2)
+        more = wait("a larger More Options button", lambda: button_box("More Options", before * 1.35))
+        create = wait("Create at the larger text size", lambda: button_box("Create"))
+        report["more_options_heights"] = [before, more.height]
+        capture(output, "01b-larger-text")
+        geometry = dict(line.split("=", 1) for line in xdotool("getwindowgeometry", "--shell", window).splitlines())
+        x, y, width, height = (int(geometry[key]) for key in ("X", "Y", "WIDTH", "HEIGHT"))
+        for box in (more, create):
+            assert x <= box.x and box.x + box.width <= x + width, "A button extends past the window horizontally"
+            assert y <= box.y and box.y + box.height <= y + height, "A button extends past the window vertically"
+        assert more.x + more.width <= create.x, "More Options overlaps Create"
+        keys("ctrl+0")
+        wait("the original size", lambda: (box := button_box("More Options")) and box.height == before)
         passed()
 
         step("Return in the field Name creates with the typed name, in the same window")

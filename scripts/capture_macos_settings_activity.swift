@@ -254,7 +254,7 @@ enum Key {
     static let tab: CGKeyCode = 48, space: CGKeyCode = 49, enter: CGKeyCode = 36, escape: CGKeyCode = 53
     static let up: CGKeyCode = 126, down: CGKeyCode = 125, left: CGKeyCode = 123, right: CGKeyCode = 124
     static let comma: CGKeyCode = 43, period: CGKeyCode = 47, zero: CGKeyCode = 29
-    static let one: CGKeyCode = 18, f2: CGKeyCode = 120
+    static let one: CGKeyCode = 18, f2: CGKeyCode = 120, equals: CGKeyCode = 24
     static let f: CGKeyCode = 3, g: CGKeyCode = 5, o: CGKeyCode = 31, q: CGKeyCode = 12, r: CGKeyCode = 15, t: CGKeyCode = 17
     static let a: CGKeyCode = 0, v: CGKeyCode = 9, w: CGKeyCode = 13, s: CGKeyCode = 1, n: CGKeyCode = 45, z: CGKeyCode = 6, c: CGKeyCode = 8
 }
@@ -1750,6 +1750,38 @@ func captureUnpackerEmptyWindow() throws {
                 "The empty window offers \(offered)")
 }
 
+/// Increase the content size with the same shortcut a user has. The display
+/// backing scale stays unchanged. Require both the link and Open to fit.
+func captureUnpackerZoom() throws {
+    guard let window = archiveWindow(), let area = bounds(window) else {
+        throw Failure("No empty window for the larger text check")
+    }
+    func linkFrame() -> CGRect? {
+        descendants(window).first { role($0) == "AXLink" }.flatMap(bounds)
+    }
+    let initial = try awaitState("The link has no bounds", linkFrame)
+    for _ in 0..<6 {
+        try press(Key.equals, .maskCommand)
+        pause(0.25)
+    }
+    let enlarged = try awaitState("The link did not grow from \(initial)") {
+        linkFrame().flatMap { $0.height >= initial.height * 1.4 ? $0 : nil }
+    }
+    try checkUnpackerLink(window)
+    guard let open = descendants(window).first(where: {
+        role($0) == "AXButton" && label($0) == "Open Archive…"
+    }).flatMap(bounds), area.contains(open), area.contains(enlarged), open.maxY < enlarged.minY else {
+        throw Failure("The larger link or Open button does not fit in the empty window")
+    }
+    record("increased content size", keys: "Command-= six times",
+           ["link_height_before": initial.height, "link_height_after": enlarged.height])
+    try shoot("02-larger-text", window: window)
+    try press(Key.zero, .maskCommand)
+    _ = try awaitState("The original link size did not return") {
+        linkFrame().flatMap { abs($0.height - initial.height) < 1 ? true : nil }
+    }
+}
+
 func captureUnpackerWindow() throws {
     pause(2)
     try press(Key.down)
@@ -2110,6 +2142,7 @@ func captureUnpacker() {
             stage("empty window with increased contrast") {
                 try require(increased, "Increase Contrast was off")
                 try captureUnpackerEmptyWindow()
+                try captureUnpackerZoom()
             }
             quit()
             write()
