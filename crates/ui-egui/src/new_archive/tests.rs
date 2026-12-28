@@ -1611,13 +1611,35 @@ fn a_place_without_room_for_a_wim_in_parts_is_named_with_the_folder() {
     window.choose(Step::Parts, key::PARTS, "Several parts");
     window.settle();
     let note = window.row(Step::Save, key::ROOM).label;
-    assert!(note.contains("free"), "{note}");
-    // Create says the same, once, on the same page.
+    // Create measures the volume again. Concurrent writers can change
+    // the available space between the preview and the final check.
+    fn reason(message: &str) -> &str {
+        let (available, rest) = message
+            .strip_prefix("The destination has ")
+            .and_then(|text| text.split_once(" free, and writing "))
+            .unwrap_or_else(|| panic!("missing space warning: {message}"));
+        let (amount, unit) = available.split_once(' ').unwrap();
+        assert!(
+            amount
+                .parse::<f64>()
+                .is_ok_and(|value| value.is_finite() && value >= 0.0)
+        );
+        assert!(matches!(
+            unit,
+            "bytes" | "KiB" | "MiB" | "GiB" | "TiB" | "PiB"
+        ));
+        assert!(rest.ends_with("ArcForge keeps free; nothing was written."));
+        rest
+    }
     window.create();
     let form = window.form();
     assert_eq!(form.page, window.page_of(Step::Save));
-    assert_eq!(window.row(Step::Save, key::PROBLEM).label, note);
+    let problem = window.row(Step::Save, key::PROBLEM).label;
+    assert_eq!(reason(&problem), reason(&note));
     assert!(window.find(Step::Save, key::ROOM).is_none());
+    let mut entries = std::fs::read_dir(window.folder.path()).unwrap();
+    assert_eq!(entries.next().unwrap().unwrap().file_name(), "Film");
+    assert!(entries.next().is_none(), "Create left an output or stage");
     // Nothing looks into the folder for a format without such a reason.
     window.kind("ZIP");
     window.settle();
