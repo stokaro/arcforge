@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output,
-    [ValidateSet('Menu', 'Forms', 'Preview', 'Drop', 'DragOut', 'Documents', 'Settings', 'Edit', 'Create', 'Contrast', 'Fallback', 'Unlock', 'DarkEdit')]
+    [ValidateSet('Menu', 'Forms', 'Preview', 'Drop', 'DragOut', 'Documents', 'Settings', 'Edit', 'Create', 'Contrast', 'Fallback', 'Unlock', 'LargeText', 'DarkEdit')]
     [string]$Scene = 'Menu'
 )
 . "$PSScriptRoot/windows_desktop_input.ps1"
@@ -143,6 +143,10 @@ try {
     }
     $app.Refresh()
     $details['workingSetBytes'] = $app.WorkingSet64
+    if ($Scene -in @('Menu', 'LargeText')) {
+        $cell = Wait-For 'the name text of the first file' { Find-Named $window 'Agenda.txt' }
+        $details['nameHeight'] = $cell.Current.BoundingRectangle.Height
+    }
     $details['privateBytes'] = $app.PrivateMemorySize64
     $details['launchToRowsMs'] = [int]$startup.Elapsed.TotalMilliseconds
     $details | ConvertTo-Json -Depth 4 | Set-Content "$Output/workspace.json"
@@ -226,7 +230,15 @@ try {
         Click-Control $window 'Size'
         $null = Wait-For 'the archive after sorting' { Find-NamesContaining $window 'Itinerary.txt' }
     }
-    if ($Scene -eq 'Forms') {
+    if ($Scene -eq 'LargeText') {
+        $baseline = Get-Content -Raw -LiteralPath (Join-Path (Split-Path $Output) 'Menu/workspace.json') | ConvertFrom-Json
+        $details['standardNameHeight'] = $baseline.nameHeight
+        if ($details.dpi -ne $baseline.dpi -or $baseline.nameHeight -le 0 -or
+            $details.nameHeight -le $baseline.nameHeight) {
+            throw 'The name text did not grow at the same display DPI.'
+        }
+    }
+    if ($Scene -in @('Forms', 'LargeText')) {
         Send-Chord $app.Id 'Ctrl+N'
         $form = Wait-For 'the short New Archive form' {
             $handle = [ArcForgeDesktop]::GetForegroundWindow()
@@ -255,7 +267,7 @@ try {
             [ArcForgeDesktop]::GetForegroundWindow() -eq $window
         }
         # Use the actual Shell picker and cancel without writing a file.
-        $destination = (New-Item -ItemType Directory -Path "$env:SystemDrive/Field notes").FullName
+        $destination = (New-Item -ItemType Directory -Path "$env:SystemDrive/Field notes $Scene").FullName
         Click-Control $window 'Extract'
         $picker = Wait-For 'the extraction folder picker' {
             $handle = [ArcForgeDesktop]::Find($app.Id, 'Choose a folder for extraction', $true)
