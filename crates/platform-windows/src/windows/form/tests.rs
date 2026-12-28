@@ -2241,6 +2241,7 @@ fn form_layout_holds_at_every_scale_and_size() {
             ("long", long_settings()),
             ("sorted", sortable()),
             ("assistant", assistant::on(0)),
+            ("short New archive", assistant::short_form()),
         ] {
             for page in 0..form.pages.len() {
                 form.page = page;

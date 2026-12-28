@@ -66,12 +66,17 @@ impl Session<'_> {
     pub(super) fn refresh_steps(&self, form: &Form, page: usize) -> bool {
         let steps = &self.steps;
         let is_on = form.assistant.is_some();
-        let controls = [&steps.question, &steps.status, &steps.back, &steps.next];
+        let full = is_on && form.brief().is_none();
+        let controls = [
+            (steps.question.get(), full),
+            (steps.status.get(), is_on),
+            (steps.back.get(), is_on),
+            (steps.next.get(), full),
+        ];
         let mut moves = false;
-        for control in controls {
-            let show = is_on && (control.get() != steps.next.get() || form.brief().is_none());
-            moves |= control.get().is_shown() != show;
-            control.get().show(show);
+        for (control, show) in controls {
+            moves |= control.is_shown() != show;
+            control.show(show);
         }
         let Some(assistant) = &form.assistant else {
             return moves;

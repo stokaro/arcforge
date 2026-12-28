@@ -274,6 +274,49 @@ public static class ArcForgeMonitors
         return samples;
     }
 
+    [DllImport("user32.dll", SetLastError = true)] static extern bool SetCursorPos(int x, int y);
+
+    // Sample the part of the toolbar that both native popups cover. Looking
+    // up the popup by name alone misses any intervening blank frames.
+    public static int[] Toolbar(int x, int y, int dpi)
+    {
+        int width = 140 * dpi / 96, height = 28 * dpi / 96;
+        using var bitmap = new Bitmap(width, height);
+        using var graphics = Graphics.FromImage(bitmap);
+        graphics.CopyFromScreen(new Point(x, y), Point.Empty, bitmap.Size);
+        var sample = new int[40 * 8];
+        for (int i = 0; i < sample.Length; i++)
+            sample[i] = bitmap.GetPixel(i % 40 * width / 40, i / 40 * height / 8).ToArgb();
+        return sample;
+    }
+
+    public static int[] SwitchMenu(int x, int y, int dpi, int[] toolbar, int toX, int toY)
+    {
+        int Matches()
+        {
+            var pixels = Toolbar(x, y, dpi);
+            int same = 0;
+            for (int i = 0; i < pixels.Length; i++)
+                if (pixels[i] == toolbar[i]) same++;
+            return same;
+        }
+        DwmFlush();
+        int covered = Matches();
+        if (covered >= toolbar.Length * 0.9)
+            throw new InvalidOperationException("The first menu did not cover the toolbar sample.");
+        if (!SetCursorPos(toX, toY)) throw new Win32Exception(Marshal.GetLastWin32Error());
+        int run = 0, longest = 0, count = 0;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        do {
+            DwmFlush();
+            int same = Matches();
+            run = same >= toolbar.Length * 0.95 ? run + 1 : 0;
+            longest = Math.Max(longest, run);
+            count++;
+        } while (clock.ElapsedMilliseconds < 250 && count < 60);
+        return new[] { longest, count, (int)clock.ElapsedMilliseconds };
+    }
+
     public static int[] CaptureArea(int[] area, string file)
     {
         DwmFlush();
@@ -640,9 +683,30 @@ try {
             $file = Get-FileHeading $workspace
             $edit = (Find-Typed $workspace 'Edit' ([System.Windows.Automation.ControlType]::Button)).Current.BoundingRectangle
             if (-not $edit.Width) { throw 'Edit is missing from the title bar.' }
+            $x = [int]($edit.Right + 4)
+            $y = [int]($edit.Bottom + 9 * $dpi / 96)
+            $samples = [Collections.Generic.List[object]]::new()
+            if ($step -ne 'edge') { $toolbar = [ArcForgeMonitors]::Toolbar($x, $y, $dpi) }
             [ArcForgeDesktop]::ClickAt($workspace, [int]($file[0] + $file[2]/2), [int]($file[1] + $file[3]/2))
             $null = Wait-For 'File commands' { [ArcForgeDesktop]::PopupContains($app.Id, 'Open archive') } 5
-            [ArcForgeDesktop]::MovePointer([int]($edit.Left + $edit.Width/2), [int]($edit.Top + $edit.Height/2))
+            if ($step -eq 'edge') {
+                [ArcForgeDesktop]::MovePointer([int]($edit.Left + $edit.Width/2), [int]($edit.Top + $edit.Height/2))
+            } else {
+                foreach ($toEdit in @($true, $false, $true)) {
+                    if ($toEdit) {
+                        $toX = [int]($edit.Left + $edit.Width/2)
+                        $toY = [int]($edit.Top + $edit.Height/2)
+                        $label = 'Undo'
+                    } else {
+                        $toX = [int]($file[0] + $file[2]/2)
+                        $toY = [int]($file[1] + $file[3]/2)
+                        $label = 'Open archive'
+                    }
+                    $gap, $count, $ms = [ArcForgeMonitors]::SwitchMenu($x, $y, $dpi, $toolbar, $toX, $toY)
+                    $samples.Add(@{ exposed_frames = $gap; samples = $count; elapsed_ms = $ms })
+                    $null = Wait-For $label { [ArcForgeDesktop]::PopupContains($app.Id, $label) } 5
+                }
+            }
             $popup = Wait-For 'Edit commands' {
                 $menus = [ArcForgeMonitors]::Popups($app.Id)
                 if ($menus.Count -eq 1 -and [ArcForgeDesktop]::PopupContains($app.Id, 'Undo')) { $menus[0] }
@@ -654,7 +718,7 @@ try {
                 Add-Problem "Edit at $step has the wrong scale or falls outside the work area."
             }
             $shot = if ($step -ne 'edge') { Save-Window $workspace "edit-$step" }
-            Add-Step $step ([ordered]@{ window = Describe-Window $workspace; popup = $popup; frame = $shot })
+            Add-Step $step ([ordered]@{ window = Describe-Window $workspace; popup = $popup; frame = $shot; switches = $samples })
             Send-Chord $app.Id 'Escape'
             $null = Wait-For 'Edit to close' { [ArcForgeDesktop]::Popups($app.Id).Count -eq 0 } 5
         }

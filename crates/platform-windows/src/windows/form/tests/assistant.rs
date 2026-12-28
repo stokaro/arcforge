@@ -647,19 +647,48 @@ fn form_escape_leaves_an_assistant() {
     assert_eq!(shown.only(), FormEvent::Closed);
 }
 
-#[test]
-fn short_form_starts_with_the_name_and_goes_to_the_steps() {
+pub(super) fn short_form() -> Form {
     let mut form = on(0);
     form.pages = vec![form.pages.remove(5)];
-    form.assistant.as_mut().unwrap().brief = Some(arcforge_form::Brief {
+    let rows = &mut form.pages[0].rows;
+    rows.truncate(2);
+    rows.insert(
+        0,
+        row(
+            FILES,
+            "",
+            "",
+            Value::Button {
+                title: "3 files, 7.2 MB".into(),
+            },
+        ),
+    );
+    rows.push(row(
+        PURPOSE,
+        "What is the archive for?",
+        "ZIP. Every computer and phone opens it.",
+        Value::Choice {
+            options: vec!["Send it to anyone".into(), "As small as possible".into()],
+            selected: 0,
+        },
+    ));
+    rows.push(row(PASSWORD, "Password", "", Value::Toggle(false)));
+    let assistant = form.assistant.as_mut().unwrap();
+    assistant.status.clear();
+    assistant.brief = Some(arcforge_form::Brief {
         shown: true,
         focus: NAME,
         notice: "Also set: parts of 25 MB.".into(),
         more: "More options".into(),
         fewer: "Fewer options".into(),
     });
-    let short = form.clone();
-    let shown = Shown::new(form);
+    form
+}
+
+#[test]
+fn short_form_starts_with_the_name_and_goes_to_the_steps() {
+    let short = short_form();
+    let shown = Shown::new(short.clone());
     assert!(!visible(shown.item(PAGES)));
     let compact = super::client(shown.dialog);
     assert!(!visible(shown.item(NEXT)));
@@ -681,6 +710,8 @@ fn short_form_starts_with_the_name_and_goes_to_the_steps() {
     press(&shown, shown.item(BACK));
     assert_eq!(shown.only(), FormEvent::Detail(false));
     shown.update(&short);
+    super::check_layout(&shown, "back from Files");
+    assert!(!visible(shown.item(NEXT)));
     let again = super::client(shown.dialog);
     assert_eq!((again.right, again.bottom), (compact.right, compact.bottom));
     assert_eq!(text(shown.focused()), "Photos.zip");

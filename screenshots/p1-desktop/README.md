@@ -276,3 +276,48 @@ stay in a separate right column. It opened above the heading near the
 bottom edge at 144 DPI, entirely inside the working area. The four
 monitor steps passed. The separate Narrator step in this job could
 not read the edit value through UI Automation.
+
+### Keyboard and Extract
+
+The [ARM64](https://github.com/stokaro/arcforge/actions/runs/52373782993/job/161996485459)
+and [x64](https://github.com/stokaro/arcforge/actions/runs/52373782993/job/161996485473)
+document replays at `557de3233` passed all 19 steps, including standalone
+Alt, F10, Alt+F, both arrows, Escape and wrapping from File through Help
+to Archive. The [display replay](https://github.com/stokaro/arcforge/actions/runs/52373784573/job/161996481237)
+passed at both scales on merge `18098d3d6`.
+
+To reproduce the two frames below, run the
+[document replay](../../scripts/check_windows_document_windows.ps1) with
+the debug build. It chooses Extract all from Archive for South archive.zip,
+selects the empty Extract here directory, expands More options, collapses
+the dialog and cancels. The directory stayed empty. Both pictures are
+from the Windows 11 ARM64 run (25H2, build 26200.10251, 1024 × 768,
+100%, light) and include the native frame.
+
+| Extract, 601 × 298 | More options, 601 × 420 |
+| --- | --- |
+| ![New folder and destination above Extract](forms-windows/03-extract.png) | ![The same destination and name with scope and limits](forms-windows/04-extract-options.png) |
+
+The name and placement stay on the same baselines. The warning wraps
+without clipping in both views. The extra rows and limits move the action
+buttons down without changing their order.
+
+### New archive with Narrator
+
+The [Narrator run](https://github.com/stokaro/arcforge/actions/runs/52376016201/job/162004114055)
+used merge `b0ec7321c` of `1193d49b0` on Windows Server 2025 x64
+(24H2, build 26100.34034, 1024 × 768, 100%, light). Run the
+[speech check](../../scripts/check_windows_narrator_reading.ps1) with
+`ARCFORGE_NARRATOR_NEW_ARCHIVE=1`. It opens Field notes.txt with
+`--compress`, reports the focused Edit, tabs to More options and presses
+Space. The speech recap included the name, its value and the button role.
+
+| New archive, 632 × 366 | Files, 842 × 613 |
+| --- | --- |
+| ![Name selected with Password off and Create ready](forms-windows/01-new.png) | ![Six pages with the original file selected](forms-windows/02-new-options.png) |
+
+Both frames include the system caption and the blue Narrator cursor.
+In the second frame the cursor outline is still moving to the relocated
+button. The row labels and file details fit, and the exposed space next
+to the list is clear. On `557de3233` this space still contained part of
+the previous name and folder. The replay now checks that strip of pixels.
