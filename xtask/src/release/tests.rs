@@ -60,7 +60,6 @@ fn fixture_root(path: &Path) -> Result<()> {
     ] {
         fs::write(path.join(filename), format!("fixture {filename}\n"))?;
     }
-    crate::winui::fixtures::write_source(path)?;
     for target in ["apple", "linux", "windows"] {
         for variant in [Variant::Full, Variant::UnpackerFree] {
             for (source, _) in crate::package::application_icon_files(target, variant) {
@@ -194,7 +193,6 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         serde_json::to_vec(&json!({"target": target.target}))?,
     )?;
     fs::write(staging.0.join("DEVELOPMENT-BUNDLE.txt"), b"fixture")?;
-    crate::winui::fixtures::write_runtime(root, &target.target, &staging.0)?;
     for (source, destination) in
         crate::package::application_icon_files(&target.target, target.variant)
     {

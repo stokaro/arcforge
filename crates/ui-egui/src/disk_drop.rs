@@ -85,8 +85,7 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// Recheck a pending drop after the document worker publishes its result.
-    pub fn resume_disk_drop(&mut self, context: &egui::Context) {
+    pub(super) fn resume_disk_drop(&mut self, context: &egui::Context) {
         if self.deferred_disk_drop.is_some()
             && !self.blocks_selection
             && self.workspace_idle()

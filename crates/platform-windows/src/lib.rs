@@ -5,8 +5,6 @@
 
 #[cfg(any(windows, test))]
 mod archive_icons;
-#[cfg(any(test, all(windows, feature = "winui")))]
-mod dialog_label;
 #[cfg(any(windows, test))]
 mod form_sync;
 #[cfg(any(windows, test))]
@@ -41,9 +39,10 @@ pub use windows::{
     ExtractionConflictForm, ExtractionConflictRow, ExtractionConflictUpdate, ExtractionForm,
     ExtractionFormChange, ExtractionFormEvent, ExtractionFormExit, ExtractionPolicyControl,
     ExtractionProgressEvent, ExtractionProgressForm, FormWindow, PreparedDrop, SessionEnd,
-    VirtualContent, VirtualFile, WindowSpace, attach_command_line_console, file_type_icon,
-    open_path, reduce_motion, show_extraction_conflicts, show_extraction_form,
-    show_extraction_progress, system_contrast_colors, system_frame_moving, window_space,
+    TitleBar, TitleBarMetrics, VirtualContent, VirtualFile, WindowSpace,
+    attach_command_line_console, file_type_icon, open_path, reduce_motion,
+    show_extraction_conflicts, show_extraction_form, show_extraction_progress,
+    system_contrast_colors, system_frame_moving, window_space,
 };
 
 /// Text in the path entry when the native dialog closes.
@@ -791,94 +790,6 @@ impl std::fmt::Debug for PasswordReply {
     }
 }
 
-/// XAML can consume the release while OLE is tracking a drag. Wait for
-/// two idle ticks with the button up on the same thread-local capture.
-/// A native release normally ends the modal loop before the second tick.
-#[cfg(any(windows, test))]
-#[derive(Clone, Copy, Default)]
-enum DragRelease {
-    #[default]
-    Waiting,
-    Held(isize, Option<[i32; 2]>),
-    Up(isize),
-    Done,
-}
-
-#[cfg(any(windows, test))]
-impl DragRelease {
-    fn moved(&mut self, capture: isize, point: [i32; 2]) -> bool {
-        let Self::Held(window, last) = self else {
-            return false;
-        };
-        *window == capture && last.replace(point) != Some(point)
-    }
-
-    fn sample(&mut self, capture: Option<isize>, down: bool, escape: bool) -> bool {
-        let previous = *self;
-        *self = Self::Done;
-        if escape {
-            return false;
-        }
-        match (previous, capture, down) {
-            (Self::Waiting, Some(window), true) => *self = Self::Held(window, None),
-            (Self::Waiting, None, true) => *self = Self::Waiting,
-            (Self::Held(old, _), Some(window), true) if old == window => *self = previous,
-            (Self::Held(old, _), Some(window), false) if old == window => *self = Self::Up(window),
-            (Self::Up(old), Some(window), false) if old == window => return true,
-            _ => {}
-        }
-        false
-    }
-}
-
-/// The two-column form needs room for the name and password switch at
-/// 150% text size. On a smaller desktop the body scrolls above the buttons.
-#[cfg(any(test, all(windows, feature = "winui")))]
-fn assistant_bounds(owner: [i32; 4], work: [i32; 4], dpi: u32) -> [i32; 4] {
-    use password_dialog::{Frame, centered};
-
-    let frame = |[x, y, width, height]: [i32; 4]| Frame {
-        x,
-        y,
-        width,
-        height,
-    };
-    let pixels = |dips: u32| (dips * dpi.clamp(96, 768) / 96) as i32;
-    let width = pixels(784).min(work[2]);
-    let height = pixels(608).min(work[3]);
-    let (x, y) = centered(
-        frame([0, 0, width, height]),
-        Some(frame(owner)),
-        frame(work),
-    );
-    [x, y, width, height]
-}
-
-/// Closing may race a job cancellation between the button and the next
-/// dispatcher tick. A canceled question must never sample either control.
-#[cfg(any(test, all(windows, feature = "winui")))]
-fn unlock_reply(
-    answer: Answer,
-    close_requested: Option<&std::sync::atomic::AtomicBool>,
-    read: impl FnOnce() -> Result<(String, bool), String>,
-) -> PasswordReply {
-    if close_requested.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Acquire)) {
-        return PasswordReply::Cancel;
-    }
-    match answer {
-        Answer::Button(0) => match read() {
-            Ok((password, remember)) => PasswordReply::Typed {
-                password,
-                confirmation: None,
-                remember,
-            },
-            Err(reason) => PasswordReply::Unavailable(reason),
-        },
-        Answer::Unavailable(reason) => PasswordReply::Unavailable(reason),
-        _ => PasswordReply::Cancel,
-    }
-}
-
 /// Ask for a password in a dialog modal to `owner`, centered on it, and
 /// wait for the answer. The focus starts in the password field; Enter
 /// chooses `accept` and Escape `cancel`. Blocks the calling thread in the
@@ -910,94 +821,6 @@ pub fn ask_password(owner: Option<OwnerWindow>, prompt: &PasswordPrompt<'_>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_a_new_position_on_the_same_held_capture_updates_the_drop_target() {
-        let mut drag = DragRelease::default();
-        assert!(!drag.moved(10, [12, 4]));
-        assert!(!drag.sample(Some(10), true, false));
-        assert!(drag.moved(10, [12, 4]));
-        assert!(!drag.sample(Some(10), true, false));
-        assert!(!drag.moved(10, [12, 4]));
-        assert!(!drag.moved(11, [13, 4]));
-        assert!(drag.moved(10, [-40, 4]));
-        assert!(!drag.sample(Some(10), false, false));
-        assert!(!drag.moved(10, [-41, 5]));
-        assert!(drag.sample(Some(10), false, false));
-        assert!(!drag.moved(10, [-42, 6]));
-    }
-
-    #[test]
-    fn only_a_confirmed_release_reaches_the_same_ole_capture_once() {
-        let mut drag = DragRelease::default();
-        for _ in 0..5 {
-            assert!(!drag.sample(Some(10), true, false));
-        }
-        assert!(!drag.sample(Some(10), false, false));
-        assert!(drag.sample(Some(10), false, false));
-        assert!(!drag.sample(Some(10), false, false));
-        assert!(!drag.sample(Some(10), true, false));
-        assert!(!drag.sample(Some(10), false, false));
-        assert!(!drag.sample(Some(10), false, false));
-    }
-
-    #[test]
-    fn a_drag_that_missed_the_press_cannot_consume_the_next_one() {
-        let mut drag = DragRelease::default();
-        for down in [false, true, false, false] {
-            assert!(!drag.sample(Some(10), down, false));
-        }
-    }
-
-    #[test]
-    fn escape_lost_capture_or_a_new_press_cannot_finish_a_previous_drag() {
-        for (window, down, escape) in [
-            (Some(10), false, true),
-            (None, false, false),
-            (Some(11), false, false),
-            (Some(10), true, false),
-        ] {
-            let mut drag = DragRelease::default();
-            assert!(!drag.sample(None, true, false));
-            assert!(!drag.sample(Some(10), true, false));
-            assert!(!drag.sample(Some(10), false, false));
-            assert!(!drag.sample(window, down, escape));
-            assert!(!drag.sample(Some(10), false, false));
-            assert!(!drag.sample(Some(10), false, false));
-        }
-    }
-
-    #[test]
-    fn new_archive_has_room_for_larger_text_on_the_owners_monitor() {
-        let work = [-1024, 0, 1024, 720];
-        let owner = [-1000, 25, 754, 512];
-        let [left, top, width, height] = assistant_bounds(owner, work, 96);
-        assert!(height >= 590 && width >= 760);
-        assert!(left >= -1024 && left + width <= 0);
-        assert!(top >= 0 && top + height <= 720);
-        assert_eq!(assistant_bounds(owner, work, 144), work);
-        let full = [0, 0, 1920, 1080];
-        let [left, top, width, height] = assistant_bounds(full, full, 144);
-        assert_eq!(width + 2 * left, 1920);
-        assert_eq!(height + 2 * top, 1080);
-    }
-
-    #[test]
-    fn closing_an_unlock_question_does_not_read_the_field_or_remember_choice() {
-        let canceled = std::sync::atomic::AtomicBool::new(true);
-        for (answer, request) in [
-            (Answer::Cancel, None),
-            (Answer::Button(1), None),
-            (Answer::Button(0), Some(&canceled)),
-        ] {
-            let reply = unlock_reply(answer, request, || panic!("read after dismissal"));
-            assert!(matches!(reply, PasswordReply::Cancel));
-        }
-        let reply = unlock_reply(Answer::Button(0), None, || Ok(("example".into(), true)));
-        assert!(
-            matches!(reply, PasswordReply::Typed { password, confirmation: None, remember: true } if password == "example")
-        );
-    }
 
     #[test]
     fn password_reply_debug_hides_the_typed_text() {

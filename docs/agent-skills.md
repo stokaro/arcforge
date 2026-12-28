@@ -17,8 +17,6 @@ The canonical instruction files are `.agents/skills/<name>/SKILL.md`. Codex supp
 | `arcforge-design-ux` | Interface layout, UX code, dialogs, input, visual changes, or screenshot review | BetterZip 6 fidelity, attributed OpenZip fallback, state coverage, and actual native screenshots |
 | `arcforge-ci` | A specified PR/commit has failing, missing, or incomplete CI checks | Revision-bound diagnosis, focused correction, and exact remote-check status |
 
-The design skill follows the [Windows workspace decision](reference/betterzip-6.md#windows-workspace) for #843. The Windows compatibility shell and the packaged WinUI window need separate evidence.
-
 Use normal task requests, or explicitly invoke a project skill: `$arcforge-debug` in Codex, `/arcforge-debug` in Claude Code. An agent without native skill discovery can follow the links in [AGENTS.md](../AGENTS.md). Client settings, versions, and enabled project instructions affect discovery; the build validator does not exercise a live agent client.
 
 Start with `AGENTS.md`; load a skill's body only when its task applies. For example, a failed-save bug needs debugging, preservation tests, and archive safety; verification applies before reporting it fixed. A documentation correction only needs content/link checks and the applicable metadata gate. No startup hook loads the entire catalog, and no global agent configuration is changed.

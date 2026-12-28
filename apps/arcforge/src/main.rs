@@ -41,12 +41,8 @@ mod wayland_drop;
 mod window_size;
 #[cfg(windows)]
 mod windows_clipboard;
-#[cfg(any(test, all(windows, feature = "winui")))]
-mod windows_extract_panel;
 #[cfg(windows)]
 mod windows_extraction;
-#[cfg(all(windows, feature = "winui"))]
-use document_windows::windows_workspace;
 #[cfg(all(windows, feature = "winui"))]
 mod winui_trial;
 
@@ -241,15 +237,6 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         };
-    #[cfg(all(windows, feature = "winui"))]
-    let open_requests = if arcforge_platform_windows::winui::desktop::available() {
-        match windows_workspace::run(settings.as_deref(), open_requests, &startup_request) {
-            Ok(status) => return status,
-            Err(listener) => listener,
-        }
-    } else {
-        open_requests
-    };
     // Read a bounded set of system font files before the UI event loop starts.
     arcforge_ui_egui::typography::prepare();
     // The window has to be created at its size, so the size is read before
@@ -424,6 +411,11 @@ impl DesktopApp {
 
 impl eframe::App for DesktopApp {
     fn clear_color(&self, visuals: &eframe::egui::Visuals) -> [f32; 4] {
+        #[cfg(windows)]
+        if self.native_shell.windows_caption_is_integrated() {
+            // Clear pixels let DWM paint the backdrop and system buttons.
+            return [0.0, 0.0, 0.0, 0.0];
+        }
         if cfg!(target_os = "macos") && self.workspace.native_shell_failure().is_none() {
             // Native AppKit sidebar materials live below the GPU view. The
             // archive content paints its own opaque panel; only the side-pane

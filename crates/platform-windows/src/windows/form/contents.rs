@@ -99,8 +99,7 @@ impl Session<'_> {
     /// Show a new form. What the user is doing stays as it is.
     pub(super) fn take(&self, form: Form) -> Result<(), String> {
         self.flush_selections();
-        let changed_layout = self.form().brief().is_some() != form.brief().is_some();
-        let entering = changed_layout && form.brief().is_some();
+        let entering = self.form().brief().is_none() && form.brief().is_some();
         let before = *self.page.borrow().latest();
         self.page.borrow_mut().follow(form.page);
         let navigates = *self.page.borrow().latest() != before;
@@ -111,11 +110,6 @@ impl Session<'_> {
         }
         self.form.replace(Rc::new(form));
         self.refresh()?;
-        if changed_layout {
-            // Moving the pane uncovers part of the parent. Painting only the
-            // pane leaves the previous controls behind the list of steps.
-            Control(self.dialog.get()).repaint_all();
-        }
         if entering {
             self.focus_first();
         }

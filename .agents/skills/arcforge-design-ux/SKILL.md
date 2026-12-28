@@ -18,8 +18,8 @@ Read [AGENTS.md](../../../AGENTS.md), affected contracts, and the [design refere
 
 These are the owner's standing requirements:
 
-- Follow each OS's conventions. Keep macOS styling on macOS.
-- Use AppKit or [WinUI 3](../../../docs/reference/betterzip-6.md#windows-workspace) for native menus, alerts, panels, toolbars and secondary windows. Reserve Win32 and the drawn Windows strip for documented fallbacks.
+- Give each supported OS the most native look and feel possible, by its own conventions; do not carry macOS styling to Windows or Linux.
+- Never draw a control the OS provides: menus, context and pop-up menus, alerts, panels, toolbars and secondary windows come from AppKit (`platform-macos`) or Win32.
 - Draw a control only where native components lack the needed function, match that platform's metrics, fonts, colors and behavior, and state the exception in the docs and PR.
 - Use the system font at the platform's standard sizes (macOS: 13 pt body, 11 pt small; egui sizes are em-based), crisp on high-density displays, with rows and icons no larger than in the platform file manager.
 - Follow the platform guidelines and best practices (Apple HIG, Windows Fluent, GNOME HIG) for layout, wording, shortcuts, menus and dialogs.

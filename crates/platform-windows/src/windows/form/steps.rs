@@ -32,7 +32,7 @@ use crate::system_contrast_colors;
 /// # Safety
 ///
 /// `drop` must be that of a `WM_DROPFILES` message that nobody finished.
-pub(in crate::windows) unsafe fn dropped_files(drop: HDROP) -> Vec<std::path::PathBuf> {
+pub(super) unsafe fn dropped_files(drop: HDROP) -> Vec<std::path::PathBuf> {
     use std::os::windows::ffi::OsStringExt;
     // SAFETY: The caller vouches for the handle. Each buffer has the length
     // that the first call reports, and the terminator.

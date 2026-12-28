@@ -228,47 +228,6 @@ try {
     Save-Frame $second '03-second-document-after-closing-first'
     $report.steps.Add($report.stage)
 
-    $report.stage = 'Switch between File and Edit in the compatibility menu'
-    $file = [ArcForgeDesktop]::MenuPoint($second, 1)
-    $edit = [ArcForgeDesktop]::MenuPoint($second, 2)
-    function Wait-Menu([string]$Item) {
-        $null = Wait-For "the menu containing $Item" { [ArcForgeDesktop]::PopupLabels($app.Id) -contains $Item }
-    }
-    function Wait-Dismissed {
-        $null = Wait-For 'no open menu' { [ArcForgeDesktop]::PopupLabels($app.Id).Length -eq 0 }
-    }
-    [ArcForgeDesktop]::ClickAt($second, $file[0], $file[1])
-    Wait-Menu 'New window'
-    foreach ($pause in @(400, 0)) {
-        [ArcForgeDesktop]::MovePointer($edit[0], $edit[1])
-        Wait-Menu 'Undo'
-        if ($pause) { Save-Frame $second '04-edit-hover' }
-        Start-Sleep -Milliseconds $pause
-        [ArcForgeDesktop]::MovePointer($file[0], $file[1])
-        Wait-Menu 'New window'
-    }
-    [ArcForgeDesktop]::ClickAt($second, $edit[0], $edit[1])
-    Wait-Menu 'Undo'
-    [ArcForgeDesktop]::ClickAt($second, $edit[0], $edit[1])
-    Wait-Dismissed
-    [ArcForgeDesktop]::MovePointer($file[0], $file[1] + 240)
-    Send-Chord $app.Id 'Alt+F'
-    Wait-Menu 'New window'
-    Send-Chord $app.Id 'Right'
-    Wait-Menu 'Undo'
-    Send-Chord $app.Id 'Left'
-    Wait-Menu 'New window'
-    Send-Chord $app.Id 'Escape'
-    Send-Chord $app.Id 'Escape'
-    Wait-Dismissed
-    Send-Chord $app.Id 'F10'
-    Send-Chord $app.Id 'Down'
-    Wait-Menu 'New window'
-    Send-Chord $app.Id 'Escape'
-    Send-Chord $app.Id 'Escape'
-    Wait-Dismissed
-    $report.steps.Add($report.stage)
-
     $report.stage = 'Close the last archive and exit cleanly'
     [ArcForgeDesktop]::Close($second)
     if (-not $app.WaitForExit(15000) -or $app.ExitCode -ne 0) { throw 'ArcForge did not exit cleanly.' }

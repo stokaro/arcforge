@@ -46,16 +46,12 @@ impl Page {
         requested_image
     }
 
-    pub fn integrity_label(&self) -> &'static str {
-        match self.source.integrity() {
+    pub fn show_status(&self, ui: &mut egui::Ui) {
+        ui.small(match self.source.integrity() {
             PreviewRangeIntegrity::Partial => "Partial preview · Checksum unchecked",
             PreviewRangeIntegrity::CompleteUnverified => "Data not verified",
             PreviewRangeIntegrity::Verified => "Data verified",
-        }
-    }
-
-    pub fn show_status(&self, ui: &mut egui::Ui) {
-        ui.small(self.integrity_label());
+        });
         if let Some(error) = &self.error {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }

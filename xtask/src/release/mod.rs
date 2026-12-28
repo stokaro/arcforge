@@ -689,7 +689,6 @@ fn inspect_package(
             library.exports,
         )?;
     }
-    crate::winui::verify(root, &target.target, &directory.0)?;
     for filename in ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "README.md"] {
         same_file(&root.join(filename), &directory.0.join(filename))?;
     }
@@ -836,7 +835,6 @@ fn verify_bundle_inventory(root: &Path, delivered: &Path, target: &Target) -> Re
             expected.insert(application.contents(&format!("Resources/{relative}")));
         }
     }
-    expected.extend(crate::winui::bundle_files(root, &target.target)?);
     expected.extend(
         crate::package::application_icon_files(&target.target, target.variant)
             .into_iter()

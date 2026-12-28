@@ -102,79 +102,9 @@ pub(crate) fn steps(old: &[u32], new: &[u32]) -> Option<Vec<Step>> {
     Some(removed.chain(inserted).collect())
 }
 
-/// Settings includes every page. Resolving the default app for each
-/// extension on Formats must not recreate controls on General, restart
-/// their transitions or take focus from an open combo box.
-#[cfg(any(test, feature = "winui"))]
-pub(crate) fn same_settings_view(
-    old: &arcforge_form::Form,
-    new: &arcforge_form::Form,
-    query: &str,
-) -> bool {
-    if old.page != new.page
-        || old
-            .pages
-            .iter()
-            .map(|p| &p.title)
-            .ne(new.pages.iter().map(|p| &p.title))
-    {
-        return false;
-    }
-    if query.trim().is_empty() {
-        old.pages.get(old.page) == new.pages.get(new.page)
-    } else {
-        old.results(query) == new.results(query)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn finding_openers_on_the_formats_page_does_not_restart_the_visible_switches() {
-        use arcforge_form::{Control, Form, Page, Row};
-        let toggle = Row {
-            label: "Show hidden items in Files".into(),
-            control: Control::Toggle(true),
-            ..Row::heading("Files")
-        };
-        let old = Form {
-            pages: vec![
-                Page {
-                    title: "General".into(),
-                    rows: vec![toggle],
-                    ..Page::default()
-                },
-                Page {
-                    title: "Formats".into(),
-                    rows: vec![Row {
-                        control: Control::Button {
-                            title: "Open".into(),
-                        },
-                        ..Row::heading("Checking ZIP")
-                    }],
-                    ..Page::default()
-                },
-            ],
-            ..Form::default()
-        };
-        let mut next = old.clone();
-        next.pages[1].rows[0].label = "ZIP opens in ArcForge".into();
-        assert!(same_settings_view(&old, &next, ""));
-        assert!(same_settings_view(&old, &next, "hidden"));
-        assert!(!same_settings_view(&old, &next, "zip"));
-
-        let mut changed = next.clone();
-        changed.pages[0].rows[0].control = Control::Toggle(false);
-        assert!(!same_settings_view(&next, &changed, ""));
-        assert!(!same_settings_view(&next, &changed, "hidden"));
-        let mut other = next.clone();
-        other.page = 1;
-        assert!(!same_settings_view(&next, &other, ""));
-        next.pages[1].title = "Archive formats".into();
-        assert!(!same_settings_view(&old, &next, ""));
-    }
 
     #[test]
     fn a_form_older_than_the_users_last_move_does_not_take_it_back() {

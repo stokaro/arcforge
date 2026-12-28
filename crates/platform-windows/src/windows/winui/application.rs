@@ -27,7 +27,7 @@ impl Overrides {
 
 impl IApplicationOverrides_Impl for Overrides_Impl {
     fn OnLaunched(&self, _: Ref<LaunchActivatedEventArgs>) -> Result<()> {
-        super::desktop::launch()
+        Ok(())
     }
 }
 

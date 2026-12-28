@@ -1,7 +1,13 @@
-//! The packaged desktop runs a WinUI application with the runtime beside
-//! the executable. The separate XAML Islands experiment uses winit's
-//! message loop and child windows in the fallback shell. It runs only
-//! when explicitly requested, without a WinUI desktop on the same thread.
+//! WinUI controls in a window that ArcForge draws (#965).
+//!
+//! A prototype behind the `winui` feature. The controls come from the Windows
+//! App SDK runtime, which is not a part of Windows. ArcForge finds it beside
+//! the program or as an installed package. Without it, every function here
+//! returns the reason, and the caller shows the Win32 dialog or menu instead.
+//!
+//! WinUI runs on the thread of the windows. winit keeps the message loop, and
+//! [`message_hook`] shows it every message first. Each surface is a child
+//! window ("island") of the ArcForge window.
 
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
@@ -26,7 +32,6 @@ mod bindings {
     include!("winui/bindings.rs");
 }
 mod application;
-pub mod desktop;
 mod dialog;
 mod holder;
 mod menu;
@@ -318,11 +323,12 @@ fn theme() -> ElementTheme {
     }
 }
 
-/// The standard caption and menu are outside the client area.
+/// The client area below the title row, which keeps the caption buttons.
 fn below_title(owner: HWND) -> RECT {
     let mut area = RECT::default();
     // SAFETY: Writes the client size of a window on this thread.
     unsafe { GetClientRect(owner, &raw mut area) };
+    area.top = super::title_bar::extended_height(owner).min(area.bottom);
     area
 }
 

@@ -1,9 +1,0 @@
-<StackPanel xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-            xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-            Spacing="8">
-    <TextBlock x:Name="Detail" TextWrapping="Wrap" Visibility="Collapsed"/>
-    <TextBlock x:Name="Label" TextWrapping="Wrap"/>
-    <PasswordBox x:Name="Entry" PasswordRevealMode="Peek"/>
-    <TextBlock x:Name="Choice" TextWrapping="Wrap" Visibility="Collapsed"/>
-    <ToggleSwitch x:Name="Remember" Visibility="Collapsed"/>
-</StackPanel>

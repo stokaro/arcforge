@@ -16,31 +16,6 @@ use eframe::egui::{self, ViewportCommand, ViewportId};
 use crate::open_requests::{OpenRequestRouter, SystemRequest};
 use crate::{DesktopApp, configured_workspace, platform};
 
-#[cfg(all(windows, feature = "winui"))]
-#[path = "windows_workspace.rs"]
-pub(crate) mod windows_workspace;
-
-/// Keep the process's only open-request listener alive until the first
-/// window can dispatch requests. A failure before that point can hand it
-/// to the compatibility shell. Later failures must never replay a request.
-#[cfg(any(test, all(windows, feature = "winui")))]
-fn try_primary_shell<T>(
-    listener: T,
-    launch: impl FnOnce(std::rc::Rc<std::cell::Cell<Option<T>>>) -> Result<(), String>,
-) -> Result<Result<(), String>, (T, String)> {
-    let pending = std::rc::Rc::new(std::cell::Cell::new(Some(listener)));
-    let result = launch(std::rc::Rc::clone(&pending));
-    match pending.take() {
-        Some(listener) => Err((
-            listener,
-            result
-                .err()
-                .unwrap_or_else(|| "no document window opened".to_owned()),
-        )),
-        None => Ok(result),
-    }
-}
-
 /// How long after its start a request can be the reason for the program to
 /// run.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -62,23 +37,6 @@ struct Child {
     pending_open: Option<PathBuf>,
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     pending_file_actions: Vec<(PathBuf, ArchiveFileAction)>,
-}
-
-impl Child {
-    /// Deliver only when the caller can parent native dialogs to this child.
-    fn serve_pending_opens(&mut self, context: &egui::Context) {
-        if let Some(path) = self.pending_open.take()
-            && self.window.workspace.finish_window_open_request(&path)
-        {
-            self.window.workspace.open_routed_archive(path, context);
-        }
-        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
-        for (path, action) in std::mem::take(&mut self.pending_file_actions) {
-            self.window
-                .workspace
-                .file_manager_action_on_owned_archive(&path, action, context);
-        }
-    }
 }
 
 enum DocumentRequest {
@@ -1244,7 +1202,18 @@ impl eframe::App for DocumentDesktop {
             #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             self.wayland_targets
                 .associate(frame, context, &child.window.wayland_drops);
-            child.serve_pending_opens(context);
+            if let Some(path) = child.pending_open.take()
+                && child.window.workspace.finish_window_open_request(&path)
+            {
+                child.window.workspace.open_routed_archive(path, context);
+            }
+            #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+            for (path, action) in std::mem::take(&mut child.pending_file_actions) {
+                child
+                    .window
+                    .workspace
+                    .file_manager_action_on_owned_archive(&path, action, context);
+            }
             child.window.logic(context, frame);
             #[cfg(target_os = "macos")]
             if child.behind_new_archive {
@@ -1312,33 +1281,6 @@ impl eframe::App for DocumentDesktop {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_a_shell_that_has_not_taken_ownership_can_yield_the_open_listener() {
-        let source = String::from("first launch and queued Explorer requests");
-        let fallback = try_primary_shell(source, |_| Err("missing runtime".to_owned()));
-        let (source, reason) = fallback.unwrap_err();
-        assert_eq!(reason, "missing runtime");
-        let outcome = try_primary_shell(source, |pending| {
-            assert_eq!(
-                pending.take().as_deref(),
-                Some("first launch and queued Explorer requests")
-            );
-            assert!(pending.take().is_none());
-            Err("error after showing a window".to_owned())
-        });
-        assert_eq!(
-            outcome.unwrap().unwrap_err(),
-            "error after showing a window"
-        );
-        assert_eq!(
-            try_primary_shell((), |pending| {
-                assert_eq!(pending.take(), Some(()));
-                Ok(())
-            }),
-            Ok(Ok(()))
-        );
-    }
 
     #[cfg(target_os = "macos")]
     #[test]

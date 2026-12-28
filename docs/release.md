@@ -68,7 +68,7 @@ macOS bundle ID.
 | Platform | Starting point for the published builds |
 | --- | --- |
 | macOS | [macOS 11](decisions/macos-dmg.md#minimum-macos) on Intel or Apple silicon. The [Shortcuts extension](#shortcuts-actions) requires macOS 15. Only ArcForge with [StoreKit purchases](../crates/store-macos/README.md) needs macOS 12. ArcForge Unpacker still supports macOS 11. |
-| Windows | [Windows 10 version 1809](#windows-installer) or later on x64 or ARM64. The Windows compatibility shell needs OpenGL 2.0. |
+| Windows | [Windows 10 version 1809](#windows-installer) or later on x64 or ARM64. The desktop needs OpenGL 2.0. |
 | Linux | Use glibc 2.39 or later and libgcc on x86-64 or ARM64 for the portable builds. The desktop also needs X11 or Wayland, a graphics driver, GTK 4 and libadwaita for the helper. See [file panels](development.md#linux-native-file-panels-at-runtime) and [tested desktop sessions](verification/desktop-feasibility.md) for GNOME, Plasma and Openbox. |
 
 The oldest glibc tested without loader warnings on **both** architectures
@@ -1156,47 +1156,6 @@ installed inventory. `verify-release` requires every check to pass, except
 check 8 with its single accepted reason, and the inventory to match the
 bundle. The full report, logs, registry states and screenshots go to
 `NEW_DIR`, which CI uploads as `msi-lifecycle-{target}`.
-
-## Windows App SDK
-
-Windows 10 version 1903 and later can activate the bundled WinUI runtime.
-Windows 10 version 1809 keeps the compatibility shell. A development build
-without the runtime also starts there. If the runtime cannot initialize,
-the compatibility window inherits the original request and the running
-Explorer listener. Only a failure before the first WinUI document update
-can take this path. See the [workspace
-decision](reference/betterzip-6.md#windows-workspace) for fallback behavior.
-
-The Windows archive carries the parts of Microsoft's Windows App SDK that
-draw the interface (WinUI 3), beside `arcforge.exe`. Windows does not have
-them, and ArcForge does not install anything for the whole computer. This has
-one consequence: Windows Update does not update these files. A correction from
-Microsoft, also one for security, reaches people only with a new ArcForge
-(accepted by the owner on 2026-12-27, #843).
-
-[`release/windows/winui.json`](../release/windows/winui.json) pins the
-packages of nuget.org and each file with its SHA-256. The packager downloads
-the packages, checks them and takes only the files in that list. It leaves out
-the parts for machine learning, widgets and notifications. The release check
-fails when a file is missing, has another hash, or is for another processor.
-Microsoft's license and notices go along as `WINDOWS-APP-SDK-LICENSE.txt` and
-`WINDOWS-APP-SDK-NOTICE.txt`. The portable package and MSI also carry
-[the Windows terms and privacy notice](../release/windows/TERMS.txt) as
-`ARCFORGE-WINDOWS-TERMS.txt`. Before distributing either Windows edition,
-have the publisher review the terms and the way distributors and external
-users accept them. Checking the presence of the files cannot establish
-that anyone agreed to them.
-
-| Command | What it does |
-| --- | --- |
-| `cargo xtask winui-current` | Compares the pinned versions with nuget.org, and fails when a newer stable version exists or when less than 90 days of support are left. A workflow runs it every week. |
-| `cargo xtask winui-sync` | Writes the hashes of the files and the classes in `apps/arcforge/winui.manifest` again, after the versions in `winui.json` were changed. |
-| `cargo xtask winui-runtime --target TARGET --directory DIR` | Puts the files into a folder, for a program that runs from there. |
-
-To update: change the versions, their hashes and `supported_until` in
-`winui.json`, run `winui-sync`, look at the list of files in the diff, and
-test the interface on Windows 10 and 11. Microsoft names the supported
-versions in the [release channels of the Windows App SDK](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/release-channels).
 
 ## macOS development disk image
 

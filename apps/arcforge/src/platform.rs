@@ -750,8 +750,7 @@ mod windows_alerts {
         })
     }
 
-    /// Use the owning WinUI window for unlock. Confirmation dialogs and
-    /// the compatibility shell use the modal Win32 presenter.
+    /// A Win32 dialog with password edit controls, modal to the window.
     pub(super) fn ask_password(
         request: arcforge_ui_egui::PasswordRequest,
         parent: AlertParent,
@@ -762,7 +761,8 @@ mod windows_alerts {
             Some(RawWindowHandle::Win32(handle)) => Some(handle.hwnd.get()),
             _ => None,
         };
-        fn prompt(request: &arcforge_ui_egui::PasswordRequest) -> PasswordPrompt<'_> {
+        // The dialog adds each label's colon and access key itself.
+        password_on_thread(move || {
             let new_password = request.aids.as_ref().map(|aids| {
                 let suggest = aids.suggest.clone();
                 NewPasswordControls {
@@ -776,7 +776,7 @@ mod windows_alerts {
                     }),
                 }
             });
-            PasswordPrompt {
+            let prompt = PasswordPrompt {
                 title: "ArcForge",
                 heading: &request.heading,
                 detail: &request.detail,
@@ -789,10 +789,8 @@ mod windows_alerts {
                     .remember
                     .map(|choice| (choice.label, choice.checked)),
                 new_password,
-            }
-        }
-        fn answer(reply: PasswordReply) -> PasswordAnswer {
-            match reply {
+            };
+            match arcforge_platform_windows::ask_password(owner, &prompt) {
                 PasswordReply::Typed {
                     password,
                     confirmation,
@@ -805,24 +803,6 @@ mod windows_alerts {
                 PasswordReply::Cancel => PasswordAnswer::Cancel,
                 PasswordReply::Unavailable(reason) => PasswordAnswer::Unavailable(reason),
             }
-        }
-        #[cfg(feature = "winui")]
-        if let Some(owner) = owner
-            && arcforge_platform_windows::winui::desktop::can_unlock(owner, &prompt(&request))
-        {
-            return arcforge_ui_egui::password_from_callback(|done| {
-                arcforge_platform_windows::winui::desktop::show_unlock(
-                    owner,
-                    &prompt(&request),
-                    move |reply| done(answer(reply)),
-                )
-            });
-        }
-        password_on_thread(move || {
-            answer(arcforge_platform_windows::ask_password(
-                owner,
-                &prompt(&request),
-            ))
         })
     }
 
@@ -901,6 +881,8 @@ pub(crate) struct NativeShell {
     /// Closes the window for an installer's Restart Manager (#59).
     #[cfg(windows)]
     session_end: Option<arcforge_platform_windows::SessionEnd>,
+    #[cfg(windows)]
+    title_bar: Option<arcforge_platform_windows::TitleBar>,
     #[cfg(windows)]
     desktop_menu_entries: Vec<arcforge_ui_egui::MenuEntry>,
     /// The choice in the last Win32 context menu, once it closed.
@@ -1000,9 +982,9 @@ impl NativeShell {
     pub(crate) fn bind_archive_window(
         &mut self,
         workspace: &mut ArchiveWorkspace,
-        frame: &impl raw_window_handle::HasWindowHandle,
+        frame: &eframe::Frame,
     ) {
-        use raw_window_handle::RawWindowHandle;
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
         if let Ok(handle) = frame.window_handle()
             && let RawWindowHandle::Win32(handle) = handle.as_raw()
@@ -1013,11 +995,19 @@ impl NativeShell {
         }
     }
 
+    #[cfg(windows)]
+    pub(crate) fn windows_caption_is_integrated(&self) -> bool {
+        self.title_bar.is_some()
+    }
+
     /// Whether the user is moving or resizing the main window by its frame.
     #[cfg(not(target_os = "macos"))]
     pub(crate) fn window_moving(&self) -> bool {
         #[cfg(windows)]
         {
+            if let Some(band) = &self.title_bar {
+                return band.moving();
+            }
             self.archive_owner
                 .is_some_and(arcforge_platform_windows::system_frame_moving)
         }
@@ -1033,6 +1023,13 @@ impl NativeShell {
         context: &eframe::egui::Context,
         size: eframe::egui::Vec2,
     ) {
+        #[cfg(windows)]
+        if let Some(band) = &self.title_bar {
+            let pixels = size * context.pixels_per_point();
+            if band.resize_client(pixels.x.round() as i32, pixels.y.round() as i32) {
+                return;
+            }
+        }
         context.send_viewport_cmd(eframe::egui::ViewportCommand::InnerSize(size));
     }
 
@@ -1460,7 +1457,7 @@ impl NativeShell {
         context: &eframe::egui::Context,
         frame: &eframe::Frame,
     ) {
-        use arcforge_platform_windows::DesktopMenuBar;
+        use arcforge_platform_windows::{DesktopMenuBar, TitleBar};
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
         let owner_window = || {
@@ -1471,6 +1468,7 @@ impl NativeShell {
                 None
             }
         };
+        let mut attach_standard_menu = false;
         if !std::mem::replace(&mut self.desktop_menu_attempted, true)
             && let Some(owner) = owner_window()
         {
@@ -1478,13 +1476,30 @@ impl NativeShell {
             self.archive_drag = arcforge_platform_windows::ArchiveDrag::attach(owner);
             workspace.set_native_archive_drag_attached(self.archive_drag.is_some());
             let repaint = context.clone();
-            // The compatibility window needs a single menu tracking loop
-            // across all headings, including when the pointer leaves a popup.
-            self.desktop_menu = DesktopMenuBar::attach(owner, move || repaint.request_repaint());
+            self.title_bar = TitleBar::attach(owner, move || repaint.request_repaint());
+            attach_standard_menu = self.title_bar.is_none();
         }
         // A logoff waits for the user while closing would ask about changes.
         if let Some(session) = &self.session_end {
             session.set_unsaved_changes(workspace.has_unsaved_changes());
+        }
+        if let Some(band) = &self.title_bar {
+            if band.finish_startup_geometry(|| context.request_repaint()) {
+                let size = band.metrics();
+                let scale = context.pixels_per_point();
+                workspace.set_windows_title_bar(Some([
+                    size.height_px as f32 / scale,
+                    size.caption_buttons_px as f32 / scale,
+                ]));
+                return;
+            }
+            self.title_bar = None;
+            workspace.set_windows_title_bar(None);
+            attach_standard_menu = true;
+        }
+        if attach_standard_menu && let Some(owner) = owner_window() {
+            let repaint = context.clone();
+            self.desktop_menu = DesktopMenuBar::attach(owner, move || repaint.request_repaint());
         }
         let Some(bar) = &self.desktop_menu else {
             return;
@@ -1500,7 +1515,7 @@ impl NativeShell {
         &mut self,
         workspace: &mut ArchiveWorkspace,
         context: &eframe::egui::Context,
-        frame: &impl raw_window_handle::HasWindowHandle,
+        frame: &eframe::Frame,
     ) -> bool {
         self.extraction_window.service(workspace, context, frame)
     }
@@ -1818,7 +1833,116 @@ impl NativeShell {
             }
         }
         #[cfg(windows)]
-        self.service_windows_drag(workspace, context);
+        if let Some(drag) = &self.archive_drag {
+            drag.poll_transfer();
+        }
+        #[cfg(windows)]
+        if let Some(drag) = &self.archive_drag
+            && workspace.has_native_archive_drag_payload(context)
+        {
+            use arcforge_platform_windows::{
+                DropCompletion, PreparedDrop, VirtualContent, VirtualFile,
+            };
+            if drag.wants_outside_drag()
+                && let Some((request, work)) = workspace.prepare_windows_archive_drag(context)
+            {
+                use arcforge_ui_egui::DropOutcome;
+                let arcforge_ui_egui::WindowsArchiveDragRequest {
+                    describe,
+                    stage,
+                    open,
+                    explorer_copies,
+                    cancel,
+                    stopped,
+                    writing,
+                    complete,
+                } = request;
+                let repaint = context.clone();
+                // One receiver takes the drop, so only one side runs `open`.
+                let open = std::sync::Arc::new(std::sync::Mutex::new(Some(open)));
+                let for_app = std::sync::Arc::clone(&open);
+                fn take<T>(slot: &std::sync::Mutex<Option<T>>) -> Result<T, String> {
+                    slot.lock()
+                        .ok()
+                        .and_then(|mut slot| slot.take())
+                        .ok_or_else(|| "The dropped files were already written".to_owned())
+                }
+                if drag.queue(
+                    (
+                        move || {
+                            if !explorer_copies {
+                                return stage().map(|drop| {
+                                    PreparedDrop::staged(drop.paths, move || {
+                                        drop.staging
+                                            .retain_published()
+                                            .map_err(|error| error.to_string())
+                                    })
+                                });
+                            }
+                            // Explorer may start an app with these paths; the
+                            // copies are recorded then and removed otherwise.
+                            let mut copies = take(&open)?(true)?;
+                            copies.prepare_explorer_handoff()?;
+                            Ok(PreparedDrop::unless_copied(
+                                copies.paths().to_vec(),
+                                move || copies.hand_off_published(),
+                            ))
+                        },
+                        move || {
+                            describe().map(|files| {
+                                files
+                                    .into_iter()
+                                    .map(|file| {
+                                        let contents = file.contents.map(|load| {
+                                            let adapted: std::sync::Arc<
+                                                dyn Fn() -> Result<VirtualContent, String>
+                                                    + Send
+                                                    + Sync,
+                                            > = std::sync::Arc::new(move || {
+                                                load().map(|(reader, length)| {
+                                                    VirtualContent::new(reader, length)
+                                                })
+                                            });
+                                            adapted
+                                        });
+                                        VirtualFile {
+                                            name: file.name,
+                                            size: file.size,
+                                            modified_utc: file.modified_utc,
+                                            contents,
+                                        }
+                                    })
+                                    .collect()
+                            })
+                        },
+                    ),
+                    // Recorded before the app gets the paths, so that the
+                    // copies stay and are watched.
+                    move || {
+                        let copies = take(&for_app)?(false)?;
+                        let prepared = PreparedDrop::kept(copies.paths().to_vec())?;
+                        copies.hand_off()?;
+                        Ok(prepared)
+                    },
+                    (cancel, stopped),
+                    writing,
+                    move || repaint.has_requested_repaint(),
+                    move |result| {
+                        complete(match result {
+                            DropCompletion::Copied => Ok(DropOutcome::Copied),
+                            DropCompletion::Published => Ok(DropOutcome::Published),
+                            DropCompletion::Canceled => Ok(DropOutcome::Canceled),
+                            DropCompletion::Failed(error) => Err(error),
+                        })
+                    },
+                ) {
+                    workspace.native_archive_drag_started(work, context);
+                }
+            } else {
+                // A captured pointer can leave the window between winit events.
+                context.request_repaint_after(std::time::Duration::from_millis(16));
+            }
+        }
         #[cfg(target_os = "linux")]
         self.start_linux_archive_drag(workspace, context, frame);
         #[cfg(windows)]
@@ -1884,10 +2008,16 @@ impl NativeShell {
         #[cfg(not(any(target_os = "macos", windows)))]
         let _ = frame;
         #[cfg(windows)]
+        if let Some(band) = &self.title_bar {
+            band.set_menu_right(
+                (workspace.windows_title_menu_right() * context.pixels_per_point()).ceil() as i32,
+            );
+        }
+        #[cfg(windows)]
         if let Some(bar) = &mut self.desktop_menu {
             let menu = workspace.desktop_menus_for_input(context);
             if self.desktop_menu_entries != menu
-                && bar.set_items(&windows_command_groups(&menu, context))
+                && bar.set_items(&windows_menu(&menu, Some(context)))
             {
                 self.desktop_menu_entries = menu;
                 context.request_repaint();
@@ -2072,187 +2202,13 @@ impl NativeShell {
     }
 
     #[cfg(windows)]
-    fn service_windows_drag(
-        &self,
-        workspace: &mut ArchiveWorkspace,
-        context: &eframe::egui::Context,
-    ) {
-        if let Some(drag) = &self.archive_drag {
-            drag.poll_transfer();
-        }
-        if let Some(drag) = &self.archive_drag
-            && workspace.has_native_archive_drag_payload(context)
-        {
-            use arcforge_platform_windows::{
-                DropCompletion, PreparedDrop, VirtualContent, VirtualFile,
-            };
-            if drag.wants_outside_drag()
-                && let Some((request, work)) = workspace.prepare_windows_archive_drag(context)
-            {
-                use arcforge_ui_egui::DropOutcome;
-                let arcforge_ui_egui::WindowsArchiveDragRequest {
-                    describe,
-                    stage,
-                    open,
-                    explorer_copies,
-                    cancel,
-                    stopped,
-                    writing,
-                    complete,
-                } = request;
-                let repaint = context.clone();
-                // One receiver takes the drop, so only one side runs `open`.
-                let open = std::sync::Arc::new(std::sync::Mutex::new(Some(open)));
-                let for_app = std::sync::Arc::clone(&open);
-                fn take<T>(slot: &std::sync::Mutex<Option<T>>) -> Result<T, String> {
-                    slot.lock()
-                        .ok()
-                        .and_then(|mut slot| slot.take())
-                        .ok_or_else(|| "The dropped files were already written".to_owned())
-                }
-                if drag.queue(
-                    (
-                        move || {
-                            if !explorer_copies {
-                                return stage().map(|drop| {
-                                    PreparedDrop::staged(drop.paths, move || {
-                                        drop.staging
-                                            .retain_published()
-                                            .map_err(|error| error.to_string())
-                                    })
-                                });
-                            }
-                            // Explorer may start an app with these paths; the
-                            // copies are recorded then and removed otherwise.
-                            let mut copies = take(&open)?(true)?;
-                            copies.prepare_explorer_handoff()?;
-                            Ok(PreparedDrop::unless_copied(
-                                copies.paths().to_vec(),
-                                move || copies.hand_off_published(),
-                            ))
-                        },
-                        move || {
-                            describe().map(|files| {
-                                files
-                                    .into_iter()
-                                    .map(|file| {
-                                        let contents = file.contents.map(|load| {
-                                            let adapted: std::sync::Arc<
-                                                dyn Fn() -> Result<VirtualContent, String>
-                                                    + Send
-                                                    + Sync,
-                                            > = std::sync::Arc::new(move || {
-                                                load().map(|(reader, length)| {
-                                                    VirtualContent::new(reader, length)
-                                                })
-                                            });
-                                            adapted
-                                        });
-                                        VirtualFile {
-                                            name: file.name,
-                                            size: file.size,
-                                            modified_utc: file.modified_utc,
-                                            contents,
-                                        }
-                                    })
-                                    .collect()
-                            })
-                        },
-                    ),
-                    // Recorded before the app gets the paths, so that the
-                    // copies stay and are watched.
-                    move || {
-                        let copies = take(&for_app)?(false)?;
-                        let prepared = PreparedDrop::kept(copies.paths().to_vec())?;
-                        copies.hand_off()?;
-                        Ok(prepared)
-                    },
-                    (cancel, stopped),
-                    writing,
-                    move || repaint.has_requested_repaint(),
-                    move |result| {
-                        complete(match result {
-                            DropCompletion::Copied => Ok(DropOutcome::Copied),
-                            DropCompletion::Published => Ok(DropOutcome::Published),
-                            DropCompletion::Canceled => Ok(DropOutcome::Canceled),
-                            DropCompletion::Failed(error) => Err(error),
-                        })
-                    },
-                ) {
-                    workspace.native_archive_drag_started(work, context);
-                }
-            } else {
-                // A captured pointer can leave the window between winit events.
-                context.request_repaint_after(std::time::Duration::from_millis(16));
-            }
-        }
-    }
-
-    #[cfg(all(windows, feature = "winui"))]
-    pub(crate) fn poll_winui_drag(
-        &self,
-        workspace: &mut ArchiveWorkspace,
-        context: &eframe::egui::Context,
-        gesture: &mut Option<arcforge_platform_windows::winui::desktop::RowPress>,
-    ) {
-        let Some(drag) = &self.archive_drag else {
-            *gesture = None;
-            return;
-        };
-        if !drag.holding_gesture() {
-            *gesture = None;
-        }
-        if drag.wants_outside_drag()
-            && let Some(press) = gesture.take()
-        {
-            let accepted = workspace.begin_native_row_drag(press.revision, press.index, context);
-            if accepted {
-                // A XAML ListViewItem can still own the pointer when the
-                // top-level HWND has already given up mouse capture.
-                press.release();
-            }
-            if cfg!(debug_assertions) {
-                eprintln!("arcforge: outside row drag accepted={accepted}");
-            }
-        }
-        self.service_windows_drag(workspace, context);
-        // A release between the two native pointer checks must not leave
-        // an old offer for the next press.
-        eframe::egui::DragAndDrop::clear_payload(context);
-    }
-
-    #[cfg(all(windows, feature = "winui"))]
-    pub(crate) fn prepare_winui(
+    fn present_windows_open_path(
         &mut self,
         workspace: &mut ArchiveWorkspace,
         context: &eframe::egui::Context,
-        owner: &impl raw_window_handle::HasWindowHandle,
+        frame: &eframe::Frame,
     ) {
-        self.bind_archive_window(workspace, owner);
-        if !std::mem::replace(&mut self.desktop_menu_attempted, true)
-            && let Some(handle) = self.archive_owner
-        {
-            self.session_end = arcforge_platform_windows::SessionEnd::attach(handle);
-            self.archive_drag = arcforge_platform_windows::ArchiveDrag::attach(handle);
-            workspace.set_native_archive_drag_attached(self.archive_drag.is_some());
-        }
-        if let Some(session) = &self.session_end {
-            session.set_unsaved_changes(workspace.has_unsaved_changes());
-        }
-        workspace.set_native_open_path_attached(true);
-        self.extraction_window.attach(workspace);
-        self.extraction_window.poll_progress(workspace, context);
-        self.finish_windows_open_path(workspace, context);
-    }
-
-    #[cfg(windows)]
-    pub(crate) fn present_windows_open_path(
-        &mut self,
-        workspace: &mut ArchiveWorkspace,
-        context: &eframe::egui::Context,
-        frame: &impl raw_window_handle::HasWindowHandle,
-    ) {
-        use raw_window_handle::RawWindowHandle;
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
         if self.open_path_dialog.is_some() {
             return;
@@ -2571,27 +2527,8 @@ fn mac_menu(entries: &[arcforge_ui_egui::MenuEntry]) -> Vec<arcforge_platform_ma
 }
 
 /// Menu-bar entries and context menus as Win32 items.
-/// Keep Alt+F, Alt+E and the other heading keys consistent in the
-/// compatibility window and the WinUI command flyout.
 #[cfg(windows)]
-pub(crate) fn windows_command_groups(
-    entries: &[arcforge_ui_egui::MenuEntry],
-    context: &eframe::egui::Context,
-) -> Vec<arcforge_platform_windows::MenuItem> {
-    let mut groups = windows_menu(entries, Some(context));
-    for group in &mut groups {
-        if let arcforge_platform_windows::MenuItem::Submenu {
-            title, access_key, ..
-        } = group
-        {
-            *access_key = title.chars().next();
-        }
-    }
-    groups
-}
-
-#[cfg(windows)]
-pub(crate) fn windows_menu(
+fn windows_menu(
     entries: &[arcforge_ui_egui::MenuEntry],
     shortcuts: Option<&eframe::egui::Context>,
 ) -> Vec<arcforge_platform_windows::MenuItem> {

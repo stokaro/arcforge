@@ -18,7 +18,6 @@ mod rars_pin;
 mod release;
 mod skills;
 mod variant;
-mod winui;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -36,9 +35,6 @@ Usage: cargo xtask <command> [options]
   baselines  Check release/tested-baselines.json and its generated docs page
   baselines-sync  Regenerate docs/verification/tested-baselines.md from release/tested-baselines.json
   library-header  Write crates/ffi/include/arcforge.h, the C library's header, with cbindgen
-  winui-sync  Write the hashes and the classes of the pinned Windows App SDK (needs network)
-  winui-current  Compare the pinned Windows App SDK with the newest one and the end of its support (needs network)
-  winui-runtime  Put the Windows App SDK runtime of a Windows target into a folder (needs network)
   rars-pin  Check the pinned rars commit against the stokaro/rars arcforge branch (needs Git and network)
   forks    List the changed copies of other crates that are behind upstream (needs network)
   advisories  Check Cargo.lock against the RustSec security notices (needs cargo-deny and network)
@@ -98,7 +94,6 @@ verify-msi: --msi-evidence NEW_DIR [--target TARGET] [--directory DIR] (default:
                                      without it they use the machine's own driver)
             [--no-desktop] (no interactive desktop: skips the window checks, writes no evidence)
 gui-capture: [--target TARGET] [--directory NEW_DIR] (requires a native display)
-winui-runtime: --target TARGET --directory DIR
 rars-pin: [--directory FORK_CLONE] (default: fetch the arcforge branch and upstream master)
 type-capture: [--target TARGET] [--directory NEW_DIR] (requires a native display)
 Other commands take no options.
@@ -209,19 +204,6 @@ fn execute() -> Result<()> {
             .and_then(|()| crates_io::check_requirements(&root))
             .and_then(|()| licensing::run(&root)),
         Some("notices") => notices::run(&root),
-        Some("winui-sync") => winui::sync(&root),
-        Some("winui-current") => winui::check_current(&root),
-        Some("winui-runtime") => winui::stage(
-            &root,
-            options
-                .target
-                .as_deref()
-                .ok_or("winui-runtime needs --target")?,
-            options
-                .directory
-                .as_deref()
-                .ok_or("winui-runtime needs --directory")?,
-        ),
         Some("baselines") => baselines::check(&root),
         Some("baselines-sync") => baselines::sync(&root),
         Some("library-header") => library::write_header(&root),
@@ -462,7 +444,6 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
             | "verify-msi"
             | "gui-capture"
             | "type-capture"
-            | "winui-runtime"
     );
     let supports_release = matches!(command, "check" | "build" | "test" | "package");
     let supports_directory = matches!(
@@ -482,7 +463,6 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
             | "rars-pin"
             | "package-store-installer-dev"
             | "package-store-installer"
-            | "winui-runtime"
     );
     let supports_variant = matches!(
         command,

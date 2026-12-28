@@ -32,33 +32,6 @@ using System.Threading;
 public static class ArcForgeDesktop
 {
     [StructLayout(LayoutKind.Sequential)]
-    struct HighContrast { public uint Size; public uint Flags; public IntPtr Scheme; }
-
-    [DllImport("user32.dll", SetLastError = true)]
-    static extern bool SystemParametersInfo(uint action, uint parameter, ref HighContrast value, uint update);
-
-    public static bool HighContrastOn()
-    {
-        var value = new HighContrast { Size = (uint)Marshal.SizeOf<HighContrast>() };
-        if (!SystemParametersInfo(0x0042, value.Size, ref value, 0))
-            throw new Win32Exception(Marshal.GetLastWin32Error(), "SPI_GETHIGHCONTRAST");
-        return (value.Flags & 1) != 0;
-    }
-
-    /// Turn high contrast on or off with the user's scheme, and tell
-    /// every window.
-    public static void SetHighContrast(bool on)
-    {
-        var value = new HighContrast { Size = (uint)Marshal.SizeOf<HighContrast>() };
-        if (!SystemParametersInfo(0x0042, value.Size, ref value, 0))
-            throw new Win32Exception(Marshal.GetLastWin32Error(), "SPI_GETHIGHCONTRAST");
-        value.Flags = on ? value.Flags | 1u : value.Flags & ~1u;
-        value.Scheme = IntPtr.Zero;
-        if (!SystemParametersInfo(0x0043, value.Size, ref value, 0x0003))
-            throw new Win32Exception(Marshal.GetLastWin32Error(), "SPI_SETHIGHCONTRAST");
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
     struct NativeRect { public int Left, Top, Right, Bottom; }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -299,45 +272,9 @@ public static class ArcForgeDesktop
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flag);
 
-    public static void Button(uint flags)
+    static void Button(uint flags)
     {
         Send(new[] { new Input { Type = 0, Data = new InputUnion { Mouse = new MouseInput { Flags = flags } } } });
-    }
-
-    public static IntPtr Find(int pid, string title) => Find(pid, title, true);
-
-    public static void MoveOverProcess(int processId, int x, int y)
-    {
-        if (ProcessOf(WindowFromPoint(new Point(x, y))) != (uint)processId)
-            throw new InvalidOperationException("The drag source or destination is not under the pointer.");
-        MovePointer(x, y);
-    }
-
-    // A native flyout can open its own popup window. Exercise the pointer
-    // input path across its items, including moves inside a single item.
-    public static void Hover(int pid, int x, int y)
-    {
-        int width = GetSystemMetrics(0), height = GetSystemMetrics(1);
-        for (int step = -6; step <= 0; step++)
-        {
-            if (x + step < 0 || x + step >= width || y < 0 || y >= height ||
-                ProcessOf(WindowFromPoint(new Point(x + step, y))) != (uint)pid)
-                throw new InvalidOperationException($"Expected the menu at ({x + step},{y}) on the primary display.");
-            SendMove(x + step, y, width, height);
-            Thread.Sleep(25);
-        }
-    }
-
-    static void SendMove(int x, int y, int width, int height)
-    {
-        if (x < 0 || x >= width || y < 0 || y >= height)
-            throw new InvalidOperationException("Expected a point on the primary display.");
-        var mouse = new MouseInput {
-            X = (int)(((long)x * 65536 + 32768) / width),
-            Y = (int)(((long)y * 65536 + 32768) / height),
-            Flags = 0x8001 // MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE
-        };
-        Send(new[] { new Input { Type = 0, Data = new InputUnion { Mouse = mouse } } });
     }
 
     public static void MovePointer(int x, int y)
@@ -380,36 +317,6 @@ public static class ArcForgeDesktop
         if (GetForegroundWindow() != hwnd ||
             (target != hwnd && (!allowChild || GetAncestor(target, root) != hwnd)))
             throw new InvalidOperationException("The window is not in the foreground under the pointer.");
-    }
-
-    public static void PlaceWindows(IntPtr app, IntPtr folder, int width, int height)
-    {
-        if (ClassOf(folder) != "CabinetWClass" ||
-            !SetWindowPos(folder, IntPtr.Zero, width / 3, 10, width * 2 / 3 - 10, height - 90, 0x0040) ||
-            !SetWindowPos(app, IntPtr.Zero, 10, 10, width * 3 / 5, height - 90, 0x0040))
-            throw new InvalidOperationException("Could not place the two windows.");
-        Thread.Sleep(650);
-    }
-
-    public static void BeginRowDrag(IntPtr app, int x, int y, IntPtr folder, int endX, int endY)
-    {
-        MovePointer(x, y);
-        RequirePointerWindow(app, x, y, true);
-        Button(0x0002);
-        try {
-            Thread.Sleep(80);
-            // Keep the entire gesture in the input stream. SetCursorPos
-            // warps the cursor without supplying a pointer event to XAML.
-            int width = GetSystemMetrics(0), height = GetSystemMetrics(1);
-            for (int step = 1; step <= 12; step++)
-            {
-                SendMove(x + (endX - x) * step / 12, y + (endY - y) * step / 12, width, height);
-                Thread.Sleep(60);
-            }
-            if (GetAncestor(WindowFromPoint(new Point(endX, endY)), 2) != folder)
-                throw new InvalidOperationException("The selected File Explorer folder did not receive the drag.");
-        }
-        catch { Button(0x0004); throw; }
     }
 
     public static void DragWithin(IntPtr hwnd, int x, int y, int endX, int endY, bool copy)
@@ -482,15 +389,6 @@ public static class ArcForgeDesktop
                 if (color.B - color.R > 70) count++;
             }
         return count;
-    }
-
-    // OBJID_MENU positions are one-based. These are screen coordinates.
-    public static int[] MenuPoint(IntPtr hwnd, int item)
-    {
-        var info = new MenuBarInfo { Size = (uint)Marshal.SizeOf<MenuBarInfo>() };
-        if (!GetMenuBarInfo(hwnd, -3, item, ref info) || info.Menu == IntPtr.Zero)
-            throw new InvalidOperationException("The compatibility window has no system menu heading " + item);
-        return new[] { (info.Bounds.Left + info.Bounds.Right) / 2, (info.Bounds.Top + info.Bounds.Bottom) / 2 };
     }
 
     static void ForPopups(int pid, Func<IntPtr, IntPtr, bool> visitor)
@@ -588,7 +486,7 @@ public static class ArcForgeDesktop
         return found;
     }
 
-    public static Rectangle Frame(IntPtr hwnd)
+    static Rectangle Frame(IntPtr hwnd)
     {
         int result = DwmGetWindowAttribute(hwnd, 9, out NativeRect bounds, Marshal.SizeOf<NativeRect>());
         if (result != 0) Marshal.ThrowExceptionForHR(result);
@@ -886,20 +784,6 @@ public static class ArcForgeNativeFocus
         [MarshalAs(UnmanagedType.IDispatch)] out object accessible);
     [DllImport("oleacc.dll", CharSet = CharSet.Unicode)] static extern uint GetRoleTextW(uint role, StringBuilder text, uint size);
 
-    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
-
-    public static string DescribeDrag(IntPtr window)
-    {
-        string state = "primary down=" + (GetAsyncKeyState(1) < 0);
-        uint thread = GetWindowThreadProcessId(window, out uint process);
-        var info = new GuiThreadInfo { Size = Marshal.SizeOf<GuiThreadInfo>() };
-        if (thread == 0 || !GetGUIThreadInfo(thread, ref info)) return state + ", thread unavailable";
-        if (info.Capture == IntPtr.Zero) return state + ", no capture";
-        if (GetWindowThreadProcessId(info.Capture, out uint owner) != thread || owner != process)
-            return state + ", capture on another thread";
-        return state + ", capture=" + ClassOf(info.Capture) + ", visible=" + IsWindowVisible(info.Capture);
-    }
-
     static object Read(object accessible, string property, params object[] child)
     {
         try { return accessible.GetType().InvokeMember(property, BindingFlags.GetProperty, null, accessible, child); }
@@ -1099,34 +983,6 @@ function Wait-For([string]$Description, [scriptblock]$Probe, [double]$Seconds = 
         Start-Sleep -Milliseconds 100
     } while ($clock.Elapsed.TotalSeconds -lt $Seconds)
     throw "Timed out waiting for $Description."
-}
-
-# Only for initial activation on the disposable hosted desktops. A later
-# keyboard or mouse assertion must keep its own focus.
-function Focus-HostedArchive([IntPtr]$Window) {
-    if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
-        throw 'Initial activation requires the disposable hosted desktop.'
-    }
-    $null = Wait-For 'the archive window to get the keyboard' {
-        $front = [ArcForgeDesktop]::GetForegroundWindow()
-        if ($front -ne $Window) {
-            $processId = [ArcForgeDesktop]::ProcessOf($front)
-            $frontApp = Get-Process -Id $processId -ErrorAction SilentlyContinue
-            if ($frontApp) {
-                Write-Host "Foreground is $($frontApp.ProcessName) [$([ArcForgeDesktop]::ClassOf($front))]"
-                if ($frontApp.ProcessName -in @('StartMenuExperienceHost', 'SearchHost', 'ShellExperienceHost')) {
-                    Send-Chord $processId 'Escape'
-                } elseif ($frontApp.ProcessName -in @('UserOOBEBroker','CloudExperienceHostBroker','CloudExperienceHost','WWAHost')) {
-                    $null = [ArcForgeDesktop]::CloseWindowsOf($processId)
-                } else {
-                    Send-Chord 0 'Alt'
-                }
-                Start-Sleep -Milliseconds 400
-            }
-            [void][ArcForgeDesktop]::SetForegroundWindow($Window)
-        }
-        [ArcForgeDesktop]::GetForegroundWindow() -eq $Window
-    }
 }
 
 function Get-Root([IntPtr]$Window) { [System.Windows.Automation.AutomationElement]::FromHandle($Window) }

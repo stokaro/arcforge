@@ -12,10 +12,6 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
         && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc")
     {
-        // Like afc, reserve 8 MiB for the initial thread. Building Settings
-        // inside a native dispatcher callback exhausted the default stack
-        // on both x64 and ARM64 in the debug desktop replay.
-        println!("cargo:rustc-link-arg-bin=arcforge=/STACK:8388608");
         // Server Core can lack the Cloud Files component. Only the child
         // provider process needs it. It checks the system DLL before use.
         println!("cargo:rustc-link-arg-bin=arcforge=/DELAYLOAD:cldapi.dll");
@@ -26,19 +22,16 @@ fn main() {
         println!(
             "cargo:rustc-link-arg-bin=arcforge=/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'"
         );
-        // The application and its package must agree on every activatable class.
-        if cfg!(feature = "winui") {
-            let classes = std::path::PathBuf::from(
-                std::env::var_os("CARGO_MANIFEST_DIR").expect("Cargo manifest directory"),
-            )
-            .join("winui.manifest");
-            println!("cargo:rerun-if-changed=winui.manifest");
+        // The WinUI trial can bring its runtime beside the program. The
+        // manifest then names the runtime's classes (#965).
+        if let Some(classes) = std::env::var_os("ARCFORGE_WINUI_MANIFEST") {
             println!(
                 "cargo:rustc-link-arg-bin=arcforge=/MANIFESTINPUT:{}",
-                classes.display()
+                std::path::Path::new(&classes).display()
             );
         }
     }
+    println!("cargo:rerun-if-env-changed=ARCFORGE_WINUI_MANIFEST");
     println!("cargo:rerun-if-changed={application_icon}");
     println!("cargo:rerun-if-changed={notice}");
     println!("cargo:rerun-if-changed=../arcforge-cli/version_resource.rs");

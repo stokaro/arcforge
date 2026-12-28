@@ -60,7 +60,6 @@ pub use virtual_files::{VirtualContent, VirtualFile};
 
 const START_DRAG: u32 = WM_APP + 29;
 const FINISH_DRAG: u32 = WM_APP + 30;
-const CHECK_DRAG: u32 = WM_APP + 31;
 const PENDING: HRESULT = HRESULT(0x8000000a_u32 as i32);
 
 type Prepare = Box<dyn FnOnce() -> Result<PreparedDrop, String> + Send>;
@@ -185,9 +184,6 @@ struct WindowState {
     live: Cell<bool>,
     active: Cell<bool>,
     took_release: Cell<bool>,
-    release: Cell<Option<(usize, crate::DragRelease)>>,
-    #[cfg(feature = "native-capture")]
-    last_buttons: Cell<Option<(bool, bool, bool)>>,
     pending: RefCell<Option<Job>>,
     transfer: RefCell<Option<Transfer>>,
 }
@@ -235,9 +231,6 @@ impl ArchiveDrag {
             live: Cell::new(true),
             active: Cell::new(false),
             took_release: Cell::new(false),
-            release: Cell::new(None),
-            #[cfg(feature = "native-capture")]
-            last_buttons: Cell::new(None),
             pending: RefCell::new(None),
             transfer: RefCell::new(None),
         });
@@ -250,12 +243,6 @@ impl ArchiveDrag {
             return None;
         }
         Some(Self { window, state })
-    }
-
-    /// The WinUI list has identified a row gesture. Stop watching it as
-    /// soon as the user lets go or presses Escape, even inside the list.
-    pub fn holding_gesture(&self) -> bool {
-        self.state.live.get() && primary_down() && !key_down(VK_ESCAPE)
     }
 
     pub fn wants_outside_drag(&self) -> bool {
@@ -297,8 +284,6 @@ impl ArchiveDrag {
             self.state.pending.take();
             return false;
         }
-        #[cfg(feature = "native-capture")]
-        eprintln!("archive drop: queued an outside drag");
         true
     }
 
@@ -350,18 +335,13 @@ unsafe extern "system" fn window_message(
         }
         START_DRAG => {
             if let Some(job) = state.pending.take() {
-                #[cfg(feature = "native-capture")]
-                eprintln!(
-                    "archive drop: dispatched with button down={}",
-                    primary_down()
-                );
                 if primary_down() {
                     state.active.set(true);
                     state.took_release.set(true);
-                    // SAFETY: Release the list's capture on the window thread
+                    // SAFETY: Release winit's capture on the window thread
                     // before OLE captures the pointer for the native drag.
                     unsafe { ReleaseCapture() };
-                    if let Some(transfer) = perform_drag(window, job, &state) {
+                    if let Some(transfer) = perform_drag(window, job) {
                         if state.live.get() {
                             state.transfer.replace(Some(transfer));
                             state.finish_async();
@@ -376,10 +356,6 @@ unsafe extern "system" fn window_message(
                     (job.done)(DropCompletion::Canceled);
                 }
             }
-            return 0;
-        }
-        CHECK_DRAG => {
-            check_release(window, &state, wparam);
             return 0;
         }
         FINISH_DRAG => {
@@ -397,7 +373,7 @@ fn key_down(key: u16) -> bool {
     unsafe { GetAsyncKeyState(i32::from(key)) < 0 }
 }
 
-pub(super) fn primary_down() -> bool {
+fn primary_down() -> bool {
     // SAFETY: SM_SWAPBUTTON reads the user's button mapping. GetAsyncKeyState
     // reports a physical button, even when Windows swaps the logical buttons.
     let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) != 0 };
@@ -443,10 +419,6 @@ struct Source {
     released: Rc<Cell<Option<Receiver>>>,
     /// The window under the pointer takes a copy, as its last feedback said.
     accepted: Cell<bool>,
-    #[cfg(feature = "native-capture")]
-    last_query: Cell<Option<(bool, bool)>>,
-    #[cfg(feature = "native-capture")]
-    last_feedback: Cell<Option<(bool, u32)>>,
     owner: HWND,
 }
 
@@ -455,10 +427,6 @@ impl Source {
         Self {
             released,
             accepted: Cell::new(false),
-            #[cfg(feature = "native-capture")]
-            last_query: Cell::new(None),
-            #[cfg(feature = "native-capture")]
-            last_feedback: Cell::new(None),
             owner,
         }
     }
@@ -470,26 +438,12 @@ impl Source {
 }
 
 impl IDropSource_Impl for Source_Impl {
-    fn QueryContinueDrag(&self, escape: BOOL, keys: MODIFIERKEYS_FLAGS) -> HRESULT {
-        use windows_api::Win32::System::SystemServices::MK_LBUTTON;
-
-        #[cfg(feature = "native-capture")]
-        {
-            let keys = (escape.as_bool(), keys.contains(MK_LBUTTON));
-            if self.last_query.replace(Some(keys)) != Some(keys) {
-                eprintln!("archive drop: OLE escape={}, button={}", keys.0, keys.1);
-            }
-        }
-        // Once OLE has captured the drag, use the logical button state
-        // from the event it is processing. A second asynchronous read can
-        // belong to a later gesture and miss the only release callback.
-        if escape.as_bool() {
+    fn QueryContinueDrag(&self, escape: BOOL, _: MODIFIERKEYS_FLAGS) -> HRESULT {
+        if escape.as_bool() || key_down(VK_ESCAPE) {
             DRAGDROP_S_CANCEL
-        } else if keys.contains(MK_LBUTTON) {
+        } else if primary_down() {
             S_OK
         } else if over_explorer() {
-            #[cfg(feature = "native-capture")]
-            eprintln!("archive drop: released over Explorer");
             self.released.set(Some(Receiver::Explorer));
             DRAGDROP_S_DROP
         } else if self.accepted.get() && !self.over_owner() {
@@ -502,13 +456,6 @@ impl IDropSource_Impl for Source_Impl {
 
     fn GiveFeedback(&self, effect: DROPEFFECT) -> HRESULT {
         let explorer = over_explorer();
-        #[cfg(feature = "native-capture")]
-        if self.last_feedback.replace(Some((explorer, effect.0))) != Some((explorer, effect.0)) {
-            eprintln!(
-                "archive drop: over Explorer={explorer}, effect={}",
-                effect.0
-            );
-        }
         self.accepted
             .set(!explorer && effect.0 & DROPEFFECT_COPY.0 != 0 && !self.over_owner());
         if explorer || self.accepted.get() {
@@ -614,8 +561,6 @@ impl Offer {
                     entries,
                 })
             });
-        #[cfg(feature = "native-capture")]
-        eprintln!("archive drop: supplied descriptors={}", offer.is_some());
         self.virtual_files.get_or_init(|| offer).as_ref()
     }
 
@@ -1015,151 +960,7 @@ impl Transfer {
     }
 }
 
-/// A low-priority WM_TIMER on the WinUI window can go undelivered
-/// throughout DoDragDrop. Send a bounded request to sample the button on
-/// the UI thread instead. The worker has no access to the data object or
-/// the window state. Dropping the sender stops it, including on unwind.
-fn watch_release(owner: HWND, state: &WindowState) -> Option<std::sync::mpsc::Sender<()>> {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::mpsc::{RecvTimeoutError, channel};
-    use std::time::Duration;
-    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
-    use windows_sys::Win32::UI::Input::Pointer::IsMouseInPointerEnabled;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetWindowThreadProcessId, SMTO_ABORTIFHUNG, SMTO_BLOCK, SMTO_ERRORONEXIT,
-        SendMessageTimeoutW,
-    };
-
-    // SAFETY: Read the input mode and the ID of this window thread.
-    if unsafe { IsMouseInPointerEnabled() } == 0 {
-        return None;
-    }
-    let thread = unsafe { GetCurrentThreadId() };
-    let handle = owner as isize;
-    static NEXT: AtomicUsize = AtomicUsize::new(1);
-    let id = NEXT.fetch_add(1, Ordering::Relaxed);
-    let (stop, ended) = channel();
-    std::thread::Builder::new()
-        .name("drag-release".into())
-        .spawn(move || {
-            let owner = handle as HWND;
-            while ended.recv_timeout(Duration::from_millis(50)) == Err(RecvTimeoutError::Timeout) {
-                // SAFETY: A private notification with a sequence number,
-                // no pointers. Reject a destroyed or reused window. The
-                // subclass ignores late calls from a previous gesture.
-                unsafe {
-                    if GetWindowThreadProcessId(owner, null_mut()) != thread {
-                        break;
-                    }
-                    SendMessageTimeoutW(
-                        owner,
-                        CHECK_DRAG,
-                        id,
-                        0,
-                        SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT,
-                        150,
-                        null_mut(),
-                    );
-                }
-            }
-        })
-        .ok()?;
-    state.release.set(Some((id, crate::DragRelease::default())));
-    #[cfg(feature = "native-capture")]
-    state.last_buttons.set(None);
-    Some(stop)
-}
-
-/// WinUI can consume the whole pointer stream. OLE needs movement to
-/// track the current destination as well as button-up to finish. Only
-/// relay observed changes to OLE's hidden capture on this UI thread.
-fn check_release(owner: HWND, state: &WindowState, gesture: usize) {
-    use windows_api::Win32::System::SystemServices::{MK_CONTROL, MK_LBUTTON, MK_SHIFT};
-    use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
-    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        GetCapture, GetKeyState, VK_CONTROL, VK_SHIFT,
-    };
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetWindowThreadProcessId, IsWindowVisible, WM_LBUTTONUP, WM_MOUSEMOVE,
-    };
-
-    let Some((id, mut release)) = state.release.get() else {
-        return;
-    };
-    if gesture != id || !state.live.get() {
-        return;
-    }
-    // SAFETY: GetCapture returns a handle for this thread's input queue.
-    // Reject visible windows and any other thread sharing the queue.
-    let window = unsafe { GetCapture() };
-    let mut class = [0; 32];
-    let local = !window.is_null()
-        && window != owner
-        && unsafe {
-            GetWindowThreadProcessId(window, null_mut()) == GetCurrentThreadId()
-                && IsWindowVisible(window) == 0
-                && {
-                    let len = GetClassNameW(window, class.as_mut_ptr(), class.len() as i32);
-                    class[..len.max(0) as usize]
-                        .iter()
-                        .copied()
-                        .eq("CLIPBRDWNDCLASS".encode_utf16())
-                }
-        };
-    // SAFETY: Read the logical button in the current thread's input queue.
-    let logical = unsafe { GetKeyState(i32::from(VK_LBUTTON)) < 0 };
-    let physical = primary_down();
-    let relay = release.sample(
-        local.then_some(window as isize),
-        logical || physical,
-        key_down(VK_ESCAPE),
-    );
-    #[cfg(feature = "native-capture")]
-    if state.last_buttons.replace(Some((local, logical, physical)))
-        != Some((local, logical, physical))
-    {
-        eprintln!(
-            "archive drop: local capture={local}, logical button={logical}, physical button={physical}, no capture={}",
-            window.is_null()
-        );
-    }
-    let mut point = POINT::default();
-    // SAFETY: Local storage for both coordinates. Check capture and the
-    // real button a second time before posting. No messages go to Explorer.
-    let located = local
-        && unsafe {
-            GetCursorPos(&raw mut point) != 0
-                && ScreenToClient(window, &raw mut point) != 0
-                && GetCapture() == window
-        };
-    let moved =
-        located && physical && logical && release.moved(window as isize, [point.x, point.y]);
-    state.release.set(Some((id, release)));
-    if !located || !(relay || moved) || key_down(VK_ESCAPE) || primary_down() != moved {
-        return;
-    }
-    let mut keys = 0;
-    for (key, mask) in [(VK_CONTROL, MK_CONTROL), (VK_SHIFT, MK_SHIFT)] {
-        // SAFETY: Read the modifiers of this UI thread, just like the button.
-        if unsafe { GetKeyState(i32::from(key)) < 0 } {
-            keys |= mask.0;
-        }
-    }
-    let message = if moved {
-        keys |= MK_LBUTTON.0;
-        WM_MOUSEMOVE
-    } else {
-        WM_LBUTTONUP
-    };
-    let position = (point.x as u16 as isize) | ((point.y as u16 as isize) << 16);
-    // SAFETY: The validated capture belongs to this loop. No pointers.
-    let _posted = unsafe { PostMessageW(window, message, keys as usize, position) };
-    #[cfg(feature = "native-capture")]
-    eprintln!("archive drop: forwarded mouse event {message}={_posted}");
-}
-
-fn perform_drag(owner: HWND, job: Job, state: &WindowState) -> Option<Transfer> {
+fn perform_drag(owner: HWND, job: Job) -> Option<Transfer> {
     let Job {
         prepare,
         describe,
@@ -1241,13 +1042,8 @@ fn perform_drag(owner: HWND, job: Job, state: &WindowState) -> Option<Transfer> 
     }
     let source: IDropSource = Source::new(released, owner).into();
     let mut effect = DROPEFFECT_NONE;
-    let watcher = watch_release(owner, state);
-    #[cfg(feature = "native-capture")]
-    eprintln!("archive drop: watching release={}", watcher.is_some());
     // SAFETY: The interfaces live through the modal loop, and effect is writable.
     let outcome = unsafe { DoDragDrop(&data, &source, DROPEFFECT_COPY, &raw mut effect) };
-    state.release.set(None);
-    drop(watcher);
     #[cfg(feature = "native-capture")]
     eprintln!(
         "archive drop: OLE drag returned {outcome:?}, effect {}",
@@ -1534,27 +1330,6 @@ mod tests {
             wants_frame: Rc::new(|| false),
         }
         .into()
-    }
-
-    #[test]
-    fn ole_button_state_keeps_the_offer_private_while_held_and_escape_cancels() {
-        use windows_api::Win32::System::SystemServices::{MK_CONTROL, MK_LBUTTON};
-
-        let released = Rc::new(Cell::new(None));
-        let source: IDropSource = Source::new(released.clone(), null_mut()).into();
-        // SAFETY: The source is local to this thread. Drive its callbacks
-        // with recorded OLE flags, independently of the real desktop.
-        unsafe {
-            assert_eq!(
-                source.QueryContinueDrag(false, MK_LBUTTON | MK_CONTROL),
-                S_OK
-            );
-            assert_eq!(
-                source.QueryContinueDrag(true, MK_CONTROL),
-                DRAGDROP_S_CANCEL
-            );
-        }
-        assert!(released.get().is_none());
     }
 
     #[test]

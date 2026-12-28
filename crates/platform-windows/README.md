@@ -3,12 +3,8 @@
 License: [PolyForm Strict 1.0.0](LICENSE), unlike the rest of ArcForge
 ([licensing](../../docs/decisions/licensing.md)).
 
-The [WinUI desktop](../../docs/reference/betterzip-6.md#windows-workspace)
-uses a ContentDialog for short questions including unsaved changes (#171)
-and unlocking archives (#49). The password field and the remember choice
-are read only for an accepted, live question on its own XAML root. The
-desktop clears the field before completing the callback. Detailed questions
-and the compatibility shell use Windows' task dialog. The desktop app
+This crate shows Windows' own task dialog for questions that need a native
+answer, starting with the unsaved-changes alert (#171). The desktop app
 translates the workspace's toolkit-free `NativeAlert` into an `Alert` and
 back. The crate also provides Windows caption integration, the fallback menu
 bar, native popup menus, and the archive password dialog. Its inputs describe
@@ -39,20 +35,13 @@ icon before returning a bounded RGBA bitmap. The worker releases the native icon
 and COM interfaces on the same thread.
 [Shell icon lookup](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shgetfileinfow) · [Windows Imaging Component](https://learn.microsoft.com/en-us/windows/win32/api/wincodec/nn-wincodec-iwicimagingfactory)
 
-- WinUI owns the application window and its command bar. The compatibility
-  shell uses a standard title bar and an attached Win32 menu. Both leave
-  caption hit testing to Windows. The frame helper reads DWM bounds,
-  monitor work area and move state for fitting each document. The
-  [menu replays](../../docs/verification/native-controls.md#windows-application-menu-placement)
-  cover the two interfaces.
-- During an OLE drag, WinUI can receive pointer messages while OLE expects
-  mouse messages. Only in mouse-in-pointer mode, the window thread checks
-  its own hidden [capture window](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getcapture)
-  while the OLE loop runs. If a held button is up in both the queue and
-  the physical state for two consecutive ticks, relay the release once
-  to that same capture. Escape or a capture change cancels the relay.
-  The drop target never receives injected input. OLE still negotiates
-  the drop and asks for the contents.
+- On composited Windows 11 windows, a UI-thread subclass extends the top frame
+  into the client so the menu headings and title can share one row. DWM receives
+  caption hit tests first. The subclass preserves the DPI-scaled resize grip and
+  reports the blank part of the row as the title bar for system window gestures.
+  The client menu buttons open the same native popup adapter as context menus.
+  Windows 10 and windows where frame extension is unavailable use the standard
+  title bar and attached Win32 menu. [Microsoft custom frame guidance](https://learn.microsoft.com/en-us/windows/win32/dwm/customframe)
 - The native menu adapter keeps menu command IDs in order on the owner thread.
   The desktop host retains the corresponding command tree until it has applied
   the queued actions. Windows destroys an attached menu with its window.
@@ -177,7 +166,7 @@ and COM interfaces on the same thread.
   take the archive owner.
   [Windows progress bar controls](https://learn.microsoft.com/en-us/windows/win32/controls/progress-bar-controls)
 
-- The Win32 fallback for archive passwords (#49) uses an in-memory
+- Archive passwords (#49) are asked in a modal dialog built from an in-memory
   `DLGTEMPLATE` and run by `DialogBoxIndirectParamW`. CredUI was rejected:
   `CredUIPromptForWindowsCredentialsW` and `CredUIPromptForCredentialsW` ask
   for a user name or show a Windows credential tile, and an archive password

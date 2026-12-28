@@ -6,8 +6,7 @@
 # Automation as the record of what Narrator spoke.
 param(
     [Parameter(Mandatory)][string]$Application,
-    [Parameter(Mandatory)][string]$Output,
-    [switch]$WinUI
+    [Parameter(Mandatory)][string]$Output
 )
 
 . "$PSScriptRoot/windows_desktop_input.ps1"
@@ -56,7 +55,7 @@ $script:target = [IntPtr]::Zero
 $script:dismissed = [Collections.Generic.List[string]]::new()
 
 # Narrator opens its welcome or "Narrator updates" window on its own
-# schedule. Give the foreground back to ArcForge before each
+# schedule. Close it and give the foreground back to ArcForge before each
 # key press; the Speech recap window is opened only by the last press.
 function Clear-NarratorWindows {
     foreach ($process in @(Get-Process -Name Narrator -ErrorAction SilentlyContinue)) {
@@ -64,17 +63,10 @@ function Clear-NarratorWindows {
     }
     $foreground = [ArcForgeDesktop]::GetForegroundWindow()
     $caption = [ArcForgeDesktop]::Title($foreground)
-    if ($foreground -ne [IntPtr]::Zero -and
-        ($null -eq $app -or [ArcForgeDesktop]::ProcessOf($foreground) -ne $app.Id) -and
+    if ($foreground -ne [IntPtr]::Zero -and [ArcForgeDesktop]::ProcessOf($foreground) -ne $app.Id -and
         $caption -match 'Narrator' -and $caption -notmatch 'Speech recap') {
         $script:dismissed.Add("$([ArcForgeDesktop]::ClassOf($foreground)) | $caption")
-        # Closing the Home window may exit Narrator entirely. Only the
-        # updates dialog needs to be dismissed before listening.
-        if ($caption -match 'Narrator updates') {
-            [ArcForgeDesktop]::Close($foreground)
-        } else {
-            [ArcForgeDesktop]::Minimize($foreground)
-        }
+        [ArcForgeDesktop]::Close($foreground)
         Start-Sleep -Milliseconds 400
     }
     if ($script:target -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -ne $script:target) {
@@ -90,7 +82,6 @@ function Clear-NarratorWindows {
 
 function Press([string]$Chord) {
     Clear-NarratorWindows
-    if ($narrator.HasExited) { throw "Narrator stopped before $Chord at stage '$($report.stage)'." }
     Send-Chord $app.Id $Chord
 }
 
@@ -173,62 +164,6 @@ try {
     # Narrator consumes Narrator+T. If it did not, T reaches ArcForge.
     $report.after_title_command = [ordered]@{ title = [ArcForgeDesktop]::Title($workspace)
         focused = Describe-Element (Get-Focused $app.Id) }
-
-    if ($WinUI) {
-        # The WinUI list is a ListView. Its first row takes focus on
-        # entry. Move down and back to select it with the keyboard.
-        $report.stage = 'read the WinUI row'
-        $report.entry = Move-FocusToList $app.Id 'archive' -BeforeKey { Clear-NarratorWindows }
-        Press 'End'
-        Start-Sleep -Milliseconds 800
-        Press 'Home'
-        $null = Wait-For 'the first archive row selected' { Test-Selected $workspace $rowName }
-        Press 'Insert+Tab'
-        Start-Sleep -Milliseconds 3500
-        [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output 'row.png'))
-        $report.stage = 'read the archive name in the short form'
-        Press 'Ctrl+N'
-        $form = Wait-For 'the short form under Narrator' {
-            $handle = [ArcForgeDesktop]::GetForegroundWindow()
-            if ($handle -ne $workspace -and [ArcForgeDesktop]::ProcessOf($handle) -eq $app.Id -and
-                (Find-Named $handle 'More options')) { $handle }
-        }
-        $script:target = $form
-        $name = Wait-For 'keyboard focus on the prefilled name' {
-            $value = Get-ElementValue (Get-Focused $app.Id)
-            if ($value -like '*.zip') { $value }
-        }
-        $report.expected.archive_name = $name
-        Press 'Insert+Tab'
-        Start-Sleep -Milliseconds 3000
-        [void][ArcForgeDesktop]::Capture($form, $app.Id, (Join-Path $Output 'short.png'))
-        $report.stage = 'read More options'
-        $report.options = Move-FocusTo $app.Id @('More options') -BeforeKey { Clear-NarratorWindows }
-        Press 'Insert+Tab'
-        Start-Sleep -Milliseconds 2000
-        Press 'Insert+Alt+X'
-        $report.recap = Read-Recap
-        # Match one spoken item at a time. The first list announcement
-        # can say "non-selected" before Home selects the row.
-        $said = @($report.recap.text | ForEach-Object { $_ -split '[\r\n]+' })
-        $report.heard = [ordered]@{
-            entry = [bool]@($said | Where-Object {
-                $_.Contains($rowName, [StringComparison]::OrdinalIgnoreCase) -and
-                    $_ -match '\b1 of 2\b' -and $_ -match '(?<!\bnot\s|\bnon-)\bselected\b'
-            }).Count
-            name = [bool]@($said | Where-Object {
-                $_.Contains($name, [StringComparison]::OrdinalIgnoreCase) -and $_ -match '\bName, edit\b'
-            }).Count
-            options = [bool]($said -match '\bMore options, button\b')
-        }
-        if (-not $report.recap.recap_window) { throw 'No Narrator Speech recap window appeared.' }
-        if (-not ($report.heard.entry -and $report.heard.name -and $report.heard.options)) {
-            throw 'The recap did not include the row, archive name and More options.'
-        }
-        if ((Get-FileHash -LiteralPath $fixture).Hash -cne $originalHash) { throw 'The source ZIP changed.' }
-        $report.status = 'passed'
-        return
-    }
 
     $report.stage = 'focus the archive row'
     Press 'Down'

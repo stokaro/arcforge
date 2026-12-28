@@ -19,8 +19,6 @@ mod password;
 mod rows;
 mod session;
 mod steps;
-#[cfg(feature = "winui")]
-pub(super) use steps::dropped_files;
 mod table;
 #[cfg(test)]
 pub(super) mod tests;

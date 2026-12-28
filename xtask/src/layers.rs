@@ -17,7 +17,6 @@ use crate::Result;
 struct Package {
     name: String,
     declared: Vec<String>,
-    winui: bool,
     edges: Vec<String>,
 }
 
@@ -123,29 +122,11 @@ fn parse(metadata: &Value) -> Result<Graph> {
                     .ok_or_else(|| "dependency has no package name".into())
             })
             .collect::<Result<Vec<_>>>()?;
-        // WinUI projections are generated in the platform adapter. The
-        // COM support crates also serve ordinary Win32 callers, so check
-        // their XAML aliases separately from dedicated SDK packages.
-        let winui = package["dependencies"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .any(|dep| {
-                let name = dep["name"].as_str().unwrap_or_default();
-                matches!(
-                    name,
-                    "windows-app-sdk" | "windows-appsdk" | "winui" | "winui3"
-                ) || name.starts_with("winui-")
-                    || dep["rename"]
-                        .as_str()
-                        .is_some_and(|alias| alias.starts_with("xaml-"))
-            });
         packages.insert(
             id.to_owned(),
             Package {
                 name: name.to_owned(),
                 declared,
-                winui,
                 edges: Vec::new(),
             },
         );
@@ -214,12 +195,6 @@ fn check(graph: &Graph) -> BTreeSet<String> {
             ));
             continue;
         };
-        if package.winui && package.name != "arcforge-platform-windows" {
-            violations.insert(format!(
-                "{}: only arcforge-platform-windows may use the WinUI bindings",
-                package.name
-            ));
-        }
         if package.name == "xtask" {
             continue;
         }
@@ -373,36 +348,6 @@ mod tests {
         check(&parse(metadata).expect("valid test graph"))
             .into_iter()
             .collect()
-    }
-
-    #[test]
-    fn only_the_windows_adapter_can_declare_winui_bindings() {
-        for owner in [
-            "arcforge",
-            "arcforge-ui-egui",
-            "arcforge-platform-windows",
-            "xtask",
-        ] {
-            let mut metadata = fixture(&[owner], &[(owner, "windows-core", "normal")]);
-            let package = metadata["packages"]
-                .as_array_mut()
-                .unwrap()
-                .iter_mut()
-                .find(|it| it["name"] == owner)
-                .unwrap();
-            package["dependencies"][0]["rename"] = json!("xaml-core");
-            assert_eq!(
-                violations(&metadata).is_empty(),
-                owner == "arcforge-platform-windows",
-                "{owner}"
-            );
-        }
-        let hidden = fixture(&["arcforge"], &[("arcforge", "windows-app-sdk", "build")]);
-        assert!(
-            violations(&hidden)
-                .iter()
-                .any(|message| message.contains("WinUI"))
-        );
     }
 
     #[test]

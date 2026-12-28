@@ -910,7 +910,7 @@ impl ArchiveWorkspace {
             document.totals.entries as usize,
             !self.query.is_empty(),
         );
-        self.publish_rows(rows);
+        self.rows = rows;
         self.document = Some(document);
         self.error = None;
     }

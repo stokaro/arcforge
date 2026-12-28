@@ -59,7 +59,7 @@ impl ConflictsWindow {
         &mut self,
         workspace: &mut ArchiveWorkspace,
         context: &egui::Context,
-        frame: &impl HasWindowHandle,
+        frame: &eframe::Frame,
     ) -> bool {
         if let Some(session) = &mut self.session {
             if let Some(answer) = session.poll(workspace, context) {

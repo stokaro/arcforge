@@ -172,7 +172,6 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         verify_library(&source, &target, library.exports)?;
         copy_file(&source, &staging.join(library.file))?;
     }
-    crate::winui::stage(root, &target, &staging)?;
     for (source, destination) in application_icon_files(&target, delivery.variant) {
         copy_file(&root.join(source), &staging.join(destination))?;
     }

@@ -6,8 +6,7 @@
 param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output,
-    [switch]$DesktopOnly,
-    [switch]$WinUI
+    [switch]$DesktopOnly
 )
 
 . "$PSScriptRoot/windows_desktop_input.ps1"
@@ -604,71 +603,6 @@ function Focus-Window([IntPtr]$Window) {
         if ([ArcForgeDesktop]::GetForegroundWindow() -ne $Window) { [void][ArcForgeDesktop]::SetForegroundWindow($Window) }
         [ArcForgeDesktop]::GetForegroundWindow() -eq $Window
     } 5
-}
-
-# The approved WinUI layout has no title bar menu. Open the real More
-# flyout on both monitors, where it has to fit against the right edge.
-if ($WinUI) {
-    $report.input = 'Win+Shift+Arrow between monitors, F10 and arrow keys in the More menu'
-    try {
-        $archive = Join-Path $Output 'Field notes.zip'
-        New-FixtureZip $archive ([ordered]@{ 'Agenda.txt' = 'Meeting notes'; 'Survey.csv' = 'Entry,Date' })
-        $hash = (Get-FileHash $archive).Hash
-        $app = Start-Process -FilePath $Application -ArgumentList ('"' + $archive + '"') -PassThru
-        $workspace = Wait-For 'the WinUI document' {
-            $handle = [ArcForgeDesktop]::Find($app.Id, 'Field notes.zip - ArcForge', $true)
-            if ($handle -ne [IntPtr]::Zero -and (Find-Row $handle 'Agenda.txt')) { $handle }
-        } 30
-        Focus-HostedArchive $workspace
-        if ([ArcForgeDesktop]::ClassOf($workspace) -ne 'WinUIDesktopWin32WindowClass') {
-            throw 'The packaged WinUI workspace did not open.'
-        }
-        $index = 0
-        foreach ($where in 'primary', 'second', 'primary') {
-            $index++
-            $report.stage = "move $index to $where"
-            if ($index -gt 1) {
-                $chord = if ($where -eq 'second') { 'Win+Shift+Right' } else { 'Win+Shift+Left' }
-                Send-Chord $app.Id $chord
-            }
-            Expect-Dpi $workspace $where $report.stage
-            $area = if ($where -eq 'primary') { $primary.work_area } else { $second.work_area }
-            $frame = [ArcForgeMonitors]::Frame($workspace)
-            $x = [Math]::Max($area[0], $area[0] + $area[2] - $frame[2] - 4)
-            [ArcForgeDesktop]::MoveIntoView($workspace, $x, ($area[1] + 8))
-            $null = Wait-For 'the archive on the new display' { Find-Row $workspace 'Agenda.txt' }
-            $report.stage = "menu $index on $where"
-            $observed = Describe-Window $workspace
-            $observed.archive = Save-Window $workspace "winui-$index-$where"
-            Send-Chord $app.Id 'F10'
-            $null = Wait-For 'the command groups after F10' { Find-Named $workspace 'File' }
-            Send-Chord $app.Id 'Home'
-            Send-Chord $app.Id 'Right'
-            $null = Wait-For 'the File submenu after Right' { Find-NamesContaining $workspace 'New window' }
-            $observed.menu = Save-Window $workspace "winui-$index-$where-menu"
-            $command = (Find-Named $workspace 'File').Current.BoundingRectangle
-            if ($command.Left -lt $area[0] -or $command.Right -gt $area[0] + $area[2]) {
-                Add-Problem "The menu crosses the $where monitor edge."
-            }
-            Send-Chord $app.Id 'Left'
-            $null = Wait-For 'the parent flyout after Left' {
-                (Find-Named $workspace 'File') -and -not (Find-NamesContaining $workspace 'New window')
-            }
-            Send-Chord $app.Id 'Escape'
-            $null = Wait-For 'the archive after Escape' { -not (Find-Named $workspace 'File') }
-            Add-Step $report.stage $observed
-        }
-        if ((Get-FileHash $archive).Hash -cne $hash) { throw 'The ZIP changed during the monitor test.' }
-        if ($report.problems.Count) { throw ($report.problems -join ' ') }
-        $report.status = 'passed'
-    } catch {
-        $report.reason = $_.Exception.GetBaseException().Message
-        throw
-    } finally {
-        if ($app -and -not $app.HasExited) { $null = $app.CloseMainWindow(); if (-not $app.WaitForExit(5000)) { $app.Kill() } }
-        $report | ConvertTo-Json -Depth 7 | Set-Content (Join-Path $Output 'replay.json')
-    }
-    return
 }
 
 # The Windows 11 ARM64 image starts a console that offers to install WSL

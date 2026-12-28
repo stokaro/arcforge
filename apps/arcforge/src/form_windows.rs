@@ -17,7 +17,7 @@ use raw_window_handle::{
 };
 
 /// Settings is a window of its own in macOS, and a dialog over the archive
-/// window in the Win32 shell. The WinUI Settings page occupies the workspace.
+/// window in Windows.
 const HOST: FormHost = if cfg!(target_os = "macos") {
     FormHost::Modeless
 } else {
@@ -63,18 +63,6 @@ impl FormWindows {
         owner: &W,
         context: &egui::Context,
     ) {
-        self.service_with(workspace, owner, context, |_, update| Some(update));
-    }
-
-    /// The WinUI shell hosts some forms in its content area. A consumed
-    /// update must never also create a secondary window.
-    pub(crate) fn service_with<W: HasWindowHandle + ?Sized>(
-        &mut self,
-        workspace: &mut ArchiveWorkspace,
-        owner: &W,
-        context: &egui::Context,
-        mut route: impl FnMut(FormWindow, FormUpdate) -> Option<FormUpdate>,
-    ) {
         workspace.set_form_host(HOST);
         while let Ok((serial, event)) = self.events.try_recv() {
             let Some(index) = self.open.iter().position(|open| open.serial == serial) else {
@@ -91,9 +79,6 @@ impl FormWindows {
             workspace.apply_form_event(window, event, context);
         }
         for (window, update) in workspace.take_form_updates(context) {
-            let Some(update) = route(window, update) else {
-                continue;
-            };
             let open = self.open.iter().position(|open| open.window == window);
             match (update, open) {
                 (FormUpdate::Show { form, modal }, _) => {

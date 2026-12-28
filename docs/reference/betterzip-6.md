@@ -850,19 +850,21 @@ retain their original colors. [GTK icon lookup flags](https://docs.gtk.org/gtk4/
 
 ### Windows and Linux desktop controls — 2026-12-02
 
-The Windows captures in this section record the earlier design. The
-[current Windows workspace](#windows-workspace) uses a command bar and one
-More commands menu. The compatibility shell uses a system menu bar.
-
-The former Windows 11 window placed File, Edit, View, Go and Help beside
-the centered title. At small widths these headings collapsed into one
-Menu button. The [caption focus captures](../../screenshots/windows-caption-mnemonic/README.md)
-record opening Go while Search had focus. The
-[compact File menu captures](../../screenshots/windows-nested-file-menu/README.md)
+ArcForge exposes File, Edit, View, Go, and Help at the top of the window. On Windows
+11 the headings and centered title share the caption row with the system window
+buttons. The owner’s Fork example showed how to reclaim the separate menu row.
+The headings use the workspace layout so they can collapse into a Menu button
+at small widths. They open native Win32 popup menus. F10 focuses the headings,
+arrow keys move between them, and Alt plus the heading's initial opens its menu.
+A caption access key consumes its press and the text it generates. A focused
+editor keeps its contents and receives subsequent ordinary typing.
+[Native caption focus captures](../../screenshots/windows-caption-mnemonic/README.md)
+record opening Go while Search is focused.
+[Compact File menu captures](../../screenshots/windows-nested-file-menu/README.md)
 record keyboard navigation through recent archives and CSV export, including
-focus after the native Save dialog closed.
-
-Open with uses the icon reported by each
+focus after the native Save dialog closes.
+Windows 10 and windows without DWM frame extension use the standard Windows
+title bar and native menu bar. Open with uses the icon reported by each
 Shell association. For an indirect packaged logo reference, ArcForge asks
 Windows to resolve the installed asset and converts it with Windows Imaging
 Component. [Shell association icon locations](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-iassochandler-geticonlocation) · [Indirect packaged resources](https://learn.microsoft.com/en-us/windows/win32/api/shlwapi/nf-shlwapi-shloadindirectstring)
@@ -1013,114 +1015,13 @@ after Alt+V returns keyboard focus to the existing search field.
 [KDE toolbar layout](https://develop.kde.org/hig/layout_and_nav/) ·
 [KDE show/hide toolbar action](https://develop.kde.org/docs/administration/kiosk/keys/)
 
-### Windows workspace
-
-For [#843](https://github.com/stokaro/arcforge/issues/843) and
-[#1164](https://github.com/stokaro/arcforge/issues/1164), the owner chose the
-Windows 11 prototype with a WinUI 3 window, Rust and XAML. The
-[islands experiment](../research/winui-hosting.md) measured startup and memory
-and showed that the old window could host individual WinUI controls. Its
-focus handoffs and two message loops disappear when WinUI owns the window.
-The archive, settings and jobs still use the same Rust commands as the other
-desktops. The WinUI list requests only visible rows of a revisioned snapshot.
-
-Each document uses its own WinUI window, selection and XAML root. The shared
-desktop router compares file identities on a worker before assigning a window.
-A second name for the same file brings its owner forward and keeps any edits.
-Closing a window waits for the document to finish saving or ask the user.
-The controller releases that document only after WinUI accepts the close.
-Other windows keep the dispatcher and the Explorer open-request listener.
-
-The [screen experiment](https://github.com/stokaro/arcforge/actions/runs/52125960857)
-compared three small applications. Rust with generated bindings and XAML
-used 54 MB installed and 25 MB zipped. The windows-reactor preview used
-61 MB and 24 MB and lacked list multiselection and drag events. The C#
-variant used 172 MB and 68 MB and needed a second build and an interface
-across the document model. These prototype sizes cover the experiments.
-
-The [packaged debug desktop](../../screenshots/p1-desktop/README.md#windows-11-arm64-high-contrast-and-two-displays)
-at `715364d1a` reached the four ZIP rows in 1,578 ms on Windows Server 2025
-x64 and 7,999 ms on Windows 11 ARM64. Its working set was 115,253,248 and
-124,993,536 bytes respectively, with 39,067,648 and 40,845,312 private bytes.
-These are single observations including foreground and UI Automation waits.
-They do not estimate cold release startup. Both desktops followed a running
-theme change and the 96 → 144 → 96 DPI round trip with the keyboard menu.
-
-Follow [Windows command bar guidance](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/command-bar)
-and Explorer's archive actions. Keep the title for search, navigation and
-the system caption controls. Paint's tool groups and Notepad's editing menus
-serve different tasks. The [side-by-side Windows 11 captures](../../screenshots/p1-desktop/README.md#compare-the-windows-11-desktop)
-show the different uses of the same vertical space. They exposed a dark
-caption with black system buttons and a horizontal offset in the column
-labels. Follow the actual window theme for the system buttons on the main,
-preview and assistant windows. In a contrast theme let Windows choose.
-The list and header share the same column ratios and horizontal insets.
-Limit each name to its own grid cell so long entries keep their ellipsis.
-
-| Action | Surface |
-| --- | --- |
-| Open, New | Home, command bar, Ctrl+O and Ctrl+N |
-| Extract, Add, Test, Save, Delete | Command bar with availability from the active document |
-| Sort, browse and find | Column buttons, list activation, Alt+Left and Alt+Right for history, Ctrl+F for title search and Escape to clear it |
-| Inspector | Ctrl+I or the command bar. A right pane shares space with the list when at least 850 effective pixels are available. In a narrower window it opens over the list on request. |
-| Preview | Space or the Inspector opens a separate window. Escape returns to the list. The background worker prepares the image or text. The display caps a text run at 64 KiB of UTF-8 and a hex view at 4 KiB of input. |
-| File clipboard and selection | Ctrl+X, Ctrl+C and Ctrl+V act on the archive list. Text controls handle their own clipboard. WinUI owns Ctrl+A and Ctrl+Space in the list. |
-| Other list shortcuts | Ctrl+D adds files, Ctrl+Shift+N creates a folder, Ctrl+J opens Activity and Ctrl+Shift+P finds a command. |
-| Save As, Undo and Redo | Ctrl+Shift+S, Ctrl+Z and Ctrl+Y. Text fields keep their own undo history. |
-| Rename | F2 or the row menu. The native text field replaces the column headings while editing so the selected row stays visible. Enter or leaving the field stages the name. Escape cancels. |
-| Other File, Edit, View, Archive, Go and Help commands | More commands (F10), grouped by the shared command inventory |
-| Drop from Explorer | The list and Home accept Copy for files and folders. Resolve StorageItems asynchronously. Also accept path drops from the Windows Shell, with normal message filtering. Discard stale replies and use the same Open or Add review as the other desktops. |
-| Drag from the list | Record the [pointer press](https://learn.microsoft.com/en-us/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.uielement.pointerpressed) on the visible row. Retire the handler when WinUI recycles the container. Outside the document window, validate the selection and [release its pointer](https://learn.microsoft.com/en-us/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.uielement.releasepointercapture?view=windows-app-sdk-1.8) on the list item before OLE takes over. Use the button state in [QueryContinueDrag](https://learn.microsoft.com/en-us/windows/win32/api/oleidl/nf-oleidl-idropsource-querycontinuedrag) to finish the drag. This preserves delayed copying, cancellation and ownership of temporary files. |
-| Settings and Activity | Navigation pane |
-| Save or discard changes | ContentDialog in the archive window |
-| Choose files, folders and destinations | Windows Shell panels |
-| New Archive | Owned WinUI window. Name and options sit next to the files at 645 effective pixels or more. The short form, steps, preset, password and dropped files share a single draft. |
-| Extraction | Owned WinUI window. Reuse the same destination, limits, conflict choices and progress identities as the other desktops. Show at most 20 pending paths per group. |
-| Open a protected archive | ContentDialog with a labeled PasswordBox, press-to-reveal and the optional choice to remember. The field receives focus when the dialog opens. Escape or cancellation by the job discards the question without reading the field. |
-| Remaining detailed alerts, standalone password confirmation with suggestions and utility forms | Win32 until the Windows-specific controls and keyboard behavior have WinUI equivalents |
-
-Only the dialog's own archive window is disabled while it is open. The
-Windows Shell still owns file and folder pickers. Return commits the field
-before advancing a step or creating an archive. A preset name saves the
-preset. Escape cancels. Password boxes use press-to-reveal, and a mismatch
-cannot enable Create. Extraction progress reports thousandths or shows an
-indeterminate bar until a total is known. A stale choice can reach only
-the original review's serial. In the event of a XAML error, extraction
-returns to the Win32 presenter with the same workspace.
-
-Keep one More commands button. When the primary commands have less than
-820 effective pixels, hide their labels. At smaller sizes remove trailing
-icons in order, leaving the commands in the menu. This avoids two adjacent
-ellipsis buttons with different command sets. The application manifest
-requests Per-Monitor V2 before the first window opens so WinUI and secondary
-dialogs can use the scale of their own display.
-
-The [runtime manifest](../../release/windows/winui.json) pins SDK 2.7.2.
-The two portable staging runs each produced 27 runtime files, the SDK
-license and notice, and the proposed Windows terms. These 30 files total
-48,089,400 bytes on x64 and 54,724,296 bytes on ARM64. The MSI uses the
-same payload. The [release contract](../release.md#windows-app-sdk) covers
-updates and the [third-party notices](../../THIRD_PARTY_NOTICES.md) cover
-redistribution. The Windows platform crate owns SDK calls, the checked-in
-binding projection and its audited interoperation.
-
-**Compatibility shell and command strip exception (#334).** Windows 10
-version 1809, a missing runtime and `ARCFORGE_WINUI=0` select the old shell.
-If initialization fails, log the reason and start the compatibility window
-with the same listener and the original Explorer request. After WinUI takes
-the listener on its first document update, report errors in that application.
-Starting a second shell could repeat a request or lose unsaved changes.
-The separate islands experiment uses `ARCFORGE_WINUI=1`. The following
-observations apply to the compatibility shell only.
-The Windows `ToolbarWindow32`
+**Command strip rendering exception (#334).** The Windows `ToolbarWindow32`
 control clipped disabled labels in the owner’s startup capture, including
 after explicit DPI-adjusted widths. eframe provides the workspace and command
 strip so the existing window can arrange and scale them together. Windows owns
-the caption buttons, popup menus, pickers, and dialogs. The compatibility
-window attaches one system menu bar. Individual popups from painted title
-headings could not track a pointer or arrow keys across File and Edit.
-Windows now tracks the whole menu, highlights the active heading and
-uses the same group initials as the WinUI flyout. The toolbar controls follow
+the caption buttons, popup menus, pickers, and dialogs. The integrated title
+band draws its application menu headings and opens their Win32 popups. The
+standard frame fallback attaches a system menu bar. The toolbar controls follow
 the interacting states and action
 grouping of [WinUI 3 Gallery](https://github.com/microsoft/WinUI-Gallery) and
 [Windows command bar guidance](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/command-bar).
@@ -1342,9 +1243,10 @@ shortcut field. The system menus on macOS and Windows draw their own marks.
 [KDE interaction guidelines](https://develop.kde.org/hig/getting_input/) ·
 [View menu state-mark replays](../../screenshots/desktop-menu-marks/README.md)
 
-The earlier [Windows Save cancellation replay](../../screenshots/windows-file-menu-after-picker/README.md)
-recorded the caption menu state after a picker closed. In the compatibility
-shell Windows now tracks File and the other headings as one menu.
+When a native Windows file dialog returns focus, the integrated caption menu
+waits for the picker response before reading the current command states.
+Alt+F can reopen File immediately after Escape cancels an export.
+[Windows Save cancellation replay](../../screenshots/windows-file-menu-after-picker/README.md)
 
 When a portable application menu or submenu exceeds the available height,
 it scrolls inside the window. Moving keyboard focus reveals the focused
@@ -1456,9 +1358,10 @@ effective appearance, including when Reset restores System.
 On Linux the
 portal's `color-scheme` is the system appearance; the GTK alert helper gets
 an explicit light or dark choice as an argument, and zenity's alert gets the
-appearance through its environment. The Windows compatibility shell uses a light task dialog
-for unsaved changes even in dark mode, since it has no dark style.
-The packaged window uses a WinUI ContentDialog. A prototype (#965) shows that
+appearance through its environment. Windows task dialogs have no dark style
+in any Windows version, so the unsaved-changes alert stays light there; the
+alternatives were a drawn alert, which the native-controls rule excludes, and
+a WinUI dialog, which needs the Windows App SDK. A prototype (#965) shows that
 WinUI dialogs, menus and command bars work in the ArcForge window; [the
 report](../research/winui-hosting.md) has the measurements and the choice
 between shipping the runtime and installing it. [Native
@@ -1743,7 +1646,7 @@ This table records intended behavior and the boundaries of the current extractio
 | New 7z Archive | Existing ArcForge New Archive action and ZIP input review | New Archive makes a 7z for **As small as possible** and has its block size, dictionary and threads under **Advanced** (#1124). A Windows self-extracting archive on Arm has the recipient's processor there. The result opens as a new document after verification. [7z contract](../sevenz.md) | Solid creation, encryption and editing are tracked by [#78](https://github.com/stokaro/arcforge/issues/78) |
 | Archive comment | [Comments](https://macitbetter.com/library/betterzip/docs/comments/) | With nothing selected, the inspector shows an editable archive comment; a draft offers Cancel and Save, and Save stages the comment for the next archive save, as BetterZip's normal (non-direct) mode does. Written as UTF-8. [Native capture](../../screenshots/zip-archive-comment/README.md) | BetterZip edits the comment in an overlay at the bottom of the preview sidebar; ArcForge uses an inline field in the inspector. Entry comments stay read-only in both |
 | Delete / Undo / Save / Save As | [Delete](https://macitbetter.com/library/betterzip/docs/delete/) and [staged document mode](https://macitbetter.com/library/betterzip/docs/) | Delete updates the classic ZIP workspace and creates an undo step. The toolbar Save button and File > Save (Command-S) replace the opened archive after verification; Save As (Shift-Command-S) uses the system file panel, which confirms an existing name. A source changed by another application is not overwritten; the status bar offers Reopen. macOS uses AppKit menu actions and the window's document-edited indicator. Leaving staged edits asks Save, Don't Save or Cancel in the standard AppKit document alert sheet; File > Revert to Saved reloads after a confirmation. [Native captures](../../screenshots/zip-save-transaction/README.md); [unsaved-changes alert](../../screenshots/zip-document-lifecycle/README.md) · [Guarded Save on Wayland](../../screenshots/zip-document-lifecycle/README.md#guarded-save-when-closing-on-wayland) · [App Sandbox recovery and extraction](../../screenshots/mac-app-store-access/README.md) | Delete with Filter, save settings and external-editor round trips |
-| Password / encryption | Owner's New password sheet | Encrypted RAR and ZIP archives ask for a session password in the platform's own prompt (an AppKit sheet with secure fields, a WinUI PasswordBox or the Win32 fallback, the GTK or KDE helper), and ask again after a wrong one. The page Protection of New Archive types a new password twice. Archive > Set Password… stages a new password, or none, for an open ZIP like any other edit, with Undo; whether to change or remove an existing one is a native alert, not a sheet of its own, because the change needs only the two answers and the same new-password prompt. ArcForge keeps no password manager and no master password: the password lives only as long as the document | Remembered passwords in the OS credential store, passphrase suggestions and a reveal toggle are planned (#49) |
+| Password / encryption | Owner's New password sheet | Encrypted RAR and ZIP archives ask for a session password in the platform's own prompt (an AppKit sheet with secure fields, a Win32 password dialog, the GTK or KDE helper), and ask again after a wrong one. The page Protection of New Archive types a new password twice. Archive > Set Password… stages a new password, or none, for an open ZIP like any other edit, with Undo; whether to change or remove an existing one is a native alert, not a sheet of its own, because the change needs only the two answers and the same new-password prompt. ArcForge keeps no password manager and no master password: the password lives only as long as the document | Remembered passwords in the OS credential store, passphrase suggestions and a reveal toggle are planned (#49) |
 | Save / extract presets | Owner's Settings → Presets and Extract menu | [Preset model](../presets.md) shared by the desktop and the CLI, with a stated order of precedence, import and export, opaque password references and programs that wait for approval; BetterZip stores scripts in its presets and the reference does not show such a question | Rename rules |
 | Finder compression menu | Owner's Finder `Docs` scene | External integration reference; not part of the archive workspace implementation | Finder extension, selected-file dispatch, compression presets and creation/collection workflows are planned |
 | Native archive hierarchy preview | Owner's Quick Look scene | The [shared bounded hierarchy model](../native-preview-model.md) preserves record identities, hidden-item counts and provider-specific payload availability. The macOS [Quick Look extension](../../crates/quicklook-macos/README.md) (#96) shows it in an AppKit outline: Name, Date Modified and Size by default, Packed Size, Ratio and Kind from the header menu as in Finder, Finder's own kind strings from LaunchServices, dates in the longest of the locale's long, medium and short styles that fits the column, as in Finder's list view, but never "Today" or "Yesterday", because an archive does not record the time zone of a time, columns that fit the panel by giving way in Name while a divider drag trades width with the last column, as in Finder's list view, expansion tooltips for truncated text, system icons per type, a summary from `NSByteCountFormatter`, Show Hidden Items keeping expansion, and Open in ArcForge. It improves on the reference with typed states for damaged, encrypted, partial, too-large and multi-volume archives instead of a blank panel, and puts Open in ArcForge under the states only the application can resolve. The [Explorer preview handler](../../crates/preview-windows/README.md) (#97) shows the same model in File Explorer's preview pane on Windows x64 and ARM64 for every listed format, with Explorer's own list control, tree glyphs, keyboard rules and status line rather than a copy of the Quick Look layout | Every format the core opens by path is declared, and each loaded with its expected state inside the Quick Look sandbox through `qlmanage` on macOS 27.2.1 and through Finder's Space bar on Apple silicon macOS 15.8 and Intel macOS 15.7. A RAR volume set shows Other Volumes Needed with Open in ArcForge, because the sandbox grants the first volume only. The [macOS evidence](../../screenshots/native-archive-preview/macos/README.md) has Finder panel captures with window chrome from CI and client-area frames of the real controller; the [Windows evidence](../../screenshots/native-archive-preview/windows/README.md) covers the preview pane. Open in ArcForge opens a URL with the file's path that ArcForge accepts only from its own extension, checked by code signature before it reads the path; it needs one sandbox exception, Launch Services opens, so the direct edition has it and the App Store edition has neither the exception nor the button ([decision](../decisions/native-preview-hosts.md#open-in-arcforge)). The native check clicks it in Finder's panel on macOS 15 on Apple silicon, on Intel and under Rosetta 2, and on Apple silicon macOS 26, with ArcForge not running and running, and forged requests open nothing. Explorer offers no command area, so there is no Open in ArcForge button on Windows. Installer activation (#98) remains planned; a preview pane is not an Explorer namespace extension |
