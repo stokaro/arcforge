@@ -228,6 +228,70 @@ try {
     Save-Frame $second '03-second-document-after-closing-first'
     $report.steps.Add($report.stage)
 
+    # Resolve the actual caption geometry through UI Automation before the
+    # native menu starts its modal loop. Observe the popup, not hover paint.
+    $report.stage = 'Track the File and Edit headings in the Windows title bar'
+    Activate-Window $second
+    function Get-HeadingPoint([string]$Name) {
+        $element = Wait-For "the $Name heading" {
+            Find-Typed $second $Name ([System.Windows.Automation.ControlType]::Button)
+        }
+        $bounds = $element.Current.BoundingRectangle
+        return @([int]($bounds.Left + $bounds.Width / 2), [int]($bounds.Top + $bounds.Height / 2))
+    }
+    function Wait-Menu([string]$Item) {
+        $null = Wait-For "the menu containing $Item" {
+            [ArcForgeDesktop]::PopupLabels($app.Id) -contains $Item
+        } 5
+    }
+    function Wait-Dismissed {
+        $null = Wait-For 'no open menu' { [ArcForgeDesktop]::PopupLabels($app.Id).Length -eq 0 } 5
+    }
+    $file = Get-HeadingPoint 'File'
+    $edit = Get-HeadingPoint 'Edit'
+    $report.headings = @{ file = $file; edit = $edit }
+    [ArcForgeDesktop]::ClickAt($second, $file[0], $file[1])
+    Wait-Menu 'New window'
+    foreach ($pause in @(400, 0)) {
+        [ArcForgeDesktop]::MovePointer($edit[0], $edit[1])
+        Wait-Menu 'Undo'
+        if ($pause) { Save-Frame $second '04-edit-hover' }
+        Start-Sleep -Milliseconds $pause
+        [ArcForgeDesktop]::MovePointer($file[0], $file[1])
+        Wait-Menu 'New window'
+    }
+    $report.steps.Add($report.stage)
+
+    $report.stage = 'Change a menu by key, then click another heading once and again'
+    Send-Chord $app.Id 'Right'
+    Wait-Menu 'Undo'
+    Save-Frame $second '05-edit-by-key'
+    # The pointer is still on File. A click must work without a preceding hover.
+    [ArcForgeDesktop]::ClickAt($second, $file[0], $file[1])
+    Wait-Menu 'New window'
+    [ArcForgeDesktop]::ClickAt($second, $file[0], $file[1])
+    Wait-Dismissed
+    $report.steps.Add($report.stage)
+
+    $report.stage = 'Use the title menus with access keys, arrows, Escape, Alt and F10'
+    [ArcForgeDesktop]::MovePointer($file[0], $file[1] + 240)
+    Send-Chord $app.Id 'Alt+F'
+    Wait-Menu 'New window'
+    Send-Chord $app.Id 'Right'
+    Wait-Menu 'Undo'
+    Send-Chord $app.Id 'Left'
+    Wait-Menu 'New window'
+    Send-Chord $app.Id 'Escape'
+    Wait-Dismissed
+    foreach ($key in @('F10', 'Alt')) {
+        Send-Chord $app.Id $key
+        Send-Chord $app.Id 'Down'
+        Wait-Menu 'New window'
+        Send-Chord $app.Id 'Escape'
+        Wait-Dismissed
+    }
+    $report.steps.Add($report.stage)
+
     $report.stage = 'Close the last archive and exit cleanly'
     [ArcForgeDesktop]::Close($second)
     if (-not $app.WaitForExit(15000) -or $app.ExitCode -ne 0) { throw 'ArcForge did not exit cleanly.' }
@@ -240,6 +304,7 @@ try {
     $report.status = 'passed'
 } catch {
     $report.error = $_.Exception.Message
+    $report.popups = [ArcForgeDesktop]::Popups($app.Id)
     $report.windows = [ArcForgeDesktop]::Describe($app.Id)
     $foreground = [ArcForgeDesktop]::GetForegroundWindow()
     if ($foreground -ne [IntPtr]::Zero -and [ArcForgeDesktop]::ProcessOf($foreground) -eq $app.Id) {
