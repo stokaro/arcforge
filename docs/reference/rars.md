@@ -10,7 +10,7 @@ upstream changes in by rebasing the branch.
 
 | | |
 | --- | --- |
-| Pinned commit | [`9ef82ba229ff81865493973655a756b85bf54c66`](https://github.com/stokaro/rars/commit/9ef82ba229ff81865493973655a756b85bf54c66) on the fork's `arcforge` branch. This adds [a name index for the writer](#look-up-names-when-adding-members) to `d3391c91`. The package remains `arcforge-rars` `0.13.6+arcforge` and the library is named `rars`. |
+| Pinned commit | [`d6fba9444cd87d575faedfdac4f16a92f64a1a77`](https://github.com/stokaro/rars/commit/d6fba9444cd87d575faedfdac4f16a92f64a1a77) on the fork's `arcforge` branch. This adds [a name index for the writer](#look-up-names-when-adding-members) to `d3391c91`. The package is `arcforge-rars` `0.13.7+arcforge` and the library is named `rars`. |
 | Upstream base | [`eec9cbe18ed7754be1d0550642829040f08f50c8`](https://github.com/bitplane/rars/commit/eec9cbe18ed7754be1d0550642829040f08f50c8), 23 December 2026 (the merge of bitplane/rars#1350, after release 0.13.6), upstream `master` |
 | Before | `62dd0719afac1d5cbf7a18bc34e8bb6ccbfcdfe2` on upstream `3cbd367c` (19 December 2026), published as `arcforge-rars` `0.13.3+arcforge` and kept reachable by the fork's tag `arcforge-62dd0719` and its branch `arcforge-rars-publish`; before that `3dc760ca6458f198935bede120f84d732c8ef214`, the same source as the package `rars`; before that `a595a5b0ed8609ba83f961fc88cd62ff482e8a41` on the same base (7 December 2026), `86affa07` with the settings API and ArcForge's level values, kept reachable by the fork's tag `arcforge-a595a5b0`; before that `86affa076db6760aa64c8c663e0f74623a06ba54` on the same base (7 December 2026), kept reachable by the fork's tag `arcforge-86affa07`; before that `50c8346677e2220990f05e670b16ccf33d6835b6` on upstream `b709d091` (7 December 2026), kept reachable by the fork's tag `arcforge-50c83466`; before that `927def831790f7b82db328b7fd324847e663ffc0` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-927def83`; before that `56a1b6c3316f95e281ed16d08af7e88a7fa92092` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-56a1b6c3`; before that `74f75a1eb539b1d4597d1c3fa9b76534d894f294` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-74f75a1e`; before that `855143068e2766a5b7eaf8cc2f1658091d0a304e` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-85514306`; before that `fda3ff617e6c7d222568421abc97f4d82da4e863` on the same base (5 December 2026), kept reachable by the fork's tag `arcforge-fda3ff61`; before that `c7674ee3ed4153faa9738c267836738277c67ab0` on upstream `98d1ed26` (5 December 2026), kept reachable by the fork's tag `arcforge-c7674ee3`; before that `80900b85214d31ae91f9d047056f7f2c605f9a36` on the same base (4 December 2026), kept reachable by the fork's tag `arcforge-80900b85`; before that `e220217e74c090dc3d7973187d58cd38fffe6b21` on upstream `24db4147` (4 December 2026), kept reachable by the fork's tag `arcforge-e220217e`; before that `52490c6cd225685a533112903c174c338fc0d839` (3 December 2026), copied into `vendor/rars`; before that rars 0.13.2 as published on crates.io |
 | License | Apache-2.0, in the branch's [`COPYING`](https://github.com/stokaro/rars/blob/arcforge/COPYING) and in the [dependency notices](../../licenses/dependencies.md) |
@@ -428,9 +428,9 @@ The rename is one commit, and a sync leaves it the last of the branch. It was fi
 `62dd0719`, on top of `3dc760ca`, published as `0.13.3+arcforge`; the head
 before it, `a6dc30a8`, stays reachable through the branch
 `arcforge-a7e26414-b`. After the sync onto `eec9cbe1` it is `8aa7c93b`,
-with the version `0.13.6+arcforge`; five later commits stand on top of it,
-and the next sync puts it last again. It is made this way, in a clone of the
-fork:
+with the version `0.13.6+arcforge`. The subsequent version bump tracks
+the new writer. The next sync puts the rename last again. To prepare the
+rename in a clone of the fork, follow these steps.
 
 1. In `crates/rars/Cargo.toml`, set `name = "arcforge-rars"`, a
    description that names upstream (`"ArcForge's build of rars
@@ -448,11 +448,14 @@ fork:
    `COPYING`, the homepage, the keywords and the categories stay
    upstream's. Upstream's manifest names no authors, so none is added.
 2. In the root `Cargo.toml`, `rars = { package = "arcforge-rars", version =
-   "0.13.6", path = "crates/rars" }`; in `crates/rars-benches/Cargo.toml`,
+   "0.13.7", path = "crates/rars" }`; in `crates/rars-benches/Cargo.toml`,
    `rars = { package = "arcforge-rars", path = "../rars", default-features =
    false }`; in `crates/rars-python/Cargo.toml` and
    `crates/rars-wasm/Cargo.toml`, `package = "arcforge-rars"` in the
-   `rars_rs` dependency.
+   `rars_rs` dependency. Keep `package.metadata.arcforge.upstream-version`
+   in `crates/rars/Cargo.toml` at the upstream base release, currently
+   `0.13.6`. This lets `cargo xtask forks` recognize the next upstream
+   patch even when its number matches the fork's current version.
 3. Check: on 2026-12-19 `cargo test -p arcforge-rars` passed 3627 tests
    and `cargo package -p arcforge-rars` packaged and verified 645 files,
    13.3 MiB (5.2 MiB compressed). `cargo publish --locked -p
@@ -482,13 +485,12 @@ record it, and `cargo xtask rars-pin` accepts the lockfile entry under
 either name. The RAR provider's record in
 `crates/core/src/archive/support/records.rs` names its crate as
 `Cargo.lock` does, `arcforge-rars`, or `verify-release` reports a version
-drift. The root line also has `version = "=0.13.6"`: the workspace
-builds the pinned commit, and a package of `arcforge-core` names the
-published crate, which must hold the same source. A new pin that changes the library needs a new release of
-`arcforge-rars` before ArcForge publishes again. `0.13.6+arcforge` was
-published from `d3391c91` on 2026-12-25. It lacks the writer's name index
-in `9ef82ba2`. Publish a new version of the fork and update the version
-requirement before publishing the next dependent crate.
+drift. Both manifests require `=0.13.7` for the pinned Git source.
+The published `0.13.6+arcforge` came from `d3391c91` on 2026-12-25.
+It lacks the writer's name index in `9ef82ba2`. The new pin bumps the
+package to `0.13.7+arcforge` and refreshes the fixtures that contain
+its producer record. Publish that package from the pinned commit before
+publishing the next dependent crate.
 
 ## Modifications
 
@@ -543,8 +545,8 @@ RAR 5 data. The same results occurred with RAR 7.23 as the writer.
 ### Producer record names ArcForge
 
 Every archive rars writes carries a small `RARS` service record naming its
-producer, `rars/<version>`. The branch's version is `0.13.6+arcforge`, so
-ArcForge's archives say `rars/0.13.6+arcforge`. The record keeps rars's
+producer, `rars/<version>`. The branch's version is `0.13.7+arcforge`, so
+ArcForge's archives say `rars/0.13.7+arcforge`. The record keeps rars's
 format, so stock rars still recognizes it and can edit those archives. Its
 skip-if-unknown flag now uses the named constant (`src/rar50/producer.rs`).
 
