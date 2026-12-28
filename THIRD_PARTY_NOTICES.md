@@ -466,6 +466,16 @@ are retained. The complete [GNU GPL version 3](integrations/midnight-commander/h
 accompanies the GPL-3.0-or-later patch. The patched executable is built
 and run separately from the ArcForge programs.
 
+## Windows App SDK runtime
+
+The Windows builds carry files of Microsoft's Windows App SDK in their
+original form. [`release/windows/winui.json`](release/windows/winui.json) has
+the packages, their versions and the hash of each file. They are under
+[Microsoft's license terms](release/windows/windows-app-sdk/LICENSE.txt), not
+under a license of ArcForge, and have
+[notices of their own](release/windows/windows-app-sdk/NOTICE.txt). No source
+of the Windows App SDK is in this repository.
+
 ## Assets and dependencies
 
 ArtCraft marks, wordmarks, and the shared raven app icon are excluded from the upstream code licenses and are not included in ArcForge. The renderer uses the PDF base fonts and other assets listed in its inventory.

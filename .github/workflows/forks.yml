@@ -36,3 +36,7 @@ jobs:
       # See docs/development.md#keeping-forks-current for what to do.
       - name: Compare each fork with crates.io
         run: cargo xtask forks
+      # ArcForge ships the security updates of this runtime itself.
+      - name: Compare the Windows App SDK with nuget.org
+        if: always() && !cancelled()
+        run: cargo xtask winui-current

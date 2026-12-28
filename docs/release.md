@@ -1149,6 +1149,34 @@ check 8 with its single accepted reason, and the inventory to match the
 bundle. The full report, logs, registry states and screenshots go to
 `NEW_DIR`, which CI uploads as `msi-lifecycle-{target}`.
 
+## Windows App SDK
+
+The Windows archive carries the parts of Microsoft's Windows App SDK that
+draw the interface (WinUI 3), beside `arcforge.exe`. Windows does not have
+them, and ArcForge does not install anything for the whole computer. This has
+one consequence: Windows Update does not update these files. A correction from
+Microsoft, also one for security, reaches people only with a new ArcForge
+(accepted by the owner on 2026-12-27, #843).
+
+[`release/windows/winui.json`](../release/windows/winui.json) pins the
+packages of nuget.org and each file with its SHA-256. The packager downloads
+the packages, checks them and takes only the files in that list. It leaves out
+the parts for machine learning, widgets and notifications. The release check
+fails when a file is missing, has another hash, or is for another processor.
+Microsoft's license and notices go along as `WINDOWS-APP-SDK-LICENSE.txt` and
+`WINDOWS-APP-SDK-NOTICE.txt`.
+
+| Command | What it does |
+| --- | --- |
+| `cargo xtask winui-current` | Compares the pinned versions with nuget.org, and fails when a newer stable version exists or when less than 90 days of support are left. A workflow runs it every week. |
+| `cargo xtask winui-sync` | Writes the hashes of the files and the classes in `apps/arcforge/winui.manifest` again, after the versions in `winui.json` were changed. |
+| `cargo xtask winui-runtime --target TARGET --directory DIR` | Puts the files into a folder, for a program that runs from there. |
+
+To update: change the versions, their hashes and `supported_until` in
+`winui.json`, run `winui-sync`, look at the list of files in the diff, and
+test the interface on Windows 10 and 11. Microsoft names the supported
+versions in the [release channels of the Windows App SDK](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/release-channels).
+
 ## macOS development disk image
 
 `cargo xtask package --target {aarch64,x86_64}-apple-darwin` without
