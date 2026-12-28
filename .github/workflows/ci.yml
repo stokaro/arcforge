@@ -1642,6 +1642,26 @@ jobs:
             "$(dirname "${apps[0]}")/BUILD-INFO.json"
           swift scripts/capture_macos_settings_activity.swift \
             "${apps[0]}" "$RUNNER_TEMP/unpacker-free-capture" unpacker
+      - name: Check the Unpacker link with Increase Contrast in both appearances
+        env:
+          PACKAGE_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          apps=("$RUNNER_TEMP"/unpacker-package/*/"ArcForge Unpacker.app")
+          switch="$RUNNER_TEMP/display-setting"
+          swiftc scripts/set_hosted_macos_reduce_motion.swift -o "$switch"
+          before=$("$switch" read --contrast)
+          restore() {
+            "$switch" "$before" --contrast
+            test "$("$switch" read --contrast)" = "$before"
+          }
+          trap restore EXIT
+          "$switch" true --contrast
+          test "$("$switch" read --contrast)" = true
+          output="$RUNNER_TEMP/unpacker-free-capture/contrast"
+          swift scripts/capture_macos_settings_activity.swift "${apps[0]}" "$output" unpacker-contrast
+          jq -e '.increase_contrast and .failures == []' "$output/report.json"
       - name: Upload the Unpacker screenshots
         if: always() && !cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -66,24 +66,31 @@ impl ArchiveWorkspace {
         let font = typography::regular(METRICS.small);
         let part = |color| egui::TextFormat::simple(font.clone(), color);
         let mut text = egui::text::LayoutJob::default();
-        text.append(LINE, 0.0, part(quiet_color(ui)));
+        // Increase Contrast keeps the system appearance. Give both parts
+        // full contrast and identify the action independently of its color.
+        let mut action = part(ui.visuals().hyperlink_color);
+        let foreground = if self.increased_contrast {
+            let strong = super::appearance::strong_color(ui);
+            action.color = strong;
+            action.underline = egui::Stroke::new(1.0, strong);
+            strong
+        } else {
+            quiet_color(ui)
+        };
+        text.append(LINE, 0.0, part(foreground));
         // Keep the full action together on narrow displays.
         let width = (place.width() - ICON - GAP - 24.0).max(1.0);
         let same_line = ui
             .painter()
-            .layout_no_wrap(format!("{LINE}  {LINK}"), font.clone(), quiet_color(ui))
+            .layout_no_wrap(format!("{LINE}  {LINK}"), font.clone(), foreground)
             .size()
             .x
             + 6.0
             <= width;
         if !same_line {
-            text.append("\n", 0.0, part(quiet_color(ui)));
+            text.append("\n", 0.0, part(foreground));
         }
-        text.append(
-            LINK,
-            if same_line { 6.0 } else { 0.0 },
-            part(ui.visuals().hyperlink_color),
-        );
+        text.append(LINK, if same_line { 6.0 } else { 0.0 }, action);
         text.wrap.max_width = width;
         let text = ui.painter().layout_job(text);
         let size = egui::vec2(ICON + GAP + text.size().x, text.size().y.max(ICON));
@@ -121,7 +128,7 @@ impl ArchiveWorkspace {
             link.left() + ICON + GAP,
             link.center().y - text.size().y / 2.0,
         );
-        ui.painter().galley(start, text, quiet_color(ui));
+        ui.painter().galley(start, text, foreground);
         if response.clicked() {
             self.show_arcforge_page();
         }

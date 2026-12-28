@@ -165,7 +165,8 @@ try require(environment["GITHUB_ACTIONS"] == "true" && environment["RUNNER_ENVIR
 try require(AXIsProcessTrusted() && CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess(),
             "Accessibility, input or screen capture permission is unavailable")
 let freeEdition = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "free-edition"
-let unpacker = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "unpacker"
+let unpackerContrast = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "unpacker-contrast"
+let unpacker = unpackerContrast || (CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "unpacker")
 let fullEditor = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "full-editor"
 let appStorePath = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-path"
 let appStoreRecents = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-recents"
@@ -2099,6 +2100,22 @@ func observeUnpackerSource(_ step: String) {
 
 func captureUnpacker() {
     report["package_source_commit"] = environment["PACKAGE_COMMIT"]
+    if unpackerContrast {
+        let increased = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        report["increase_contrast"] = increased
+        for dark in [false, true] {
+            stage("system appearance") { try setDark(dark) }
+            stage("empty window with increased contrast") {
+                try require(increased, "Increase Contrast was off")
+                try captureUnpackerEmptyWindow()
+            }
+            quit()
+            write()
+        }
+        stage("system appearance") { try setDark(false) }
+        write()
+        return
+    }
     stage("archives of the edition") { try makeUnpackerArchives() }
     for dark in [false, true] {
         quit()

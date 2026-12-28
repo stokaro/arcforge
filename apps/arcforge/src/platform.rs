@@ -1137,6 +1137,7 @@ impl NativeShell {
         #[cfg(target_os = "macos")]
         {
             self.apply_motion_preference(context, arcforge_platform_macos::reduce_motion());
+            workspace.set_increased_contrast(arcforge_platform_macos::increase_contrast());
             workspace.set_native_pane_scrollbars_always_visible(
                 arcforge_platform_macos::persistent_scrollbars(),
             );

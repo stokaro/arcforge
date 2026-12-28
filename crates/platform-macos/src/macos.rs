@@ -92,6 +92,11 @@ pub enum PaneCaptureInput {
     InspectorToolbar,
 }
 
+/// Whether macOS requests stronger outlines and text in the current theme.
+pub fn increase_contrast() -> bool {
+    objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldIncreaseContrast()
+}
+
 /// Whether the macOS accessibility setting requests less on-screen motion.
 pub fn reduce_motion() -> bool {
     objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()

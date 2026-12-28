@@ -319,6 +319,11 @@ pub(super) fn apply(context: &egui::Context, appearance: Appearance) {
 }
 
 impl ArchiveWorkspace {
+    /// Increase contrast in the Unpacker link while retaining the chosen theme.
+    pub fn set_increased_contrast(&mut self, increased: bool) {
+        self.increased_contrast = increased;
+    }
+
     /// Apply a desktop contrast theme without changing the saved appearance.
     pub fn set_system_contrast(&mut self, contrast: Option<SystemContrast>) {
         self.system_contrast = contrast;
