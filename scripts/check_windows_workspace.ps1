@@ -30,6 +30,9 @@ if ($Scene -eq 'Fallback') {
     $partial = (New-Item -ItemType Directory -Path "$Output/partial").FullName
     Copy-Item -LiteralPath $Application -Destination $partial
     Copy-Item -LiteralPath (Join-Path (Split-Path $Application) 'Microsoft.ui.xaml.dll') -Destination $partial
+    # The hosted desktop only exposes OpenGL 1.1. Use the same verified
+    # software driver as the compatibility captures in this private copy.
+    & "$PSScriptRoot/prepare_windows_capture_driver.ps1" -Target $env:TARGET -ApplicationDirectory $partial
     $Application = Join-Path $partial 'arcforge.exe'
 }
 $zip = Join-Path $Output 'Field notes.zip'

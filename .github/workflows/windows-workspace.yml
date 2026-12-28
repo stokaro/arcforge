@@ -10,6 +10,7 @@ on:
       - release/windows/TERMS.txt
       - research/winui/bindings/**
       - scripts/check_windows_workspace.ps1
+      - scripts/prepare_windows_capture_driver.ps1
       - scripts/check_windows_references.ps1
       - scripts/check_windows_monitor_moves.ps1
       - scripts/check_windows_narrator_reading.ps1

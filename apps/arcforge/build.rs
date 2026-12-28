@@ -12,6 +12,10 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
         && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc")
     {
+        // Like afc, reserve 8 MiB for the initial thread. Building Settings
+        // inside a native dispatcher callback exhausted the default stack
+        // on both x64 and ARM64 in the debug desktop replay.
+        println!("cargo:rustc-link-arg-bin=arcforge=/STACK:8388608");
         // Server Core can lack the Cloud Files component. Only the child
         // provider process needs it. It checks the system DLL before use.
         println!("cargo:rustc-link-arg-bin=arcforge=/DELAYLOAD:cldapi.dll");

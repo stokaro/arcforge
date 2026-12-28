@@ -31,8 +31,9 @@ pub(super) struct Panel {
 
 impl Panel {
     pub(super) fn open(parent: &Owner) -> Result<Self> {
-        let shell =
-            XamlReader::Load(include_str!("assistant.xaml"))?.cast::<IFrameworkElement>()?;
+        let shell = XamlReader::Load(include_str!("assistant.xaml"))
+            .inspect_err(|error| eprintln!("arcforge: assistant XAML: {error}"))?
+            .cast::<IFrameworkElement>()?;
         let window = Window::new()?;
         let initialize = || -> Result<_> {
             window.SetContent(&shell.cast::<UIElement>()?)?;
@@ -47,7 +48,7 @@ impl Panel {
                 SetWindowLongPtrW(owner.0.get() as _, GWLP_HWNDPARENT, parent.0.get());
             }
             window.Activate()?;
-            let questions = Questions::new(owner.0.get(), shell.cast::<IUIElement>()?.XamlRoot()?);
+            let questions = Questions::new(owner.0.get(), shell.cast::<IUIElement>()?);
             Ok((owner, questions))
         };
         let (owner, questions) = initialize().inspect_err(|_| {
@@ -67,7 +68,10 @@ impl Panel {
             compact: false,
             progress: None,
         };
-        panel.listen()?;
+        panel
+            .listen()
+            .inspect_err(|error| eprintln!("arcforge: assistant controls: {error}"))?;
+        file_drop::accept_shell_files(&panel.owner, &panel.input);
         // SAFETY: Both windows belong to the same live document session.
         // Leave an already disabled owner alone when this panel closes.
         panel.disabled = unsafe { EnableWindow(parent.0.get() as _, 0) == 0 };
@@ -287,7 +291,8 @@ impl Panel {
                 &mut self.rows,
                 wanted,
                 &mut self.focus,
-            )?;
+            )
+            .inspect_err(|error| eprintln!("arcforge: assistant row {}: {error}", row.key))?;
         }
         if let Some((key, field)) = &self.focus {
             field.Focus(FocusState::Programmatic)?;

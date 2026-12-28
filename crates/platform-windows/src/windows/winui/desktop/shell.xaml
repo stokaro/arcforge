@@ -126,7 +126,7 @@
                     <TextBox x:Name="EditName" Grid.Row="0" Visibility="Collapsed" Margin="12,4,12,0"
                              AutomationProperties.Name="New name" PlaceholderText="New name"
                              AutomationProperties.HelpText="Press Enter to rename or Escape to cancel."/>
-                    <ListView x:Name="Entries" Grid.Row="1" Margin="8,0,8,4" SelectionMode="Extended" CanDragItems="True"
+                    <ListView x:Name="Entries" Grid.Row="1" Margin="8,0,8,4" SelectionMode="Extended" CanDragItems="True" AllowDrop="True"
                               AutomationProperties.Name="Archive contents" HorizontalContentAlignment="Stretch">
                         <ListView.ItemContainerStyle>
                             <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">

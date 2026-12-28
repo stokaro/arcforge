@@ -2,10 +2,15 @@
 //! The dispatcher polls storage resolution without blocking a window.
 
 use super::super::bindings::*;
-use super::{Action, Input, Local};
+use super::{Action, Input, Local, Owner};
 use std::path::PathBuf;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::UI::Shell::{
+    DefSubclassProc, DragAcceptFiles, HDROP, RemoveWindowSubclass, SetWindowSubclass,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{WM_DROPFILES, WM_NCDESTROY};
 use xaml_core::{EventRevoker, Interface, Result};
 use xaml_future::{AsyncStatus, IAsyncOperation};
 
@@ -131,4 +136,67 @@ pub(super) fn poll(input: &Input, actions: &mut Vec<Action>) -> Result<()> {
         _ => actions.push(Action::DropFailed),
     }
     Ok(())
+}
+
+/// WinForms and other Shell sources can offer real paths without a WinRT
+/// DataPackage. Opt the top-level window into the same message as the Win32
+/// assistant. Do not change message filtering between privilege levels.
+pub(super) fn accept_shell_files(owner: &Owner, input: &Rc<Input>) {
+    let hwnd = owner.0.get() as HWND;
+    let weak = Weak::into_raw(Rc::downgrade(input));
+    // SAFETY: Called once for this window on its dispatcher. The subclass
+    // owns one weak count until WM_NCDESTROY, including failed setup.
+    unsafe {
+        if SetWindowSubclass(hwnd, Some(shell_message), 0, weak as usize) != 0 {
+            DragAcceptFiles(hwnd, 1);
+        } else {
+            drop(Weak::from_raw(weak));
+        }
+    }
+}
+
+unsafe extern "system" fn shell_message(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    id: usize,
+    reference: usize,
+) -> LRESULT {
+    let pointer = reference as *const Input;
+    if message == WM_NCDESTROY {
+        // SAFETY: Remove this registration and return its sole weak count.
+        unsafe {
+            RemoveWindowSubclass(hwnd, Some(shell_message), id);
+            drop(Weak::from_raw(pointer));
+        }
+    } else if message == WM_DROPFILES {
+        // SAFETY: The subclass is live on this thread. Temporarily borrow its
+        // weak count, and finish the system drop handle exactly once.
+        let input = unsafe { std::mem::ManuallyDrop::new(Weak::from_raw(pointer)) }.upgrade();
+        let paths = unsafe { crate::windows::form::dropped_files(wparam as HDROP) };
+        if let Some(input) = input
+            && !input.syncing.get()
+            && !input.closing.get()
+            && !input.preferences.get()
+            && input.editing.get().is_none()
+            && input
+                .pending_drop
+                .try_borrow()
+                .is_ok_and(|drop| drop.is_none())
+            && let Some(revision) = input.drop_revision()
+            && let Ok(mut queue) = input.queue.try_borrow_mut()
+        {
+            queue.push(
+                if paths.is_empty() || paths.iter().any(|path| !path.is_absolute()) {
+                    Action::DropFailed
+                } else {
+                    Action::DropFiles(revision, paths)
+                },
+            );
+        }
+        return 0;
+    }
+    // SAFETY: Forward all other messages with the original arguments.
+    unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
 }

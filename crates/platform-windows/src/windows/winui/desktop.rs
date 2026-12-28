@@ -267,14 +267,18 @@ impl Input {
     }
 
     fn drop_revision(&self) -> Option<u64> {
-        if let Some(form) = self.assistant.borrow().as_ref() {
+        if let Some(form) = self.assistant.try_borrow().ok()?.as_ref() {
             return form
                 .assistant
                 .as_ref()
                 .filter(|a| self.accept_files.get() && !a.locked)
                 .map(|_| 0);
         }
-        self.listing.borrow().as_ref().map(|list| list.revision)
+        self.listing
+            .try_borrow()
+            .ok()?
+            .as_ref()
+            .map(|list| list.revision)
     }
 
     fn end_rename(&self, field: &ITextBox, commit: bool) {
@@ -527,6 +531,7 @@ impl Session {
         };
         session.listen()?;
         session.window.Activate()?;
+        file_drop::accept_shell_files(&session.owner, &session.input);
         session.timer.Start()?;
         Ok(session)
     }
@@ -535,6 +540,7 @@ impl Session {
         let events = &mut self.events;
         let shell = &self.shell;
         file_drop::listen(&part(shell, "Workspace")?, &self.input, events)?;
+        file_drop::listen(&part(shell, "Entries")?, &self.input, events)?;
         let local = || Local::new(Rc::clone(&self.input));
         let input = local();
         events.push(self.window.Closed(move |_, args| {
@@ -931,7 +937,7 @@ impl Session {
             Some(prompts) => prompts,
             None => self.questions.insert(questions::Questions::new(
                 self.owner.0.get(),
-                self.shell.cast::<IUIElement>()?.XamlRoot()?,
+                self.shell.cast::<IUIElement>()?,
             )),
         };
         let state = if let Some(panel) = &self.assistant {
@@ -959,15 +965,22 @@ impl Session {
             let update = || {
                 let panel = match &mut self.assistant {
                     Some(panel) => panel,
-                    None => self.assistant.insert(assistant::Panel::open(&self.owner)?),
+                    None => {
+                        self.assistant
+                            .insert(assistant::Panel::open(&self.owner).inspect_err(|error| {
+                                eprintln!("arcforge: WinUI assistant setup: {error}")
+                            })?)
+                    }
                 };
-                panel.update(
-                    form,
-                    self.shell.RequestedTheme()?,
-                    state.activate_assistant,
-                    state.accept_files,
-                    state.progress,
-                )
+                panel
+                    .update(
+                        form,
+                        self.shell.RequestedTheme()?,
+                        state.activate_assistant,
+                        state.accept_files,
+                        state.progress,
+                    )
+                    .inspect_err(|error| eprintln!("arcforge: WinUI assistant update: {error}"))
             };
             if let Err(error) = update() {
                 self.assistant.take();

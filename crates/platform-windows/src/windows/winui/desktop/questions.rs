@@ -21,7 +21,7 @@ thread_local! {
 
 pub(in crate::windows::winui) struct Questions {
     owner: OwnerWindow,
-    root: XamlRoot,
+    shell: IUIElement,
     showing: RefCell<Option<Showing>>,
 }
 
@@ -35,10 +35,10 @@ struct Showing {
 }
 
 impl Questions {
-    pub(super) fn new(owner: OwnerWindow, root: XamlRoot) -> Rc<Self> {
+    pub(super) fn new(owner: OwnerWindow, shell: IUIElement) -> Rc<Self> {
         Rc::new(Self {
             owner,
-            root,
+            shell,
             showing: RefCell::default(),
         })
     }
@@ -76,7 +76,11 @@ impl Questions {
         close_requested: Option<Arc<AtomicBool>>,
         done: Done,
     ) -> Result<()> {
-        prompt.cast::<IUIElement>()?.SetXamlRoot(&self.root)?;
+        // Activate returns before a new secondary window has a XamlRoot.
+        // Query the live element when an actual question needs its layer.
+        prompt
+            .cast::<IUIElement>()?
+            .SetXamlRoot(&self.shell.XamlRoot()?)?;
         let answer = Rc::new(Cell::new(None));
         let result = Local::new(Rc::clone(&answer));
         let closed = prompt.Closed(move |_, args| {
