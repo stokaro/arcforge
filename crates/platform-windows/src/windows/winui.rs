@@ -32,6 +32,7 @@ mod bindings {
     include!("winui/bindings.rs");
 }
 mod application;
+pub mod desktop;
 mod dialog;
 mod holder;
 mod menu;

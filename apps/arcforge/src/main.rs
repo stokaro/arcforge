@@ -44,6 +44,8 @@ mod windows_clipboard;
 #[cfg(windows)]
 mod windows_extraction;
 #[cfg(all(windows, feature = "winui"))]
+mod windows_workspace;
+#[cfg(all(windows, feature = "winui"))]
 mod winui_trial;
 
 #[derive(Debug, Eq, PartialEq)]
@@ -237,6 +239,10 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         };
+    #[cfg(all(windows, feature = "winui"))]
+    if arcforge_platform_windows::winui::desktop::available() {
+        return windows_workspace::run(settings.as_deref(), open_requests, startup_request);
+    }
     // Read a bounded set of system font files before the UI event loop starts.
     arcforge_ui_egui::typography::prepare();
     // The window has to be created at its size, so the size is read before

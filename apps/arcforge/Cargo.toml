@@ -11,10 +11,10 @@ repository.workspace = true
 publish = false
 
 [features]
-default = []
+default = ["winui"]
 # Maintainer-only capture of the real native renderer; never enabled by package.
 native-capture = ["arcforge-ui-egui/native-capture", "arcforge-platform-macos/native-capture", "arcforge-platform-windows/native-capture", "dep:image"]
-# A trial of WinUI controls in the ArcForge window on Windows (#965).
+# Windows App SDK controls and the Windows desktop window.
 winui = ["arcforge-platform-windows/winui", "dep:winit"]
 
 [dependencies]

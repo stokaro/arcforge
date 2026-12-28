@@ -85,3 +85,48 @@ Windows::Foundation::PropertyValue::CreateString
 
 // What holds a window or a thread until it is closed.
 Windows::Foundation::IClosable::Close
+
+// The ArcForge desktop window, owned by WinUI.
+Microsoft::UI::Xaml::Application::Start
+Microsoft::UI::Xaml::ApplicationInitializationCallback
+Microsoft::UI::Xaml::IApplication::Exit
+Microsoft::UI::Xaml::Markup::XamlReader::Load
+Microsoft::UI::Xaml::Window::CreateInstance
+Microsoft::UI::Xaml::IWindow::{Activate, Close, put_Content, put_Title, put_ExtendsContentIntoTitleBar, SetTitleBar, add_Closed}
+Microsoft::UI::Xaml::IWindow2::{put_SystemBackdrop, get_AppWindow}
+Microsoft::UI::Xaml::IWindowEventArgs::put_Handled
+Microsoft::UI::Xaml::Media::MicaBackdrop::CreateInstance
+Microsoft::UI::Windowing::IAppWindow::{Resize, get_Id, get_TitleBar}
+Microsoft::UI::Windowing::IAppWindowTitleBar2::put_PreferredHeightOption
+Microsoft::UI::Windowing::TitleBarHeightOption::Tall
+Microsoft::UI::Xaml::IUIElement::{Focus, put_Visibility, add_DoubleTapped, add_KeyDown, add_RightTapped}
+Microsoft::UI::Xaml::Input::IKeyRoutedEventArgs::{get_Key, put_Handled}
+Microsoft::UI::Xaml::Visibility::{Visible, Collapsed}
+Microsoft::UI::Xaml::IFrameworkElement::{FindName, put_RequestedTheme, put_Width, get_ActualWidth, add_SizeChanged}
+Microsoft::UI::Xaml::Controls::IContentControl::{get_Content, put_Content, get_ContentTemplateRoot}
+Microsoft::UI::Xaml::Controls::ITextBlock::put_Text
+Microsoft::UI::Xaml::Controls::ITitleBar::{put_Title, put_Subtitle, put_IsBackButtonEnabled, add_BackRequested, add_PaneToggleRequested}
+Microsoft::UI::Xaml::Controls::IAutoSuggestBox::{put_Text, get_Text, add_TextChanged, add_QuerySubmitted, put_PlaceholderText}
+Microsoft::UI::Xaml::Controls::INavigationView::{put_SelectedItem, get_SettingsItem, put_IsPaneOpen, get_IsPaneOpen, add_ItemInvoked}
+Microsoft::UI::Xaml::Controls::INavigationViewItemInvokedEventArgs::{get_InvokedItem, get_IsSettingsInvoked}
+Microsoft::UI::Xaml::Controls::IItemsControl::put_ItemsSource
+Microsoft::UI::Xaml::Controls::IListViewBase::{add_ContainerContentChanging, get_SelectedItems, get_SelectedRanges, SelectRange, ScrollIntoView}
+Microsoft::UI::Xaml::Controls::IContainerContentChangingEventArgs::{get_InRecycleQueue, get_ItemContainer, get_ItemIndex, put_Handled}
+Microsoft::UI::Xaml::Controls::Primitives::ISelector::{put_SelectedIndex, get_SelectedIndex, add_SelectionChanged}
+Microsoft::UI::Xaml::Controls::IAppBar::put_IsOpen
+Microsoft::UI::Xaml::Controls::IButton::{get_Flyout, put_Flyout}
+Microsoft::UI::Xaml::Controls::Primitives::IFlyoutBase::ShowAt
+Microsoft::UI::Dispatching::IDispatcherQueue::{CreateTimer, TryEnqueue}
+Microsoft::UI::Dispatching::IDispatcherQueueTimer::{put_Interval, put_IsRepeating, Start, Stop, add_Tick}
+Microsoft::UI::Xaml::Data::ItemIndexRange::CreateInstance
+Microsoft::UI::Xaml::Data::IItemIndexRange::{get_FirstIndex, get_Length}
+Microsoft::UI::Xaml::Automation::AutomationProperties::SetName
+Microsoft::UI::Xaml::Controls::IToggleSwitch::{put_IsOn, get_IsOn, add_Toggled}
+Microsoft::UI::Xaml::Controls::ITextBox::{get_Text, put_Text, add_TextChanged}
+Microsoft::UI::Xaml::Controls::IPasswordBox::{get_Password, put_Password, add_PasswordChanged}
+Microsoft::UI::Xaml::Controls::IExpander::{get_IsExpanded, put_IsExpanded, add_Expanding, add_Collapsed}
+Windows::Foundation::PropertyValue::CreateInt32
+Windows::Foundation::IPropertyValue::{GetInt32, GetString}
+Windows::Foundation::TimeSpan
+Windows::System::VirtualKey::{Enter, Space, Back, Escape, Delete, F10}
+Windows::Graphics::SizeInt32

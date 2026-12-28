@@ -56,7 +56,7 @@ pub(super) fn find() -> Result<(), String> {
     Ok(())
 }
 
-fn beside_program() -> bool {
+pub(super) fn beside_program() -> bool {
     std::env::current_exe()
         .is_ok_and(|program| program.with_file_name("Microsoft.ui.xaml.dll").is_file())
 }

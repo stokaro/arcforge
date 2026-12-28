@@ -1,0 +1,69 @@
+name: Windows archive workspace
+
+on:
+  pull_request:
+    paths:
+      - apps/arcforge/**
+      - crates/platform-windows/**
+      - crates/ui-egui/src/native_list.rs
+      - release/windows/winui.json
+      - research/winui/bindings/**
+      - scripts/check_windows_workspace.ps1
+      - xtask/src/winui.rs
+      - .github/workflows/windows-workspace.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-workspace-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  workspace:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    name: Open a ZIP in WinUI on ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 55
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      TARGET: ${{ matrix.target }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal --target $env:TARGET
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: workspace-${{ matrix.target }}
+      - name: Build the desktop and stage the same runtime as the installer
+        run: |
+          cargo +1.100.1 build --locked -p arcforge --target $env:TARGET
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo +1.100.1 xtask winui-runtime --target $env:TARGET --directory "$env:RUNNER_TEMP/package"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item "target/$env:TARGET/debug/arcforge.exe" "$env:RUNNER_TEMP/package/"
+      - name: Exercise the application with UI Automation
+        run: |
+          ./scripts/check_windows_workspace.ps1 "$env:RUNNER_TEMP/package/arcforge.exe" "$env:RUNNER_TEMP/workspace"
+      - name: Keep the window captures and test diagnostics
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
+        with:
+          name: workspace-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/workspace/*.png
+            ${{ runner.temp }}/workspace/*.log
+            ${{ runner.temp }}/workspace/*.json
+          retention-days: 7

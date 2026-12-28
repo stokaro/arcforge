@@ -982,9 +982,9 @@ impl NativeShell {
     pub(crate) fn bind_archive_window(
         &mut self,
         workspace: &mut ArchiveWorkspace,
-        frame: &eframe::Frame,
+        frame: &impl raw_window_handle::HasWindowHandle,
     ) {
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        use raw_window_handle::RawWindowHandle;
 
         if let Ok(handle) = frame.window_handle()
             && let RawWindowHandle::Win32(handle) = handle.as_raw()
@@ -1514,7 +1514,7 @@ impl NativeShell {
         &mut self,
         workspace: &mut ArchiveWorkspace,
         context: &eframe::egui::Context,
-        frame: &eframe::Frame,
+        frame: &impl raw_window_handle::HasWindowHandle,
     ) -> bool {
         self.extraction_window.service(workspace, context, frame)
     }
@@ -2200,14 +2200,28 @@ impl NativeShell {
         }
     }
 
-    #[cfg(windows)]
-    fn present_windows_open_path(
+    #[cfg(all(windows, feature = "winui"))]
+    pub(crate) fn prepare_winui(
         &mut self,
         workspace: &mut ArchiveWorkspace,
         context: &eframe::egui::Context,
-        frame: &eframe::Frame,
+        owner: &impl raw_window_handle::HasWindowHandle,
     ) {
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        self.bind_archive_window(workspace, owner);
+        workspace.set_native_open_path_attached(true);
+        self.extraction_window.attach(workspace);
+        self.extraction_window.poll_progress(workspace, context);
+        self.finish_windows_open_path(workspace, context);
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn present_windows_open_path(
+        &mut self,
+        workspace: &mut ArchiveWorkspace,
+        context: &eframe::egui::Context,
+        frame: &impl raw_window_handle::HasWindowHandle,
+    ) {
+        use raw_window_handle::RawWindowHandle;
 
         if self.open_path_dialog.is_some() {
             return;
@@ -2527,7 +2541,7 @@ fn mac_menu(entries: &[arcforge_ui_egui::MenuEntry]) -> Vec<arcforge_platform_ma
 
 /// Menu-bar entries and context menus as Win32 items.
 #[cfg(windows)]
-fn windows_menu(
+pub(crate) fn windows_menu(
     entries: &[arcforge_ui_egui::MenuEntry],
     shortcuts: Option<&eframe::egui::Context>,
 ) -> Vec<arcforge_platform_windows::MenuItem> {

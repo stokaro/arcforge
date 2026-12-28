@@ -70,7 +70,7 @@ impl ExtractionWindow {
         &mut self,
         workspace: &mut ArchiveWorkspace,
         context: &egui::Context,
-        frame: &eframe::Frame,
+        frame: &impl HasWindowHandle,
     ) -> bool {
         if self.progress.active() {
             return self.progress.service(workspace, context, frame);
@@ -84,7 +84,7 @@ impl ExtractionWindow {
         &mut self,
         workspace: &mut ArchiveWorkspace,
         context: &egui::Context,
-        frame: &eframe::Frame,
+        frame: &impl HasWindowHandle,
     ) -> bool {
         if let Some(session) = &mut self.session {
             if let Some(answer) = session.poll(workspace, context) {

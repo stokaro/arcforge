@@ -87,7 +87,7 @@ impl ProgressWindow {
         &mut self,
         workspace: &mut ArchiveWorkspace,
         context: &egui::Context,
-        frame: &eframe::Frame,
+        frame: &impl HasWindowHandle,
     ) -> bool {
         if let Some(session) = &mut self.session {
             session.refresh(workspace);

@@ -119,7 +119,7 @@ fn build(xaml: &Rc<Xaml>, request: &MenuRequest) -> xaml_core::Result<Rc<Menu>> 
 
 /// Add `items` in the numbering of `MenuItem`: a submenu's items follow it,
 /// and every line counts.
-fn add_items(
+pub(super) fn add_items(
     list: &xaml_collections::IVector<MenuFlyoutItemBase>,
     items: &[MenuItem],
     next: &mut usize,
