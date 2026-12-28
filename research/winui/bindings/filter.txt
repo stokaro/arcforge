@@ -158,3 +158,10 @@ Microsoft::UI::Xaml::IUIElement::add_PreviewKeyDown
 // Keep the archive list usable when the Inspector cannot fit beside it.
 Microsoft::UI::Xaml::Controls::ISplitView::{get_IsPaneOpen, put_IsPaneOpen, put_DisplayMode}
 Microsoft::UI::Xaml::Controls::SplitViewDisplayMode::{Inline, Overlay}
+Microsoft::UI::Xaml::IUIElement::{add_DragOver, add_Drop}
+Microsoft::UI::Xaml::IDragEventArgs::{get_DataView, put_AcceptedOperation, put_Handled, GetDeferral, get_AllowedOperations}
+Microsoft::UI::Xaml::IDragOperationDeferral::Complete
+Windows::ApplicationModel::DataTransfer::IDataPackageView::{Contains, GetStorageItemsAsync}
+Windows::ApplicationModel::DataTransfer::StandardDataFormats::get_StorageItems
+Windows::ApplicationModel::DataTransfer::DataPackageOperation::{Copy, None}
+Windows::Storage::IStorageItem::get_Path

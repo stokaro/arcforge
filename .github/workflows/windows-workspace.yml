@@ -13,6 +13,8 @@ on:
       - scripts/check_windows_monitor_moves.ps1
       - scripts/check_windows_narrator_reading.ps1
       - scripts/windows_desktop_input.ps1
+      - scripts/windows_drop_source.ps1
+      - scripts/windows_file_drag_fixture.ps1
       - scripts/add_windows_virtual_display.ps1
       - scripts/set_windows_display_pair.ps1
       - xtask/src/winui.rs

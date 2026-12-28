@@ -272,9 +272,18 @@ public static class ArcForgeDesktop
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flag);
 
-    static void Button(uint flags)
+    public static void Button(uint flags)
     {
         Send(new[] { new Input { Type = 0, Data = new InputUnion { Mouse = new MouseInput { Flags = flags } } } });
+    }
+
+    public static IntPtr Find(int pid, string title) => Find(pid, title, true);
+
+    public static void MoveOverProcess(int processId, int x, int y)
+    {
+        if (ProcessOf(WindowFromPoint(new Point(x, y))) != (uint)processId)
+            throw new InvalidOperationException("The drag source or destination is not under the pointer.");
+        MovePointer(x, y);
     }
 
     public static void MovePointer(int x, int y)
@@ -486,7 +495,7 @@ public static class ArcForgeDesktop
         return found;
     }
 
-    static Rectangle Frame(IntPtr hwnd)
+    public static Rectangle Frame(IntPtr hwnd)
     {
         int result = DwmGetWindowAttribute(hwnd, 9, out NativeRect bounds, Marshal.SizeOf<NativeRect>());
         if (result != 0) Marshal.ThrowExceptionForHR(result);

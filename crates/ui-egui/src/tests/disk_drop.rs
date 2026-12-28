@@ -232,3 +232,37 @@ fn a_dropped_document_is_added_as_a_file_without_a_question() {
     assert_eq!(alerts.lock().unwrap().len(), 1);
     assert_eq!(workspace.document.as_ref().unwrap().snapshot.path(), path);
 }
+
+#[test]
+fn native_list_drops_wait_for_review_and_ignore_late_paths() {
+    let source = Fixture::new(b"guide.txt");
+    let incoming = Fixture::new(b"another.txt");
+    let original = fs::read(&source.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&source, &context);
+    let alerts = record_alerts(&mut workspace, NativeAlertAnswer::Cancel);
+    let revision = workspace.native_list_revision();
+    workspace.receive_native_drop(
+        revision.wrapping_sub(1),
+        vec![incoming.path.clone()],
+        &context,
+    );
+    finish_job(&mut workspace);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(alerts.lock().unwrap().is_empty());
+    assert!(!workspace.has_staged_edits());
+
+    workspace.blocks_selection = true;
+    workspace.receive_native_drop(revision, vec![incoming.path.clone()], &context);
+    assert!(workspace.deferred_disk_drop.is_some());
+    workspace.blocks_selection = false;
+    workspace.resume_disk_drop(&context);
+    finish_job(&mut workspace);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    let alerts = alerts.lock().unwrap();
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(alerts[0].actions[0].label, "Open Archive");
+    assert_eq!(alerts[0].actions[1].label, "Add to Archive");
+    assert!(!workspace.has_staged_edits());
+    assert_eq!(fs::read(&source.path).unwrap(), original);
+}

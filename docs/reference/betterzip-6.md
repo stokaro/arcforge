@@ -1059,6 +1059,7 @@ Narrator, contrast themes and live DPI changes remain separate checks.
 | Save As, Undo and Redo | Ctrl+Shift+S, Ctrl+Z and Ctrl+Y. Text fields keep their own undo history. |
 | Rename | F2 or the row menu. The native text field replaces the column headings while editing so the selected row stays visible. Enter or leaving the field stages the name. Escape cancels. |
 | Other File, Edit, View, Archive, Go and Help commands | More commands (F10), grouped by the shared command inventory |
+| Drop from Explorer | The list and Home accept Copy for files and folders. Resolve paths asynchronously, discard stale replies and use the same Open or Add review as the other desktops. |
 | Settings and Activity | Navigation pane |
 | Save or discard changes | ContentDialog in the archive window |
 | Choose files, folders and destinations | Windows Shell panels |

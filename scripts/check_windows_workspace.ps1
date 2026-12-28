@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory)][string]$Output
 )
 . "$PSScriptRoot/windows_desktop_input.ps1"
+. "$PSScriptRoot/windows_drop_source.ps1"
 if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or
     $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or -not [Environment]::UserInteractive) {
     throw 'The workspace test needs a disposable Windows desktop.'
@@ -209,6 +210,25 @@ try {
     Click-Control $window 'Close inspector'
     $null = Wait-For 'the list without an Inspector' { -not (Find-NamesContaining $window 'Path  Archive root') }
     $details['inspector'] = $true
+    $incoming = Join-Path $Output 'Field notes 日本語.txt'
+    [IO.File]::WriteAllText($incoming, 'Copy from the desktop')
+    Drop-ExternalFile ([ArcForgeDesktop]) $Output $incoming 'incoming' $window $app.Id
+    $review = Wait-For 'review of the dropped file' {
+        $current = [ArcForgeDesktop]::GetForegroundWindow()
+        if ([ArcForgeDesktop]::ProcessOf($current) -eq $app.Id -and
+            (Find-Named $current 'Stage Changes')) { $current }
+    }
+    Save-Window $review '05g-drop'
+    Send-Chord $app.Id 'Escape'
+    $null = Wait-For 'the unmodified list after canceling the drop' {
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and
+        -not (Find-Named $window 'Stage Changes') -and (Test-Selected $window $entry)
+    }
+    if ((Get-FileHash $zip).Hash -ne $original -or
+        [IO.File]::ReadAllText($incoming) -cne 'Copy from the desktop') {
+        throw 'A file changed before the drop was accepted.'
+    }
+    $details['externalDropCanceled'] = $true
     # Opening another file must not replace the first document. Opening
     # another name for the first file must focus the original window.
     $other = Join-Path $Output 'Field maps.zip'

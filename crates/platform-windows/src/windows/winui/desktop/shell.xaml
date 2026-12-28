@@ -25,7 +25,7 @@
             </NavigationViewItem>
         </NavigationView.FooterMenuItems>
         <Grid>
-        <Grid x:Name="Workspace">
+        <Grid x:Name="Workspace" AllowDrop="True" Background="Transparent">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>

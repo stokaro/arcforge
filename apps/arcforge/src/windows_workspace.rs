@@ -112,6 +112,12 @@ impl View {
             Action::EndRename(revision, name) => {
                 workspace.answer_native_rename(revision, name, context)
             }
+            Action::DropFiles(revision, paths) => {
+                workspace.receive_native_drop(revision, paths, context)
+            }
+            Action::DropFailed => workspace.report_window_open_failure(
+                "Could not read the dropped paths. Choose files or folders from disk.",
+            ),
             Action::Search(query) => workspace.search_native_list(query, context),
             Action::Menu(index) => workspace.activate_desktop_menu(&self.menu, index, context),
             Action::Invoke(command) => {
@@ -193,6 +199,7 @@ impl View {
             self.perform(action, workspace, context);
         }
         workspace.service_document(context, owner.foreground());
+        workspace.resume_disk_drop(context);
         forms.service_with(workspace, owner, context, |window, update| {
             if window != FormWindow::Settings {
                 return Some(update);

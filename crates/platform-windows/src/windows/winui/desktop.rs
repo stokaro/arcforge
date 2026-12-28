@@ -2,6 +2,7 @@
 //! tree. Events are queued during callbacks so changing a control, presenting
 //! a panel or closing a window never reenters the document controller.
 
+mod file_drop;
 mod preview;
 pub(super) mod questions;
 pub use preview::{Bitmap, Preview};
@@ -52,6 +53,8 @@ pub enum Command {
 }
 
 pub enum Action {
+    DropFiles(u64, Vec<std::path::PathBuf>),
+    DropFailed,
     DismissPreview,
     HideInspector,
     Settings(FormEvent),
@@ -217,6 +220,7 @@ fn part<T: Interface>(root: &IFrameworkElement, name: &str) -> Result<T> {
 #[derive(Default)]
 struct Input {
     queue: RefCell<Vec<Action>>,
+    pending_drop: RefCell<Option<file_drop::Pending>>,
     listing: RefCell<Option<Listing>>,
     syncing: Cell<bool>,
     closing: Cell<bool>,
@@ -459,6 +463,7 @@ impl Session {
     fn listen(&mut self) -> Result<()> {
         let events = &mut self.events;
         let shell = &self.shell;
+        file_drop::listen(&part(shell, "Workspace")?, &self.input, events)?;
         let local = || Local::new(Rc::clone(&self.input));
         let input = local();
         events.push(self.window.Closed(move |_, args| {
@@ -833,6 +838,10 @@ impl Session {
 
     fn refresh(&mut self) -> Result<()> {
         let mut actions = self.input.queue.take();
+        if let Err(error) = file_drop::poll(&self.input, &mut actions) {
+            eprintln!("arcforge: WinUI file paths: {error}");
+            actions.push(Action::DropFailed);
+        }
         self.row_menu.poll(&mut actions);
         if let Some(index) = self.chosen.take() {
             actions.push(Action::Menu(index));

@@ -162,6 +162,19 @@ impl ArchiveWorkspace {
         }
     }
 
+    pub fn receive_native_drop(
+        &mut self,
+        revision: u64,
+        paths: Vec<std::path::PathBuf>,
+        context: &egui::Context,
+    ) {
+        // Explorer resolves the paths after the user releases the mouse.
+        // Never apply them to a different archive or a different folder.
+        if revision == self.list_revision && !paths.is_empty() {
+            self.receive_files(paths, super::file_transfer::Arrival::Drop, context);
+        }
+    }
+
     pub fn sort_native_list(&mut self, column: Column, context: &egui::Context) {
         if self.workspace_idle() && self.document.is_some() {
             self.sort_archive_rows(column, context);
