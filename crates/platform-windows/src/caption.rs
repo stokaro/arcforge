@@ -14,6 +14,17 @@ pub(super) struct Strip {
 }
 
 impl Strip {
+    /// Only a hover follows the cursor as the old menu closes. A click
+    /// and an arrow always go where the user asked, even over another item.
+    pub fn switch_to(&mut self, heading: usize, hover: Option<(i32, i32)>) {
+        self.current = heading;
+        if let Some(point) = hover
+            && let Action::Switch(latest) = self.pointer(point, false)
+        {
+            self.current = latest;
+        }
+    }
+
     pub fn pointer(&mut self, point: (i32, i32), click: bool) -> Action {
         // Opening a popup can generate a move at the stationary cursor.
         // It must not undo the switch just made with an arrow key.
@@ -77,6 +88,25 @@ mod tests {
         assert_eq!(bar.arrow(true, false, true), Action::Native);
         assert_eq!(bar.arrow(false, true, false), Action::Native);
         assert_eq!(bar.arrow(true, true, true), Action::Native);
+    }
+
+    #[test]
+    fn a_fast_sweep_skips_headings_the_pointer_has_already_left() {
+        let mut bar = strip();
+        let Action::Switch(edit) = bar.pointer((48, 10), false) else {
+            panic!("expected to leave File");
+        };
+        // The native menu has exited. The cursor already crossed Edit,
+        // but the corresponding mouse move has not been dispatched.
+        bar.switch_to(edit, Some((106, 10)));
+        assert_eq!(bar.current, 2);
+        assert_eq!(bar.pointer((106, 10), false), Action::Native);
+        assert_eq!(bar.arrow(false, false, false), Action::Switch(1));
+        bar.switch_to(1, None);
+        assert_eq!(bar.current, 1);
+        assert_eq!(bar.pointer((106, 10), false), Action::Native);
+        bar.switch_to(0, Some((50, 70)));
+        assert_eq!(bar.current, 0, "keep the target when entering the popup");
     }
 
     #[test]

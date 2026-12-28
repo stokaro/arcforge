@@ -1026,8 +1026,12 @@ control clipped disabled labels in the owner’s startup capture, including
 after explicit DPI-adjusted widths. eframe provides the workspace and command
 strip so the existing window can arrange and scale them together. Windows owns
 the caption buttons, popup menus, pickers, and dialogs. The integrated title
-band draws its application menu headings and opens their Win32 popups. The
-standard frame fallback attaches a system menu bar. The toolbar controls follow
+band draws its application menu headings and opens their Win32 popups.
+When the pointer crosses several headings while the previous popup closes,
+the next popup follows the current heading. A click and a keyboard command
+keep their original targets. The workspace defers a full redraw until the
+next menu can paint. The standard frame fallback attaches a system menu bar.
+The toolbar controls follow
 the interacting states and action
 grouping of [WinUI 3 Gallery](https://github.com/microsoft/WinUI-Gallery) and
 [Windows command bar guidance](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/command-bar).

@@ -11,6 +11,7 @@ use windows_sys::Win32::Graphics::Dwm::{
 };
 use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ScreenToClient,
+    ValidateRect,
 };
 use windows_sys::Win32::UI::Controls::MARGINS;
 use windows_sys::Win32::UI::HiDpi::{
@@ -25,12 +26,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetMenu, GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId,
     HTCAPTION, HTCLIENT, HTTOP, IsWindowVisible, IsZoomed, NCCALCSIZE_PARAMS, SM_CXPADDEDBORDER,
     SM_CXSIZE, SM_CYSIZEFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SetWindowPlacement, SetWindowPos, WINDOWPLACEMENT, WM_ENTERMENULOOP,
-    WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_INITMENUPOPUP, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS,
-    WM_LBUTTONDOWN, WM_MENUSELECT, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDOWN,
-    WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_RBUTTONDOWN, WM_SETTINGCHANGE,
-    WM_SYSCOLORCHANGE, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_THEMECHANGED, WM_UNINITMENUPOPUP,
-    WS_MAXIMIZE,
+    SWP_NOZORDER, SetWindowPlacement, SetWindowPos, WINDOWPLACEMENT, WM_ENTERIDLE,
+    WM_ENTERMENULOOP, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_INITMENUPOPUP, WM_KEYDOWN, WM_KEYUP,
+    WM_KILLFOCUS, WM_LBUTTONDOWN, WM_MENUSELECT, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST,
+    WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_PAINT, WM_RBUTTONDOWN,
+    WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_THEMECHANGED,
+    WM_UNINITMENUPOPUP, WS_MAXIMIZE,
 };
 
 use crate::OwnerWindow;
@@ -457,7 +458,13 @@ unsafe extern "system" fn window_message(
             state.bare_alt.set(false);
             state.alt_tap.set(false);
         }
-        WM_INITMENUPOPUP | WM_UNINITMENUPOPUP | WM_MENUSELECT => {
+        WM_PAINT if super::caption_menu::between_popups(window) => {
+            // SAFETY: DWM retains the composited client. A change of heading
+            // requests another complete frame, even when tracking ends.
+            unsafe { ValidateRect(window, std::ptr::null()) };
+            return 0;
+        }
+        WM_ENTERIDLE | WM_INITMENUPOPUP | WM_UNINITMENUPOPUP | WM_MENUSELECT => {
             super::caption_menu::notify(window, message, wparam);
         }
         WM_SETTINGCHANGE | WM_SYSCOLORCHANGE | WM_THEMECHANGED => (state.repaint)(),

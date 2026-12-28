@@ -653,7 +653,11 @@ read the phrase VoiceOver reports after VO-Shift-F5 moves its cursor to
 the Unpacker link or More Options in New Archive. The link stays unopened.
 The [Windows replay](../.github/workflows/windows-caption.yml) checks
 Narrator's speech recap for the prefilled name and More options. It also
-switches native menus across monitors at 100% and 150%. The
+switches native menus across monitors at 100% and 150%. On each display
+the replay samples a patch of the toolbar normally covered by both File
+and Edit. Each switch records how many consecutive samples showed the
+uncovered toolbar, the sample count and the elapsed time. The edge case
+checks placement separately because the popup opens upward. The
 [document replay](../scripts/check_windows_document_windows.ps1) checks
 pointer and keyboard switching, chooses Extract all after crossing the
 end of the title bar and cancels after visiting both forms.

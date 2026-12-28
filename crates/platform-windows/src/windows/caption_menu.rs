@@ -12,8 +12,8 @@ use windows_sys::Win32::{
             CallNextHookEx, EndMenu, GetCursorPos, GetSubMenu, HMENU, MF_DISABLED, MF_GRAYED,
             MF_POPUP, MSG, MSGF_MENU, SetWindowsHookExW, TPM_NOANIMATION, TPM_RETURNCMD,
             TPM_RIGHTALIGN, TPM_VERTICAL, TPMPARAMS, TrackPopupMenuEx, UnhookWindowsHookEx,
-            WH_MSGFILTER, WM_INITMENUPOPUP, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
-            WM_MENUSELECT, WM_MOUSEMOVE, WM_UNINITMENUPOPUP,
+            WH_MSGFILTER, WM_ENTERIDLE, WM_INITMENUPOPUP, WM_KEYDOWN, WM_LBUTTONDBLCLK,
+            WM_LBUTTONDOWN, WM_MENUSELECT, WM_MOUSEMOVE, WM_UNINITMENUPOPUP,
         },
     },
 };
@@ -29,11 +29,33 @@ struct Tracking {
     strip: Strip,
     depth: usize,
     opens_submenu: bool,
-    next: Option<usize>,
+    next: Option<(usize, bool)>,
+    opening: bool,
 }
 
 thread_local! {
     static TRACKING: RefCell<Option<Tracking>> = const { RefCell::new(None) };
+}
+
+/// Closing one popup can send a synchronous paint to the owner before
+/// Windows shows the next popup. Keep the last composited frame in that
+/// interval instead of rendering the whole workspace between siblings.
+pub(super) fn between_popups(owner: HWND) -> bool {
+    TRACKING.with_borrow(|state| {
+        state
+            .as_ref()
+            .is_some_and(|menu| menu.owner == owner && (menu.opening || menu.next.is_some()))
+    })
+}
+
+/// A busy input queue may have no idle gap. The menu loop's own timer
+/// also lets the pending heading repaint through on the next frame.
+pub(super) fn allow_frame(owner: HWND) {
+    TRACKING.with_borrow_mut(|state| {
+        if let Some(menu) = state.as_mut().filter(|menu| menu.owner == owner) {
+            menu.opening = false;
+        }
+    });
 }
 
 /// Observe the popup notifications sent to the title bar's owner. Keep
@@ -44,6 +66,7 @@ pub(super) fn notify(owner: HWND, message: u32, wparam: WPARAM) {
             return;
         };
         match message {
+            WM_ENTERIDLE if wparam == MSGF_MENU as usize => menu.opening = false,
             WM_INITMENUPOPUP if wparam as HMENU != menu.root => menu.depth += 1,
             WM_UNINITMENUPOPUP => menu.depth = menu.depth.saturating_sub(1),
             WM_MENUSELECT => {
@@ -75,7 +98,7 @@ unsafe extern "system" fn filter(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
             match action {
                 Action::Native => return false,
                 Action::Close => menu.next = None,
-                Action::Switch(index) => menu.next = Some(index),
+                Action::Switch(index) => menu.next = Some((index, msg.message == WM_MOUSEMOVE)),
             }
             true
         });
@@ -91,6 +114,12 @@ unsafe extern "system" fn filter(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
     unsafe { CallNextHookEx(null_mut(), code, wparam, lparam) }
 }
 
+fn cursor_position() -> Option<(i32, i32)> {
+    let mut cursor = POINT::default();
+    // SAFETY: GetCursorPos fills a local POINT in screen coordinates.
+    (unsafe { GetCursorPos(&mut cursor) } != 0).then_some((cursor.x, cursor.y))
+}
+
 pub(super) fn track(owner: HWND, parent: HMENU, caption: CaptionMenu, align: u32) -> i32 {
     let CaptionMenu {
         initial,
@@ -102,13 +131,10 @@ pub(super) fn track(owner: HWND, parent: HMENU, caption: CaptionMenu, align: u32
     }
     // Use this window's current origin, including negative monitor offsets.
     let mut origin = POINT::default();
-    let mut cursor = POINT::default();
     // SAFETY: The owner is live on this thread. Both outputs are local.
     if unsafe { ClientToScreen(owner, &mut origin) } == 0 {
         return 0;
     }
-    // SAFETY: GetCursorPos fills a local POINT in screen coordinates.
-    let pointer = (unsafe { GetCursorPos(&mut cursor) } != 0).then_some((cursor.x, cursor.y));
     for [left, top, right, bottom] in &mut headings {
         *left = left.saturating_add(origin.x);
         *right = right.saturating_add(origin.x);
@@ -118,8 +144,13 @@ pub(super) fn track(owner: HWND, parent: HMENU, caption: CaptionMenu, align: u32
     let mut strip = Strip {
         bounds: headings,
         current: initial,
-        pointer,
+        pointer: cursor_position(),
     };
+    // SAFETY: One thread-local filter serves all the headings. With a
+    // null hook the current popup still works as a standalone menu.
+    let hook =
+        unsafe { SetWindowsHookExW(WH_MSGFILTER, Some(filter), null_mut(), GetCurrentThreadId()) };
+    let mut opening = false;
     let result = loop {
         let index = strip.current;
         let [left, top, right, bottom] = strip.bounds[index];
@@ -144,13 +175,9 @@ pub(super) fn track(owner: HWND, parent: HMENU, caption: CaptionMenu, align: u32
             depth: 0,
             opens_submenu: false,
             next: None,
+            opening,
         }));
         changed(Some(index));
-        // SAFETY: The filter lives in this executable, on this thread. With
-        // a null hook the current popup still works as a standalone menu.
-        let hook = unsafe {
-            SetWindowsHookExW(WH_MSGFILTER, Some(filter), null_mut(), GetCurrentThreadId())
-        };
         // SAFETY: The owner and submenu remain live. TPM_RETURNCMD returns
         // the ID from the whole tree. Windows handles edge placement while
         // excluding the caption, Escape, access keys and child menus.
@@ -164,19 +191,20 @@ pub(super) fn track(owner: HWND, parent: HMENU, caption: CaptionMenu, align: u32
                 &params,
             )
         };
-        if !hook.is_null() {
-            // SAFETY: Remove only this popup's UI-thread filter.
-            unsafe { UnhookWindowsHookEx(hook) };
-        }
         let Some(state) = TRACKING.take() else {
             break chosen;
         };
-        let Some(next) = state.next.filter(|_| chosen == 0) else {
+        let Some((next, hover)) = state.next.filter(|_| chosen == 0) else {
             break chosen;
         };
         strip = state.strip;
-        strip.current = next;
+        strip.switch_to(next, if hover { cursor_position() } else { None });
+        opening = true;
     };
+    if !hook.is_null() {
+        // SAFETY: This is the UI thread's matching filter registration.
+        unsafe { UnhookWindowsHookEx(hook) };
+    }
     changed(None);
     result
 }

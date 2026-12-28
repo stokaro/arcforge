@@ -258,9 +258,15 @@ fn open_pending_menu() {
                 wants_frame: request.wants_frame,
             });
         });
+        // Keep a moving caption highlight within one 60 Hz frame.
+        let interval = if request.caption.is_some() {
+            16
+        } else {
+            MENU_POLL_MS
+        };
         // SAFETY: A thread timer: no window, a new ID chosen by the system,
         // and the callback below. The menu's modal loop dispatches it.
-        unsafe { SetTimer(std::ptr::null_mut(), 0, MENU_POLL_MS, Some(poll_menu)) }
+        unsafe { SetTimer(std::ptr::null_mut(), 0, interval, Some(poll_menu)) }
     });
     let choice = show_menu(
         request.owner,
@@ -303,6 +309,7 @@ unsafe extern "system" fn poll_menu(_: HWND, _: u32, _: usize, _: u32) {
         // `show_menu` tracks; it takes no arguments.
         unsafe { EndMenu() };
     } else if let Some(owner) = paint {
+        caption_menu::allow_frame(owner);
         // SAFETY: `owner` is the app's window on this thread. With
         // RDW_UPDATENOW the window procedure paints before this returns;
         // the borrow of OPEN_MENU above has ended, so the frame it draws

@@ -590,11 +590,11 @@ pub struct MenuRequest {
     pub point: (i32, i32),
     /// For an expanded caption, `items` contains all top-level submenus.
     pub caption: Option<CaptionMenu>,
-    /// Polled about every 50 ms while the menu is open; the menu closes as
+    /// Polled every 50 ms (16 ms for a caption). The menu closes as
     /// dismissed once it returns true. The capture harness closes the menu
     /// this way after taking its picture.
     pub dismiss: Option<Box<dyn Fn() -> bool>>,
-    /// Polled about every 50 ms while the menu is open; when it returns
+    /// Polled on the same timer as dismissal. When it returns
     /// true, `owner` is painted at once. The menu's modal loop delivers
     /// neither winit's redraw requests nor its wake-ups, so this keeps the
     /// window drawing under the menu.
