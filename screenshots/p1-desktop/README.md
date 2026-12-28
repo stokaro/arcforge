@@ -73,8 +73,27 @@ opens RAR and 7z. View in App Store”. The menu details (894 × 420 and
 The alert regions (1024 × 716 and 1024 × 709) include system chrome.
 The default action is OK, and the optional store action has a separate
 label. Both identify the detected format even with a misleading extension.
-These runs leave spoken VoiceOver output, high contrast, larger text and
-the availability of the live product page unverified.
+
+### Unpacker with Increase Contrast
+
+The subsequent [macOS 15](https://github.com/stokaro/arcforge/actions/runs/52316200456/job/161799214929)
+and [macOS 26](https://github.com/stokaro/arcforge/actions/runs/52316200456/job/161811652376)
+runs completed 92 steps each, including extraction and dismissal of the
+completion sheet. They used head `27ab70ebb` and package merge
+`747bd60c14608e9e1bdda50692455b929e69bc9e` with the same fixtures, OS
+builds and display geometry as above. The macOS 26 job also runs the
+driver with `unpacker-contrast` after enabling Increase Contrast.
+All four extra steps passed. The driver read back the system setting and
+found one named link.
+
+| Light | Dark |
+| --- | --- |
+| ![Dark text and underlined store link](unpacker-26/contrast/01-empty-window-light.png) | ![White text and underlined store link](unpacker-26/contrast/01-empty-window-dark.png) |
+
+These full window captures (1024 × 674) show stronger toolbar outlines,
+a clear underline and the complete sentence aligned with the icon.
+The sidebar, Open button and Inspector retain their positions. Speech,
+larger text and the live product page need independent checks.
 
 ## Short and full forms on macOS 26
 

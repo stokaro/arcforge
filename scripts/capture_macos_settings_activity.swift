@@ -943,20 +943,20 @@ func captureActivity() throws {
 func headings() -> [AXUIElement] { element(arcforge, "AXMenuBar").map { elements($0) } ?? [] }
 func highlighted(_ items: [AXUIElement]) -> AXUIElement? { items.first { text($0, "AXSelected") == "1" } }
 
-func openMenu(_ title: String) throws -> (menu: AXUIElement, how: String) {
+func openMenu(_ title: String, keyboardFirst: Bool = true) throws -> (menu: AXUIElement, how: String) {
     var how = "Control-F2, Right, Down"
-    try press(Key.f2, [.maskControl, .maskSecondaryFn])
-    if (try? awaitState("menu bar", timeout: 2) { highlighted(headings()) }) != nil {
+    if keyboardFirst { try press(Key.f2, [.maskControl, .maskSecondaryFn]) }
+    if keyboardFirst, (try? awaitState("menu bar", timeout: 2) { highlighted(headings()) }) != nil {
         for _ in 0..<12 where highlighted(headings()).flatMap({ text($0, "AXTitle") }) != title { try press(Key.right) }
         try press(Key.down)
     } else {
-        how = "AXPress, as Control-F2 does nothing on this runner"
+        how = keyboardFirst ? "AXPress, as Control-F2 does nothing on this runner" : "AXPress"
         guard let heading = headings().first(where: { text($0, "AXTitle") == title }) else { throw Failure("\(title) is not in the menu bar") }
         // The call returns only when the menu closes, or at its time limit.
         AXUIElementSetMessagingTimeout(heading, 0.5)
         AXUIElementPerformAction(heading, "AXPress" as CFString)
     }
-    let menu = try awaitState("\(title) did not open") {
+    let menu = try awaitState("The \(title) menu did not open") {
         headings().first { text($0, "AXTitle") == title }.flatMap { elements($0).first }.flatMap { bounds($0) == nil ? nil : $0 }
     }
     pause(0.6)
@@ -4699,7 +4699,10 @@ func captureAppStorePurchases() throws {
         record("pressed \(part)", keys: "")
     }
     func openLevels() throws {
-        let (menu, _) = try openMenu("ArcForge")
+        // After a relaunch Control-F2 can leave the Apple menu selected.
+        // Target the app menu by name before inspecting the purchase command.
+        _ = try awaitState("The workspace did not appear before opening the levels", timeout: 60) { archiveWindow() }
+        let (menu, _) = try openMenu("ArcForge", keyboardFirst: false)
         guard let item = elements(menu).first(where: { text($0, "AXTitle")?.contains("Ultimate") == true }) else {
             throw Failure("The menu of ArcForge has no command for the levels: \(lines(menu))")
         }
