@@ -75,3 +75,42 @@ The default action is OK, and the optional store action has a separate
 label. Both identify the detected format even with a misleading extension.
 These runs leave spoken VoiceOver output, high contrast, larger text and
 the availability of the live product page unverified.
+
+## Short and full forms on macOS 26
+
+The [native GUI job](https://github.com/stokaro/arcforge/actions/runs/52298443566/job/161739249409)
+built `3ae01c168` with the base branch, merge
+`ef23aa674621534580865f9073b266acc3db4008`, on macOS 26.7.3 (25G342)
+ARM64. The display was 1600 × 1200 at 1× in light appearance. These are
+unaltered AppKit window captures, including the surrounding document for
+sheets. The debug build used Metal and the native-capture feature.
+
+Run the macOS 26 capture step in [CI](../../.github/workflows/ci.yml)
+with an empty output directory named Field notes. The fixture generator
+creates workspace-demo.zip with images. New Archive uses the synthetic
+Agenda.txt, Linked Notes and Station Log inputs. One link points outside
+the selection, so both pages show its warning. The short page selects
+the suggested filename. The count opens the Files page.
+
+| New Archive (660 × 516) | Files (660 × 516) |
+| --- | --- |
+| ![Name, destination, purpose and password](forms-macos-26/192-new-archive-simple.png) | ![The same inputs on the Files page](forms-macos-26/172-new-archive-files.png) |
+
+The name has keyboard focus and the primary button remains at bottom
+right. The long link warning wraps above the buttons. The full form uses
+the same footprint and scrolls the detailed content separately from
+the sidebar and footer.
+
+| Extract (1280 × 800) | More Options (1280 × 800) |
+| --- | --- |
+| ![Destination and placement for one selected folder](forms-macos-26/193-extract-simple.png) | ![Scope, conflicts and the disclosure for limits](forms-macos-26/35-extract-options.png) |
+
+Select Documents and choose Projects as the destination. The expanded
+sheet keeps that destination and selection. Its policy labels and
+controls fit without obscuring the warning or footer. The folder name
+is disabled for direct placement. The archive rows, toolbar and
+Inspector dim behind the sheet.
+
+A subsequent, separate outline-scroll check stopped when WindowServer
+did not return an image at the lower edge. These four frames predate that
+failure. They do not establish VoiceOver speech or large-text behavior.
