@@ -46,6 +46,18 @@ type Add = unsafe extern "system" fn(
 
 pub(super) fn find() -> Result<(), String> {
     if beside_program() {
+        // A partial copy can leave the activation DLL in place but omit
+        // controls or resource indexes. Catch it before entering XAML.
+        let program = std::env::current_exe().map_err(|error| error.to_string())?;
+        for file in [
+            "Microsoft.UI.Xaml.Controls.dll",
+            "Microsoft.UI.Xaml.Controls.pri",
+            "resources.pri",
+        ] {
+            if !program.with_file_name(file).is_file() {
+                return Err(format!("missing {file} beside the program"));
+            }
+        }
         eprintln!("arcforge: WinUI comes from the folder of the program");
         return Ok(());
     }

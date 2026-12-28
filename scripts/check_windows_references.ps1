@@ -31,12 +31,14 @@ foreach ($name in 'Notepad', 'Paint') {
         Start-Sleep -Seconds 2
         if ([ArcForgeDesktop]::GetForegroundWindow() -ne $opened) { throw "$name lost focus before capture." }
         $app = Get-Process -Id ([ArcForgeDesktop]::ProcessOf($opened))
-        $entry.version = $app.FileVersionInfo.FileVersion
         $entry.dpi = [ArcForgeDesktop]::GetDpiForWindow($opened)
         $entry.window = [ArcForgeDesktop]::FrameSize($opened)
         $entry.capture = [ArcForgeDesktop]::Capture($opened, $app.Id, "$Output/$name.png")
         $entry.class = [ArcForgeDesktop]::ClassOf($opened)
         $entry.status = 'captured'
+        # Process.FileVersionInfo is an optional PowerShell type extension.
+        # Read the file itself after capture, including on an app alias launch.
+        if ($app.Path) { $entry.version = (Get-Item -LiteralPath $app.Path).VersionInfo.FileVersion }
     } catch {
         $entry.reason = $_.Exception.GetBaseException().Message
         Write-Warning "$name unavailable for comparison. $($entry.reason)"

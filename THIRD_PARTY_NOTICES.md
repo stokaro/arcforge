@@ -473,7 +473,9 @@ original form. [`release/windows/winui.json`](release/windows/winui.json) has
 the packages, their versions and the hash of each file. They are under
 [Microsoft's license terms](release/windows/windows-app-sdk/LICENSE.txt), not
 under a license of ArcForge, and have
-[notices of their own](release/windows/windows-app-sdk/NOTICE.txt). No source
+[notices of their own](release/windows/windows-app-sdk/NOTICE.txt).
+[ArcForge for Windows terms](release/windows/TERMS.txt) accompany both
+the installer payload and the portable build. No source
 of the Windows App SDK is in this repository.
 
 ## Assets and dependencies

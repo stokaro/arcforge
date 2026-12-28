@@ -20,8 +20,9 @@ use crate::Result;
 const PINNED: &str = "release/windows/winui.json";
 const MANIFEST: &str = "apps/arcforge/winui.manifest";
 
-/// Microsoft's texts, and their names beside the program.
-const TEXTS: [(&str, &str); 2] = [
+/// Microsoft notices and ArcForge terms shipped beside the program.
+const TEXTS: [(&str, &str); 3] = [
+    ("release/windows/TERMS.txt", "ARCFORGE-WINDOWS-TERMS.txt"),
     (
         "release/windows/windows-app-sdk/LICENSE.txt",
         "WINDOWS-APP-SDK-LICENSE.txt",
@@ -162,7 +163,7 @@ pub(crate) fn bundle_files(root: &Path, target: &str) -> Result<Vec<String>> {
 }
 
 /// Check that `folder`, an unpacked bundle for `target`, has every file of
-/// the runtime as it was pinned, and Microsoft's texts.
+/// the runtime as pinned, with its notices and terms.
 pub(crate) fn verify(root: &Path, target: &str, folder: &Path) -> Result<()> {
     let Some((architecture, _)) = architecture(target)? else {
         return Ok(());
@@ -503,6 +504,22 @@ mod tests {
 
     /// The runtime has these for other programs. None of them may come into
     /// the package by a new list of files.
+    #[test]
+    fn both_windows_architectures_include_the_runtime_terms_and_privacy_notice() -> Result<()> {
+        for (architecture, _) in ARCHITECTURES {
+            let target = format!("{architecture}-pc-windows-msvc");
+            let files = bundle_files(root(), &target)?;
+            for name in [
+                "WINDOWS-APP-SDK-LICENSE.txt",
+                "WINDOWS-APP-SDK-NOTICE.txt",
+                "ARCFORGE-WINDOWS-TERMS.txt",
+            ] {
+                assert!(files.iter().any(|file| file == name), "{target}: {name}");
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn no_file_is_for_ai_widgets_or_search() -> Result<()> {
         for name in bundle_files(root(), "x86_64-pc-windows-msvc")? {

@@ -1,0 +1,25 @@
+ArcForge for Windows
+Terms for the included Microsoft components
+
+ArcForge includes unmodified files from the Microsoft Windows App SDK to
+display its Windows interface. These terms apply to those files in every
+Windows edition. Other components retain their own licenses.
+
+Before using or distributing the Microsoft components, read and agree to
+the accompanying Microsoft Software License Terms for the Windows App SDK
+(WINDOWS-APP-SDK-LICENSE.txt). Those terms are incorporated here for the
+Microsoft components. Use the components only with ArcForge. Keep the
+license, notices (WINDOWS-APP-SDK-NOTICE.txt) and these terms together.
+
+Anyone distributing ArcForge with these components must require their
+distributors and external end users to agree to terms protecting the
+components and Microsoft at least as fully as the accompanying Microsoft
+license does. This notice grants no additional distribution rights.
+
+Privacy
+
+The Windows App SDK may send information about the software and its use to
+Microsoft. Section 2 of the accompanying license describes data collection.
+See https://privacy.microsoft.com/privacystatement for Microsoft's policy.
+ArcForge uses the runtime for the desktop interface. The package excludes
+the Windows App SDK components for machine learning, search and widgets.

@@ -1153,7 +1153,10 @@ bundle. The full report, logs, registry states and screenshots go to
 
 Windows 10 version 1903 and later can activate the bundled WinUI runtime.
 Windows 10 version 1809 keeps the compatibility shell. A development build
-without the runtime also starts there. See the [workspace
+without the runtime also starts there. If the runtime cannot initialize,
+the compatibility window inherits the original request and the running
+Explorer listener. Only a failure before the first WinUI document update
+can take this path. See the [workspace
 decision](reference/betterzip-6.md#windows-workspace) for fallback behavior.
 
 The Windows archive carries the parts of Microsoft's Windows App SDK that
@@ -1169,7 +1172,12 @@ the packages, checks them and takes only the files in that list. It leaves out
 the parts for machine learning, widgets and notifications. The release check
 fails when a file is missing, has another hash, or is for another processor.
 Microsoft's license and notices go along as `WINDOWS-APP-SDK-LICENSE.txt` and
-`WINDOWS-APP-SDK-NOTICE.txt`.
+`WINDOWS-APP-SDK-NOTICE.txt`. The portable package and MSI also carry
+[the Windows terms and privacy notice](../release/windows/TERMS.txt) as
+`ARCFORGE-WINDOWS-TERMS.txt`. Before distributing either Windows edition,
+have the publisher review the terms and the way distributors and external
+users accept them. Checking the presence of the files cannot establish
+that anyone agreed to them.
 
 | Command | What it does |
 | --- | --- |

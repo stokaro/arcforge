@@ -1038,9 +1038,15 @@ compared three small applications. Rust with generated bindings and XAML
 used 54 MB installed and 25 MB zipped. The windows-reactor preview used
 61 MB and 24 MB and lacked list multiselection and drag events. The C#
 variant used 172 MB and 68 MB and needed a second build and an interface
-across the document model. The packaged application needs its own startup,
-memory and accessibility measurements. Prototype numbers apply only to the
-experiments.
+across the document model. These prototype sizes cover the experiments.
+
+The [packaged debug desktop](../../screenshots/p1-desktop/README.md#windows-11-arm64-high-contrast-and-two-displays)
+at `715364d1a` reached the four ZIP rows in 1,578 ms on Windows Server 2025
+x64 and 7,999 ms on Windows 11 ARM64. Its working set was 115,253,248 and
+124,993,536 bytes respectively, with 39,067,648 and 40,845,312 private bytes.
+These are single observations including foreground and UI Automation waits.
+They do not estimate cold release startup. Both desktops followed a running
+theme change and the 96 → 144 → 96 DPI round trip with the keyboard menu.
 
 Follow [Windows command bar guidance](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/command-bar)
 and Explorer's archive actions. Keep the title for search, navigation and
@@ -1082,8 +1088,12 @@ binding projection and its audited interoperation.
 
 **Compatibility shell and command strip exception (#334).** Windows 10
 version 1809, a missing runtime and `ARCFORGE_WINUI=0` select the old shell.
-If the bundled runtime is present but cannot initialize, the app reports
-the startup error. The following observations apply to the old shell only.
+If initialization fails, log the reason and start the compatibility window
+with the same listener and the original Explorer request. After WinUI takes
+the listener on its first document update, report errors in that application.
+Starting a second shell could repeat a request or lose unsaved changes.
+The separate islands experiment uses `ARCFORGE_WINUI=1`. The following
+observations apply to the compatibility shell only.
 The Windows `ToolbarWindow32`
 control clipped disabled labels in the owner’s startup capture, including
 after explicit DPI-adjusted widths. eframe provides the workspace and command

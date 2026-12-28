@@ -64,7 +64,8 @@ function Clear-NarratorWindows {
     }
     $foreground = [ArcForgeDesktop]::GetForegroundWindow()
     $caption = [ArcForgeDesktop]::Title($foreground)
-    if ($foreground -ne [IntPtr]::Zero -and [ArcForgeDesktop]::ProcessOf($foreground) -ne $app.Id -and
+    if ($foreground -ne [IntPtr]::Zero -and
+        ($null -eq $app -or [ArcForgeDesktop]::ProcessOf($foreground) -ne $app.Id) -and
         $caption -match 'Narrator' -and $caption -notmatch 'Speech recap') {
         $script:dismissed.Add("$([ArcForgeDesktop]::ClassOf($foreground)) | $caption")
         [ArcForgeDesktop]::Close($foreground)

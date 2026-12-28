@@ -164,12 +164,13 @@ fn failed(error: xaml_core::Error) {
 /// runtime. A development build can run from Cargo without downloading it.
 pub fn available() -> bool {
     supports_runtime(super::super::windows_build())
+        && !super::enabled() // ARCFORGE_WINUI=1 runs the separate islands experiment.
         && runtime::beside_program()
         && !std::env::var_os("ARCFORGE_WINUI").is_some_and(|value| value == "0")
 }
 
 /// Run the application on the main thread. A runtime or XAML failure is
-/// reported to the caller, which can still show a system error dialog.
+/// reported to the caller. Only an unclaimed listener permits a fallback.
 pub fn run(controller: ControllerBox) -> std::result::Result<(), String> {
     runtime::find()?;
     // SAFETY: OLE lives on this thread until after the dispatcher returns.

@@ -7,6 +7,7 @@ on:
       - crates/platform-windows/**
       - crates/ui-egui/src/native_list.rs
       - release/windows/winui.json
+      - release/windows/TERMS.txt
       - research/winui/bindings/**
       - scripts/check_windows_workspace.ps1
       - scripts/check_windows_references.ps1
@@ -63,12 +64,16 @@ jobs:
           cargo +1.100.1 xtask winui-runtime --target $env:TARGET --directory "$env:RUNNER_TEMP/package"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item "target/$env:TARGET/debug/arcforge.exe" "$env:RUNNER_TEMP/package/"
-      - name: Exercise the application with UI Automation
+      - name: Exercise each desktop scene with an independent fixture
         run: |
-          ./scripts/check_windows_workspace.ps1 "$env:RUNNER_TEMP/package/arcforge.exe" "$env:RUNNER_TEMP/workspace"
-      - name: Change the contrast theme with the ZIP open
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: ./scripts/check_windows_workspace.ps1 "$env:RUNNER_TEMP/package/arcforge.exe" "$env:RUNNER_TEMP/workspace/contrast" -Contrast
+          $failed = @()
+          foreach ($scene in 'Menu', 'Forms', 'Preview', 'Drop', 'Documents', 'Settings', 'Edit', 'Create', 'Contrast', 'Fallback', 'DarkEdit') {
+            Write-Host "::group::$scene"
+            pwsh -NoLogo -NoProfile -File ./scripts/check_windows_workspace.ps1 "$env:RUNNER_TEMP/package/arcforge.exe" "$env:RUNNER_TEMP/workspace/scenes/$scene" -Scene $scene
+            if ($LASTEXITCODE) { $failed += $scene }
+            Write-Host '::endgroup::'
+          }
+          if ($failed) { throw "Desktop scenes failed: $($failed -join ', ')" }
       - name: Compare blank Paint and Notepad windows on Windows 11
         if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.runner == 'windows-11-arm' }}
         run: ./scripts/check_windows_references.ps1 "$env:RUNNER_TEMP/workspace/references"
@@ -95,9 +100,9 @@ jobs:
             ${{ runner.temp }}/workspace/*.png
             ${{ runner.temp }}/workspace/*.log
             ${{ runner.temp }}/workspace/*.json
-            ${{ runner.temp }}/workspace/contrast/*.png
-            ${{ runner.temp }}/workspace/contrast/*.json
-            ${{ runner.temp }}/workspace/contrast/*.log
+            ${{ runner.temp }}/workspace/scenes/*/*.png
+            ${{ runner.temp }}/workspace/scenes/*/*.json
+            ${{ runner.temp }}/workspace/scenes/*/*.log
             ${{ runner.temp }}/workspace/references/*.png
             ${{ runner.temp }}/workspace/references/*.json
             ${{ runner.temp }}/workspace/narrator/*.png

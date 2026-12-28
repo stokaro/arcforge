@@ -313,6 +313,26 @@ public static class ArcForgeDesktop
         MovePointer(x, y);
     }
 
+    // A native flyout can open its own popup window. Exercise the pointer
+    // input path across its items, including moves inside a single item.
+    public static void Hover(int pid, int x, int y)
+    {
+        int width = GetSystemMetrics(0), height = GetSystemMetrics(1);
+        for (int step = -6; step <= 0; step++)
+        {
+            if (x + step < 0 || x + step >= width || y < 0 || y >= height ||
+                ProcessOf(WindowFromPoint(new Point(x + step, y))) != (uint)pid)
+                throw new InvalidOperationException($"Expected the menu at ({x + step},{y}) on the primary display.");
+            var mouse = new MouseInput {
+                X = (int)(((long)(x + step) * 65536 + 32768) / width),
+                Y = (int)(((long)y * 65536 + 32768) / height),
+                Flags = 0x8001 // MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE
+            };
+            Send(new[] { new Input { Type = 0, Data = new InputUnion { Mouse = mouse } } });
+            Thread.Sleep(25);
+        }
+    }
+
     public static void MovePointer(int x, int y)
     {
         if (!SetCursorPos(x, y)) throw new Win32Exception(Marshal.GetLastWin32Error(), "SetCursorPos");

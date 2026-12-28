@@ -1,7 +1,13 @@
 //! Translate WinUI events to the shared document commands. The native list
 //! sees an immutable snapshot. The application owns the worker and settings.
 
-use std::{cell::RefCell, path::Path, process::ExitCode, rc::Rc, sync::Arc};
+use std::{
+    cell::{Cell, RefCell},
+    path::Path,
+    process::ExitCode,
+    rc::Rc,
+    sync::Arc,
+};
 
 use super::DocumentDesktop;
 use arcforge_core::archive::UpdateMode;
@@ -23,33 +29,39 @@ use crate::{DesktopApp, platform, startup_failure};
 pub(crate) fn run(
     settings: Option<&Path>,
     listener: platform::OpenRequestListener,
-    request: SystemRequest,
-) -> ExitCode {
+    request: &SystemRequest,
+) -> Result<ExitCode, platform::OpenRequestListener> {
     let context = egui::Context::default();
     let workspace = crate::configured_workspace(None, settings, &context, true);
-    let requests = listener.connect(&context);
     let router = DocumentDesktop::new(
         DesktopApp {
             workspace,
             ..Default::default()
         },
         settings.map(Path::to_owned),
-        requests,
-        request,
+        Default::default(),
+        request.clone(),
     );
-    let controller = Document {
-        router: Rc::new(RefCell::new(router)),
-        context,
-        id: ViewportId::ROOT,
-        state: View::default(),
-        registered: false,
-    };
-    let result = desktop::run(Box::new(controller));
+    let result = super::try_primary_shell(listener, |pending| {
+        let controller = Document {
+            pending: Some(pending),
+            router: Rc::new(RefCell::new(router)),
+            context,
+            id: ViewportId::ROOT,
+            state: View::default(),
+            registered: false,
+        };
+        desktop::run(Box::new(controller))
+    })
+    .map_err(|(listener, error)| {
+        eprintln!("arcforge: WinUI could not start ({error}). Using the compatibility window.");
+        listener
+    })?;
     if arcforge_core::BuildVariant::CURRENT.attaches_disk_images() {
         crate::archive_folders::shutdown();
     }
     arcforge_platform_windows::remove_notifications();
-    match result {
+    Ok(match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("arcforge: WinUI: {error}");
@@ -60,13 +72,14 @@ pub(crate) fn run(
             ));
             ExitCode::FAILURE
         }
-    }
+    })
 }
 
 // The same routing worker, file identities and pending requests serve
 // both Windows shells. Every native window owns its own controls and
 // command indices. The router owns the live workspaces.
 struct Document {
+    pending: Option<Rc<Cell<Option<platform::OpenRequestListener>>>>,
     router: Rc<RefCell<DocumentDesktop>>,
     context: egui::Context,
     id: ViewportId,
@@ -293,6 +306,9 @@ impl Controller for Document {
         let mut router = self.router.borrow_mut();
         let id = self.id;
         let context = &self.context;
+        if let Some(pending) = self.pending.take() {
+            router.source = pending.take().expect("first WinUI frame").connect(context);
+        }
         let mut pending = Some(actions);
         let mut output = context.run_ui(egui::RawInput::default(), |_| {
             let router = &mut *router;
@@ -381,6 +397,7 @@ impl Controller for Document {
                 let context = egui::Context::default();
                 platform::install_clipboard(&context, true);
                 windows.push(Box::new(Self {
+                    pending: None,
                     router: Rc::clone(&self.router),
                     context,
                     id,

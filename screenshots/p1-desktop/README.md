@@ -195,3 +195,33 @@ The capture suite finished. A later XTEST replay created a ZIP from the
 name field, canceled a separate run and created multiple parts. It then
 found that New Archive could lose keyboard focus to an existing owner
 window. The static frames do not establish keyboard or Orca behavior.
+
+## Windows 11 ARM64, high contrast and two displays
+
+The [Windows 11 ARM64 job](https://github.com/stokaro/arcforge/actions/runs/52308925220/job/161774282732)
+ran `715364d1a` merged with the base at
+`82a794f563a04c40b8e296c4005ae9ca01a3e6fe` on 25H2 build 26200.10251.
+These are screen pixels including the native frame. In the 1024 × 768
+desktop, open the four-entry Field notes.zip fixture above and enable
+a contrast theme while the list is visible. Open More commands with F10,
+dismiss it with Escape, press Ctrl+N, then close the form and restore
+the original theme. Both Windows jobs recorded off, on and off again.
+
+| Light, 96 DPI | Contrast, 96 DPI |
+| --- | --- |
+| ![One More commands button and four names](windows-11-arm/01-archive.png) | ![Contrasting text and column outlines](windows-11-arm/02-contrast.png) |
+| ![The selected archive name and short form](windows-11-arm/04-contrast-form.png) | ![The keyboard menu at 144 DPI at the right edge](windows-11-arm/winui-2-second-menu.png) |
+
+The blue mark and folder identify the archive in the compact pane. Four
+columns fit without overlap. The disabled Preview icon remains dim. The
+contrast theme outlines the column controls and marks the selected name
+in the Win32 assistant. This capture predates the WinUI assistant.
+
+For the last frame, use the [monitor replay](../../scripts/check_windows_monitor_moves.ps1)
+with its two-entry fixture on two 1920 × 1080 displays. Move the window
+with Win+Shift+Arrow and use F10, Home, Right, Left and Escape on each
+display. The submenu opens inward against the right edge. Keyboard focus
+outlines the first command. Both this job and the
+[x64 job](https://github.com/stokaro/arcforge/actions/runs/52308925220/job/161774283162)
+observed 96, 144 and 96 DPI in order. Separate tests failed during File
+hover and Narrator startup. These pictures provide no speech evidence.

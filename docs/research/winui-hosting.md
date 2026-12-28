@@ -177,12 +177,14 @@ and the number in `runtime.rs`, run the job, and commit its file.
   allows a program to carry the files that the NuGet package puts beside it. It
   asks for three things in return. The program has to add its own function. Its
   users have to agree to terms that protect Microsoft at least as much. The
-  publisher answers for claims about the program. ArcForge's terms for Windows
-  would need a sentence about this.
+  publisher answers for claims about the program. Both distributions now carry
+  the proposed [terms for Windows](../../release/windows/TERMS.txt).
+  Publisher review and acceptance by the recipients remain release work.
 - The files must not come under a license that asks for source code or for the
   right to change them. MIT and PolyForm Strict do not.
-- The package has its own notices (341 kB). They would go into the
-  installation folder and `THIRD_PARTY_NOTICES.md`.
+- The package has its own notices (341 kB). Packaging checks them in the
+  installation folder and [the inventory](../../THIRD_PARTY_NOTICES.md#windows-app-sdk-runtime)
+  links the originals.
 - The license says that the software may send data to Microsoft. This has to be
   looked at before the runtime ships, for the privacy text.
 - Version 2 came out on 2026-04-29 and is

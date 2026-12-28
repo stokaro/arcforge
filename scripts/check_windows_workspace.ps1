@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output,
-    [switch]$Contrast
+    [ValidateSet('Menu', 'Forms', 'Preview', 'Drop', 'Documents', 'Settings', 'Edit', 'Create', 'Contrast', 'Fallback', 'DarkEdit')]
+    [string]$Scene = 'Menu'
 )
 . "$PSScriptRoot/windows_desktop_input.ps1"
 . "$PSScriptRoot/windows_drop_source.ps1"
@@ -20,6 +21,17 @@ if ([Environment]::OSVersion.Version.Build -ge 22000) {
 (New-Object -ComObject Shell.Application).MinimizeAll()
 $null = New-Item -ItemType Directory -Path $Output
 $env:ARCFORGE_PORTABLE_HOME = (New-Item -ItemType Directory -Path "$Output/settings").FullName
+if ($Scene -eq 'DarkEdit') {
+    [IO.File]::WriteAllText((Join-Path $env:ARCFORGE_PORTABLE_HOME 'settings.json'), '{"appearance":"dark"}')
+}
+if ($Scene -eq 'Fallback') {
+    # Exercise a partially copied portable folder, without changing the
+    # staged runtime or installing anything on the test machine.
+    $partial = (New-Item -ItemType Directory -Path "$Output/partial").FullName
+    Copy-Item -LiteralPath $Application -Destination $partial
+    Copy-Item -LiteralPath (Join-Path (Split-Path $Application) 'Microsoft.ui.xaml.dll') -Destination $partial
+    $Application = Join-Path $partial 'arcforge.exe'
+}
 $zip = Join-Path $Output 'Field notes.zip'
 New-FixtureZip $zip ([ordered]@{
     'Agenda.txt' = "Review the meeting notes and field observations."
@@ -32,9 +44,29 @@ $startup = [Diagnostics.Stopwatch]::StartNew()
 $app = Start-Process -FilePath $Application -ArgumentList ('"' + $zip + '"') -PassThru `
     -RedirectStandardError "$Output/application.log"
 $window = [IntPtr]::Zero
+
+# Keep only counts for this ArcForge process. A socket sample cannot
+# establish whether data was transmitted or which component opened it.
+$counts = [Collections.Generic.List[object]]::new()
+function Measure-Sockets([string]$Stage) {
+    $query = @{
+        Namespace = 'root/StandardCimv2'
+        Filter = "OwningProcess = $($app.Id)"
+        ErrorAction = 'Stop'
+    }
+    $tcp = @(Get-CimInstance @query -ClassName MSFT_NetTCPConnection -Property State)
+    $udp = @(Get-CimInstance @query -ClassName MSFT_NetUDPEndpoint -Property OwningProcess)
+    $counts.Add([ordered]@{
+        stage = $Stage
+        tcp = $tcp.Count
+        udp = $udp.Count
+    })
+    $counts | ConvertTo-Json -AsArray | Set-Content "$Output/socket-counts.json"
+}
 function Save-Window([IntPtr]$Handle, [string]$Name) {
     Start-Sleep -Milliseconds 500
     $null = [ArcForgeDesktop]::Capture($Handle, $app.Id, "$Output/$Name.png")
+    if ($Name -ne 'last-window') { Measure-Sockets $Name }
 }
 function Click-Control([IntPtr]$Handle, [string]$Name) {
     $button = Wait-For $Name { Find-Named $Handle $Name }
@@ -42,6 +74,30 @@ function Click-Control([IntPtr]$Handle, [string]$Name) {
     [ArcForgeDesktop]::ClickAt($Handle, [int]($box.X + $box.Width / 2), [int]($box.Y + $box.Height / 2), $true)
 }
 try {
+    if ($Scene -eq 'Fallback') {
+        $window = Wait-For 'the original ZIP in the compatibility window' {
+            if ($app.HasExited) { throw "ArcForge exited with code $($app.ExitCode)." }
+            $handle = [ArcForgeDesktop]::Find($app.Id, 'Field notes.zip', $false)
+            if ($handle -ne [IntPtr]::Zero -and (Find-Row $handle 'Agenda.txt') -and
+                (Find-Row $handle 'Survey.csv')) { $handle }
+        } 40
+        if ([ArcForgeDesktop]::ClassOf($window) -eq 'WinUIDesktopWin32WindowClass' -or
+            -not (Select-String -Quiet -LiteralPath "$Output/application.log" -SimpleMatch 'Using the compatibility window.')) {
+            throw 'The incomplete runtime did not take the startup failure path.'
+        }
+        [ArcForgeDesktop]::MoveIntoView($window)
+        Save-Window $window '01-fallback'
+        $other = Join-Path $Output 'Second.zip'
+        New-FixtureZip $other ([ordered]@{ 'Map.txt' = 'Second document' })
+        $forward = Start-Process -FilePath $Application -ArgumentList ('"' + $other + '"') -PassThru
+        $null = Wait-For 'another Explorer request in the same process' {
+            $handle = [ArcForgeDesktop]::Find($app.Id, 'Second.zip', $false)
+            $handle -ne [IntPtr]::Zero -and (Find-Row $handle 'Map.txt')
+        }
+        if (-not $forward.WaitForExit(5000) -or $forward.ExitCode -ne 0) { throw 'The second launch did not forward.' }
+        if ((Get-FileHash $zip).Hash -ne $original) { throw 'The original ZIP changed.' }
+        return
+    }
     $window = Wait-For 'a WinUI window with the fixture name' {
         if ($app.HasExited) { throw "ArcForge exited during startup with code $($app.ExitCode)." }
         $handle = [ArcForgeDesktop]::Find($app.Id, 'Field notes.zip - ArcForge', $true)
@@ -73,6 +129,7 @@ try {
     }
     $startup.Stop()
     $details = [ordered]@{
+        scene = $Scene
         source = $env:GITHUB_SHA
         os = [Environment]::OSVersion.Version.ToString()
         target = $env:TARGET
@@ -92,7 +149,7 @@ try {
     $more = @($details.names | Where-Object { $_ -in @('More commands', 'See more', 'More options') })
     if ($more.Count -ne 1 -or $more[0] -ne 'More commands') { throw "Expected one overflow button, saw $more." }
     Save-Window $window '01-archive'
-    if ($Contrast) {
+    if ($Scene -eq 'Contrast') {
         $before = [ArcForgeDesktop]::HighContrastOn()
         $details['contrastBefore'] = $before
         try {
@@ -128,269 +185,290 @@ try {
         }
         return
     }
-    Send-Chord $app.Id 'Ctrl+F'
-    $null = Wait-For 'keyboard focus in the search box' {
-        $focus = Get-Focused $app.Id
-        $focus -and $focus.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit
-    }
-    [ArcForgeDesktop]::TypeText($app.Id, 'Survey')
-    $null = Wait-For 'only the matching row' {
-        (Find-NamesContaining $window 'Survey.csv,') -and -not (Find-NamesContaining $window 'Agenda.txt,')
-    }
-    Send-Chord $app.Id 'Escape'
-    $null = Wait-For 'the unfiltered list after Escape' {
-        (Find-NamesContaining $window 'Agenda.txt,') -and (Find-NamesContaining $window 'Survey.csv,')
-    }
-    $details['search'] = $true
-    Click-Control $window 'More commands'
-    $null = Wait-For 'the File submenu in More commands' { Find-Named $window 'File' }
-    Save-Window $window '02-more'
-    foreach ($item in @(@('File', 'New window'), @('Edit', 'Undo'), @('File', 'New window'))) {
-        $box = (Find-Named $window $item[0]).Current.BoundingRectangle
-        [ArcForgeDesktop]::MovePointer([int]($box.X + $box.Width / 2), [int]($box.Y + $box.Height / 2))
-        $null = Wait-For "the $($item[0]) flyout on hover" {
-            Find-NamesContaining $window $item[1]
+    if ($Scene -eq 'Menu') {
+        Send-Chord $app.Id 'Ctrl+F'
+        $null = Wait-For 'keyboard focus in the search box' {
+            $focus = Get-Focused $app.Id
+            $focus -and $focus.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit
         }
+        [ArcForgeDesktop]::TypeText($app.Id, 'Survey')
+        $null = Wait-For 'only the matching row' {
+            (Find-NamesContaining $window 'Survey.csv,') -and -not (Find-NamesContaining $window 'Agenda.txt,')
+        }
+        Send-Chord $app.Id 'Escape'
+        $null = Wait-For 'the unfiltered list after Escape' {
+            (Find-NamesContaining $window 'Agenda.txt,') -and (Find-NamesContaining $window 'Survey.csv,')
+        }
+        $details['search'] = $true
+        Click-Control $window 'More commands'
+        $null = Wait-For 'the File submenu in More commands' { Find-Named $window 'File' }
+        Save-Window $window '02-more'
+        foreach ($item in @(@('File', 'New window'), @('Edit', 'Undo'), @('File', 'New window'))) {
+            $box = (Find-Named $window $item[0]).Current.BoundingRectangle
+            Write-Host "Hover $($item[0]) at $box"
+            [ArcForgeDesktop]::Hover($app.Id, [int]($box.X + $box.Width / 2), [int]($box.Y + $box.Height / 2))
+            $null = Wait-For "the $($item[0]) flyout on hover" {
+                Find-NamesContaining $window $item[1]
+            }
+        }
+        Save-Window $window '02b-file'
+        Send-Chord $app.Id 'Escape'
+        if (Find-Named $window 'File') { Send-Chord $app.Id 'Escape' }
+        $null = Wait-For 'the closed File submenu' { -not (Find-Named $window 'File') }
+        Click-Control $window 'More commands'
+        $null = Wait-For 'the reopened menu' { Find-Named $window 'File' }
+        Send-Chord $app.Id 'Escape'
+        $null = Wait-For 'the closed command menu' { -not (Find-Named $window 'File') }
+        $details['hover'] = $true
+        Click-Control $window 'Size'
+        $null = Wait-For 'the archive after sorting' { Find-NamesContaining $window 'Itinerary.txt' }
     }
-    Save-Window $window '02b-file'
-    Send-Chord $app.Id 'Escape'
-    if (Find-Named $window 'File') { Send-Chord $app.Id 'Escape' }
-    $null = Wait-For 'the closed File submenu' { -not (Find-Named $window 'File') }
-    Click-Control $window 'More commands'
-    $null = Wait-For 'the reopened menu' { Find-Named $window 'File' }
-    Send-Chord $app.Id 'Escape'
-    $null = Wait-For 'the closed command menu' { -not (Find-Named $window 'File') }
-    Click-Control $window 'Size'
-    $null = Wait-For 'the archive after sorting' { Find-NamesContaining $window 'Itinerary.txt' }
-    Send-Chord $app.Id 'Ctrl+N'
-    $form = Wait-For 'the short New Archive form' {
-        $handle = [ArcForgeDesktop]::GetForegroundWindow()
-        if ($handle -ne $window -and [ArcForgeDesktop]::ProcessOf($handle) -eq $app.Id -and
-            (Find-Named $handle 'More options')) { $handle }
-    }
-    Save-Window $form '03-new-archive'
-    Click-Control $form 'More options'
-    $null = Wait-For 'the Files step' { Find-NamesContaining $form 'What goes into the archive?' }
-    Save-Window $form '04-files'
-    Click-Control $form 'Fewer options'
-    $null = Wait-For 'the restored short form' { Find-Named $form 'More options' }
-    Save-Window $form '05-short-again'
-    Send-Chord $app.Id 'Escape'
-    $null = Wait-For 'the main window after closing the assistant' {
-        [ArcForgeDesktop]::GetForegroundWindow() -eq $window
-    }
-    # Use the actual Shell picker and cancel without writing a file.
-    $destination = (New-Item -ItemType Directory -Path "$env:SystemDrive/Field notes").FullName
-    Click-Control $window 'Extract'
-    $picker = Wait-For 'the extraction folder picker' {
-        $handle = [ArcForgeDesktop]::Find($app.Id, 'Choose a folder for extraction', $true)
-        if ($handle -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $handle) { $handle }
-    }
-    $null = Enter-DialogPath $app.Id $destination
-    Send-Chord $app.Id 'Enter'
-    Start-Sleep -Milliseconds 1200
-    if ([ArcForgeDesktop]::GetForegroundWindow() -eq $picker) {
-        $null = Move-FocusTo $app.Id @('Select Folder')
+    if ($Scene -eq 'Forms') {
+        Send-Chord $app.Id 'Ctrl+N'
+        $form = Wait-For 'the short New Archive form' {
+            $handle = [ArcForgeDesktop]::GetForegroundWindow()
+            if ($handle -ne $window -and [ArcForgeDesktop]::ProcessOf($handle) -eq $app.Id -and
+                (Find-Named $handle 'More options')) { $handle }
+        }
+        Save-Window $form '03-new-archive'
+        Click-Control $form 'More options'
+        $null = Wait-For 'the Files step' { Find-NamesContaining $form 'What goes into the archive?' }
+        Save-Window $form '04-files'
+        Click-Control $form 'Fewer options'
+        $null = Wait-For 'the restored short form' { Find-Named $form 'More options' }
+        Save-Window $form '05-short-again'
+        Send-Chord $app.Id 'Escape'
+        $null = Wait-For 'the main window after closing the assistant' {
+            [ArcForgeDesktop]::GetForegroundWindow() -eq $window
+        }
+        # Use the actual Shell picker and cancel without writing a file.
+        $destination = (New-Item -ItemType Directory -Path "$env:SystemDrive/Field notes").FullName
+        Click-Control $window 'Extract'
+        $picker = Wait-For 'the extraction folder picker' {
+            $handle = [ArcForgeDesktop]::Find($app.Id, 'Choose a folder for extraction', $true)
+            if ($handle -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $handle) { $handle }
+        }
+        $null = Enter-DialogPath $app.Id $destination
         Send-Chord $app.Id 'Enter'
-    }
-    $extract = Wait-For 'the short extraction form' {
-        $handle = [ArcForgeDesktop]::GetForegroundWindow()
-        if ([ArcForgeDesktop]::Owner($handle) -eq $window -and (Find-Named $handle 'More options') -and
-            (Find-Named $handle 'Extract')) { $handle }
-    }
-    if (Find-NamesContaining $extract 'limits') { throw 'The short form exposes limits.' }
-    [ArcForgeDesktop]::MoveIntoView($extract)
-    Save-Window $extract '05b-extract-simple'
-    Click-Control $extract 'More options'
-    $null = Wait-For 'the full extraction form' { Find-Named $extract 'Continue…' }
-    $limits = Wait-For 'the limits toggle' { Find-Named $extract 'Show extraction limits' }
-    $footer = Find-Named $extract 'Fewer options'
-    if ($limits.Current.BoundingRectangle.Bottom -ge $footer.Current.BoundingRectangle.Top) {
-        throw 'Extraction limits overlap the footer.'
-    }
-    Save-Window $extract '05c-extract-options'
-    Click-Control $extract 'Show extraction limits'
-    $null = Wait-For 'the footer to move below the limit details' {
-        (Find-Named $extract 'Fewer options').Current.BoundingRectangle.Top -gt $limits.Current.BoundingRectangle.Bottom + 30
-    }
-    Save-Window $extract '05d-extraction-limits'
-    Click-Control $extract 'Fewer options'
-    $null = Wait-For 'Extract after hiding the options' { Find-Named $extract 'Extract' }
-    Send-Chord $app.Id 'Escape'
-    $null = Wait-For 'the canceled extraction' { [ArcForgeDesktop]::GetForegroundWindow() -eq $window }
-    if (Get-ChildItem -Force -LiteralPath $destination) { throw 'Cancel wrote to the extraction folder.' }
-    [IO.Directory]::Delete($destination)
-    $entry = Wait-For 'the Agenda row' {
-        Find-NamesContaining $window 'Agenda.txt,' | Select-Object -First 1
-    }
-    Click-Control $window $entry
-    $null = Wait-For 'the selected entry' { Test-Selected $window $entry }
-    Send-Chord $app.Id 'Space'
-    $preview = Wait-For 'a native preview of the selected entry' {
-        $handle = [ArcForgeDesktop]::GetForegroundWindow()
-        if ($handle -ne $window -and [ArcForgeDesktop]::ProcessOf($handle) -eq $app.Id -and
-            (Find-NamesContaining $handle 'Review the meeting notes and field observations.')) { $handle }
-    }
-    Save-Window $preview '05e-preview'
-    Send-Chord $app.Id 'Escape'
-    $null = Wait-For 'the selected entry after preview' {
-        [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and (Test-Selected $window $entry)
-    }
-    $details['preview'] = $true
-    if (-not (Find-NamesContaining $window 'Path  Archive root')) {
-        Send-Chord $app.Id 'Ctrl+I'
-    }
-    $null = Wait-For 'properties of the selected entry' {
-        (Find-NamesContaining $window 'Path  Archive root') -and (Find-NamesContaining $window 'Size  48 bytes')
-    }
-    Save-Window $window '05f-inspector'
-    Click-Control $window 'Close inspector'
-    $null = Wait-For 'the list without an Inspector' { -not (Find-NamesContaining $window 'Path  Archive root') }
-    $details['inspector'] = $true
-    $incoming = Join-Path $Output 'Field notes 日本語.txt'
-    [IO.File]::WriteAllText($incoming, 'Copy from the desktop')
-    Drop-ExternalFile ([ArcForgeDesktop]) $Output $incoming 'incoming' $window $app.Id
-    $review = Wait-For 'review of the dropped file' {
-        $current = [ArcForgeDesktop]::GetForegroundWindow()
-        if ([ArcForgeDesktop]::ProcessOf($current) -eq $app.Id -and
-            (Find-Named $current 'Stage Changes')) { $current }
-    }
-    Save-Window $review '05g-drop'
-    Send-Chord $app.Id 'Escape'
-    $null = Wait-For 'the unmodified list after canceling the drop' {
-        [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and
-        -not (Find-Named $window 'Stage Changes') -and (Test-Selected $window $entry)
-    }
-    if ((Get-FileHash $zip).Hash -ne $original -or
-        [IO.File]::ReadAllText($incoming) -cne 'Copy from the desktop') {
-        throw 'A file changed before the drop was accepted.'
-    }
-    $details['externalDropCanceled'] = $true
-    # Opening another file must not replace the first document. Opening
-    # another name for the first file must focus the original window.
-    $other = Join-Path $Output 'Field maps.zip'
-    New-FixtureZip $other ([ordered]@{ 'Map.txt' = 'Second document' })
-    $aliasPath = Join-Path $Output 'Other name.zip'
-    $null = New-Item -ItemType HardLink -Path $aliasPath -Target $zip
-    $forward = Start-Process -FilePath $Application -ArgumentList ('"' + $other + '"') -PassThru
-    $second = Wait-For 'a second archive in the same process' {
-        $handle = [ArcForgeDesktop]::Find($app.Id, 'Field maps.zip - ArcForge', $true)
-        if ($handle -ne [IntPtr]::Zero -and $handle -ne $window -and
-            (Find-NamesContaining $handle 'Map.txt')) { $handle }
-    }
-    if (-not $forward.WaitForExit(5000) -or $forward.ExitCode -ne 0) { throw 'The second launch did not forward.' }
-    $forward = Start-Process -FilePath $Application -ArgumentList ('"' + $aliasPath + '"') -PassThru
-    $null = Wait-For 'the original selection after opening an alias' {
-        [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and (Test-Selected $window $entry)
-    }
-    if (-not $forward.WaitForExit(5000) -or $forward.ExitCode -ne 0) { throw 'The alias launch did not forward.' }
-    if ([ArcForgeDesktop]::Find($app.Id, 'Other name.zip - ArcForge', $true) -ne [IntPtr]::Zero) {
-        throw 'Two editable windows own the same file.'
-    }
-    [ArcForgeDesktop]::Close($second)
-    $null = Wait-For 'the second window to close independently' {
-        [ArcForgeDesktop]::Find($app.Id, 'Field maps.zip - ArcForge', $true) -eq [IntPtr]::Zero
-    }
-    $details['distinctWindows'] = $true
-    $details['aliasRestoredSelection'] = $true
-    $details | ConvertTo-Json -Depth 4 | Set-Content "$Output/workspace.json"
-    Click-Control $window 'Settings'
-    $combo = [System.Windows.Automation.ControlType]::ComboBox
-    $null = Wait-For 'Appearance on the Settings page of the archive window' {
-        Find-Typed $window 'Appearance' $combo
-    }
-    if ([ArcForgeDesktop]::GetForegroundWindow() -ne $window) {
-        throw 'Settings opened a separate dialog.'
-    }
-    Save-Window $window '06-settings'
-    # A WinUI ComboBox can rebuild its accessibility peer when its page
-    # gains focus. Use its visible placement followed by actual keystrokes.
-    $box = (Find-Typed $window 'Appearance' $combo).Current.BoundingRectangle
-    [ArcForgeDesktop]::ClickAt($window, [int]($box.X + $box.Width / 2), [int]($box.Y + $box.Height / 2), $true)
-    Start-Sleep -Milliseconds 400
-    Send-Chord $app.Id 'End'
-    Send-Chord $app.Id 'Enter'
-    $null = Wait-For 'the Dark appearance' {
-        $choice = Find-Typed $window 'Appearance' $combo
-        if ($choice) {
-            $pattern = $choice.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern)
-            $pattern.Current.GetSelection().Current.Name -contains 'Dark'
+        Start-Sleep -Milliseconds 1200
+        if ([ArcForgeDesktop]::GetForegroundWindow() -eq $picker) {
+            $null = Move-FocusTo $app.Id @('Select Folder')
+            Send-Chord $app.Id 'Enter'
         }
-    }
-    Save-Window $window '07-dark-settings'
-    Click-Control $window 'Done'
-    $null = Wait-For 'the selection back in the archive' { Test-Selected $window $entry }
-    Save-Window $window '08-dark-archive'
-    Send-Chord $app.Id 'F10'
-    $null = Wait-For 'Help in the keyboard menu' { Find-Named $window 'Help' }
-    Save-Window $window '09-keyboard-menu'
-    Send-Chord $app.Id 'Escape'
-    $null = Wait-For 'closed overflow before the row menu' { -not (Find-Named $window 'Help') }
-    Click-Control $window $entry
-    Send-Chord $app.Id 'Shift+F10'
-    $null = Wait-For 'the row command for renaming a file' { Find-NamesContaining $window 'Rename' }
-    Save-Window $window '10-row-menu'
-    Send-Chord $app.Id 'Escape'
-    $null = Wait-For 'the dismissed row menu' { -not (Find-NamesContaining $window 'Rename') }
-    Click-Control $window $entry
-    Send-Chord $app.Id 'F2'
-    $null = Wait-For 'keyboard input in the name field' {
-        $nameField = Find-Named $window 'New name'
-        $nameField -and $nameField.Current.HasKeyboardFocus
-    }
-    [ArcForgeDesktop]::TypeText($app.Id, 'Draft')
-    $null = Wait-For 'the unchanged extension' {
-        (Get-ElementValue (Find-Named $window 'New name')) -eq 'Draft.txt'
-    }
-    Save-Window $window '10b-rename'
-    Send-Chord $app.Id 'Escape'
-    $null = Wait-For 'the original entry after canceling rename' {
-        -not (Find-Named $window 'New name') -and (Test-Selected $window $entry)
-    }
-    Click-Control $window 'Delete'
-    $null = Wait-For 'a staged deletion' {
-        -not (Find-NamesContaining $window 'Agenda.txt') -and (Find-Named $window 'Save').Current.IsEnabled
-    }
-    [ArcForgeDesktop]::Close($window)
-    $null = Wait-For 'the WinUI unsaved changes prompt' { Find-Named $window 'Cancel' }
-    Save-Window $window '11-unsaved'
-    Send-Chord $app.Id 'Escape'
-    $null = Wait-For 'the unchanged pending edit after Cancel' {
-        -not (Find-Named $window 'Cancel') -and (Find-Named $window 'Save').Current.IsEnabled
-    }
-    if ((Get-FileHash $zip).Hash -ne $original) { throw 'Opening a dialog changed the original ZIP.' }
-    # This is the command Explorer uses with a file already selected.
-    # After launch there is just one action, the default Create button.
-    $source = (New-Item -ItemType Directory -Path "$env:SystemDrive/Field report").FullName
-    $letter = Join-Path $source 'Letter.txt'
-    [IO.File]::WriteAllText($letter, 'Ready for review')
-    $forward = Start-Process -FilePath $Application -ArgumentList ('--compress -- "' + $letter + '"') -PassThru
-    $assistant = Wait-For 'a short New Archive form ready to create' {
-        $handle = [ArcForgeDesktop]::Find($app.Id, 'New archive', $true)
-        if ($handle -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $handle -and
-            (Find-Named $handle 'More options') -and (Find-Named $handle 'Create').Current.IsEnabled) { $handle }
-    }
-    if (-not $forward.WaitForExit(5000) -or $forward.ExitCode -ne 0) { throw 'Explorer compression did not forward.' }
-    $archiveName = Wait-For 'the prefilled archive name with keyboard focus' {
-        $value = Get-ElementValue (Get-Focused $app.Id)
-        if ($value -like '*.zip') { $value }
-    }
-    Save-Window $assistant '12-new-from-explorer'
-    Send-Chord $app.Id 'Enter'
-    $created = Join-Path $source $archiveName
-    $null = Wait-For 'a ZIP beside the source' { Test-Path -LiteralPath $created } 30
-    $archive = [IO.Compression.ZipFile]::OpenRead($created)
-    try {
-        if ($archive.Entries.Count -ne 1 -or $archive.Entries[0].FullName -cne 'Letter.txt') {
-            throw 'Unexpected content in the new archive.'
+        $extract = Wait-For 'the short extraction form' {
+            $handle = [ArcForgeDesktop]::GetForegroundWindow()
+            if ([ArcForgeDesktop]::Owner($handle) -eq $window -and (Find-Named $handle 'More options') -and
+                (Find-Named $handle 'Extract')) { $handle }
         }
-        $reader = [IO.StreamReader]::new($archive.Entries[0].Open())
+        if (Find-NamesContaining $extract 'limits') { throw 'The short form exposes limits.' }
+        [ArcForgeDesktop]::MoveIntoView($extract)
+        Save-Window $extract '05b-extract-simple'
+        Click-Control $extract 'More options'
+        $null = Wait-For 'the full extraction form' { Find-Named $extract 'Continue…' }
+        $limits = Wait-For 'the limits toggle' { Find-Named $extract 'Show extraction limits' }
+        $footer = Find-Named $extract 'Fewer options'
+        if ($limits.Current.BoundingRectangle.Bottom -ge $footer.Current.BoundingRectangle.Top) {
+            throw 'Extraction limits overlap the footer.'
+        }
+        Save-Window $extract '05c-extract-options'
+        Click-Control $extract 'Show extraction limits'
+        $null = Wait-For 'the footer to move below the limit details' {
+            (Find-Named $extract 'Fewer options').Current.BoundingRectangle.Top -gt $limits.Current.BoundingRectangle.Bottom + 30
+        }
+        Save-Window $extract '05d-extraction-limits'
+        Click-Control $extract 'Fewer options'
+        $null = Wait-For 'Extract after hiding the options' { Find-Named $extract 'Extract' }
+        Send-Chord $app.Id 'Escape'
+        $null = Wait-For 'the canceled extraction' { [ArcForgeDesktop]::GetForegroundWindow() -eq $window }
+        if (Get-ChildItem -Force -LiteralPath $destination) { throw 'Cancel wrote to the extraction folder.' }
+        [IO.Directory]::Delete($destination)
+    }
+    if ($Scene -in @('Preview', 'Drop', 'Documents', 'Settings', 'Edit', 'DarkEdit')) {
+        $entry = Wait-For 'the Agenda row' {
+            Find-NamesContaining $window 'Agenda.txt,' | Select-Object -First 1
+        }
+        Click-Control $window $entry
+        $null = Wait-For 'the selected entry' { Test-Selected $window $entry }
+    }
+    if ($Scene -eq 'Preview') {
+        Send-Chord $app.Id 'Space'
+        $preview = Wait-For 'a native preview of the selected entry' {
+            $handle = [ArcForgeDesktop]::GetForegroundWindow()
+            if ($handle -ne $window -and [ArcForgeDesktop]::ProcessOf($handle) -eq $app.Id -and
+                (Find-NamesContaining $handle 'Review the meeting notes and field observations.')) { $handle }
+        }
+        Save-Window $preview '05e-preview'
+        Send-Chord $app.Id 'Escape'
+        $null = Wait-For 'the selected entry after preview' {
+            [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and (Test-Selected $window $entry)
+        }
+        $details['preview'] = $true
+        if (-not (Find-NamesContaining $window 'Path  Archive root')) {
+            Send-Chord $app.Id 'Ctrl+I'
+        }
+        $null = Wait-For 'properties of the selected entry' {
+            (Find-NamesContaining $window 'Path  Archive root') -and (Find-NamesContaining $window 'Size  48 bytes')
+        }
+        Save-Window $window '05f-inspector'
+        Click-Control $window 'Close inspector'
+        $null = Wait-For 'the list without an Inspector' { -not (Find-NamesContaining $window 'Path  Archive root') }
+        $details['inspector'] = $true
+    }
+    if ($Scene -eq 'Drop') {
+        $incoming = Join-Path $Output 'Field notes 日本語.txt'
+        [IO.File]::WriteAllText($incoming, 'Copy from the desktop')
+        Drop-ExternalFile ([ArcForgeDesktop]) $Output $incoming 'incoming' $window $app.Id
+        $review = Wait-For 'review of the dropped file' {
+            $current = [ArcForgeDesktop]::GetForegroundWindow()
+            if ([ArcForgeDesktop]::ProcessOf($current) -eq $app.Id -and
+                (Find-Named $current 'Stage Changes')) { $current }
+        }
+        Save-Window $review '05g-drop'
+        Send-Chord $app.Id 'Escape'
+        $null = Wait-For 'the unmodified list after canceling the drop' {
+            [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and
+            -not (Find-Named $window 'Stage Changes') -and (Test-Selected $window $entry)
+        }
+        if ((Get-FileHash $zip).Hash -ne $original -or
+            [IO.File]::ReadAllText($incoming) -cne 'Copy from the desktop') {
+            throw 'A file changed before the drop was accepted.'
+        }
+        $details['externalDropCanceled'] = $true
+    }
+    if ($Scene -eq 'Documents') {
+        # Opening another file must not replace the first document. Opening
+        # another name for the first file must focus the original window.
+        $other = Join-Path $Output 'Field maps.zip'
+        New-FixtureZip $other ([ordered]@{ 'Map.txt' = 'Second document' })
+        $aliasPath = Join-Path $Output 'Other name.zip'
+        $null = New-Item -ItemType HardLink -Path $aliasPath -Target $zip
+        $forward = Start-Process -FilePath $Application -ArgumentList ('"' + $other + '"') -PassThru
+        $second = Wait-For 'a second archive in the same process' {
+            $handle = [ArcForgeDesktop]::Find($app.Id, 'Field maps.zip - ArcForge', $true)
+            if ($handle -ne [IntPtr]::Zero -and $handle -ne $window -and
+                (Find-NamesContaining $handle 'Map.txt')) { $handle }
+        }
+        if (-not $forward.WaitForExit(5000) -or $forward.ExitCode -ne 0) { throw 'The second launch did not forward.' }
+        $forward = Start-Process -FilePath $Application -ArgumentList ('"' + $aliasPath + '"') -PassThru
+        $null = Wait-For 'the original selection after opening an alias' {
+            [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and (Test-Selected $window $entry)
+        }
+        if (-not $forward.WaitForExit(5000) -or $forward.ExitCode -ne 0) { throw 'The alias launch did not forward.' }
+        if ([ArcForgeDesktop]::Find($app.Id, 'Other name.zip - ArcForge', $true) -ne [IntPtr]::Zero) {
+            throw 'Two editable windows own the same file.'
+        }
+        [ArcForgeDesktop]::Close($second)
+        $null = Wait-For 'the second window to close independently' {
+            [ArcForgeDesktop]::Find($app.Id, 'Field maps.zip - ArcForge', $true) -eq [IntPtr]::Zero
+        }
+        $details['distinctWindows'] = $true
+        $details['aliasRestoredSelection'] = $true
+        $details | ConvertTo-Json -Depth 4 | Set-Content "$Output/workspace.json"
+    }
+    if ($Scene -eq 'Settings') {
+        Click-Control $window 'Settings'
+        $combo = [System.Windows.Automation.ControlType]::ComboBox
+        $null = Wait-For 'Appearance on the Settings page of the archive window' {
+            Find-Typed $window 'Appearance' $combo
+        }
+        if ([ArcForgeDesktop]::GetForegroundWindow() -ne $window) {
+            throw 'Settings opened a separate dialog.'
+        }
+        Save-Window $window '06-settings'
+        # A WinUI ComboBox can rebuild its accessibility peer when its page
+        # gains focus. Use its visible placement followed by actual keystrokes.
+        $box = (Find-Typed $window 'Appearance' $combo).Current.BoundingRectangle
+        [ArcForgeDesktop]::ClickAt($window, [int]($box.X + $box.Width / 2), [int]($box.Y + $box.Height / 2), $true)
+        Start-Sleep -Milliseconds 400
+        Send-Chord $app.Id 'End'
+        Send-Chord $app.Id 'Enter'
+        $null = Wait-For 'the Dark appearance' {
+            $choice = Find-Typed $window 'Appearance' $combo
+            if ($choice) {
+                $pattern = $choice.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern)
+                $pattern.Current.GetSelection().Current.Name -contains 'Dark'
+            }
+        }
+        Save-Window $window '07-dark-settings'
+        Click-Control $window 'Done'
+        $null = Wait-For 'the selection back in the archive' { Test-Selected $window $entry }
+        Save-Window $window '08-dark-archive'
+        Send-Chord $app.Id 'F10'
+        $null = Wait-For 'Help in the keyboard menu' { Find-Named $window 'Help' }
+        Save-Window $window '09-keyboard-menu'
+        Send-Chord $app.Id 'Escape'
+        $null = Wait-For 'closed overflow before the row menu' { -not (Find-Named $window 'Help') }
+    }
+    if ($Scene -in @('Edit', 'DarkEdit')) {
+        Send-Chord $app.Id 'Shift+F10'
+        $null = Wait-For 'the row command for renaming a file' { Find-NamesContaining $window 'Rename' }
+        Save-Window $window '10-row-menu'
+        Send-Chord $app.Id 'Escape'
+        $null = Wait-For 'the dismissed row menu' { -not (Find-NamesContaining $window 'Rename') }
+        Click-Control $window $entry
+        Send-Chord $app.Id 'F2'
+        $null = Wait-For 'keyboard input in the name field' {
+            $nameField = Find-Named $window 'New name'
+            $nameField -and $nameField.Current.HasKeyboardFocus
+        }
+        [ArcForgeDesktop]::TypeText($app.Id, 'Draft')
+        $null = Wait-For 'the unchanged extension' {
+            (Get-ElementValue (Find-Named $window 'New name')) -eq 'Draft.txt'
+        }
+        Save-Window $window '10b-rename'
+        Send-Chord $app.Id 'Escape'
+        $null = Wait-For 'the original entry after canceling rename' {
+            -not (Find-Named $window 'New name') -and (Test-Selected $window $entry)
+        }
+        Click-Control $window 'Delete'
+        $null = Wait-For 'a staged deletion' {
+            -not (Find-NamesContaining $window 'Agenda.txt') -and (Find-Named $window 'Save').Current.IsEnabled
+        }
+        [ArcForgeDesktop]::Close($window)
+        $null = Wait-For 'the WinUI unsaved changes prompt' { Find-Named $window 'Cancel' }
+        Save-Window $window '11-unsaved'
+        Send-Chord $app.Id 'Escape'
+        $null = Wait-For 'the unchanged pending edit after Cancel' {
+            -not (Find-Named $window 'Cancel') -and (Find-Named $window 'Save').Current.IsEnabled
+        }
+        if ((Get-FileHash $zip).Hash -ne $original) { throw 'Opening a dialog changed the original ZIP.' }
+    }
+    if ($Scene -eq 'Create') {
+        # This is the command Explorer uses with a file already selected.
+        # After launch there is just one action, the default Create button.
+        $source = (New-Item -ItemType Directory -Path "$env:SystemDrive/Field report").FullName
+        $letter = Join-Path $source 'Letter.txt'
+        [IO.File]::WriteAllText($letter, 'Ready for review')
+        $forward = Start-Process -FilePath $Application -ArgumentList ('--compress -- "' + $letter + '"') -PassThru
+        $assistant = Wait-For 'a short New Archive form ready to create' {
+            $handle = [ArcForgeDesktop]::Find($app.Id, 'New archive', $true)
+            if ($handle -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $handle -and
+                (Find-Named $handle 'More options') -and (Find-Named $handle 'Create').Current.IsEnabled) { $handle }
+        }
+        if (-not $forward.WaitForExit(5000) -or $forward.ExitCode -ne 0) { throw 'Explorer compression did not forward.' }
+        $archiveName = Wait-For 'the prefilled archive name with keyboard focus' {
+            $value = Get-ElementValue (Get-Focused $app.Id)
+            if ($value -like '*.zip') { $value }
+        }
+        Save-Window $assistant '12-new-from-explorer'
+        Send-Chord $app.Id 'Enter'
+        $created = Join-Path $source $archiveName
+        $null = Wait-For 'a ZIP beside the source' { Test-Path -LiteralPath $created } 30
+        $archive = [IO.Compression.ZipFile]::OpenRead($created)
         try {
-            if ($reader.ReadToEnd() -cne 'Ready for review') { throw 'The archived letter changed.' }
-        } finally { $reader.Dispose() }
-    } finally { $archive.Dispose() }
-    if ([IO.File]::ReadAllText($letter) -cne 'Ready for review') { throw 'The source letter changed.' }
-    $details['defaultCreatedZip'] = $true
+            if ($archive.Entries.Count -ne 1 -or $archive.Entries[0].FullName -cne 'Letter.txt') {
+                throw 'Unexpected content in the new archive.'
+            }
+            $reader = [IO.StreamReader]::new($archive.Entries[0].Open())
+            try {
+                if ($reader.ReadToEnd() -cne 'Ready for review') { throw 'The archived letter changed.' }
+            } finally { $reader.Dispose() }
+        } finally { $archive.Dispose() }
+        if ([IO.File]::ReadAllText($letter) -cne 'Ready for review') { throw 'The source letter changed.' }
+        $details['defaultCreatedZip'] = $true
+    }
+    if ((Get-FileHash $zip).Hash -ne $original) { throw 'The original ZIP changed.' }
+    $details['passed'] = $true
     $details | ConvertTo-Json -Depth 4 | Set-Content "$Output/workspace.json"
 } finally {
     if (-not $app.HasExited) {

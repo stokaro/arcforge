@@ -240,9 +240,14 @@ fn main() -> ExitCode {
             }
         };
     #[cfg(all(windows, feature = "winui"))]
-    if arcforge_platform_windows::winui::desktop::available() {
-        return windows_workspace::run(settings.as_deref(), open_requests, startup_request);
-    }
+    let open_requests = if arcforge_platform_windows::winui::desktop::available() {
+        match windows_workspace::run(settings.as_deref(), open_requests, &startup_request) {
+            Ok(status) => return status,
+            Err(listener) => listener,
+        }
+    } else {
+        open_requests
+    };
     // Read a bounded set of system font files before the UI event loop starts.
     arcforge_ui_egui::typography::prepare();
     // The window has to be created at its size, so the size is read before
