@@ -31,6 +31,7 @@ pub enum Command {
     Test,
     Save,
     Delete,
+    Rename,
     Back,
     Settings,
     Activity,
@@ -46,6 +47,7 @@ pub enum Action {
     Invoke(Command),
     Menu(usize),
     Search(String),
+    EndRename(u64, Option<String>),
     RowMenu(u64, usize),
     AnswerRowMenu(Option<usize>),
     Select(u64, Vec<Range<usize>>),
@@ -67,7 +69,14 @@ pub struct Listing {
     pub read: Box<dyn Fn(usize) -> Option<Row>>,
 }
 
+pub struct Rename {
+    pub revision: u64,
+    pub name: String,
+    pub select: usize,
+}
+
 pub struct Update {
+    pub rename: Option<Rename>,
     pub appearance: MenuAppearance,
     pub settings: Option<std::sync::Arc<Form>>,
     pub title: String,
@@ -190,6 +199,7 @@ struct Input {
     syncing: Cell<bool>,
     closing: Cell<bool>,
     home: Cell<bool>,
+    editing: Cell<Option<u64>>,
     menu_point: Cell<Option<Point>>,
     preferences: Cell<bool>,
     restore: Cell<Option<u16>>,
@@ -199,6 +209,22 @@ impl Input {
     fn send(&self, action: Action) {
         if !self.syncing.get() {
             self.queue.borrow_mut().push(action);
+        }
+    }
+
+    fn end_rename(&self, field: &ITextBox, commit: bool) {
+        if self.syncing.get() || self.editing.get().is_none() {
+            return;
+        }
+        let name = if commit {
+            let Ok(text) = field.Text() else { return };
+            Some(text)
+        } else {
+            None
+        };
+        // Enter or Escape can trigger LostFocus in the same dispatcher turn.
+        if let Some(revision) = self.editing.take() {
+            self.send(Action::EndRename(revision, name));
         }
     }
 
@@ -298,6 +324,7 @@ struct Session {
     status: String,
     enabled: Vec<Command>,
     show_document: Option<bool>,
+    showing_editor: bool,
 }
 
 impl Session {
@@ -345,6 +372,7 @@ impl Session {
             status: String::new(),
             enabled: Vec::new(),
             show_document: None,
+            showing_editor: false,
         };
         session.listen()?;
         session.window.Activate()?;
@@ -490,13 +518,63 @@ impl Session {
         let source = Local::new(selector);
         events.push(element.KeyDown(move |_, args| {
             if let Some(args) = args.as_ref()
-                && args.Key() == Ok(VirtualKey::Enter)
                 && let (Some(input), Some(list)) = (input.get(), source.get())
             {
+                match args.Key() {
+                    Ok(VirtualKey::Enter) => {
+                        let _ = input.activate(list);
+                    }
+                    Ok(VirtualKey::F2) => input.send(Action::Invoke(Command::Rename)),
+                    Ok(VirtualKey::Delete) => input.send(Action::Invoke(Command::Delete)),
+                    _ => return,
+                }
                 let _ = args.SetHandled(true);
-                let _ = input.activate(list);
             }
         })?);
+        let field: ITextBox = part(shell, "EditName")?;
+        let editor = field.cast::<IUIElement>()?;
+        let keys = Local::new((Rc::clone(&self.input), field.clone()));
+        events.push(editor.KeyDown(move |_, args| {
+            if let (Some(args), Some((input, field))) = (args.as_ref(), keys.get())
+                && let Ok(key @ (VirtualKey::Enter | VirtualKey::Escape)) = args.Key()
+            {
+                let _ = args.SetHandled(true);
+                input.end_rename(field, key == VirtualKey::Enter);
+            }
+        })?);
+        let blur = Local::new((Rc::clone(&self.input), field));
+        events.push(editor.LostFocus(move |_, _| {
+            if let Some((input, field)) = blur.get() {
+                input.end_rename(field, true);
+            }
+        })?);
+        Ok(())
+    }
+
+    fn update_name(&self, rename: Option<Rename>) -> Result<()> {
+        let field: ITextBox = part(&self.shell, "EditName")?;
+        let editor = field.cast::<IUIElement>()?;
+        if let Some(rename) = rename {
+            if self.input.editing.get() == Some(rename.revision) {
+                return Ok(());
+            }
+            // XAML indexes UTF-16 code units, the shared model counts characters.
+            let count = rename
+                .name
+                .chars()
+                .take(rename.select)
+                .map(char::len_utf16)
+                .sum::<usize>();
+            field.SetText(&rename.name)?;
+            editor.SetVisibility(Visibility::Visible)?;
+            if editor.Focus(FocusState::Programmatic)? {
+                field.Select(0, i32::try_from(count).unwrap_or(i32::MAX))?;
+                self.input.editing.set(Some(rename.revision));
+            }
+        } else {
+            self.input.editing.set(None);
+            editor.SetVisibility(Visibility::Collapsed)?;
+        }
         Ok(())
     }
 
@@ -538,6 +616,7 @@ impl Session {
         lines.Append(&MenuFlyoutSeparator::new()?.cast::<MenuFlyoutItemBase>()?)?;
         let settings = MenuFlyoutItem::new()?;
         settings.SetText("Settings")?;
+        settings.cast::<IUIElement>()?.SetAccessKey("S")?;
         settings
             .cast::<IControl>()?
             .SetIsEnabled(self.enabled.contains(&Command::Settings))?;
@@ -626,7 +705,9 @@ impl Session {
             self.input.syncing.set(false);
         }
         let show = state.has_document && !self.input.home.get();
-        if self.show_document != Some(show) || switching {
+        let editing = state.rename.is_some();
+        if self.show_document != Some(show) || switching || editing != self.showing_editor {
+            self.showing_editor = editing;
             for (name, visible) in [
                 ("Preferences", settings),
                 ("Workspace", !settings),
@@ -638,7 +719,11 @@ impl Session {
                     Visibility::Collapsed
                 })?;
             }
-            for (name, visible) in [("Headings", show), ("Entries", show), ("Start", !show)] {
+            for (name, visible) in [
+                ("Headings", show && !editing),
+                ("Entries", show),
+                ("Start", !show),
+            ] {
                 part::<IUIElement>(&self.shell, name)?.SetVisibility(if visible {
                     Visibility::Visible
                 } else {
@@ -659,6 +744,7 @@ impl Session {
             self.show_document = Some(show);
         }
         self.input.syncing.set(true);
+        self.update_name(state.rename)?;
         let result = self
             .settings
             .update(&self.shell, &self.input, state.settings);

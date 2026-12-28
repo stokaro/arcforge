@@ -5821,6 +5821,16 @@ impl ITextBox {
             ))
         }
     }
+    pub(crate) fn Select(&self, start: i32, length: i32) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).Select)(
+                windows_core::Interface::as_raw(self),
+                start,
+                length,
+            )
+            .ok()
+        }
+    }
 }
 #[repr(C)]
 pub struct ITextBox_Vtbl {
@@ -5893,6 +5903,28 @@ pub struct ITextBox_Vtbl {
     ) -> windows_core::HRESULT,
     pub RemoveTextChanged:
         unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
+    SelectionChanged: usize,
+    RemoveSelectionChanged: usize,
+    ContextMenuOpening: usize,
+    RemoveContextMenuOpening: usize,
+    Paste: usize,
+    RemovePaste: usize,
+    TextCompositionStarted: usize,
+    RemoveTextCompositionStarted: usize,
+    TextCompositionChanged: usize,
+    RemoveTextCompositionChanged: usize,
+    TextCompositionEnded: usize,
+    RemoveTextCompositionEnded: usize,
+    CopyingToClipboard: usize,
+    RemoveCopyingToClipboard: usize,
+    CuttingToClipboard: usize,
+    RemoveCuttingToClipboard: usize,
+    BeforeTextChanging: usize,
+    RemoveBeforeTextChanging: usize,
+    SelectionChanging: usize,
+    RemoveSelectionChanging: usize,
+    pub Select:
+        unsafe extern "system" fn(*mut core::ffi::c_void, i32, i32) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     ITextChangedEventArgs,
@@ -9052,6 +9084,7 @@ impl VirtualKey {
     pub const Escape: Self = Self(27);
     pub const Space: Self = Self(32);
     pub const Delete: Self = Self(46);
+    pub const F2: Self = Self(113);
     pub const F10: Self = Self(121);
 }
 impl windows_core::imp::TypeKind for VirtualKey {

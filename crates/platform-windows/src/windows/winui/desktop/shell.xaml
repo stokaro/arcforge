@@ -93,6 +93,9 @@
                 <Button x:Name="ByDate" Grid.Column="2" Content="Modified" Style="{StaticResource SubtleButtonStyle}"/>
                 <Button x:Name="BySize" Grid.Column="3" Content="Size" HorizontalAlignment="Right" Style="{StaticResource SubtleButtonStyle}"/>
             </Grid>
+            <TextBox x:Name="EditName" Grid.Row="1" Visibility="Collapsed" Margin="12,4,12,0"
+                     AutomationProperties.Name="New name" PlaceholderText="New name"
+                     AutomationProperties.HelpText="Press Enter to rename or Escape to cancel."/>
             <ListView x:Name="Entries" Grid.Row="2" Margin="8,0,8,4" SelectionMode="Extended"
                       AutomationProperties.Name="Archive contents" HorizontalContentAlignment="Stretch">
                 <ListView.ItemContainerStyle>

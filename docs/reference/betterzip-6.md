@@ -1054,6 +1054,7 @@ Narrator, contrast themes and live DPI changes remain separate checks.
 | Open, New | Home, command bar, Ctrl+O and Ctrl+N |
 | Extract, Add, Test, Save, Delete | Command bar with availability from the active document |
 | Sort, browse and find | Column buttons, list activation, Back and title search |
+| Rename | F2 or the row menu. The native text field replaces the column headings while editing so the selected row stays visible. Enter or leaving the field stages the name. Escape cancels. |
 | Other File, Edit, View, Archive, Go and Help commands | More commands (F10), grouped by the shared command inventory |
 | Settings and Activity | Navigation pane |
 | Save or discard changes | ContentDialog in the archive window |

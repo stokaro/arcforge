@@ -16978,3 +16978,30 @@ fn native_list_context_menu_retains_a_group_and_rejects_recycled_rows() {
     workspace.request_native_row_menu(workspace.native_list_revision(), 3);
     assert!(workspace.take_context_menu().is_none());
 }
+
+#[test]
+fn native_list_rename_keeps_the_extension_and_rejects_late_answers() {
+    let fixture = Fixture::new(b"unused.txt");
+    let original = stored_zip_entries(&[(b"alpha.txt", b"AA"), (b"beta.txt", b"B")]);
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let revision = workspace.native_list_revision();
+    workspace.select_native_rows(revision, std::slice::from_ref(&(0..1)));
+    workspace.dispatch_command(WorkspaceCommand::RenameSelected, &context);
+    assert_eq!(workspace.native_rename(), Some(("alpha.txt", 5)));
+    workspace.answer_native_rename(revision.wrapping_add(1), Some("late".into()), &context);
+    assert_eq!(workspace.native_rename(), Some(("alpha.txt", 5)));
+    workspace.answer_native_rename(revision, None, &context);
+    assert!(workspace.native_rename().is_none());
+    assert!(!workspace.has_unsaved_changes());
+    workspace.dispatch_command(WorkspaceCommand::RenameSelected, &context);
+    workspace.answer_native_rename(revision, Some("archive.txt".into()), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.has_unsaved_changes());
+    assert_eq!(workspace.native_list().row(0).unwrap().name, "archive.txt");
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.native_list().row(0).unwrap().name, "alpha.txt");
+}

@@ -9,7 +9,7 @@ use arcforge_core::settings::Appearance;
 use arcforge_form::{Form, FormEvent};
 use arcforge_platform_windows::MenuAppearance;
 use arcforge_platform_windows::winui::desktop::{
-    self, Action, Command, Controller, Listing, Owner, Row, Update,
+    self, Action, Command, Controller, Listing, Owner, Rename, Row, Update,
 };
 use arcforge_ui_egui::{
     ArchiveWorkspace, Column, FormUpdate, FormWindow, MenuEntry, WorkspaceCommand as Work,
@@ -101,6 +101,9 @@ impl View {
             }
             Action::RowMenu(revision, index) => workspace.request_native_row_menu(revision, index),
             Action::AnswerRowMenu(answer) => workspace.answer_context_menu(answer, context),
+            Action::EndRename(revision, name) => {
+                workspace.answer_native_rename(revision, name, context)
+            }
             Action::Search(query) => workspace.search_native_list(query, context),
             Action::Menu(index) => workspace.activate_desktop_menu(&self.menu, index, context),
             Action::Invoke(command) => {
@@ -115,6 +118,7 @@ impl View {
                     Command::Add => Work::AddFiles(UpdateMode::AddReplace),
                     Command::Save => Work::Save,
                     Command::Delete => Work::DeleteSelected,
+                    Command::Rename => Work::RenameSelected,
                     Command::Settings => Work::OpenSettings,
                     Command::Activity => Work::ShowActivity,
                     Command::Back => Work::GoBack,
@@ -227,9 +231,23 @@ impl View {
         let entries = workspace.desktop_menus_for_input(context);
         let menu = (entries != self.menu).then(|| {
             self.menu = entries;
-            platform::windows_menu(&self.menu, Some(context))
+            let mut groups = platform::windows_menu(&self.menu, Some(context));
+            for group in &mut groups {
+                if let arcforge_platform_windows::MenuItem::Submenu {
+                    title, access_key, ..
+                } = group
+                {
+                    *access_key = title.chars().next();
+                }
+            }
+            groups
         });
         Update {
+            rename: workspace.native_rename().map(|(name, select)| Rename {
+                revision: workspace.native_list_revision(),
+                name: name.to_owned(),
+                select,
+            }),
             title: workspace.portable_window_title(),
             status: workspace.native_list_status().into(),
             has_document: state.inspector_has_archive,

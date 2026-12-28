@@ -17,7 +17,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetWindowRect, IsWindowVisible, MapDialogRect, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    GetClientRect, GetWindowRect, MapDialogRect, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
     SWP_NOZORDER, SetWindowPos,
 };
 
@@ -44,12 +44,11 @@ const LIMITS_TOGGLE: u16 = 113;
 const LIMITS: u16 = 114;
 const OPTIONS: u16 = 115;
 const SCOPE_LABEL: u16 = 116;
-const EXTRA_ROWS: u16 = 89;
 const EDIT_LIMIT: usize = 32_767;
 const UPDATE_TIMER: usize = 1;
-const COLLAPSED_HEIGHT: u16 = 236;
-const FOOTER_Y: u16 = 214;
-const LIMITS_HEIGHT: u16 = 36;
+const FOOTER_Y: u16 = 221;
+const BOTTOM: u16 = 22;
+const COLLAPSED_HEIGHT: u16 = FOOTER_Y + BOTTOM;
 const FOOTER_BUTTONS: [(u16, u16); 2] = [(IDOK as u16, 213), (IDCANCEL as u16, 276)];
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -260,7 +259,7 @@ unsafe fn command(dialog: HWND, state: &Session<'_>, wparam: WPARAM) -> isize {
                 return 1;
             }
             if id == LIMITS_TOGGLE {
-                show_limits(dialog, checked(dialog, id));
+                size_options(dialog, &state.shown.borrow());
                 return 1;
             }
         }
@@ -341,12 +340,13 @@ unsafe fn render(
                 ShowWindow(control(dialog, id), show);
             }
             if !form.expanded {
-                show_limits(dialog, false);
                 set_checked(dialog, LIMITS_TOGGLE, false);
             }
-            if old.is_some() || !form.expanded {
-                size_options(dialog, form.expanded);
-            }
+        }
+        if old.is_none_or(|old| {
+            old.expanded != form.expanded || old.policies.len() != form.policies.len()
+        }) {
+            size_options(dialog, form);
         }
         set_text(dialog, HEADING, &form.heading);
         set_text(dialog, DESTINATION, &form.destination);
@@ -467,26 +467,70 @@ fn set_checked(dialog: HWND, id: u16, value: bool) {
     unsafe { SendMessageW(control(dialog, id), BM_SETCHECK, checked as usize, 0) };
 }
 
-fn size_options(dialog: HWND, expanded: bool) {
-    // SAFETY: These native child windows use the dialog template's units.
-    // The disabled options remain allocated, so each edit survives toggling.
+#[derive(Debug)]
+struct OptionsLayout {
+    note: u16,
+    toggle: u16,
+    limits: u16,
+    footer: u16,
+}
+
+fn options_layout(expanded: bool, policies: usize, show_limits: bool) -> OptionsLayout {
+    // All coordinates are dialog units. A platform or archive without a
+    // policy does not need a blank row for its missing pop-up.
+    let note = if expanded {
+        135 + 18 * policies.min(POLICIES.len()) as u16
+    } else {
+        84
+    };
+    let toggle = note + 34;
+    let limits = toggle + 14;
+    let footer = if !expanded {
+        note + 36
+    } else if show_limits {
+        limits + 32
+    } else {
+        toggle + 16
+    };
+    OptionsLayout {
+        note,
+        toggle,
+        limits,
+        footer,
+    }
+}
+
+fn size_options(dialog: HWND, form: &ExtractionForm) {
+    let details = form.expanded && checked(dialog, LIMITS_TOGGLE);
+    let layout = options_layout(form.expanded, form.policies.len(), details);
+    // SAFETY: All handles belong to this dialog on the callback thread.
+    // Use the template's font and absolute client height. Repeated changes
+    // must not accumulate rounding errors or move the footer into a control.
     unsafe {
         let mut frame = RECT::default();
-        let mut delta = RECT {
-            bottom: i32::from(EXTRA_ROWS),
+        let mut client = RECT::default();
+        let mut size = RECT {
+            bottom: i32::from(layout.footer + BOTTOM),
             ..RECT::default()
         };
-        if GetWindowRect(dialog, &mut frame) == 0 || MapDialogRect(dialog, &mut delta) == 0 {
+        if GetWindowRect(dialog, &mut frame) == 0
+            || GetClientRect(dialog, &mut client) == 0
+            || MapDialogRect(dialog, &mut size) == 0
+        {
             return;
         }
-        let offset = if expanded { 0 } else { EXTRA_ROWS };
-        let positions = [(NOTE, 9, 171), (OPTIONS, 9, FOOTER_Y)]
-            .into_iter()
-            .chain(FOOTER_BUTTONS.map(|(id, x)| (id, x, FOOTER_Y)));
+        let positions = [
+            (NOTE, 9, layout.note),
+            (LIMITS_TOGGLE, 9, layout.toggle),
+            (LIMITS, 19, layout.limits),
+            (OPTIONS, 9, layout.footer),
+        ]
+        .into_iter()
+        .chain(FOOTER_BUTTONS.map(|(id, x)| (id, x, layout.footer)));
         for (id, x, y) in positions {
             let mut area = RECT {
                 left: i32::from(x),
-                top: i32::from(y - offset),
+                top: i32::from(y),
                 ..RECT::default()
             };
             if MapDialogRect(dialog, &mut area) != 0 {
@@ -501,74 +545,19 @@ fn size_options(dialog: HWND, expanded: bool) {
                 );
             }
         }
-        let change = if expanded {
-            delta.bottom
-        } else {
-            -delta.bottom
-        };
         SetWindowPos(
             dialog,
             null_mut(),
             0,
             0,
             frame.right - frame.left,
-            frame.bottom - frame.top + change,
+            frame.bottom - frame.top - client.bottom + size.bottom,
             SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
         );
-    }
-}
-
-fn show_limits(dialog: HWND, expanded: bool) {
-    let limits = control(dialog, LIMITS);
-    // SAFETY: The dialog and its controls belong to this callback thread. The
-    // rectangles are the current window size and coordinates in dialog units.
-    unsafe {
-        if (IsWindowVisible(limits) != 0) == expanded {
-            return;
-        }
-        let mut frame = RECT::default();
-        let mut extra = RECT {
-            bottom: i32::from(LIMITS_HEIGHT),
-            ..RECT::default()
-        };
-        if GetWindowRect(dialog, &mut frame) == 0 || MapDialogRect(dialog, &mut extra) == 0 {
-            set_checked(dialog, LIMITS_TOGGLE, !expanded);
-            return;
-        }
-        let footer = FOOTER_Y + if expanded { LIMITS_HEIGHT } else { 0 };
-        for (id, x) in FOOTER_BUTTONS.into_iter().chain([(OPTIONS, 9)]) {
-            let mut placement = RECT {
-                left: i32::from(x),
-                top: i32::from(footer),
-                ..RECT::default()
-            };
-            if MapDialogRect(dialog, &mut placement) != 0 {
-                SetWindowPos(
-                    control(dialog, id),
-                    null_mut(),
-                    placement.left,
-                    placement.top,
-                    0,
-                    0,
-                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-                );
-            }
-        }
-        let delta = if expanded {
-            extra.bottom
-        } else {
-            -extra.bottom
-        };
-        SetWindowPos(
-            dialog,
-            null_mut(),
-            0,
-            0,
-            frame.right - frame.left,
-            frame.bottom - frame.top + delta,
-            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+        ShowWindow(
+            control(dialog, LIMITS),
+            if details { SW_SHOWNA } else { SW_HIDE },
         );
-        ShowWindow(limits, if expanded { SW_SHOWNA } else { SW_HIDE });
     }
 }
 
@@ -655,4 +644,25 @@ fn extraction_template() -> Template {
         "Cancel",
     );
     template
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn the_limits_and_actions_never_share_a_row() {
+        let brief = options_layout(false, 2, true);
+        assert!(brief.note > 80 && brief.footer > brief.note + 31);
+        for count in 0..=2 {
+            let plain = options_layout(true, count, false);
+            let limits = options_layout(true, count, true);
+            assert!(plain.note >= 135 + count as u16 * 18);
+            assert!(plain.toggle > plain.note + 31);
+            assert!(plain.footer > plain.toggle + 12);
+            assert!(limits.limits > limits.toggle + 12);
+            assert!(limits.footer > limits.limits + 28);
+            assert_eq!(plain.footer + 30, limits.footer);
+        }
+        assert_eq!(options_layout(true, 2, false).footer, FOOTER_Y);
+    }
 }

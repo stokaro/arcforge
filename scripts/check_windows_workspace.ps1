@@ -11,7 +11,7 @@ if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or
 # A first sign-in overlay can cover the entire disposable Windows 11
 # desktop. Dismiss its hosts without answering its privacy questions.
 if ([Environment]::OSVersion.Version.Build -ge 22000) {
-    Get-Process -Name UserOOBEBroker, CloudExperienceHostBroker, WWAHost -ErrorAction SilentlyContinue |
+    Get-Process -Name UserOOBEBroker, CloudExperienceHostBroker, CloudExperienceHost, WWAHost -ErrorAction SilentlyContinue |
         Where-Object { $_.SessionId -eq (Get-Process -Id $PID).SessionId } |
         Stop-Process -ErrorAction SilentlyContinue
 }
@@ -26,6 +26,7 @@ New-FixtureZip $zip ([ordered]@{
     'Photos/Notes.txt' = "Summer field trip."
 })
 $original = (Get-FileHash $zip).Hash
+$startup = [Diagnostics.Stopwatch]::StartNew()
 $app = Start-Process -FilePath $Application -ArgumentList ('"' + $zip + '"') -PassThru `
     -RedirectStandardError "$Output/application.log"
 $window = [IntPtr]::Zero
@@ -46,13 +47,29 @@ try {
     } 40
     [ArcForgeDesktop]::MoveIntoView($window)
     $null = Wait-For 'the archive window to get the keyboard' {
-        [void][ArcForgeDesktop]::SetForegroundWindow($window)
+        $front = [ArcForgeDesktop]::GetForegroundWindow()
+        if ($front -ne $window) {
+            $processId = [ArcForgeDesktop]::ProcessOf($front)
+            $frontApp = Get-Process -Id $processId -ErrorAction SilentlyContinue
+            if ($frontApp) {
+                Write-Host "Foreground is $($frontApp.ProcessName) [$([ArcForgeDesktop]::ClassOf($front))]"
+                if ($frontApp.ProcessName -in @('StartMenuExperienceHost', 'SearchHost', 'ShellExperienceHost')) {
+                    Send-Chord $processId 'Escape'
+                } elseif ($frontApp.ProcessName -in @('UserOOBEBroker','CloudExperienceHostBroker','CloudExperienceHost','WWAHost')) {
+                    $null = [ArcForgeDesktop]::CloseWindowsOf($processId)
+                } else {
+                    Send-Chord 0 'Alt'
+                }
+                Start-Sleep -Milliseconds 400
+            }
+            [void][ArcForgeDesktop]::SetForegroundWindow($window)
+        }
         [ArcForgeDesktop]::GetForegroundWindow() -eq $window
     }
     $null = Wait-For 'the real archive rows' {
         (Find-NamesContaining $window 'Agenda.txt') -and (Find-NamesContaining $window 'Survey.csv')
     }
-    $root = Get-Root $window
+    $startup.Stop()
     $details = [ordered]@{
         source = $env:GITHUB_SHA
         os = [Environment]::OSVersion.Version.ToString()
@@ -62,6 +79,10 @@ try {
         class = [ArcForgeDesktop]::ClassOf($window)
         names = @(Find-NamesContaining $window '')
     }
+    $app.Refresh()
+    $details['workingSetBytes'] = $app.WorkingSet64
+    $details['privateBytes'] = $app.PrivateMemorySize64
+    $details['launchToRowsMs'] = [int]$startup.Elapsed.TotalMilliseconds
     $details | ConvertTo-Json -Depth 4 | Set-Content "$Output/workspace.json"
     if (-not (Find-Named $window 'More commands') -or (Find-Named $window 'File')) {
         throw 'Expected an overflow button and no title menu headings.'
@@ -70,6 +91,19 @@ try {
     Click-Control $window 'More commands'
     $null = Wait-For 'the File submenu in More commands' { Find-Named $window 'File' }
     Save-Window $window '02-more'
+    foreach ($item in @(@('File', 'New window'), @('Edit', 'Undo'), @('File', 'New window'))) {
+        $box = (Find-Named $window $item[0]).Current.BoundingRectangle
+        [ArcForgeDesktop]::MovePointer([int]($box.X + $box.Width / 2), [int]($box.Y + $box.Height / 2))
+        $null = Wait-For "the $($item[0]) flyout on hover" {
+            Find-NamesContaining $window $item[1]
+        }
+    }
+    Save-Window $window '02b-file'
+    Send-Chord $app.Id 'Escape'
+    if (Find-Named $window 'File') { Send-Chord $app.Id 'Escape' }
+    $null = Wait-For 'the closed File submenu' { -not (Find-Named $window 'File') }
+    Click-Control $window 'More commands'
+    $null = Wait-For 'the reopened menu' { Find-Named $window 'File' }
     Send-Chord $app.Id 'Escape'
     $null = Wait-For 'the closed command menu' { -not (Find-Named $window 'File') }
     Click-Control $window 'Size'
@@ -92,7 +126,7 @@ try {
         [ArcForgeDesktop]::GetForegroundWindow() -eq $window
     }
     # Use the actual Shell picker and cancel without writing a file.
-    $destination = (New-Item -ItemType Directory -Path "$Output/empty").FullName
+    $destination = (New-Item -ItemType Directory -Path "$env:SystemDrive/Field notes").FullName
     Click-Control $window 'Extract'
     $picker = Wait-For 'the extraction folder picker' {
         $handle = [ArcForgeDesktop]::Find($app.Id, 'Choose a folder for extraction', $true)
@@ -110,15 +144,28 @@ try {
         if ([ArcForgeDesktop]::Owner($handle) -eq $window -and (Find-Named $handle 'More options') -and
             (Find-Named $handle 'Extract')) { $handle }
     }
+    if (Find-NamesContaining $extract 'limits') { throw 'The short form exposes limits.' }
+    [ArcForgeDesktop]::MoveIntoView($extract)
     Save-Window $extract '05b-extract-simple'
     Click-Control $extract 'More options'
     $null = Wait-For 'the full extraction form' { Find-Named $extract 'Continue…' }
+    $limits = Wait-For 'the limits toggle' { Find-Named $extract 'Show extraction limits' }
+    $footer = Find-Named $extract 'Fewer options'
+    if ($limits.Current.BoundingRectangle.Bottom -ge $footer.Current.BoundingRectangle.Top) {
+        throw 'Extraction limits overlap the footer.'
+    }
     Save-Window $extract '05c-extract-options'
+    Click-Control $extract 'Show extraction limits'
+    $null = Wait-For 'the footer to move below the limit details' {
+        (Find-Named $extract 'Fewer options').Current.BoundingRectangle.Top -gt $limits.Current.BoundingRectangle.Bottom + 30
+    }
+    Save-Window $extract '05d-extraction-limits'
     Click-Control $extract 'Fewer options'
     $null = Wait-For 'Extract after hiding the options' { Find-Named $extract 'Extract' }
     Send-Chord $app.Id 'Escape'
     $null = Wait-For 'the canceled extraction' { [ArcForgeDesktop]::GetForegroundWindow() -eq $window }
     if (Get-ChildItem -Force -LiteralPath $destination) { throw 'Cancel wrote to the extraction folder.' }
+    [IO.Directory]::Delete($destination)
     $entry = Wait-For 'the Agenda row' {
         Find-NamesContaining $window 'Agenda.txt,' | Select-Object -First 1
     }
@@ -149,21 +196,32 @@ try {
     $null = Wait-For 'the second window to close independently' {
         [ArcForgeDesktop]::Find($app.Id, 'Field maps.zip - ArcForge', $true) -eq [IntPtr]::Zero
     }
-    $details.distinctWindows = $true
-    $details.aliasRestoredSelection = $true
+    $details['distinctWindows'] = $true
+    $details['aliasRestoredSelection'] = $true
     $details | ConvertTo-Json -Depth 4 | Set-Content "$Output/workspace.json"
     Click-Control $window 'Settings'
     $combo = [System.Windows.Automation.ControlType]::ComboBox
-    $appearance = Wait-For 'Appearance on the Settings page of the archive window' {
+    $null = Wait-For 'Appearance on the Settings page of the archive window' {
         Find-Typed $window 'Appearance' $combo
     }
     if ([ArcForgeDesktop]::GetForegroundWindow() -ne $window) {
         throw 'Settings opened a separate dialog.'
     }
     Save-Window $window '06-settings'
-    $appearance.SetFocus()
+    # A WinUI ComboBox can rebuild its accessibility peer when its page
+    # gains focus. Use its visible placement followed by actual keystrokes.
+    $box = (Find-Typed $window 'Appearance' $combo).Current.BoundingRectangle
+    [ArcForgeDesktop]::ClickAt($window, [int]($box.X + $box.Width / 2), [int]($box.Y + $box.Height / 2), $true)
+    Start-Sleep -Milliseconds 400
     Send-Chord $app.Id 'End'
-    $null = Wait-For 'the Dark appearance' { Find-NamesContaining $window 'Dark' }
+    Send-Chord $app.Id 'Enter'
+    $null = Wait-For 'the Dark appearance' {
+        $choice = Find-Typed $window 'Appearance' $combo
+        if ($choice) {
+            $pattern = $choice.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern)
+            $pattern.Current.GetSelection().Current.Name -contains 'Dark'
+        }
+    }
     Save-Window $window '07-dark-settings'
     Click-Control $window 'Done'
     $null = Wait-For 'the selection back in the archive' { Test-Selected $window $entry }
@@ -173,12 +231,27 @@ try {
     Save-Window $window '09-keyboard-menu'
     Send-Chord $app.Id 'Escape'
     $null = Wait-For 'closed overflow before the row menu' { -not (Find-Named $window 'Help') }
-    (Find-Row $window $entry).SetFocus()
+    Click-Control $window $entry
     Send-Chord $app.Id 'Shift+F10'
     $null = Wait-For 'the row command for renaming a file' { Find-NamesContaining $window 'Rename' }
     Save-Window $window '10-row-menu'
     Send-Chord $app.Id 'Escape'
     $null = Wait-For 'the dismissed row menu' { -not (Find-NamesContaining $window 'Rename') }
+    Click-Control $window $entry
+    Send-Chord $app.Id 'F2'
+    $null = Wait-For 'keyboard input in the name field' {
+        $nameField = Find-Named $window 'New name'
+        $nameField -and $nameField.Current.HasKeyboardFocus
+    }
+    [ArcForgeDesktop]::TypeText($app.Id, 'Draft')
+    $null = Wait-For 'the unchanged extension' {
+        (Get-ElementValue (Find-Named $window 'New name')) -eq 'Draft.txt'
+    }
+    Save-Window $window '10b-rename'
+    Send-Chord $app.Id 'Escape'
+    $null = Wait-For 'the original entry after canceling rename' {
+        -not (Find-Named $window 'New name') -and (Test-Selected $window $entry)
+    }
     Click-Control $window 'Delete'
     $null = Wait-For 'a staged deletion' {
         -not (Find-NamesContaining $window 'Agenda.txt') -and (Find-Named $window 'Save').Current.IsEnabled
@@ -191,6 +264,39 @@ try {
         -not (Find-Named $window 'Cancel') -and (Find-Named $window 'Save').Current.IsEnabled
     }
     if ((Get-FileHash $zip).Hash -ne $original) { throw 'Opening a dialog changed the original ZIP.' }
+    # This is the command Explorer uses with a file already selected.
+    # After launch there is just one action, the default Create button.
+    $source = (New-Item -ItemType Directory -Path "$env:SystemDrive/Field report").FullName
+    $letter = Join-Path $source 'Letter.txt'
+    [IO.File]::WriteAllText($letter, 'Ready for review')
+    $forward = Start-Process -FilePath $Application -ArgumentList ('--compress -- "' + $letter + '"') -PassThru
+    $assistant = Wait-For 'a short New Archive form ready to create' {
+        $handle = [ArcForgeDesktop]::Find($app.Id, 'New archive', $true)
+        if ($handle -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $handle -and
+            (Find-Named $handle 'More options') -and (Find-Named $handle 'Create').Current.IsEnabled) { $handle }
+    }
+    if (-not $forward.WaitForExit(5000) -or $forward.ExitCode -ne 0) { throw 'Explorer compression did not forward.' }
+    $archiveName = Wait-For 'the prefilled archive name with keyboard focus' {
+        $value = Get-ElementValue (Get-Focused $app.Id)
+        if ($value -like '*.zip') { $value }
+    }
+    Save-Window $assistant '12-new-from-explorer'
+    Send-Chord $app.Id 'Enter'
+    $created = Join-Path $source $archiveName
+    $null = Wait-For 'a ZIP beside the source' { Test-Path -LiteralPath $created } 30
+    $archive = [IO.Compression.ZipFile]::OpenRead($created)
+    try {
+        if ($archive.Entries.Count -ne 1 -or $archive.Entries[0].FullName -cne 'Letter.txt') {
+            throw 'Unexpected content in the new archive.'
+        }
+        $reader = [IO.StreamReader]::new($archive.Entries[0].Open())
+        try {
+            if ($reader.ReadToEnd() -cne 'Ready for review') { throw 'The archived letter changed.' }
+        } finally { $reader.Dispose() }
+    } finally { $archive.Dispose() }
+    if ([IO.File]::ReadAllText($letter) -cne 'Ready for review') { throw 'The source letter changed.' }
+    $details['defaultCreatedZip'] = $true
+    $details | ConvertTo-Json -Depth 4 | Set-Content "$Output/workspace.json"
 } finally {
     if (-not $app.HasExited) {
         try {

@@ -109,6 +109,34 @@ impl ArchiveWorkspace {
                 }))
     }
 
+    /// The name and the number of characters to select in a native
+    /// editor. The original suffix stays outside the selection.
+    pub fn native_rename(&self) -> Option<(&str, usize)> {
+        let edit = self.inline_rename.as_ref()?;
+        Some((&edit.text, edit.select.unwrap_or(0)))
+    }
+
+    /// Reject events from a recycled list. Only the shared edit worker can
+    /// validate and stage the name. Cancel discards the draft.
+    pub fn answer_native_rename(
+        &mut self,
+        revision: u64,
+        name: Option<String>,
+        context: &egui::Context,
+    ) {
+        if revision != self.native_list_revision() {
+            return;
+        }
+        let Some(edit) = self.inline_rename.as_mut() else {
+            return;
+        };
+        let commit = name.is_some();
+        if let Some(name) = name {
+            edit.text = name;
+        }
+        self.finish_inline_rename(context, commit);
+    }
+
     pub(super) fn begin_inline_rename(&mut self, context: &egui::Context) {
         if !self.has(arcforge_core::EditionFeature::Renaming) {
             return;
