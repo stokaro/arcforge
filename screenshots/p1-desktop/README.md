@@ -287,3 +287,38 @@ the menu, preview, document identity and both editing sequences passed.
 The Narrator replay reached the named ListItem but could not open the short
 form. The form, Explorer drop, Settings and fallback tests failed separately.
 Neither an accessibility name nor a screenshot establishes spoken output.
+
+## Settings, archive and questions in WinUI
+
+The [Windows 11 ARM64 replay](https://github.com/stokaro/arcforge/actions/runs/52325419500/job/161830541187)
+ran `d74983ac7` as `95556bc2b247e513222ee0de5725033f83724cb7` on
+25H2 build 26200.10251. Each image contains the 754 × 512 window with
+its native frame at 96 DPI on a 1024 × 768 desktop. Use the same
+[workspace replay](../../scripts/check_windows_workspace.ps1) and Field
+notes.zip as above, with a new profile for each scene.
+
+| In the light system theme | After switching Appearance to Dark |
+| --- | --- |
+| ![Settings in the archive window](windows-11-controls/06-settings.png) | ![Keyboard focus on Dark](windows-11-controls/07-dark-settings.png) |
+| ![Inspector over the right columns](windows-11-controls/05f-inspector.png) | ![Dark archive with visible caption buttons](windows-11-controls/08-dark-archive.png) |
+
+In Settings open Appearance and press End, Enter and then Done. The
+caption buttons follow the application theme. Selection stays on Agenda.txt.
+The labels of Type and Modified now align with their rows. To see the
+Inspector in Preview, open Agenda.txt with Space, dismiss the preview and
+press Ctrl+I. At this width close the pane to read all four columns again.
+
+| Drop a local text file onto the list | Open Field samples.rar |
+| --- | --- |
+| ![Review before staging the file](windows-11-controls/05g-drop.png) | ![Empty password field with focus](windows-11-controls/13-unlock.png) |
+
+In Drop, drag the generated Field notes 日本語.txt from the file fixture.
+The review fits both the change summary and its actions. In Unlock the
+script copies the repository's encrypted RAR fixture under the sample name.
+The password box receives focus and remembering the password starts off.
+Escape left the files unchanged in both scenes. No password was entered.
+
+These scenes also passed on [x64](https://github.com/stokaro/arcforge/actions/runs/52325419500/job/161830541775).
+The same jobs failed when dragging out to Explorer and checking initial
+focus in New Archive. The access keys were verified on the second opening
+of the unsaved changes dialog. Its first opening logged a failure.
