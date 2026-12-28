@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output,
-    [ValidateSet('Menu', 'Forms', 'Preview', 'Drop', 'DragOut', 'Documents', 'Settings', 'Edit', 'Create', 'Contrast', 'Fallback', 'Unlock', 'LargeText', 'DarkEdit')]
+    [ValidateSet('Menu', 'Forms', 'Conflict', 'Preview', 'Drop', 'DragOut', 'Documents', 'Settings', 'Edit', 'Create', 'Contrast', 'Fallback', 'Unlock', 'LargeText', 'DarkEdit')]
     [string]$Scene = 'Menu'
 )
 . "$PSScriptRoot/windows_desktop_input.ps1"
@@ -75,6 +75,29 @@ function Click-Control([IntPtr]$Handle, [string]$Name) {
     $button = Wait-For $Name { Find-Named $Handle $Name }
     $box = $button.Current.BoundingRectangle
     [ArcForgeDesktop]::ClickAt($Handle, [int]($box.X + $box.Width / 2), [int]($box.Y + $box.Height / 2), $true)
+}
+function Open-Extraction([string]$Destination) {
+    Click-Control $window 'Extract'
+    $picker = Wait-For 'the extraction folder picker' {
+        $handle = [ArcForgeDesktop]::Find($app.Id, 'Choose a folder for extraction', $true)
+        if ($handle -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $handle) { $handle }
+    }
+    $null = Enter-DialogPath $app.Id $destination
+    Send-Chord $app.Id 'Enter'
+    Start-Sleep -Milliseconds 1200
+    if ([ArcForgeDesktop]::GetForegroundWindow() -eq $picker) {
+        $null = Move-FocusTo $app.Id @('Select Folder')
+        Send-Chord $app.Id 'Enter'
+    }
+    $extract = Wait-For 'the short extraction form' {
+        $handle = [ArcForgeDesktop]::GetForegroundWindow()
+        if ([ArcForgeDesktop]::Owner($handle) -eq $window -and (Find-Named $handle 'More options') -and
+            (Find-Named $handle 'Extract')) { $handle }
+    }
+    if ([ArcForgeDesktop]::ClassOf($extract) -ne 'WinUIDesktopWin32WindowClass') {
+        throw 'The short extraction form did not open in WinUI.'
+    }
+    return $extract
 }
 try {
     if ($Scene -eq 'Fallback') {
@@ -268,26 +291,7 @@ try {
         }
         # Use the actual Shell picker and cancel without writing a file.
         $destination = (New-Item -ItemType Directory -Path "$env:SystemDrive/Field notes $Scene").FullName
-        Click-Control $window 'Extract'
-        $picker = Wait-For 'the extraction folder picker' {
-            $handle = [ArcForgeDesktop]::Find($app.Id, 'Choose a folder for extraction', $true)
-            if ($handle -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $handle) { $handle }
-        }
-        $null = Enter-DialogPath $app.Id $destination
-        Send-Chord $app.Id 'Enter'
-        Start-Sleep -Milliseconds 1200
-        if ([ArcForgeDesktop]::GetForegroundWindow() -eq $picker) {
-            $null = Move-FocusTo $app.Id @('Select Folder')
-            Send-Chord $app.Id 'Enter'
-        }
-        $extract = Wait-For 'the short extraction form' {
-            $handle = [ArcForgeDesktop]::GetForegroundWindow()
-            if ([ArcForgeDesktop]::Owner($handle) -eq $window -and (Find-Named $handle 'More options') -and
-                (Find-Named $handle 'Extract')) { $handle }
-        }
-        if ([ArcForgeDesktop]::ClassOf($extract) -ne 'WinUIDesktopWin32WindowClass') {
-            throw 'The short extraction form did not open in WinUI.'
-        }
+        $extract = Open-Extraction $destination
         if (Find-NamesContaining $extract 'limits') { throw 'The short form exposes limits.' }
         [ArcForgeDesktop]::MoveIntoView($extract)
         Save-Window $extract '05b-extract-simple'
@@ -316,12 +320,64 @@ try {
         if (Get-ChildItem -Force -LiteralPath $destination) { throw 'Cancel wrote to the extraction folder.' }
         [IO.Directory]::Delete($destination)
     }
-    if ($Scene -in @('Preview', 'Drop', 'DragOut', 'Documents', 'Settings', 'Edit', 'DarkEdit')) {
+    if ($Scene -in @('Conflict', 'Preview', 'Drop', 'DragOut', 'Documents', 'Settings', 'Edit', 'DarkEdit')) {
         $entry = Wait-For 'the Agenda row' {
             Find-NamesContaining $window 'Agenda.txt,' | Select-Object -First 1
         }
         Click-Control $window $entry
         $null = Wait-For 'the selected entry' { Test-Selected $window $entry }
+    }
+    if ($Scene -eq 'Conflict') {
+        # The selected entry has the same name as a different document.
+        # Neither the initial review nor choosing a policy may write it.
+        $destination = (New-Item -ItemType Directory -Path "$env:SystemDrive/Field notes Conflict").FullName
+        $existing = Join-Path $destination 'Agenda.txt'
+        [IO.File]::WriteAllText($existing, 'Keep the earlier notes')
+        $before = (Get-FileHash -LiteralPath $existing).Hash
+        function Assert-OriginalDocument {
+            if ((Get-FileHash -LiteralPath $existing).Hash -ne $before -or
+                @(Get-ChildItem -LiteralPath $destination -Force).Count -ne 1) {
+                throw 'Reviewing the conflict changed the destination.'
+            }
+        }
+        $extract = Open-Extraction $destination
+        if (Find-Typed $extract 'Folder name' ([System.Windows.Automation.ControlType]::Edit)) {
+            $null = Move-FocusTo $app.Id @('Create a new folder')
+            Send-Chord $app.Id 'Space'
+            $null = Wait-For 'extract directly into the chosen folder' {
+                -not (Find-Typed $extract 'Folder name' ([System.Windows.Automation.ControlType]::Edit))
+            }
+        }
+        # The scope box also has the name Extract. Use the footer button.
+        $button = [System.Windows.Automation.ControlType]::Button
+        $submit = Wait-For 'the Extract button' { Find-Typed $extract 'Extract' $button }
+        $box = $submit.Current.BoundingRectangle
+        [ArcForgeDesktop]::ClickAt($extract, [int]($box.X + $box.Width / 2), [int]($box.Y + $box.Height / 2), $true)
+        $skip = 'Skip for all applicable items'
+        $review = Wait-For 'the WinUI conflict review for Agenda.txt' {
+            $handle = [ArcForgeDesktop]::GetForegroundWindow()
+            if ([ArcForgeDesktop]::Owner($handle) -eq $window -and
+                [ArcForgeDesktop]::ClassOf($handle) -eq 'WinUIDesktopWin32WindowClass' -and
+                (Find-NamesContaining $handle 'Agenda.txt') -and (Find-Named $handle $skip)) { $handle }
+        }
+        Assert-OriginalDocument
+        if ((Find-Typed $review 'Extract' $button).Current.IsEnabled) {
+            throw 'The unresolved conflict allows extraction.'
+        }
+        Save-Window $review '14-review'
+        $null = Move-FocusTo $app.Id @($skip)
+        Send-Chord $app.Id 'Space'
+        $null = Wait-For 'an enabled action after choosing Skip' {
+            (Find-Typed $review 'Extract' $button).Current.IsEnabled
+        }
+        Assert-OriginalDocument
+        Save-Window $review '15-skip'
+        Send-Chord $app.Id 'Escape'
+        $null = Wait-For 'the original archive after dismissing the review' {
+            [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and (Test-Selected $window $entry)
+        }
+        Assert-OriginalDocument
+        $details['conflictCanceled'] = $true
     }
     if ($Scene -eq 'Preview') {
         Send-Chord $app.Id 'Space'

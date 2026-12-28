@@ -69,7 +69,7 @@ jobs:
         run: |
           $failed = @()
           if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Use an isolated hosted desktop.' }
-          foreach ($scene in 'Menu', 'Forms', 'Preview', 'Drop', 'DragOut', 'Documents', 'Settings', 'Edit', 'Create', 'Contrast', 'Fallback', 'Unlock', 'LargeText', 'DarkEdit') {
+          foreach ($scene in 'Menu', 'Forms', 'Conflict', 'Preview', 'Drop', 'DragOut', 'Documents', 'Settings', 'Edit', 'Create', 'Contrast', 'Fallback', 'Unlock', 'LargeText', 'DarkEdit') {
             Write-Host "::group::$scene"
             $accessibility = 'HKCU:\Software\Microsoft\Accessibility'
             $enlarge = $scene -eq 'LargeText'
