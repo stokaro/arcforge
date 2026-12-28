@@ -48,29 +48,29 @@ Both listing files are preparation documents, not App Store Connect API payloads
 still needed. Russian store copy does not claim that the application's interface
 is translated into Russian.
 
-The paid ArcForge bundle ID is `com.stokaro.arcforge`; the Apple team is
+The ArcForge Mac App Store bundle ID is `com.stokaro.arcforge`; the Apple team is
 `G663WAP3L2`, as recorded in [the release contract](../docs/release.md#application-identity).
 The separate free product's bundle ID is
 `com.stokaro.arcforge.unpacker`. Do not repurpose
-the paid app record, profile or listing for the free product. Resolve coexistence,
+the ArcForge app record, profile or listing for the free product. Resolve coexistence,
 containers and settings migration before the first upload. Private app record
 identifiers, SKUs and account statuses are not kept in these drafts.
 
 ## Support and privacy links
 
-Both listing drafts use the same proposed GitHub pages. A support request
+Both listing drafts link to the same public GitHub pages on `main`. A support request
 can go directly to [ask@stokaro.com](mailto:ask@stokaro.com) without a GitHub
 account. Keep the private App Review contact separate.
 
-| App Store Connect field | Proposed public URL |
+| App Store Connect field | Public URL |
 | --- | --- |
 | Support URL | <https://github.com/stokaro/arcforge/blob/main/appstore/support.md> |
 | Privacy Policy URL | <https://github.com/stokaro/arcforge/blob/main/appstore/privacy-policy.md> |
 
-The URLs in `proposed_unverified_urls` describe where to publish. Leave
-`support_url` and `privacy_policy_url` unset until the corresponding page is
-ready on `main` and opens without a GitHub account. The two apps can use the
-same links even if they ship at different times.
+The two apps can use the same links even though ArcForge ships first.
+Check both pages without signing in after any change to the release branch.
+The optional marketing page remains a proposal. Verify the policy against
+the signed build and its StoreKit behavior before submitting for review.
 
 ## Before using these materials
 

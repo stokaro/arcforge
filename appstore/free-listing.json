@@ -17,19 +17,17 @@
   "bundle_category": "public.app-category.utilities",
   "store_version": null,
   "build_number": null,
-  "minimum_macos_version": null,
+  "minimum_macos_version": "11.0",
   "verified_architectures": [],
   "verified_application_ui_languages": [],
   "business_model": "free_standalone_app",
   "intended_price": 0,
   "in_app_purchases": false,
   "approved_territories": null,
-  "support_url": null,
-  "privacy_policy_url": null,
+  "support_url": "https://github.com/stokaro/arcforge/blob/main/appstore/support.md",
+  "privacy_policy_url": "https://github.com/stokaro/arcforge/blob/main/appstore/privacy-policy.md",
   "marketing_url": null,
   "proposed_unverified_urls": {
-    "support": "https://github.com/stokaro/arcforge/blob/main/appstore/support.md",
-    "privacy_policy": "https://github.com/stokaro/arcforge/blob/main/appstore/privacy-policy.md",
     "marketing": "https://stokaro.com/arcforge/unpacker"
   },
   "app_privacy_answers": null,
@@ -110,7 +108,7 @@
       "screenshots": []
     }
   },
-  "review_notes_draft_en": "ArcForge Unpacker opens unencrypted ZIP and gzip-compressed TAR (.tar.gz and .tgz). It works independently, without a sign-in or a purchase.\n\n1. Open Trip Photos.zip. Select Captions.txt and press Space. The preview starts with “Trip captions” and lists Lisbon, Porto and Braga. Press Escape.\n2. Open Field Notes.tar.gz. Right-click Route.txt and choose Extract Selected. Choose a new empty folder in the macOS panel. Continue through the options and confirm extraction.\n3. Check that the folder contains only Route.txt. It reads “Lisbon, Porto, Braga.” The two files under Notes stay in the archive. Both source archives remain unchanged.\n\nRAR, 7z, other archive types and encrypted inputs are unsupported. There are no password prompts or archive creation or editing commands. Help > Create Archives with ArcForge opens documentation for the separate full application. Extraction works without using this link.",
+  "review_notes_draft_en": "ArcForge Unpacker opens unencrypted ZIP and gzip-compressed TAR (.tar.gz and .tgz). It works independently, without a sign-in or a purchase.\n\n1. Open Trip Photos.zip. Select Captions.txt and press Space. The preview starts with “Trip captions” and lists Lisbon, Porto and Braga. Press Escape.\n2. Open Field Notes.tar.gz. Right-click Route.txt and choose Extract Selected. Choose a new empty folder in the macOS panel and click Extract.\n3. Check that the folder contains only Route.txt. It reads “Lisbon, Porto, Braga.” The two files under Notes stay in the archive. Both source archives remain unchanged.\n\nRAR, 7z, other archive types and encrypted inputs are unsupported. There are no password prompts or archive creation or editing commands. File and Help both offer Create Archives with ArcForge. The link opens the separate ArcForge product page in the Mac App Store. The empty window and the alert for formats supported by ArcForge also offer this link. Extraction works without using it.",
   "planned_screenshot_scenes": [
     "Browse a safe unencrypted ZIP with folders and ordinary text/image files; show the actual free-product title and available actions.",
     "Select and extract files from a TAR.GZ/.tgz fixture using the native destination panel; capture the completed result without exposing personal paths.",

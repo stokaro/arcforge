@@ -152,9 +152,9 @@ happens, the smallest repair is to leave this one setting out of the store apps.
 | --- | --- | --- |
 | Help > ArcForge Help | `docs/zip-browser.md` on GitHub | No |
 | Help > ArcForge Unpacker Help | `docs/unpacker.md` on GitHub | No |
-| Help > Create Archives with ArcForge | The section about ArcForge in that page, which links to the README | No. The README names a paid edition outside of the store and does not sell it |
+| Unpacker empty window, format alert, File and Help | ArcForge in the Mac App Store | The separate app offers purchases through StoreKit. Nothing is purchased or unlocked in Unpacker. |
 | Help > Report an Issue | A form on GitHub | No |
-| Help > Privacy Policy | The website | Not on that page. The website may sell the direct download later |
+| Help > Privacy Policy | [Privacy policy](privacy-policy.md) on GitHub | No |
 
 Guideline 3.1.1 allows no button or link that leads to another way to pay,
 except in the United States. When the website sells the direct download
@@ -209,7 +209,7 @@ functionality is not to be removed to simplify this review.
 | Report an Issue | `help.rs::issue_url` includes application version, edition, OS and CPU architecture in the GitHub new-issue URL | Treat opening the URL as sending those fields to GitHub, even before the user submits a public issue |
 | Copy Diagnostics | `help.rs::diagnostics` assembles version/build/system/renderer/provider/preferences into the clipboard; implementation omits archive paths and user/computer names | Verify the exact candidate's output and that there is no automatic submission |
 | Telemetry and crash reporting | A targeted source scan of `apps/` and first-party core/UI/macOS code found no `reqwest`, `ureq`, `TcpStream`, `UdpSocket`, analytics or Sentry integration | This limited scan does not establish behavior of every dependency, OS service or future code change; finish the binary/SDK and runtime audit |
-| Support and website | [Support](support.md) offers private email at `ask@stokaro.com` and public GitHub Issues. Both proposed pages are hosted on GitHub. | Verify the contact routes and the treatment of optional support in App Privacy. |
+| Support and website | [Support](support.md) offers private email at `ask@stokaro.com` and public GitHub Issues. Both pages are hosted on GitHub. | Verify the contact routes and the treatment of optional support in App Privacy. |
 
 ### Support correspondence
 

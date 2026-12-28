@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "status": "draft_levels_not_built_yet",
+  "status": "draft_requires_store_candidate_verification",
   "reviewed_source_commit": "c176a8a69",
   "reviewed_on": "2026-12-27",
   "platform": "MAC_OS",
@@ -80,12 +80,10 @@
   ],
   "approved_base_country": null,
   "approved_territories": null,
-  "support_url": null,
-  "privacy_policy_url": null,
+  "support_url": "https://github.com/stokaro/arcforge/blob/main/appstore/support.md",
+  "privacy_policy_url": "https://github.com/stokaro/arcforge/blob/main/appstore/privacy-policy.md",
   "marketing_url": null,
   "proposed_unverified_urls": {
-    "support": "https://github.com/stokaro/arcforge/blob/main/appstore/support.md",
-    "privacy_policy": "https://github.com/stokaro/arcforge/blob/main/appstore/privacy-policy.md",
     "marketing": "https://stokaro.com/arcforge"
   },
   "app_privacy_answers": null,

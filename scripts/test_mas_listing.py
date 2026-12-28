@@ -55,8 +55,19 @@ class ListingTests(unittest.TestCase):
         for filename, _, _ in PRODUCTS:
             listing = self.read_listing(filename)
             with self.subTest(listing=filename):
-                wanted = listing["privacy_policy_url"] or listing["proposed_unverified_urls"]["privacy_policy"]
-                self.assertEqual(address, wanted)
+                self.assertEqual(address, listing["privacy_policy_url"])
+                base = "https://github.com/stokaro/arcforge/blob/main/appstore/"
+                for key, document in (("privacy_policy_url", "privacy-policy.md"), ("support_url", "support.md")):
+                    self.assertEqual(listing[key], base + document)
+                    self.assertIn("ask@stokaro.com", (LISTINGS / document).read_text(encoding="utf-8"))
+
+    def test_listing_minimum_and_review_instructions_match_the_products(self):
+        arcforge = self.read_listing("listing.json")
+        unpacker = self.read_listing("free-listing.json")
+        self.assertEqual(arcforge["minimum_macos_version"], "12.0")
+        self.assertEqual(unpacker["minimum_macos_version"], "11.0")
+        self.assertIn("Mac App Store", unpacker["review_notes_draft_en"])
+        self.assertNotIn("opens documentation", unpacker["review_notes_draft_en"])
 
     def test_the_unpacker_leads_to_the_number_of_arcforge(self):
         source = (LISTINGS.parent / "crates/ui-egui/src/arcforge_page.rs").read_text(encoding="utf-8")
