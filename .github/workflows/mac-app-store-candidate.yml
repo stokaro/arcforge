@@ -170,7 +170,7 @@ jobs:
           retention-days: 7
 
   listing-reference:
-    if: inputs.capture_listing_reference == true
+    if: inputs.capture_listing_reference == true || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci-screenshots'))
     needs: slices
     name: Listing capture (${{ matrix.variant }})
     runs-on: macos-26
@@ -240,13 +240,14 @@ jobs:
           jq -e --arg sha "$PACKAGE_COMMIT" --arg variant "$VARIANT" '
             ["01-browse-zip", "02-preview-text"] as $zip |
             ($variant == "unpacker-free") as $free |
-            ($zip + (if $free then ["03-extract-selected-options", "04-extract-selected-complete"] else ["03-create-zip", "04-rename-zip-entry", "05-extract-selected-zip", "06-test-revised-zip"] end)) as $scenes |
+            ((if $free then ["00-empty-window"] else [] end) + $zip + (if $free then ["03-extract-selected-options", "04-extract-selected-complete"] else ["03-create-zip", "04-rename-zip-entry", "05-extract-selected-zip", "06-test-revised-zip"] end)) as $scenes |
             .package_source_commit == $sha and .development_reference and .listing_backing_scale == 2
             and ([.listing_scenes[].scene] == $scenes)
             and all(.listing_scenes[]; .pixels == [2880, 1800] and (.corner_rgb.png | length) == 4 and (.corner_rgb.jpg | length) == 4)
             and .source_zip_unchanged and .failures == []
             and (if $variant == "unpacker-free" then
               .bundle_id == "com.stokaro.arcforge.unpacker" and .fixture == "Trip Photos.zip"
+              and (.empty_window_links | length) == 1
               and .review_samples == ["Field Notes.tar.gz", "Trip Photos.zip"]
             else
               .bundle_id == "com.stokaro.arcforge" and .fixture == "Design Assets.zip"

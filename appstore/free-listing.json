@@ -110,7 +110,8 @@
   },
   "review_notes_draft_en": "ArcForge Unpacker opens unencrypted ZIP and gzip-compressed TAR (.tar.gz and .tgz). It works independently, without a sign-in or a purchase.\n\n1. Open Trip Photos.zip. Select Captions.txt and press Space. The preview starts with “Trip captions” and lists Lisbon, Porto and Braga. Press Escape.\n2. Open Field Notes.tar.gz. Right-click Route.txt and choose Extract Selected. Choose a new empty folder in the macOS panel and click Extract.\n3. Check that the folder contains only Route.txt. It reads “Lisbon, Porto, Braga.” The two files under Notes stay in the archive. Both source archives remain unchanged.\n\nRAR, 7z, other archive types and encrypted inputs are unsupported. There are no password prompts or archive creation or editing commands. File and Help both offer Create Archives with ArcForge. The link opens the separate ArcForge product page in the Mac App Store. The empty window and the alert for formats supported by ArcForge also offer this link. Extraction works without using it.",
   "planned_screenshot_scenes": [
-    "Browse a safe unencrypted ZIP with folders and ordinary text/image files; show the actual free-product title and available actions.",
+    "Open the empty ArcForge Unpacker window with its link to ArcForge in the Mac App Store.",
+    "Browse an unencrypted ZIP with folders, text and photos. Show the ArcForge Unpacker title and its available actions.",
     "Select and extract files from a TAR.GZ/.tgz fixture using the native destination panel; capture the completed result without exposing personal paths.",
     "Preview a supported ordinary file read-only inside a permitted archive; do not show creation, editing, RAR, 7z or password features."
   ],

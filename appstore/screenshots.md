@@ -70,8 +70,13 @@ Source: [Apple screenshot specifications](https://developer.apple.com/help/app-s
 
 The [rehearsal of December 27, 2026](https://github.com/stokaro/arcforge/actions/runs/52101424273)
 used the packages of source `3da56dbad` on macOS 26 and captured every scene of
-both apps, with the present New Archive window. The text below describes the
+both apps with the six-step New Archive window. The text below describes the
 first rehearsal, whose scenes are the same apart from that window.
+
+The current replay includes a 2× capture of Unpacker before any file opens.
+It verifies the accessible name of the single ArcForge link without following
+it. A pull request that triggers this workflow with the `ci-screenshots` label
+runs the same capture as the manual option below.
 
 Run **Mac App Store development candidates** with `capture_listing_reference`
 enabled to capture both products from the verified ARM64 packages built in that

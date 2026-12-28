@@ -1725,16 +1725,21 @@ func requireAbsentInUnpacker(_ found: [String], _ place: String, entries: Bool =
     }
 }
 
+func checkUnpackerLink(_ window: AXUIElement) throws {
+    let links = descendants(window).filter { role($0) == "AXLink" }
+    let names = links.compactMap { label($0) ?? text($0, "AXValue") }
+    report["empty_window_links"] = names
+    try require(links.count == 1 && names == ["ArcForge creates ZIP files. Pro opens RAR and 7z. View in App Store"],
+                "Expected one accessible ArcForge link in the empty window, found \(links.count): \(names)")
+}
+
 func captureUnpackerEmptyWindow() throws {
     try openInUnpacker(nil)
     let window = try awaitState("\(unpackerName) shows no window") { archiveWindow() }
     pause(1)
     let offered = buttons(window)
-    let links = descendants(window).filter { role($0) == "AXLink" }
-    let names = links.compactMap { label($0) ?? text($0, "AXValue") }
-    record("started without an archive", keys: "", ["buttons": offered, "links": names])
-    try require(links.count == 1 && names == ["ArcForge creates ZIP files. Pro opens RAR and 7z. View in App Store"],
-                "Expected one accessible ArcForge link in the empty window, found \(links.count): \(names)")
+    try checkUnpackerLink(window)
+    record("started without an archive", keys: "", ["buttons": offered])
     try shoot("01-empty-window", window: window)
     try require(offered.contains("Open Archive…") && !offered.contains("New Archive…"),
                 "The empty window offers \(offered)")
@@ -5294,10 +5299,6 @@ func captureListing() throws {
     report["listing_backing_scale"] = screen.backingScaleFactor
     try setDark(false)
     try setListingDesktopImage(for: screen)
-    try openPackagedApplication(bundleID, name: product, archive: fixture)
-    let window = try awaitState("The installed product did not list the ZIP fixture") {
-        recentArchiveListing(fixture.lastPathComponent, entry: "Image.png")
-    }
     func placeWorkspace(_ window: AXUIElement) throws -> CGRect {
         var size = CGSize(width: 1440, height: 900)
         var origin = CGPoint(x: display.midX - size.width / 2, y: display.minY + 38)
@@ -5318,25 +5319,6 @@ func captureListing() throws {
                 report["observed_listing_window"] = [observed.minX, observed.minY, observed.width, observed.height]
                 return observed.size == size && display.contains(observed) ? observed : nil
             }
-        }
-    }
-    let frame = try placeWorkspace(window)
-
-    func outlineRow(_ name: String) -> AXUIElement? {
-        descendants(window).first { role($0) == "AXOutline" && label($0) == "Archive contents" }
-            .flatMap { namedArchiveRow(name, in: $0) }
-    }
-
-    func listingRow(_ name: String) throws -> AXUIElement {
-        try awaitState("The archive outline does not expose \(name)") { outlineRow(name) }
-    }
-
-    func selectListingRow(_ name: String) throws {
-        let row = try listingRow(name)
-        try require(AXUIElementSetAttributeValue(row, "AXFocused" as CFString, kCFBooleanTrue) == .success,
-                    "Could not focus \(name)")
-        _ = try awaitState("The listing did not select \(name)") {
-            outlineRow(name).flatMap { text($0, "AXSelected") == "1" ? true : nil }
         }
     }
 
@@ -5373,6 +5355,39 @@ func captureListing() throws {
                        "pixels": [2880, 1800], "window_points": [1440, 900],
                        "theme": look, "corner_rgb": cornerColors])
         report["listing_scenes"] = scenes
+    }
+
+    if listingFree {
+        try openInUnpacker(nil)
+        let empty = try awaitState("The listing needs the empty Unpacker window", emptyWorkspace)
+        let emptyFrame = try placeWorkspace(empty)
+        pause(1)
+        try checkUnpackerLink(empty)
+        try capture("00-empty-window", window: empty, frame: emptyFrame)
+    }
+
+    try openPackagedApplication(bundleID, name: product, archive: fixture)
+    let window = try awaitState("The installed product did not list the ZIP fixture") {
+        recentArchiveListing(fixture.lastPathComponent, entry: "Image.png")
+    }
+    let frame = try placeWorkspace(window)
+
+    func outlineRow(_ name: String) -> AXUIElement? {
+        descendants(window).first { role($0) == "AXOutline" && label($0) == "Archive contents" }
+            .flatMap { namedArchiveRow(name, in: $0) }
+    }
+
+    func listingRow(_ name: String) throws -> AXUIElement {
+        try awaitState("The archive outline does not expose \(name)") { outlineRow(name) }
+    }
+
+    func selectListingRow(_ name: String) throws {
+        let row = try listingRow(name)
+        try require(AXUIElementSetAttributeValue(row, "AXFocused" as CFString, kCFBooleanTrue) == .success,
+                    "Could not focus \(name)")
+        _ = try awaitState("The listing did not select \(name)") {
+            outlineRow(name).flatMap { text($0, "AXSelected") == "1" ? true : nil }
+        }
     }
 
     let documents = try listingRow("Documents")
