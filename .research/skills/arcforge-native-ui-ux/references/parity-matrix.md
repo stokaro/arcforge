@@ -1,5 +1,7 @@
 # Desktop parity at the merged baseline
 
+For the Windows workspace review, use the [current route inventory and dispositions](../../../../docs/verification/windows-workspace.md) alongside this historical record. The [live Field notes and native menu evidence](../../../../screenshots/windows-workspace/README.md) applies only to the recorded revisions. The older Windows dialog and toolbar rows describe earlier builds.
+
 Frozen on 2026-12-02 at `3717d2c5267229d702c22b034e3779f460f0e6f0`. See the [macOS baseline](macos-baseline.md) for the tree, version and evidence. This inventory includes #332. Keep input routes and meaningful state differences in scope. Persist new work by updating the affected row with its exact evidence.
 
 **I** means implemented in the source and still needs desktop verification for this row. **V** means the cited artifact exercises the stated behavior in the named environment at its recorded revision. **G** means a capability, discoverability, or presentation gap. **U** means the named desktop session is unverified. Shared behavior alone does not establish a native route. GNOME and KDE columns are separate even where both currently use a shared adapter. Gallery Windows entries qualify the recorded native runner, and gallery Linux entries qualify the recorded X11 session.

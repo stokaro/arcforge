@@ -1,0 +1,153 @@
+Command or operation,macOS and shortcut,Windows menu and shortcut,Windows entry or disposition,Contract,Source review
+NewArchive,File › New Archive… (Command-N),File › New archive… (Ctrl+N),More › New archive,Create,I · shared task
+NewWindow,File › New Window (Option-Command-N),File › New window (Ctrl+Alt+N),F10 › File › New window (Ctrl+Alt+N),System,I · shared task
+OpenPresetSettings,File › New Archive with Preset › Edit Presets…,File › New archive with preset › Edit presets…,F10 › File › New archive with preset › Edit presets…,Settings,I · shared task
+OpenArchive,File › Open… (Command-O),File › Open archive… (Ctrl+O),Open,Open,I · shared task
+OpenByPath,File › Open by Path…,File › Open by path…,F10 › File › Open by path…,Open,I · shared task
+OpenAs,File › Open As…,File › Open as…,F10 › File › Open as…,Open,I · shared task
+OpenAsFolder,File › Open as Folder in Finder,File › Open as folder,F10 › File › Open as folder,System,I · OS equivalent
+CloseArchive,File › Close Archive (Command-W),File › Close archive (Ctrl+W),F10 › File › Close archive (Ctrl+W),Lifecycle,I · shared task
+Save,File › Save (Command-S),File › Save (Ctrl+S),Save,Lifecycle,I · shared task
+SaveAs,File › Save As… (Shift-Command-S),File › Save as… (Ctrl+Shift+S),F10 › File › Save as… (Ctrl+Shift+S),Lifecycle,I · shared task
+ReopenArchive,File › Revert to Saved,File › Revert to saved,F10 › File › Revert to saved,Lifecycle,I · shared task
+MoveArchive.Rename,File › Rename…,File › Rename archive…,F10 › File › Rename archive…,System,I · shared task
+MoveArchive.Trash,—,File › Move archive to › Move to Recycle Bin,F10 › File › Move archive to › Move to Recycle Bin,System,I · OS equivalent
+MoveArchive.ChooseFolder,File › Move To…,File › Move archive to › Other folder…,F10 › File › Move archive to › Other folder…,System,I · shared task
+OpenPlacesSettings,—,File › Move archive to › Edit places…,F10 › File › Move archive to › Edit places…,Settings,I · Windows route
+ToggleDirectMode,File › Direct Mode,File › Direct mode,F10 › File › Direct mode,Lifecycle,I · shared task
+ToggleCollectMode,File › Collect Copied Files,File › Collect copied files,F10 › File › Collect copied files,Collection,I · shared task
+NewArchiveFromCollection,File › New Archive from Collection…,File › New archive from collection…,F10 › File › New archive from collection…,Create,I · shared task
+ClearCollection,File › Clear Collection,File › Clear collection,F10 › File › Clear collection,Collection,I · shared task
+OpenSettings,ArcForge › Settings… (Command-Comma),"File › Settings… (Ctrl+,)",More › Settings,Settings,I · shared task
+CancelOperation,File › Cancel Operation (Command-Period),File › Cancel operation,F10 › File › Cancel operation,Job,I · shared task
+QuitApplication,ArcForge › Quit ArcForge (Command-Q),File › Exit,F10 › File › Exit,System,I · shared task
+Undo,Edit › Undo (Command-Z),Edit › Undo (Ctrl+Z),Undo,History,I · shared task
+Redo,Edit › Redo (Shift-Command-Z),Edit › Redo (Ctrl+Y),F10 › Edit › Redo (Ctrl+Y),History,I · shared task
+Cut,Edit › Cut (Command-X),Edit › Cut (Ctrl+X),F10 › Edit › Cut (Ctrl+X),Edit,I · shared task
+Copy,Edit › Copy (Command-C),Edit › Copy (Ctrl+C),F10 › Edit › Copy (Ctrl+C),Selection,I · shared task
+Paste,Edit › Paste (Command-V),Edit › Paste (Ctrl+V),F10 › Edit › Paste (Ctrl+V),Edit,I · shared task
+RenameSelected,Edit › Rename…,Edit › Rename… (F2),F10 › Edit › Rename… (F2),Edit,I · shared task
+DeleteSelected,Edit › Delete Selected,Edit › Delete (Delete),F10 › Edit › Delete (Delete),Edit,I · shared task
+SelectAll,Edit › Select All (Command-A),Edit › Select all (Ctrl+A),F10 › Edit › Select all (Ctrl+A),Selection,I · shared task
+ClearSelection,Edit › Deselect All (Option-Command-A),Edit › Select none,F10 › Edit › Select none,Selection,I · shared task
+SelectByFilter,Edit › Select by Filter…,Edit › Select by filter…,F10 › Edit › Select by filter…,Selection,I · shared task
+FocusSearch,Edit › Find… (Command-F),Edit › Search archive (Ctrl+F),Caption search,Search,I · shared task
+FocusFilesSearch,Edit › Search in Files (Option-Command-F),Edit › Search in Files (Ctrl+Shift+F),F10 › Edit › Search in Files (Ctrl+Shift+F),Search,I · shared task
+ViewOutline,View › as Outline (Command-2),View › Outline (Ctrl+2),F10 › View › Outline (Ctrl+2),View,I · shared task
+ViewFlat,View › as List (Command-1),View › Full paths (Ctrl+1),F10 › View › Full paths (Ctrl+1),View,I · shared task
+ViewFlatList,View › as Flat List (Command-5),View › Flat list (Ctrl+5),F10 › View › Flat list (Ctrl+5),View,I · shared task
+ViewColumns,View › as Columns (Command-3),View › Columns (Ctrl+3),F10 › View › Columns (Ctrl+3),View,I · shared task
+ViewIcons,View › as Icons (Command-4),View › Icons (Ctrl+4),F10 › View › Icons (Ctrl+4),View,I · shared task
+PreviewSelected,View › Preview Selected,View › Preview selected,F10 › View › Preview selected,Inspect,I · shared task
+OpenPreviewWindow,File › Quick Look (Command-Y),View › Open preview window (Space),Space opens detached Preview. Quick Look stays a Mac extension,Inspect,I · OS equivalent
+BrowseImagesFullScreen,View › Browse Images in Full Screen,View › Browse images in full screen,F10 › View › Browse images in full screen,Inspect,I · shared task
+ToggleLargeListIcons,View › Large List Icons,View › Large list icons,F10 › View › Large list icons,View,I · shared task
+ToggleFoldersFirst,View › Folders First,View › Folders first,F10 › View › Folders first,View,I · shared task
+SortBy.None,View › Sort By › Archive Order,View › Sort by › Archive order,F10 › View › Sort by › Archive order,View,I · shared task
+SortBy.Name,View › Sort By › Name,View › Sort by › Name,F10 › View › Sort by › Name,View,I · shared task
+SortBy.Modified,View › Sort By › Modified,View › Sort by › Modified,F10 › View › Sort by › Modified,View,I · shared task
+SortBy.Size,View › Sort By › Size,View › Sort by › Size,F10 › View › Sort by › Size,View,I · shared task
+SortBy.Kind,View › Sort By › Kind,View › Sort by › Kind,F10 › View › Sort by › Kind,View,I · shared task
+SortBy.Packed,View › Sort By › Packed,View › Sort by › Packed,View › Sort by › Packed,View,I · shared task
+SortBy.Ratio,View › Sort By › Ratio,View › Sort by › Ratio,View › Sort by › Ratio,View,I · shared task
+SortBy.Attributes,View › Sort By › Attributes,View › Sort by › Attributes,View › Sort by › Attributes,View,I · shared task
+SortBy.Path,View › Sort By › Path,View › Sort by › Path,View › Sort by › Path,View,I · shared task
+SortBy.CRC32,View › Sort By › CRC-32,View › Sort by › CRC-32,View › Sort by › CRC-32,View,I · shared task
+SortBy.Comment,View › Sort By › Comment,View › Sort by › Comment,View › Sort by › Comment,View,I · shared task
+SortBy.Index,View › Sort By › Index,View › Sort by › Index,View › Sort by › Index,View,I · shared task
+SortBy.Status,View › Sort By › Status,View › Sort by › Status,View › Sort by › Status,View,I · shared task
+SortBy.TotalSize,View › Sort By › Total Size,View › Sort by › Total size,View › Sort by › Total size,View,I · shared task
+SortBy.Method,View › Sort By › Method,View › Sort by › Method,View › Sort by › Method,View,I · shared task
+SortDescending.false,View › Sort By › Ascending,View › Sort by › Ascending,F10 › View › Sort by › Ascending,View,I · shared task
+SortDescending.true,View › Sort By › Descending,View › Sort by › Descending,F10 › View › Sort by › Descending,View,I · shared task
+ToggleAutoSizeColumns,View › Columns › Auto Size Columns,View › Visible columns › Auto size columns,F10 › View › Visible columns › Auto size columns,View,I · shared task
+ToggleColumn.Name,View › Columns › Name,View › Visible columns › Name,F10 › View › Visible columns › Name,View,I · shared task
+ToggleColumn.Modified,View › Columns › Modified,View › Visible columns › Modified,F10 › View › Visible columns › Modified,View,I · shared task
+ToggleColumn.Size,View › Columns › Size,View › Visible columns › Size,F10 › View › Visible columns › Size,View,I · shared task
+ToggleColumn.Kind,View › Columns › Kind,View › Visible columns › Kind,F10 › View › Visible columns › Kind,View,I · shared task
+ToggleColumn.Packed,View › Columns › Packed,View › Visible columns › Packed,F10 › View › Visible columns › Packed,View,I · shared task
+ToggleColumn.Ratio,View › Columns › Ratio,View › Visible columns › Ratio,F10 › View › Visible columns › Ratio,View,I · shared task
+ToggleColumn.Attributes,View › Columns › Attributes,View › Visible columns › Attributes,F10 › View › Visible columns › Attributes,View,I · shared task
+ToggleColumn.Path,View › Columns › Path,View › Visible columns › Path,F10 › View › Visible columns › Path,View,I · shared task
+ToggleColumn.CRC32,View › Columns › CRC-32,View › Visible columns › CRC-32,F10 › View › Visible columns › CRC-32,View,I · shared task
+ToggleColumn.Comment,View › Columns › Comment,View › Visible columns › Comment,F10 › View › Visible columns › Comment,View,I · shared task
+ToggleColumn.Index,View › Columns › Index,View › Visible columns › Index,F10 › View › Visible columns › Index,View,I · shared task
+ToggleColumn.Status,View › Columns › Status,View › Visible columns › Status,F10 › View › Visible columns › Status,View,I · shared task
+ToggleColumn.TotalSize,View › Columns › Total Size,View › Visible columns › Total size,F10 › View › Visible columns › Total size,View,I · shared task
+ToggleColumn.Method,View › Columns › Method,View › Visible columns › Method,F10 › View › Visible columns › Method,View,I · shared task
+ToggleStagedChanges,View › Only Staged Changes,View › Only staged changes,F10 › View › Only staged changes,View,I · shared task
+ToggleFavorites,View › Show Sidebar (Command-B),View › Files pane (Ctrl+B),F10 › View › Files pane (Ctrl+B),View,I · shared task
+ToggleInspector,View › Show Inspector (Command-I),View › Info and preview,F10 › View › Info and preview,View,I · shared task
+SelectInspectorTab.0,View › Inspector › Overview,View › Inspector tab › Preview,F10 › View › Inspector tab › Preview,Inspect,I · shared task
+SelectInspectorTab.1,View › Inspector › Information,View › Inspector tab › Info,F10 › View › Inspector tab › Info,Inspect,I · shared task
+SelectInspectorTab.2,View › Inspector › Hex,View › Inspector tab › Hex,F10 › View › Inspector tab › Hex,Inspect,I · shared task
+ToggleHiddenFiles,View › Show Hidden Files (Shift-Command-Period),View › Hidden items,F10 › View › Hidden items,View,I · shared task
+RefreshSelectedPlace,View › Refresh Sidebar,View › Refresh Files pane (F5),F10 › View › Refresh Files pane (F5),View,I · shared task
+Appearance.System,View › Appearance › System,View › Appearance › Use system setting,F10 › View › Appearance › Use system setting,View,I · shared task
+Appearance.Light,View › Appearance › Light,View › Appearance › Light,F10 › View › Appearance › Light,View,I · shared task
+Appearance.Dark,View › Appearance › Dark,View › Appearance › Dark,F10 › View › Appearance › Dark,View,I · shared task
+OpenToolbarSettings,View › Customize Toolbar…,View › Customize toolbar…,Settings › Toolbar,Settings,I · shared task
+FocusPreviousPane,View › Focus Previous Pane (Option-Command-Left Arrow),View › Focus previous pane (Shift+F6),F10 › View › Focus previous pane (Shift+F6),View,I · shared task
+FocusNextPane,View › Focus Next Pane (Option-Command-Right Arrow),View › Focus next pane (F6),F10 › View › Focus next pane (F6),View,I · shared task
+ToggleDesktopToolbar,View › Hide Toolbar (Option-Command-T),View › Hide toolbar,F10 › View › Hide toolbar,View,I · shared task
+ShowActivity,Window › Activity (Option-Command-0),View › Activity (Ctrl+J),More › Activity,Job,I · shared task
+GoBack,Go › Back (Command-[),Go › Back (Alt+Left),F10 › Go › Back (Alt+Left),Navigate,I · shared task
+GoForward,Go › Forward (Command-]),Go › Forward (Alt+Right),F10 › Go › Forward (Alt+Right),Navigate,I · shared task
+OpenSelectedFolder,Go › Open (Command-Down Arrow),Go › Open (Enter),F10 › Go › Open (Enter),Navigate,I · shared task
+GoToEnclosingFolder,Go › Enclosing Folder (Command-Up Arrow),Go › Enclosing folder (Alt+Up),F10 › Go › Enclosing folder (Alt+Up),Navigate,I · shared task
+ExtractAll,Archive › Extract All… (Command-R),Archive › Extract all…,Extract arrow › Extract all,Extract,I · shared task
+ExtractSelected,Archive › Extract Selected… (Shift-Command-R),Archive › Extract selected…,Extract selection,Extract,I · shared task
+OpenPresetSettings,Archive › Extract with Preset › Edit Presets…,Archive › Extract with preset › Edit presets…,F10 › Archive › Extract with preset › Edit presets…,Settings,I · shared task
+NewFolder,Archive › New Folder (Shift-Command-N),Archive › New folder (Ctrl+Shift+N),F10 › Archive › New folder (Ctrl+Shift+N),Edit,I · shared task
+AddFiles.Add,Archive › Add Files… (Command-D),Archive › Add files… (Ctrl+D),F10 › Archive › Add files… (Ctrl+D),Inputs,I · shared task
+AddFolder.Add,Archive › Add Folder…,Archive › Add folder…,F10 › Archive › Add folder…,Inputs,I · shared task
+AddFiles.Update,Archive › Update from Disk › Update Files…,Archive › Update from disk › Update files…,F10 › Archive › Update from disk › Update files…,Inputs,I · shared task
+AddFolder.Update,Archive › Update from Disk › Update Folder…,Archive › Update from disk › Update folder…,F10 › Archive › Update from disk › Update folder…,Inputs,I · shared task
+AddFiles.Freshen,Archive › Update from Disk › Freshen Files…,Archive › Update from disk › Freshen files…,F10 › Archive › Update from disk › Freshen files…,Inputs,I · shared task
+AddFolder.Freshen,Archive › Update from Disk › Freshen Folder…,Archive › Update from disk › Freshen folder…,F10 › Archive › Update from disk › Freshen folder…,Inputs,I · shared task
+AddFolder.Synchronize,Archive › Update from Disk › Synchronize Folder…,Archive › Update from disk › Synchronize folder…,F10 › Archive › Update from disk › Synchronize folder…,Inputs,I · shared task
+TestArchive,Archive › Test Archive (Command-T),Archive › Test archive (Ctrl+T),Test,Tools,I · shared task
+RepairArchive,Archive › Repair Archive…,Archive › Repair archive…,F10 › Archive › Repair archive…,Tools,I · shared task
+RebuildVolumes,Archive › Rebuild Volumes…,Archive › Rebuild volumes…,F10 › Archive › Rebuild volumes…,Tools,I · shared task
+ConvertArchive,Archive › Convert Archive…,Archive › Convert archive…,F10 › Archive › Convert archive…,Tools,I · shared task
+PortableCleanup,Archive › Portable Cleanup…,Archive › Portable cleanup…,F10 › Archive › Portable cleanup…,Tools,I · shared task
+ExportListing.Archive.CSV,Archive › Export Listing › Full Archive › CSV…,Archive › Export listing › Full archive › CSV…,F10 › Archive › Export listing › Full archive › CSV…,Export,I · shared task
+ExportListing.Archive.Text,Archive › Export Listing › Full Archive › Text…,Archive › Export listing › Full archive › Text…,F10 › Archive › Export listing › Full archive › Text…,Export,I · shared task
+ExportListing.View.CSV,Archive › Export Listing › Current View › CSV…,Archive › Export listing › Current view › CSV…,F10 › Archive › Export listing › Current view › CSV…,Export,I · shared task
+ExportListing.View.Text,Archive › Export Listing › Current View › Text…,Archive › Export listing › Current view › Text…,F10 › Archive › Export listing › Current view › Text…,Export,I · shared task
+ExportListing.Selection.CSV,Archive › Export Listing › Selection › CSV…,Archive › Export listing › Selection › CSV…,F10 › Archive › Export listing › Selection › CSV…,Export,I · shared task
+ExportListing.Selection.Text,Archive › Export Listing › Selection › Text…,Archive › Export listing › Selection › Text…,F10 › Archive › Export listing › Selection › Text…,Export,I · shared task
+ExportMessages,Archive › Export as EML…,Archive › Export as EML…,F10 › Archive › Export as EML…,Export,I · shared task
+ArchivePassword,Archive › Set Password…,Archive › Set password…,F10 › Archive › Set password…,Protection,I · shared task
+FilenameEncoding,Archive › Filename Encoding… (Shift-Command-E),Archive › Filename encoding…,F10 › Archive › Filename encoding…,Encoding,I · shared task
+ConvertFilenamesToUtf8,Archive › Convert Filenames to UTF-8…,Archive › Convert filenames to UTF-8…,F10 › Archive › Convert filenames to UTF-8…,Edit,I · shared task
+ZipWriteLimits,Archive › ZIP Write Limits…,Archive › ZIP write limits…,F10 › Archive › ZIP write limits…,Settings,I · shared task
+MacMetadata,Archive › macOS Metadata in Archives…,Archive › macOS metadata in archives…,F10 › Archive › macOS metadata in archives…,Settings,I · shared task
+Help.Contents,Help › ArcForge Help (Command-Question Mark),Help › View help (F1),F10 › Help › View help (F1),System,I · shared task
+Help.ReleaseNotes,Help › Release Notes,Help › Release notes,F10 › Help › Release notes,System,I · shared task
+Help.License,Help › License and Notices,Help › License and notices,F10 › Help › License and notices,System,I · shared task
+Help.Report,Help › Report an Issue…,Help › Report an issue…,F10 › Help › Report an issue…,System,I · shared task
+Help.Diagnostics,Help › Copy Diagnostics,Help › Copy diagnostics,F10 › Help › Copy diagnostics,System,I · shared task
+Help.Setup,Help › Desktop Setup…,Help › Desktop setup…,F10 › Help › Desktop setup…,System,I · shared task
+Help.SettingsFile,Help › Show Settings File in Finder,Help › Open settings file location,F10 › Help › Open settings file location,System,I · OS equivalent
+FindCommand,—,Help › Find a command… (Ctrl+Shift+P),More › Find a command,Search,I · Windows route
+About,ArcForge › About ArcForge,—,"Help › License and notices, Copy diagnostics",System,G · no matching About panel
+Store,ArcForge › ArcForge Pro and Ultimate…,—,Distribution-specific licensing,System,OS · Mac App Store
+InstallCLI,ArcForge › Install Command-Line Tool…,—,Desktop setup and afc distribution,System,OS · no Mac installer
+RemoveCLI,ArcForge › Remove Command-Line Tool…,—,Uninstall the corresponding package,System,OS · no Mac installer
+InstallSpotlight,ArcForge › Install Spotlight Importer…,—,Explorer preview has no search importer,System,OS · Spotlight only
+RemoveSpotlight,ArcForge › Remove Spotlight Importer…,—,No Spotlight component installed,System,OS · Spotlight only
+Hide,ArcForge › Hide ArcForge (Command-H),—,Taskbar minimize,System,OS · different window scope
+HideOthers,ArcForge › Hide Others (Option-Command-H),—,Windows shell,System,OS · no per-app command
+ShowAll,ArcForge › Show All,—,Windows shell,System,OS · no per-app command
+RecentArchive.Cleared,File › Open Recent › Clear Recent Archives,—,File › Open recent › Clear recent archives,System,I · dynamic
+OpenMountedFolder,File › Archive Folders › No Open Folders,—,File › Archive folders when a mount exists,System,I · dynamic
+ToolbarLabels.Icons,View › Toolbar Icons Only,—,Settings › Toolbar › Icons,Settings,I · preference
+ToolbarLabels.IconsAndText,View › Toolbar Icons and Text,—,Settings › Toolbar › Icons and text,Settings,I · preference
+ToolbarLabels.Text,View › Toolbar Text Only,—,Settings › Toolbar › Text,Settings,I · preference
+FullScreen,View › Enter Full Screen (Control-Command-F),—,"Caption maximize, full-screen image browsing",System,G · no workspace full screen
+ForgetRememberedPassword,Archive › Forget Remembered Password,—,Archive › Forget remembered password with credentials,Protection,I · dynamic
+ForgetAllRememberedPasswords,Archive › Forget All Remembered Passwords…,—,Archive › Forget all remembered passwords with credentials,Protection,I · dynamic
+Minimize,Window › Minimize (Command-M),—,Caption minimize,System,OS · native caption
+Zoom,Window › Zoom,—,Caption maximize or restore,System,OS · native caption
+BringAllToFront,Window › Bring All to Front,—,Switch using taskbar,System,OS · no group raise

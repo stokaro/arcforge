@@ -1,0 +1,60 @@
+# Windows workspace review
+
+[Task #1200](https://github.com/stokaro/arcforge/issues/1200) · [Menu inventory](windows-workspace.csv) · [Real Windows captures](../../screenshots/windows-workspace/README.md) · [Earlier desktop results](../../.research/skills/arcforge-native-ui-ux/references/parity-matrix.md)
+
+## Reading the inventory
+
+The comparison uses the same standard desktop source for AppKit and Windows (25b42686b1fe8688496b5cb67b6feec7f1d0592d, based on 1106d2c4791f419b27187d34ae30fa0b817fdcfe). Start with an editable classic ZIP and an ordinary writable destination. Use the full product feature set for the comparison. The [edition filter](../../crates/ui-egui/src/edition.rs) additionally restricts Store, free and Unpacker commands. A read-only provider, nested source, pending operation, unavailable Shell service, missing credential store, or absent decoder can independently disable a route.
+
+The CSV has one row per static menu route on either desktop, including repeated labels with different scopes. Operation names with a suffix identify parameters or platform services. They are review keys, not a second dispatch table. The contract column joins each row to the precondition and outcome below. Both platforms use the named result unless an OS disposition says otherwise. Cancellation and focus are expected outcomes that still require replay on the named desktop. **I** is source coverage, **V** a cited live observation, **G** a gap and **U** an unverified session. OS rows record platform-specific commands. The historic desktop matrix retains its earlier revision and environment.
+
+Run `python3 scripts/check_windows_workspace_inventory.py` after regenerating the [menu tables](../commands.md). It checks each platform including menu nesting, shortcuts and multiplicity. There are 149 Mac and 132 Windows rows at this revision. The [command tests](../../crates/ui-egui/src/tests/commands.rs) also check the command model and edition availability independently of the CSV.
+
+## Shared command contracts
+
+| Contract | Eligibility and disabled state | Result | Cancellation and return |
+| --- | --- | --- | --- |
+| Open | An idle window that can replace the document | Open the chosen source after any pending-save decision | Cancel keeps the current source, return to its list |
+| Create | Creation enabled, readable inputs and writable destination | Review name, type, preset and password, then create and verify | Cancel preserves inputs, return to the owner |
+| Lifecycle | Save needs dirty editable content, replacement needs a current source | Save commits verified changes, Save As writes a copy, revert reloads, close releases the document | Cancel preserves work and returns to the list |
+| Collection | Collection enabled, inputs needed for create or clear | Collect disk items, consume them through creation or clear the collection | Dismissing review keeps the collection |
+| Edit | Writable member or valid destination, edition and provider allow the operation | Stage the named member change, Direct Mode saves after consent | Escape cancels the draft, keep the current row where valid |
+| Inputs | Editable source and compatible disk inputs | Review additions, updates, freshness or sync differences before staging | Cancel keeps the archive and returns to the list |
+| History | A matching undo or redo step outside Direct Mode | Apply one history step, follow surviving entry IDs | Immediate, editors retain local undo |
+| Selection | Visible entries or a selection, depending on the command | Change visible selection, or copy it to the clipboard | Cancel the filter without changing selection, return to list |
+| Search | The target pane or command catalog is available | Filter the requested pane or dispatch one enabled result | Escape dismisses the inner surface first, return to caller |
+| View | Existing columns, panes or preferences, a document for list operations | Set view, sort direction, visible columns, theme or pane state | Immediate, preserve surviving selection and pane focus |
+| Navigate | Valid target, parent or history step | Enter folder or restore location | No transition if target disappears, list regains focus |
+| Inspect | Supported selection, available reader and bounded preview | Inspect properties, bytes or rendered content | Close child preview and return to the same selection |
+| Extract | Readable source and eligible archive, results or explicit entries | Show plan, review exceptional decisions, write only after approval | Cancel the draft with no writes, retain original selection. Stop during work waits for a report |
+| Job | Activity can open without a running task, Stop requires a cancellable job | Open the log or request cancellation by job ID | Closing Activity leaves work running, return to owner |
+| Tools | Provider-specific test, repair, volume or conversion capability | Run the chosen maintenance job or prepare cleanup | Cancel review before writing, show actual retained outputs after Stop |
+| Export | Available entries in the named scope and a valid target | Write the requested listing or message files | Cancel the picker and return to the archive |
+| Protection | Supported password action or available saved credential | Review the password or forget the named credentials | Cancel before confirmation preserves credentials |
+| Encoding | Available original name evidence, edit support for conversion | Reinterpret in memory or stage explicit conversion | Cancel keeps the old projection and returns to list |
+| Settings | No blocking picker or question | Open the requested page, accepted preferences apply immediately | Escape clears a query first, Back preserves the current document |
+| System | The requested platform service is present. Relocation also requires a movable source | Hand off to the OS, move the archive file or present the specified support command | Cancel system UI returns to the owner, immediate shell commands follow OS focus rules |
+
+## Dynamic, contextual and pointer paths
+
+| Operation and state | Mac route | Windows route | Eligibility, outcome and return | Evidence |
+| --- | --- | --- | --- | --- |
+| RecentArchive.Removed / Cleared | File › Open Recent | File › Open recent or Files › Recent archives | Reopen by native path or remove history only. Dismiss returns to caller | I · [menu](../../crates/ui-egui/src/desktop_menu.rs) |
+| OpenMountedFolder / UnmountArchive | Finder archive folders | Explorer archive folders | Live mount required. Opening or closing a read-only view leaves the archive intact | I · [integration](../automation.md#read-an-archive-as-a-folder-on-windows) |
+| ForgetRememberedPassword / ForgetAllRememberedPasswords | Keychain, Archive or Settings | Credential store, Archive or Settings | Only eligible stored credentials, with native confirmation where required | I · [credential conditions](../../crates/ui-egui/src/desktop_menu.rs) |
+| NewArchiveWith / ExtractWith | Preset menus | File, Archive and Extract arrow | Existing preset and provider support required, review draft before output | I · [preset handling](../../crates/ui-egui/src/preset_use.rs) |
+| ExtractResults | Filter then select matches | Filtered list, Extract results | Exact matches only. Empty or stale results cannot submit. Cancel returns to list | I · [pane tests](../../crates/ui-egui/src/tests/extraction_sheet.rs) |
+| ExtractTo | Destination panel | Files folder menu, pinned destination or Files drop | Valid source and unchanged drag generation. Open the plan without writing | I · [Files and archive commands](../../crates/ui-egui/src/row_menu.rs) |
+| MovePayload | Drag selected rows to another folder | Drag, Ctrl-drag copy | Editable destination, prevent cycles. Escape leaves membership unchanged | I · [move and copy](../../crates/ui-egui/src/moving.rs) |
+| External file drag | Finder | Explorer | Outside the window, use the platform transfer protocol. Replay cancellation and a changed source separately | U · [historical drag evidence](../../screenshots/desktop-workspace/README.md) |
+| OpenWith / OpenWithOther | Application list or chooser | Registered or packaged apps and chooser | Supported working copy only. Cancel returns to selection, external changes require review | I · [open choices](../../crates/ui-egui/src/row_menu.rs) |
+| ShowChecksum / filename evidence | Inspector menus | Inspector menus | Eligible single item. Copy digest or review encoding, no implicit conversion | I · [Inspector commands](../../crates/ui-egui/src/row_menu.rs) |
+| Heading focus | AppKit menu bar | Alt, F10, native popup switching | Return to caller after Escape. Changing groups must not activate a command | V · [two displays](../../screenshots/windows-workspace/menus/replay.json) for pointer switching |
+| NewArchive short and full | Native sheet | Native name and More options | Retain typed options while changing form length | V · [Narrator recap](../../screenshots/windows-workspace/menus/narrator.json) for name and options speech |
+| Three selected photos | Shared selected extraction | Shift+Down twice then Extract 3 files | Read-only preview, Escape returns with selection | V · [first pass](../../screenshots/windows-workspace/field-notes.json) |
+
+## Reproduction and follow-up
+
+Create a new fixture directory with `python3 scripts/windows_workspace_fixtures.py /tmp/field-notes --large`. Keep the existing workspace-demo.zip control. The new scene includes four 2400 × 1800 PNGs, a PDF, text and two already occupied names under Projects. Nested.zip contains an editable child. Collisions.zip puts two basenames in distinct folders. Duplicates.zip repeats the same name with different bytes. Names.zip and Protected.7z use the repository's name evidence and AES header fixtures. Large.zip has 100,000 numbered entries.
+
+The PR author tracks U items on [#1200](https://github.com/stokaro/arcforge/issues/1200). Record Windows 10 and 11 client runs, ARM64, high contrast, large text, live and packaged scaling, Explorer drops, keyboard-only and Narrator archive work, late conflicts, comparative memory and time, and equivalent current Mac and Linux artifacts before closing. A prior client screenshot does not establish a result for a changed route.

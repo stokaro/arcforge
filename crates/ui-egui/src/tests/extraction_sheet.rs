@@ -3544,7 +3544,12 @@ fn windows_pane_changing_a_pin_rechecks_the_plan_and_cancel_keeps_both_destinati
     workspace.run_menu_command(MenuCommand::ExtractTo(next.clone()), &context);
     assert!(workspace.extraction.expanded);
     assert!(workspace.confirmed_selection().is_none());
-    assert!(windows_plan(&mut workspace).contains(&native_path::display(&next.join("one.txt"))));
+    let screen = windows_plan(&mut workspace);
+    assert_eq!(workspace.extraction.target(), next, "{screen}");
+    assert!(
+        screen.contains(&native_path::display(&next.join("one.txt"))),
+        "{screen}"
+    );
     workspace.close_extraction_sheet();
     assert_eq!(workspace.selected_entries, BTreeSet::from([0]));
     for root in [&first, &next] {

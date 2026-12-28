@@ -33,6 +33,40 @@ $report = [ordered]@{
 $app = $null
 $restoreScale = $false
 
+# Only used on the disposable hosted desktop guarded above. Keep the user's
+# configured contrast scheme and always restore the original state.
+Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+public static class WorkspaceDisplay {
+    [StructLayout(LayoutKind.Sequential)]
+    struct Contrast { public uint Size, Flags; public IntPtr Scheme; }
+    [DllImport("user32.dll", SetLastError=true)]
+    static extern bool SystemParametersInfo(uint action, uint size, ref Contrast state, uint update);
+    [DllImport("user32.dll", SetLastError=true)]
+    static extern bool SetWindowPos(IntPtr window, IntPtr order, int x, int y, int width, int height, uint flags);
+    public static void Narrow(IntPtr hwnd) {
+        if (!SetWindowPos(hwnd, IntPtr.Zero, 36, 36, 720, 570, 0x0014))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+    }
+    static Contrast Read() {
+        var state = new Contrast { Size = (uint)Marshal.SizeOf<Contrast>() };
+        if (!SystemParametersInfo(0x0042, state.Size, ref state, 0))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        return state;
+    }
+    public static bool Enabled() { return (Read().Flags & 1u) != 0; }
+    public static void Enable(bool on) {
+        var state = Read();
+        state.Flags = on ? state.Flags | 1u : state.Flags & ~1u;
+        state.Scheme = IntPtr.Zero;
+        if (!SystemParametersInfo(0x0043, state.Size, ref state, 3))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+    }
+}
+'@
+
 function Set-DisplayScale([int]$Percent, [string]$Step) {
     $scaleReport = Join-Path $Output "$Step-scale.json"
     & powershell.exe -NoProfile -File "$PSScriptRoot/probe_windows_motion_scale.ps1" -Report $scaleReport -Percent $Percent | Out-Host
@@ -134,6 +168,48 @@ try {
     if ($restored.after_dpi -ne 96) { throw 'Windows did not restore 100% scaling.' }
     $restoreScale = $false
     Observe-Workspace '03-restored-100' 96
+    if ($scale.target_percent -ne 125 -and ($scale.scale_options -match '^125%')) {
+        $restoreScale = $true
+        $intermediate = Set-DisplayScale 125 '04-125'
+        if ($intermediate.after_dpi -ne 120) { throw 'The 125% change was not applied.' }
+        Observe-Workspace '04-scaled-125' 120
+        $restored = Set-DisplayScale 100 '05-restored'
+        if ($restored.after_dpi -ne 96) { throw 'Windows did not restore 100% after 125%.' }
+        $restoreScale = $false
+        Observe-Workspace '05-restored-100' 96
+    }
+    [WorkspaceDisplay]::Narrow($workspace)
+    $null = Wait-For 'compact window' { ([ArcForgeDesktop]::ClientSize($workspace))[0] -lt 820 }
+    Start-Sleep -Milliseconds 600
+    Observe-Workspace '06-narrow' 96
+    $previous = [WorkspaceDisplay]::Enabled()
+    try {
+        [WorkspaceDisplay]::Enable($true)
+        $null = Wait-For 'Windows contrast theme' { [WorkspaceDisplay]::Enabled() }
+        Start-Sleep -Milliseconds 900
+        Observe-Workspace '07-contrast' 96
+    } finally {
+        [WorkspaceDisplay]::Enable($previous)
+        $null = Wait-For 'original contrast mode' { [WorkspaceDisplay]::Enabled() -eq $previous }
+    }
+    Start-Sleep -Milliseconds 700
+    $null = Select-ArchiveRow $app.Id 'Guide.txt'
+    Send-Chord $app.Id 'F2'
+    $null = Wait-For 'original member name' { (Get-ElementValue (Get-Focused $app.Id)) -ceq 'Guide.txt' }
+    Send-Chord $app.Id 'Ctrl+A'
+    [ArcForgeDesktop]::TypeText($app.Id, 'Trip.txt')
+    $null = Wait-For 'new name in the editor' { (Get-ElementValue (Get-Focused $app.Id)) -ceq 'Trip.txt' }
+    Send-Chord $app.Id 'Enter'
+    $null = Wait-For 'pending change and renamed selection' {
+        (Test-Selected $workspace 'Trip.txt') -and (Find-NamesContaining $workspace '1 pending change')
+    }
+    $report.edit = [ordered]@{}
+    $report.edit.pending = [ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '08-pending.png'))
+    foreach ($pair in @(@('Ctrl+Z', 'Guide.txt'), @('Ctrl+Y', 'Trip.txt'), @('Ctrl+Z', 'Guide.txt'))) {
+        Send-Chord $app.Id $pair[0]
+        $null = Wait-For "selection follows $($pair[0])" { Test-Selected $workspace $pair[1] }
+    }
+    $report.edit.undone = [ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '09-undone.png'))
     if ((Get-FileHash -LiteralPath $archive).Hash -cne $originalHash) {
         throw 'The source ZIP changed during the scale replay.'
     }

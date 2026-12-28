@@ -593,6 +593,95 @@ impl ArchiveWorkspace {
                     {
                         self.extraction.expanded = !expanded;
                     }
+                    if !self.selected_staged.is_empty()
+                        || self
+                            .document
+                            .as_ref()
+                            .is_some_and(|doc| !doc.edits.files().replaced.is_empty())
+                    {
+                        ui.label("Save first to include staged file contents.");
+                    }
+                    ui.separator();
+                    ui.strong("Output preview");
+                    if pane.stale {
+                        ui.label("Choose a scope above to see the new paths.");
+                    } else if let Some(reason) =
+                        self.extraction.input_error(self.archive_selection_count())
+                    {
+                        pane.invalidate();
+                        ui.label(reason);
+                    } else {
+                        pane.poll(self, ui.ctx());
+                        match &pane.plan {
+                            None => {
+                                ui.label("Checking paths…");
+                            }
+                            Some(Err(message)) => {
+                                ui.label(message);
+                                if pane.locked.is_some() {
+                                    action = "Unlock…";
+                                    allowed = true;
+                                } else if ui.button("Check again").clicked() {
+                                    pane.invalidate();
+                                    ui.ctx().request_repaint();
+                                }
+                            }
+                            Some(Ok(plan)) => {
+                                allowed = !plan.paths.is_empty();
+                                ui.label(format!(
+                                    "{} · {}",
+                                    counted(plan.files as u64, "file", "files"),
+                                    format_bytes(plan.bytes)
+                                ));
+                                if plan.folders != 0 {
+                                    ui.label(counted(plan.folders as u64, "folder", "folders"));
+                                }
+                                if plan.paths.is_empty() {
+                                    ui.label("The current layout and filters produce no output.");
+                                }
+                                if plan.conflicts != 0 {
+                                    ui.label(counted(plan.conflicts, "conflict", "conflicts"));
+                                    action = "Review conflicts…";
+                                }
+                                for warning in &plan.warnings {
+                                    ui.label(warning);
+                                }
+                                if plan.paths.len() > 3
+                                    && ui
+                                        .link(if pane.show_all {
+                                            "Show fewer"
+                                        } else {
+                                            "Show all"
+                                        })
+                                        .clicked()
+                                {
+                                    pane.show_all = !pane.show_all;
+                                }
+                                if pane.show_all {
+                                    let row = ui.text_style_height(&egui::TextStyle::Body);
+                                    egui::ScrollArea::vertical()
+                                        .max_height(240.0)
+                                        .id_salt("all-paths")
+                                        .show_rows(ui, row, plan.paths.len(), |ui, range| {
+                                            for path in &plan.paths[range] {
+                                                ui.add(
+                                                    egui::Label::new(path)
+                                                        .truncate()
+                                                        .selectable(true),
+                                                )
+                                                .on_hover_text(path);
+                                            }
+                                        });
+                                } else {
+                                    for path in plan.paths.iter().take(3) {
+                                        ui.add(egui::Label::new(path).wrap().selectable(true));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // Let the first output remain visible while editing the
+                    // policies, even in a short Inspector.
                     if self.extraction.expanded {
                         for policy in [
                             ExtractionPolicy::ExistingFile,
@@ -628,7 +717,9 @@ impl ArchiveWorkspace {
                             && !self.extraction.metadata_review_unavailable
                         {
                             ui.small("Continue to review metadata and permissions.");
-                            action = "Continue…";
+                            if action == "Extract" {
+                                action = "Continue…";
+                            }
                         }
                     } else {
                         let note = self.extraction_summary();
@@ -636,91 +727,14 @@ impl ArchiveWorkspace {
                             ui.label(note);
                         }
                     }
-                    if !self.selected_staged.is_empty()
-                        || self
-                            .document
-                            .as_ref()
-                            .is_some_and(|doc| !doc.edits.files().replaced.is_empty())
-                    {
-                        ui.label("Save first to include staged file contents.");
-                    }
-                    ui.separator();
-                    ui.strong("Output preview");
-                    if pane.stale {
-                        return;
-                    }
-                    if let Some(reason) =
-                        self.extraction.input_error(self.archive_selection_count())
+                    if pane
+                        .target
+                        .as_ref()
+                        .is_some_and(|target| *target != self.pane_target())
                     {
                         pane.invalidate();
-                        ui.label(reason);
-                        return;
-                    }
-                    pane.poll(self, ui.ctx());
-                    match &pane.plan {
-                        None => {
-                            ui.label("Checking paths…");
-                        }
-                        Some(Err(message)) => {
-                            ui.label(message);
-                            if pane.locked.is_some() {
-                                action = "Unlock…";
-                                allowed = true;
-                            } else if ui.button("Check again").clicked() {
-                                pane.invalidate();
-                                ui.ctx().request_repaint();
-                            }
-                        }
-                        Some(Ok(plan)) => {
-                            allowed = !plan.paths.is_empty();
-                            ui.label(format!(
-                                "{} · {}",
-                                counted(plan.files as u64, "file", "files"),
-                                format_bytes(plan.bytes)
-                            ));
-                            if plan.folders != 0 {
-                                ui.label(counted(plan.folders as u64, "folder", "folders"));
-                            }
-                            if plan.paths.is_empty() {
-                                ui.label("The current layout and filters produce no output.");
-                            }
-                            if plan.conflicts != 0 {
-                                ui.label(counted(plan.conflicts, "conflict", "conflicts"));
-                                action = "Review conflicts…";
-                            }
-                            for warning in &plan.warnings {
-                                ui.label(warning);
-                            }
-                            if plan.paths.len() > 3
-                                && ui
-                                    .link(if pane.show_all {
-                                        "Show fewer"
-                                    } else {
-                                        "Show all"
-                                    })
-                                    .clicked()
-                            {
-                                pane.show_all = !pane.show_all;
-                            }
-                            if pane.show_all {
-                                let row = ui.text_style_height(&egui::TextStyle::Body);
-                                egui::ScrollArea::vertical()
-                                    .max_height(240.0)
-                                    .id_salt("all-paths")
-                                    .show_rows(ui, row, plan.paths.len(), |ui, range| {
-                                        for path in &plan.paths[range] {
-                                            ui.add(
-                                                egui::Label::new(path).truncate().selectable(true),
-                                            )
-                                            .on_hover_text(path);
-                                        }
-                                    });
-                            } else {
-                                for path in plan.paths.iter().take(3) {
-                                    ui.add(egui::Label::new(path).wrap().selectable(true));
-                                }
-                            }
-                        }
+                        allowed = false;
+                        ui.ctx().request_repaint();
                     }
                     appearance::reveal_focus(ui);
                 });

@@ -1,5 +1,9 @@
 # Design reference: BetterZip 6 ideas and ArcForge decisions
 
+## Windows workspace decision for #1200
+
+Keep the archive and the effective outputs visible together so a user can compare names before writing. The Windows caption uses the current document and archive query. The strip gives priority to the extraction scope and moves commands to a native popup as space narrows. Keep the same command model behind F10 and Find a command. The Settings page replaces the archive contents temporarily and uses the existing form model. The [workspace review](../verification/windows-workspace.md) distinguishes desktop observations from design targets and records the OS-specific decisions. The [first live replay](../../screenshots/windows-workspace/README.md) shows why a capture must wait for actual image verification.
+
 ## Application and document identity
 
 The [December 20 desktop review](../../screenshots/icons/README.md) compares

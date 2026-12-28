@@ -4,6 +4,14 @@ ArcForge supports ZIP/ZIP64 browsing, reviewed filename interpretation, opt-in r
 
 ## Desktop use
 
+### Windows workspace
+
+Use the caption to search this archive. Files has its own search. At narrow widths the list takes priority over Files, and very narrow windows show the extraction plan on its own. Preview, Info and Hex share the selection. A staged edit adds an Undo and Save strip above the footer. Review deletions lists the removed source entries until the change is undone or saved.
+
+The Windows Extract split button opens a draft in the Inspector. The current folder or filtered results and the whole archive are distinct scopes. The draft can start at the archive parent, at a preset destination or at a folder chosen in Files. Nested archives may need a picker. Browse keeps the layout choices. Create a subfolder controls the wrapper, while Keep folder structure controls paths inside the output. Expand More options to review existing files, folders and metadata. Opening a draft, changing the destination or pressing Escape does not start a write.
+
+A changed selection invalidates a selected draft. A new search invalidates a results draft. Recheck the intended scope before continuing. Disappearing collisions still require an explicit write decision. The writer validates the source and destination again. Activity and the final report describe the actual operation. See the [live evidence](../screenshots/windows-workspace/README.md).
+
 Run `cargo run --locked -p arcforge -- archive.zip`, choose a file through native **Open** (`Ctrl+O` / `Cmd+O`), drop one archive into the workspace, or, on macOS, open it from Finder or the Dock ([below](#opening-files-from-the-system)). The normal Open flow is a system file panel parented to the application window. **Open by Path** remains a deliberate advanced fallback. Native panel selections, startup paths and dropped paths retain OS path bytes independently of display text. Cancelling the picker leaves the current document, selection and preview intact; stale results after another open/close are discarded.
 
 Dropping one recognized archive while an editable archive is open asks whether to **Open Archive** in this window or **Add to Archive** as a file in the open folder. Open uses the usual save prompt for staged edits. Add uses the input review before staging anything. **Cancel** or Escape leaves the current document open. Dropping a folder, a regular file, or several items keeps the normal input review.
