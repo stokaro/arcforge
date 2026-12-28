@@ -5956,6 +5956,64 @@ pub struct ISolidColorBrushFactory_Vtbl {
     ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
+    ISplitView,
+    ISplitView_Vtbl,
+    0x10ae18f7_1666_5897_bbce_1e687e7784a8
+);
+impl ISplitView {
+    pub(crate) fn IsPaneOpen(&self) -> windows_core::Result<bool> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).IsPaneOpen)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub(crate) fn SetIsPaneOpen(&self, value: bool) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetIsPaneOpen)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub(crate) fn SetDisplayMode(&self, value: SplitViewDisplayMode) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetDisplayMode)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+}
+#[repr(C)]
+pub struct ISplitView_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    Content: usize,
+    SetContent: usize,
+    Pane: usize,
+    SetPane: usize,
+    pub IsPaneOpen:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_core::HRESULT,
+    pub SetIsPaneOpen:
+        unsafe extern "system" fn(*mut core::ffi::c_void, bool) -> windows_core::HRESULT,
+    OpenPaneLength: usize,
+    SetOpenPaneLength: usize,
+    CompactPaneLength: usize,
+    SetCompactPaneLength: usize,
+    PanePlacement: usize,
+    SetPanePlacement: usize,
+    DisplayMode: usize,
+    pub SetDisplayMode: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        SplitViewDisplayMode,
+    ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
     ISystemBackdrop,
     ISystemBackdrop_Vtbl,
     0x5aeed5c4_37ac_5852_b73f_1b76ebc3205f
@@ -9064,6 +9122,24 @@ impl windows_core::RuntimeName for SolidColorBrush {
 }
 unsafe impl Send for SolidColorBrush {}
 unsafe impl Sync for SolidColorBrush {}
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct SplitViewDisplayMode(pub i32);
+impl SplitViewDisplayMode {
+    pub const Overlay: Self = Self(0);
+    pub const Inline: Self = Self(1);
+}
+impl windows_core::imp::TypeKind for SplitViewDisplayMode {
+    type TypeKind = windows_core::imp::CopyType;
+}
+impl windows_core::RuntimeType for SplitViewDisplayMode {
+    const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+        b"enum(Microsoft.UI.Xaml.Controls.SplitViewDisplayMode;i4)",
+    );
+    const NAME: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+        b"Microsoft.UI.Xaml.Controls.SplitViewDisplayMode",
+    );
+}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SystemBackdrop(windows_core::IUnknown);

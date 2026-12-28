@@ -35,6 +35,7 @@ pub enum Command {
     Delete,
     Rename,
     Preview,
+    Inspector,
     Back,
     Settings,
     Activity,
@@ -47,6 +48,7 @@ pub enum Command {
 
 pub enum Action {
     DismissPreview,
+    HideInspector,
     Settings(FormEvent),
     Invoke(Command),
     Menu(usize),
@@ -79,7 +81,14 @@ pub struct Rename {
     pub select: usize,
 }
 
+#[derive(PartialEq, Eq)]
+pub struct Inspector {
+    pub title: String,
+    pub properties: String,
+}
+
 pub struct Update {
+    pub inspector: Option<Inspector>,
     pub preview: Option<Preview>,
     pub rename: Option<Rename>,
     pub appearance: MenuAppearance,
@@ -295,7 +304,7 @@ impl Input {
     }
 }
 
-const BUTTONS: [(&str, Command); 14] = [
+const BUTTONS: [(&str, Command); 17] = [
     ("Open", Command::Open),
     ("New", Command::New),
     ("HomeOpen", Command::Open),
@@ -304,6 +313,9 @@ const BUTTONS: [(&str, Command); 14] = [
     ("AddFiles", Command::Add),
     ("Test", Command::Test),
     ("Preview", Command::Preview),
+    ("ItemPreview", Command::Preview),
+    ("Inspector", Command::Inspector),
+    ("CloseInspector", Command::Inspector),
     ("Save", Command::Save),
     ("Delete", Command::Delete),
     ("ByName", Command::SortName),
@@ -323,6 +335,8 @@ struct Session {
     settings: settings::Settings,
     row_menu: row_menu::RowMenu,
     preview: Option<preview::Viewer>,
+    inspector: Option<Inspector>,
+    wide: Option<bool>,
     appearance: Option<MenuAppearance>,
     window: Window,
     shell: IFrameworkElement,
@@ -367,6 +381,8 @@ impl Session {
             owner,
             questions: None,
             preview: None,
+            inspector: None,
+            wide: None,
             settings: settings::Settings::default(),
             row_menu: row_menu::RowMenu::default(),
             appearance: None,
@@ -644,6 +660,46 @@ impl Session {
         Ok(())
     }
 
+    fn update_inspector(&mut self, model: Option<Inspector>) -> Result<()> {
+        let grid: IFrameworkElement = part(&self.shell, "DetailsPane")?;
+        let width = grid.ActualWidth()?;
+        if width <= 0. {
+            return Ok(());
+        }
+        let wide = width >= 850.;
+        let pane = grid.cast::<ISplitView>()?;
+        let resized = self.wide.replace(wide) != Some(wide);
+        if resized {
+            pane.SetDisplayMode(if wide {
+                SplitViewDisplayMode::Inline
+            } else {
+                SplitViewDisplayMode::Overlay
+            })?;
+        }
+        let open = pane.IsPaneOpen()?;
+        // Never start with a light-dismiss overlay covering the list. When
+        // the user closes it by clicking outside, update the menu check too.
+        if model.is_some() && !wide && (resized || (self.inspector.is_some() && !open)) {
+            self.input.send(Action::HideInspector);
+            if open {
+                pane.SetIsPaneOpen(false)?;
+            }
+            self.inspector = None;
+            return Ok(());
+        }
+        if model != self.inspector {
+            if let Some(item) = &model {
+                part::<ITextBlock>(&self.shell, "ItemName")?.SetText(&item.title)?;
+                part::<ITextBlock>(&self.shell, "ItemDetails")?.SetText(&item.properties)?;
+            }
+            self.inspector = model;
+        }
+        if open != self.inspector.is_some() {
+            pane.SetIsPaneOpen(self.inspector.is_some())?;
+        }
+        Ok(())
+    }
+
     fn refresh(&mut self) -> Result<()> {
         let mut actions = self.input.queue.take();
         self.row_menu.poll(&mut actions);
@@ -741,6 +797,7 @@ impl Session {
                 })?;
             }
             for (name, visible) in [
+                ("DetailsPane", show),
                 ("Headings", show && !editing),
                 ("Entries", show),
                 ("Start", !show),
@@ -763,6 +820,9 @@ impl Session {
                 part::<IUIElement>(&self.shell, target)?.Focus(FocusState::Programmatic)?;
             }
             self.show_document = Some(show);
+        }
+        if show && !settings {
+            self.update_inspector(state.inspector)?;
         }
         self.input.syncing.set(true);
         self.update_name(state.rename)?;

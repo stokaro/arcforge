@@ -61,6 +61,12 @@
                     <AppBarButton x:Name="AddFiles" Label="Add files" AccessKey="A">
                         <AppBarButton.Icon><FontIcon Glyph="&#xE8B5;"/></AppBarButton.Icon>
                     </AppBarButton>
+                    <AppBarButton x:Name="Inspector" Label="Inspector" AccessKey="I" ToolTipService.ToolTip="Show or hide the inspector (Ctrl+I)">
+                        <AppBarButton.Icon><FontIcon Glyph="&#xE946;"/></AppBarButton.Icon>
+                        <AppBarButton.KeyboardAccelerators>
+                            <KeyboardAccelerator Key="I" Modifiers="Control"/>
+                        </AppBarButton.KeyboardAccelerators>
+                    </AppBarButton>
                     <AppBarButton x:Name="Preview" Label="Preview" AccessKey="P" ToolTipService.ToolTip="Preview (Space)">
                         <AppBarButton.Icon><FontIcon Glyph="&#xE890;"/></AppBarButton.Icon>
                     </AppBarButton>
@@ -84,50 +90,73 @@
                     <FontIcon FontSize="16" Glyph="&#xE712;"/>
                 </Button>
             </Grid>
-            <Grid x:Name="Headings" Grid.Row="1" Margin="12,4,12,0" ColumnSpacing="8">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="3*"/>
-                    <ColumnDefinition Width="1.5*"/>
-                    <ColumnDefinition Width="2*"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <Button x:Name="ByName" Content="Name" Style="{StaticResource SubtleButtonStyle}"/>
-                <Button x:Name="ByType" Grid.Column="1" Content="Type" Style="{StaticResource SubtleButtonStyle}"/>
-                <Button x:Name="ByDate" Grid.Column="2" Content="Modified" Style="{StaticResource SubtleButtonStyle}"/>
-                <Button x:Name="BySize" Grid.Column="3" Content="Size" HorizontalAlignment="Right" Style="{StaticResource SubtleButtonStyle}"/>
-            </Grid>
-            <TextBox x:Name="EditName" Grid.Row="1" Visibility="Collapsed" Margin="12,4,12,0"
-                     AutomationProperties.Name="New name" PlaceholderText="New name"
-                     AutomationProperties.HelpText="Press Enter to rename or Escape to cancel."/>
-            <ListView x:Name="Entries" Grid.Row="2" Margin="8,0,8,4" SelectionMode="Extended"
-                      AutomationProperties.Name="Archive contents" HorizontalContentAlignment="Stretch">
-                <ListView.ItemContainerStyle>
-                    <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
-                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                        <Setter Property="MinHeight" Value="34"/>
-                        <Setter Property="Padding" Value="0"/>
-                    </Style>
-                </ListView.ItemContainerStyle>
-                <ListView.ItemTemplate>
-                    <DataTemplate>
-                        <Grid Padding="12,4" ColumnSpacing="8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="3*"/>
-                                <ColumnDefinition Width="1.5*"/>
-                                <ColumnDefinition Width="2*"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <FontIcon FontSize="16"/>
-                                <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                            </StackPanel>
-                            <TextBlock Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                            <TextBlock Grid.Column="2" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                            <TextBlock Grid.Column="3" VerticalAlignment="Center" TextAlignment="Right" TextTrimming="CharacterEllipsis"/>
-                        </Grid>
-                    </DataTemplate>
-                </ListView.ItemTemplate>
-            </ListView>
+            <SplitView x:Name="DetailsPane" Grid.Row="1" Grid.RowSpan="2"
+                       PanePlacement="Right" DisplayMode="Inline" OpenPaneLength="268" IsPaneOpen="False">
+                <SplitView.Pane>
+                    <ScrollViewer Padding="16" AutomationProperties.Name="Inspector">
+                        <StackPanel Spacing="16">
+                            <Grid>
+                                <TextBlock Text="Inspector" VerticalAlignment="Center" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                                <Button x:Name="CloseInspector" HorizontalAlignment="Right" AutomationProperties.Name="Close inspector"
+                                        Style="{StaticResource SubtleButtonStyle}"><FontIcon FontSize="14" Glyph="&#xE711;"/></Button>
+                            </Grid>
+                            <TextBlock x:Name="ItemName" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                            <TextBlock x:Name="ItemDetails" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                            <Button x:Name="ItemPreview" Content="Open preview" AutomationProperties.AcceleratorKey="Space"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </SplitView.Pane>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <Grid x:Name="Headings" Grid.Row="0" Margin="12,4,12,0" ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="3*"/>
+                            <ColumnDefinition Width="1.5*"/>
+                            <ColumnDefinition Width="2*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="ByName" Content="Name" Style="{StaticResource SubtleButtonStyle}"/>
+                        <Button x:Name="ByType" Grid.Column="1" Content="Type" Style="{StaticResource SubtleButtonStyle}"/>
+                        <Button x:Name="ByDate" Grid.Column="2" Content="Modified" Style="{StaticResource SubtleButtonStyle}"/>
+                        <Button x:Name="BySize" Grid.Column="3" Content="Size" HorizontalAlignment="Right" Style="{StaticResource SubtleButtonStyle}"/>
+                    </Grid>
+                    <TextBox x:Name="EditName" Grid.Row="0" Visibility="Collapsed" Margin="12,4,12,0"
+                             AutomationProperties.Name="New name" PlaceholderText="New name"
+                             AutomationProperties.HelpText="Press Enter to rename or Escape to cancel."/>
+                    <ListView x:Name="Entries" Grid.Row="1" Margin="8,0,8,4" SelectionMode="Extended"
+                              AutomationProperties.Name="Archive contents" HorizontalContentAlignment="Stretch">
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                <Setter Property="MinHeight" Value="34"/>
+                                <Setter Property="Padding" Value="0"/>
+                            </Style>
+                        </ListView.ItemContainerStyle>
+                        <ListView.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Padding="12,4" ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="3*"/>
+                                        <ColumnDefinition Width="1.5*"/>
+                                        <ColumnDefinition Width="2*"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon FontSize="16"/>
+                                        <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    <TextBlock Grid.Column="2" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    <TextBlock Grid.Column="3" VerticalAlignment="Center" TextAlignment="Right" TextTrimming="CharacterEllipsis"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                </Grid>
+            </SplitView>
             <StackPanel x:Name="Start" Grid.Row="2" Spacing="14" VerticalAlignment="Center" HorizontalAlignment="Center">
                 <FontIcon FontSize="38" Glyph="&#xE8B7;" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
                 <TextBlock Text="ArcForge" Style="{StaticResource TitleTextBlockStyle}" HorizontalAlignment="Center"/>

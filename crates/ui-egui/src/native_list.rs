@@ -291,3 +291,82 @@ impl ArchiveWorkspace {
         self.close_preview_window();
     }
 }
+
+pub struct NativeInspector {
+    pub title: String,
+    pub properties: String,
+}
+
+impl ArchiveWorkspace {
+    /// Read only the current document's prepared totals. A selection can
+    /// contain a folder together with its children, so adding visible
+    /// row sizes would count some bytes twice.
+    pub fn native_inspector(&self) -> Option<NativeInspector> {
+        if !self.show_inspector {
+            return None;
+        }
+        let document = self.document.as_ref()?;
+        let count = self.selection_count();
+        if count > 1 {
+            return Some(NativeInspector {
+                title: format!("{count} items selected"),
+                properties: "Select one item to see its properties.".into(),
+            });
+        }
+        let mut properties = Vec::new();
+        let (title, totals) = if let Some(path) = &self.selected_folder {
+            let folder = document.folders.binary_search(path).ok()?;
+            let totals = document.folder_totals[folder];
+            properties.push(format!("Items  {}", totals.entries));
+            (super::bounded_display(path), totals)
+        } else if let Some(entry) = self.selected.and_then(|id| document.entry(id)) {
+            if document.edits.files().replaced.contains_key(&entry.id) {
+                properties.push("Replacement pending. Details describe the saved file.".into());
+            }
+            let path = entry
+                .name
+                .display
+                .rsplit_once('/')
+                .map_or("Archive root", |(path, _)| path);
+            properties.extend([
+                format!("Path  {}", super::bounded_display(path)),
+                format!(
+                    "Kind  {}",
+                    super::apple_double_view::kind(document, entry)
+                        .map_or_else(|| super::entry_kind(entry), str::to_owned)
+                ),
+                format!("Modified  {}", columns::modified(entry)),
+                format!("Attributes  {}", super::unix_permissions(entry)),
+            ]);
+            (
+                super::bounded_display(&super::display_basename(entry)),
+                super::jobs::FolderTotals::of(entry),
+            )
+        } else if let Some((path, entry)) = self.selected_staged_item(document) {
+            properties.push("Pending addition".into());
+            (
+                super::bounded_display(path),
+                super::jobs::FolderTotals::of(entry),
+            )
+        } else {
+            properties.push(format!("Entries  {}", super::archive_entries(document)));
+            properties.push(format!("Provider  {}", document.properties.provider));
+            ("Archive info".into(), document.totals)
+        };
+        properties.push(format!(
+            "Size  {}",
+            super::total_size(totals.size, totals.size_unknown)
+        ));
+        properties.push(format!("Compressed  {}", super::compressed_total(totals)));
+        if !totals.pending_compression {
+            properties.push(format!(
+                "Ratio  {}",
+                super::known_ratio(totals.known_size(), totals.known_packed())
+            ));
+        }
+        Some(NativeInspector {
+            title,
+            properties: properties.join("\n\n"),
+        })
+    }
+}

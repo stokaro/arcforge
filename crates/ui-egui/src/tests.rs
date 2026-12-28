@@ -17068,3 +17068,30 @@ fn the_native_preview_window_bounds_text_and_hex_and_uses_the_decoded_image() {
     assert!(image.text.is_none());
     assert_eq!(image.image.unwrap().resolution(), [3, 2]);
 }
+
+#[test]
+fn native_list_inspector_tracks_the_selection_and_visibility() {
+    let fixture = Fixture::new(b"unused.txt");
+    let original =
+        stored_zip_entries(&[(b"alpha.txt", b"first file"), (b"beta.txt", b"second file")]);
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.clear_selection();
+    workspace.show_inspector = true;
+    let revision = workspace.native_list_revision();
+    let overview = workspace.native_inspector().unwrap();
+    assert_eq!(overview.title, "Archive info");
+    assert!(overview.properties.contains("Entries  2"));
+    workspace.select_native_rows(revision, std::slice::from_ref(&(0..1)));
+    let item = workspace.native_inspector().unwrap();
+    assert_eq!(item.title, "alpha.txt");
+    assert!(item.properties.contains("10 bytes"));
+    assert!(item.properties.contains("Archive root"));
+    workspace.select_native_rows(revision, std::slice::from_ref(&(0..2)));
+    let group = workspace.native_inspector().unwrap();
+    assert_eq!(group.title, "2 items selected");
+    assert!(!group.properties.contains("alpha.txt"));
+    workspace.dispatch_command(WorkspaceCommand::ToggleInspector, &context);
+    assert!(workspace.native_inspector().is_none());
+}

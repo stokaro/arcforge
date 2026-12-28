@@ -154,3 +154,7 @@ Windows::Graphics::Imaging::BitmapAlphaMode::Premultiplied
 Windows::Storage::Streams::DataWriter::CreateInstance
 Windows::Storage::Streams::IDataWriter::{WriteBytes, DetachBuffer}
 Microsoft::UI::Xaml::IUIElement::add_PreviewKeyDown
+
+// Keep the archive list usable when the Inspector cannot fit beside it.
+Microsoft::UI::Xaml::Controls::ISplitView::{get_IsPaneOpen, put_IsPaneOpen, put_DisplayMode}
+Microsoft::UI::Xaml::Controls::SplitViewDisplayMode::{Inline, Overlay}

@@ -183,6 +183,16 @@ try {
         [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and (Test-Selected $window $entry)
     }
     $details['preview'] = $true
+    if (-not (Find-NamesContaining $window 'Path  Archive root')) {
+        Send-Chord $app.Id 'Ctrl+I'
+    }
+    $null = Wait-For 'properties of the selected entry' {
+        (Find-NamesContaining $window 'Path  Archive root') -and (Find-NamesContaining $window 'Size  48 bytes')
+    }
+    Save-Window $window '05f-inspector'
+    Click-Control $window 'Close inspector'
+    $null = Wait-For 'the list without an Inspector' { -not (Find-NamesContaining $window 'Path  Archive root') }
+    $details['inspector'] = $true
     # Opening another file must not replace the first document. Opening
     # another name for the first file must focus the original window.
     $other = Join-Path $Output 'Field maps.zip'

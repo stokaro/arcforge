@@ -9,7 +9,8 @@ use arcforge_core::settings::Appearance;
 use arcforge_form::{Form, FormEvent};
 use arcforge_platform_windows::MenuAppearance;
 use arcforge_platform_windows::winui::desktop::{
-    self, Action, Bitmap, Command, Controller, Listing, Owner, Preview, Rename, Row, Update,
+    self, Action, Bitmap, Command, Controller, Inspector, Listing, Owner, Preview, Rename, Row,
+    Update,
 };
 use arcforge_ui_egui::{
     ArchiveWorkspace, Column, FormUpdate, FormWindow, MenuEntry, WorkspaceCommand as Work,
@@ -90,6 +91,11 @@ impl View {
         context: &egui::Context,
     ) {
         match action {
+            Action::HideInspector => {
+                if workspace.toolbar_state().inspector_visible {
+                    workspace.dispatch_command(Work::ToggleInspector, context);
+                }
+            }
             Action::DismissPreview => workspace.dismiss_native_preview(),
             Action::Settings(event) => {
                 if event == FormEvent::Closed {
@@ -116,6 +122,7 @@ impl View {
                         Work::ExtractSelected
                     }
                     Command::Extract => Work::ExtractAll,
+                    Command::Inspector => Work::ToggleInspector,
                     Command::Preview => Work::OpenPreviewWindow,
                     Command::Test => Work::TestArchive,
                     Command::Add => Work::AddFiles(UpdateMode::AddReplace),
@@ -218,6 +225,7 @@ impl View {
                 state.can_extract_all || state.can_extract_selected,
             ),
             (Command::Add, state.can_add),
+            (Command::Inspector, state.inspector_has_archive),
             (Command::Preview, state.can_open_preview_window),
             (Command::Test, state.can_test),
             (Command::Delete, state.can_delete),
@@ -247,6 +255,10 @@ impl View {
             groups
         });
         Update {
+            inspector: workspace.native_inspector().map(|inspector| Inspector {
+                title: inspector.title,
+                properties: inspector.properties,
+            }),
             preview: self.preview(workspace),
             rename: workspace.native_rename().map(|(name, select)| Rename {
                 revision: workspace.native_list_revision(),
