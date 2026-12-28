@@ -44,3 +44,34 @@ client could not focus a combo box. The run also exposed insufficient space
 above the footer of the expanded extraction dialog. The later interaction and
 geometry checks cover those cases. These frames do not establish high contrast,
 live scaling, Narrator output or the Windows 11 comparison.
+
+## ArcForge Unpacker on macOS 15 and 26
+
+The [native runs](https://github.com/stokaro/arcforge/actions/runs/52291722309)
+used the same ARM64 development package from merge
+`7d1f64dd609dc59f92b3a4a71fc96df4289d464b` (head `6db5db392`).
+Both hosted displays were 1024 × 768 points at 1×. On each system,
+[the Swift driver](../../scripts/capture_macos_settings_activity.swift)
+recorded 88 steps and no failures. To reproduce, run the two Unpacker
+jobs in [CI](../../.github/workflows/ci.yml). They run the driver with the
+packaged app, an empty output directory and the `unpacker` argument.
+The driver makes Trip Photos.zip, Field Data.rar and a 7-Zip sample
+named Packed Data.zip to exercise content detection.
+
+| macOS 15.8.3 (24H241) | macOS 26.7.3 (25G342) |
+| --- | --- |
+| ![Light startup window with the ArcForge line below the drop target](unpacker-15/01-empty-window-light.png) | ![Dark startup window with the same link](unpacker-26/01-empty-window-dark.png) |
+| ![Help menu in dark mode](unpacker-15/06-menu-help-dark.png) | ![File menu in light mode](unpacker-26/04-menu-file-light.png) |
+| ![RAR refusal in dark mode](unpacker-15/15-rar-refused-dark.png) | ![7-Zip refusal in light mode](unpacker-26/23-seven-zip-refused-light.png) |
+
+The startup frames (1024 × 681 and 1024 × 674) include native chrome.
+The quiet line fits beside the icon on one baseline below the main
+action. It leaves the toolbar and Inspector unchanged. Both appearances
+expose one accessibility link named “ArcForge creates ZIP files. Pro
+opens RAR and 7z. View in App Store”. The menu details (894 × 420 and
+760 × 420) show the enabled creation link over actual archive rows.
+The alert regions (1024 × 716 and 1024 × 709) include system chrome.
+The default action is OK, and the optional store action has a separate
+label. Both identify the detected format even with a misleading extension.
+These runs leave spoken VoiceOver output, high contrast, larger text and
+the availability of the live product page unverified.
