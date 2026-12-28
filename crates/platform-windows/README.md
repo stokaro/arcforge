@@ -45,13 +45,14 @@ and COM interfaces on the same thread.
   monitor work area and move state for fitting each document. The
   [menu replays](../../docs/verification/native-controls.md#windows-application-menu-placement)
   cover the two interfaces.
-- WinUI uses mouse pointers and OLE expects mouse messages. At the start
-  of an outside drag on Windows 11, ask Windows to promote the active
-  contact with [ConvertPrimaryPointerToMouseDrag](https://learn.microsoft.com/en-us/windows/win32/winmsg/winuser/nf-winuser-convertprimarypointertomousedrag).
-  Resolve user32 export 2811 on the source thread after checking the OS
-  and input mode. Windows 10 and ordinary mouse input keep the normal
-  OLE path. Promotion cannot commit a drop or publish any files. Only
-  the OLE release callback selects a receiver.
+- During an OLE drag, WinUI can receive pointer messages while OLE expects
+  mouse messages. Only in mouse-in-pointer mode, the window thread checks
+  its own hidden [capture window](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getcapture)
+  while the OLE loop runs. If a held button is up in both the queue and
+  the physical state for two consecutive ticks, relay the release once
+  to that same capture. Escape or a capture change cancels the relay.
+  The drop target never receives injected input. OLE still negotiates
+  the drop and asks for the contents.
 - The native menu adapter keeps menu command IDs in order on the owner thread.
   The desktop host retains the corresponding command tree until it has applied
   the queued actions. Windows destroys an attached menu with its window.

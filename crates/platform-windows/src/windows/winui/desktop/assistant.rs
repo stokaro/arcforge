@@ -27,6 +27,8 @@ pub(super) struct Panel {
     events: Vec<EventRevoker>,
     rows: Vec<EventRevoker>,
     pending_focus: Option<(u16, UIElement)>,
+    initial_name: Rc<std::cell::Cell<bool>>,
+    confirming_focus: bool,
     pending_selection: Option<(i32, i32)>,
     compact: bool,
     progress: Option<Progress>,
@@ -86,6 +88,8 @@ impl Panel {
             events: Vec::new(),
             rows: Vec::new(),
             pending_focus: None,
+            initial_name: Rc::default(),
+            confirming_focus: false,
             pending_selection: None,
             compact: false,
             progress: None,
@@ -99,6 +103,21 @@ impl Panel {
 
     fn listen(&mut self) -> Result<()> {
         let input = || Local::new(Rc::clone(&self.input));
+        // Background enumeration can replace the initial name box.
+        // Never reclaim focus once the user starts navigating the form.
+        let root = self.shell.cast::<IUIElement>()?;
+        let key = Local::new(Rc::clone(&self.initial_name));
+        self.events.push(root.PreviewKeyDown(move |_, _| {
+            if let Some(waiting) = key.get() {
+                waiting.set(false);
+            }
+        })?);
+        let pointer = Local::new(Rc::clone(&self.initial_name));
+        self.events.push(root.PointerPressed(move |_, _| {
+            if let Some(waiting) = pointer.get() {
+                waiting.set(false);
+            }
+        })?);
         let close = input();
         self.events.push(self.window.Closed(move |_, args| {
             if let Some(input) = close.get() {
@@ -212,11 +231,6 @@ impl Panel {
             // the child first and only reenable the owner if we disabled it.
             self.disabled = unsafe { EnableWindow(self.parent.get() as _, 0) == 0 };
         }
-        // Give WinUI a dispatcher turn to lay out the rows and deliver
-        // their focus events. Enumeration may replace a row before then.
-        if changed || activate {
-            return Ok(());
-        }
         self.finish_focus()
     }
 
@@ -224,21 +238,46 @@ impl Panel {
     /// Keep a single request until WinUI accepts it, then leave the user's
     /// subsequent Tab or mouse navigation alone.
     fn finish_focus(&mut self) -> Result<()> {
-        let Some((_, field)) = &self.pending_focus else {
+        let Some((key, field)) = &self.pending_focus else {
             return Ok(());
         };
+        if self.confirming_focus
+            && (!self.initial_name.get()
+                || self
+                    .input
+                    .active_text
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|(active, _)| active == key))
+        {
+            self.pending_focus = None;
+            self.pending_selection = None;
+            self.confirming_focus = false;
+            return Ok(());
+        }
         if field.cast::<IFrameworkElement>()?.ActualWidth()? <= 0.0
             || !self.owner.foreground()
             || !field.Focus(FocusState::Keyboard)?
         {
             return Ok(());
         }
-        if let Some((start, length)) = self.pending_selection.take()
+        if let Some((start, length)) = self.pending_selection
             && let Ok(editor) = field.cast::<ITextBox>()
         {
             editor.Select(start, length)?;
         }
-        self.pending_focus = None;
+        // Focus() can return true before the queued activation has
+        // finished assigning focus. Confirm it on the next dispatcher turn.
+        #[cfg(feature = "native-capture")]
+        if !self.confirming_focus {
+            eprintln!("archive assistant: requested focus for row {key}");
+        }
+        if self.initial_name.get() && self.pending_selection.is_some() {
+            self.confirming_focus = true;
+        } else {
+            self.pending_focus = None;
+            self.pending_selection = None;
+        }
         Ok(())
     }
 
@@ -250,6 +289,15 @@ impl Panel {
                 || old.page != form.page
                 || old.brief().is_some() != form.brief().is_some()
         });
+        if step {
+            self.initial_name
+                .set(form.brief().is_some() && self.input.accept_files.get());
+        }
+        let ready = self.initial_name.get()
+            && assistant.can_finish
+            && before
+                .and_then(|old| old.assistant.as_ref())
+                .is_some_and(|old| !old.can_finish);
         if before.is_none_or(|old| old.title != form.title) {
             self.window.SetTitle(&form.title)?;
         }
@@ -306,13 +354,18 @@ impl Panel {
                     .SetIsEnabled(enabled && allowed)?;
             }
         }
-        if !step && compact == self.compact && before.and_then(Form::current) == Some(page) {
+        if !step
+            && !ready
+            && compact == self.compact
+            && before.and_then(Form::current) == Some(page)
+        {
             return Ok(());
         }
         let editing = self.input.active_text.take().filter(|_| !step);
         self.compact = compact;
         self.rows.clear();
         let pending = self.pending_focus.take().map(|(key, _)| key);
+        self.confirming_focus = false;
         if step || editing.is_some() {
             self.pending_selection = None;
         }
@@ -332,7 +385,7 @@ impl Panel {
         right.Clear()?;
         let name = assistant.brief.as_ref().map(|brief| brief.focus);
         let restore = self.input.restore.take();
-        let wanted = if step {
+        let wanted = if step || (ready && editing.is_none()) {
             form.brief().and(name)
         } else {
             editing
@@ -341,6 +394,10 @@ impl Panel {
                 .or(restore)
                 .or(pending)
         };
+        #[cfg(feature = "native-capture")]
+        eprintln!(
+            "archive assistant: new rows, page changed={step}, ready={ready}, requested row={wanted:?}"
+        );
         let mut target = &left;
         for row in &page.rows {
             if secondary && name == Some(row.key) {
@@ -365,7 +422,7 @@ impl Panel {
                 // refreshed list must not undo an uncommitted text edit.
                 editor.SetText(&draft.Text()?)?;
                 self.pending_selection = Some((draft.SelectionStart()?, draft.SelectionLength()?));
-            } else if step
+            } else if (step || ready)
                 && Some(*key) == name
                 && let Ok(editor) = field.cast::<ITextBox>()
             {

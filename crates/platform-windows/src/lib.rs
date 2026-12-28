@@ -791,6 +791,39 @@ impl std::fmt::Debug for PasswordReply {
     }
 }
 
+/// XAML can consume the release while OLE is tracking a drag. Wait for
+/// two idle ticks with the button up on the same thread-local capture.
+/// A native release normally ends the modal loop before the second tick.
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, Default)]
+enum DragRelease {
+    #[default]
+    Waiting,
+    Held(isize),
+    Up(isize),
+    Done,
+}
+
+#[cfg(any(windows, test))]
+impl DragRelease {
+    fn sample(&mut self, capture: Option<isize>, down: bool, escape: bool) -> bool {
+        let previous = *self;
+        *self = Self::Done;
+        if escape {
+            return false;
+        }
+        match (previous, capture, down) {
+            (Self::Waiting, Some(window), true) => *self = Self::Held(window),
+            (Self::Waiting, None, true) => *self = Self::Waiting,
+            (Self::Held(old), Some(window), true) if old == window => *self = previous,
+            (Self::Held(old), Some(window), false) if old == window => *self = Self::Up(window),
+            (Self::Up(old), Some(window), false) if old == window => return true,
+            _ => {}
+        }
+        false
+    }
+}
+
 /// The two-column form needs room for the name and password switch at
 /// 150% text size. On a smaller desktop the body scrolls above the buttons.
 #[cfg(any(test, all(windows, feature = "winui")))]
@@ -870,6 +903,46 @@ pub fn ask_password(owner: Option<OwnerWindow>, prompt: &PasswordPrompt<'_>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_confirmed_release_reaches_the_same_ole_capture_once() {
+        let mut drag = DragRelease::default();
+        for _ in 0..5 {
+            assert!(!drag.sample(Some(10), true, false));
+        }
+        assert!(!drag.sample(Some(10), false, false));
+        assert!(drag.sample(Some(10), false, false));
+        assert!(!drag.sample(Some(10), false, false));
+        assert!(!drag.sample(Some(10), true, false));
+        assert!(!drag.sample(Some(10), false, false));
+        assert!(!drag.sample(Some(10), false, false));
+    }
+
+    #[test]
+    fn a_drag_that_missed_the_press_cannot_consume_the_next_one() {
+        let mut drag = DragRelease::default();
+        for down in [false, true, false, false] {
+            assert!(!drag.sample(Some(10), down, false));
+        }
+    }
+
+    #[test]
+    fn escape_lost_capture_or_a_new_press_cannot_finish_a_previous_drag() {
+        for (window, down, escape) in [
+            (Some(10), false, true),
+            (None, false, false),
+            (Some(11), false, false),
+            (Some(10), true, false),
+        ] {
+            let mut drag = DragRelease::default();
+            assert!(!drag.sample(None, true, false));
+            assert!(!drag.sample(Some(10), true, false));
+            assert!(!drag.sample(Some(10), false, false));
+            assert!(!drag.sample(window, down, escape));
+            assert!(!drag.sample(Some(10), false, false));
+            assert!(!drag.sample(Some(10), false, false));
+        }
+    }
 
     #[test]
     fn new_archive_has_room_for_larger_text_on_the_owners_monitor() {
