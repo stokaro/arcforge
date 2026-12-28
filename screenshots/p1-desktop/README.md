@@ -348,3 +348,52 @@ These scenes also passed on [x64](https://github.com/stokaro/arcforge/actions/ru
 The same jobs failed when dragging out to Explorer and checking initial
 focus in New Archive. The access keys were verified on the second opening
 of the unsaved changes dialog. Its first opening logged a failure.
+
+## Archive and extraction forms in WinUI
+
+These native captures include the window frame on a 1024 × 768 desktop
+at 96 DPI. Both jobs ran the debug application at `90f1cd42e` in merge
+`d4406912f67d21859ebaed23a1fc657c5c108dc8`. Use the
+[workspace replay](../../scripts/check_windows_workspace.ps1) with
+Field notes.zip and the separate test folders it creates. No account or
+preexisting destination is needed.
+
+On [Windows Server 2025 x64](https://github.com/stokaro/arcforge/actions/runs/52333760355/job/161859199262)
+24H2 build 26100.34034, run Forms in light appearance. Ctrl+N selects
+only the name before the extension. Enter Trip notes.zip, choose More
+options and then Fewer options. The name survives both changes.
+Escape returns to the archive. Choose Extract and accept the empty
+Field notes Forms destination. Expand the options and limits. Cancel
+leaves this folder empty and the source bytes unchanged.
+
+| Initial page | More options |
+| --- | --- |
+| ![New archive with the name selected](windows-forms/03-new-archive.png) | ![The Files page](windows-forms/04-files.png) |
+| ![Folder and proposed name](windows-forms/05b-extract-simple.png) | ![Limits above the fixed action row](windows-forms/05d-extraction-limits.png) |
+
+[After returning to the short form](windows-forms/05-short-again.png)
+the field selects Trip notes. The native switch labels align with the name
+field. The summary wraps without shifting the action row off the screen.
+
+On [Windows 11 ARM64](https://github.com/stokaro/arcforge/actions/runs/52333760355/job/161859198601)
+25H2 build 26200.10251, run LargeText, Contrast and DarkEdit. The name
+in the archive row grew from 19 to 26 pixels at 150% text size. The
+754 × 512 initial frame left part of Start empty and the password switch
+below the scroll boundary. This prompted the change to initial placement.
+The extraction controls fit above the footer at that size.
+
+| New archive | Extract |
+| --- | --- |
+| ![Initial frame at 150% text](windows-forms/03-large-text.png) | ![Expanded choices at 150% text](windows-forms/05c-large-options.png) |
+
+| Windows high contrast | Dark appearance |
+| --- | --- |
+| ![Selection and field outline in high contrast](windows-forms/04-contrast-form.png) | ![Save prompt on the first attempt](windows-forms/11-unsaved.png) |
+
+The high contrast frame has distinct button outlines and a visible
+selection. In DarkEdit the dialog and caption controls follow the theme.
+Escape and the access key for Don't Save worked without changing the ZIP.
+Both architectures passed the clipboard transfer into Explorer. The ARM64
+Forms run lost focus before Ctrl+N at standard text size. Separate checks
+of creation, conflicts, dragging out and Narrator failed on both machines
+at this revision.
