@@ -56,7 +56,7 @@ $script:target = [IntPtr]::Zero
 $script:dismissed = [Collections.Generic.List[string]]::new()
 
 # Narrator opens its welcome or "Narrator updates" window on its own
-# schedule. Close it and give the foreground back to ArcForge before each
+# schedule. Give the foreground back to ArcForge before each
 # key press; the Speech recap window is opened only by the last press.
 function Clear-NarratorWindows {
     foreach ($process in @(Get-Process -Name Narrator -ErrorAction SilentlyContinue)) {
@@ -68,7 +68,13 @@ function Clear-NarratorWindows {
         ($null -eq $app -or [ArcForgeDesktop]::ProcessOf($foreground) -ne $app.Id) -and
         $caption -match 'Narrator' -and $caption -notmatch 'Speech recap') {
         $script:dismissed.Add("$([ArcForgeDesktop]::ClassOf($foreground)) | $caption")
-        [ArcForgeDesktop]::Close($foreground)
+        # Closing the Home window may exit Narrator entirely. Only the
+        # updates dialog needs to be dismissed before listening.
+        if ($caption -match 'Narrator updates') {
+            [ArcForgeDesktop]::Close($foreground)
+        } else {
+            [ArcForgeDesktop]::Minimize($foreground)
+        }
         Start-Sleep -Milliseconds 400
     }
     if ($script:target -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -ne $script:target) {
@@ -84,6 +90,7 @@ function Clear-NarratorWindows {
 
 function Press([string]$Chord) {
     Clear-NarratorWindows
+    if ($narrator.HasExited) { throw "Narrator stopped before $Chord at stage '$($report.stage)'." }
     Send-Chord $app.Id $Chord
 }
 

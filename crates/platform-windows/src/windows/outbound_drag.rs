@@ -290,6 +290,8 @@ impl ArchiveDrag {
             self.state.pending.take();
             return false;
         }
+        #[cfg(feature = "native-capture")]
+        eprintln!("archive drop: queued an outside drag");
         true
     }
 
@@ -341,6 +343,11 @@ unsafe extern "system" fn window_message(
         }
         START_DRAG => {
             if let Some(job) = state.pending.take() {
+                #[cfg(feature = "native-capture")]
+                eprintln!(
+                    "archive drop: dispatched with button down={}",
+                    primary_down()
+                );
                 if primary_down() {
                     state.active.set(true);
                     state.took_release.set(true);
@@ -450,6 +457,8 @@ impl IDropSource_Impl for Source_Impl {
         } else if primary_down() {
             S_OK
         } else if over_explorer() {
+            #[cfg(feature = "native-capture")]
+            eprintln!("archive drop: released over Explorer");
             self.released.set(Some(Receiver::Explorer));
             DRAGDROP_S_DROP
         } else if self.accepted.get() && !self.over_owner() {
@@ -567,6 +576,8 @@ impl Offer {
                     entries,
                 })
             });
+        #[cfg(feature = "native-capture")]
+        eprintln!("archive drop: supplied descriptors={}", offer.is_some());
         self.virtual_files.get_or_init(|| offer).as_ref()
     }
 

@@ -14,6 +14,8 @@ on:
       - scripts/check_windows_references.ps1
       - scripts/check_windows_monitor_moves.ps1
       - scripts/check_windows_narrator_reading.ps1
+      - scripts/run_windows_native_desktop.ps1
+      - scripts/windows_clipboard_files.ps1
       - scripts/windows_desktop_input.ps1
       - scripts/windows_drop_source.ps1
       - scripts/windows_file_drag_fixture.ps1
@@ -60,7 +62,7 @@ jobs:
       - name: Build the desktop and stage the same runtime as the installer
         id: build
         run: |
-          cargo +1.100.1 build --locked -p arcforge --target $env:TARGET
+          cargo +1.100.1 build --locked -p arcforge --target $env:TARGET --features arcforge-platform-windows/native-capture
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo +1.100.1 xtask winui-runtime --target $env:TARGET --directory "$env:RUNNER_TEMP/package"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -98,7 +100,9 @@ jobs:
         run: ./scripts/check_windows_references.ps1 "$env:RUNNER_TEMP/workspace/references"
       - name: Listen to the selected row and short form with Narrator
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: ./scripts/check_windows_narrator_reading.ps1 "$env:RUNNER_TEMP/package/arcforge.exe" "$env:RUNNER_TEMP/workspace/narrator" -WinUI
+        run: |
+          $env:ARCFORGE_WINUI_APPLICATION = "$env:RUNNER_TEMP/package/arcforge.exe"
+          ./scripts/run_windows_native_desktop.ps1 -Check WinUINarrator -Output "$env:RUNNER_TEMP/workspace/narrator"
       - name: Arrange a second display on the disposable hosted desktop
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         id: displays
