@@ -267,6 +267,49 @@ fn staged_disk_row(path: &str, size: u64) -> ArchiveEntry {
 }
 
 impl PreparedDocument {
+    /// Count each selected record, including same-name siblings, once.
+    /// Folder totals already include staged inputs and replacements.
+    #[cfg(target_os = "macos")]
+    pub(super) fn selected_bytes(
+        &self,
+        entries: &BTreeSet<EntryId>,
+        folders: &BTreeSet<String>,
+        staged: &BTreeSet<String>,
+    ) -> Option<u64> {
+        // A selected folder always ends with '/'. In lexical order its
+        // entire subtree follows it, before the next disjoint selection.
+        let mut roots: Vec<&str> = Vec::with_capacity(folders.len());
+        let mut bytes = 0_u64;
+        for path in folders {
+            if roots.last().is_some_and(|root| path.starts_with(root)) {
+                continue;
+            }
+            let index = self.folders.binary_search(path).ok()?;
+            bytes = bytes.checked_add(self.folder_totals[index].known_size()?)?;
+            roots.push(path);
+        }
+        let covered = |path: &str| {
+            let index = roots.partition_point(|root| *root <= path);
+            index != 0 && path.starts_with(roots[index - 1])
+        };
+        for &id in entries {
+            let entry = self.entry(id)?;
+            if !covered(&entry.name.display) {
+                bytes = bytes.checked_add(displayed_sizes(&self.edits, entry).known_size()?)?;
+            }
+        }
+        for path in staged {
+            if !covered(path) {
+                let index = self
+                    .staged
+                    .binary_search_by(|row| row.name.display.cmp(path))
+                    .ok()?;
+                bytes = bytes.checked_add(self.staged[index].recorded_size()?)?;
+            }
+        }
+        Some(bytes)
+    }
+
     /// Central directory sizes suffice to count a conventionally named
     /// AppleDouble companion. This lookup never opens the companion payload.
     pub fn apple_double_size(&self, path: &str) -> u64 {

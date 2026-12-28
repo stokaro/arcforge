@@ -21,10 +21,11 @@ use objc2_app_kit::{
     NSParagraphStyleAttributeName, NSPopUpButton, NSRectFillUsingOperation, NSScrollView,
     NSSearchField, NSSearchFieldDelegate, NSSearchToolbarItem, NSSplitView, NSSplitViewController,
     NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate, NSTextAlignment,
-    NSTextFieldDelegate, NSTextView, NSTitlebarAccessoryViewController, NSTitlebarSeparatorStyle,
-    NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier,
-    NSToolbarItem, NSToolbarItemGroup, NSToolbarItemGroupControlRepresentation,
-    NSToolbarItemGroupSelectionMode, NSToolbarItemIdentifier, NSToolbarItemVisibilityPriorityHigh,
+    NSTextField, NSTextFieldDelegate, NSTextView, NSTitlebarAccessoryViewController,
+    NSTitlebarSeparatorStyle, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
+    NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
+    NSToolbarItemGroupControlRepresentation, NSToolbarItemGroupSelectionMode,
+    NSToolbarItemIdentifier, NSToolbarItemVisibilityPriorityHigh,
     NSToolbarSidebarTrackingSeparatorItemIdentifier, NSToolbarSpaceItemIdentifier,
     NSToolbarToggleSidebarItemIdentifier, NSView, NSWindow, NSWindowDidBecomeKeyNotification,
     NSWindowOrderingMode, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
@@ -2559,6 +2560,78 @@ pub struct ArchivePathItem {
     pub rgba: Option<Arc<[u8]>>,
 }
 
+// Leave space for the path control's navigation and overflow affordances.
+fn selection_width(available: f64, full: f64, short: f64) -> f64 {
+    let remaining = available - 100.0 - 8.0;
+    if full <= remaining {
+        full
+    } else if short <= remaining {
+        short
+    } else {
+        0.0
+    }
+}
+
+struct SelectionLabel {
+    field: Retained<NSTextField>,
+    previous: RefCell<Option<(usize, Option<String>)>>,
+    full_size: Cell<NSSize>,
+    short_width: Cell<f64>,
+    compact: Cell<bool>,
+}
+
+impl SelectionLabel {
+    fn new(mtm: MainThreadMarker) -> Self {
+        let field = NSTextField::labelWithString(&NSString::new(), mtm);
+        field.setFont(Some(&NSFont::systemFontOfSize(
+            NSFont::smallSystemFontSize(),
+        )));
+        field.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        field.setHidden(true);
+        Self {
+            field,
+            previous: RefCell::default(),
+            full_size: Cell::new(NSSize::new(0.0, 0.0)),
+            short_width: Cell::new(0.0),
+            compact: Cell::new(false),
+        }
+    }
+
+    fn fit(&self, selection: Option<(usize, Option<String>)>, available: f64) -> NSSize {
+        let Some((count, size)) = selection.as_ref() else {
+            self.field.setHidden(true);
+            return NSSize::new(0.0, 0.0);
+        };
+        let short = || NSString::from_str(&format!("{count} selected"));
+        let full = || match size {
+            Some(size) => NSString::from_str(&format!("{count} selected · {size}")),
+            None => short(),
+        };
+        // Measure with the control's system font only when the text changes.
+        // Keep the label out of the key loop and avoid repeated AX changes.
+        if *self.previous.borrow() != selection {
+            self.field.setStringValue(&short());
+            self.short_width
+                .set(self.field.intrinsicContentSize().width.ceil());
+            let title = full();
+            self.field.setStringValue(&title);
+            self.field.setToolTip(Some(&title));
+            self.full_size.set(self.field.intrinsicContentSize());
+            self.compact.set(false);
+        }
+        let full_size = self.full_size.get();
+        let width = selection_width(available, full_size.width.ceil(), self.short_width.get());
+        let compact = width < full_size.width;
+        if width > 0.0 && self.compact.replace(compact) != compact {
+            let text = if compact { short() } else { full() };
+            self.field.setStringValue(&text);
+        }
+        self.previous.replace(selection);
+        self.field.setHidden(width == 0.0);
+        NSSize::new(width, full_size.height.ceil())
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PathIcon {
     Archive,
@@ -3813,6 +3886,7 @@ pub struct NativeShell {
     files_search: Retained<NSSearchField>,
     files_refresh: Retained<NSButton>,
     archive_path: Retained<NSControl>,
+    path_selection: SelectionLabel,
     path_items: RefCell<Vec<ArchivePathItem>>,
     target: Retained<ShellTarget>,
     menu_observer: Retained<DocumentMenuObserver>,
@@ -4112,6 +4186,7 @@ impl NativeShell {
             control
         };
         archive_path.setHidden(true);
+        let path_selection = SelectionLabel::new(mtm);
         // AccessKit answers the WinitView's AXChildren and hit tests from its
         // own tree alone, so VoiceOver never reaches a subview of the content
         // view (#705). Each AppKit control is a sibling of the content view
@@ -4137,6 +4212,11 @@ impl NativeShell {
             );
             below = view;
         }
+        frame_view.addSubview_positioned_relativeTo(
+            &path_selection.field,
+            NSWindowOrderingMode::Above,
+            Some(&archive_path),
+        );
         link_key_views(&window, &render_view, &controls);
         let toolbar = NSToolbar::initWithIdentifier(
             NSToolbar::alloc(mtm),
@@ -4267,6 +4347,7 @@ impl NativeShell {
             files_search,
             files_refresh,
             archive_path,
+            path_selection,
             path_items: RefCell::default(),
             target,
             menu_observer,
@@ -4707,9 +4788,15 @@ impl NativeShell {
     }
 
     /// Shows a virtual path in the archive body's reserved AppKit rectangle.
-    pub fn update_archive_path(&self, bounds: Option<[f64; 4]>, parts: Vec<ArchivePathItem>) {
+    pub fn update_archive_path(
+        &self,
+        bounds: Option<[f64; 4]>,
+        parts: Vec<ArchivePathItem>,
+        selection: Option<(usize, Option<String>)>,
+    ) {
         self.archive_path.setHidden(bounds.is_none());
         let Some([x, y, width, height]) = bounds else {
+            self.path_selection.field.setHidden(true);
             return;
         };
         let rect = self.render_view.bounds();
@@ -4718,11 +4805,27 @@ impl NativeShell {
         } else {
             rect.size.height - y - height
         };
+        let available = (width - 12.0).max(0.0);
+        let size = self.path_selection.fit(selection, available);
+        let mut path_width = available;
+        if size.width > 0.0 {
+            self.place_over_workspace(
+                &self.path_selection.field,
+                NSRect::new(
+                    NSPoint::new(
+                        x + width - 6.0 - size.width,
+                        bottom + ((height - size.height) / 2.0).round(),
+                    ),
+                    size,
+                ),
+            );
+            path_width -= size.width + 8.0;
+        }
         self.place_over_workspace(
             &self.archive_path,
             NSRect::new(
                 NSPoint::new(x + 6.0, bottom),
-                NSSize::new((width - 12.0).max(0.0), height),
+                NSSize::new(path_width, height),
             ),
         );
         let mut previous = self.path_items.borrow_mut();
@@ -6002,6 +6105,7 @@ impl Drop for NativeShell {
         self.files_search.removeFromSuperview();
         self.files_refresh.removeFromSuperview();
         self.archive_path.removeFromSuperview();
+        self.path_selection.field.removeFromSuperview();
         self.inspector_tabs.removeFromSuperview();
         self.inspector_preview.removeFromSuperview();
         self.remove_pdf_preview_control();
@@ -6288,6 +6392,14 @@ mod tests {
     use objc2_foundation::NSUnderlyingErrorKey;
 
     use super::*;
+
+    #[test]
+    fn macos_path_bar_gives_up_size_then_count_before_it_loses_navigation() {
+        assert_eq!(selection_width(520.0, 130.0, 55.0), 130.0);
+        assert_eq!(selection_width(200.0, 130.0, 55.0), 55.0);
+        assert_eq!(selection_width(115.0, 130.0, 55.0), 0.0);
+        assert_eq!(selection_width(0.0, 130.0, 55.0), 0.0);
+    }
 
     #[test]
     fn path_bar_uses_a_square_icon_even_while_the_worker_is_busy() {

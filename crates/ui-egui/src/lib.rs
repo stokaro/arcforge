@@ -151,6 +151,8 @@ mod rename;
 mod row_menu;
 mod save_review;
 mod search_composition;
+#[cfg(target_os = "macos")]
+mod selection_overview;
 mod shell_failure;
 mod side_pane;
 mod status_announcement;
@@ -836,6 +838,15 @@ struct PendingPreview {
     show_hex_after_refresh: Option<bool>,
 }
 
+/// A view filter shares the worker with automatic previews. Keep the
+/// selection's identity across that interruption, never the old result.
+#[cfg(target_os = "macos")]
+struct PendingLayout {
+    ticket: Ticket,
+    visit: bool,
+    preview: Option<(EntryId, egui::Context)>,
+}
+
 pub struct NativeWorkspaceColors {
     pub list_text: egui::Color32,
     pub selected_background: egui::Color32,
@@ -1452,6 +1463,8 @@ pub struct ArchiveWorkspace {
     preview: Option<PreparedPreview>,
     range_preview: Option<range_preview::Page>,
     preview_request: Option<PendingPreview>,
+    #[cfg(target_os = "macos")]
+    pending_layout: Option<PendingLayout>,
     /// The last preview started with a selection and not because the user
     /// asked for it.
     preview_automatic: bool,
@@ -1903,6 +1916,8 @@ impl ArchiveWorkspace {
             transition: None,
             preview: None,
             preview_request: None,
+            #[cfg(target_os = "macos")]
+            pending_layout: None,
             range_preview: None,
             preview_automatic: false,
             save_request: None,
@@ -4676,6 +4691,11 @@ impl ArchiveWorkspace {
         if self.current != Some(reply.ticket) {
             return false;
         }
+        #[cfg(target_os = "macos")]
+        let layout = self
+            .pending_layout
+            .take()
+            .filter(|change| change.ticket == reply.ticket);
         let conversion = self.conversion.running.take();
         let saving = self.saving.take().is_some();
         if saving {
@@ -4962,6 +4982,12 @@ impl ArchiveWorkspace {
                     !query.is_empty(),
                 );
                 self.replace_rows(rows, mode);
+                #[cfg(target_os = "macos")]
+                if mode != self.applied_view_mode
+                    && let Some(document) = &self.document
+                {
+                    self.reveal_keyboard_row = self.keyboard_row_index(document);
+                }
                 self.applied_query = query.clone();
                 self.query = query;
                 self.applied_folder = folder.clone();
@@ -4971,6 +4997,19 @@ impl ArchiveWorkspace {
                 self.applied_list_order = self.list_order;
                 self.applied_expanded_folders = expanded.clone();
                 self.expanded_folders = expanded;
+                #[cfg(target_os = "macos")]
+                if let Some(change) = layout {
+                    if change.visit {
+                        self.history.visit(self.folder.clone());
+                        self.levels.visited();
+                    }
+                    if let Some((entry, context)) = change.preview
+                        && self.selected == Some(entry)
+                        && self.selected_entries.contains(&entry)
+                    {
+                        self.preview_selected(&context);
+                    }
+                }
             }
             Ok(Completed::Preview(preview)) => {
                 if self.selected == Some(preview.preview.entry_id) {
@@ -5775,6 +5814,43 @@ impl ArchiveWorkspace {
             && (self.view_mode != self.applied_view_mode
                 || self.view_mode == ViewMode::Outline
                 || self.list_order != self.applied_list_order);
+        // A disclosed folder isn't necessarily the current location. When
+        // moving to Columns on Mac, show the selected file's parent lane
+        // alongside its ancestors. Keep the physical record and its preview.
+        // Filtered results use the outline, so leave their scope alone.
+        #[cfg(target_os = "macos")]
+        let column_parent = if layout_only
+            && self.view_mode == ViewMode::Columns
+            && self.applied_view_mode != ViewMode::Columns
+            && query.is_empty()
+            && !self.show_changes
+            && let (Some(parent), Some(_)) = self.archive_path_focus()
+        {
+            let folder = format!("{parent}/");
+            let current = self.folder.as_deref().unwrap_or_default();
+            (folder != current
+                && folder.starts_with(current)
+                && document.folders.binary_search(&folder).is_ok())
+            .then_some(folder)
+        } else {
+            None
+        };
+        #[cfg(target_os = "macos")]
+        let interrupted = self
+            .preview_request
+            .filter(|read| {
+                self.current == Some(read.ticket) && read.origin == PreviewOrigin::Selection
+            })
+            .map(|read| (read.entry, context.clone()))
+            .or_else(|| {
+                self.pending_layout
+                    .take()
+                    .filter(|change| self.current == Some(change.ticket))
+                    .and_then(|change| change.preview)
+            });
+        let folder = self.folder.clone();
+        #[cfg(target_os = "macos")]
+        let folder = column_parent.clone().or(folder);
         let keep_column_folder = self.view_mode == ViewMode::Columns
             && self.applied_view_mode == ViewMode::Columns
             && query.is_empty()
@@ -5801,7 +5877,7 @@ impl ArchiveWorkspace {
             Task::Filter {
                 document,
                 query,
-                folder: self.folder.clone(),
+                folder,
                 mode: self.view_mode,
                 expanded: self.expanded_folders.clone(),
                 changed_only: self.show_changes,
@@ -5809,9 +5885,21 @@ impl ArchiveWorkspace {
             }
         };
         self.submit(task, true, "Filtering entries…", context);
+        #[cfg(target_os = "macos")]
+        if layout_only && let Some(ticket) = self.current {
+            self.pending_layout = Some(PendingLayout {
+                ticket,
+                visit: column_parent.is_some(),
+                preview: interrupted,
+            });
+        }
     }
 
     fn restore_filter(&mut self) {
+        #[cfg(target_os = "macos")]
+        {
+            self.pending_layout = None;
+        }
         self.query = self.applied_query.clone();
         self.folder = self.applied_folder.clone();
         self.view_mode = self.applied_view_mode;
@@ -5887,6 +5975,9 @@ impl ArchiveWorkspace {
     fn clear_preview(&mut self) {
         #[cfg(target_os = "macos")]
         {
+            if let Some(change) = &mut self.pending_layout {
+                change.preview = None;
+            }
             self.release_embedded_quick_look();
             self.quick_look_phase = if self.preview_system_requested {
                 quick_look::Phase::Deciding
@@ -10842,7 +10933,10 @@ impl ArchiveWorkspace {
         const ROW_HEIGHT: f32 = 27.0;
         // Two history buttons, the root and folder ellipses, and their gaps.
         const MINIMUM_BREADCRUMB_WIDTH: f32 = 122.0;
+        #[cfg(not(target_os = "macos"))]
         let view = entry_views::caption(self.view_mode);
+        #[cfg(target_os = "macos")]
+        let view = entry_views::caption(self.applied_view_mode);
         let gap = ui.spacing().item_spacing.x;
         let mut trailing_width = navigation_text_width(ui, view);
         let mut show_filter_caption = false;
@@ -11017,6 +11111,30 @@ impl ArchiveWorkspace {
             })
             .collect();
         Some((bounds, parts, leaf))
+    }
+
+    /// Selection next to the Mac path control. Never scan an unbounded
+    /// selection during layout. Large ranges and rows without a trustworthy
+    /// recorded size still get their exact count.
+    #[cfg(target_os = "macos")]
+    pub fn native_archive_selection(&self) -> Option<(usize, Option<String>)> {
+        let document = self.document.as_ref()?;
+        let count = self.selection_count();
+        if count == 0 {
+            return None;
+        }
+        let size = if count <= Self::MAX_SELECTION_SUMMARY {
+            document
+                .selected_bytes(
+                    &self.selected_entries,
+                    &self.selected_folders,
+                    &self.selected_staged,
+                )
+                .map(format_bytes)
+        } else {
+            None
+        };
+        Some((count, size))
     }
 
     /// The same premultiplied RGBA icon as in the file list, when ready.
@@ -12510,6 +12628,11 @@ impl ArchiveWorkspace {
     }
 
     fn inspector_overview(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
+        #[cfg(target_os = "macos")]
+        if self.selection_count() > 1 {
+            self.selection_overview(ui, document);
+            return;
+        }
         // The richer filename and staged-entry controls remain available for
         // a selection. The archive overview uses Preview's quiet property-card
         // grammar instead of a centered form made of loose label/value pairs.

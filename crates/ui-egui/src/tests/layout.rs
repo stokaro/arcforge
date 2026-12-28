@@ -825,6 +825,128 @@ fn side_pane_contents_stay_attached_to_their_window_edges_during_motion() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn macos_overview_summarizes_the_entire_selection() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"Illustrations/Alpine lake.png", b"one"),
+            (b"Illustrations/Blue hour.png", b"second"),
+            (b"Illustrations/First light.png", b"12345"),
+            (b"Other/Notes.txt", b"four"),
+        ]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let document = fixture.document();
+    let mut workspace = ArchiveWorkspace {
+        document: Some(document.clone()),
+        selected: Some(2),
+        ..Default::default()
+    };
+    for id in 0..3 {
+        workspace.mark_row(&RowKey::Entry(id), true);
+    }
+    let paint = |workspace: &mut ArchiveWorkspace| {
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+            ui.set_width(320.0);
+            workspace.inspector_overview(ui, &document);
+        });
+        output.textures_delta.clear();
+        painted_texts(&output)
+    };
+    let overview = paint(&mut workspace);
+    for expected in [
+        "3 Items",
+        "Alpine lake.png",
+        "Blue hour.png",
+        "First light.png",
+        "14 B",
+        "Illustrations",
+    ] {
+        assert!(
+            overview.iter().any(|label| label == expected),
+            "{expected}: {overview:?}"
+        );
+    }
+    workspace.mark_row(&RowKey::Entry(3), true);
+    let mixed = paint(&mut workspace);
+    for expected in ["4 Items", "18 B", "Multiple folders"] {
+        assert!(
+            mixed.iter().any(|label| label == expected),
+            "{expected}: {mixed:?}"
+        );
+    }
+    workspace.clear_selection();
+    let empty = paint(&mut workspace);
+    assert!(empty.iter().any(|label| label == "Archive info"));
+    assert!(!empty.iter().any(|label| label == "4 Items"));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_path_bar_counts_records_but_sums_overlapping_subtrees_only_once() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"A/sub/photo.png", b"one"),
+            (b"A/sub/photo.png", b"two!"),
+            (b"A/notes", b"ok"),
+            (b"AA/photo.png", b"three"),
+        ]),
+    )
+    .unwrap();
+    let mut workspace = ArchiveWorkspace {
+        document: Some(fixture.document()),
+        ..Default::default()
+    };
+    assert_eq!(workspace.native_archive_selection(), None);
+    workspace.mark_row(&RowKey::Entry(0), true);
+    assert_eq!(
+        workspace.native_archive_selection(),
+        Some((1, Some("3 B".into())))
+    );
+    workspace.mark_row(&RowKey::Entry(1), true);
+    assert_eq!(
+        workspace.native_archive_selection(),
+        Some((2, Some("7 B".into())))
+    );
+    workspace.mark_row(&RowKey::Folder("A/sub/".into()), true);
+    workspace.mark_row(&RowKey::Folder("A/".into()), true);
+    workspace.mark_row(&RowKey::Entry(3), true);
+    assert_eq!(
+        workspace.native_archive_selection(),
+        Some((5, Some("14 B".into())))
+    );
+    workspace.mark_row(&RowKey::Entry(92), true);
+    assert_eq!(workspace.native_archive_selection(), Some((6, None)));
+    workspace.clear_selection();
+    assert_eq!(workspace.native_archive_selection(), None);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_path_bar_includes_staged_copies_in_the_displayed_size() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    let size = workspace.document.as_ref().unwrap().entry(0).unwrap().size;
+    workspace.copy_items(vec![RowKey::Entry(0)], "Archive".into(), &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.native_archive_selection(),
+        Some((1, Some(format_bytes(size))))
+    );
+    workspace.mark_row(&RowKey::Entry(0), true);
+    assert_eq!(
+        workspace.native_archive_selection(),
+        Some((2, Some(format_bytes(size * 2))))
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn macos_omits_the_idle_status_strip_but_keeps_actionable_state() {
     let mut workspace = ArchiveWorkspace::default();
     assert!(!workspace.status_bar_visible());

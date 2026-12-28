@@ -1744,9 +1744,13 @@ impl NativeShell {
                             }
                         })
                         .collect();
-                    shell.update_archive_path(Some(bounds), parts);
+                    shell.update_archive_path(
+                        Some(bounds),
+                        parts,
+                        workspace.native_archive_selection(),
+                    );
                 } else {
-                    shell.update_archive_path(None, Vec::new());
+                    shell.update_archive_path(None, Vec::new(), None);
                 }
                 let zoom = context.zoom_factor().max(0.01);
                 let files_controls =

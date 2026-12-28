@@ -1,0 +1,189 @@
+//! A bounded sample of the selected records for the Mac Overview page.
+
+use super::*;
+
+const SHOW: usize = 4;
+const SIDE: f32 = 48.0;
+
+struct Item<'a> {
+    path: &'a str,
+    kind: String,
+    size: Option<u64>,
+    directory: bool,
+    picture: Option<&'a ArchiveEntry>,
+}
+
+impl Item<'_> {
+    fn parent(&self) -> &str {
+        self.path
+            .trim_end_matches('/')
+            .rsplit_once('/')
+            .map_or("", |(folder, _)| folder)
+    }
+}
+
+impl ArchiveWorkspace {
+    pub(super) const MAX_SELECTION_SUMMARY: usize = 512;
+    fn selection_items<'a>(
+        &'a self,
+        document: &'a PreparedDocument,
+    ) -> impl Iterator<Item = Item<'a>> + 'a {
+        let folders = self.selected_folders.iter().filter_map(|path| {
+            let index = document.folders.binary_search(path).ok()?;
+            Some(Item {
+                path,
+                kind: "Folder".into(),
+                size: document.folder_totals[index].known_size(),
+                directory: true,
+                picture: None,
+            })
+        });
+        let saved = self.selected_entries.iter().filter_map(|id| {
+            let entry = document.entry(*id)?;
+            let replacement = document.edits.files().replaced.get(id);
+            Some(Item {
+                path: &entry.name.display,
+                kind: entry_kind(entry),
+                size: replacement
+                    .map(|input| input.size)
+                    .or_else(|| entry.recorded_size()),
+                directory: entry.is_directory,
+                picture: replacement.is_none().then_some(entry),
+            })
+        });
+        let staged = self.selected_staged.iter().filter_map(|path| {
+            let index = document
+                .staged
+                .binary_search_by(|row| row.name.display.cmp(path))
+                .ok()?;
+            let entry = &document.staged[index];
+            Some(Item {
+                path,
+                kind: entry_kind(entry),
+                size: entry.recorded_size(),
+                directory: entry.is_directory,
+                picture: None,
+            })
+        });
+        folders.chain(saved).chain(staged)
+    }
+
+    pub(super) fn selection_overview(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
+        let count = self.selection_count();
+        centered_heading(ui, &format!("{count} Items"));
+        ui.add_space(16.0);
+        // Keep the summary and path bar on the same budget. Never infer
+        // a common folder or type from just the first few records.
+        let mut items =
+            self.selection_items(document)
+                .take(if count <= Self::MAX_SELECTION_SUMMARY {
+                    count
+                } else {
+                    SHOW
+                });
+        let Some(first) = items.next() else { return };
+        let mut kind = Some(first.kind.clone());
+        let mut parent = Some(first.parent().to_owned());
+        let mut examples = Vec::with_capacity(SHOW);
+        for item in std::iter::once(first).chain(items) {
+            kind = kind.filter(|kind| *kind == item.kind);
+            parent = parent.filter(|parent| *parent == item.parent());
+            if examples.len() < SHOW {
+                examples.push((
+                    bounded_display(
+                        item.path
+                            .trim_end_matches('/')
+                            .rsplit('/')
+                            .next()
+                            .unwrap_or_default(),
+                    ),
+                    item.size,
+                    item.directory,
+                    item.picture.map(|entry| entry.id),
+                ));
+            }
+        }
+
+        if count <= Self::MAX_SELECTION_SUMMARY
+            && let Some(common) = parent.as_ref().filter(|path| !path.is_empty())
+        {
+            ui.vertical_centered(|ui| {
+                ui.add(
+                    egui::Label::new(egui::RichText::new(bounded_display(common)).weak())
+                        .truncate(),
+                );
+            });
+            ui.add_space(16.0);
+        }
+        // The icon grid owns the same worker while visible. Use only its
+        // cached images there, leaving its pending requests in order.
+        let grid = self.applied_view_mode == ViewMode::Icons;
+        let queue = !grid && examples.iter().any(|item| item.3.is_some());
+        if queue {
+            if self.thumbnails.is_none() {
+                self.thumbnails = thumbnails::Thumbnails::start(ui.ctx());
+            }
+            if let Some(cache) = &mut self.thumbnails {
+                cache.begin(document, SIDE, ui.ctx().pixels_per_point());
+            }
+        }
+        let shown = examples.len();
+        for (name, size, directory, entry) in examples {
+            ui.horizontal(|ui| {
+                if ui.available_width() >= 128.0 {
+                    let rect = ui.allocate_space(egui::Vec2::splat(SIDE)).1;
+                    let painted = entry
+                        .filter(|id| !password_prompt::locked(document, *id))
+                        .and_then(|id| document.entry(id))
+                        .zip(self.thumbnails.as_mut())
+                        .is_some_and(|(entry, cache)| {
+                            (!grid || cache.contains(document, entry.id))
+                                && cache.paint(ui, rect, document, entry)
+                        });
+                    if !painted {
+                        paint_file_type_icon(
+                            &mut self.file_icons,
+                            ui,
+                            rect,
+                            (!directory).then_some(name.as_str()),
+                            None,
+                            false,
+                            ui.visuals().text_color(),
+                        );
+                    }
+                }
+                ui.vertical(|ui| {
+                    ui.add(egui::Label::new(name).truncate());
+                    ui.weak(
+                        size.map(format_bytes)
+                            .unwrap_or_else(|| "Size unknown".into()),
+                    );
+                });
+            });
+            ui.add_space(6.0);
+        }
+        if queue && let Some(cache) = &mut self.thumbnails {
+            cache.finish();
+        }
+        if count > shown {
+            ui.weak(format!("{} more", count - shown));
+        }
+        ui.add_space(14.0);
+        if count <= Self::MAX_SELECTION_SUMMARY {
+            let bytes = self.native_archive_selection().and_then(|(_, size)| size);
+            let folder = match parent.as_deref() {
+                None => "Multiple folders".to_owned(),
+                Some("") => "Archive root".to_owned(),
+                Some(path) => bounded_display(path),
+            };
+            macos_inspector_card(
+                ui,
+                &[
+                    ("Kind", kind.unwrap_or_else(|| "Multiple kinds".into())),
+                    ("Size", bytes.unwrap_or_else(|| "Unknown".into())),
+                    ("In folder", folder),
+                ],
+            );
+        }
+    }
+}
