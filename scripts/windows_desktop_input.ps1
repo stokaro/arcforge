@@ -375,6 +375,30 @@ public static class ArcForgeDesktop
             throw new InvalidOperationException("The window is not in the foreground under the pointer.");
     }
 
+    public static void PlaceWindows(IntPtr app, IntPtr folder, int width, int height)
+    {
+        if (ClassOf(folder) != "CabinetWClass" ||
+            !SetWindowPos(folder, IntPtr.Zero, width / 3, 10, width * 2 / 3 - 10, height - 90, 0x0040) ||
+            !SetWindowPos(app, IntPtr.Zero, 10, 10, width * 3 / 5, height - 90, 0x0040))
+            throw new InvalidOperationException("Could not place the two windows.");
+        Thread.Sleep(650);
+    }
+
+    public static void BeginRowDrag(IntPtr app, int x, int y, IntPtr folder, int endX, int endY)
+    {
+        MovePointer(x, y);
+        RequirePointerWindow(app, x, y, true);
+        Button(0x0002);
+        try {
+            Thread.Sleep(80);
+            for (int step = 1; step <= 12; step++)
+                MovePointer(x + (endX - x) * step / 12, y + (endY - y) * step / 12);
+            if (GetAncestor(WindowFromPoint(new Point(endX, endY)), 2) != folder)
+                throw new InvalidOperationException("The selected File Explorer folder did not receive the drag.");
+        }
+        catch { Button(0x0004); throw; }
+    }
+
     public static void DragWithin(IntPtr hwnd, int x, int y, int endX, int endY, bool copy)
     {
         MovePointer(x, y);

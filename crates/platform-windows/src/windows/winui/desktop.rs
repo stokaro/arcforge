@@ -57,6 +57,7 @@ pub enum Command {
 pub enum Action {
     DropFiles(u64, Vec<std::path::PathBuf>),
     DropFailed,
+    DragRows(u64, Vec<usize>),
     DismissPreview,
     HideInspector,
     Settings(FormEvent),
@@ -313,6 +314,36 @@ impl Input {
             ranges.sort_by_key(|range| range.start);
             self.send(Action::Select(rows.revision, ranges));
         }
+        Ok(())
+    }
+
+    fn drag(&self, args: &DragItemsStartingEventArgs) -> Result<()> {
+        // WinUI recognized a row gesture. Cancel its automatic data package
+        // before reporting indices. The OLE source controls when files can
+        // be promised, written and released to the receiving application.
+        args.SetCancel(true)?;
+        if self.syncing.get() {
+            return Ok(());
+        }
+        let listing = self.listing.borrow();
+        let Some(rows) = listing.as_ref() else {
+            return Ok(());
+        };
+        let items = args.Items()?;
+        let count = items.Size()?;
+        if count == 0 || count as usize > rows.count {
+            return Ok(());
+        }
+        let mut indices = Vec::new();
+        for index in 0..count {
+            let item = items.GetAt(index)?.cast::<IPropertyValue>()?.GetInt32()?;
+            let Ok(item) = usize::try_from(item) else {
+                return Ok(());
+            };
+            indices.push(item);
+        }
+        indices.sort_unstable();
+        self.send(Action::DragRows(rows.revision, indices));
         Ok(())
     }
 
@@ -652,6 +683,16 @@ impl Session {
             }
         })?);
         let list: IListViewBase = part(shell, "Entries")?;
+        let input = local();
+        events.push(list.DragItemsStarting(move |_, args| {
+            if let Some(args) = args.as_ref() {
+                if let Some(input) = input.get() {
+                    let _ = input.drag(args);
+                } else {
+                    let _ = args.SetCancel(true);
+                }
+            }
+        })?);
         let input = local();
         events.push(list.ContainerContentChanging(move |_, args| {
             if let Some(input) = input.get()

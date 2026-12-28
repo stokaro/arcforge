@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output,
-    [ValidateSet('Menu', 'Forms', 'Preview', 'Drop', 'Documents', 'Settings', 'Edit', 'Create', 'Contrast', 'Fallback', 'Unlock', 'DarkEdit')]
+    [ValidateSet('Menu', 'Forms', 'Preview', 'Drop', 'DragOut', 'Documents', 'Settings', 'Edit', 'Create', 'Contrast', 'Fallback', 'Unlock', 'DarkEdit')]
     [string]$Scene = 'Menu'
 )
 . "$PSScriptRoot/windows_desktop_input.ps1"
@@ -301,7 +301,7 @@ try {
         if (Get-ChildItem -Force -LiteralPath $destination) { throw 'Cancel wrote to the extraction folder.' }
         [IO.Directory]::Delete($destination)
     }
-    if ($Scene -in @('Preview', 'Drop', 'Documents', 'Settings', 'Edit', 'DarkEdit')) {
+    if ($Scene -in @('Preview', 'Drop', 'DragOut', 'Documents', 'Settings', 'Edit', 'DarkEdit')) {
         $entry = Wait-For 'the Agenda row' {
             Find-NamesContaining $window 'Agenda.txt,' | Select-Object -First 1
         }
@@ -352,6 +352,49 @@ try {
             throw 'A file changed before the drop was accepted.'
         }
         $details['externalDropCanceled'] = $true
+    }
+    if ($Scene -eq 'DragOut') {
+        # Only the disposable empty folder is a valid drop target. A hover
+        # and a canceled drag must not publish files there.
+        $folder = (New-Item -ItemType Directory -Path "$Output/Delivered").FullName
+        $explorer = New-Object -ComObject Shell.Application
+        $explorer.Open($folder)
+        $target = Wait-For 'a new empty File Explorer folder' {
+            foreach ($item in $explorer.Windows()) {
+                try { if ($item.Document.Folder.Self.Path -eq $folder) { return [IntPtr]$item.HWND } } catch {}
+            }
+        }
+        try {
+            $screen = [ArcForgeDesktop]::Screen()
+            [ArcForgeDesktop]::PlaceWindows($window, $target, $screen[0], $screen[1])
+            $null = Wait-For 'the source with the keyboard' {
+                [void][ArcForgeDesktop]::SetForegroundWindow($window)
+                [ArcForgeDesktop]::GetForegroundWindow() -eq $window
+            }
+            $file = Join-Path $folder 'Agenda.txt'
+            foreach ($cancel in $true, $false) {
+                $bounds = (Find-Named $window $entry).Current.BoundingRectangle
+                $x = [int]($bounds.Left + 54)
+                $y = [int]($bounds.Top + $bounds.Height / 2)
+                $toX = $screen[0] - 94
+                $toY = [int]($screen[1] / 2)
+                [ArcForgeDesktop]::BeginRowDrag($window, $x, $y, $target, $toX, $toY)
+                try {
+                    Start-Sleep -Milliseconds 950
+                    if (Test-Path -LiteralPath $file) { throw 'Hover wrote the entry to the destination.' }
+                    if ($cancel) { Send-Chord $app.Id 'Escape' }
+                } finally { [ArcForgeDesktop]::Button(0x0004) }
+                if ($cancel) {
+                    Start-Sleep -Milliseconds 650
+                    if (Test-Path -LiteralPath $file) { throw 'Cancel published a file.' }
+                }
+            }
+            $null = Wait-For 'the dropped entry in File Explorer' {
+                (Test-Path -LiteralPath $file) -and [IO.File]::ReadAllText($file) -ceq "Review the meeting notes and field observations."
+            } 30
+            if (@(Get-ChildItem -LiteralPath $folder -File).Count -ne 1) { throw 'Unexpected files in the destination.' }
+            $details['deferredCopy'] = $true
+        } finally { [ArcForgeDesktop]::Close($target) }
     }
     if ($Scene -eq 'Documents') {
         # Opening another file must not replace the first document. Opening

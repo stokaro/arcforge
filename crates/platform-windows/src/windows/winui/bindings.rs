@@ -1740,6 +1740,94 @@ impl<
 }
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DragItemsStartingEventArgs(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    DragItemsStartingEventArgs,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+impl windows_core::RuntimeType for DragItemsStartingEventArgs {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IDragItemsStartingEventArgs>();
+}
+unsafe impl windows_core::Interface for DragItemsStartingEventArgs {
+    type Vtable = <IDragItemsStartingEventArgs as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IDragItemsStartingEventArgs as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl core::ops::Deref for DragItemsStartingEventArgs {
+    type Target = IDragItemsStartingEventArgs;
+    fn deref(&self) -> &Self::Target {
+        unsafe { core::mem::transmute(self) }
+    }
+}
+impl windows_core::RuntimeName for DragItemsStartingEventArgs {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Controls.DragItemsStartingEventArgs";
+}
+unsafe impl Send for DragItemsStartingEventArgs {}
+unsafe impl Sync for DragItemsStartingEventArgs {}
+windows_core::imp::define_interface!(
+    DragItemsStartingEventHandler,
+    DragItemsStartingEventHandler_Vtbl,
+    0x55532800_7617_5d67_80bf_b98c0a41b9d6
+);
+impl windows_core::RuntimeType for DragItemsStartingEventHandler {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_interface::<Self>();
+}
+#[repr(C)]
+pub struct DragItemsStartingEventHandler_Vtbl {
+    base__: windows_core::IUnknown_Vtbl,
+    Invoke: unsafe extern "system" fn(
+        this: *mut core::ffi::c_void,
+        sender: *mut core::ffi::c_void,
+        e: *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+}
+struct DragItemsStartingEventHandlerBox<
+    F: Fn(
+            windows_core::Ref<windows_core::IInspectable>,
+            windows_core::Ref<DragItemsStartingEventArgs>,
+        ) + Send
+        + Sync
+        + 'static,
+>(core::marker::PhantomData<(fn() -> F,)>);
+impl<
+    F: Fn(
+            windows_core::Ref<windows_core::IInspectable>,
+            windows_core::Ref<DragItemsStartingEventArgs>,
+        ) + Send
+        + Sync
+        + 'static,
+> DragItemsStartingEventHandlerBox<F>
+{
+    const VTABLE: DragItemsStartingEventHandler_Vtbl = DragItemsStartingEventHandler_Vtbl {
+        base__: windows_core::IUnknown_Vtbl {
+            QueryInterface:
+                windows_core::imp::DelegateBox::<DragItemsStartingEventHandler, F>::QueryInterface,
+            AddRef: windows_core::imp::DelegateBox::<DragItemsStartingEventHandler, F>::AddRef,
+            Release: windows_core::imp::DelegateBox::<DragItemsStartingEventHandler, F>::Release,
+        },
+        Invoke: Self::Invoke,
+    };
+    unsafe extern "system" fn Invoke(
+        this: *mut core::ffi::c_void,
+        sender: *mut core::ffi::c_void,
+        e: *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT {
+        unsafe {
+            let this = &*(this as *mut *mut core::ffi::c_void
+                as *mut windows_core::imp::DelegateBox<DragItemsStartingEventHandler, F>);
+            (this.invoke)(
+                core::mem::transmute_copy(&sender),
+                core::mem::transmute_copy(&e),
+            );
+            windows_core::HRESULT(0)
+        }
+    }
+}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DragOperationDeferral(windows_core::IUnknown);
 windows_core::imp::interface_hierarchy!(
     DragOperationDeferral,
@@ -4253,6 +4341,44 @@ pub struct IDragEventArgs_Vtbl {
     ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
+    IDragItemsStartingEventArgs,
+    IDragItemsStartingEventArgs_Vtbl,
+    0xa6938886_20df_558e_ac74_bb5b7f2f7e90
+);
+impl IDragItemsStartingEventArgs {
+    pub(crate) fn SetCancel(&self, value: bool) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetCancel)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub(crate) fn Items(
+        &self,
+    ) -> windows_core::Result<windows_collections::IVector<windows_core::IInspectable>> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Items)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+}
+#[repr(C)]
+pub struct IDragItemsStartingEventArgs_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    Cancel: usize,
+    pub SetCancel: unsafe extern "system" fn(*mut core::ffi::c_void, bool) -> windows_core::HRESULT,
+    pub Items: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
     IDragOperationDeferral,
     IDragOperationDeferral_Vtbl,
     0x462c1880_fc6a_5035_8abf_564bacb78158
@@ -5156,6 +5282,40 @@ impl IListViewBase {
             .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
+    pub(crate) fn DragItemsStarting<F>(
+        &self,
+        handler: F,
+    ) -> windows_core::Result<windows_core::EventRevoker>
+    where
+        F: Fn(
+                windows_core::Ref<windows_core::IInspectable>,
+                windows_core::Ref<DragItemsStartingEventArgs>,
+            ) + Send
+            + Sync
+            + 'static,
+    {
+        let handler: DragItemsStartingEventHandler = {
+            let com = windows_core::imp::DelegateBox::<DragItemsStartingEventHandler, F>::new(
+                &DragItemsStartingEventHandlerBox::<F>::VTABLE,
+                handler,
+            );
+            unsafe { core::mem::transmute(windows_core::imp::box_new(com)) }
+        };
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            let token__ = (windows_core::Interface::vtable(self).DragItemsStarting)(
+                windows_core::Interface::as_raw(self),
+                windows_core::Interface::as_raw(&handler),
+                &mut result__,
+            )
+            .map(|| result__)?;
+            Ok(windows_core::EventRevoker::new(
+                self.clone(),
+                token__,
+                windows_core::Interface::vtable(self).RemoveDragItemsStarting,
+            ))
+        }
+    }
     pub(crate) fn ContainerContentChanging<F>(
         &self,
         handler: F,
@@ -5255,8 +5415,13 @@ pub struct IListViewBase_Vtbl {
     SetSingleSelectionFollowsFocus: usize,
     ItemClick: usize,
     RemoveItemClick: usize,
-    DragItemsStarting: usize,
-    RemoveDragItemsStarting: usize,
+    pub DragItemsStarting: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut i64,
+    ) -> windows_core::HRESULT,
+    pub RemoveDragItemsStarting:
+        unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
     DragItemsCompleted: usize,
     RemoveDragItemsCompleted: usize,
     pub ContainerContentChanging: unsafe extern "system" fn(

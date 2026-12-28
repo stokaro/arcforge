@@ -94,6 +94,7 @@ struct View {
     activate_assistant: bool,
     extraction: crate::windows_extract_panel::Presentation,
     compatibility_extraction: bool,
+    row_drag: Option<(u64, Vec<usize>)>,
     revision: Option<u64>,
     menu: Vec<MenuEntry>,
     closing: bool,
@@ -147,6 +148,7 @@ impl View {
             Action::EndRename(revision, name) => {
                 workspace.answer_native_rename(revision, name, context)
             }
+            Action::DragRows(revision, indices) => self.row_drag = Some((revision, indices)),
             Action::DropFiles(revision, paths) => {
                 workspace.receive_native_drop(revision, paths, context)
             }
@@ -236,6 +238,10 @@ impl View {
         }
         workspace.service_document(context, owner.foreground());
         workspace.resume_disk_drop(context);
+        if !owner.foreground() || assistant.is_some() {
+            self.row_drag = None;
+        }
+        shell.poll_winui_drag(workspace, context, &mut self.row_drag);
         forms.service_with(workspace, owner, context, |window, update| {
             let target = match window {
                 FormWindow::Settings => &mut self.settings,

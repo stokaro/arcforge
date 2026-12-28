@@ -129,6 +129,42 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Hand a native list gesture to the existing deferred-copy path. Use
+    /// exactly the rows reported by the gesture, even when a selection
+    /// notification is still in the queue. No extraction starts here.
+    pub fn begin_native_row_drag(
+        &mut self,
+        revision: u64,
+        indices: &[usize],
+        context: &egui::Context,
+    ) -> bool {
+        egui::DragAndDrop::clear_payload(context);
+        let Some(&first) = indices.first() else {
+            return false;
+        };
+        if !self.accepts_list_input(revision)
+            || !self.can_begin_archive_drag()
+            || indices
+                .last()
+                .is_some_and(|&index| index >= self.rows.len())
+            || indices.windows(2).any(|pair| pair[0] >= pair[1])
+        {
+            return false;
+        }
+        let Some(document) = self.document.clone() else {
+            return false;
+        };
+        self.select_row(first, egui::Modifiers::NONE);
+        for &index in &indices[1..] {
+            self.mark_row(&row_key(&document, self.rows[index]), true);
+        }
+        let Some(payload) = self.drag_payload(&row_key(&document, self.rows[first]), first) else {
+            return false;
+        };
+        egui::DragAndDrop::set_payload(context, payload);
+        true
+    }
+
     /// Keep a group when the menu targets a selected row. A recycled list
     /// container must never apply a command to its successor.
     pub fn request_native_row_menu(&mut self, revision: u64, index: usize) {

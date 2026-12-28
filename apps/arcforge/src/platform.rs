@@ -1818,116 +1818,7 @@ impl NativeShell {
             }
         }
         #[cfg(windows)]
-        if let Some(drag) = &self.archive_drag {
-            drag.poll_transfer();
-        }
-        #[cfg(windows)]
-        if let Some(drag) = &self.archive_drag
-            && workspace.has_native_archive_drag_payload(context)
-        {
-            use arcforge_platform_windows::{
-                DropCompletion, PreparedDrop, VirtualContent, VirtualFile,
-            };
-            if drag.wants_outside_drag()
-                && let Some((request, work)) = workspace.prepare_windows_archive_drag(context)
-            {
-                use arcforge_ui_egui::DropOutcome;
-                let arcforge_ui_egui::WindowsArchiveDragRequest {
-                    describe,
-                    stage,
-                    open,
-                    explorer_copies,
-                    cancel,
-                    stopped,
-                    writing,
-                    complete,
-                } = request;
-                let repaint = context.clone();
-                // One receiver takes the drop, so only one side runs `open`.
-                let open = std::sync::Arc::new(std::sync::Mutex::new(Some(open)));
-                let for_app = std::sync::Arc::clone(&open);
-                fn take<T>(slot: &std::sync::Mutex<Option<T>>) -> Result<T, String> {
-                    slot.lock()
-                        .ok()
-                        .and_then(|mut slot| slot.take())
-                        .ok_or_else(|| "The dropped files were already written".to_owned())
-                }
-                if drag.queue(
-                    (
-                        move || {
-                            if !explorer_copies {
-                                return stage().map(|drop| {
-                                    PreparedDrop::staged(drop.paths, move || {
-                                        drop.staging
-                                            .retain_published()
-                                            .map_err(|error| error.to_string())
-                                    })
-                                });
-                            }
-                            // Explorer may start an app with these paths; the
-                            // copies are recorded then and removed otherwise.
-                            let mut copies = take(&open)?(true)?;
-                            copies.prepare_explorer_handoff()?;
-                            Ok(PreparedDrop::unless_copied(
-                                copies.paths().to_vec(),
-                                move || copies.hand_off_published(),
-                            ))
-                        },
-                        move || {
-                            describe().map(|files| {
-                                files
-                                    .into_iter()
-                                    .map(|file| {
-                                        let contents = file.contents.map(|load| {
-                                            let adapted: std::sync::Arc<
-                                                dyn Fn() -> Result<VirtualContent, String>
-                                                    + Send
-                                                    + Sync,
-                                            > = std::sync::Arc::new(move || {
-                                                load().map(|(reader, length)| {
-                                                    VirtualContent::new(reader, length)
-                                                })
-                                            });
-                                            adapted
-                                        });
-                                        VirtualFile {
-                                            name: file.name,
-                                            size: file.size,
-                                            modified_utc: file.modified_utc,
-                                            contents,
-                                        }
-                                    })
-                                    .collect()
-                            })
-                        },
-                    ),
-                    // Recorded before the app gets the paths, so that the
-                    // copies stay and are watched.
-                    move || {
-                        let copies = take(&for_app)?(false)?;
-                        let prepared = PreparedDrop::kept(copies.paths().to_vec())?;
-                        copies.hand_off()?;
-                        Ok(prepared)
-                    },
-                    (cancel, stopped),
-                    writing,
-                    move || repaint.has_requested_repaint(),
-                    move |result| {
-                        complete(match result {
-                            DropCompletion::Copied => Ok(DropOutcome::Copied),
-                            DropCompletion::Published => Ok(DropOutcome::Published),
-                            DropCompletion::Canceled => Ok(DropOutcome::Canceled),
-                            DropCompletion::Failed(error) => Err(error),
-                        })
-                    },
-                ) {
-                    workspace.native_archive_drag_started(work, context);
-                }
-            } else {
-                // A captured pointer can leave the window between winit events.
-                context.request_repaint_after(std::time::Duration::from_millis(16));
-            }
-        }
+        self.service_windows_drag(workspace, context);
         #[cfg(target_os = "linux")]
         self.start_linux_archive_drag(workspace, context, frame);
         #[cfg(windows)]
@@ -2180,6 +2071,148 @@ impl NativeShell {
         }
     }
 
+    #[cfg(windows)]
+    fn service_windows_drag(
+        &self,
+        workspace: &mut ArchiveWorkspace,
+        context: &eframe::egui::Context,
+    ) {
+        if let Some(drag) = &self.archive_drag {
+            drag.poll_transfer();
+        }
+        if let Some(drag) = &self.archive_drag
+            && workspace.has_native_archive_drag_payload(context)
+        {
+            use arcforge_platform_windows::{
+                DropCompletion, PreparedDrop, VirtualContent, VirtualFile,
+            };
+            if drag.wants_outside_drag()
+                && let Some((request, work)) = workspace.prepare_windows_archive_drag(context)
+            {
+                use arcforge_ui_egui::DropOutcome;
+                let arcforge_ui_egui::WindowsArchiveDragRequest {
+                    describe,
+                    stage,
+                    open,
+                    explorer_copies,
+                    cancel,
+                    stopped,
+                    writing,
+                    complete,
+                } = request;
+                let repaint = context.clone();
+                // One receiver takes the drop, so only one side runs `open`.
+                let open = std::sync::Arc::new(std::sync::Mutex::new(Some(open)));
+                let for_app = std::sync::Arc::clone(&open);
+                fn take<T>(slot: &std::sync::Mutex<Option<T>>) -> Result<T, String> {
+                    slot.lock()
+                        .ok()
+                        .and_then(|mut slot| slot.take())
+                        .ok_or_else(|| "The dropped files were already written".to_owned())
+                }
+                if drag.queue(
+                    (
+                        move || {
+                            if !explorer_copies {
+                                return stage().map(|drop| {
+                                    PreparedDrop::staged(drop.paths, move || {
+                                        drop.staging
+                                            .retain_published()
+                                            .map_err(|error| error.to_string())
+                                    })
+                                });
+                            }
+                            // Explorer may start an app with these paths; the
+                            // copies are recorded then and removed otherwise.
+                            let mut copies = take(&open)?(true)?;
+                            copies.prepare_explorer_handoff()?;
+                            Ok(PreparedDrop::unless_copied(
+                                copies.paths().to_vec(),
+                                move || copies.hand_off_published(),
+                            ))
+                        },
+                        move || {
+                            describe().map(|files| {
+                                files
+                                    .into_iter()
+                                    .map(|file| {
+                                        let contents = file.contents.map(|load| {
+                                            let adapted: std::sync::Arc<
+                                                dyn Fn() -> Result<VirtualContent, String>
+                                                    + Send
+                                                    + Sync,
+                                            > = std::sync::Arc::new(move || {
+                                                load().map(|(reader, length)| {
+                                                    VirtualContent::new(reader, length)
+                                                })
+                                            });
+                                            adapted
+                                        });
+                                        VirtualFile {
+                                            name: file.name,
+                                            size: file.size,
+                                            modified_utc: file.modified_utc,
+                                            contents,
+                                        }
+                                    })
+                                    .collect()
+                            })
+                        },
+                    ),
+                    // Recorded before the app gets the paths, so that the
+                    // copies stay and are watched.
+                    move || {
+                        let copies = take(&for_app)?(false)?;
+                        let prepared = PreparedDrop::kept(copies.paths().to_vec())?;
+                        copies.hand_off()?;
+                        Ok(prepared)
+                    },
+                    (cancel, stopped),
+                    writing,
+                    move || repaint.has_requested_repaint(),
+                    move |result| {
+                        complete(match result {
+                            DropCompletion::Copied => Ok(DropOutcome::Copied),
+                            DropCompletion::Published => Ok(DropOutcome::Published),
+                            DropCompletion::Canceled => Ok(DropOutcome::Canceled),
+                            DropCompletion::Failed(error) => Err(error),
+                        })
+                    },
+                ) {
+                    workspace.native_archive_drag_started(work, context);
+                }
+            } else {
+                // A captured pointer can leave the window between winit events.
+                context.request_repaint_after(std::time::Duration::from_millis(16));
+            }
+        }
+    }
+
+    #[cfg(all(windows, feature = "winui"))]
+    pub(crate) fn poll_winui_drag(
+        &self,
+        workspace: &mut ArchiveWorkspace,
+        context: &eframe::egui::Context,
+        gesture: &mut Option<(u64, Vec<usize>)>,
+    ) {
+        let Some(drag) = &self.archive_drag else {
+            *gesture = None;
+            return;
+        };
+        if !drag.holding_gesture() {
+            *gesture = None;
+        }
+        if drag.wants_outside_drag()
+            && let Some((revision, indices)) = gesture.take()
+        {
+            workspace.begin_native_row_drag(revision, &indices, context);
+        }
+        self.service_windows_drag(workspace, context);
+        // A release between the two native pointer checks must not leave
+        // an old offer for the next press.
+        eframe::egui::DragAndDrop::clear_payload(context);
+    }
+
     #[cfg(all(windows, feature = "winui"))]
     pub(crate) fn prepare_winui(
         &mut self,
@@ -2188,6 +2221,16 @@ impl NativeShell {
         owner: &impl raw_window_handle::HasWindowHandle,
     ) {
         self.bind_archive_window(workspace, owner);
+        if !std::mem::replace(&mut self.desktop_menu_attempted, true)
+            && let Some(handle) = self.archive_owner
+        {
+            self.session_end = arcforge_platform_windows::SessionEnd::attach(handle);
+            self.archive_drag = arcforge_platform_windows::ArchiveDrag::attach(handle);
+            workspace.set_native_archive_drag_attached(self.archive_drag.is_some());
+        }
+        if let Some(session) = &self.session_end {
+            session.set_unsaved_changes(workspace.has_unsaved_changes());
+        }
         workspace.set_native_open_path_attached(true);
         self.extraction_window.attach(workspace);
         self.extraction_window.poll_progress(workspace, context);

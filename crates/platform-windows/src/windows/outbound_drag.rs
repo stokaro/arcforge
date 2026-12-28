@@ -245,6 +245,12 @@ impl ArchiveDrag {
         Some(Self { window, state })
     }
 
+    /// The WinUI list has identified a row gesture. Stop watching it as
+    /// soon as the user lets go or presses Escape, even inside the list.
+    pub fn holding_gesture(&self) -> bool {
+        self.state.live.get() && primary_down() && !key_down(VK_ESCAPE)
+    }
+
     pub fn wants_outside_drag(&self) -> bool {
         self.state.live.get()
             && !self.state.active.get()
@@ -338,7 +344,7 @@ unsafe extern "system" fn window_message(
                 if primary_down() {
                     state.active.set(true);
                     state.took_release.set(true);
-                    // SAFETY: Release winit's capture on the window thread
+                    // SAFETY: Release the list's capture on the window thread
                     // before OLE captures the pointer for the native drag.
                     unsafe { ReleaseCapture() };
                     if let Some(transfer) = perform_drag(window, job) {
