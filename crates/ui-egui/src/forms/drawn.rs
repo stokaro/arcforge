@@ -325,9 +325,18 @@ impl ArchiveWorkspace {
         // A window manager ignores this until it knows the new window, and
         // Wayland ignores it always.
         let (next, left) = self.forms.raising.unwrap_or((now, RAISE_TRIES));
-        if left > 0 && now >= next {
-            self.forms.activate[FormWindow::NewArchive as usize] = true;
-            self.forms.raising = Some((now + RAISE_PAUSE.as_secs_f64(), left - 1));
+        if left == 0 {
+            return;
+        }
+        if now < next {
+            // An intervening repaint consumes the previous wakeup. Keep
+            // the same deadline while the owner still has the keyboard.
+            context.request_repaint_after(std::time::Duration::from_secs_f64(next - now));
+            return;
+        }
+        self.forms.activate[FormWindow::NewArchive as usize] = true;
+        self.forms.raising = Some((now + RAISE_PAUSE.as_secs_f64(), left - 1));
+        if left > 1 {
             context.request_repaint_after(RAISE_PAUSE);
         }
     }

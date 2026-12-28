@@ -162,3 +162,36 @@ at expiration. All 30 recorded steps passed on this system. A separate
 trial frame showed a duplicate end date, addressed in the follow-up.
 The macOS 15 run stopped at the final repurchase after a refund. Neither
 run used a live store account.
+
+## Short and full forms on Linux ARM64
+
+The [native Linux job](https://github.com/stokaro/arcforge/actions/runs/52298443566/job/161739728923)
+used head `3ae01c168` in merge `ef23aa674621534580865f9073b266acc3db4008`.
+The desktop ran Ubuntu 24.04.5 LTS, Xvfb, Openbox and Mesa software
+OpenGL, with the light theme, one pixel per point and 100% zoom.
+Reproduce with [the Linux capture script](../../scripts/run_linux_gui_capture.sh)
+using `--target aarch64-unknown-linux-gnu --directory "Field notes"` on
+a clean hosted desktop. Use the same demo ZIP and inputs as on macOS.
+
+| New Archive | Files |
+| --- | --- |
+| ![Name selected and the link warning above it](forms-linux/192-new-archive-simple-native-window.png) | ![The six steps and original files](forms-linux/172-new-archive-files-native-window.png) |
+
+These 802 × 665 X11 captures include Openbox decorations. The name
+selection and focus ring are visible. Opening Files keeps the window
+size and the bottom action row stable. This leaves extra space under
+the password switch on the first page.
+
+| Extract | More Options |
+| --- | --- |
+| ![Direct placement of the selected folder](forms-linux/193-extract-simple.png) | ![The same destination with all policies](forms-linux/35-extract-options.png) |
+
+These 1280 × 800 client captures omit window decorations. The archive
+selection, sidebar, toolbar and Inspector stay in place. The destination
+keeps its final folder visible while the longer path is shortened on the
+left. The policy controls and explanation fit above the bottom buttons.
+
+The capture suite finished. A later XTEST replay created a ZIP from the
+name field, canceled a separate run and created multiple parts. It then
+found that New Archive could lose keyboard focus to an existing owner
+window. The static frames do not establish keyboard or Orca behavior.

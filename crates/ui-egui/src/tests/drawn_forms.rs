@@ -1042,15 +1042,24 @@ fn new_archive_comes_to_the_front_with_its_archive_window() {
             .context
             .run_ui(input, |ui| drawn.workspace.show_form_windows(ui.ctx()));
         output.textures_delta.clear();
-        output
+        let raises = output
             .viewport_output
             .get(&new_archive)
-            .is_some_and(|it| it.commands.contains(&egui::ViewportCommand::Focus))
+            .is_some_and(|it| it.commands.contains(&egui::ViewportCommand::Focus));
+        // A form update often repaints the owner before the next focus
+        // attempt. That frame must also schedule the outstanding retry.
+        if focused && !raises && after < 0.1 {
+            let delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+            assert!(delay <= std::time::Duration::from_millis(200), "{delay:?}");
+        }
+        raises
     };
     frame(false, 0.01);
     for _ in 0..2 {
         assert!(frame(true, 0.01), "it came to the front");
-        assert!(!frame(true, 0.01), "not in each frame");
+        for _ in 0..5 {
+            assert!(!frame(true, 0.01), "not in each frame");
+        }
         let again = (0..50).filter(|_| frame(true, 0.5)).count();
         assert_eq!(again, 9, "until the window manager had its time");
         assert!(!frame(false, 0.01));
