@@ -356,7 +356,7 @@ pub(super) fn pane_limits(ui: &Ui, files_width: f32, inspector_width: f32) -> [P
     // preferred widths cannot fit. Only lend Files the unused part.
     let inspector_max = budget * (5.0 / 8.0);
     let mut inspector = PaneLimits {
-        initial: 0.33 * workspace,
+        initial: if cfg!(windows) { 0.30 } else { 0.33 } * workspace,
         minimum: 280.0_f32.min(inspector_max),
         maximum: inspector_max,
         resting_max: inspector_max,

@@ -1306,6 +1306,10 @@ impl ArchiveWorkspace {
                 handoff,
                 status,
             } => self.submit_open_file(document, entry, handoff, &status, context),
+            Resume::Extract if self.inline_extraction() => {
+                self.refresh_unlocked_plan();
+                context.request_repaint();
+            }
             Resume::Extract => self.start_extraction(context),
             Resume::Test => self.start_test(context),
             Resume::ConvertArchive(request) => self.start_conversion(*request, context),

@@ -46,6 +46,7 @@ struct State {
     live: Cell<bool>,
     height: Cell<i32>,
     menu_right: Cell<i32>,
+    search: Cell<Option<[i32; 2]>>,
     bare_alt: Cell<bool>,
     alt_tap: Cell<bool>,
     buttons: Cell<i32>,
@@ -178,6 +179,7 @@ impl TitleBar {
             live: Cell::new(true),
             height: Cell::new(size.height_px),
             menu_right: Cell::new(i32::MAX),
+            search: Cell::new(None),
             bare_alt: Cell::new(false),
             alt_tap: Cell::new(false),
             buttons: Cell::new(size.caption_buttons_px),
@@ -255,8 +257,9 @@ impl TitleBar {
         self.state.alt_tap.take()
     }
 
-    pub fn set_menu_right(&self, pixels: i32) {
-        self.state.menu_right.set(pixels);
+    pub fn set_input_bounds(&self, menu_right: i32, search: Option<[i32; 2]>) {
+        self.state.menu_right.set(menu_right);
+        self.state.search.set(search);
     }
 
     /// Size the extended client using the frame's measured margins.
@@ -518,7 +521,11 @@ unsafe extern "system" fn window_message(
                     return HTTOP as LRESULT;
                 }
                 if screen.x < client.right - state.buttons.get() {
-                    return if screen.x >= state.menu_right.get() {
+                    let in_search = state
+                        .search
+                        .get()
+                        .is_some_and(|[left, right]| (left..right).contains(&screen.x));
+                    return if screen.x >= state.menu_right.get() && !in_search {
                         HTCAPTION
                     } else {
                         HTCLIENT

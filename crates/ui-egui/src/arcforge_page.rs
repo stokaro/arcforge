@@ -39,7 +39,7 @@ const ICON: f32 = 20.0;
 const GAP: f32 = 8.0;
 
 /// The icon of ArcForge, 64 pixels wide for a display with two pixels a point.
-fn icon(context: &egui::Context) -> Option<egui::TextureId> {
+pub(super) fn icon(context: &egui::Context) -> Option<egui::TextureId> {
     static PICTURE: LazyLock<Option<egui::ColorImage>> = LazyLock::new(|| {
         let bytes = include_bytes!("../../../assets/brand/hicolor/64.png");
         let picture = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)

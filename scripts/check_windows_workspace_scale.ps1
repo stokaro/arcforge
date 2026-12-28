@@ -59,7 +59,7 @@ function Observe-Workspace([string]$Step, [int]$Dpi) {
         if ($bounds[0] -ge 0 -and $bounds[1] -ge 0 -and $bounds[2] -le $desktop[0] -and
             $bounds[3] -le $desktop[1]) { ,$bounds }
     }
-    $controls = foreach ($name in @('Open', 'Extract', 'View')) {
+    $controls = foreach ($name in @('Open', 'Extract all', 'View')) {
         Wait-For "the enabled and visible $name toolbar button" {
             $element = Find-Typed $workspace $name ([System.Windows.Automation.ControlType]::Button)
             if ($element -and (Test-Shown $element) -and $element.Current.IsEnabled) {
@@ -94,6 +94,8 @@ function Observe-Workspace([string]$Step, [int]$Dpi) {
 }
 
 try {
+    . "$PSScriptRoot/capture_field_notes.ps1"
+    Save-FieldNotesWorkspace $Application $Output
     $start = [Diagnostics.ProcessStartInfo]::new($Application)
     $start.UseShellExecute = $false
     $start.Environment['ARCFORGE_PORTABLE_HOME'] = $portable

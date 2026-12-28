@@ -1,0 +1,682 @@
+//! Windows destination review. Browsing stays live. Only the explicit button
+//! below a current preview hands the request to the normal extraction job.
+use std::collections::{BTreeSet, HashMap};
+use std::path::PathBuf;
+use std::sync::{Arc, mpsc};
+
+use arcforge_core::archive::{
+    ArchiveError, CancellationToken, EntryId, EntryKind, ExtractionOptions, ExtractionSelection,
+    FilterRules, OutputAction, Placement, preview_extraction_outputs,
+};
+
+use super::appearance::ContrastScroll as _;
+use super::{
+    ArchiveWorkspace, ExtractionPolicy, ExtractionScope, ExtractionState, PreparedDocument,
+    WorkspaceCommand, appearance, counted, extract_into, format_bytes, jobs, native_path,
+    password_prompt, valid_new_folder_name,
+};
+
+pub(super) struct Primary {
+    pub label: String,
+    pub enabled: bool,
+    choice: Choice,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Choice {
+    All,
+    Selected,
+    Results,
+}
+
+#[derive(PartialEq, Eq)]
+struct Results {
+    query: String,
+    folder: Option<String>,
+    changed: bool,
+}
+
+impl Results {
+    fn current(workspace: &ArchiveWorkspace) -> Self {
+        Self {
+            query: workspace.applied_query.clone(),
+            folder: workspace.applied_folder.clone(),
+            changed: workspace.applied_show_changes,
+        }
+    }
+}
+
+struct Scope {
+    document: Arc<PreparedDocument>,
+    entries: BTreeSet<EntryId>,
+    folders: BTreeSet<String>,
+    choice: Choice,
+    results: Option<Results>,
+}
+
+impl Scope {
+    fn capture(workspace: &ArchiveWorkspace, choice: Choice) -> Self {
+        Self {
+            document: workspace.document.clone().expect("an open archive"),
+            entries: workspace.selected_entries.clone(),
+            folders: workspace.selected_folders.clone(),
+            choice,
+            results: (choice == Choice::Results).then(|| Results::current(workspace)),
+        }
+    }
+
+    fn current(&self, workspace: &ArchiveWorkspace) -> bool {
+        workspace
+            .document
+            .as_ref()
+            .is_some_and(|doc| Arc::ptr_eq(doc, &self.document))
+            && !workspace.blocks_selection
+            && !workspace.source_changed
+            && match self.choice {
+                Choice::All => true,
+                Choice::Selected => {
+                    self.entries == workspace.selected_entries
+                        && self.folders == workspace.selected_folders
+                        && workspace.archive_selection_count() > 0
+                }
+                Choice::Results => {
+                    self.results.as_ref() == Some(&Results::current(workspace))
+                        && workspace.query == workspace.applied_query
+                }
+            }
+    }
+
+    fn selection(&self, cancel: &CancellationToken) -> Result<ExtractionSelection, ArchiveError> {
+        let doc = &self.document;
+        if let Some(results) = &self.results {
+            // Outline also shows ancestors of hits. Expanding those rows
+            // would extract non-matching siblings, so take actual hits only.
+            let mut ids = Vec::new();
+            for index in doc.filter(&results.query, results.folder.as_deref(), cancel)? {
+                jobs::check_cancel(cancel)?;
+                if let Some(entry) = doc.snapshot.entries.get(index)
+                    && (!results.changed || doc.row_changed(index))
+                {
+                    ids.push(entry.id);
+                }
+            }
+            if ids.is_empty() {
+                return Err(ArchiveError::FilterTakesNothing);
+            }
+            return Ok(ExtractionSelection::ExactEntries(ids));
+        }
+        let selection = if self.choice == Choice::All {
+            ExtractionSelection::All
+        } else {
+            ExtractionSelection::Entries(self.entries.iter().copied().collect())
+        };
+        jobs::exact_selection(doc, &selection, &self.folders, cancel)
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct Target {
+    path: PathBuf,
+    options: ExtractionOptions,
+}
+
+struct Plan {
+    selection: ExtractionSelection,
+    paths: Vec<String>,
+    files: usize,
+    bytes: u64,
+    conflicts: u64,
+    warnings: Vec<String>,
+}
+
+fn calculate(
+    scope: &Scope,
+    target: Target,
+    rules: Option<FilterRules>,
+    cancel: &CancellationToken,
+) -> Result<Plan, ArchiveError> {
+    let doc = &scope.document;
+    let selection = scope.selection(cancel)?;
+    let (filtered, _) = jobs::filtered_selection(doc, selection.clone(), rules.as_ref(), cancel)?;
+    let (preview, entries) = preview_extraction_outputs(
+        &doc.snapshot,
+        &filtered,
+        &target.path,
+        &target.options,
+        &jobs::document_limits(doc),
+        cancel,
+        &mut |_| {},
+    )?;
+    let mut existing = HashMap::new();
+    let mut paths = Vec::with_capacity(entries.len());
+    let mut files = 0;
+    for item in &preview.items {
+        if let Some(id) = item.entry_id {
+            existing.insert(id, item);
+        } else {
+            paths.push(describe(&target.path, &item.path, Some(&item.action)));
+        }
+    }
+    for entry in entries {
+        jobs::check_cancel(cancel)?;
+        let action = existing.remove(&entry.entry_id).map(|row| &row.action);
+        if entry.kind != EntryKind::Directory && !matches!(action, Some(OutputAction::Skip { .. }))
+        {
+            files += 1;
+        }
+        paths.push(describe(&target.path, &entry.path, action));
+    }
+    for item in &preview.items {
+        if item.entry_id.is_some_and(|id| existing.contains_key(&id)) {
+            paths.push(describe(&target.path, &item.path, Some(&item.action)));
+        }
+    }
+    Ok(Plan {
+        selection,
+        paths,
+        files,
+        bytes: preview.total_bytes,
+        conflicts: preview.blocked,
+        warnings: preview.warnings,
+    })
+}
+
+fn describe(root: &std::path::Path, path: &str, action: Option<&OutputAction>) -> String {
+    let (path, note) = match action {
+        Some(OutputAction::Skip { .. }) => (path, " · Skip"),
+        Some(OutputAction::Blocked { .. }) => (path, " · Needs a decision"),
+        Some(OutputAction::Merge) => (path, " · Merge"),
+        Some(OutputAction::Replace) => (path, " · Replace"),
+        Some(OutputAction::KeepBoth { written }) => (written.as_str(), " · Keep both"),
+        None => (path, ""),
+    };
+    format!("{}{note}", native_path::display(&root.join(path)))
+}
+
+// At most one read in flight per draft. A superseded worker must finish
+// before its successor starts, even if a decoder is slow to observe Stop.
+struct Read {
+    cancel: CancellationToken,
+    reply: mpsc::Receiver<Result<Plan, ArchiveError>>,
+}
+
+impl Drop for Read {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+    }
+}
+
+pub(super) struct Draft {
+    scope: Arc<Scope>,
+    target: Option<Target>,
+    running: Option<Read>,
+    plan: Option<Result<Plan, String>>,
+    show_all: bool,
+    stale: bool,
+    locked: bool,
+}
+
+impl Draft {
+    pub(super) fn new(workspace: &ArchiveWorkspace, scope: ExtractionScope) -> Self {
+        let choice = if scope == ExtractionScope::All {
+            Choice::All
+        } else {
+            Choice::Selected
+        };
+        Self {
+            scope: Arc::new(Scope::capture(workspace, choice)),
+            target: None,
+            running: None,
+            plan: None,
+            show_all: false,
+            stale: false,
+            locked: false,
+        }
+    }
+
+    fn reset(&mut self, workspace: &ArchiveWorkspace, choice: Choice) {
+        self.invalidate();
+        self.scope = Arc::new(Scope::capture(workspace, choice));
+        self.stale = false;
+    }
+
+    fn invalidate(&mut self) {
+        if let Some(read) = &self.running {
+            read.cancel.cancel();
+        }
+        self.plan = None;
+        self.target = None;
+        self.locked = false;
+    }
+
+    fn poll(&mut self, workspace: &ArchiveWorkspace, context: &egui::Context) {
+        let target = workspace.pane_target();
+        if self.target.as_ref() != Some(&target) {
+            self.invalidate();
+        }
+        if let Some(read) = &self.running {
+            let reply = match read.reply.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => return,
+                Err(mpsc::TryRecvError::Disconnected) => Err("Output preview stopped.".to_owned()),
+                Ok(Err(ArchiveError::PasswordRequired { .. })) => {
+                    self.locked = true;
+                    Err("Unlock the archive to preview the output.".into())
+                }
+                Ok(result) => result.map_err(|error| native_path::archive_error(&error)),
+            };
+            if !read.cancel.is_cancelled() {
+                self.plan = Some(reply);
+            }
+            self.running = None;
+        }
+        if self.plan.is_some() {
+            return;
+        }
+        self.target = Some(target.clone());
+        self.locked = false;
+        let scope = Arc::clone(&self.scope);
+        let filter = workspace
+            .extraction
+            .preset
+            .as_ref()
+            .and_then(|p| p.used.values.filter.clone());
+        let cancel = CancellationToken::new();
+        let token = cancel.clone();
+        let repaint = context.clone();
+        let (sender, reply) = mpsc::channel();
+        match std::thread::Builder::new()
+            .name("extraction-preview".into())
+            .spawn(move || {
+                let result = calculate(&scope, target, filter, &token);
+                let _ = sender.send(result);
+                repaint.request_repaint();
+            }) {
+            Ok(_) => self.running = Some(Read { cancel, reply }),
+            Err(error) => self.plan = Some(Err(error.to_string())),
+        }
+    }
+}
+
+impl ArchiveWorkspace {
+    pub(super) fn inline_extraction(&self) -> bool {
+        self.extraction.pane.is_some()
+            && self.extraction.open
+            && matches!(self.extraction.state, ExtractionState::Editing)
+            && !self.extraction.background_review
+    }
+
+    pub(super) fn primary_extraction(&self) -> Primary {
+        let state = self.toolbar_state();
+        let count = self.archive_selection_count();
+        if self.selection_count() != 0 {
+            let files = self.selected_folders.is_empty()
+                && count <= 100
+                && self.selected_entries.iter().all(|id| {
+                    self.document
+                        .as_ref()
+                        .and_then(|doc| doc.entry(*id))
+                        .is_some_and(|entry| !entry.is_directory)
+                });
+            let label = if files && count > 0 {
+                format!("Extract {}", counted(count as u64, "file", "files"))
+            } else {
+                "Extract selection".into()
+            };
+            Primary {
+                label,
+                choice: Choice::Selected,
+                enabled: state.can_extract_selected && count != 0,
+            }
+        } else if !self.query.is_empty() || self.folder.is_some() || self.show_changes {
+            Primary {
+                label: "Extract results".into(),
+                choice: Choice::Results,
+                enabled: state.can_extract_all
+                    && !self.rows.is_empty()
+                    && self.query == self.applied_query,
+            }
+        } else {
+            Primary {
+                label: "Extract all".into(),
+                choice: Choice::All,
+                enabled: state.can_extract_all,
+            }
+        }
+    }
+
+    pub(super) fn prepare_primary_extraction(&mut self, context: &egui::Context) {
+        let primary = self.primary_extraction();
+        if !primary.enabled || self.inline_extraction() {
+            return;
+        }
+        if primary.choice == Choice::Selected {
+            self.dispatch_command(WorkspaceCommand::ExtractSelected, context);
+        } else {
+            self.dispatch_command(WorkspaceCommand::ExtractAll, context);
+            if primary.choice == Choice::Results {
+                self.use_pane_scope(primary.choice);
+            }
+        }
+    }
+
+    fn use_pane_scope(&mut self, choice: Choice) {
+        if let Some(mut pane) = self.extraction.pane.take() {
+            self.extraction.scope = if choice == Choice::Selected {
+                ExtractionScope::Selected
+            } else {
+                ExtractionScope::All
+            };
+            pane.reset(self, choice);
+            self.extraction.pane = Some(pane);
+        }
+    }
+
+    pub(super) fn refresh_unlocked_plan(&mut self) {
+        if let Some(pane) = &self.extraction.pane {
+            self.use_pane_scope(pane.scope.choice);
+        }
+    }
+
+    pub(super) fn effective_extraction_options(&self) -> ExtractionOptions {
+        let choices = self
+            .extraction
+            .preset
+            .as_ref()
+            .map(|preset| &preset.used.values);
+        ExtractionOptions {
+            leave_out_download_mark: choices
+                .and_then(|v| v.leave_out_download_mark)
+                .unwrap_or(self.leave_out_download_mark),
+            preserve_metadata: choices.and_then(|v| v.preserve_metadata).unwrap_or(false),
+            ..self.extraction_defaults.options(
+                self.extraction.placement,
+                self.extraction_apple_double().without_asking(),
+            )
+        }
+    }
+
+    fn pane_target(&self) -> Target {
+        Target {
+            path: self.extraction.target(),
+            options: self.effective_extraction_options(),
+        }
+    }
+
+    pub(super) fn confirmed_selection(&self) -> Option<ExtractionSelection> {
+        if let Some(pane) = &self.extraction.pane {
+            let plan = pane.plan.as_ref()?.as_ref().ok()?;
+            return (!pane.stale
+                && pane.scope.current(self)
+                && pane.target.as_ref() == Some(&self.pane_target()))
+            .then(|| plan.selection.clone());
+        }
+        Some(match self.extraction.scope {
+            ExtractionScope::All => ExtractionSelection::All,
+            ExtractionScope::Selected => {
+                ExtractionSelection::Entries(self.selected_entries.iter().copied().collect())
+            }
+        })
+    }
+
+    pub(super) fn show_extraction_pane(&mut self, ui: &mut egui::Ui) {
+        let Some(mut pane) = self.extraction.pane.take() else {
+            return;
+        };
+        let mut start = false;
+        let mut cancel = false;
+        let mut browse = false;
+        if !pane.scope.current(self) {
+            pane.invalidate();
+            pane.stale = true;
+        }
+        if self.native_picker_pending()
+            || self.password_pending()
+            || self.extraction.metadata_review.is_some()
+        {
+            ui.disable();
+        }
+        egui::Frame::NONE.inner_margin(14).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 8.0;
+            let height = ui.available_height();
+            let top = ui.cursor().top();
+            let mut allowed = false;
+            let mut action = "Extract";
+            egui::ScrollArea::vertical()
+                .id_salt("output-plan")
+                .max_height((height - 52.).max(20.))
+                .show_contrasted(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    let label = match pane.scope.choice {
+                        Choice::All => "Extract all",
+                        Choice::Selected => "Extract selection",
+                        Choice::Results => "Extract results",
+                    };
+                    ui.heading(label);
+                    let primary = self.primary_extraction();
+                    if pane.stale {
+                        ui.label("The scope changed. Choose what to extract.");
+                    }
+                    if pane.stale || primary.choice != pane.scope.choice {
+                        ui.horizontal_wrapped(|ui| {
+                            if ui
+                                .add_enabled(primary.enabled, egui::Button::new(&primary.label))
+                                .clicked()
+                            {
+                                self.extraction.scope = if primary.choice == Choice::Selected {
+                                    ExtractionScope::Selected
+                                } else {
+                                    ExtractionScope::All
+                                };
+                                pane.reset(self, primary.choice);
+                            }
+                            if primary.choice != Choice::All && ui.button("Extract all").clicked() {
+                                self.extraction.scope = ExtractionScope::All;
+                                pane.reset(self, Choice::All);
+                            }
+                        });
+                    }
+                    ui.add_space(4.);
+                    ui.strong("Destination");
+                    let parent = self.extraction.parent();
+                    let full = native_path::display(&parent);
+                    ui.add(egui::Label::new(&full).wrap().selectable(true))
+                        .on_hover_text(&full);
+                    ui.horizontal_wrapped(|ui| {
+                        browse = ui.button("Browse…").clicked();
+                        if ui.button("Copy path").clicked() {
+                            ui.ctx().copy_text(full);
+                        }
+                    });
+                    let mut wrapper = self.extraction.placement == Placement::NewDirectory;
+                    if ui.checkbox(&mut wrapper, "Create a subfolder").changed() {
+                        self.extraction.placement_chosen = true;
+                        self.extraction.placement = if wrapper {
+                            Placement::NewDirectory
+                        } else {
+                            Placement::ExistingDirectory
+                        };
+                    }
+                    if wrapper {
+                        let edit = ui.add(
+                            egui::TextEdit::singleline(&mut self.extraction.name_input)
+                                .desired_width(f32::INFINITY)
+                                .hint_text("Folder name"),
+                        );
+                        ui.ctx()
+                            .accesskit_node_builder(edit.id, |node| node.set_label("Folder name"));
+                        if edit.changed() && valid_new_folder_name(&self.extraction.name_input) {
+                            self.extraction.update_destination_name();
+                        }
+                    }
+                    let mut keep = !self.extraction_defaults.flatten;
+                    if ui.checkbox(&mut keep, "Keep folder structure").changed() {
+                        self.extraction_defaults.flatten = !keep;
+                    }
+                    self.refresh_extraction_proposal();
+                    if let Some(note) = self.extraction_preset_note() {
+                        ui.label(note);
+                    }
+                    let expanded = self.extraction.expanded;
+                    if ui
+                        .button(if expanded {
+                            "Fewer options"
+                        } else {
+                            "More options"
+                        })
+                        .clicked()
+                    {
+                        self.extraction.expanded = !expanded;
+                    }
+                    if self.extraction.expanded {
+                        for policy in [
+                            ExtractionPolicy::ExistingFile,
+                            ExtractionPolicy::ExistingFolder,
+                            ExtractionPolicy::DuplicateName,
+                        ] {
+                            if policy.is_visible(
+                                self.extraction.placement,
+                                self.extraction_defaults.flatten,
+                            ) {
+                                ui.label(policy.title());
+                                if let Some(button) = extract_into::option_picker(
+                                    ui,
+                                    policy,
+                                    &self.extraction_defaults,
+                                ) {
+                                    self.open_extraction_policy_menu(policy, &button);
+                                }
+                            }
+                        }
+                        if keep {
+                            ui.checkbox(
+                                &mut self.extraction_defaults.skip_empty_folders,
+                                "Skip empty folders",
+                            );
+                        }
+                        ui.small("Continue to review metadata and permissions.");
+                        action = "Continue…";
+                    } else {
+                        let note = self.extraction_summary();
+                        if !note.is_empty() {
+                            ui.label(note);
+                        }
+                    }
+                    if !self.selected_staged.is_empty()
+                        || self
+                            .document
+                            .as_ref()
+                            .is_some_and(|doc| !doc.edits.files().replaced.is_empty())
+                    {
+                        ui.label("Save first to include staged file contents.");
+                    }
+                    ui.separator();
+                    ui.strong("Output preview");
+                    if pane.stale {
+                        return;
+                    }
+                    if let Some(reason) =
+                        self.extraction.input_error(self.archive_selection_count())
+                    {
+                        pane.invalidate();
+                        ui.label(reason);
+                        return;
+                    }
+                    pane.poll(self, ui.ctx());
+                    match &pane.plan {
+                        None => {
+                            ui.label("Checking paths…");
+                        }
+                        Some(Err(message)) => {
+                            ui.label(message);
+                            if pane.locked {
+                                action = "Unlock…";
+                                allowed = true;
+                            } else if ui.button("Check again").clicked() {
+                                pane.invalidate();
+                                ui.ctx().request_repaint();
+                            }
+                        }
+                        Some(Ok(plan)) => {
+                            allowed = !plan.paths.is_empty();
+                            ui.label(format!(
+                                "{} · {}",
+                                counted(plan.files as u64, "file", "files"),
+                                format_bytes(plan.bytes)
+                            ));
+                            if plan.conflicts != 0 {
+                                ui.label(counted(plan.conflicts, "conflict", "conflicts"));
+                                action = "Review conflicts…";
+                            }
+                            for warning in &plan.warnings {
+                                ui.label(warning);
+                            }
+                            if plan.paths.len() > 3
+                                && ui
+                                    .link(if pane.show_all {
+                                        "Show fewer"
+                                    } else {
+                                        "Show all"
+                                    })
+                                    .clicked()
+                            {
+                                pane.show_all = !pane.show_all;
+                            }
+                            if pane.show_all {
+                                let row = ui.text_style_height(&egui::TextStyle::Body);
+                                egui::ScrollArea::vertical()
+                                    .max_height(240.0)
+                                    .id_salt("all-paths")
+                                    .show_rows(ui, row, plan.paths.len(), |ui, range| {
+                                        for path in &plan.paths[range] {
+                                            ui.add(
+                                                egui::Label::new(path).truncate().selectable(true),
+                                            )
+                                            .on_hover_text(path);
+                                        }
+                                    });
+                            } else {
+                                for path in plan.paths.iter().take(3) {
+                                    ui.add(egui::Label::new(path).wrap().selectable(true));
+                                }
+                            }
+                        }
+                    }
+                    appearance::reveal_focus(ui);
+                });
+            ui.add_space((top + height - 46.0 - ui.cursor().top()).max(0.0));
+            ui.separator();
+            ui.horizontal_wrapped(|ui| {
+                let ready = allowed && !browse && self.can_run_extraction();
+                start = ui
+                    .add_enabled(
+                        ready,
+                        egui::Button::new(action).min_size(egui::vec2(98., 30.)),
+                    )
+                    .clicked();
+                cancel = ui
+                    .add_sized([80., 30.], egui::Button::new("Cancel"))
+                    .clicked();
+            });
+        });
+        let locked = pane.locked;
+        self.extraction.pane = Some(pane);
+        if cancel {
+            self.close_extraction_sheet();
+        } else if browse {
+            self.request_extraction_parent(self.extraction.scope, true);
+        } else if start && locked {
+            if let Some(document) = self.document.clone() {
+                self.ask_password(
+                    password_prompt::Purpose::Unlock {
+                        document,
+                        entry: None,
+                        resume: password_prompt::Resume::Extract,
+                    },
+                    None,
+                );
+            }
+        } else if start && self.confirmed_selection().is_some() {
+            self.submit_extraction_form(ui.ctx());
+        }
+    }
+}

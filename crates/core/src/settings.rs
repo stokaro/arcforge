@@ -170,7 +170,9 @@ pub enum ToolbarItem {
     Open,
     Add,
     Extract,
+    Test,
     Save,
+    Undo,
     Delete,
     View,
     Search,
@@ -178,6 +180,22 @@ pub enum ToolbarItem {
 }
 
 impl ToolbarItem {
+    #[cfg(windows)]
+    pub const DEFAULT_ORDER: [Self; 11] = [
+        Self::Files,
+        Self::Open,
+        Self::Add,
+        Self::Extract,
+        Self::Test,
+        Self::Save,
+        Self::Undo,
+        Self::View,
+        Self::Inspector,
+        Self::Delete,
+        Self::Search,
+    ];
+
+    #[cfg(not(windows))]
     pub const DEFAULT_ORDER: [Self; 9] = [
         Self::Files,
         Self::Open,
@@ -196,6 +214,8 @@ impl ToolbarItem {
             Self::Open => "open",
             Self::Add => "add",
             Self::Extract => "extract",
+            Self::Test => "test",
+            Self::Undo => "undo",
             Self::Save => "save",
             Self::Delete => "delete",
             Self::View => "view",
@@ -235,7 +255,12 @@ impl Default for DesktopToolbar {
     fn default() -> Self {
         Self {
             labels: ToolbarLabels::Automatic,
-            items: ToolbarItem::DEFAULT_ORDER.map(|item| (item, true)),
+            items: ToolbarItem::DEFAULT_ORDER.map(|item| {
+                (
+                    item,
+                    !cfg!(windows) || !matches!(item, ToolbarItem::Delete | ToolbarItem::Search),
+                )
+            }),
         }
     }
 }

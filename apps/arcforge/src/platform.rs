@@ -2040,8 +2040,13 @@ impl NativeShell {
         let _ = frame;
         #[cfg(windows)]
         if let Some(band) = &self.title_bar {
-            band.set_menu_right(
-                (workspace.windows_title_menu_right() * context.pixels_per_point()).ceil() as i32,
+            let (menu, search) = workspace.windows_title_inputs();
+            let scale = context.pixels_per_point();
+            band.set_input_bounds(
+                (menu * scale).ceil() as i32,
+                search.map(|[left, right]| {
+                    [(left * scale).floor() as i32, (right * scale).ceil() as i32]
+                }),
             );
         }
         #[cfg(windows)]

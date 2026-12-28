@@ -97,6 +97,16 @@ impl Column {
         | Self::Kind.bit()
         | Self::Ratio.bit();
 
+    pub(super) const WINDOWS_MASK: u16 =
+        Self::Name.bit() | Self::Size.bit() | Self::Packed.bit() | Self::Modified.bit();
+    pub(super) const fn initial_mask() -> u16 {
+        if cfg!(windows) {
+            Self::WINDOWS_MASK
+        } else {
+            Self::DEFAULT_MASK
+        }
+    }
+
     pub(super) const fn bit(self) -> u16 {
         1 << (self as u16)
     }
@@ -147,7 +157,15 @@ pub(super) struct ColumnOrder([Column; Column::ALL.len()]);
 
 impl Default for ColumnOrder {
     fn default() -> Self {
-        Self(Column::ALL)
+        if cfg!(windows) {
+            Self::from_saved(&[
+                Column::Size as u8,
+                Column::Packed as u8,
+                Column::Modified as u8,
+            ])
+        } else {
+            Self(Column::ALL)
+        }
     }
 }
 
@@ -586,7 +604,9 @@ pub(super) fn sort_menu(sort: Option<(Column, bool)>, mask: u16, can_sort: bool)
         Column::ALL
             .into_iter()
             .filter(|column| {
-                mask & column.bit() != 0 || sort.is_some_and(|(sorted, _)| sorted == *column)
+                cfg!(windows)
+                    || mask & column.bit() != 0
+                    || sort.is_some_and(|(sorted, _)| sorted == *column)
             })
             .map(|column| {
                 marked(

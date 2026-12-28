@@ -240,7 +240,16 @@ folders](automation.md#read-an-archive-as-a-folder-on-windows).
 | View › Sort by | Modified |  |
 | View › Sort by | Size |  |
 | View › Sort by | Kind |  |
+| View › Sort by | Packed |  |
 | View › Sort by | Ratio |  |
+| View › Sort by | Attributes |  |
+| View › Sort by | Path |  |
+| View › Sort by | CRC-32 |  |
+| View › Sort by | Comment |  |
+| View › Sort by | Index |  |
+| View › Sort by | Status |  |
+| View › Sort by | Total size |  |
+| View › Sort by | Method |  |
 | View › Sort by | Ascending |  |
 | View › Sort by | Descending |  |
 | View › Visible columns | Auto size columns |  |
@@ -261,7 +270,7 @@ folders](automation.md#read-an-archive-as-a-folder-on-windows).
 | View | Only staged changes |  |
 | View | Files pane | Ctrl+B |
 | View | Info and preview |  |
-| View › Inspector tab | File |  |
+| View › Inspector tab | Preview |  |
 | View › Inspector tab | Info |  |
 | View › Inspector tab | Hex |  |
 | View | Hidden items |  |

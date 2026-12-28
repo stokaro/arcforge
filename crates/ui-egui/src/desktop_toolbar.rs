@@ -14,13 +14,18 @@ use super::{
 impl ArchiveWorkspace {
     pub(super) fn desktop_toolbar(&mut self, ui: &mut Ui) {
         let state = self.toolbar_state();
-        let search = state.search_visible;
+        let search = self.caption_search.is_none()
+            && (state.search_visible
+                || self.windows_workspace
+                    && self.document.is_some()
+                    && (ui.available_width() >= 560.0 || !self.query.is_empty()));
         let controls = self.show_desktop_toolbar
-            && self
-                .desktop_toolbar_layout
-                .items()
-                .iter()
-                .any(|(_, visible)| *visible);
+            && (self.windows_workspace
+                || self
+                    .desktop_toolbar_layout
+                    .items()
+                    .iter()
+                    .any(|(_, visible)| *visible));
         if !controls && !search {
             return;
         }
@@ -44,7 +49,11 @@ impl ArchiveWorkspace {
                                 if !commands_enabled {
                                     ui.disable();
                                 }
-                                self.toolbar_items(ui, &state);
+                                if self.windows_workspace {
+                                    self.windows_strip(ui, &state);
+                                } else {
+                                    self.toolbar_items(ui, &state);
+                                }
                             });
                         });
                 }
@@ -91,6 +100,143 @@ impl ArchiveWorkspace {
             self.desktop_toolbar_layout = layout;
             self.save_setting(super::preferences::Change::DesktopToolbar(layout), context);
             context.request_repaint_of(egui::ViewportId::ROOT);
+        }
+    }
+
+    fn windows_strip(&mut self, ui: &mut Ui, state: &ToolbarState) {
+        use ToolbarItem as Item;
+        use ToolbarLabels as Labels;
+        let layout = self.desktop_toolbar_layout;
+        let gap = ui.spacing().item_spacing.x;
+        let more = Tool::new(LineIcon::More, "More commands", true);
+        let budget = ui.available_width() - more.width(ui, Labels::Icons) - gap;
+        let mut tools = layout
+            .items()
+            .iter()
+            .filter_map(|&(item, visible)| {
+                if !visible
+                    || (self.document.is_none()
+                        && !matches!(item, Item::Files | Item::Open | Item::Inspector))
+                {
+                    return None;
+                }
+                let labels = match layout.labels {
+                    Labels::Automatic
+                        if matches!(
+                            item,
+                            Item::Files | Item::Undo | Item::Save | Item::Delete | Item::Search
+                        ) =>
+                    {
+                        Labels::Icons
+                    }
+                    Labels::Automatic => Labels::IconsAndText,
+                    mode => mode,
+                };
+                Some((item, labels))
+            })
+            .collect::<Vec<_>>();
+        let scope = self.primary_extraction();
+        let size = |item, mode| {
+            if item == Item::Extract {
+                split_width(ui, &scope.label) + gap
+            } else {
+                tool(item, state).width(ui, mode) + gap
+            }
+        };
+        let mut used: f32 = tools.iter().map(|&(item, mode)| size(item, mode)).sum();
+        // Keep the scope legible. Remove labels before sending entire commands
+        // to the native menu. Work in priority order, paint in saved order.
+        let priority = [
+            Item::Delete,
+            Item::Search,
+            Item::Undo,
+            Item::Save,
+            Item::Test,
+            Item::Inspector,
+            Item::View,
+            Item::Add,
+            Item::Open,
+            Item::Files,
+            Item::Extract,
+        ];
+        if layout.labels == Labels::Automatic {
+            for item in priority {
+                if used <= budget {
+                    break;
+                }
+                if let Some((_, mode)) = tools.iter_mut().find(|(i, _)| *i == item) {
+                    used -= size(item, *mode) - size(item, Labels::Icons);
+                    *mode = Labels::Icons;
+                }
+            }
+        }
+        let mut overflow = Vec::new();
+        for item in priority {
+            if used <= budget {
+                break;
+            }
+            if let Some(i) = tools.iter().position(|(id, _)| *id == item) {
+                let (_, mode) = tools.remove(i);
+                used -= size(item, mode);
+                overflow.push(item);
+            }
+        }
+        let mut space = (budget - used).max(0.0);
+        for (item, mode) in tools {
+            if layout == DesktopToolbar::default() && matches!(item, Item::View | Item::Inspector) {
+                ui.add_space(space);
+                space = 0.0;
+            }
+            if item == Item::Extract {
+                let (main, arrow) = split_extract(
+                    ui,
+                    &scope,
+                    state.can_extract_all || state.can_extract_selected,
+                );
+                if main.clicked() {
+                    self.prepare_primary_extraction(ui.ctx());
+                } else if arrow.clicked() {
+                    self.open_choice_menu(self.toolbar_submenu(item, state), &arrow);
+                }
+            } else {
+                self.show_toolbar_item(ui, state, item, mode);
+            }
+        }
+        ui.add_space(space);
+        let button = more.show(ui, Labels::Icons);
+        if button.clicked() {
+            let mut entries = vec![desktop_menu::action(
+                "New Archive…",
+                state.can_open,
+                Command::NewArchive,
+            )];
+            for &(item, _) in layout.items() {
+                if !overflow.contains(&item) {
+                    continue;
+                }
+                let button = tool(item, state);
+                entries.push(match toolbar_command(item) {
+                    Some(command) => desktop_menu::action(button.label, button.enabled, command),
+                    None => MenuEntry::Submenu {
+                        title: button.label.into(),
+                        enabled: button.enabled,
+                        entries: self.toolbar_submenu(item, state),
+                    },
+                });
+            }
+            entries.push(MenuEntry::Separator);
+            entries.extend(self.desktop_menus_for_input(ui.ctx()));
+            entries.extend([
+                MenuEntry::Separator,
+                desktop_menu::action("Activity", true, Command::ShowActivity),
+                desktop_menu::action(
+                    "Find a Command…",
+                    self.can_open_settings(),
+                    Command::FindCommand,
+                ),
+                desktop_menu::action("Settings…", state.can_open_settings, Command::OpenSettings),
+            ]);
+            self.open_choice_menu(entries, &button);
         }
     }
 
@@ -234,7 +380,18 @@ impl ArchiveWorkspace {
 
     fn toolbar_submenu(&self, item: ToolbarItem, state: &ToolbarState) -> Vec<MenuEntry> {
         match item {
-            ToolbarItem::Extract => desktop_menu::extract(state),
+            ToolbarItem::Extract => {
+                let mut entries = desktop_menu::extract(state);
+                if self.windows_workspace {
+                    entries.push(desktop_menu::preset_menu(
+                        "Extract with Preset",
+                        &state.extract_presets,
+                        state.can_extract_all,
+                        Command::ExtractWith,
+                    ));
+                }
+                entries
+            }
             ToolbarItem::View => desktop_menu::view(state),
             _ => Vec::new(),
         }
@@ -283,6 +440,8 @@ fn toolbar_command(item: ToolbarItem) -> Option<Command> {
         ToolbarItem::Files => Command::ToggleFavorites,
         ToolbarItem::Open => Command::OpenArchive,
         ToolbarItem::Add => Command::AddFiles(UpdateMode::AddReplace),
+        ToolbarItem::Test => Command::TestArchive,
+        ToolbarItem::Undo => Command::Undo,
         ToolbarItem::Save => Command::Save,
         ToolbarItem::Delete => Command::DeleteSelected,
         ToolbarItem::Search => Command::ToggleSearch,
@@ -301,6 +460,8 @@ fn tool(item: ToolbarItem, state: &ToolbarState) -> Tool {
             "Extract",
             state.can_extract_all || state.can_extract_selected,
         ),
+        ToolbarItem::Test => Tool::new(LineIcon::Check, "Test", state.can_test),
+        ToolbarItem::Undo => Tool::new(LineIcon::Undo, "Undo", state.can_undo),
         ToolbarItem::Save => Tool::new(
             LineIcon::Save,
             "Save changes",
@@ -494,7 +655,16 @@ impl Tool {
             );
         }
         response
-            .on_hover_text(self.label)
+            .on_hover_text(match self.label {
+                "Files" => "Files (Ctrl+B)",
+                "Open" => "Open archive (Ctrl+O)",
+                "Add files" => "Add files (Ctrl+D)",
+                "Test" => "Test archive (Ctrl+T)",
+                "Save changes" => "Save changes (Ctrl+S)",
+                "Undo" => "Undo (Ctrl+Z)",
+                "Search archive" => "Search archive (Ctrl+F)",
+                _ => self.label,
+            })
             .on_disabled_hover_text(self.label)
     }
 }
@@ -502,4 +672,106 @@ impl Tool {
 fn command_divider(ui: &mut Ui) {
     let (space, _) = ui.allocate_exact_size(vec2(8.0, 20.0), egui::Sense::hover());
     side_pane::paint_vertical_hairline(ui, space.center().x, space.y_range(), false);
+}
+
+fn split_width(ui: &Ui, label: &str) -> f32 {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let width = ui
+        .painter()
+        .layout_no_wrap(label.into(), font, Color32::PLACEHOLDER)
+        .size()
+        .x;
+    width.ceil() + 74.0
+}
+
+fn split_extract(
+    ui: &mut Ui,
+    scope: &super::extraction_pane::Primary,
+    available: bool,
+) -> (Response, Response) {
+    let width = split_width(ui, &scope.label);
+    let system = appearance::system_contrast(ui.ctx());
+    let fill = system.map_or(Color32::from_rgb(0, 100, 177), |c| c.selection);
+    let text = system.map_or(Color32::WHITE, |c| c.selected_text);
+    let make = |ui: &mut Ui, w, enabled, name: &str, left| {
+        let corner = egui::CornerRadius {
+            nw: 5,
+            sw: 5,
+            ne: 0,
+            se: 0,
+        };
+        let corner = if left {
+            corner
+        } else {
+            egui::CornerRadius {
+                ne: 5,
+                se: 5,
+                nw: 0,
+                sw: 0,
+            }
+        };
+        let button = Button::new("")
+            .min_size(vec2(w, 32.0))
+            .corner_radius(corner)
+            .fill(fill);
+        let response = ui.add_enabled(enabled, button);
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, response.enabled(), name)
+        });
+        let rect = response.rect;
+        let center = rect.center();
+        let fg = if response.enabled() {
+            text
+        } else {
+            ui.visuals().weak_text_color()
+        };
+        if response.hovered() && system.is_none() {
+            ui.painter()
+                .rect_filled(rect, corner, Color32::from_white_alpha(26));
+        }
+        if response.has_focus() {
+            ui.painter().rect_stroke(
+                rect.shrink(2.0),
+                corner,
+                egui::Stroke::new(1.5, text),
+                egui::StrokeKind::Inside,
+            );
+        }
+        if left {
+            paint_icon(
+                ui.painter(),
+                Rect::from_center_size(pos2(rect.left() + 17.0, center.y), vec2(16.0, 16.0)),
+                LineIcon::Extract,
+                fg,
+            );
+            ui.painter().text(
+                pos2(rect.left() + 31.0, center.y),
+                egui::Align2::LEFT_CENTER,
+                name,
+                egui::TextStyle::Button.resolve(ui.style()),
+                fg,
+            );
+        } else {
+            ui.painter().add(egui::Shape::line(
+                vec![
+                    center + vec2(-4., -2.),
+                    center + vec2(0., 2.),
+                    center + vec2(4., -2.),
+                ],
+                egui::Stroke::new(1.4, fg),
+            ));
+            ui.ctx().accesskit_node_builder(response.id, |node| {
+                node.set_has_popup(egui::accesskit::HasPopup::Menu)
+            });
+        }
+        response
+    };
+    let main = make(ui, width - 31.0, scope.enabled, &scope.label, true)
+        .on_hover_text("Review the destination and output before extracting")
+        .on_disabled_hover_text("Choose entries that can be extracted");
+    let gap = ui.spacing().item_spacing.x;
+    ui.add_space(1.0 - gap);
+    let arrow = make(ui, 30.0, available, "Extract options", false)
+        .on_hover_text("Extraction scope and presets");
+    (main, arrow)
 }

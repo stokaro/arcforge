@@ -3667,8 +3667,7 @@ pub fn extract_archive_reviewed(
                 started,
                 warnings,
             )
-            .map(Box::new)
-            .map(Reviewed::Preview),
+            .map(|(preview, _)| Reviewed::Preview(Box::new(preview))),
             ReviewPoint::OnConflicts => extract_selected(
                 snapshot,
                 &selected,
@@ -3686,7 +3685,7 @@ pub fn extract_archive_reviewed(
     };
     let mut ask = point == ReviewPoint::Always;
     loop {
-        let preview = preview_selected(
+        let (preview, _) = preview_selected(
             &below,
             &selected,
             destination,
@@ -3788,6 +3787,31 @@ pub fn preview_extraction_with_progress(
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(ExtractionProgress),
 ) -> Result<ExtractionPreview, ArchiveError> {
+    preview_extraction_outputs(
+        snapshot,
+        selection,
+        destination,
+        options,
+        limits,
+        cancel,
+        progress,
+    )
+    .map(|(preview, _)| preview)
+}
+
+/// Also return the entries behind the preview, including new files that the
+/// summary only counts. Keep the two together so a host never has to guess
+/// which names survived flattening, filtering or a destination collision.
+/// The writer still rechecks the destination before it places any output.
+pub fn preview_extraction_outputs(
+    snapshot: &ArchiveSnapshot,
+    selection: &ExtractionSelection,
+    destination: &Path,
+    options: &ExtractionOptions,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(ExtractionProgress),
+) -> Result<(ExtractionPreview, Vec<PlannedExtractionEntry>), ArchiveError> {
     let started = Instant::now();
     check_options(options)?;
     let below = Below::of(snapshot, selection, options.names);
@@ -3881,7 +3905,7 @@ fn preview_selected(
     cancel: &CancellationToken,
     started: Instant,
     unread_metadata: Vec<String>,
-) -> Result<ExtractionPreview, ArchiveError> {
+) -> Result<(ExtractionPreview, Vec<PlannedExtractionEntry>), ArchiveError> {
     let snapshot = &*below.snapshot;
     let layout = Layout::at(destination, options);
     let mut plan = prepare_plan(snapshot, selection, limits, cancel, started, layout)?;
@@ -3979,7 +4003,7 @@ fn preview_selected(
     let apple_double = apple_double::review(&plan, &walk.items, options.placement);
     let notes: Vec<_> = extraction_notes(snapshot, &plan, limits).collect();
     let relative_paths = below.planned(&plan, &walk.items);
-    Ok(ExtractionPreview {
+    let preview = ExtractionPreview {
         snapshot_id: plan.snapshot_id,
         metadata_revision: plan.metadata_revision,
         destination: destination_path.to_string_lossy().into_owned(),
@@ -4000,7 +4024,8 @@ fn preview_selected(
             .chain(unread_metadata)
             .chain(homes.take_warnings())
             .collect(),
-    })
+    };
+    Ok((preview, plan.entries))
 }
 
 fn check_options(options: &ExtractionOptions) -> Result<(), ArchiveError> {

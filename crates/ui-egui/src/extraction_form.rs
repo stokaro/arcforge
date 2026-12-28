@@ -88,7 +88,7 @@ impl ExtractionDialog {
 
     /// The displayed default may have been decoded lossily. Only an explicit,
     /// valid edit is allowed to replace the native path's final component.
-    fn update_destination_name(&mut self) {
+    pub(super) fn update_destination_name(&mut self) {
         self.destination.set_file_name(&self.name_input);
     }
 }
@@ -100,6 +100,7 @@ impl ArchiveWorkspace {
 
     fn native_extraction_form_visible(&self) -> bool {
         self.native_extraction_form_attached
+            && !self.inline_extraction()
             && self.extraction.open
             && matches!(self.extraction.state, ExtractionState::Editing)
             && !self.extraction.recheck
@@ -282,7 +283,7 @@ impl ArchiveWorkspace {
 
     /// A collapsed sheet still names effective choices that differ from the
     /// defaults, especially a decision to replace an existing file.
-    fn extraction_summary(&self) -> String {
+    pub(super) fn extraction_summary(&self) -> String {
         let options = &self.extraction_defaults;
         let usual = extract_into::ExtractionDefaults::default();
         let mut parts = Vec::new();

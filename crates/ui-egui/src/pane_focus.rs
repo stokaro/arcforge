@@ -75,7 +75,7 @@ impl ArchiveWorkspace {
 
     fn pane_visible(&self, pane: Pane) -> bool {
         match pane {
-            Pane::Files => self.show_sidebar,
+            Pane::Files => self.show_sidebar && !self.files_collapsed,
             Pane::Archive => true,
             Pane::Inspector => self.show_inspector,
         }

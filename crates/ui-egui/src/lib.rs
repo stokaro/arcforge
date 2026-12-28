@@ -36,6 +36,7 @@ mod extraction_conflicts;
 mod extraction_form;
 mod extraction_job;
 mod extraction_metadata;
+mod extraction_pane;
 mod extraction_progress;
 mod extraction_report;
 mod file_access;
@@ -664,6 +665,7 @@ enum ExtractionState {
 
 #[derive(Default)]
 struct ExtractionDialog {
+    pane: Option<extraction_pane::Draft>,
     /// Local to this sheet, including a trip to the destination picker.
     expanded: bool,
     /// The short form uses the destination's metadata defaults. Keep the
@@ -1135,6 +1137,9 @@ pub struct ArchiveWorkspace {
     apple_double_policy: AppleDoublePolicy,
     mac_metadata_dialog: Option<preferences::MacMetadataDialog>,
     reset_settings_dialog: Option<preferences::ResetSettingsDialog>,
+    windows_workspace: bool,
+    compact_files: bool,
+    files_collapsed: bool,
     native_toolbar_attached: bool,
     #[cfg(windows)]
     windows_menu_bar_attached: bool,
@@ -1142,6 +1147,7 @@ pub struct ArchiveWorkspace {
     windows_title_bar: Option<[f32; 2]>,
     #[cfg(windows)]
     windows_title_menu_right: f32,
+    caption_search: Option<egui::Rect>,
     native_archive_path_bounds: Option<egui::Rect>,
     native_files_controls: Option<egui::Rect>,
     native_preview_control: Option<egui::Rect>,
@@ -1675,7 +1681,7 @@ impl ArchiveWorkspace {
             settings_notice_deadline: None,
             preferred_view: ViewMode::Outline,
             large_list_icons: false,
-            column_mask: Column::DEFAULT_MASK,
+            column_mask: Column::initial_mask(),
             auto_size_columns: true,
             column_widths: [0; arcforge_core::settings::ARCHIVE_COLUMN_SLOTS],
             column_resize: None,
@@ -1696,6 +1702,9 @@ impl ArchiveWorkspace {
             apple_double_policy: AppleDoublePolicy::default(),
             mac_metadata_dialog: None,
             reset_settings_dialog: None,
+            windows_workspace: false,
+            compact_files: false,
+            files_collapsed: false,
             native_toolbar_attached: false,
             #[cfg(windows)]
             windows_menu_bar_attached: false,
@@ -1703,6 +1712,7 @@ impl ArchiveWorkspace {
             windows_title_bar: None,
             #[cfg(windows)]
             windows_title_menu_right: 0.0,
+            caption_search: None,
             native_archive_path_bounds: None,
             native_files_controls: None,
             native_preview_control: None,
@@ -2146,7 +2156,7 @@ impl ArchiveWorkspace {
             can_go_forward: idle && self.can_step(false),
             can_open_selected_folder: self.can_open_selected(),
             can_go_to_enclosing_folder: self.can_go_up(),
-            favorites_visible: self.show_sidebar,
+            favorites_visible: self.show_sidebar && !self.files_collapsed,
             inspector_visible: self.show_inspector,
             window_width: self
                 .native_toolbar_width
@@ -2868,17 +2878,23 @@ impl ArchiveWorkspace {
 
     #[cfg(windows)]
     pub fn set_windows_menu_bar_attached(&mut self, menu_bar_attached: bool) {
+        self.windows_workspace = true;
         self.windows_menu_bar_attached = menu_bar_attached;
     }
 
     #[cfg(windows)]
     pub fn set_windows_title_bar(&mut self, metrics: Option<[f32; 2]>) {
+        self.windows_workspace = true;
         self.windows_title_bar = metrics;
+        self.caption_search = None;
     }
 
     #[cfg(windows)]
-    pub fn windows_title_menu_right(&self) -> f32 {
-        self.windows_title_menu_right
+    pub fn windows_title_inputs(&self) -> (f32, Option<[f32; 2]>) {
+        (
+            self.windows_title_menu_right,
+            self.caption_search.map(|rect| [rect.left(), rect.right()]),
+        )
     }
 
     #[cfg(all(windows, feature = "native-capture"))]
@@ -3317,7 +3333,16 @@ impl ArchiveWorkspace {
                     self.leave_at_root(context);
                 }
             }
-            WorkspaceCommand::ToggleFavorites => self.show_sidebar = !self.show_sidebar,
+            WorkspaceCommand::ToggleFavorites => {
+                if self.files_collapsed || self.compact_files {
+                    self.compact_files = !self.compact_files;
+                    if self.compact_files {
+                        self.show_sidebar = true;
+                    }
+                } else {
+                    self.show_sidebar = !self.show_sidebar;
+                }
+            }
             WorkspaceCommand::ToggleInspector => self.show_inspector = !self.show_inspector,
             WorkspaceCommand::ToggleDesktopToolbar => {
                 self.change_toolbar_shown(!self.show_desktop_toolbar, context);
@@ -4132,7 +4157,7 @@ impl ArchiveWorkspace {
             && !self.modal_archive_alert_pending()
             && ui.input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, egui::Key::B))
         {
-            self.show_sidebar = !self.show_sidebar;
+            self.dispatch_command(WorkspaceCommand::ToggleFavorites, ui.ctx());
         }
         if !self.native_toolbar_attached
             && !self.drawn_menu_open()
@@ -4161,7 +4186,7 @@ impl ArchiveWorkspace {
             && self.workspace_idle()
             && !ui.ctx().text_edit_focused()
             && !self.show_open_path
-            && !self.extraction.open
+            && (!self.extraction.open || self.inline_extraction())
             && !self.drawn_menu_open()
         {
             if archive_receives_navigation
@@ -4414,14 +4439,30 @@ impl ArchiveWorkspace {
                 files.reveal_immediately(ui);
             }
         }
-        let sidebar = files.fraction(ui, self.show_sidebar);
+        let tight = self.windows_workspace && workspace_width < 820.0;
+        if !tight {
+            self.compact_files = false;
+        }
+        self.files_collapsed = tight
+            && !self.compact_files
+            && !self.files_search_focus_pending
+            && self.focused_search != Some(pane_focus::Pane::Files);
+        let sidebar = if self.files_collapsed {
+            0.0
+        } else {
+            files.fraction(ui, self.show_sidebar)
+        };
         if !cfg!(target_os = "macos") {
             self.desktop_toolbar(ui);
         } else if !self.native_toolbar_attached {
             self.toolbar(ui, files_limits.width(self.sidebar_width), sidebar);
         }
-        let inspector = side_pane::SidePane::Inspector
-            .fraction(ui, self.show_inspector && !self.inline_filename_review());
+        let inspector = if self.inline_extraction() {
+            1.0
+        } else {
+            side_pane::SidePane::Inspector
+                .fraction(ui, self.show_inspector && !self.inline_filename_review())
+        };
         let quiet = self.status_is_automatic_preview();
         let preview_status = self.preview_status_line();
         self.status_announcement.show(
@@ -4433,6 +4474,14 @@ impl ArchiveWorkspace {
         );
         if self.status_bar_visible() {
             self.status_bar(ui);
+        }
+        if self.inline_extraction() && workspace_width < 600.0 {
+            egui::CentralPanel::default().show(ui, |ui| {
+                self.register_workspace_pane(ui, pane_focus::Pane::Inspector);
+                self.show_extraction_pane(ui);
+            });
+            self.show_drawn_menu(ui.ctx());
+            return;
         }
         let sidebar = self.favorites(ui, files_limits, sidebar);
         let after_favorites = ui.available_width();
@@ -7487,9 +7536,18 @@ impl ArchiveWorkspace {
 
     /// Ask where the files go, unless the preset of this extraction says it.
     fn ask_extraction_parent(&mut self, scope: ExtractionScope, keep_name: bool) {
-        if !keep_name && let Some(parent) = self.extraction_preset_parent() {
-            self.review_extraction_parent(scope, parent, false);
-            return;
+        if !keep_name {
+            let parent = self.extraction_preset_parent().or_else(|| {
+                if !self.windows_workspace || self.levels.is_nested() {
+                    return None;
+                }
+                let parent = self.document.as_ref()?.source.path().parent()?;
+                (!parent.as_os_str().is_empty()).then(|| parent.to_owned())
+            });
+            if let Some(parent) = parent {
+                self.review_extraction_parent(scope, parent, false);
+                return;
+            }
         }
         self.native_picker_request =
             Some(NativePickerPurpose::ExtractionParent { scope, keep_name });
@@ -7534,7 +7592,15 @@ impl ArchiveWorkspace {
         };
         self.dismiss_extraction_options_menu();
         self.extraction_form_serial = self.extraction_form_serial.wrapping_add(1);
+        let pane = if keep_name {
+            self.extraction.pane.take()
+        } else if self.windows_workspace {
+            Some(extraction_pane::Draft::new(self, scope))
+        } else {
+            None
+        };
         self.extraction = ExtractionDialog {
+            pane,
             expanded: keep_name && self.extraction.expanded,
             open: true,
             preset,
@@ -7611,6 +7677,7 @@ impl ArchiveWorkspace {
             self.cancel_background_review();
             return;
         }
+        self.extraction.pane = None;
         self.extraction.open = false;
         self.extraction.report_presentation = extraction_report::Presentation::default();
         if matches!(self.extraction.state, ExtractionState::Conflicts(_)) {
@@ -7681,11 +7748,9 @@ impl ArchiveWorkspace {
             self.error = Some(error.into());
             return;
         }
-        let selection = match self.extraction.scope {
-            ExtractionScope::All => ExtractionSelection::All,
-            ExtractionScope::Selected => {
-                ExtractionSelection::Entries(self.selected_entries.iter().copied().collect())
-            }
+        let Some(selection) = self.confirmed_selection() else {
+            self.status = "Review the current selection before extracting.".into();
+            return;
         };
         self.dismiss_extraction_options_menu();
         // A selected folder holds entries the selection does not list, so
@@ -7721,15 +7786,7 @@ impl ArchiveWorkspace {
         let apple_double = self.extraction_apple_double();
         let choices = preset.map(|preset| &preset.used.values);
         let preserve = choices.and_then(|values| values.preserve_metadata);
-        let options = ExtractionOptions {
-            leave_out_download_mark: choices
-                .and_then(|values| values.leave_out_download_mark)
-                .unwrap_or(self.leave_out_download_mark),
-            preserve_metadata: preserve.unwrap_or(false),
-            ..self
-                .extraction_defaults
-                .options(self.extraction.placement, apple_double.without_asking())
-        };
+        let options = self.effective_extraction_options();
         let filter = choices.and_then(|values| values.filter.clone());
         let after = match preset.map(|preset| self.follow_up(&preset.plan(), &[])) {
             Some(Err(reason)) => {
@@ -11226,6 +11283,16 @@ impl ArchiveWorkspace {
                 };
                 let (row_height, icon_size) = if self.large_list_icons {
                     (36.0, 32.0)
+                } else if self.windows_workspace {
+                    let body = ui.text_style_height(&egui::TextStyle::Body);
+                    (
+                        (body + 10.0).max(if ui.available_width() < 460.0 {
+                            25.0
+                        } else {
+                            31.0
+                        }),
+                        METRICS.list_icon,
+                    )
                 } else {
                     (METRICS.list_row, METRICS.list_icon)
                 };
@@ -11562,12 +11629,22 @@ impl ArchiveWorkspace {
                                         });
                                     }
                                     let native_colors = self.native_workspace_colors.as_ref();
-                                    let fill = if selected {
+                                    let accent_row = self.windows_workspace
+                                        && appearance::system_contrast(ui.ctx()).is_none();
+                                    let fill = if selected && accent_row {
+                                        if !ui.input(|i| i.focused) {
+                                            sidebar_selection_color(ui)
+                                        } else if ui.visuals().dark_mode {
+                                            egui::Color32::from_rgb(28, 66, 92)
+                                        } else {
+                                            egui::Color32::from_rgb(226, 240, 252)
+                                        }
+                                    } else if selected {
                                         native_colors.map_or_else(
                                             || workspace_selection_color(ui),
                                             |colors| colors.selected_background,
                                         )
-                                    } else if index % 2 == 1 {
+                                    } else if !self.windows_workspace && index % 2 == 1 {
                                         stripe_color(ui)
                                     } else {
                                         content_color(ui)
@@ -11580,7 +11657,20 @@ impl ArchiveWorkspace {
                                     } else {
                                         rect
                                     };
-                                    ui.painter().rect_filled(fill_rect, 0, fill);
+                                    if selected && accent_row {
+                                        ui.painter().rect_filled(fill_rect.shrink(0.5), 4, fill);
+                                        let bounds = egui::Rect::from_center_size(
+                                            egui::pos2(fill_rect.left() + 2.0, rect.center().y),
+                                            egui::vec2(3.0, (rect.height() - 12.0).max(4.0)),
+                                        );
+                                        ui.painter().rect_filled(
+                                            bounds,
+                                            2,
+                                            workspace_selection_color(ui),
+                                        );
+                                    } else {
+                                        ui.painter().rect_filled(fill_rect, 0, fill);
+                                    }
                                     // The row a macOS context menu acts on without
                                     // selecting it, ringed as NSTableView rings its
                                     // clicked row.
@@ -11592,7 +11682,7 @@ impl ArchiveWorkspace {
                                             egui::StrokeKind::Inside,
                                         );
                                     }
-                                    let color = if selected {
+                                    let color = if selected && !accent_row {
                                         let foreground = appearance::system_contrast(ui.ctx())
                                             .map_or(egui::Color32::WHITE, |colors| {
                                                 colors.selected_text
@@ -11935,7 +12025,16 @@ impl ArchiveWorkspace {
                         );
                         ui.painter().set(
                             background,
-                            table_stripes(ui, scrolling.inner_rect, content_origin_y, row_height),
+                            if self.windows_workspace {
+                                egui::Shape::Noop
+                            } else {
+                                table_stripes(
+                                    ui,
+                                    scrolling.inner_rect,
+                                    content_origin_y,
+                                    row_height,
+                                )
+                            },
                         );
                         let list = scrolling.inner_rect;
                         self.set_marquee_lane_viewport(list.intersect(ui.clip_rect()));
@@ -12087,6 +12186,10 @@ impl ArchiveWorkspace {
             egui::Frame::NONE.fill(inspector_color(ui)),
             |ui| {
                 self.register_workspace_pane(ui, pane_focus::Pane::Inspector);
+                if self.inline_extraction() {
+                    self.show_extraction_pane(ui);
+                    return;
+                }
                 if cfg!(target_os = "macos") {
                     let styles = &mut ui.style_mut().text_styles;
                     let body = typography::regular(typography::INSPECTOR_BODY);
@@ -12286,7 +12389,18 @@ impl ArchiveWorkspace {
                             ui,
                             "Inspector",
                             &mut self.inspector_tab,
-                            &[(0, "File"), (1, "Info"), (2, "Hex")],
+                            &[
+                                (
+                                    0,
+                                    if self.windows_workspace {
+                                        "Preview"
+                                    } else {
+                                        "File"
+                                    },
+                                ),
+                                (1, "Info"),
+                                (2, "Hex"),
+                            ],
                         );
                     });
                 });
@@ -13699,6 +13813,9 @@ impl ArchiveWorkspace {
         if std::mem::take(&mut self.extraction.recheck) {
             self.run_extraction(true, context);
         }
+        if self.inline_extraction() {
+            return;
+        }
         self.refresh_extraction_proposal();
         if (self.native_extraction_form_attached
             && matches!(self.extraction.state, ExtractionState::Editing))
@@ -14418,6 +14535,7 @@ enum LineIcon {
     Edit,
     Up,
     Down,
+    Undo,
     Back,
     Forward,
     Folder,
@@ -14919,6 +15037,19 @@ fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: LineIcon, color: 
             line(&[(5.0, 9.0), (10.0, 14.0), (15.0, 9.0)]);
             line(&[(10.0, 3.0), (10.0, 14.0)]);
         }
+        LineIcon::Undo => {
+            line(&[(7.0, 3.0), (2.5, 7.5), (7.0, 12.0)]);
+            line(&[
+                (3.0, 7.5),
+                (12.0, 7.5),
+                (15.0, 8.5),
+                (16.5, 11.0),
+                (16.5, 13.0),
+                (15.0, 15.5),
+                (12.0, 16.5),
+                (9.0, 16.5),
+            ]);
+        }
         LineIcon::Back => line(&[(12.0, 4.0), (6.0, 10.0), (12.0, 16.0)]),
         LineIcon::Forward => line(&[(8.0, 4.0), (14.0, 10.0), (8.0, 16.0)]),
         LineIcon::File => {
@@ -15212,6 +15343,17 @@ fn table_columns(
         columns[0].1 = columns[0]
             .1
             .min(ui.available_width().max(Column::Name.width()));
+    }
+    if cfg!(windows)
+        && auto_basename_table
+        && mask == Column::WINDOWS_MASK
+        && order == columns::ColumnOrder::default()
+    {
+        while columns.len() > 2
+            && columns.iter().map(|(_, width)| width).sum::<f32>() > viewport_width
+        {
+            columns.pop();
+        }
     }
     let metadata_width: f32 = columns[1..].iter().map(|(_, width)| width).sum();
     if auto_basename_table {

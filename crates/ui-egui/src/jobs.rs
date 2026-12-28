@@ -3876,7 +3876,8 @@ impl ExtractionJob<'_> {
             ..options.clone()
         };
         let selection = exact_selection(document, self.selection, self.folders, &request.cancel)?;
-        let (selection, undecided) = filtered_selection(document, selection, self.filter, request)?;
+        let (selection, undecided) =
+            filtered_selection(document, selection, self.filter, &request.cancel)?;
         let actions = after
             .map(|after| after.before_extracting(&document.snapshot, destination))
             .transpose()?;
@@ -4146,11 +4147,11 @@ fn written_items(
 
 /// Of `selection` what the rules take, and how many entries stay out only
 /// because the archive does not have a value the rules need.
-fn filtered_selection(
+pub(super) fn filtered_selection(
     document: &PreparedDocument,
     selection: ExtractionSelection,
     rules: Option<&arcforge_core::archive::FilterRules>,
-    request: &Request,
+    cancel: &CancellationToken,
 ) -> Result<(ExtractionSelection, usize), ArchiveError> {
     let Some(rules) = rules else {
         return Ok((selection, 0));
@@ -4162,7 +4163,7 @@ fn filtered_selection(
         document.edits.changes(),
         &arcforge_core::archive::FilterClock::system(),
         0,
-        &request.cancel,
+        cancel,
     )?;
     let taken = found.entries(&arcforge_core::archive::FilterScope::new(
         &document.source,
@@ -4192,7 +4193,7 @@ fn filtered_selection(
 
 /// An extraction's limits, with the memory the user agreed `document`'s
 /// decoders may take.
-fn document_limits(document: &PreparedDocument) -> ExtractionLimits {
+pub(super) fn document_limits(document: &PreparedDocument) -> ExtractionLimits {
     let mut limits = ExtractionLimits::default();
     limits.stream.decoder_memory = document.decoder_memory();
     limits
@@ -4210,7 +4211,7 @@ fn prepare_clean_view(
 
 /// The entries an extraction reads: selected folders expanded to their
 /// entries, and entries removed by staged edits left out.
-fn exact_selection(
+pub(super) fn exact_selection(
     document: &PreparedDocument,
     selection: &ExtractionSelection,
     folders: &BTreeSet<String>,

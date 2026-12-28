@@ -1043,7 +1043,7 @@ impl ArchiveWorkspace {
         self.saved_panes = (true, true);
         self.preferred_view = ViewMode::Outline;
         self.large_list_icons = false;
-        self.column_mask = super::Column::DEFAULT_MASK;
+        self.column_mask = super::Column::initial_mask();
         self.auto_size_columns = true;
         self.column_widths = [0; ARCHIVE_COLUMN_SLOTS];
         self.column_order = super::columns::ColumnOrder::default();
@@ -1219,12 +1219,16 @@ impl ArchiveWorkspace {
                 self.large_list_icons = settings.large_list_icons();
                 self.column_mask = settings
                     .archive_columns()
-                    .unwrap_or(super::Column::DEFAULT_MASK)
+                    .unwrap_or_else(super::Column::initial_mask)
                     | super::Column::Name.bit();
                 self.auto_size_columns = settings.auto_size_columns();
                 self.column_widths = settings.archive_column_widths();
-                self.column_order =
-                    super::columns::ColumnOrder::from_saved(&settings.archive_column_order());
+                let saved = settings.archive_column_order();
+                self.column_order = if saved.is_empty() {
+                    super::columns::ColumnOrder::default()
+                } else {
+                    super::columns::ColumnOrder::from_saved(&saved)
+                };
                 self.list_order.folders_first = settings.folders_first();
                 self.saved_folders_first = settings.folders_first();
                 if self.document.is_none() {

@@ -16946,3 +16946,20 @@ fn only_utf8_html_and_markdown_entries_have_a_rendered_view() {
         .is_err()
     );
 }
+
+#[test]
+fn windows_review_opens_beside_the_list_without_a_picker_or_a_write() {
+    let fixture = Fixture::new(b"Illustrations/Lake.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    workspace.set_native_extraction_form_attached(true);
+    workspace.dispatch_command(WorkspaceCommand::ExtractAll, &context);
+    assert!(!workspace.native_picker_pending(), "Browse is optional");
+    assert!(workspace.extraction.open);
+    assert!(workspace.native_extraction_form().is_none());
+    assert_eq!(workspace.extraction.parent(), fixture.directory);
+    assert!(!workspace.extraction_active());
+    workspace.close_extraction_sheet();
+    assert_eq!(fs::read_dir(&fixture.directory).unwrap().count(), 1);
+}
