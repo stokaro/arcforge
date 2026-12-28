@@ -42,7 +42,7 @@ jobs:
       - name: Install a nested Wayland desktop
         run: |
           if [[ $SESSION == gnome ]]; then
-            desktop=(gjs gnome-shell gnome-session-bin gnome-settings-daemon xdg-desktop-portal-gtk fonts-cantarell)
+            desktop=(gjs gnome-shell gnome-session-bin gnome-settings-daemon xdg-desktop-portal-gnome xdg-desktop-portal-gtk fonts-cantarell)
           else
             desktop=(plasma-workspace plasma-desktop kwin-wayland xdg-desktop-portal-kde
                      breeze breeze-icon-theme plasma-integration qt6-wayland libkf6config-bin libkf6service-bin)

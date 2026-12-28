@@ -73,7 +73,20 @@ fi
 } > "$output/versions.txt"
 packages=(xvfb xdotool python3-pyatspi at-spi2-core libgtk-4-1 libadwaita-1-0 libegl-mesa0 imagemagick tesseract-ocr)
 processes=()
-trap 'if (("${#processes[@]}" > 0)); then kill "${processes[@]}" 2>/dev/null || true; fi' EXIT
+trap 'if [[ -n ${keyring_pid:-} ]]; then kill "$keyring_pid" 2>/dev/null || true; fi; if (("${#processes[@]}" > 0)); then kill "${processes[@]}" 2>/dev/null || true; fi' EXIT
+
+# Claim the test session's bus name before Plasma can activate KWallet.
+# There is no PAM login on the hosted runner.
+if [[ $driver == check_linux_desktop_services.py && ${GITHUB_ACTIONS:-} == true ]]; then
+    gnome-keyring-daemon --foreground --components=secrets > "$output/keyring.log" 2>&1 &
+    keyring_pid=$!
+    gdbus wait --session --timeout 15 org.freedesktop.secrets
+    if [[ $session == gnome ]]; then
+        mkdir -p "$XDG_CONFIG_HOME/xdg-desktop-portal"
+        printf '%s\n' '[preferred]' 'default=gnome;gtk;' 'org.freedesktop.impl.portal.FileChooser=gtk' \
+            > "$XDG_CONFIG_HOME/xdg-desktop-portal/portals.conf"
+    fi
+fi
 
 enable_accessibility() {
     gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
