@@ -19,7 +19,7 @@ use arcforge_core::archive::{
     CreateCompression, CreateFormat, CreateOptions, FilterRules, VolumeKind, VolumeOptions,
     ZipSizeMode,
 };
-use arcforge_core::{BuildVariant, EditionFeature};
+use arcforge_core::{Edition, EditionFeature};
 
 use super::kinds::{ArchiveKind, Effort, Purpose};
 use super::parts;
@@ -355,7 +355,7 @@ impl Draft {
     /// only for the format that the user chooses. What a purpose is named for
     /// comes from it in any case: the smallest archive has no other level and
     /// no limits, and a backup has recovery data.
-    pub fn choose_purpose(&mut self, purpose: Purpose, edition: BuildVariant) {
+    pub fn choose_purpose(&mut self, purpose: Purpose, edition: Edition) {
         if purpose == Purpose::Own {
             self.keep_settings();
         } else if let Some(kind) = purpose.kind(edition) {
@@ -452,9 +452,16 @@ impl Draft {
 }
 
 impl Purpose {
+    /// The purposes that `edition` has a format for.
+    pub(super) fn offered(edition: Edition) -> impl Iterator<Item = Self> {
+        Self::ALL
+            .into_iter()
+            .filter(move |purpose| *purpose == Self::Own || purpose.kind(edition).is_some())
+    }
+
     /// The format for this purpose in `edition`. `None` where the edition
     /// cannot write one that serves it, and for the user's own choice.
-    pub(super) fn kind(self, edition: BuildVariant) -> Option<ArchiveKind> {
+    pub(super) fn kind(self, edition: Edition) -> Option<ArchiveKind> {
         let rich = edition.has(EditionFeature::RarSevenZipCabAndWimWriting);
         match self {
             Self::Anyone => Some(ArchiveKind::Zip),
@@ -463,23 +470,24 @@ impl Purpose {
             Self::Repair => {
                 (rich && edition.has(EditionFeature::ProtectedArchives)).then_some(ArchiveKind::Rar)
             }
-            Self::Linux => Some(ArchiveKind::Tar(Some(StreamFormat::Zstd))),
+            Self::Linux if rich => Some(ArchiveKind::Tar(Some(StreamFormat::Zstd))),
+            Self::Linux => Some(ArchiveKind::Tar(Some(StreamFormat::Gzip))),
             Self::Own => None,
         }
     }
 
     /// The line under the choice.
-    pub(super) fn line(self, edition: BuildVariant) -> &'static str {
+    pub(super) fn line(self, edition: Edition) -> &'static str {
         match (self, self.kind(edition)) {
             (Self::Anyone, _) => "ZIP. Every computer and phone opens it.",
             (Self::Small, Some(ArchiveKind::SevenZip)) => {
                 "7z. Packs tighter than ZIP. Opening it needs ArcForge, 7-Zip or a similar program."
             }
-            (Self::Small, _) => {
-                "TAR with XZ. Packs tighter than ZIP. ArcForge Free does not write 7z."
+            (Self::Small, _) => "TAR with XZ. Packs tighter than ZIP.",
+            (Self::Repair, _) => "RAR with recovery data. A damaged copy can be repaired.",
+            (Self::Linux, Some(ArchiveKind::Tar(Some(StreamFormat::Gzip)))) => {
+                "TAR with gzip. Keeps permissions and links."
             }
-            (Self::Repair, Some(_)) => "RAR with recovery data. A damaged copy can be repaired.",
-            (Self::Repair, None) => "This needs RAR, which ArcForge Free does not write.",
             (Self::Linux, _) => "TAR with Zstandard. Keeps permissions and links.",
             (Self::Own, _) => "Shows every format that ArcForge writes.",
         }
@@ -489,11 +497,14 @@ impl Purpose {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use arcforge_core::BuildVariant;
     use arcforge_core::archive::preset::PresetLevel;
+
+    const FULL: Edition = Edition::at(arcforge_core::Level::Ultimate);
 
     fn draft(purpose: Purpose) -> Draft {
         let mut draft = Draft::default();
-        draft.choose_purpose(purpose, BuildVariant::Full);
+        draft.choose_purpose(purpose, FULL);
         draft
     }
 
@@ -546,7 +557,7 @@ mod tests {
                 each: true,
                 ..Draft::default()
             };
-            tuned.choose_purpose(*purpose, BuildVariant::Full);
+            tuned.choose_purpose(*purpose, FULL);
             let mut fresh = draft(*purpose);
             fresh.parts = Some(100_000_000);
             fresh.password = PasswordPolicy::Ask;
@@ -556,7 +567,7 @@ mod tests {
         let mut own = draft(Purpose::Small);
         own.effort = Some(Effort::At(-1000));
         let before = own.format();
-        own.choose_purpose(Purpose::Own, BuildVariant::Full);
+        own.choose_purpose(Purpose::Own, FULL);
         assert_eq!(own.format(), before, "the own choice goes on with it");
     }
 
@@ -568,24 +579,24 @@ mod tests {
         draft.effort = Some(Effort::At(-1000));
         draft.chosen.recovery = true;
         draft.chosen.effort = true;
-        draft.choose_purpose(Purpose::Anyone, BuildVariant::Full);
+        draft.choose_purpose(Purpose::Anyone, FULL);
         assert_eq!(draft.recovery(), None);
         assert_eq!(draft.unused(), ["recovery data"]);
         assert_eq!(draft.level(), Some(1), "fast, as it was chosen");
-        draft.choose_purpose(Purpose::Repair, BuildVariant::Full);
+        draft.choose_purpose(Purpose::Repair, FULL);
         assert_eq!(draft.recovery(), Some(10));
 
         // What a purpose is named for is not taken away from it.
-        draft.choose_purpose(Purpose::Small, BuildVariant::Full);
+        draft.choose_purpose(Purpose::Small, FULL);
         assert_eq!(draft.level_name(), "Smallest");
         draft.recovery = Some(None);
-        draft.choose_purpose(Purpose::Repair, BuildVariant::Full);
+        draft.choose_purpose(Purpose::Repair, FULL);
         assert_eq!(draft.recovery(), Some(BACKUP_RECOVERY));
     }
 
     #[test]
     fn a_purpose_does_what_it_says_whatever_the_last_archive_was() {
-        for edition in [BuildVariant::Full, BuildVariant::Free] {
+        for edition in [BuildVariant::Full, BuildVariant::Free].map(Edition::from) {
             let mut draft = Draft {
                 effort: Some(Effort::At(-1000)),
                 ..Draft::default()
@@ -603,7 +614,7 @@ mod tests {
         };
         let mut draft = Draft::of_preset(&CreatePreset::of(&plain), &plain);
         assert_eq!((draft.purpose, draft.recovery()), (Purpose::Own, None));
-        draft.choose_purpose(Purpose::Repair, BuildVariant::Full);
+        draft.choose_purpose(Purpose::Repair, FULL);
         assert_eq!(draft.recovery(), Some(BACKUP_RECOVERY));
     }
 
@@ -652,7 +663,7 @@ mod tests {
         for purpose in Purpose::ALL {
             let mut draft = draft(purpose);
             let before = draft.format();
-            draft.choose_purpose(Purpose::Own, BuildVariant::Full);
+            draft.choose_purpose(Purpose::Own, FULL);
             assert_eq!(draft.format(), before, "{purpose:?}");
             assert_eq!(draft.purpose, Purpose::Own);
         }
@@ -751,16 +762,30 @@ mod tests {
     }
 
     #[test]
-    fn the_free_edition_names_what_it_does_not_write() {
-        let free = BuildVariant::Free;
+    fn the_free_level_offers_only_the_purposes_that_it_serves() {
+        let free = Edition::from(BuildVariant::Free);
+        let offered: Vec<_> = Purpose::offered(free)
+            .map(|purpose| (purpose, purpose.kind(free)))
+            .collect();
         assert_eq!(
-            Purpose::Small.kind(free),
-            Some(ArchiveKind::Tar(Some(StreamFormat::Xz)))
+            offered,
+            [
+                (Purpose::Anyone, Some(ArchiveKind::Zip)),
+                (
+                    Purpose::Small,
+                    Some(ArchiveKind::Tar(Some(StreamFormat::Xz)))
+                ),
+                (
+                    Purpose::Linux,
+                    Some(ArchiveKind::Tar(Some(StreamFormat::Gzip)))
+                ),
+                (Purpose::Own, None),
+            ]
         );
-        assert_eq!(Purpose::Repair.kind(free), None);
-        for purpose in [Purpose::Small, Purpose::Repair] {
-            assert!(purpose.line(free).contains("ArcForge Free"));
-            assert!(!purpose.line(BuildVariant::Full).contains("Free"));
+        assert_eq!(Purpose::offered(FULL).count(), Purpose::ALL.len());
+        for purpose in Purpose::ALL {
+            let line = purpose.line(free);
+            assert!(!line.contains("Pro") && !line.contains("Free"), "{line}");
         }
     }
 

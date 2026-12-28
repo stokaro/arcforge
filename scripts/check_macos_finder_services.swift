@@ -177,7 +177,8 @@ func button(_ titleText: String, in root: AXUIElement) -> AXUIElement? {
 }
 func includesText(_ needle: String, in root: AXUIElement) -> Bool {
     tree(root).contains {
-        title($0).contains(needle) || (attribute($0, "AXValue") as? String)?.contains(needle) == true
+        title($0).contains(needle) || (attribute($0, "AXDescription") as? String)?.contains(needle) == true
+            || (attribute($0, "AXValue") as? String)?.contains(needle) == true
     }
 }
 
@@ -236,7 +237,7 @@ do {
     else { throw Failure("Finder offered an archive action for plain text files") }
     try click(compress)
     _ = try wait("The warm Compress command did not show both selected files") {
-        includesText("What goes into the archive?", in: app) && includesText("2 files, ", in: app)
+        button("More Options", in: app) != nil && includesText("2 files, ", in: app)
             ? button("Create", in: app) : nil
     }
     try capture("04-finder-compress-selection")

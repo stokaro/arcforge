@@ -76,17 +76,17 @@ mod macos_quarantine;
 #[cfg(target_os = "macos")]
 pub use macos_quarantine::mark_downloaded;
 
-#[cfg(target_os = "macos")]
+#[cfg(all(feature = "password-store", target_os = "macos"))]
 #[allow(unsafe_code)]
 #[path = "macos/keychain.rs"]
 mod macos_keychain;
 
-#[cfg(windows)]
+#[cfg(all(feature = "password-store", windows))]
 #[allow(unsafe_code)]
 #[path = "windows/credentials.rs"]
 mod windows_credentials;
 
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "password-store", target_os = "linux"))]
 #[path = "linux/secret_service.rs"]
 mod linux_secret_service;
 

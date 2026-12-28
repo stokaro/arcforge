@@ -506,6 +506,12 @@ try {
         $null = Move-FocusTo $app.Id @('Select Folder')
         Press 'Enter'
     }
+    $null = Wait-For 'simple extraction sheet' {
+        $foreground = [ArcForgeDesktop]::GetForegroundWindow()
+        [ArcForgeDesktop]::Owner($foreground) -eq $workspace -and (Find-Named $foreground 'More options')
+    } 20
+    $null = Move-FocusTo $app.Id @('More options') -Maximum 30
+    Press 'Space'
     $null = Wait-For 'the extraction options' {
         $foreground = [ArcForgeDesktop]::GetForegroundWindow()
         $foreground -ne $workspace -and [ArcForgeDesktop]::Owner($foreground) -eq $workspace -and

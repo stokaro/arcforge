@@ -1,19 +1,19 @@
 # winit source
 
 ArcForge builds `winit` 0.30.13 from the
-[`arcforge/dpi-suggested-rect` branch of stokaro/winit](https://github.com/stokaro/winit/tree/arcforge/dpi-suggested-rect),
+[`arcforge/public-macos-api` branch of stokaro/winit](https://github.com/stokaro/winit/tree/arcforge/public-macos-api),
 a fork of [rust-windowing/winit](https://github.com/rust-windowing/winit).
 That branch is
-[`arcforge/document-launch-activation`](https://github.com/stokaro/winit/tree/arcforge/document-launch-activation)
-(commit `70cde13`, items 1 to 8) with item 9 on top.
+[`arcforge/dpi-suggested-rect`](https://github.com/stokaro/winit/tree/arcforge/dpi-suggested-rect)
+(commit `5250787`, items 1 to 9) with item 10 on top.
 The root `Cargo.toml` replaces the crates.io release through
 `[patch.crates-io]` with a pinned commit of that branch.
 
 | Item | Value |
 | --- | --- |
 | Upstream base | tag `v0.30.13`, commit `e9809ef` |
-| Pinned commit | `5250787f917ac57b1398670d874e0d2fe77ed8be` |
-| License | Apache-2.0, unchanged ([`LICENSE`](https://github.com/stokaro/winit/blob/5250787f917ac57b1398670d874e0d2fe77ed8be/LICENSE)) |
+| Pinned commit | `a8e80ee37c7b031f1a2a3bebd4dd7d92187cd61e` |
+| License | Apache-2.0, unchanged ([`LICENSE`](https://github.com/stokaro/winit/blob/a8e80ee37c7b031f1a2a3bebd4dd7d92187cd61e/LICENSE)) |
 
 ## Modifications
 
@@ -108,6 +108,23 @@ The root `Cargo.toml` replaces the crates.io release through
    application writes goes into the suggested position and is then met
    exactly. Unit tests cover the frame and rectangle arithmetic. Not offered
    upstream yet.
+10. `src/platform_impl/macos/ffi.rs`, `window_delegate.rs`, `view.rs` and
+   `cursor.rs`: only public macOS API
+   ([#636](https://github.com/stokaro/arcforge/issues/636)). App Review
+   accepts no private API, and App Store Connect looks for the names of
+   private functions and methods in an upload. 0.30.13 imports
+   `CGSMainConnectionID` and `CGSSetWindowBackgroundBlurRadius` for
+   `set_blur`, which ArcForge never calls and which does nothing now. It
+   overrides the private `_wantsKeyDownForEvent:` to receive Ctrl-Tab. The
+   view gets Ctrl-Tab and Ctrl-Esc through the public
+   `performKeyEquivalent:` instead, after the menu bar had its turn. A
+   [probe with posted key events](https://github.com/stokaro/arcforge/actions/runs/52100165024)
+   on macOS 15 and 26 received the same keys from both versions, with and
+   without an input method; without either method Ctrl-Tab did not arrive.
+   The private cursors became the public ones of macOS 15 for the window
+   corners and zooming, and the arrow otherwise. ArcForge uses none of them.
+   `scripts/check_mas_public_api.py` keeps private API out of the store
+   packages. Not offered upstream yet.
 
 The dependency set in `Cargo.lock` is otherwise identical to the crates.io
 release. Drop the patch when an upstream release supplies the required input,

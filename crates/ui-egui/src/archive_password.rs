@@ -66,15 +66,7 @@ impl PasswordChoice {
 impl ArchiveWorkspace {
     /// The open archive's provider can change the password of its files.
     pub(super) fn can_change_password(&self, ready: bool) -> bool {
-        self.has(arcforge_core::EditionFeature::ProtectedArchives)
-            && ready
-            && self.archive_password.is_none()
-            && self.document.as_ref().is_some_and(|document| {
-                document
-                    .snapshot
-                    .capabilities()
-                    .supports(ArchiveCapability::ChangePassword)
-            })
+        self.supports(ArchiveCapability::ChangePassword) && ready && self.archive_password.is_none()
     }
 
     /// Whether the files have a password after the staged changes.

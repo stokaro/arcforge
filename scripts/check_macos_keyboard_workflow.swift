@@ -1977,6 +1977,9 @@ do {
         _ = try awaitState("Command-R did not show the folder panel") { sheet(withButton: ["Open", "Choose"]) }
         pause(0.8)
         try key(Key.returnKey, name: "Return (choose the folder)")
+        _ = try awaitState("The simple extraction sheet did not appear") { sheet(withButton: ["More Options"]) }
+        _ = try tabTo(["More Options"])
+        try key(Key.space, name: "Space (More Options)")
         let form = try awaitState("The extraction options did not appear") { sheet(withButton: ["Continue…"]) }
         pause(0.4)
         let popUps = popUpButtons(form)
@@ -1990,7 +1993,13 @@ do {
 
     try step("Tab through every page of New Archive", recover: escapeSheets) {
         try key(45, .maskCommand, name: "Command-N")
-        let sheet = try awaitState("Command-N did not open New Archive") { sheet(withButton: ["Continue"]) }
+        let brief = try awaitState("Command-N did not open New Archive") { sheet(withButton: ["More Options"]) }
+        try requireNames(popUpButtons(brief), in: "The short New Archive form")
+        audit("new-archive-simple")
+        capture("23-new-archive-simple")
+        _ = try tabTo(["More Options"], maximum: 40)
+        try key(Key.space, name: "Space (More Options)")
+        let sheet = try awaitState("More Options did not open the steps") { sheet(withButton: ["Continue"]) }
         var pages: [String: Any] = [:]
         for page in ["Files", "Purpose", "Compression", "Protection", "Parts", "Save"] {
             pause(0.5)
@@ -2041,6 +2050,9 @@ do {
         pause(0.4)
         _ = try goTo(archive.deletingLastPathComponent().path, name: "destination path", then: "go to the folder")
         try key(Key.returnKey, name: "Return (choose the folder)")
+        _ = try awaitState("The simple extraction sheet did not appear") { sheet(withButton: ["More Options"]) }
+        _ = try tabTo(["More Options"])
+        try key(Key.space, name: "Space (More Options)")
         _ = try awaitState("The extraction options did not appear") { sheet(withButton: ["Continue…"]) }
         pause(0.4)
         try key(Key.returnKey, name: "Return (Continue…)")

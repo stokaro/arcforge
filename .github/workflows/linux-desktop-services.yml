@@ -1,0 +1,78 @@
+name: Linux desktop services
+
+on:
+  pull_request:
+    paths:
+      - Cargo.lock
+      - Cargo.toml
+      - crates/platform-fs/**
+      - crates/platform-linux/**
+      - scripts/run_linux_desktop_replay.sh
+      - scripts/check_linux_desktop_services.py
+      - .github/workflows/linux-desktop-services.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-services-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  services:
+    name: Settings, notifications, keyring and chooser on ${{ matrix.session }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - session: gnome
+            runner: ubuntu-24.04
+          - session: plasma
+            runner: ubuntu-26.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env:
+      SESSION: ${{ matrix.session }}
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install a nested Wayland desktop
+        run: |
+          if [[ $SESSION == gnome ]]; then
+            desktop=(gjs gnome-shell gnome-session-bin gnome-settings-daemon xdg-desktop-portal-gnome xdg-desktop-portal-gtk fonts-cantarell)
+          else
+            desktop=(plasma-workspace plasma-desktop kwin-wayland xdg-desktop-portal-kde
+                     breeze breeze-icon-theme plasma-integration qt6-wayland libkf6config-bin libkf6service-bin)
+          fi
+          sudo apt-get -o Acquire::Retries=2 update
+          sudo apt-get -o Acquire::Retries=2 install -y --no-install-recommends \
+            pkg-config libwayland-dev libgl1-mesa-dri dbus-x11 gnome-keyring xdg-desktop-portal \
+            at-spi2-core python3-pyatspi xvfb xauth xdotool wayland-utils "${desktop[@]}"
+          rustup toolchain install 1.100.1 --profile minimal
+      - name: Build the two platform test executables
+        run: |
+          set -o pipefail
+          cargo +1.100.1 test --locked --no-run --lib --message-format=json-render-diagnostics \
+            -p arcforge-platform-linux -p arcforge-platform-fs --features arcforge-platform-fs/password-store \
+            > "$RUNNER_TEMP/binaries.jsonl"
+          for crate in linux fs; do
+            binary=$(jq -er --arg name "arcforge_platform_$crate" \
+              'select(.target.name == $name and .profile.test and .executable) | .executable' "$RUNNER_TEMP/binaries.jsonl")
+            ln -s "$binary" "$RUNNER_TEMP/$crate-tests"
+          done
+          install -Dm644 assets/brand/org.stokaro.arcforge.desktop "$RUNNER_TEMP/share/applications/org.stokaro.arcforge.desktop"
+      - name: Exercise the installed services with the production clients
+        run: |
+          # The notification daemon is a GJS program in libexec.
+          export PATH="/usr/libexec:$PATH"
+          bash scripts/run_linux_desktop_replay.sh "$SESSION" "$RUNNER_TEMP/linux-tests" \
+            "$RUNNER_TEMP/desktop" "$GITHUB_SHA" check_linux_desktop_services.py
+      - name: Show desktop diagnostics
+        if: always() && !cancelled()
+        run: |
+          for file in "$RUNNER_TEMP"/desktop/{versions.txt,filechooser-version.txt,*.log}; do
+            if [[ -f $file ]]; then tail -30 "$file"; fi
+          done

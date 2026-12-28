@@ -58,7 +58,7 @@ const RESOURCES: &str = "ArcForge.app/Contents/Resources";
 
 /// The records of the preview extensions in an unpacked bundle (or an
 /// attached image), after checking each against the bundle: none for a
-/// target without one, or for ArcForge Unpacker Free.
+/// target without one, or for ArcForge Unpacker.
 pub(crate) fn records(directory: &Path, target: &Target) -> Result<Vec<Value>> {
     if target.minimum_macos.is_some() && target.variant.has_quick_look_extension() {
         return Ok(vec![quick_look(directory, target)?]);

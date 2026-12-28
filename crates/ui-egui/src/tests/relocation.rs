@@ -36,7 +36,7 @@ impl Desktop for FakeTrash {
     }
 }
 
-fn finish_relocation(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
+pub(super) fn finish_relocation(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while workspace.relocating.is_some() {
         workspace.poll_relocation(context);

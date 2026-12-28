@@ -86,6 +86,7 @@ mod key {
     pub const COLUMN_WIDTHS: u16 = 16;
     pub const DOWNLOAD_MARK: u16 = 20;
     pub const MAC_METADATA: u16 = 21;
+    pub const NEW_ARCHIVE_STEPS: u16 = 84;
     pub const WRITE_LIMITS: u16 = 30;
     pub const ENCODING: u16 = 40;
     pub const ENCODING_RECOVERY: u16 = 41;
@@ -597,20 +598,28 @@ impl ArchiveWorkspace {
     }
 
     fn saving_rows(&self) -> Vec<Row> {
-        vec![Row {
-            keywords: &["size", "maximum", "time"],
-            ..row(
-                key::WRITE_LIMITS,
-                "ZIP write limits",
-                format!(
-                    "{}, Add and Save stop when a ZIP would pass the limit.",
-                    platform_case("New Archive")
-                ),
-                choice(&ZipWriteProfile::ALL, &self.zip_write_profile, |profile| {
-                    preferences::write_profile_summary(*profile)
-                }),
-            )
-        }]
+        vec![
+            row(
+                key::NEW_ARCHIVE_STEPS,
+                &format!("Open {} with all options", platform_case("New Archive")),
+                "Start on the Files page each time you make an archive.",
+                Control::Toggle(self.stored.new_archive_steps()),
+            ),
+            Row {
+                keywords: &["size", "maximum", "time"],
+                ..row(
+                    key::WRITE_LIMITS,
+                    "ZIP write limits",
+                    format!(
+                        "{}, Add and Save stop when a ZIP would pass the limit.",
+                        platform_case("New Archive")
+                    ),
+                    choice(&ZipWriteProfile::ALL, &self.zip_write_profile, |profile| {
+                        preferences::write_profile_summary(*profile)
+                    }),
+                )
+            },
+        ]
     }
 
     fn opening_rows(&self, state: &State) -> Vec<Row> {
@@ -961,6 +970,7 @@ impl ArchiveWorkspace {
             key::FOLDERS_IN_FINDER => {
                 self.save_setting(Change::OpenArchivesAsFolders(on), context);
             }
+            key::NEW_ARCHIVE_STEPS => self.save_setting(Change::NewArchiveSteps(on), context),
             key::EVERY_VOLUME => {
                 self.set_every_volume_listed(on);
                 self.save_setting(Change::ListEveryVolume(on), context);

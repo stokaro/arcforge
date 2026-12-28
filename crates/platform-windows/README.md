@@ -39,7 +39,12 @@ and COM interfaces on the same thread.
   into the client so the menu headings and title can share one row. DWM receives
   caption hit tests first. The subclass preserves the DPI-scaled resize grip and
   reports the blank part of the row as the title bar for system window gestures.
-  The client menu buttons open the same native popup adapter as context menus.
+  The client menu buttons share one Win32 menu tree per opening. A
+  [message filter](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowshookexw)
+  runs only on the owning UI thread during caption popup tracking. It switches
+  the native popup when the pointer crosses a heading or a root arrow key
+  moves to the next heading. Windows handles child menus and screen edges.
+  Context menus use the ordinary popup path without this filter.
   Windows 10 and windows where frame extension is unavailable use the standard
   title bar and attached Win32 menu. [Microsoft custom frame guidance](https://learn.microsoft.com/en-us/windows/win32/dwm/customframe)
 - The native menu adapter keeps menu command IDs in order on the owner thread.

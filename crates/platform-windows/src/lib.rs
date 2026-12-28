@@ -6,6 +6,8 @@
 #[cfg(any(windows, test))]
 mod archive_icons;
 #[cfg(any(windows, test))]
+mod caption;
+#[cfg(any(windows, test))]
 mod form_sync;
 #[cfg(any(windows, test))]
 mod password_dialog;
@@ -571,17 +573,28 @@ pub struct MenuBitmapEvidence {
     pub bitmaps: Vec<(u32, [i32; 2])>,
 }
 
+/// A row of caption headings sharing one native menu selection.
+pub struct CaptionMenu {
+    pub initial: usize,
+    /// Left, top, right and bottom in owner client pixels, one per submenu.
+    pub headings: Vec<[i32; 4]>,
+    /// Mark the heading while its native menu is open.
+    pub changed: Box<dyn Fn(Option<usize>)>,
+}
+
 /// A popup menu to open with [`open_menu`].
 pub struct MenuRequest {
     pub owner: OwnerWindow,
     pub items: Vec<MenuItem>,
     /// Where the menu opens, in client pixels of `owner`.
     pub point: (i32, i32),
-    /// Polled about every 50 ms while the menu is open; the menu closes as
+    /// For an expanded caption, `items` contains all top-level submenus.
+    pub caption: Option<CaptionMenu>,
+    /// Polled every 50 ms (16 ms for a caption). The menu closes as
     /// dismissed once it returns true. The capture harness closes the menu
     /// this way after taking its picture.
     pub dismiss: Option<Box<dyn Fn() -> bool>>,
-    /// Polled about every 50 ms while the menu is open; when it returns
+    /// Polled on the same timer as dismissal. When it returns
     /// true, `owner` is painted at once. The menu's modal loop delivers
     /// neither winit's redraw requests nor its wake-ups, so this keeps the
     /// window drawing under the menu.

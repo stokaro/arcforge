@@ -6329,7 +6329,7 @@ fn agreed_memory_belongs_to_one_document() {
     const GIB: u64 = 1024 * 1024 * 1024;
     let fixture = Fixture::new(b"entry.txt");
     let request = Request {
-        edition: arcforge_core::BuildVariant::Full,
+        edition: arcforge_core::BuildVariant::Full.into(),
         zip_write_profile: Default::default(),
         order: columns::Order::default(),
         ticket: Ticket {
@@ -6560,7 +6560,7 @@ fn worker_keeps_a_cancelled_pending_extraction_until_its_result() {
         request: 3,
     };
     let open_request = |ticket| Request {
-        edition: arcforge_core::BuildVariant::Full,
+        edition: arcforge_core::BuildVariant::Full.into(),
         zip_write_profile: Default::default(),
         order: columns::Order::default(),
         ticket,
@@ -6583,7 +6583,7 @@ fn worker_keeps_a_cancelled_pending_extraction_until_its_result() {
     let cancel = CancellationToken::new();
     worker
         .submit(Request {
-            edition: arcforge_core::BuildVariant::Full,
+            edition: arcforge_core::BuildVariant::Full.into(),
             zip_write_profile: Default::default(),
             order: columns::Order::default(),
             ticket: extraction,
@@ -8674,6 +8674,7 @@ fn compact_application_recent_submenu_reveals_the_keyboard_target() {
 fn windows_title_band_keeps_the_menu_title_and_caption_area_separate() {
     let new_archive = crate::new_archive::platform_case("New Archive…");
     let context = egui::Context::default();
+    context.enable_accesskit();
     configure_style(&context);
     let mut workspace = ArchiveWorkspace::new(None);
     workspace.set_native_context_menus(true);
@@ -8732,10 +8733,26 @@ fn windows_title_band_keeps_the_menu_title_and_caption_area_separate() {
     let request = workspace
         .take_context_menu()
         .expect("Alt+F should request a native menu");
+    let MenuEntry::Submenu { entries, .. } = &request.entries[0] else {
+        panic!("Windows needs the sibling menus for a single tracking session");
+    };
     assert!(
-        matches!(request.entries.first(), Some(MenuEntry::Item { title, .. }) if *title == new_archive)
+        matches!(entries.first(), Some(MenuEntry::Item { title, .. }) if *title == new_archive)
     );
     assert_eq!(request.anchor.y, 32.0);
+    let (active, bounds) = workspace.windows_menu_heading().unwrap();
+    assert_eq!(active, 0);
+    assert_eq!(bounds.len(), request.entries.len());
+    assert_eq!(bounds[active].left_bottom(), request.anchor);
+    workspace.set_windows_open_heading(Some(1));
+    let menu = render(&mut workspace, 980.0, vec![]);
+    let update = menu.platform_output.accesskit_update.unwrap();
+    for (name, expanded) in [("File", false), ("Edit", true)] {
+        assert!(update.nodes.iter().any(|(_, node)| node.label() == Some(name)
+            && node.is_expanded() == Some(expanded)));
+    }
+    workspace.set_windows_open_heading(None);
+    workspace.answer_context_menu(None, &context);
 
     let key = |key| {
         vec![egui::Event::Key {
@@ -8754,6 +8771,20 @@ fn windows_title_band_keeps_the_menu_title_and_caption_area_separate() {
         .take_context_menu()
         .expect("Edit menu from F10 and arrows");
     assert!(edit.anchor.x > request.anchor.x);
+    workspace.answer_context_menu(None, &context);
+    // The modal menu took the key-up for Down. A new Down after Alt
+    // must work without the renderer having seen that release.
+    workspace.toggle_windows_menu_focus();
+    render(&mut workspace, 980.0, vec![]);
+    assert_eq!(
+        context.memory(|memory| memory.focused()),
+        Some(workspace.menu_headings[0])
+    );
+    render(&mut workspace, 980.0, key(egui::Key::ArrowDown));
+    let file = workspace
+        .take_context_menu()
+        .expect("Alt alone focuses File");
+    assert_eq!(file.anchor, request.anchor);
 }
 
 #[test]
@@ -9037,7 +9068,16 @@ fn windows_caption_menu_shows_current_commands_after_the_export_picker_closes() 
             continue;
         }
         let menu = workspace.take_context_menu().expect("Alt+A opens Archive");
-        assert!(menu.entries.iter().any(|entry| matches!(
+        let commands = if let Some((index, _)) = workspace.windows_menu_heading() {
+            let MenuEntry::Submenu { title, entries, .. } = &menu.entries[index] else {
+                panic!()
+            };
+            assert_eq!(title, "Archive");
+            entries
+        } else {
+            &menu.entries
+        };
+        assert!(commands.iter().any(|entry| matches!(
             entry,
             MenuEntry::Submenu { title, enabled: true, .. } if *title == crate::new_archive::platform_case("Export Listing")
         )));
@@ -9099,9 +9139,16 @@ fn windows_caption_mnemonic_opens_go_without_typing_in_the_focused_editor() {
             ],
         );
         let menu = workspace.take_context_menu().expect("Alt+G opens Go");
-        assert!(
-            matches!(menu.entries.first(), Some(MenuEntry::Item { title, .. }) if title == "Back")
-        );
+        let commands = if let Some((index, _)) = workspace.windows_menu_heading() {
+            let MenuEntry::Submenu { title, entries, .. } = &menu.entries[index] else {
+                panic!()
+            };
+            assert_eq!(title, "Go");
+            entries
+        } else {
+            &menu.entries
+        };
+        assert!(matches!(commands.first(), Some(MenuEntry::Item { title, .. }) if title == "Back"));
         assert_eq!(query, "marker", "caption width {width}");
         workspace.answer_context_menu(None, &context);
 
@@ -9735,13 +9782,19 @@ fn edit_menu_undo_and_redo_act_on_search_before_archive_history() {
     }
 
     workspace.set_native_context_menus(true);
-    for (index, query) in [(0, ""), (1, "guide")] {
+    // Start on File, then pick Undo and Redo from Edit. The intervening
+    // nested submenus all count toward the Win32 command ID.
+    workspace.caption.headings = vec![egui::Rect::ZERO; workspace.desktop_menus().len()];
+    for (offset, query) in [(0, ""), (1, "guide")] {
         workspace.open_desktop_menu(
-            desktop_menu::DesktopMenuTarget::Heading(1),
+            desktop_menu::DesktopMenuTarget::Heading(0),
             egui::Pos2::ZERO,
             &context,
         );
-        let menu = workspace.take_context_menu().expect("native Edit menu");
+        let menu = workspace.take_context_menu().expect("native title menus");
+        assert_eq!(workspace.windows_menu_heading().unwrap().0, 0);
+        workspace.set_windows_open_heading(Some(1));
+        let index = menu.entries[0].lines() + 1 + offset;
         assert!(matches!(
             menu.entry(index),
             Some(MenuEntry::Item { enabled: true, .. })
@@ -11625,6 +11678,10 @@ fn extraction_form_and_retained_output_report_render_without_filesystem_work() {
         ..Default::default()
     };
     choose_extraction_parent(&mut workspace, ExtractionScope::Selected);
+    let brief = frame(&mut workspace);
+    assert!(brief.contains("More Options"));
+    assert!(!brief.contains("If a file exists"));
+    workspace.extraction.expanded = true;
     let text = frame(&mut workspace);
     assert!(
         text.contains("Selected (1)"),
@@ -11840,6 +11897,7 @@ fn extraction_options_keep_keyboard_focus_inside_and_return_it_on_cancel() {
     assert!(context.memory(|memory| memory.has_focus(search)));
 
     choose_extraction_parent(&mut workspace, ExtractionScope::All);
+    workspace.extraction.expanded = true;
     for _ in 0..3 {
         frame(&mut workspace, None);
     }
@@ -11929,7 +11987,13 @@ fn extraction_dialog_height_tracks_its_content_instead_of_the_viewport() {
         ..Default::default()
     };
     choose_extraction_parent(&mut workspace, ExtractionScope::Selected);
+    let brief = settled_rect(&context, &mut workspace, 822.0);
+    workspace.extraction.expanded = true;
     let editing = settled_rect(&context, &mut workspace, 822.0);
+    assert!(
+        brief.height() < editing.height(),
+        "More Options must add the conflict controls"
+    );
     // The form for an existing folder, with its conflict choices, is the
     // tallest; it still ends well above the bottom of the viewport.
     assert!(

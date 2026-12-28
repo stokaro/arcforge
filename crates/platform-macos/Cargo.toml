@@ -32,13 +32,15 @@ objc2-image-io = { version = "=0.3.2", default-features = false, features = ["st
 objc2-user-notifications = { version = "=0.3.2", default-features = false, features = ["std", "bitflags", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationSettings", "UNNotificationTrigger", "UNUserNotificationCenter"] }
 objc2-uniform-type-identifiers = { version = "=0.3.2", default-features = false, features = ["std", "UTType"] }
 raw-window-handle.workspace = true
-rustix.workspace = true
+rustix = { workspace = true, features = ["process"] }
 tempfile = "=3.27.0"
 
 # This is the only native FFI boundary. macos.rs documents and locally permits
 # the objc2 class, selector and target-action operations; portable code denies it.
 [lints.rust]
 unsafe_code = "deny"
+# The build variant, as in the workspace's lints.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(arcforge_variant, values("app-store", "free", "unpacker-free"))'] }
 unsafe_op_in_unsafe_fn = "deny"
 
 [lints.clippy]

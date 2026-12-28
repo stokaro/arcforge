@@ -90,9 +90,12 @@ fn mac_fixture_code(name: &str, cpu: u32, variant: Variant) -> String {
 fn mac_executable(target: &str, path: &Path, variant: Variant) -> Vec<u8> {
     use crate::package::macho::{CPU_ARM64, CPU_X86_64, fixtures};
     let name = path.file_name().unwrap().to_string_lossy();
-    // The Shortcuts extension runs on macOS 15 and later.
+    // The Shortcuts extension runs on macOS 15 and later, and the application from
+    // the App Store on macOS 12.
     let minimum = if name == crate::package::shortcuts::EXECUTABLE {
         0x000f_0000
+    } else if variant.minimum_macos() == Some("12.0") {
+        0x000c_0000
     } else {
         0x000b_0000
     };
@@ -1186,7 +1189,7 @@ fn inspection_refuses_the_other_variant() -> Result<()> {
     Ok(())
 }
 
-/// ArcForge Unpacker Free's package is its application alone, under its own
+/// ArcForge Unpacker's package is its application alone, under its own
 /// name, and an App Store bundle does not pass for it (#643).
 #[test]
 fn the_unpacker_package_is_its_application_alone() -> Result<()> {
@@ -1201,7 +1204,7 @@ fn the_unpacker_package_is_its_application_alone() -> Result<()> {
     assert!(unpacker.cli().is_err());
     assert_eq!(
         unpacker.gui,
-        "ArcForge Unpacker Free.app/Contents/MacOS/arcforge"
+        "ArcForge Unpacker.app/Contents/MacOS/arcforge"
     );
     assert_eq!(
         backends::components(unpacker),
@@ -1212,18 +1215,18 @@ fn the_unpacker_package_is_its_application_alone() -> Result<()> {
     assert!(unpacker.filename().ends_with("-unpacker-free.zip"));
     let build = build_info(&manifest, unpacker, Some(COMMIT), false);
     assert_eq!(build["variant"], "unpacker-free");
-    assert_eq!(build["product"], "ArcForge Unpacker Free");
+    assert_eq!(build["product"], "ArcForge Unpacker");
 
     let dist = directory.0.join("dist-unpacker-free");
     bundle_fixture(&root, &dist, unpacker, &build)?;
     let (unpacked, _) = inspect_package(&root, &dist, unpacker, &build)?;
-    let app = unpacked.0.join("ArcForge Unpacker Free.app/Contents");
+    let app = unpacked.0.join("ArcForge Unpacker.app/Contents");
     assert!(app.join("Resources/ArcForgeUnpackerFree.icns").is_file());
     for absent in [
         "ArcForge.app",
         "afc",
-        "ArcForge Unpacker Free.app/Contents/MacOS/afc",
-        "ArcForge Unpacker Free.app/Contents/PlugIns",
+        "ArcForge Unpacker.app/Contents/MacOS/afc",
+        "ArcForge Unpacker.app/Contents/PlugIns",
     ] {
         assert!(!unpacked.0.join(absent).exists(), "{absent}");
     }

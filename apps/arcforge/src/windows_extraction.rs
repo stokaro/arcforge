@@ -231,6 +231,7 @@ fn native_form(view: ExtractionFormView, revision: u64) -> windows::ExtractionFo
         (false, count) => format!("Extract {count} selected items"),
     };
     windows::ExtractionForm {
+        expanded: view.expanded,
         revision,
         heading,
         destination: view.parent,
@@ -273,6 +274,7 @@ fn shared_action(change: windows::ExtractionFormChange) -> Option<ExtractionForm
     use ExtractionFormAction as Action;
     use windows::ExtractionFormChange as Edit;
     Some(match change {
+        Edit::Options(value) => Action::Options(value),
         Edit::All(all) => Action::ScopeAll(all),
         Edit::NewFolder(new) => Action::NewFolder(new),
         Edit::FolderName(name) => Action::FolderName(name),

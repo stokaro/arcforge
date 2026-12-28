@@ -1042,15 +1042,24 @@ fn new_archive_comes_to_the_front_with_its_archive_window() {
             .context
             .run_ui(input, |ui| drawn.workspace.show_form_windows(ui.ctx()));
         output.textures_delta.clear();
-        output
+        let raises = output
             .viewport_output
             .get(&new_archive)
-            .is_some_and(|it| it.commands.contains(&egui::ViewportCommand::Focus))
+            .is_some_and(|it| it.commands.contains(&egui::ViewportCommand::Focus));
+        // A form update often repaints the owner before the next focus
+        // attempt. That frame must also schedule the outstanding retry.
+        if focused && !raises && after < 0.1 {
+            let delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+            assert!(delay <= std::time::Duration::from_millis(200), "{delay:?}");
+        }
+        raises
     };
     frame(false, 0.01);
     for _ in 0..2 {
         assert!(frame(true, 0.01), "it came to the front");
-        assert!(!frame(true, 0.01), "not in each frame");
+        for _ in 0..5 {
+            assert!(!frame(true, 0.01), "not in each frame");
+        }
         let again = (0..50).filter(|_| frame(true, 0.5)).count();
         assert_eq!(again, 9, "until the window manager had its time");
         assert!(!frame(false, 0.01));
@@ -1148,6 +1157,9 @@ impl Drawn {
 fn the_keyboard_goes_over_the_page_the_buttons_and_the_steps() {
     let folder = tempfile::tempdir().unwrap();
     let mut drawn = Drawn::new_archive(folder.path());
+    assert_eq!(drawn.window_focus(), "Name");
+    drawn.send(arcforge_form::FormEvent::Detail(true));
+    drawn.window_frame(Vec::new());
     assert_eq!(drawn.window_focus(), "Files");
     let mut order = Vec::new();
     for _ in 0..40 {
@@ -1163,12 +1175,13 @@ fn the_keyboard_goes_over_the_page_the_buttons_and_the_steps() {
     } else {
         "Next"
     };
-    let around = ["Cancel", next, "Create", "Steps"];
-    let at = order.windows(4).position(|names| names == around);
+    let fewer = platform_case("Fewer Options");
+    let around = ["Cancel", &fewer, next, "Create", "Steps"];
+    let at = order.windows(5).position(|names| names == around);
     let at = at.unwrap_or_else(|| panic!("{order:?}"));
     let add = platform_case("Add Files…");
     assert!(order[..at].contains(&add), "{order:?}");
-    assert_eq!(order[at + 4], "Chosen", "and the page again: {order:?}");
+    assert_eq!(order[at + 5], "Chosen", "and the page again: {order:?}");
 
     // Return in the list goes on. On a radio button it does too, and
     // chooses nothing.

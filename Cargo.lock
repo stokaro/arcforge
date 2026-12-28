@@ -282,6 +282,7 @@ dependencies = [
  "arcforge-platform-linux",
  "arcforge-platform-macos",
  "arcforge-platform-windows",
+ "arcforge-store-macos",
  "arcforge-ui-egui",
  "eframe",
  "image",
@@ -451,7 +452,7 @@ dependencies = [
  "tempfile",
  "wayland-client",
  "x11rb",
- "zbus 5.19.0",
+ "zbus 6.9.0",
 ]
 
 [[package]]
@@ -601,6 +602,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "arcforge-store-macos"
+version = "0.4.0-dev"
+dependencies = [
+ "arcforge-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "arcforge-ui-egui"
 version = "0.4.0-dev"
 dependencies = [
@@ -674,11 +684,11 @@ checksum = "175571dd1d178ced59193a6fc02dde1b972eb0bc56c892cde9beeceac5bf0f6b"
 
 [[package]]
 name = "ashpd"
-version = "0.13.13"
+version = "0.14.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fb8421aaa9644a5faf26735f258b669b15f063313ef8f8e2bdb28912a1a6f111"
+checksum = "b60a01f4fbcba6a522ec4d285893bd0ce36f5987a8b3bf636e6aeb2d2acdf8ac"
 dependencies = [
- "enumflags2",
+ "bitflags 2.13.2",
  "futures-channel",
  "futures-util",
  "getrandom",
@@ -688,7 +698,7 @@ dependencies = [
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",
- "zbus 5.19.0",
+ "zbus 6.9.0",
 ]
 
 [[package]]
@@ -6264,7 +6274,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 [[package]]
 name = "winit"
 version = "0.30.13"
-source = "git+https://github.com/stokaro/winit?rev=5250787f917ac57b1398670d874e0d2fe77ed8be#5250787f917ac57b1398670d874e0d2fe77ed8be"
+source = "git+https://github.com/stokaro/winit?rev=a8e80ee37c7b031f1a2a3bebd4dd7d92187cd61e#a8e80ee37c7b031f1a2a3bebd4dd7d92187cd61e"
 dependencies = [
  "ahash",
  "android-activity",
@@ -6436,12 +6446,14 @@ dependencies = [
  "cbindgen",
  "cc",
  "flate2",
+ "jiff",
  "png",
  "roxmltree",
  "rustix 1.1.6",
  "serde_json",
  "sha2 0.10.9",
  "tar",
+ "toml 0.9.12+spec-1.1.0",
 ]
 
 [[package]]

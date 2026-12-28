@@ -914,7 +914,8 @@ impl ArchiveWorkspace {
 
     /// An entry that did not open as an archive: ask for its password, or
     /// say why with the alert a file gets, naming the entry and its parent.
-    pub(super) fn report_nested_failure(&mut self, failed: OpenFailed) {
+    pub(super) fn report_nested_failure(&mut self, mut failed: OpenFailed) {
+        failed.offer = self.level_offer();
         let Some(nested) = &failed.nested else {
             return;
         };
@@ -994,6 +995,12 @@ impl ArchiveWorkspace {
                     ..nested.entry.clone()
                 };
                 self.submit_nested_open(Arc::clone(&nested.parent), entry, None, None, context);
+            }
+            Some(FailureAction::ShowArcForge) => self.show_arcforge_page(),
+            Some(FailureAction::ShowLevel { .. }) => {
+                if let Some(wanted) = failed.wanted() {
+                    self.show_level(wanted);
+                }
             }
             Some(FailureAction::OpenAnyway) => {
                 let Some(needed) = failed.memory_needed() else {

@@ -75,6 +75,10 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("32-move-drag", None),
     ("33-moved-entries", None),
     ("34-new-folder", None),
+    // On Windows the document replay drives the real picker, toggles
+    // both ways and verifies the empty destination after Cancel.
+    #[cfg(not(windows))]
+    ("193-extract-simple", None),
     ("35-extract-options", None),
     ("36-extract-conflicts", None),
     ("112-extract-progress", None),
@@ -125,6 +129,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("54-add-staged", None),
     // The pages of New Archive in front of the demo ZIP with a staged edit.
     // The observer cancels the question about the name.
+    (new_archive::SHORT_SCENE, None),
     (new_archive::FILES_SCENE, None),
     ("173-new-archive-purpose", None),
     ("174-new-archive-compression", None),
@@ -1463,7 +1468,9 @@ fn capture(
                     | "28-filename-collision" => {
                         Some(("native_filename_review", "filename-review"))
                     }
-                    "35-extract-options" => Some(("native_extraction_form", "extraction-form")),
+                    "193-extract-simple" | "35-extract-options" => {
+                        Some(("native_extraction_form", "extraction-form"))
+                    }
                     "36-extract-conflicts" => {
                         Some(("native_extraction_conflicts", "extraction-conflicts"))
                     }
@@ -3170,8 +3177,18 @@ fn validate_scene(
         validate_move_state(value, scene == "32-move-drag")?;
     } else if scene == "34-new-folder" {
         validate_new_folder_state(value)?;
-    } else if matches!(scene, "35-extract-options" | "36-extract-conflicts") {
+    } else if matches!(
+        scene,
+        "193-extract-simple" | "35-extract-options" | "36-extract-conflicts"
+    ) {
         validate_extraction_state(value, scene == "36-extract-conflicts")?;
+        if scene != "36-extract-conflicts"
+            && value["extraction_expanded"] != (scene == "35-extract-options")
+        {
+            return Err(
+                format!("the extraction options have the wrong visibility in {scene}").into(),
+            );
+        }
     } else if matches!(
         scene,
         "112-extract-progress" | "113-extract-progress-canceled"
@@ -6753,7 +6770,8 @@ fn capture_mac_window(
         if let Some(sheet) = sheet_in_region {
             let flag = if matches!(
                 scene,
-                "35-extract-options"
+                "193-extract-simple"
+                    | "35-extract-options"
                     | "36-extract-conflicts"
                     | "112-extract-progress"
                     | "127-extract-writing-progress"
@@ -10733,7 +10751,15 @@ mod tests {
         options["extraction_conflicts"] = json!([]);
         options["extraction_chosen"] = json!([]);
         options["extraction_nothing_written"] = json!(true);
+        options["extraction_expanded"] = json!(true);
         assert!(validate_scene(&options, "35-extract-options", None, [1280, 800]).is_ok());
+        let mut brief = options.clone();
+        brief["scene"] = json!("193-extract-simple");
+        assert!(validate_scene(&brief, "193-extract-simple", None, [1280, 800]).is_err());
+        brief["extraction_expanded"] = json!(false);
+        assert!(validate_scene(&brief, "193-extract-simple", None, [1280, 800]).is_ok());
+        brief["extraction_nothing_written"] = json!(false);
+        assert!(validate_scene(&brief, "193-extract-simple", None, [1280, 800]).is_err());
         assert!(validate_scene(&options, "36-extract-conflicts", None, [1280, 800]).is_err());
         let mut listed = options.clone();
         listed["scene"] = json!("36-extract-conflicts");

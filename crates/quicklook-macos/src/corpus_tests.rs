@@ -63,7 +63,15 @@ fn the_shared_corpus_shows_its_rows_summary_and_states() {
         let (name, expected) = (&case.file, &case.preview);
         let path = folder.path().join(name);
         std::fs::write(&path, &case.bytes).unwrap();
-        let model = crate::load::load(path, &PreviewRequests::new().begin()).model;
+        // This corpus describes every format compiled into the extension.
+        // No purchases or preferences of the developer should affect its rows.
+        let model = crate::load::at_level(
+            path,
+            &PreviewRequests::new().begin(),
+            arcforge_core::Level::Ultimate,
+            &[],
+        )
+        .model;
         let Some(wanted) = expected["rows"].as_array() else {
             let shown = state_message(model.state).unwrap_or_else(|| panic!("{name}"));
             let title = match expected["state"]["reason"]["kind"].as_str() {

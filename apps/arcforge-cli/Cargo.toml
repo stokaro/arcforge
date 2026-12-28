@@ -14,6 +14,12 @@ categories = ["command-line-utilities", "compression"]
 name = "afc"
 path = "src/main.rs"
 
+[features]
+default = ["password-store"]
+# The passwords of presets in the credential store of the system. On Linux it
+# brings a D-Bus client, which a build for a server can leave out.
+password-store = ["arcforge-core/password-store"]
+
 [dependencies]
 anstyle-query.workspace = true
 arcforge-core.workspace = true

@@ -31,6 +31,7 @@ use crate::archive::views::{
     mac::stuffit::PROVIDER as STUFFIT_PROVIDER, mail::PROVIDER as MAIL_PROVIDER,
 };
 use crate::archive::wim::WIM_PROVIDER;
+use crate::level::Level;
 
 /// The release targets in `release/targets.json`.
 pub(super) const SIX_TARGETS: &[&str] = &[
@@ -1308,6 +1309,8 @@ macro_rules! stream {
         FormatRecord {
             id: $format.id(),
             label: $format.label(),
+            // The stream alone. A TAR in it has a level of its own.
+            level: Level::Pro,
             matrix_row: MATRIX_ROWS[6],
             further_matrix_rows: &[],
             aliases: &[],
@@ -1543,6 +1546,8 @@ macro_rules! tar {
         FormatRecord {
             id: $variant.id(),
             label: $variant.label(),
+            // Raw, or in gzip or XZ: see `level::tar_level`.
+            level: Level::Free,
             matrix_row: MATRIX_ROWS[5],
             further_matrix_rows: &[],
             aliases: $aliases,
@@ -1683,6 +1688,7 @@ macro_rules! package {
         FormatRecord {
             id: $format.id(),
             label: $format.label(),
+            level: Level::Pro,
             matrix_row: MATRIX_ROWS[8],
             further_matrix_rows: &[],
             aliases: $aliases,
@@ -1810,6 +1816,7 @@ const DISK_RANGES: &[CodecRecord] = &[package_codec(
 )];
 
 const fn partition(
+    level: Level,
     id: &'static str,
     label: &'static str,
     extensions: &'static [&'static str],
@@ -1818,6 +1825,7 @@ const fn partition(
     FormatRecord {
         id,
         label,
+        level,
         matrix_row: MATRIX_ROWS[24],
         further_matrix_rows: &[],
         aliases: &[],
@@ -1885,6 +1893,7 @@ const PACKED_RANGES: &[CodecRecord] = &[
 ];
 
 const fn image(
+    level: Level,
     id: &'static str,
     label: &'static str,
     extensions: &'static [&'static str],
@@ -1893,7 +1902,7 @@ const fn image(
     FormatRecord {
         matrix_row: MATRIX_ROWS[25],
         operations: IMAGE_OPERATIONS,
-        ..partition(id, label, extensions, boundary)
+        ..partition(level, id, label, extensions, boundary)
     }
 }
 
@@ -2323,11 +2332,12 @@ const fn disc(
         matrix_row: MATRIX_ROWS[23],
         operations: DISC_OPERATIONS,
         codecs: DISC_SECTORS,
-        ..partition(id, label, extensions, boundary)
+        ..partition(Level::Ultimate, id, label, extensions, boundary)
     }
 }
 
 const fn volume(
+    level: Level,
     id: &'static str,
     label: &'static str,
     row: usize,
@@ -2338,7 +2348,7 @@ const fn volume(
         matrix_row: MATRIX_ROWS[row],
         operations: VOLUME_OPERATIONS,
         codecs: VOLUME_RANGES,
-        ..partition(id, label, extensions, boundary)
+        ..partition(level, id, label, extensions, boundary)
     }
 }
 
@@ -3411,6 +3421,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "zip",
         label: "ZIP",
+        level: Level::Free,
         matrix_row: MATRIX_ROWS[0],
         further_matrix_rows: &[MATRIX_ROWS[1], MATRIX_ROWS[2]],
         // Packages that are ZIP files. They open by their content with this
@@ -3442,6 +3453,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "zip64",
         label: "ZIP64",
+        level: Level::Free,
         matrix_row: MATRIX_ROWS[0],
         further_matrix_rows: &[],
         aliases: &[],
@@ -3477,6 +3489,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "zip-recovered",
         label: "ZIP (recovered entries)",
+        level: Level::Free,
         matrix_row: MATRIX_ROWS[0],
         further_matrix_rows: &[],
         aliases: &[],
@@ -3574,6 +3587,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "7z",
         label: "7z",
+        level: Level::Pro,
         matrix_row: MATRIX_ROWS[3],
         // A self-extracting 7z for Windows is a 7z after ArcForge's own
         // program (#120); 7z volumes are numbered byte splits.
@@ -3867,6 +3881,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "rar",
         label: "RAR",
+        level: Level::Pro,
         matrix_row: MATRIX_ROWS[7],
         further_matrix_rows: &[],
         // CBR comics are RAR files.
@@ -4133,6 +4148,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "cab",
         label: "Microsoft Cabinet",
+        level: Level::Pro,
         matrix_row: MATRIX_ROWS[9],
         further_matrix_rows: &[],
         aliases: &[],
@@ -4264,6 +4280,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "wim",
         label: "Windows image",
+        level: Level::Pro,
         matrix_row: MATRIX_ROWS[10],
         further_matrix_rows: &[MATRIX_ROWS[12]],
         aliases: &[],
@@ -4387,6 +4404,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "lha",
         label: "LHA archive",
+        level: Level::Pro,
         matrix_row: MATRIX_ROWS[11],
         further_matrix_rows: &[],
         aliases: &[],
@@ -4479,6 +4497,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "arj",
         label: "ARJ",
+        level: Level::Pro,
         matrix_row: MATRIX_ROWS[11],
         further_matrix_rows: &[],
         aliases: &[],
@@ -4540,6 +4559,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "chm",
         label: "Compiled HTML Help",
+        level: Level::Pro,
         matrix_row: MATRIX_ROWS[11],
         further_matrix_rows: &[],
         aliases: &[],
@@ -4606,6 +4626,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "pe",
         label: "Windows program resources",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[13],
         further_matrix_rows: &[MATRIX_ROWS[15]],
         aliases: &["exe", "dll", "sys", "sfx"],
@@ -4666,6 +4687,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "object-files",
         label: "ELF, Mach-O, COFF and TE sections",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[14],
         further_matrix_rows: &[],
         aliases: &["elf", "mach-o", "coff", "te"],
@@ -4721,6 +4743,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "msi",
         label: "Windows Installer database or merge module",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[16],
         further_matrix_rows: &[],
         aliases: &[],
@@ -4837,6 +4860,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "nsis",
         label: "NSIS installer",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[17],
         further_matrix_rows: &[],
         aliases: &[],
@@ -4913,6 +4937,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "inno",
         label: "Inno Setup installer",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[18],
         further_matrix_rows: &[],
         aliases: &[],
@@ -5011,6 +5036,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "installshield-cab",
         label: "InstallShield Cabinet",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[19],
         further_matrix_rows: &[],
         aliases: &["hdr"],
@@ -5072,6 +5098,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "installshield-z",
         label: "InstallShield 3",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[19],
         further_matrix_rows: &[],
         aliases: &[],
@@ -5133,6 +5160,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "installshield-setup",
         label: "InstallShield installer",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[19],
         further_matrix_rows: &[],
         aliases: &[],
@@ -5194,6 +5222,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "wise",
         label: "Wise installer",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[20],
         further_matrix_rows: &[],
         aliases: &[],
@@ -5260,6 +5289,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "createinstall",
         label: "CreateInstall installer",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[20],
         further_matrix_rows: &[],
         aliases: &["gentee"],
@@ -5326,6 +5356,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "install4j",
         label: "install4j installer",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[21],
         further_matrix_rows: &[],
         aliases: &[],
@@ -5393,6 +5424,7 @@ pub const RECORDS: &[FormatRecord] = &[
             ),
         ],
         ..volume(
+            Level::Pro,
             "iso9660",
             "ISO 9660 image",
             22,
@@ -5403,6 +5435,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         operations: OPTICAL_OPERATIONS,
         ..volume(
+            Level::Pro,
             "udf",
             "UDF image",
             22,
@@ -5461,54 +5494,63 @@ pub const RECORDS: &[FormatRecord] = &[
         "Sectors of 2352 bytes, with or without 96 subchannel bytes, without a file that describes them. The data tracks are found by their sectors, and all sound is one track. See [Disk images](disk-images.md#disc-images-with-tracks-106).",
     ),
     partition(
+        Level::Ultimate,
         "mbr",
         "MBR partition table",
         &[],
         "512-byte sectors. Primary partitions and one linked extended table. See [Disk images](disk-images.md).",
     ),
     partition(
+        Level::Ultimate,
         "gpt",
         "GUID partition table",
         &[],
         "Version 1.0 with 512-byte or 4 KiB sectors and any number of entries. The first header decides; a backup that is lost, moved or different is a warning, and it replaces a first header that is lost. The other table of a hybrid disk or ISO image is a view under Open As. See [Disk images](disk-images.md#partition-tables-115).",
     ),
     partition(
+        Level::Ultimate,
         "apm",
         "Apple partition map",
         &[],
         "Big-endian driver descriptor, an initial self-description and ASCII names. Free space stays out of the list. The map of a hybrid ISO image is a view under Open As.",
     ),
     partition(
+        Level::Pro,
         "el-torito",
         "El Torito boot images",
         &[],
         "Choose this view in Open As on an ISO image that a computer can start from. The length of a boot image comes from the file or partition at its place; without one, only the part that a computer loads is shown. See [Disk images](disk-images.md#optical-images-106).",
     ),
     partition(
+        Level::Pro,
         "disc-sessions",
         "Earlier disc sessions",
         &[],
         "Choose this view in Open As on an image of a disc that was written in several sessions. The last session opens by default. Each entry here is the disc as it was after an earlier one, and opens with its files. See [Disk images](disk-images.md#discs-with-several-sessions-1135).",
     ),
     partition(
+        Level::Ultimate,
         "raw-disk",
         "Raw disk image",
         &["img"],
         "Choose the original disk explicitly to export its full byte range.",
     ),
     image(
+        Level::Ultimate,
         "vdi",
         "VirtualBox disk image",
         &["vdi"],
         "Standalone VDI 1.1 fixed and dynamic base disks without per-block headers. See [Disk images](disk-images.md).",
     ),
     image(
+        Level::Ultimate,
         "vhd",
         "Virtual hard disk",
         &["vhd"],
         "Standalone VHD 1.0 fixed or dynamic. Sector bitmaps determine which bytes belong to the guest.",
     ),
     image(
+        Level::Ultimate,
         "vhdx",
         "Hyper-V disk image",
         &["vhdx"],
@@ -5518,6 +5560,7 @@ pub const RECORDS: &[FormatRecord] = &[
         features: SIDECAR_FEATURES,
         codecs: PACKED_RANGES,
         ..image(
+            Level::Ultimate,
             "vmdk",
             "VMware disk image",
             &["vmdk"],
@@ -5528,6 +5571,7 @@ pub const RECORDS: &[FormatRecord] = &[
         features: SIDECAR_FEATURES,
         codecs: PACKED_RANGES,
         ..image(
+            Level::Ultimate,
             "qcow",
             "QCOW disk image",
             &["qcow"],
@@ -5542,6 +5586,7 @@ pub const RECORDS: &[FormatRecord] = &[
             package_codec("zstd", "Clusters compressed with Zstandard."),
         ],
         ..image(
+            Level::Ultimate,
             "qcow2",
             "QCOW2 disk image",
             &["qcow2"],
@@ -5613,6 +5658,7 @@ pub const RECORDS: &[FormatRecord] = &[
             package_codec("lzma2", "ULMO with XZ streams."),
         ],
         ..partition(
+            Level::Pro,
             "dmg",
             "DMG (UDIF)",
             &["dmg", "udif"],
@@ -5620,6 +5666,7 @@ pub const RECORDS: &[FormatRecord] = &[
         )
     },
     volume(
+        Level::Ultimate,
         "fat",
         "FAT volume",
         27,
@@ -5629,6 +5676,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         codecs: NTFS_CODECS,
         ..volume(
+            Level::Ultimate,
             "ntfs",
             "NTFS volume",
             27,
@@ -5637,6 +5685,7 @@ pub const RECORDS: &[FormatRecord] = &[
         )
     },
     volume(
+        Level::Ultimate,
         "ext2",
         "ext2 volume",
         27,
@@ -5644,6 +5693,7 @@ pub const RECORDS: &[FormatRecord] = &[
         "Revisions 0 and 1 with blocks to 64 KiB, links, special files and extended attributes. See [Disk images](disk-images.md#ext2-ext3-and-ext4-1097).",
     ),
     volume(
+        Level::Ultimate,
         "ext3",
         "ext3 volume",
         27,
@@ -5651,6 +5701,7 @@ pub const RECORDS: &[FormatRecord] = &[
         "Read as ext2. The journal is not replayed: a volume that was not unmounted cleanly opens with a warning.",
     ),
     volume(
+        Level::Ultimate,
         "ext4",
         "ext4 volume",
         27,
@@ -5658,6 +5709,7 @@ pub const RECORDS: &[FormatRecord] = &[
         "Read as ext3, with extents, inline data, clusters, large and indexed folders, and checksums of the metadata. Encrypted files are marked. An unknown feature that changes how files are read is named. See [Disk images](disk-images.md#ext2-ext3-and-ext4-1097).",
     ),
     volume(
+        Level::Ultimate,
         "xfs",
         "XFS volume",
         27,
@@ -5669,6 +5721,7 @@ pub const RECORDS: &[FormatRecord] = &[
         features: PARTITION_SET_FEATURES,
         operations: BTRFS_OPERATIONS,
         ..volume(
+            Level::Ultimate,
             "btrfs",
             "Btrfs volume",
             27,
@@ -5681,6 +5734,7 @@ pub const RECORDS: &[FormatRecord] = &[
         features: PARTITION_SET_FEATURES,
         operations: BTRFS_OPERATIONS,
         ..volume(
+            Level::Ultimate,
             "btrfs-subvolumes",
             "Btrfs subvolumes",
             27,
@@ -5692,6 +5746,7 @@ pub const RECORDS: &[FormatRecord] = &[
         operations: HFS_OPERATIONS,
         features: APPLE_VOLUME_FEATURES,
         ..volume(
+            Level::Ultimate,
             "hfs",
             "HFS volume",
             28,
@@ -5704,6 +5759,7 @@ pub const RECORDS: &[FormatRecord] = &[
         features: APPLE_VOLUME_FEATURES,
         codecs: APPLE_CODECS,
         ..volume(
+            Level::Ultimate,
             "hfsplus",
             "HFS+ volume",
             28,
@@ -5716,6 +5772,7 @@ pub const RECORDS: &[FormatRecord] = &[
         features: APPLE_VOLUME_FEATURES,
         codecs: APPLE_CODECS,
         ..volume(
+            Level::Ultimate,
             "hfsx",
             "HFSX volume",
             28,
@@ -5728,6 +5785,7 @@ pub const RECORDS: &[FormatRecord] = &[
         features: APPLE_VOLUME_FEATURES,
         codecs: APPLE_CODECS,
         ..volume(
+            Level::Ultimate,
             "apfs",
             "APFS container",
             28,
@@ -5739,6 +5797,7 @@ pub const RECORDS: &[FormatRecord] = &[
         operations: SNAPSHOT_OPERATIONS,
         codecs: &[package_codec("stored", "Blocks of the container.")],
         ..volume(
+            Level::Ultimate,
             "apfs-snapshots",
             "APFS snapshots",
             28,
@@ -5749,6 +5808,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         features: PARTITION_SET_FEATURES,
         ..partition(
+            Level::Ultimate,
             "lvm",
             "LVM physical volume",
             &[],
@@ -5762,6 +5822,7 @@ pub const RECORDS: &[FormatRecord] = &[
         )],
         operations: COMPRESSED_VOLUME_OPERATIONS,
         ..volume(
+            Level::Ultimate,
             "cramfs",
             "CramFS volume",
             29,
@@ -5784,6 +5845,7 @@ pub const RECORDS: &[FormatRecord] = &[
         ],
         operations: COMPRESSED_VOLUME_OPERATIONS,
         ..volume(
+            Level::Ultimate,
             "squashfs",
             "SquashFS volume",
             29,
@@ -5792,6 +5854,7 @@ pub const RECORDS: &[FormatRecord] = &[
         )
     },
     volume(
+        Level::Ultimate,
         "exfat",
         "exFAT volume",
         30,
@@ -5801,6 +5864,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "ihex",
         label: "Intel HEX records",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[31],
         further_matrix_rows: &[],
         aliases: &["intel hex", "intel-hex"],
@@ -5818,6 +5882,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "uefi",
         label: "UEFI firmware files",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[31],
         further_matrix_rows: &[],
         aliases: &["ffs2", "ffs3", "firmware"],
@@ -5843,6 +5908,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "ole-cfb",
         label: "OLE compound storage",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[32],
         further_matrix_rows: &[],
         aliases: &[],
@@ -5932,6 +5998,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "eml",
         label: "Email message",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[33],
         further_matrix_rows: &[],
         aliases: &["mime", "rfc822", "message"],
@@ -5946,6 +6013,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "mht",
         label: "MHTML web archive",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[33],
         further_matrix_rows: &[],
         aliases: &[],
@@ -5960,6 +6028,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "mbox",
         label: "Mailbox",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[33],
         further_matrix_rows: &[],
         aliases: &["mailbox"],
@@ -5974,6 +6043,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "pst",
         label: "Outlook PST",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[34],
         further_matrix_rows: &[],
         aliases: &["outlook", "personal folders"],
@@ -5990,6 +6060,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "pst-ansi",
         label: "Outlook PST (ANSI)",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[34],
         further_matrix_rows: &[],
         aliases: &["outlook 97"],
@@ -6006,6 +6077,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "ost",
         label: "Outlook OST",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[34],
         further_matrix_rows: &[],
         aliases: &["offline outlook"],
@@ -6022,6 +6094,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "ost-2013",
         label: "Outlook OST (2013)",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[34],
         further_matrix_rows: &[],
         aliases: &["ost 4k"],
@@ -6045,6 +6118,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "tbb",
         label: "The Bat! message base",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[35],
         further_matrix_rows: &[],
         aliases: &["the bat", "messages.tbb"],
@@ -6059,6 +6133,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "tnef",
         label: "TNEF winmail.dat",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[35],
         further_matrix_rows: &[],
         aliases: &["winmail.dat", "ms-tnef"],
@@ -6082,6 +6157,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "pdf",
         label: "PDF contents",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[36],
         further_matrix_rows: &[],
         aliases: &[],
@@ -6184,6 +6260,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "egosoft-cat",
         label: "Egosoft X catalog",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[39],
         further_matrix_rows: &[],
         aliases: &["cat"],
@@ -6279,6 +6356,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "egosoft-pck",
         label: "Egosoft packed file",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[39],
         further_matrix_rows: &[],
         aliases: &["pbd", "pbb"],
@@ -6374,6 +6452,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "freespace-vp",
         label: "FreeSpace VP",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[39],
         further_matrix_rows: &[],
         aliases: &["vp"],
@@ -6461,6 +6540,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "homeworld-big",
         label: "Homeworld BIG",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[39],
         further_matrix_rows: &[],
         aliases: &["big"],
@@ -6551,6 +6631,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "relic-sga",
         label: "Relic SGA",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[39],
         further_matrix_rows: &[],
         aliases: &["sga"],
@@ -6641,6 +6722,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "vpk",
         label: "Valve VPK",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[40],
         further_matrix_rows: &[],
         aliases: &[],
@@ -6733,6 +6815,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "quake-pak",
         label: "PAK and WAD of Quake and Doom",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[40],
         further_matrix_rows: &[],
         aliases: &["wad", "wad2", "wad3", "iwad", "pwad"],
@@ -6788,6 +6871,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "bsp",
         label: "Quake and Source maps",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[40],
         further_matrix_rows: &[],
         aliases: &["vbsp"],
@@ -6886,6 +6970,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "mpq",
         label: "MPQ archive",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[41],
         further_matrix_rows: &[],
         aliases: &["mopaq", "sc2replay", "sc2map", "s2ma", "w3x", "w3m"],
@@ -6916,6 +7001,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "renpy",
         label: "Ren'Py archive",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[42],
         further_matrix_rows: &[],
         aliases: &["rpa", "rpi"],
@@ -6936,6 +7022,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "rpg-maker",
         label: "RPG Maker archive",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[42],
         further_matrix_rows: &[],
         aliases: &["rgssad", "rgss2a", "rgss3a"],
@@ -6959,6 +7046,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "godot-pck",
         label: "Godot PCK",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[42],
         further_matrix_rows: &[],
         aliases: &[],
@@ -6979,6 +7067,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "unity",
         label: "Unity bundle",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[42],
         further_matrix_rows: &[],
         aliases: &["unity3d", "assetbundle", "unityraw", "unityweb"],
@@ -7010,6 +7099,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "zanzarah",
         label: "Zanzarah PAK",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[42],
         further_matrix_rows: &[],
         aliases: &["pak"],
@@ -7107,6 +7197,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "asar",
         label: "ASAR",
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[8],
         further_matrix_rows: &[],
         aliases: &["electron"],
@@ -7175,6 +7266,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "binhex",
         label: "BinHex",
+        level: Level::Pro,
         matrix_row: MATRIX_ROWS[43],
         further_matrix_rows: &[],
         aliases: &["binhex4"],
@@ -7192,6 +7284,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "macbinary",
         label: "MacBinary",
+        level: Level::Pro,
         matrix_row: MATRIX_ROWS[43],
         further_matrix_rows: &[],
         aliases: &["x-macbinary"],
@@ -7206,6 +7299,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "applesingle",
         label: "AppleSingle",
+        level: Level::Pro,
         matrix_row: MATRIX_ROWS[43],
         further_matrix_rows: &[],
         aliases: &[],
@@ -7220,6 +7314,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "appledouble",
         label: "AppleDouble",
+        level: Level::Pro,
         matrix_row: MATRIX_ROWS[43],
         further_matrix_rows: &[],
         aliases: &[],
@@ -7234,6 +7329,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "stuffit",
         label: "StuffIt archive",
+        level: Level::Pro,
         matrix_row: MATRIX_ROWS[43],
         further_matrix_rows: &[],
         aliases: &[],
@@ -7354,6 +7450,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "ace",
         label: "ACE",
+        level: Level::Pro,
         matrix_row: MATRIX_ROWS[44],
         further_matrix_rows: &[],
         aliases: &[],
@@ -7421,6 +7518,7 @@ pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "arc",
         label: "ARC",
+        level: Level::Pro,
         matrix_row: MATRIX_ROWS[44],
         further_matrix_rows: &[],
         aliases: &[],
@@ -7580,6 +7678,8 @@ const fn pending(
     FormatRecord {
         id,
         label,
+        // Said when it is read.
+        level: Level::Ultimate,
         matrix_row: MATRIX_ROWS[row],
         further_matrix_rows: &[],
         aliases,

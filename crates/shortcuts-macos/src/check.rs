@@ -5,8 +5,8 @@ use std::path::Path;
 
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveLimits, ArchiveSnapshot, FilenamePolicy, IntegrityMode,
-    OpenProgressSink, PasswordStatus, StreamLimits, TestOutcome, escape_display,
-    open_archive_with_progress, test_archive,
+    OpenProgressSink, PasswordStatus, StreamLimits, TestOutcome, builtin_registry, escape_display,
+    test_archive,
 };
 
 use crate::create::count;
@@ -15,7 +15,8 @@ use crate::{Failure, Job, LISTED, Outcome, TestRequest, TestResult};
 /// Open `archive` for an action. The action has no password to give, so
 /// an archive that needs one is refused before any work.
 pub(crate) fn open(archive: &Path, job: &Job) -> Result<ArchiveSnapshot, Failure> {
-    let snapshot = open_archive_with_progress(
+    let snapshot = builtin_registry().open_at_level(
+        crate::edition().level,
         archive,
         &FilenamePolicy::default(),
         &ArchiveLimits::user_started(),

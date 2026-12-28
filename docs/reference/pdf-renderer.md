@@ -25,7 +25,7 @@ still looks for newer releases of the four hayro crates, and an update is made i
 Uturis.
 
 `uturis-pdf` has the feature `encryption` for documents that need no password.
-[ArcForge Unpacker Free](../decisions/build-variants.md#arcforge-unpacker-free) is
+[ArcForge Unpacker](../decisions/build-variants.md#arcforge-unpacker) is
 built without it, has no ciphers, and refuses every encrypted document.
 
 The crate ends its work by unwinding the stack, so ArcForge cannot be built with

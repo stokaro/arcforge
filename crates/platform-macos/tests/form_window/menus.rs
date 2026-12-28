@@ -3,8 +3,9 @@
 use std::path::Path;
 
 use arcforge_platform_macos::{
-    Command, Edition, HelpItem, PresetTitles, State, menu_bar_items, menu_heights, move_menu_items,
-    overflow_button_found, overflow_items, preset_menu_items, toolbar_items,
+    Command, Edition, HelpItem, PresetTitles, State, menu_bar_items, menu_bar_items_after,
+    menu_heights, move_menu_items, overflow_button_found, overflow_items, preset_menu_items,
+    preset_menu_items_after, toolbar_items,
 };
 use objc2::MainThreadMarker;
 
@@ -28,6 +29,7 @@ pub(crate) const TESTS: &[Test] = &[
         "a_left_out_command_is_in_no_menu_and_on_no_button",
         left_out_commands,
     ),
+    ("the_menus_follow_a_change_of_the_edition", changed_commands),
     (
         "the_toolbar_keeps_the_buttons_the_edition_has",
         left_out_buttons,
@@ -126,8 +128,8 @@ fn shortcuts(_: MainThreadMarker) {
     }
 }
 
-/// The commands of the owner's list for the free edition (#784). Presets are
-/// one by one in `State`, which has none then.
+/// An edition without presets, new names and updates from the disk. Presets are one by
+/// one in `State`, which has none then.
 fn in_the_free_edition(command: &Command) -> bool {
     !matches!(
         command,
@@ -186,11 +188,25 @@ fn left_out_commands(_: MainThreadMarker) {
     assert!(extract.is_empty(), "{extract:?}");
 }
 
-/// ArcForge Unpacker Free names itself in the application and Help menus
+/// The level of the user can change while the app runs (#1161), up and down.
+fn changed_commands(_: MainThreadMarker) {
+    let all = |_: &Command| true;
+    let free = Edition {
+        offers: &in_the_free_edition,
+        ..Edition::default()
+    };
+    let (up, without) = menu_bar_items_after(free, &all).unwrap();
+    assert_eq!(up, menu_bar_items(Edition::default()).unwrap().0);
+    assert_eq!(without, IN_THE_MOVE_MENU);
+    let (down, _) = menu_bar_items_after(Edition::default(), &in_the_free_edition).unwrap();
+    assert_eq!(down, menu_bar_items(free).unwrap().0);
+}
+
+/// ArcForge Unpacker names itself in the application and Help menus
 /// and points to ArcForge from Help (#643).
 fn unpacker(_: MainThreadMarker) {
     let edition = Edition {
-        application: "ArcForge Unpacker Free",
+        application: "ArcForge Unpacker",
         command_line_tool: false,
         spotlight_importer: false,
         ..Edition::default()
@@ -202,13 +218,28 @@ fn unpacker(_: MainThreadMarker) {
         .map(|[menu, title, _]| (menu.as_str(), title.as_str()))
         .collect();
     for item in [
-        ("ArcForge Unpacker Free", "About ArcForge Unpacker Free"),
-        ("ArcForge Unpacker Free", "Hide ArcForge Unpacker Free"),
-        ("ArcForge Unpacker Free", "Quit ArcForge Unpacker Free"),
-        ("Help", "ArcForge Unpacker Free Help"),
+        ("ArcForge Unpacker", "About ArcForge Unpacker"),
+        ("ArcForge Unpacker", "Hide ArcForge Unpacker"),
+        ("ArcForge Unpacker", "Quit ArcForge Unpacker"),
+        ("Help", "ArcForge Unpacker Help"),
+        ("Help", "Privacy Policy"),
         ("Help", "Create Archives with ArcForge"),
     ] {
         assert!(titles.contains(&item), "{item:?} in {titles:?}");
+    }
+    // The File menu has the way to ArcForge in the place of New Archive.
+    let without_new_archive = Edition {
+        offers: &|command| *command != Command::NewArchive,
+        ..edition
+    };
+    for (edition, shown) in [(edition, false), (without_new_archive, true)] {
+        let (items, _) = menu_bar_items(edition).unwrap();
+        let leads = |menu: &str| {
+            items
+                .iter()
+                .any(|item| item[0] == menu && item[1] == "Create Archives with ArcForge")
+        };
+        assert_eq!((leads("File"), leads("Help")), (shown, true));
     }
     assert!(
         !titles.iter().any(|(menu, _)| *menu == "ArcForge"),
@@ -326,9 +357,10 @@ fn presets(_: MainThreadMarker) {
         edit,
     ];
     let more = state((&["Old", "Older"], true), (&["Old"], false));
+    let listed = [create, extract.clone(), extract];
     assert_eq!(
         preset_menu_items(Edition::default(), &[more, some.clone()]).unwrap(),
-        [create, extract.clone(), extract]
+        listed
     );
     assert_eq!(
         preset_menu_items(Edition::default(), &[some.clone(), none]).unwrap(),
@@ -340,15 +372,23 @@ fn presets(_: MainThreadMarker) {
         offers: &in_the_free_edition,
         ..Edition::default()
     };
-    for menu in preset_menu_items(edition, &[some]).unwrap() {
+    let one = std::slice::from_ref(&some);
+    let lists_none = |menus: Vec<Vec<(String, Option<Command>)>>| {
         let preset = |command: &Option<Command>| {
             matches!(
                 command,
                 Some(Command::NewArchiveWith(_) | Command::ExtractWith(_) | Command::EditPresets)
             )
         };
-        assert!(!menu.iter().any(|(_, command)| preset(command)), "{menu:?}");
-    }
+        for menu in menus {
+            assert!(!menu.iter().any(|(_, command)| preset(command)), "{menu:?}");
+        }
+    };
+    lists_none(preset_menu_items(edition, one).unwrap());
+    // They come and go with the level of the user (#1161).
+    let all = |_: &Command| true;
+    assert_eq!(preset_menu_items_after(edition, one, &all).unwrap(), listed);
+    lists_none(preset_menu_items_after(Edition::default(), one, &in_the_free_edition).unwrap());
 }
 
 fn overflow(_: MainThreadMarker) {
@@ -376,7 +416,12 @@ fn overflow_button(_: MainThreadMarker) {
 fn document(_: MainThreadMarker) {
     // The full edition's menu bar, which has no pointer to ArcForge.
     let edition = Edition {
-        offers: &|command| !matches!(command, Command::Help(HelpItem::CreatingArchives)),
+        offers: &|command| {
+            !matches!(
+                command,
+                Command::Help(HelpItem::CreatingArchives | HelpItem::PrivacyPolicy)
+            )
+        },
         ..Edition::default()
     };
     let (items, _) = menu_bar_items(edition).unwrap();

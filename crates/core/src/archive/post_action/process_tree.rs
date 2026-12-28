@@ -42,6 +42,18 @@ impl Running {
     }
 }
 
+/// What the application changes in each program before it starts.
+#[cfg(unix)]
+static PREPARE: std::sync::OnceLock<fn(&mut Command)> = std::sync::OnceLock::new();
+
+/// Let `prepare` change each program of a post-action before it starts, such as
+/// to take back a limit that the application raised for itself and a program
+/// would inherit. The application calls this once, at its start.
+#[cfg(unix)]
+pub fn prepare_programs(prepare: fn(&mut Command)) {
+    let _ = PREPARE.set(prepare);
+}
+
 /// The leaders of the programs that run now. A leader is in here only until
 /// it is reaped, so its ID is never the ID of another process.
 #[cfg(unix)]
@@ -81,6 +93,9 @@ impl Running {
     pub fn start(command: &mut Command) -> io::Result<Self> {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
+        if let Some(prepare) = PREPARE.get() {
+            prepare(command);
+        }
         // Held over the start, so that no program starts unseen while
         // `end_running_programs` looks.
         let mut leaders = LEADERS

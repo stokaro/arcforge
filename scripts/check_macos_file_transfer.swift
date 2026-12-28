@@ -18,7 +18,7 @@
 // 5. A quit from outside asks about a minimized window's staged changes.
 //
 // The edition comes from the bundle's BUILD-INFO.json. ArcForge Unpacker
-// Free has no Copy or Paste of rows, so the check refuses it.
+// has no Copy or Paste of rows, so the check refuses it.
 //
 // Usage: check_macos_file_transfer ARCFORGE_APP NEW_DIRECTORY
 // Run it only on a disposable hosted runner: it types on the real desktop,
@@ -108,7 +108,7 @@ let package = try JSONSerialization.jsonObject(with: Data(contentsOf: buildInfo)
 let variant = package?["variant"] as? String
 let storeEdition = variant == "app-store"
 try expect(variant != nil, "\(buildInfo.path) names no variant")
-try expect(variant != "unpacker-free", "ArcForge Unpacker Free has no Copy or Paste of rows")
+try expect(variant != "unpacker-free", "ArcForge Unpacker has no Copy or Paste of rows")
 /// The full and App Store editions move entries; the free one does not.
 let moves = variant != "free"
 let output = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true).resolvingSymlinksInPath()
@@ -285,6 +285,15 @@ final class Window {
         windows.append(self)
         do {
             _ = try awaitState("the window of \(archive.lastPathComponent) did not open") { window() }
+            // The archive title can precede StoreKit's verified entitlement.
+            // Send Cut or Paste only when Add is available in this ZIP.
+            if storeEdition && archive.pathExtension == "zip" {
+                _ = try awaitState("Add did not become available in \(archive.lastPathComponent)") {
+                    window().flatMap { root in
+                        descendants(root).first { role($0) == "AXButton" && name($0) == "Add" && enabled($0) }
+                    }
+                }
+            }
         } catch {
             quit()
             throw error
@@ -484,8 +493,11 @@ func step(_ title: String, _ body: () throws -> [String: Any]) {
 // The checks before this one in the job may have stopped an ArcForge,
 // whose session the first window here would offer to delete; that
 // question is not the review this check answers.
-try expect(NSRunningApplication.runningApplications(withBundleIdentifier: Bundle(url: app)?.bundleIdentifier ?? "").isEmpty,
-           "Another ArcForge is running; this check needs the desktop to itself")
+// The XCTest host for the local StoreKit session shares the app's bundle
+// identifier. A second instance of the package being tested is still a failure.
+let running = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle(url: app)?.bundleIdentifier ?? "")
+try expect(!running.contains { !storeEdition || $0.bundleURL?.resolvingSymlinksInPath().path == app.resolvingSymlinksInPath().path },
+           "Another ArcForge is running. This check needs the desktop to itself.")
 let staleSessions = try sessionContents().filter { !$0.contains("/") }
 if storeEdition {
     try expect(!staleSessions.contains { $0.hasPrefix("session-") }, "The Store replay needs a clean container")
@@ -505,6 +517,8 @@ step("Finder copies a file and ArcForge pastes it as Add") {
     let window = try Window(target)
     defer { window.quit() }
     try window.activate()
+    try require(pasteboardFiles().contains { $0.resolvingSymlinksInPath().path == outside.path },
+                "The Finder file disappeared from the pasteboard before Paste")
     key(keyV, .maskCommand)
     try finishReview(window, accept: true, "Paste")
     _ = try awaitState("the paste was not staged") { window.staged() ? true : nil }

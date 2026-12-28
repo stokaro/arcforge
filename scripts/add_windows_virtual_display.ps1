@@ -132,8 +132,8 @@ try {
     $work = Join-Path $env:RUNNER_TEMP ('virtual-display-' + [Guid]::NewGuid().ToString('N'))
     $null = New-Item -ItemType Directory -Path $work
     $archive = Join-Path $work $Assets[$Architecture].Name
-    $uri = "https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/$Release/$($Assets[$Architecture].Name)"
-    Invoke-WebRequest -Uri $uri -OutFile $archive -TimeoutSec 120
+    gh release download $Release --repo VirtualDrivers/Virtual-Display-Driver --pattern $Assets[$Architecture].Name --output $archive
+    if ($LASTEXITCODE) { throw "Cannot fetch the pinned display package for $Architecture." }
     $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($digest -ne $Assets[$Architecture].Sha256) { throw "The driver package digest $digest does not match the pinned release asset." }
     $package = Join-Path $work 'driver'
@@ -152,12 +152,13 @@ try {
 
     # Trust the package's publisher so Windows installs it without asking.
     $catalog = Get-AuthenticodeSignature -LiteralPath (Join-Path $package 'MttVDD.cat')
-    if ($catalog.SignerCertificate) {
-        $store = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher', 'LocalMachine')
-        $store.Open('ReadWrite')
-        try { $store.Add($catalog.SignerCertificate) } finally { $store.Close() }
-        $state.trusted_publisher = $catalog.SignerCertificate.Subject
+    if ($catalog.Status -ne 'Valid' -or -not $catalog.SignerCertificate) {
+        throw "The pinned display catalog did not pass signature verification ($($catalog.Status))."
     }
+    $store = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher', 'LocalMachine')
+    $store.Open('ReadWrite')
+    try { $store.Add($catalog.SignerCertificate) } finally { $store.Close() }
+    $state.trusted_publisher = $catalog.SignerCertificate.Subject
 
     $state.add_driver = Invoke-Native "$env:SystemRoot\System32\pnputil.exe" @('/add-driver', $inf)
     $state.restart_requested = [ArcForgeDeviceNode]::Create($inf, $HardwareId)

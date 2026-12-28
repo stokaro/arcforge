@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use arcforge_core::EditionFeature;
-use arcforge_core::archive::post_action::SourceAction;
+use arcforge_core::archive::post_action::{PostActionPlan, SourceAction};
 use arcforge_core::archive::preset::{PasswordPolicy, Preset, PresetKind};
 use arcforge_core::archive::rar::{
     RAR_CREATE_POLICY, RAR_RECOVERY_RECORDS, RAR_RECOVERY_VOLUMES, RarRecoveryVolumes, RarVersion,
@@ -22,7 +22,7 @@ use arcforge_core::archive::{
 };
 use arcforge_core::settings::ZipWriteProfile;
 use arcforge_form::{
-    Assistant, Control, Form, FormEvent, NewPassword, Page, PasswordEntry, RadioOption, Row,
+    Assistant, Brief, Control, Form, FormEvent, NewPassword, Page, PasswordEntry, RadioOption, Row,
     Search, Secret, Suggestion, Table, TableRow,
 };
 
@@ -39,7 +39,7 @@ use crate::recovery::{rebuild_menu_path, repair_menu_path};
 use crate::{ArchiveWorkspace, NativePickerPurpose, native_path, relocation};
 
 /// The steps, in the order of the list at the side.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum Step {
     #[default]
     Files,
@@ -99,6 +99,9 @@ impl Step {
 #[derive(Clone, Debug, Default)]
 pub(super) struct View {
     pub step: Step,
+    pub steps: bool,
+    show_files: bool,
+    hide_on_enable: bool,
     pub list: Files,
     /// What the user typed over a long list.
     pub search: String,
@@ -115,6 +118,9 @@ pub(super) struct View {
 
 /// The rows' keys.
 pub(crate) mod key {
+    pub const SHOW_FILES: u16 = 90;
+    pub const ELSEWHERE: u16 = 91;
+    pub const FEWER: u16 = 92;
     pub const PROBLEM: u16 = 1;
     pub const FILES: u16 = 2;
     pub const EMPTY: u16 = 3;
@@ -366,6 +372,13 @@ impl NewArchive {
                 .preset_name
                 .is_some()
                 .then_some((key::PRESET_NAME, key::SAVE_PRESET)),
+            brief: Some(Brief {
+                shown: !self.view.steps,
+                focus: key::NAME,
+                notice: String::new(),
+                more: platform_case("More Options"),
+                fewer: platform_case("Fewer Options"),
+            }),
         }
     }
 
@@ -373,6 +386,83 @@ impl NewArchive {
     fn problem_row(&self, step: Step) -> Option<Row> {
         let problem = self.problem.as_ref().filter(|it| it.step == step)?;
         Some(note(key::PROBLEM, true, problem.text.clone(), None))
+    }
+
+    fn short_notice(&self) -> Option<(Step, String)> {
+        let elsewhere = self.elsewhere();
+        if let Some(problem) = self.problem.as_ref().cloned().or_else(|| self.obstacle())
+            && (matches!(problem.step, Step::Compression | Step::Parts) || self.problem.is_some())
+        {
+            let text = match elsewhere {
+                Some(extra) => format!("{} {}", problem.text, extra.text),
+                None => problem.text,
+            };
+            return Some((problem.step, text));
+        }
+        elsewhere.map(|it| (it.step, it.text))
+    }
+
+    fn short_rows(&self, workspace: &ArchiveWorkspace, assistant: &mut Assistant) -> Vec<Row> {
+        let mut rows = self.files_rows(workspace);
+        self.add_presets(workspace, &mut rows);
+        rows.extend(self.save_rows(workspace).into_iter().filter(|row| {
+            matches!(
+                row.key,
+                key::NAME | key::NO_PATTERN | key::NO_FOLDER | key::FOLDER
+            )
+        }));
+        let edition = self.edition();
+        let purpose = self.draft.purpose;
+        let detail = if purpose == Purpose::Own {
+            self.state(Step::Purpose)
+        } else {
+            purpose.line(edition).into()
+        };
+        rows.push(row(
+            key::PURPOSE,
+            Step::Purpose.question(),
+            detail,
+            Control::Choice {
+                options: Purpose::offered(edition)
+                    .map(|p| p.title().to_owned())
+                    .collect(),
+                selected: Purpose::offered(edition)
+                    .position(|p| p == purpose)
+                    .unwrap_or_default(),
+            },
+        ));
+        let protected = self.draft.protected();
+        if self.has(EditionFeature::ProtectedArchives)
+            && (self.draft.kind.has_password() || protected)
+        {
+            rows.push(row(
+                key::PROTECT,
+                "Password",
+                "",
+                Control::Toggle(protected),
+            ));
+            if protected {
+                rows.extend(self.protection_rows(workspace).into_iter().filter(
+                    |row| match row.key {
+                        key::STORED | key::PASSWORD => true,
+                        key::NO_PASSWORD => self.password_obstacle().is_some(),
+                        _ => false,
+                    },
+                ));
+            }
+        }
+        if let Some((_, text)) = self.short_notice() {
+            if let Some(brief) = &mut assistant.brief {
+                brief.notice.clone_from(&text);
+            }
+            rows.push(note(
+                key::ELSEWHERE,
+                self.obstacle().is_some() || self.problem.is_some(),
+                text,
+                Some("Show".into()),
+            ));
+        }
+        rows
     }
 
     fn files_table(&self) -> Row {
@@ -468,7 +558,22 @@ impl NewArchive {
     }
 
     fn files_rows(&self, workspace: &ArchiveWorkspace) -> Vec<Row> {
-        let mut rows = vec![self.files_table()];
+        let mut rows = Vec::new();
+        // Until there is a source or an explicit empty archive, the file
+        // controls must stay visible. A disclosure would have no effect.
+        let required = self.sources.is_empty() && !self.empty;
+        let show = self.view.show_files || required;
+        if !self.view.steps && !required {
+            rows.push(row(
+                key::SHOW_FILES,
+                &self.state(Step::Files),
+                "",
+                Control::Disclosure(show),
+            ));
+        }
+        if self.view.steps || show {
+            rows.push(self.files_table());
+        }
         if let Some(text) = self.no_empty_archive().filter(|_| self.empty) {
             rows.push(note(key::EMPTY, true, text, None));
         }
@@ -504,7 +609,7 @@ impl NewArchive {
                 rows.push(note(key::LINKS, true, text, None));
             }
         }
-        if self.has(EditionFeature::Automation) {
+        if self.view.steps && self.has(EditionFeature::Automation) {
             rows.push(row(
                 key::LEAVE_OUT,
                 "Leave files out",
@@ -542,17 +647,15 @@ impl NewArchive {
             Step::Purpose.question(),
             "",
             Control::Radio {
-                options: Purpose::ALL
-                    .iter()
-                    .map(|purpose| {
-                        let can = *purpose == Purpose::Own || purpose.kind(edition).is_some();
-                        radio(purpose.title(), purpose.line(edition), can)
-                    })
+                options: Purpose::offered(edition)
+                    .map(|purpose| radio(purpose.title(), purpose.line(edition), true))
                     .collect(),
-                selected: Purpose::ALL.iter().position(|it| *it == draft.purpose),
+                selected: Purpose::offered(edition).position(|it| it == draft.purpose),
             },
         )];
-        if draft.purpose == Purpose::Linux {
+        // Without Zstandard there is one way to compress it.
+        let several = edition.has(EditionFeature::RarSevenZipCabAndWimWriting);
+        if draft.purpose == Purpose::Linux && several {
             rows.push(row(
                 key::STREAM,
                 "Compressed with",
@@ -583,6 +686,11 @@ impl NewArchive {
         if let Some(text) = unused_sentence(draft) {
             rows.push(note(key::UNUSED, false, text, None));
         }
+        self.add_presets(workspace, &mut rows);
+        rows
+    }
+
+    fn add_presets(&self, workspace: &ArchiveWorkspace, rows: &mut Vec<Row>) {
         let presets = workspace.creation_preset_names();
         if !presets.is_empty() {
             let options = std::iter::once((None, "None".to_owned()))
@@ -596,7 +704,6 @@ impl NewArchive {
                 choice(options, &used, |name| name.clone().unwrap_or_default()),
             ));
         }
-        rows
     }
 
     fn kinds_table(&self) -> Row {
@@ -842,14 +949,6 @@ impl NewArchive {
 
     fn protection_rows(&self, workspace: &ArchiveWorkspace) -> Vec<Row> {
         let draft = &self.draft;
-        if !self.has(EditionFeature::ProtectedArchives) {
-            return vec![note(
-                key::NO_PASSWORD,
-                false,
-                "ArcForge Free writes archives without a password.",
-                None,
-            )];
-        }
         let kind = draft.kind;
         let (password, names) = (kind.has_password(), kind.hides_names());
         let mut rows = vec![row(
@@ -1422,12 +1521,20 @@ impl NewArchive {
 
     /// What happens when the archive is there. The files that go away matter
     /// most, so they come first.
-    fn afterward(&self) -> String {
-        let after = &self.draft.after;
+    ///
+    /// The plan is taken apart without `..`: nothing may happen to the files
+    /// that this sentence does not say.
+    pub(super) fn afterward(&self) -> String {
+        let PostActionPlan {
+            programs,
+            sources,
+            reveal,
+            notify,
+        } = &self.draft.after;
         if !self.has(EditionFeature::Automation) {
             return String::new();
         }
-        let files = match &after.sources {
+        let files = match sources {
             SourceAction::Keep => None,
             SourceAction::Trash if cfg!(windows) => {
                 Some("the packed files go to the Recycle Bin".to_owned())
@@ -1444,12 +1551,12 @@ impl NewArchive {
         } else {
             "the file manager shows the archive"
         };
-        let programs = after.programs.len() as u64;
+        let programs = programs.len() as u64;
         let ends = if programs == 1 { "runs" } else { "run" };
         let steps: Vec<_> = [
             files,
-            after.reveal.then(|| manager.to_owned()),
-            after.notify.then(|| "a notification comes".to_owned()),
+            reveal.then(|| manager.to_owned()),
+            notify.then(|| "a notification comes".to_owned()),
             (programs != 0).then(|| format!("{} {ends}", counted(programs, "program", "programs"))),
         ]
         .into_iter()
@@ -1516,7 +1623,7 @@ pub(super) fn left_behind(extras: InputExtras) -> String {
 }
 
 /// "ZIP has no parts and no recovery data. These choices are not used."
-fn unused_sentence(draft: &Draft) -> Option<String> {
+pub(super) fn unused_sentence(draft: &Draft) -> Option<String> {
     let unused = draft.unused();
     let list = match unused.as_slice() {
         [] => return None,
@@ -1541,7 +1648,7 @@ fn unused_sentence(draft: &Draft) -> Option<String> {
     Some(format!("{name} has {list}. {used}"))
 }
 
-fn spare_name(share: Option<&RarRecoveryVolumes>) -> String {
+pub(super) fn spare_name(share: Option<&RarRecoveryVolumes>) -> String {
     match share {
         None => "None".into(),
         Some(RarRecoveryVolumes::Percent(percent)) => format!("{percent}% of the parts"),
@@ -1550,7 +1657,7 @@ fn spare_name(share: Option<&RarRecoveryVolumes>) -> String {
 }
 
 /// The name a part's size has in the list, or its bytes.
-fn size_name(draft: &Draft, bytes: u64) -> String {
+pub(super) fn size_name(draft: &Draft, bytes: u64) -> String {
     let offered = parts::sizes(draft)
         .into_iter()
         .find(|(size, _)| *size == bytes);
@@ -1576,6 +1683,26 @@ impl ArchiveWorkspace {
             .as_ref()
             .filter(|creation| creation.window_open())?;
         let locked = creation.locked();
+        let mut assistant = creation.assistant();
+        if !creation.view.steps {
+            let mut rows = creation.short_rows(self, &mut assistant);
+            if locked {
+                for row in &mut rows {
+                    row.enabled = false;
+                }
+            }
+            return Some(Form {
+                title: platform_case("New Archive"),
+                pages: vec![Page {
+                    title: platform_case("New Archive"),
+                    question: platform_case("New Archive"),
+                    rows,
+                    ..Page::default()
+                }],
+                assistant: Some(assistant),
+                ..Form::default()
+            });
+        }
         let pages = creation
             .steps()
             .map(|step| {
@@ -1601,7 +1728,7 @@ impl ArchiveWorkspace {
             title: platform_case("New Archive"),
             pages,
             page: creation.page_of(creation.view.step),
-            assistant: Some(creation.assistant()),
+            assistant: Some(assistant),
             ..Form::default()
         })
     }
@@ -1616,6 +1743,16 @@ impl ArchiveWorkspace {
             Step::Parts => creation.parts_rows(),
             Step::Save => creation.save_rows(self),
         });
+        if step != Step::Files {
+            rows.push(row(
+                key::FEWER,
+                "",
+                "",
+                Control::Button {
+                    title: platform_case("Fewer Options"),
+                },
+            ));
+        }
         rows
     }
 
@@ -1624,7 +1761,10 @@ impl ArchiveWorkspace {
         let Some(creation) = &mut self.new_archive else {
             return;
         };
-        let acts = matches!(event, FormEvent::Page(_) | FormEvent::Finish);
+        let acts = matches!(
+            event,
+            FormEvent::Page(_) | FormEvent::Detail(_) | FormEvent::Finish
+        );
         if creation.locked() && acts {
             return;
         }
@@ -1635,6 +1775,10 @@ impl ArchiveWorkspace {
         let looks = matches!(
             event,
             FormEvent::Page(_)
+                | FormEvent::Detail(_)
+                | FormEvent::Press {
+                    row: key::ELSEWHERE | key::FEWER
+                }
                 | FormEvent::Finish
                 | FormEvent::Filter { .. }
                 | FormEvent::Search { .. }
@@ -1643,7 +1787,7 @@ impl ArchiveWorkspace {
                     ..
                 }
                 | FormEvent::Toggle {
-                    row: key::ADVANCED | key::LEAVE_OUT,
+                    row: key::ADVANCED | key::LEAVE_OUT | key::SHOW_FILES,
                     ..
                 }
         );
@@ -1654,7 +1798,18 @@ impl ArchiveWorkspace {
             creation.create_when_ready = false;
         }
         match event {
+            FormEvent::Detail(steps) => creation.view.steps = steps,
+            FormEvent::Press { row: key::FEWER } => creation.view.steps = false,
+            FormEvent::Press {
+                row: key::ELSEWHERE,
+            } => {
+                if let Some((step, _)) = creation.short_notice() {
+                    creation.view.step = step;
+                    creation.view.steps = true;
+                }
+            }
             FormEvent::Page(page) => {
+                creation.view.steps = true;
                 let step = creation.steps().nth(page);
                 creation.view.step = step.unwrap_or(creation.view.step);
             }
@@ -1689,6 +1844,8 @@ impl ArchiveWorkspace {
             } => match button {
                 button::REMOVE => creation.remove(item),
                 _ => {
+                    // Leave the list open for another Add after a file panel.
+                    creation.view.show_files = true;
                     self.native_picker_request = Some(NativePickerPurpose::CreateSources {
                         folders: button == button::FOLDERS,
                     });
@@ -1900,6 +2057,18 @@ impl NewArchive {
     fn toggle(&mut self, row: u16, on: bool) {
         let draft = &mut self.draft;
         match row {
+            key::SHOW_FILES => {
+                self.view.show_files = on;
+                return;
+            }
+            key::PROTECT if !self.view.steps => {
+                if !on {
+                    self.view.hide_on_enable = draft.hide_names;
+                }
+                let hide = self.view.hide_on_enable && draft.kind.hides_names();
+                self.choose(key::PROTECT, if on { 1 + usize::from(hide) } else { 0 });
+                return;
+            }
             key::LEAVE_OUT => self.view.leave_out = on,
             key::ADVANCED => self.view.advanced = on,
             key::GITIGNORE => draft.gitignore = on,
@@ -1944,10 +2113,11 @@ impl NewArchive {
         let draft = &mut self.draft;
         match row {
             key::PURPOSE => {
-                if let Some(purpose) = Purpose::ALL.get(option) {
-                    let can = |edition| *purpose == Purpose::Own || purpose.kind(edition).is_some();
-                    if can(self.edition()) {
-                        self.change_kind(|draft, edition| draft.choose_purpose(*purpose, edition));
+                if let Some(purpose) = Purpose::offered(self.edition()).nth(option) {
+                    self.change_kind(|draft, edition| draft.choose_purpose(purpose, edition));
+                    if purpose == Purpose::Own {
+                        self.view.steps = true;
+                        self.view.step = Step::Purpose;
                     }
                 }
             }
@@ -2095,6 +2265,7 @@ impl NewArchive {
         match row {
             key::EMPTY => self.empty = true,
             key::LEFT_OUT => {
+                self.view.show_files = true;
                 self.view.list = Files::LeftOut;
                 self.view.selected = None;
             }

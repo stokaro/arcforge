@@ -334,6 +334,7 @@ fn extraction_policies_open_a_drawn_menu_without_native_menus() {
         ..Default::default()
     };
     workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
+    workspace.extraction.expanded = true;
     workspace.extraction.placement = Placement::ExistingDirectory;
     workspace.extraction.placement_chosen = true;
     let size = egui::vec2(1100.0, 800.0);

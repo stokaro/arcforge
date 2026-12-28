@@ -42,6 +42,7 @@ use super::{
     SpoolWriter, TraversalBudget, TraversalLimits, detect,
 };
 
+use crate::level::{self, Level};
 use crate::{BuildVariant, EditionFeature};
 
 /// What to open and under which budget.
@@ -97,6 +98,10 @@ pub struct OpenRequest<'a> {
     /// The file when an earlier look at it began, for an open that follows it. A file
     /// that is another one since is refused with [`ArchiveError::SourceChanged`].
     pub since: Option<FileState>,
+    /// What the app has for the user (#1161). A file above it is refused with
+    /// [`ArchiveError::NeedsLevel`] once its format is known. Everything opens
+    /// unless the app says otherwise.
+    pub level: Level,
 }
 
 impl<'a> OpenRequest<'a> {
@@ -120,6 +125,7 @@ impl<'a> OpenRequest<'a> {
             lent_copy: 0,
             in_place: false,
             since: None,
+            level: Level::Ultimate,
         }
     }
 
@@ -215,6 +221,23 @@ impl SourceLocation {
     pub fn read_only_reason(&self) -> Option<&str> {
         self.current()?.read_only.as_deref()
     }
+
+    /// The other ways to read this archive that `level` has.
+    pub fn alternatives(&self, level: Level) -> Vec<&Interpretation> {
+        let Some((current, outer)) = self.layers.split_last() else {
+            return Vec::new();
+        };
+        let name = current
+            .entry
+            .as_ref()
+            .map_or(&self.file, |entry| &entry.name);
+        let items = std::iter::once(&current.interpretation)
+            .chain(&current.alternatives)
+            .collect();
+        let within = Within::new(level, items, name, Some((&self.file, outer)));
+        let others = current.alternatives.iter();
+        others.filter(|item| within.has(item)).collect()
+    }
 }
 
 /// Open the file the user selected, through detection, under the
@@ -267,7 +290,9 @@ pub(in crate::archive) fn open_host(
     })
     .map_err(|error| request.budget.or_changed(state.or_changed(error)))?;
     let read = request.budget.usage().read_bytes.saturating_sub(before);
-    Ok(snapshot.with_opened_read(read))
+    let mut snapshot = snapshot.with_opened_read(read);
+    snapshot.folder_refused = request.budget.folder_refused();
+    Ok(snapshot)
 }
 
 #[cfg(test)]
@@ -799,7 +824,7 @@ impl Part {
                 .any(|entry| entry.name.display == views::OVERLAY)
     }
 
-    // Unpacker Free has no program resource view to mistake for an installer.
+    // Unpacker has no program resource view to mistake for an installer.
     #[cfg(arcforge_variant = "unpacker-free")]
     fn has_data_behind(_: &ArchiveSnapshot) -> bool {
         false
@@ -1449,7 +1474,14 @@ pub(in crate::archive) fn open_detected(
             return Err(ArchiveError::UnsupportedLayout(layout));
         }
     }
-    let chosen = choose(&detection, request.open_as)?.clone();
+    let outer = parent
+        .as_ref()
+        .and_then(|parent| parent.snapshot.location.as_ref())
+        .map(|location| (location.file.as_str(), &location.layers[..]));
+    let items = detection.interpretations.iter().collect();
+    let within = Within::new(request.level, items, name, outer);
+    let chosen = choose(&detection, request.open_as, &within)?.clone();
+    within.check(&chosen)?;
     super::super::backends::require_opened(&detection, &chosen)?;
     // What a compressed stream holds opens by default. When its start
     // looked like another format that then cannot be read, such as a TAR
@@ -1514,7 +1546,7 @@ pub(in crate::archive) fn open_detected(
         (
             Err(ArchiveError::InvalidArchive(reason) | ArchiveError::Unsupported(reason)),
             Some(outer),
-        ) if contents => {
+        ) if contents && within.has(&outer) => {
             let warning = format!(
                 "The archive has the members of a {} but cannot be read as one ({reason}); it opens as the {} it is.",
                 chosen.description(),
@@ -1532,7 +1564,7 @@ pub(in crate::archive) fn open_detected(
                 Some(warning),
             )
         }
-        (Err(ArchiveError::InvalidArchive(reason)), Some(stream)) => {
+        (Err(ArchiveError::InvalidArchive(reason)), Some(stream)) if within.has(&stream) => {
             let warning = format!(
                 "The stream holds data that starts like a {} archive but cannot be read as one ({reason}); it opens as one compressed file.",
                 chosen.label
@@ -1553,21 +1585,142 @@ pub(in crate::archive) fn open_detected(
     }
 }
 
+/// Which readings of a file the level of the app has.
+struct Within<'a> {
+    level: Level,
+    /// All readings that were found.
+    items: Vec<&'a Interpretation>,
+    /// The formats around the file, the outermost first.
+    around: Vec<&'a str>,
+}
+
+impl<'a> Within<'a> {
+    fn new(
+        level: Level,
+        items: Vec<&'a Interpretation>,
+        name: &str,
+        outer: Option<(&'a str, &'a [SourceLayerInfo])>,
+    ) -> Self {
+        let mut around = Vec::new();
+        // An image that can be written to is known only by its name.
+        let mut add = |name: &str, format: Option<&'a str>| {
+            around.extend(level::is_image_name(name).then_some(IMAGE));
+            around.extend(format);
+        };
+        if let Some((file, layers)) = outer {
+            for layer in layers {
+                let name = layer.entry.as_ref().map_or(file, |entry| &entry.name);
+                add(name, Some(&layer.format));
+            }
+        }
+        add(name, None);
+        // Another view of an image is still that image.
+        let recognized = items
+            .iter()
+            .filter(|item| item.confidence == Confidence::Signature);
+        around.extend(recognized.map(|item| item.format.as_str()));
+        Self {
+            level,
+            items,
+            around,
+        }
+    }
+
+    fn needed(&self, chosen: &Interpretation) -> Level {
+        if tar::TarVariant::from_id(&chosen.format).is_none() {
+            return level::needed(&chosen.format, self.around.iter().copied());
+        }
+        match self.stream_around(chosen) {
+            Some((stream, _)) => level::tar_level(stream),
+            None => Level::Free,
+        }
+    }
+
+    /// The compressed stream that holds `chosen`.
+    fn stream_around(&self, chosen: &Interpretation) -> Option<(StreamFormat, &'a str)> {
+        if chosen.confidence != Confidence::Payload {
+            return None;
+        }
+        self.items.iter().find_map(|item| {
+            let stream = StreamFormat::ALL
+                .into_iter()
+                .find(|stream| stream.id() == item.format)?;
+            Some((stream, item.label.as_str()))
+        })
+    }
+
+    fn has(&self, chosen: &Interpretation) -> bool {
+        self.level.includes(self.needed(chosen))
+    }
+
+    fn check(&self, chosen: &Interpretation) -> Result<(), ArchiveError> {
+        let level = self.needed(chosen);
+        if self.level.includes(level) {
+            return Ok(());
+        }
+        let label = match self.stream_around(chosen) {
+            Some((_, stream)) => format!("{} in a {stream}", chosen.label),
+            None => chosen.label.clone(),
+        };
+        Err(ArchiveError::NeedsLevel {
+            format: chosen.format.clone(),
+            label,
+            level,
+        })
+    }
+}
+
+/// What stands for an image that has only the name of one.
+const IMAGE: &str = "dmg";
+
 fn choose<'a>(
     detection: &'a Detection,
     open_as: Option<&str>,
+    within: &Within<'_>,
 ) -> Result<&'a Interpretation, ArchiveError> {
     if let Some(choice) = open_as {
         return detection.find(choice);
     }
+    let items = &detection.interpretations;
     match detection.default {
-        Some(index) => Ok(&detection.interpretations[index]),
-        None if detection.interpretations.is_empty() => Err(unrecognized()),
-        None => Err(ArchiveError::InterpretationRequired {
-            interpretations: detection.interpretations.clone(),
-            choice: None,
-        }),
+        // A program that extracts itself is the archive in it for a level that does
+        // not look into programs.
+        Some(index) if detection.program.is_some() && !within.has(&items[index]) => Ok(items
+            .iter()
+            .find(|item| item.confidence == Confidence::Structure && within.has(item))
+            .unwrap_or(&items[index])),
+        Some(index) => Ok(&items[index]),
+        None if items.is_empty() => Err(unrecognized()),
+        None => {
+            let kept: Vec<_> = items.iter().filter(|item| within.has(item)).collect();
+            match kept[..] {
+                // The caller names what it needs.
+                [] => Ok(&items[0]),
+                [only] if items.len() > 1 => Ok(only),
+                _ => Err(ArchiveError::InterpretationRequired {
+                    interpretations: kept.into_iter().cloned().collect(),
+                    choice: None,
+                }),
+            }
+        }
     }
+}
+
+/// Fail with [`ArchiveError::NeedsLevel`] when an open of the file at `path` would do
+/// so. Nothing of the archive is read but what recognizes it.
+pub(in crate::archive) fn check_level(
+    registry: &ProviderRegistry,
+    path: &Path,
+    level: Level,
+    budget: &TraversalBudget,
+) -> Result<(), ArchiveError> {
+    let source: Arc<dyn ReadSource> = Arc::new(HostFile::open_selected(path)?);
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let detection = detect(registry, &source, &name, budget, &ArchiveLimits::default())?;
+    let items = detection.interpretations.iter().collect();
+    let within = Within::new(level, items, &name, None);
+    let chosen = choose(&detection, None, &within)?;
+    within.check(chosen)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1873,9 +2026,6 @@ fn open_interpretation(
         )),
         None => None,
     };
-    if joined > 1 {
-        capabilities = capabilities.in_several_files();
-    }
     if let Some(reason) = &read_only {
         capabilities = capabilities.read_only(reason.clone());
         if source.lent() {

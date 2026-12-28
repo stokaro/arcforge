@@ -27,6 +27,10 @@ mod file_icons;
 mod notification;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod portal;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+mod reconnect;
+#[cfg(all(test, any(target_os = "linux", target_os = "freebsd")))]
+mod small_bus;
 // The file is the platform-fs crate's, which goes to crates.io and may
 // package only its own files; the desktop takes the same code from it.
 #[path = "../../platform-fs/src/linux/trash.rs"]
@@ -259,9 +263,7 @@ pub fn choose_application(
         canceled,
     ))
     .map_err(|error| match error {
-        zbus::Error::MethodError(name, _, _)
-            if name.as_str() == "org.freedesktop.DBus.Error.ServiceUnknown" =>
-        {
+        zbus::Error::FDO(error) if matches!(*error, zbus::fdo::Error::ServiceUnknown(_)) => {
             "No desktop application chooser".into()
         }
         error => error.to_string(),
@@ -309,7 +311,8 @@ pub fn watch_appearance(
     std::thread::Builder::new()
         .name("arcforge-appearance".into())
         .spawn(move || {
-            if let Err(error) = async_io::block_on(portal::watch(changed)) {
+            let session = zbus::connection::Builder::session;
+            if let Err(error) = async_io::block_on(portal::watch(session, changed)) {
                 eprintln!("arcforge: the desktop appearance settings are unavailable: {error}");
             }
         })

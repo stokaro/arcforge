@@ -22,10 +22,16 @@ use super::{ArchiveWorkspace, PickerRepaint};
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 /// The guide to browsing and editing archives.
 const GUIDE: &str = "docs/zip-browser.md";
-/// What ArcForge Unpacker Free is, and what ArcForge adds to it.
-const UNPACKER: &str = "docs/unpacker-free.md";
+/// What ArcForge Unpacker is, and what ArcForge adds to it.
+const UNPACKER: &str = "docs/unpacker.md";
+/// What ArcForge, ArcForge Pro and ArcForge Ultimate have.
+const LEVELS: &str = "docs/levels.md";
 const RELEASE_NOTES: &str = "docs/release-notes.md";
 const NOTICES: &str = "THIRD_PARTY_NOTICES.md";
+/// The policy of the apps in the Mac App Store. A test compares it with the
+/// address in `appstore/listing.json` and `free-listing.json`.
+const PRIVACY_POLICY: &str =
+    "https://github.com/stokaro/arcforge/blob/main/appstore/privacy-policy.md";
 const BUILD_INFO: &str = "BUILD-INFO.json";
 /// Most bytes read from the bundle's build record.
 const BUILD_INFO_LIMIT: u64 = 16 * 1024;
@@ -40,6 +46,9 @@ pub enum HelpItem {
     CopyDiagnostics,
     DesktopSetup,
     RevealSettings,
+    /// The privacy policy, which App Review wants within reach in every app of
+    /// the store (guideline 5.1.1 (i)).
+    PrivacyPolicy,
     /// Where ArcForge itself is described, in an edition that creates no
     /// archive (#643). Nothing is bought or counted there.
     CreatingArchives,
@@ -48,10 +57,11 @@ pub enum HelpItem {
 impl HelpItem {
     /// The items in menu order; `true` marks the items a separator comes
     /// before.
-    pub const MENU: [(Self, bool); 8] = [
+    pub const MENU: [(Self, bool); 9] = [
         (Self::Documentation, false),
         (Self::ReleaseNotes, true),
         (Self::Notices, false),
+        (Self::PrivacyPolicy, false),
         (Self::ReportIssue, true),
         (Self::CopyDiagnostics, false),
         (Self::DesktopSetup, false),
@@ -66,7 +76,7 @@ impl HelpItem {
         match self {
             Self::Documentation if cfg!(target_os = "macos") => {
                 if matches!(BuildVariant::CURRENT, BuildVariant::UnpackerFree) {
-                    "ArcForge Unpacker Free Help"
+                    "ArcForge Unpacker Help"
                 } else {
                     "ArcForge Help"
                 }
@@ -77,6 +87,8 @@ impl HelpItem {
             Self::ReleaseNotes => "Release Notes",
             Self::Notices if windows => "License and notices",
             Self::Notices => "License and Notices",
+            Self::PrivacyPolicy if windows => "Privacy policy",
+            Self::PrivacyPolicy => "Privacy Policy",
             Self::ReportIssue if windows => "Report an issue…",
             Self::ReportIssue => "Report an Issue…",
             Self::CopyDiagnostics if windows => "Copy diagnostics",
@@ -183,16 +195,22 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// The table of the levels, for an app without a store.
+    pub(super) fn open_levels_page(&mut self) {
+        self.open_location(Location::Url(online(LEVELS)));
+    }
+
     pub(super) fn run_help(&mut self, item: HelpItem, context: &egui::Context) {
         if !self.help_item_enabled(item) {
             return;
         }
         match item {
             HelpItem::Documentation => {
-                self.open_location(Location::Url(online(user_guide(self.edition()))))
+                self.open_location(Location::Url(online(user_guide(self.edition().variant))))
             }
             HelpItem::ReleaseNotes => self.open_location(bundled_or_online(RELEASE_NOTES)),
             HelpItem::Notices => self.open_location(bundled_or_online(NOTICES)),
+            HelpItem::PrivacyPolicy => self.open_location(Location::Url(PRIVACY_POLICY.into())),
             HelpItem::ReportIssue => {
                 let url = issue_url(&self.system_name(), BuildVariant::CURRENT);
                 self.open_location(Location::Url(url));
@@ -205,10 +223,14 @@ impl ArchiveWorkspace {
             }
             HelpItem::DesktopSetup => self.check_desktop_setup(context),
             HelpItem::RevealSettings => self.reveal_settings(context),
-            HelpItem::CreatingArchives => {
-                self.open_location(Location::Url(online(&format!("{UNPACKER}#arcforge"))))
-            }
+            HelpItem::CreatingArchives => self.show_arcforge_page(),
         }
+    }
+
+    /// The page of ArcForge, for ArcForge Unpacker (#1163). Nothing is sent, and
+    /// nobody counts it.
+    pub(super) fn show_arcforge_page(&mut self) {
+        self.open_location(Location::Url(super::arcforge_page::ADDRESS.into()));
     }
 
     fn check_desktop_setup(&mut self, context: &egui::Context) {
@@ -587,10 +609,7 @@ mod tests {
         ] {
             assert_eq!(user_guide(edition), "docs/zip-browser.md");
         }
-        assert_eq!(
-            user_guide(BuildVariant::UnpackerFree),
-            "docs/unpacker-free.md"
-        );
+        assert_eq!(user_guide(BuildVariant::UnpackerFree), "docs/unpacker.md");
     }
 
     #[test]

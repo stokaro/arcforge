@@ -13,7 +13,7 @@ says why the provider is ArcForge's own.
 | Encrypted `.esd` of Windows Update | No: named and refused, its key is not in the file | No |
 | Pipable WIM of wimlib | No: named and refused | No |
 
-ArcForge Unpacker Free has none of this.
+ArcForge Unpacker has none of this.
 
 ## What the window shows
 

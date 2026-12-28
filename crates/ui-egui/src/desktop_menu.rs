@@ -53,6 +53,14 @@ pub(super) enum DesktopMenuTarget {
 }
 
 #[cfg(any(windows, test))]
+#[derive(Default)]
+pub(super) struct Caption {
+    pub(super) headings: Vec<egui::Rect>,
+    pub(super) active: Option<usize>,
+    toggle: bool,
+}
+
+#[cfg(any(windows, test))]
 impl DesktopMenuTarget {
     pub(super) fn entries(self, menus: Vec<MenuEntry>) -> Vec<MenuEntry> {
         match self {
@@ -538,6 +546,12 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Win32 observed a press and release of Alt without a chord.
+    #[cfg(any(windows, test))]
+    pub fn toggle_windows_menu_focus(&mut self) {
+        self.caption.toggle = true;
+    }
+
     #[cfg(any(windows, test))]
     pub(super) fn show_windows_title_bar(
         &mut self,
@@ -553,6 +567,8 @@ impl ArchiveWorkspace {
         let font = super::typography::regular(12.0 * scale);
         let enabled = !self.inline_filename_review();
         let focused = ui.input(|input| input.focused);
+        let alt =
+            std::mem::take(&mut self.caption.toggle) && focused && self.caption.active.is_none();
         if !focused || ui.input(|input| input.key_pressed(Key::Escape)) {
             self.dismiss_pending_desktop_menu();
         }
@@ -591,13 +607,37 @@ impl ArchiveWorkspace {
                         }
                         ui.spacing_mut().item_spacing.x = 2.0 * scale;
                         ui.add_space(6.0 * scale);
-                        let button = |label: &str| {
-                            Button::new(RichText::new(label).font(font.clone()))
+                        let selection = ui.visuals().selection;
+                        let inactive = ui.visuals().widgets.inactive.fg_stroke.color;
+                        let tracking = self.caption.active.is_some();
+                        let button = |label: &str, active: bool| {
+                            let mut text = RichText::new(label).font(font.clone());
+                            if active {
+                                text = text.color(selection.stroke.color);
+                            } else if tracking {
+                                text = text.color(inactive);
+                            }
+                            let button = Button::new(text)
                                 .min_size(vec2(38.0 * scale, height - 8.0 * scale))
-                                .frame_when_inactive(false)
+                                .frame_when_inactive(active);
+                            if active {
+                                button.fill(selection.bg_fill)
+                            } else if tracking {
+                                // The native menu has the pointer. The last
+                                // egui hover can still be on the old heading.
+                                button
+                                    .fill(egui::Color32::TRANSPARENT)
+                                    .stroke(egui::Stroke::NONE)
+                            } else {
+                                button
+                            }
                         };
                         if compact {
-                            let response = menu_heading(ui, enabled, button("Menu"));
+                            let response = menu_heading(
+                                ui,
+                                enabled,
+                                button("Menu", self.caption.active.is_some()),
+                            );
                             menu_point.x = response.rect.left();
                             menu_right = response.rect.right();
                             if response.clicked() || opens_focused_heading(ui, &response) {
@@ -609,7 +649,11 @@ impl ArchiveWorkspace {
                                 let MenuEntry::Submenu { title, .. } = entry else {
                                     continue;
                                 };
-                                let response = menu_heading(ui, enabled, button(title.as_str()));
+                                let response = menu_heading(
+                                    ui,
+                                    enabled,
+                                    button(title.as_str(), self.caption.active == Some(index)),
+                                );
                                 menu_right = response.rect.right();
                                 let key =
                                     enabled && opens_with_access_key(ui, heading_access_key(title));
@@ -626,9 +670,32 @@ impl ArchiveWorkspace {
                     },
                 );
                 self.menu_headings = headings.iter().map(|heading| heading.id).collect();
+                self.caption.headings.clear();
+                for (index, heading) in headings.iter().enumerate() {
+                    let mut bounds = heading.rect;
+                    bounds.set_bottom(band.bottom());
+                    self.caption.headings.push(bounds);
+                    let open = self.caption.active == Some(index);
+                    ui.ctx().accesskit_node_builder(heading.id, |node| {
+                        node.set_has_popup(egui::accesskit::HasPopup::Menu);
+                        node.set_expanded(open);
+                    });
+                }
                 if enabled && let Some(first) = headings.first() {
-                    if consume_plain_key(ui, Key::F10) {
-                        first.request_focus();
+                    if consume_plain_key(ui, Key::F10) || alt {
+                        if let Some(current) = headings.iter().find(|heading| heading.has_focus()) {
+                            current.surrender_focus();
+                            restore_menu_keyboard_focus(ui.ctx());
+                        } else {
+                            remember_menu_focus(ui.ctx());
+                            first.request_focus();
+                        }
+                    } else if let Some(current) =
+                        headings.iter().find(|heading| heading.has_focus())
+                        && ui.input(|input| input.key_pressed(Key::Escape))
+                    {
+                        current.surrender_focus();
+                        restore_menu_keyboard_focus(ui.ctx());
                     } else {
                         arrow_to_heading(ui, &headings.iter().collect::<Vec<_>>());
                     }
@@ -1382,7 +1449,7 @@ impl ArchiveWorkspace {
         ];
         #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
         if !Command::OpenAsFolder.offered_in(self.edition()) {
-            // Unpacker Free says nothing about folders.
+            // Unpacker says nothing about folders.
         } else if self.archive_folders.installed() {
             menu.push(action(
                 if cfg!(target_os = "macos") {

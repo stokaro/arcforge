@@ -1,0 +1,83 @@
+{
+  "identifier" : "7C1E5A20",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "0.00",
+      "familyShareable" : false,
+      "internalID" : "7C1E5A21",
+      "localizations" : [
+        {
+          "description" : "Everything in Ultimate, for 14 days",
+          "displayName" : "14-day Trial",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.stokaro.arcforge.trial",
+      "referenceName" : "Trial",
+      "type" : "NonConsumable"
+    },
+    {
+      "displayPrice" : "1.11",
+      "familyShareable" : false,
+      "internalID" : "7C1E5A22",
+      "localizations" : [
+        {
+          "description" : "Everything about ordinary archives",
+          "displayName" : "ArcForge Pro",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.stokaro.arcforge.pro",
+      "referenceName" : "Pro",
+      "type" : "NonConsumable"
+    },
+    {
+      "displayPrice" : "3.33",
+      "familyShareable" : false,
+      "internalID" : "7C1E5A23",
+      "localizations" : [
+        {
+          "description" : "Pro, and disks, installers, mail and games",
+          "displayName" : "ArcForge Ultimate",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.stokaro.arcforge.ultimate",
+      "referenceName" : "Ultimate",
+      "type" : "NonConsumable"
+    },
+    {
+      "displayPrice" : "2.22",
+      "familyShareable" : false,
+      "internalID" : "7C1E5A24",
+      "localizations" : [
+        {
+          "description" : "From Pro to Ultimate, for the difference",
+          "displayName" : "Upgrade to Ultimate",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.stokaro.arcforge.ultimate.upgrade",
+      "referenceName" : "Ultimate for owners of Pro",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_failTransactionsEnabled" : false,
+    "_locale" : "en_US",
+    "_storefront" : "USA",
+    "_storeKitErrors" : [
+
+    ]
+  },
+  "subscriptionGroups" : [
+
+  ],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}

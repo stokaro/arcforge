@@ -43,7 +43,7 @@ fn main() {
 /// resource Windows calls the program `arcforge.exe`: as the sender of a
 /// notification, in the notification settings, in Task Manager and in the
 /// Details of its Properties. Windows has only the full variant (ArcForge
-/// Unpacker Free is a macOS application), so the name is always ArcForge.
+/// Unpacker is a macOS application), so the name is always ArcForge.
 fn resource_file(icons: &str, notice: &str) -> std::path::PathBuf {
     let directory = std::path::PathBuf::from(
         std::env::var_os("CARGO_MANIFEST_DIR").expect("Cargo manifest directory"),

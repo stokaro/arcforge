@@ -1,4 +1,4 @@
-//! The core as ArcForge Unpacker Free compiles it (#643): it opens ZIP and
+//! The core as ArcForge Unpacker compiles it (#643): it opens ZIP and
 //! gzip-compressed TAR archives by their content, whatever their names, and
 //! refuses every other format, an encrypted ZIP and every change, through
 //! each way in. Only that variant compiles these tests:
@@ -322,7 +322,7 @@ fn other_formats_and_an_encrypted_zip_are_refused_whatever_their_names() {
         (
             "archive.rar",
             rar(),
-            "RAR format, which ArcForge Unpacker Free does not open",
+            "RAR format, which ArcForge Unpacker does not open",
         ),
         ("renamed.zip", rar(), "does not open"),
         ("archive.7z", seven_zip(), "7-Zip format"),

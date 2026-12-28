@@ -8,7 +8,9 @@ server.
 cargo install arcforge-cli
 ```
 
-installs `afc`.
+installs `afc`. Add `--no-default-features` to leave out the credential store
+of the system, where presets can keep a password. On Linux that build has no
+D-Bus client.
 
 ```sh
 afc create photos.zip photos/

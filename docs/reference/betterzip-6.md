@@ -447,7 +447,7 @@ has the same windows without the commands and pages that it leaves out
 ([captures](../../screenshots/free-edition/README.md)). Nothing in it is dimmed to
 show what another edition has.
 
-[ArcForge Unpacker Free captures](../../screenshots/unpacker-free/README.md)
+[ArcForge Unpacker captures](../../screenshots/unpacker-free/README.md)
 show the separate edition's workspace, menus, and archive refusal alerts.
 
 ### Select by Filter
@@ -850,12 +850,18 @@ retain their original colors. [GTK icon lookup flags](https://docs.gtk.org/gtk4/
 
 ### Windows and Linux desktop controls — 2026-12-02
 
-ArcForge exposes File, Edit, View, Go, and Help at the top of the window. On Windows
+ArcForge exposes File, Edit, View, Go, Archive, and Help at the top of the window. On Windows
 11 the headings and centered title share the caption row with the system window
 buttons. The owner’s Fork example showed how to reclaim the separate menu row.
 The headings use the workspace layout so they can collapse into a Menu button
-at small widths. They open native Win32 popup menus. F10 focuses the headings,
-arrow keys move between them, and Alt plus the heading's initial opens its menu.
+at small widths. They open native Win32 popup menus. Alt or F10 focuses the
+headings. Down opens the focused menu. Alt plus the heading's initial opens
+it directly. While a menu is open, its heading stays highlighted. Moving to
+another heading or clicking it once switches menus. Clicking the active
+heading closes it. Left and Right cycle through the headings at the root.
+Windows still handles opening and closing nested submenus. The native
+command ID indexes the whole tree captured at opening, so switching from
+File to Edit keeps Undo tied to the same selection and editor.
 A caption access key consumes its press and the text it generates. A focused
 editor keeps its contents and receives subsequent ordinary typing.
 [Native caption focus captures](../../screenshots/windows-caption-mnemonic/README.md)
@@ -1020,8 +1026,12 @@ control clipped disabled labels in the owner’s startup capture, including
 after explicit DPI-adjusted widths. eframe provides the workspace and command
 strip so the existing window can arrange and scale them together. Windows owns
 the caption buttons, popup menus, pickers, and dialogs. The integrated title
-band draws its application menu headings and opens their Win32 popups. The
-standard frame fallback attaches a system menu bar. The toolbar controls follow
+band draws its application menu headings and opens their Win32 popups.
+When the pointer crosses several headings while the previous popup closes,
+the next popup follows the current heading. A click and a keyboard command
+keep their original targets. The workspace defers a full redraw until the
+next menu can paint. The standard frame fallback attaches a system menu bar.
+The toolbar controls follow
 the interacting states and action
 grouping of [WinUI 3 Gallery](https://github.com/microsoft/WinUI-Gallery) and
 [Windows command bar guidance](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/command-bar).

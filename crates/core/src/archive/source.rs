@@ -65,7 +65,7 @@ pub use nested::{
 };
 #[cfg(test)]
 pub(in crate::archive) use nested::{OpenHookGuard, on_open_for_tests};
-pub(in crate::archive) use nested::{open_detected, open_host};
+pub(in crate::archive) use nested::{check_level, open_detected, open_host};
 pub use parts::{
     JoinedSource, MAX_OPEN_PARTS, PartFile, PartReader, PartSource, Parts, SidecarAccess,
 };
@@ -638,6 +638,24 @@ fn has_folder(path: &Path) -> bool {
         })
         .is_ok_and(|metadata| metadata.is_dir())
     })
+}
+
+/// Whether the text of an I/O error says that this process, or the system, may
+/// open no more files. The text, because [`ArchiveError::Io`] keeps nothing else.
+pub(in crate::archive) fn too_many_open_files(reason: &str) -> bool {
+    #[cfg(unix)]
+    let codes = [
+        rustix::io::Errno::MFILE.raw_os_error(),
+        rustix::io::Errno::NFILE.raw_os_error(),
+    ];
+    // ERROR_TOO_MANY_OPEN_FILES
+    #[cfg(windows)]
+    let codes = [4];
+    #[cfg(not(any(unix, windows)))]
+    let codes: [i32; 0] = [];
+    codes
+        .iter()
+        .any(|&code| reason.contains(&std::io::Error::from_raw_os_error(code).to_string()))
 }
 
 /// The identity of the file at `path`, opened without waiting on a FIFO

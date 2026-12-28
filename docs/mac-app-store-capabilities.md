@@ -5,7 +5,8 @@ in the Mac App Store. It leaves out only what Apple's rules or the App Sandbox
 forbid. This page compares it with the `full` variant, names the issue that
 adapts each difference, and gives the reason for every omission and entitlement.
 
-State of December 16, 2026 ([#634](https://github.com/stokaro/arcforge/issues/634)):
+State of December 27, 2026 ([#634](https://github.com/stokaro/arcforge/issues/634),
+[#639](https://github.com/stokaro/arcforge/issues/639)):
 ArcForge asks for the files and folders an operation needs and keeps the folders
 for later runs. [How it works](architecture.md#file-access-in-the-app-sandbox).
 The system integrations are [#635](https://github.com/stokaro/arcforge/issues/635):
@@ -47,7 +48,14 @@ operations are the same as before.
 | Share → ArcForge | The extension calls the Compress service, which works from the sandbox in the direct downloads; the App Store edition's signing is not yet checked with it ([#640](https://github.com/stokaro/arcforge/issues/640), [decision](decisions/share-extension.md)) | Compress with ArcForge in Finder's Services menu |
 | Shortcuts actions | The extension's signing in this edition is not checked yet (#640), and it reads presets through a temporary sandbox exception that App Review would have to accept ([decision](decisions/shortcuts.md)) | Compress, Extract and Test with ArcForge in Finder's Services menu; the direct downloads have the actions |
 | Spotlight search for the files inside an archive | A sandboxed app cannot install the importer in `~/Library/Spotlight`, and one inside the app would be on without the user's choice ([decision](decisions/spotlight-importer.md)) | macOS still indexes the names inside ZIP and TAR archives; the direct downloads have the importer |
+| Open as Folder in Finder | The volume is a disk image that a local server feeds. The App Sandbox lets no application attach one, and it would need a network permission | Browse the archive in the window |
 | Programs that a preset runs after an operation | The sandbox refuses a program the user installed, and choosing it in a panel does not change that ([Apple](https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox)). A program of macOS runs, but only inside the sandbox | The other actions afterward: the Trash, a folder for the sources, Show in Finder and the notification. A preset with programs keeps them in its file, and its window offers Remove Programs; [#635](https://github.com/stokaro/arcforge/issues/635) may bring scripts back from `~/Library/Application Scripts` |
+
+The code of what is left out is not in the executable either, as far as App Review
+would object to it: the installer of the command-line tool with its question for
+an administrator, the installer of the Spotlight importer, and the server and the
+disk images of archive folders. Packaging fails if a trace of them comes back
+(`check_direct_code` in `xtask/src/release/exclusions.rs`).
 
 Nothing else is left out: no format, no encryption and no other command of the window.
 [#637](https://github.com/stokaro/arcforge/issues/637) reviews the encryption and
@@ -57,8 +65,8 @@ has not asked for an exclusion.
 
 Paid ArcForge uses the full variant's format registry and codecs. The App Store
 variant supplies its sandbox file authorization and the integration choices
-below. Unpacker Free has its own compile-time format and command support.
-[Unpacker Free capabilities](unpacker-free.md)
+below. Unpacker has its own compile-time format and command support.
+[Unpacker capabilities](unpacker.md)
 
 | Capability | App Store | Adapted by |
 | --- | --- | --- |
@@ -94,6 +102,7 @@ write access.
 | Save As, under a new name or over another file | Seen, without a question: the save panel names the file | #634 |
 | A save that the file system refuses | In a read-only folder the original ZIP stays intact, the rename stays staged, and the status points to a verified copy. [Cancel and relaunch](../screenshots/mac-app-store-access/README.md#recover-after-a-refused-save) offers that copy again. Recover saves the renamed entry in a folder the user chooses. The earlier replay also verified Save after restoring write access | #634 |
 | Extract beside the archive, which the preset Beside does | Seen: one question for the folder; none after a restart. Cancel leaves the folder and the archive as they were | #634 |
+| Open an archive that has data in files beside it: volumes and parts of ACE, ARJ, InstallShield, WIM and Valve archives, the data of a CUE or MDS disc image, of Egosoft catalogs and of Ren'Py | Opening asks once for the folder. The CI scene `file-sets` opens fourteen such sets, first with Cancel and then with Allow, and tests them. A list that is of use alone, such as that of a Valve archive, opens at once and asks then. Until December 27, 2026 it said that the files were missing | #639 |
 | Open a RAR volume set or a split ZIP | Seen: one question for the folder of the set. Cancel leaves the alert about the missing volume with Choose File…. After Allow the set opens and tests intact, also after a restart without a question. The [native split ZIP replay](../screenshots/mac-app-store-access/README.md#split-zip-folder-access) also verifies that a replacement folder at the same path requires a new grant | #634 |
 | Rebuild Volumes from recovery volumes | Seen: one question for the folder of the set; the rebuilt volume is the lost one byte for byte | #634 |
 | Open a path from an argument or in Open by Path | The system preselects the requested file. Cancel leaves the workspace empty. A different file is refused with a message naming the requested one. The direct edition opens the path without a grant. [Native comparison](../screenshots/mac-app-store-access/README.md#open-by-path-in-the-paid-editions) | #634 |
@@ -102,7 +111,9 @@ write access.
 | Recent archives after a restart | Seen: the original file and the ZIP published by an in-place Save both reopen through Open Recent without another question. If the bookmark cannot be read, Cancel leaves the same ZIP closed. Allow renews access through the next launch. A replacement at the old path needs Allow even if it has identical ZIP bytes. Cancel leaves the workspace empty and both files unchanged. [Replay and captures](../screenshots/mac-app-store-access/README.md#recent-archives) | #634 |
 | Rename the archive file, Move To…, Move to Trash | Seen: rename in the save panel and Move To in the folder panel, each without another question. The Trash works with the grant for the file | #634 |
 | Presets with a folder for the result or for the archive afterward | Seen: one question for each folder the first time, none later. A preset that moves the archive to the Trash afterward needs none | #634 |
-| New Archive beside its files | Not seen since #1124. A test with a model of the sandbox covers it: Create asks once for the folder of the files, before anything looks into it. A folder from **Choose Folder…** needs no question | #1124 |
+| New Archive beside its files | The CI scene `create` chooses three files in the panel. Create asks once for their folder. Cancel writes nothing and keeps the answers. After Allow the ZIP holds the exact files, and after a restart the same folder needs no question. A folder from **Choose Folder…** needs none at all | #1124 |
+| A setting reaches Quick Look | The CI scene `preview-setting` signs a copy with the entitlements of the signature for App Store Connect. Finder shows a ZIP, "zip" goes into **Not archives** in Settings, and Finder shows the ZIP no longer. It passes on macOS 15, 26 and 27 | #636 |
+| New Archive in several parts | In the same scene: a split ZIP goes into the allowed folder without another question, and another program joins the parts to the same file | #1125 |
 | New Archive with volumes, into the folder of a preset | Seen: one question for the folder, because a set has more files than the one named. Cancel returns to New Archive and writes nothing. After Allow the four volumes are written | #634 |
 | Update from Disk | The installed paid development app on macOS 15 and 26 synchronized a ZIP root from the folder selected in the native panel. Cancel preserved the ZIP and input files. Canceling the Save review also preserved the staged edit, and confirming Save published the exact reviewed additions, replacements, and removals. [Native replay](../screenshots/mac-app-store-access/README.md#synchronize-a-zip-from-disk) | None |
 | A volume that is not the startup disk | Seen on ExFAT: save in place without a question, extraction after one question for the volume. macOS leaves an empty `.TemporaryItems` folder at the root of such a volume | #634 |
@@ -154,22 +165,45 @@ an embedded or standalone CLI.
 
 ## Entitlements
 
-The files are in [`release/app-store`](../release/app-store). Signing uses them
-as they are, and `verify-package --variant app-store` fails on one more or one
-less.
+The files are in [`release/app-store`](../release/app-store), and those of the
+signature for App Store Connect in
+[`distribution`](../release/app-store/distribution) in the same folder. Signing
+uses them as they are, and `verify-package --variant app-store` and the check of
+the finished package fail on one more or one less.
 
 | Executable | Entitlement | Reason |
 | --- | --- | --- |
 | All | `com.apple.security.app-sandbox` | The store requires it for every executable |
+| Application, signed for App Store Connect | `com.apple.application-identifier`, `com.apple.developer.team-identifier` | They tie the application to its provisioning profile. TestFlight needs them |
+| ArcForge and its extension, signed for App Store Connect | `com.apple.security.application-groups` with `G663WAP3L2.com.stokaro.arcforge.store-preview` | The extension reads the list of file types that the user does not want as archives. It also reads the purchased level and trial deadline for previews. [A group with the prefix of the team](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.application-groups) needs no registration and no profile |
 | Application | `com.apple.security.files.user-selected.executable` | [Apple documents this entitlement](https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox) for writing executables to a user-selected location. ArcForge uses it to extract programs and scripts when users approve their permissions. It gives no general folder access. The ordinary extraction path leaves execute bits off, and the archive’s download mark still applies. |
 | Application | `com.apple.security.files.user-selected.read-write` | Open, change and create the files the user names |
 | Extension | `com.apple.security.files.user-selected.read-only` | Read the file that Quick Look shows. The same as in the full variant |
 
-There is no network entitlement, because ArcForge makes no connection; links open
-in the browser. There is none for Downloads or other standard folders either: the
+There is no network entitlement, because ArcForge makes no connection. Links open
+in the browser, and the agent of macOS for the App Store makes the connections for
+purchases ([how this was checked](../crates/store-macos/README.md#the-network)). There is none for Downloads or other standard folders either: the
 user names a folder once, and ArcForge keeps a bookmark of it. Security-scoped
 bookmarks need no entitlement since macOS 10.7.3; they need a signature, so a
 package signed ad hoc makes them and one without a signature does not.
+
+## Purchases
+
+The trial, Pro, Ultimate and the upgrade are bought inside of the application
+([how it works](../crates/store-macos/README.md)). The CI scene `purchases` uses the
+packaged application against the local test store of Apple, which needs no account
+and moves no money. It opens a RAR without a purchase and follows the alert to the
+prices and starts the trial. A second trial expires while the application
+runs. The replay buys Pro and its upgrade, then checks each refund order.
+After refunding Pro first, it relaunches the app and buys Pro again to complete
+the pair. A purchase and an approval arrive from elsewhere. Finally, the
+local store simulates a network failure so the app must keep Pro without
+offering stale prices. The toolbar follows the trial without a restart.
+
+A small Xcode project opens the test store with the bundle ID of ArcForge. StoreKit
+then serves it to the packaged application as well. The products of App Store
+Connect, a real Apple Account and Family Sharing show only with a sandbox tester
+and TestFlight ([steps](mac-app-store-setup.md#12-an-account-for-trying-a-purchase)).
 
 ## What the sandbox refused
 
@@ -197,7 +231,7 @@ App Review lets the Mac App Store alone deliver the updates of a store
 application and forbids downloading code that adds functions
 ([guidelines 2.4.5 (iv), (vii) and 2.5.2](https://developer.apple.com/app-store/review/guidelines/#2.4.5)).
 `BuildVariant::may_update_itself` and `BuildVariant::may_load_outside_code` are
-false for the store application and Unpacker Free, and true for the full and
+false for the store application and Unpacker, and true for the full and
 free variants, which keep the planned updater ([#100](https://github.com/stokaro/arcforge/issues/100))
 and plugins ([#114](https://github.com/stokaro/arcforge/issues/114)). Those
 features ask them before they offer anything. Packaging checks the store packages
@@ -213,7 +247,7 @@ Install Command-Line Tool out of Help in the same two editions.
 
 The full variant, the free build on GitHub and the store application have the
 bundle ID `com.stokaro.arcforge`, because it is registered for the store and the
-other builds already use it. Unpacker Free gets `com.stokaro.arcforge.unpacker`
+other builds already use it. Unpacker gets `com.stokaro.arcforge.unpacker`
 with [#643](https://github.com/stokaro/arcforge/issues/643). Two applications with
 one bundle ID on a Mac are not a supported installation. What follows from the
 shared ID:

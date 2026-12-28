@@ -181,7 +181,7 @@ fn files_dropped_on_a_collecting_window_join_the_collection() {
 #[test]
 fn collect_mode_needs_a_window_without_an_archive_and_an_edition_with_presets() {
     let mut stage = Stage::new();
-    stage.workspace.edition = arcforge_core::BuildVariant::Free;
+    stage.workspace.edition = arcforge_core::BuildVariant::Free.into();
     assert!(!stage.workspace.can_toggle_collect());
     stage
         .workspace

@@ -53,9 +53,19 @@ service that reads tags in it (`body-markup`), so a file name stays text. Each c
 waits at most ten seconds. `notifications_unavailable` is true without a session
 bus, or when the service neither runs nor can be started by the bus.
 
-The crate uses `zbus` with its `async-io` runtime, so it starts no Tokio
-runtime; `zbus` and its dependencies were already in the lockfile through
-`rfd`'s portal support.
+The crate uses `zbus` 6 with its own runtime, so it starts no Tokio runtime.
+Before version 6.9, one message with an unknown header field ended a
+connection for good (RUSTSEC-2026-0724). A bus also closes its connections when
+it is started again. So the two parts that listen for as long as the
+application runs connect again after that: `watch_appearance` reads the
+settings anew, and `desktop_open` takes its name again, without which a file
+manager would start a second ArcForge. The pause before that is one second, and
+grows to a minute while the bus is away. Every other call opens a connection of
+its own.
+
+`accesskit_unix` and `atspi`, which serve screen readers, still use `zbus` 5.
+If something cuts that connection off, a screen reader sees ArcForge again only
+after it was started again.
 
 ## Open an archive as a folder
 

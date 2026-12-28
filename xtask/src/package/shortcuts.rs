@@ -9,7 +9,7 @@
 //!
 //! The sandboxed variants have none: the App Store edition's extension
 //! needs that edition's signing to be checked, which waits for #640, and
-//! ArcForge Unpacker Free creates nothing.
+//! ArcForge Unpacker creates nothing.
 
 use std::fs;
 use std::path::{Path, PathBuf};

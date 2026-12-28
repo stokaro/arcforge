@@ -7,12 +7,17 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
-use futures_lite::future::block_on;
+use futures_channel::oneshot;
+use futures_lite::future::{self, block_on};
 use sha2::{Digest, Sha256};
+use zbus::Proxy;
+use zbus::connection::{self, Connection};
 use zbus::fdo::{self, RequestNameFlags};
-use zbus::{Connection, Proxy, connection};
+
+use super::reconnect::Pause;
 
 const OBJECT: &str = "/com/stokaro/ArcForge/DesktopOpen";
 const INTERFACE: &str = "com.stokaro.ArcForge.DesktopOpen1";
@@ -63,9 +68,20 @@ pub struct Request {
 
 /// Keep the session-bus name for the lifetime of the desktop window registry.
 pub struct OpenRequests {
-    _connection: Connection,
+    /// Ends the listener when it is dropped.
+    stop: Option<oneshot::Sender<()>>,
+    listener: Option<JoinHandle<()>>,
     incoming: Receiver<Request>,
     wake: Wake,
+}
+
+impl Drop for OpenRequests {
+    fn drop(&mut self) {
+        self.stop = None;
+        if let Some(listener) = self.listener.take() {
+            let _ = listener.join();
+        }
+    }
 }
 
 impl OpenRequests {
@@ -95,14 +111,62 @@ pub fn listen_or_forward(
     paths: &[PathBuf],
     intent: Intent,
 ) -> Result<Launch, String> {
-    block_on(start(profile, paths, intent))
+    let session = connection::Builder::session;
+    block_on(start(profile, paths, intent, session))
 }
 
 fn usable_startup_token(token: &str) -> bool {
     !token.is_empty() && token.len() <= MAX_ACTIVATION_BYTES && !token.contains('\0')
 }
 
-async fn start(profile: &Path, paths: &[PathBuf], intent: Intent) -> Result<Launch, String> {
+/// A connection to the bus that `inbox` answers on.
+async fn serve(connect: connection::Builder<'_>, inbox: &Inbox) -> zbus::Result<Connection> {
+    connect
+        .method_timeout(TIMEOUT)
+        .serve_at(OBJECT, inbox.clone())
+        .build()
+        .await
+}
+
+/// Takes the name if no other process has it.
+async fn claim(connection: &Connection, name: &str) -> zbus::Result<()> {
+    let flags = RequestNameFlags::DO_NOT_QUEUE;
+    connection.request_name_with_flags(name, flags).await?;
+    Ok(())
+}
+
+/// Connects again each time the bus closed the connection. Without the name,
+/// a file manager would start a second desktop on the same settings.
+async fn keep_name(
+    mut connection: Connection,
+    name: String,
+    inbox: Inbox,
+    connect: impl Fn() -> connection::Builder<'static>,
+) {
+    let mut pause = Pause::default();
+    let mut started = Instant::now();
+    loop {
+        connection.closed().await;
+        connection = loop {
+            pause.wait(started.elapsed()).await;
+            started = Instant::now();
+            // The bus may need some time to come back, and another desktop
+            // may have the name until it quits.
+            if let Ok(connection) = serve(connect(), &inbox).await
+                && claim(&connection, &name).await.is_ok()
+            {
+                break connection;
+            }
+        };
+    }
+}
+
+async fn start(
+    profile: &Path,
+    paths: &[PathBuf],
+    intent: Intent,
+    connect: impl Fn() -> connection::Builder<'static> + Send + 'static,
+) -> Result<Launch, String> {
     let variable = |key| std::env::var_os(key).filter(|value| !value.is_empty());
     let session = if let Some(wayland) = variable("WAYLAND_DISPLAY") {
         // A Wayland socket can be named relative to the session runtime
@@ -121,29 +185,18 @@ async fn start(profile: &Path, paths: &[PathBuf], intent: Intent) -> Result<Laun
         send,
         wake: wake.clone(),
     };
-    let builder = match connection::Builder::session() {
-        Ok(builder) => builder,
-        Err(_) => return Ok(Launch::BusUnavailable),
-    };
-    let builder = builder
-        .method_timeout(TIMEOUT)
-        .serve_at(OBJECT, inbox)
-        .map_err(|error| error.to_string())?;
-    let connection = match builder.build().await {
+    let connection = match serve(connect(), &inbox).await {
         Ok(connection) => connection,
         Err(_) => return Ok(Launch::BusUnavailable),
     };
-    let claim = || async {
-        match connection
-            .request_name_with_flags(name.as_str(), RequestNameFlags::DoNotQueue.into())
-            .await
-        {
-            Ok(_) => Ok(true),
+    let is_first = || async {
+        match claim(&connection, &name).await {
+            Ok(()) => Ok(true),
             Err(zbus::Error::NameTaken) => Ok(false),
             Err(error) => Err(error.to_string()),
         }
     };
-    if !claim().await? {
+    if !is_first().await? {
         let paths = absolute_path_bytes(paths).map_err(|error| error.to_string())?;
         // Leave the environment alone on primary startup; winit consumes the
         // launcher's notification when it creates the initial window.
@@ -189,7 +242,7 @@ async fn start(profile: &Path, paths: &[PathBuf], intent: Intent) -> Result<Laun
             Err(error) if no_owner(&error) => {
                 // The bus could not deliver to an owner. Start here if the
                 // incumbent has quit, or give the request to its replacement.
-                if !claim().await? {
+                if !is_first().await? {
                     forward().await.map_err(delivery_error)?;
                     return Ok(Launch::Forwarded);
                 }
@@ -197,8 +250,20 @@ async fn start(profile: &Path, paths: &[PathBuf], intent: Intent) -> Result<Laun
             Err(error) => return Err(delivery_error(error)),
         }
     }
+    let (stop, stopped) = oneshot::channel::<()>();
+    let listener = std::thread::Builder::new()
+        .name("arcforge-desktop-open".into())
+        .spawn(move || {
+            let stopped = async {
+                let _ = stopped.await;
+            };
+            let listening = keep_name(connection, name, inbox, connect);
+            block_on(future::or(stopped, listening));
+        })
+        .map_err(|error| error.to_string())?;
     Ok(Launch::Primary(OpenRequests {
-        _connection: connection,
+        stop: Some(stop),
+        listener: Some(listener),
         incoming,
         wake,
     }))
@@ -258,6 +323,7 @@ fn absolute_path_bytes(paths: &[PathBuf]) -> std::io::Result<Vec<Vec<u8>>> {
         .collect()
 }
 
+#[derive(Clone)]
 struct Inbox {
     send: SyncSender<Request>,
     wake: Wake,
@@ -357,7 +423,11 @@ impl Inbox {
 
 #[cfg(test)]
 mod tests {
+    use zbus::Message;
+    use zbus::message::Type;
+
     use super::*;
+    use crate::small_bus::{SmallBus, method};
 
     #[test]
     fn a_forwarded_request_keeps_non_utf8_paths_and_rejects_malformed_batches() {
@@ -488,6 +558,36 @@ mod tests {
         let second = incoming.try_recv().unwrap();
         assert_eq!(second.paths, [PathBuf::from("/second.zip")]);
         assert_eq!(second.startup_token.as_deref(), Some("  opaque token  "));
+    }
+
+    /// A bus closes its connections when it is started again.
+    #[test]
+    fn requests_arrive_again_after_the_bus_closed_the_connection() {
+        let bus = SmallBus::new();
+        let connect = bus.connect();
+        let archives = ["/first.zip", "/second.zip"];
+        let desktop = std::thread::spawn(move || {
+            let profile = Path::new("/test/profile");
+            let launch = block_on(start(profile, &[], Intent::OpenArchives, connect));
+            let Ok(Launch::Primary(requests)) = launch else {
+                panic!("the desktop did not get the name");
+            };
+            let wait = Duration::from_secs(60);
+            archives.map(|_| requests.incoming.recv_timeout(wait).unwrap().paths)
+        });
+        for archive in archives {
+            bus.accept().serve(|client, message| {
+                if method(message).as_deref() == Some("RequestName") {
+                    let call = Message::method_call(OBJECT, "Open").interface(INTERFACE);
+                    let arguments = (vec![archive.as_bytes().to_vec()],);
+                    client.send(&call.build(&arguments).unwrap());
+                }
+                // Its answer is the last message. The bus closes then.
+                message.message_type() != Type::MethodReturn
+            });
+        }
+        let opened = desktop.join().unwrap();
+        assert_eq!(opened, archives.map(|archive| [PathBuf::from(archive)]));
     }
 
     #[test]

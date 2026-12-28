@@ -278,6 +278,7 @@ fn canceling_a_conflict_list_brings_back_the_choice_that_applies() {
 #[test]
 fn turning_off_the_focused_extract_button_moves_the_focus_to_the_folder_name() {
     let initial = ExtractionForm {
+        expanded: false,
         revision: 0,
         heading: "Extract".into(),
         destination: "C:\\Archive".into(),
@@ -577,6 +578,7 @@ fn each_dialog(look: bool, drive: impl Fn(&str, HWND) + Sync) {
         selected: 1,
     };
     let options = ExtractionForm {
+        expanded: true,
         revision: 0,
         heading: "Extract archive".into(),
         destination: "C:\\Archive".into(),

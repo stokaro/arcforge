@@ -744,7 +744,7 @@ mod tests {
         );
     }
 
-    /// ArcForge Unpacker Free has no Zstandard code.
+    /// ArcForge Unpacker has no Zstandard code.
     #[test]
     fn a_tiff_with_zstandard_is_shown_where_the_edition_has_the_decoder() {
         // A frame with one block that is not compressed: 2 × 2 gray pixels.

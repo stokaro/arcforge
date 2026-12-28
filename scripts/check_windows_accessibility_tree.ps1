@@ -401,6 +401,12 @@ try {
     }
     # Newer products show the options in a native Win32 dialog owned by the
     # workspace; older ones draw an Extract window inside it.
+    $null = Wait-For 'simple extraction sheet' {
+        $foreground = [ArcForgeDesktop]::GetForegroundWindow()
+        [ArcForgeDesktop]::Owner($foreground) -eq $workspace -and (Find-Named $foreground 'More options')
+    } 20
+    $null = Move-FocusTo $app.Id @('More options') -Maximum 30
+    Press 'Space'
     $options = Wait-For 'the Extract window' {
         $foreground = [ArcForgeDesktop]::GetForegroundWindow()
         if ($foreground -ne $workspace -and [ArcForgeDesktop]::ProcessOf($foreground) -eq $app.Id -and

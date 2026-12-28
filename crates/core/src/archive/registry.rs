@@ -20,6 +20,7 @@ use super::{
     StreamLimits, StreamProgress, StreamTotals, StreamedEntry, Utf8Conversions, Utf8EntryMetadata,
     WorkProgressSink,
 };
+use crate::level::Level;
 use crate::{BuildVariant, EditionFeature};
 
 static SNAPSHOT_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -1739,6 +1740,23 @@ impl ProviderRegistry {
         password: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<ArchiveSnapshot, ArchiveError> {
+        let level = Level::Ultimate;
+        self.open_at_level(level, path, policy, limits, cancel, password, progress)
+    }
+
+    /// [`Self::open_with_progress`] for an app whose user has `level` (#1161). A
+    /// file above it is refused with [`ArchiveError::NeedsLevel`].
+    #[expect(clippy::too_many_arguments, reason = "an open, and what the user has")]
+    pub fn open_at_level(
+        &self,
+        level: Level,
+        path: &Path,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<ArchiveSnapshot, ArchiveError> {
         cancel.check()?;
         // One open is a traversal of its own: detection and the provider
         // share the caller's read, metadata and time limits.
@@ -1756,6 +1774,7 @@ impl ProviderRegistry {
         request.password = password;
         request.progress = progress.clone();
         request.default_limits = true;
+        request.level = level;
         super::source::open_host(self, path, &request)
     }
 
@@ -1824,9 +1843,10 @@ impl ProviderRegistry {
     /// budget of background work, with no private copy. Joining a split's
     /// parts or copying an archive for a provider that reads only files is
     /// refused at its limit; the files of a split ZIP are read where they
-    /// are, as for any open.
+    /// are, as for any open. A file above `level` is refused.
     pub fn open_for_preview(
         &self,
+        level: Level,
         path: &Path,
         policy: &FilenamePolicy,
         limits: &ArchiveLimits,
@@ -1836,7 +1856,22 @@ impl ProviderRegistry {
         let budget = preview_budget(limits, cancel);
         let mut request = super::source::OpenRequest::new(policy, limits, &budget);
         request.spool_limit = Some(0);
+        request.level = level;
         super::source::open_host(self, path, &request)
+    }
+
+    /// Whether the app would refuse the file at `path` for a user with `level`
+    /// (#1161). Only what recognizes the file is read, within the budget of a
+    /// preview, and a file that cannot be recognized is not above any level.
+    pub fn is_above_level(&self, level: Level, path: &Path, cancel: &CancellationToken) -> bool {
+        level != Level::Ultimate
+            && super::source::check_level(
+                self,
+                path,
+                level,
+                &preview_budget(&ArchiveLimits::default(), cancel),
+            )
+            .is_err_and(|error| matches!(error, ArchiveError::NeedsLevel { .. }))
     }
 }
 
@@ -1897,7 +1932,7 @@ pub fn open_archive_for_preview(
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
-    builtin_registry().open_for_preview(path, policy, limits, cancel)
+    builtin_registry().open_for_preview(Level::Ultimate, path, policy, limits, cancel)
 }
 
 /// Open `path` with the password the user gave for it, reporting how far the
@@ -2493,7 +2528,7 @@ pub fn revalidate_archive_with_progress(
     // file of a split ZIP does (#491), is another file. A set that asks
     // for a missing file still says which.
     let one_file = snapshot.session.source_length().is_none() && !numbered;
-    let mut current = match builtin_registry().open_request(snapshot.path(), &request) {
+    let current = match builtin_registry().open_request(snapshot.path(), &request) {
         Ok(current) => current,
         Err(
             ArchiveError::InvalidArchive(_)
@@ -2510,9 +2545,6 @@ pub fn revalidate_archive_with_progress(
         }
         Err(error) => return Err(super::source::look_failed(snapshot.path(), true, error)),
     };
-    current.capabilities = current
-        .capabilities
-        .for_edition(snapshot.capabilities.edition());
     if current.metadata_revision != snapshot.metadata_revision
         || current.entries.len() != snapshot.entries.len()
         || current.capabilities() != snapshot.capabilities()

@@ -267,9 +267,7 @@ impl ArchiveWorkspace {
     /// archive is saved, so its entries are what the rows show, and it can
     /// be extracted.
     pub(super) fn can_hand_out(&self) -> bool {
-        // An edition that does not change archives leaves Copy and Paste of
-        // rows out (docs/unpacker-free.md); Extract writes them to disk.
-        self.has(arcforge_core::EditionFeature::Editing)
+        !self.is_unpacker()
             // Quitting removes every transfer folder; a new one would outlive it.
             && !self.temporary.quitting()
             && self.workspace_idle()

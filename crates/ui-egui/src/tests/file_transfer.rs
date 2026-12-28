@@ -826,8 +826,8 @@ fn copy_is_available_in_an_archive_that_cannot_be_changed() {
     assert!(workspace.current_transfer_folder().is_none());
 }
 
-/// ArcForge Unpacker Free does not change archives, and Copy and Paste of
-/// rows are not in it (docs/unpacker-free.md): Copy hands nothing to other
+/// ArcForge Unpacker does not change archives, and Copy and Paste of
+/// rows are not in it (docs/unpacker.md): Copy hands nothing to other
 /// windows or apps, and Paste of files plans no Add and says nothing.
 #[test]
 fn an_edition_without_editing_hands_out_and_takes_in_nothing() {
@@ -836,7 +836,7 @@ fn an_edition_without_editing_hands_out_and_takes_in_nothing() {
     let context = egui::Context::default();
     drop(moving_workspace(&fixture, &context));
     let mut workspace = ArchiveWorkspace {
-        edition: arcforge_core::BuildVariant::UnpackerFree,
+        edition: arcforge_core::BuildVariant::UnpackerFree.into(),
         ..ArchiveWorkspace::default()
     };
     workspace.open(fixture.path.clone(), &context);

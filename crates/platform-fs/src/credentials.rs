@@ -1,7 +1,8 @@
 //! One interface to the operating system's credential store: the login
 //! keychain on macOS, Credential Manager on Windows and a Secret Service on
 //! Linux. Each store's own module, in the platform crate's directory, makes
-//! the native calls; this module only chooses one and names its errors.
+//! the native calls; this module only chooses one and names its errors. The
+//! stores are part of the feature `password-store`.
 
 /// Why a store did not do what was asked. No variant carries a secret.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -24,7 +25,10 @@ pub enum NativeKind {
 
 /// The secrets of one service in the operating system's store. Every call
 /// may block on a disk, a bus or the store's unlock prompt.
-#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+#[cfg(all(
+    feature = "password-store",
+    any(target_os = "macos", windows, target_os = "linux")
+))]
 pub struct NativeCredentials {
     #[cfg(target_os = "macos")]
     store: super::macos_keychain::Keychain,
@@ -34,7 +38,7 @@ pub struct NativeCredentials {
     store: super::linux_secret_service::SecretService,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(all(feature = "password-store", target_os = "macos"))]
 impl From<super::macos_keychain::KeychainError> for StoreFailure {
     fn from(error: super::macos_keychain::KeychainError) -> Self {
         use super::macos_keychain::KeychainError;
@@ -46,7 +50,7 @@ impl From<super::macos_keychain::KeychainError> for StoreFailure {
     }
 }
 
-#[cfg(windows)]
+#[cfg(all(feature = "password-store", windows))]
 impl From<super::windows_credentials::CredentialError> for StoreFailure {
     fn from(error: super::windows_credentials::CredentialError) -> Self {
         use super::windows_credentials::CredentialError;
@@ -57,7 +61,7 @@ impl From<super::windows_credentials::CredentialError> for StoreFailure {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "password-store", target_os = "linux"))]
 impl From<super::linux_secret_service::SecretServiceError> for StoreFailure {
     fn from(error: super::linux_secret_service::SecretServiceError) -> Self {
         use super::linux_secret_service::SecretServiceError;
@@ -69,7 +73,10 @@ impl From<super::linux_secret_service::SecretServiceError> for StoreFailure {
     }
 }
 
-#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+#[cfg(all(
+    feature = "password-store",
+    any(target_os = "macos", windows, target_os = "linux")
+))]
 impl NativeCredentials {
     /// The items of `service`, created with `label` as their name. `None`
     /// on a system without a supported store.
@@ -121,19 +128,32 @@ impl NativeCredentials {
     }
 }
 
-/// No native credential store can be constructed on these targets.
-#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+/// No native credential store can be constructed on other systems, or without
+/// the feature `password-store`.
+#[cfg(not(all(
+    feature = "password-store",
+    any(target_os = "macos", windows, target_os = "linux")
+)))]
 pub enum NativeCredentials {}
 
-#[cfg(all(test, not(any(target_os = "macos", windows, target_os = "linux"))))]
+#[cfg(all(
+    test,
+    not(all(
+        feature = "password-store",
+        any(target_os = "macos", windows, target_os = "linux")
+    ))
+))]
 #[test]
 fn no_native_store_is_advertised() {
     assert!(NativeCredentials::new("org.stokaro.arcforge.test", "Test").is_none());
 }
 
-#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+#[cfg(not(all(
+    feature = "password-store",
+    any(target_os = "macos", windows, target_os = "linux")
+)))]
 impl NativeCredentials {
-    /// No supported store on this system.
+    /// No store in this build.
     pub fn new(_service: &str, _label: &str) -> Option<Self> {
         None
     }
@@ -163,7 +183,11 @@ impl NativeCredentials {
     }
 }
 
-#[cfg(all(test, any(target_os = "macos", windows, target_os = "linux")))]
+#[cfg(all(
+    test,
+    feature = "password-store",
+    any(target_os = "macos", windows, target_os = "linux")
+))]
 mod tests {
     use super::*;
 

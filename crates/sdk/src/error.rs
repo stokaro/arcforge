@@ -173,6 +173,7 @@ impl From<ArchiveError> for Error {
             }
             ArchiveError::Unsupported(_)
             | ArchiveError::UnsupportedLayout(_)
+            | ArchiveError::NeedsLevel { .. }
             | ArchiveError::InterpretationRequired { .. } => ErrorCode::Unsupported,
             ArchiveError::LimitExceeded(_) => ErrorCode::LimitExceeded,
             ArchiveError::Cancelled => ErrorCode::Canceled,

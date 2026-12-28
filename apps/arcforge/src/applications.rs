@@ -291,7 +291,9 @@ pub(crate) fn install_desktop(workspace: &mut ArchiveWorkspace) {
     #[cfg(windows)]
     crate::archive_folders::install(workspace);
     #[cfg(target_os = "macos")]
-    if !workspace.edition().attaches_disk_images() {
+    if !arcforge_core::BuildVariant::CURRENT.attaches_disk_images()
+        || !workspace.edition().variant.attaches_disk_images()
+    {
         workspace.set_archive_folder_restriction(MountRestriction::AppStore);
     } else if !arcforge_platform_macos::archive_volumes::supported() {
         workspace.set_archive_folder_restriction(MountRestriction::OldMacOs);

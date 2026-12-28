@@ -17,6 +17,7 @@ use super::forms::{
 use super::pages::nothing_overlaps_in;
 
 pub(crate) const TESTS: &[Test] = &[
+    ("a_short_form_starts_on_its_name", short_form),
     ("an_assistant_has_steps", an_assistant_has_steps),
     ("return_goes_on_and_creates_at_the_end", return_goes_on),
     ("the_steps_and_buttons_open_pages", steps_and_buttons),
@@ -337,4 +338,43 @@ fn escape(_: MainThreadMarker) {
     driven.command(sel!(cancelOperation:));
     wait();
     assert_eq!(driven.events(), [FormEvent::Closed]);
+}
+
+fn short_form(_: MainThreadMarker) {
+    let mut form = on(0);
+    form.pages = vec![form.pages.remove(4)];
+    let assistant = form.assistant.as_mut().unwrap();
+    assistant.brief = Some(arcforge_form::Brief {
+        shown: true,
+        focus: NAME,
+        notice: "Also set: parts of 25 MB.".into(),
+        more: "More Options".into(),
+        fewer: "Fewer Options".into(),
+    });
+    let driven = Driven::new(form);
+    assert!(driven.find("pages").is_none());
+    assert_eq!(button(&driven, "finish").keyEquivalent().to_string(), "\r");
+    assert_eq!(button(&driven, "back").title().to_string(), "More Options");
+    assert_eq!(driven.editor().string().to_string(), "Photos.zip");
+    driven.type_text("New.zip");
+    driven.click("back");
+    assert_eq!(
+        driven.events(),
+        [
+            FormEvent::Edit {
+                row: NAME,
+                text: "New.zip".into()
+            },
+            FormEvent::Detail(true),
+        ]
+    );
+    let mut full = on(0);
+    full.assistant.as_mut().unwrap().brief = Some(arcforge_form::Brief {
+        fewer: "Fewer Options".into(),
+        ..Default::default()
+    });
+    driven.update(full);
+    assert!(driven.find("pages").is_some());
+    driven.click("back");
+    assert_eq!(driven.events(), [FormEvent::Detail(false)]);
 }

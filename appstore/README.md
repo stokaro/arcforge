@@ -1,7 +1,7 @@
 # Mac App Store submission materials
 
-Preparation for [#571](https://github.com/stokaro/arcforge/issues/571), based on
-source `98ff42712128eb2468e96571f6e8d6d79be0d8a9` on 7 December 2026.
+Preparation for [#571](https://github.com/stokaro/arcforge/issues/571), started
+on 7 December 2026 and checked against the program of 27 December 2026.
 These are reviewed-source drafts, not an uploaded or approved store release.
 The final sandboxed application still needs its own functional verification.
 
@@ -16,23 +16,27 @@ credentials must never select the store edition implicitly.
 
 | Product | Intended functionality | Distribution |
 | --- | --- | --- |
-| ArcForge, Mac App Store | The paid edition: without what Apple's rules or the sandbox do not allow, and nothing else. Any necessary encryption exclusion requires separate classification under #637 | Mac App Store |
-| ArcForge Unpacker Free | Unpack unencrypted ZIP and TAR.GZ, including the `.tgz` alias; read-only browsing and supported previews. No RAR, 7z, archive passwords/cryptography or archive creation/modification. The `unpacker-free` variant ([#643](https://github.com/stokaro/arcforge/issues/643), [details](../docs/unpacker-free.md)) | Separate free Mac App Store product |
+| ArcForge, Mac App Store | Free to download, with the levels free, Pro and Ultimate ([#1161](https://github.com/stokaro/arcforge/issues/1161)) bought once inside of the app ([#1162](https://github.com/stokaro/arcforge/issues/1162)). Ultimate leaves out what Apple's rules or the sandbox do not allow, and nothing else | Mac App Store |
+| ArcForge Unpacker | Unpack unencrypted ZIP and TAR.GZ, including the `.tgz` alias; read-only browsing and supported previews. No RAR, 7z, archive passwords/cryptography or archive creation/modification. The `unpacker-free` variant ([#643](https://github.com/stokaro/arcforge/issues/643), [details](../docs/unpacker.md)) | Separate free Mac App Store product |
 | ArcForge, paid direct download | Existing formats, encryption, archive creation/editing, CLI and integrations remain available | Owner's site, Developer ID signing and notarization |
 | ArcForge, free build | Without creation of RAR and 7z, encryption, automation and renaming ([#784](https://github.com/stokaro/arcforge/issues/784)), signed ad hoc and never notarized | GitHub |
 
 The [distribution decision](../docs/decisions/macos-distribution.md) records the
-editions and what each leaves out. Unpacker Free is a separate compile-time
+editions and what each leaves out. Unpacker is a separate compile-time
 variant: what it leaves out is absent from its final executable and helpers, and
 hiding a control is not enough. It stays useful without the full app, and it may
 have one quiet link about it. No third-party advertising SDK is part of it.
+
+ArcForge is submitted and released first. ArcForge Unpacker follows after that
+([why](audit.md#two-apps-and-later-perhaps-four)), and nothing of ArcForge waits
+for it. The texts of ArcForge do not name it.
 
 ## Prepared files
 
 | File | Use |
 | --- | --- |
 | [listing.json](listing.json) | ArcForge English/Russian product-page copy; preserve its name, and keep a claim only if the store build meets it |
-| [free-listing.json](free-listing.json) | Separate ArcForge Unpacker Free English/Russian copy, precise scope, reviewer draft and screenshot scenes; the signed store candidate is not verified yet |
+| [free-listing.json](free-listing.json) | Separate ArcForge Unpacker English/Russian copy, precise scope, reviewer draft and screenshot scenes; the signed store candidate is not verified yet |
 | [review-notes.md](review-notes.md) | Reviewer walkthrough and candidate-verification checklist |
 | [screenshots.md](screenshots.md) | Six concrete shots, existing reference scenes and capture requirements |
 | [privacy-policy.md](privacy-policy.md) | Privacy policy draft for both apps and their support channels |
@@ -44,33 +48,34 @@ Both listing files are preparation documents, not App Store Connect API payloads
 still needed. Russian store copy does not claim that the application's interface
 is translated into Russian.
 
-The paid ArcForge bundle ID is `com.stokaro.arcforge`; the Apple team is
+The existing English App Store title is **ArcForge: Archive Manager**
+(Apple ID `6844269021`). The installed app remains **ArcForge.app**.
+The candidate job compares the bundle with `bundle_name`. Localized names
+belong to the store page. The second product is **ArcForge Unpacker**.
+
+The ArcForge Mac App Store bundle ID is `com.stokaro.arcforge`; the Apple team is
 `G663WAP3L2`, as recorded in [the release contract](../docs/release.md#application-identity).
 The separate free product's bundle ID is
 `com.stokaro.arcforge.unpacker`. Do not repurpose
-the paid app record, profile or listing for the free product. Resolve coexistence,
+the ArcForge app record, profile or listing for the free product. Resolve coexistence,
 containers and settings migration before the first upload. Private app record
 identifiers, SKUs and account statuses are not kept in these drafts.
 
 ## Support and privacy links
 
-Both listing drafts use the same proposed GitHub pages. A support request
+Both listing drafts link to the same public GitHub pages on `main`. A support request
 can go directly to [ask@stokaro.com](mailto:ask@stokaro.com) without a GitHub
 account. Keep the private App Review contact separate.
 
-| App Store Connect field | Proposed public URL |
+| App Store Connect field | Public URL |
 | --- | --- |
 | Support URL | <https://github.com/stokaro/arcforge/blob/main/appstore/support.md> |
 | Privacy Policy URL | <https://github.com/stokaro/arcforge/blob/main/appstore/privacy-policy.md> |
 
-The URLs in `proposed_unverified_urls` describe where to publish. Leave
-`support_url` and `privacy_policy_url` unset until the corresponding page is
-ready on `main` and opens without a GitHub account. The two apps can use the
-same links even if they ship at different times.
-
-The public copy calls the separate app **ArcForge Unpacker**. The current
-development package, Help menu and listing still use **ArcForge Unpacker
-Free**. Reconcile those names when verifying the release build.
+The two apps can use the same links even though ArcForge ships first.
+Check both pages without signing in after any change to the release branch.
+The optional marketing page remains a proposal. Verify the policy against
+the signed build and its StoreKit behavior before submitting for review.
 
 ## Before using these materials
 
@@ -93,9 +98,9 @@ Free**. Reconcile those names when verifying the release build.
    references, not proof of either MAS product's behavior.
 6. Fill the unresolved listing fields, answer Apple's age-rating/content-rights
    questionnaires and supply the review contact privately in App Store Connect.
-7. Select the paid product's price, countries and release timing. Its template
-   suggests a single upfront purchase; ArcForge Unpacker Free is a separate
-   free app. Both drafts propose manual first release. Account-specific values and
+7. Select the prices of Pro, Ultimate and the upgrade, the days of the trial,
+   the countries and the release timing. ArcForge Unpacker is a separate free
+   app without purchases. Both drafts propose manual first release. Account-specific values and
    agreement/compliance statuses stay in App Store Connect, not this public
    repository. Preserve an existing app record and its selected name/SKU.
 
@@ -115,7 +120,7 @@ product’s rehearsal. Keep the separate listing artifact for internal review.
 | Product | Artifact | Contents |
 | --- | --- | --- |
 | ArcForge | `review-samples-app-store` | `Design Assets.zip`, `Overview.txt` and `Palette.txt` for the [paid walkthrough](review-notes.md). |
-| ArcForge Unpacker Free | `review-samples-unpacker-free` | `Trip Photos.zip` and `Field Notes.tar.gz` for `review_notes_draft_en` in [the Free listing](free-listing.json). |
+| ArcForge Unpacker | `review-samples-unpacker-free` | `Trip Photos.zip` and `Field Notes.tar.gz` for `review_notes_draft_en` in [the Free listing](free-listing.json). |
 
 Before submission, check the samples against the exact submitted app and
 record its version and build privately. The development rehearsal alone

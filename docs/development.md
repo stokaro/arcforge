@@ -15,6 +15,14 @@ filesystem limits and replay commands](freebsd.md).
 
 ### Linux native file panels at runtime
 
+The Linux desktop services workflow runs the platform tests in nested GNOME
+and Plasma sessions on disposable runners. It reads the color scheme through
+the Settings portal, sends a notification and dismisses a real file chooser
+after AT-SPI sees it. Both sessions use GNOME Keyring as their Secret Service.
+The test writes, reads and deletes a synthetic item in an isolated collection.
+This covers the common D-Bus client on Plasma. It leaves KWallet-specific
+prompts and appearance to the manual desktop checks.
+
 The portable Linux build first uses the session's XDG FileChooser portal. A GNOME, GTK, or KDE backend supplies its native Open, Save, and folder panels. If the portal request fails, the bundled GTK helper opens an owned file chooser. The X11 window ID or exported Wayland surface stays valid until the chooser closes. Dismissing a portal dialog ends the request. A save with file types, such as New Archive's, talks to the portal over D-Bus directly: it starts a portal that D-Bus starts on demand before the request, so the first save after login uses the portal too, and any answer ends the request, including one ArcForge cannot read, which is reported as an error rather than followed by a second chooser.
 
 A development build without the GTK helper can still use the desktop FileChooser portal. When `zenity` is executable on the application's `PATH`, the development build uses pinned `rfd` 0.18.0, which tries the portal and falls back to Zenity. When the portal is unavailable and neither fallback is installed, ArcForge reports the chooser failure and keeps the open archive and selection.
@@ -80,7 +88,7 @@ cargo xtask type-capture --directory target/native-type/local-review
 
 `xtask` finds the Cargo workspace from the directory where you start it. A binary reused through a shared `CARGO_TARGET_DIR` checks the current checkout, including when you start it from a workspace subdirectory.
 
-`check` is the standard local gate: formatting, scoped skills, dependency boundaries, license notices, tested baselines, Clippy, tests, and builds. `layers`, `notices`, `skills`, and `baselines` run their respective checks alone; `layers` also checks the [license of each crate](decisions/licensing.md). `skills-sync` regenerates Claude entry points from canonical repository skills; see [skill maintenance](agent-skills.md). `baselines` validates [`release/tested-baselines.json`](../release/tested-baselines.json), the systems, desktop sessions, scales and evidence for each release target, against the target manifest and the repository files it cites, and requires the generated [tested baselines page](verification/tested-baselines.md) to match; `baselines-sync` regenerates that page after an edit. `rars-pin` checks the rars commit ArcForge pins: both manifests and lockfiles name the same commit of the `arcforge` branch of stokaro/rars, the commit is on that branch, and the [rars reference](reference/rars.md) names it and its upstream base. It fetches the branches, so it needs Git and network access and `check` does not run it. Run it after changing the pin; see [syncing with upstream](reference/rars.md#syncing-with-upstream). `forks` lists the changed copies of other crates that are behind upstream ([rules](#keeping-forks-current)); it needs network access too. `build`, `test`, and `package` use the shared Rust orchestration rather than requiring a particular shell. Target/profile options affect Cargo build/test steps, not source-only checks. Packaging always builds the release profile; supplying `--release` to `package` is optional. `library-header` writes `crates/ffi/include/arcforge.h` with cbindgen after a change to the C library; `check` fails while the header is out of date. `verify-library` builds and runs a C and a Rust program against a packaged [C library](library.md). `ci-matrix`, `verify-package`, `verify-library`, and `verify-release` share the [target manifest and release contract](release.md); see `cargo xtask --help` for their options. The target and profile can be supplied explicitly:
+`check` is the standard local gate: formatting, scoped skills, dependency boundaries, license notices, tested baselines, Clippy, tests, and builds. `layers`, `notices`, `skills`, and `baselines` run their respective checks alone; `layers` also checks the [license of each crate](decisions/licensing.md). `skills-sync` regenerates Claude entry points from canonical repository skills; see [skill maintenance](agent-skills.md). `baselines` validates [`release/tested-baselines.json`](../release/tested-baselines.json), the systems, desktop sessions, scales and evidence for each release target, against the target manifest and the repository files it cites, and requires the generated [tested baselines page](verification/tested-baselines.md) to match; `baselines-sync` regenerates that page after an edit. `rars-pin` checks the rars commit ArcForge pins: both manifests and lockfiles name the same commit of the `arcforge` branch of stokaro/rars, the commit is on that branch, and the [rars reference](reference/rars.md) names it and its upstream base. It fetches the branches, so it needs Git and network access and `check` does not run it. Run it after changing the pin; see [syncing with upstream](reference/rars.md#syncing-with-upstream). `forks` lists the changed copies of other crates that are behind upstream ([rules](#keeping-forks-current)); it needs network access too. `advisories` looks for [security notices](#security-notices) about the locked dependencies, with network access and `cargo-deny`. `build`, `test`, and `package` use the shared Rust orchestration rather than requiring a particular shell. Target/profile options affect Cargo build/test steps, not source-only checks. Packaging always builds the release profile; supplying `--release` to `package` is optional. `library-header` writes `crates/ffi/include/arcforge.h` with cbindgen after a change to the C library; `check` fails while the header is out of date. `verify-library` builds and runs a C and a Rust program against a packaged [C library](library.md). `ci-matrix`, `verify-package`, `verify-library`, and `verify-release` share the [target manifest and release contract](release.md); see `cargo xtask --help` for their options. The target and profile can be supplied explicitly:
 
 ```sh
 cargo xtask build --target x86_64-unknown-linux-gnu --release
@@ -88,7 +96,7 @@ cargo xtask test --target x86_64-unknown-linux-gnu --release
 cargo xtask package --target x86_64-unknown-linux-gnu --release
 ```
 
-`--variant free` builds, tests or packages the free edition for macOS, `--variant app-store` the sandboxed Mac App Store application, and `--variant unpacker-free` ArcForge Unpacker Free, instead of the full one; see [build variants](decisions/build-variants.md). ArcForge Unpacker Free compiles only the application and its crates, and runs only the tests written for it ([why](decisions/build-variants.md#arcforge-unpacker-free)). The tests of the workspace cover the free edition in an ordinary run too, because the edition is a field of the workspace.
+`--variant free` builds, tests or packages the free edition for macOS, `--variant app-store` the sandboxed Mac App Store application, and `--variant unpacker-free` ArcForge Unpacker, instead of the full one; see [build variants](decisions/build-variants.md). ArcForge Unpacker compiles only the application and its crates, and runs only the tests written for it ([why](decisions/build-variants.md#arcforge-unpacker)). The tests of the workspace cover the free edition in an ordinary run too, because the edition is a field of the workspace.
 
 Each variant compiles all dependencies again, into a folder of its name inside the target folder. Do not start the packaged App Store application on your own Mac: macOS creates a sandbox container for it in your Library, and it shares the bundle ID with the full application. `cargo xtask check --variant app-store` compiles and tests the whole workspace as that variant. After a change to code that asks for the variant, the three packages that do so are enough:
 
@@ -237,6 +245,21 @@ All three were published on 2026-12-25, before the 0.2.0 crates, and
 fork version is on crates.io, `cargo xtask crates-io` says that the core and the
 CLI wait for it, so run it again after the forks are published and before the
 first crate of ArcForge.
+
+### Security notices
+
+`cargo xtask advisories` compares `Cargo.lock` with the notices of
+[RustSec](https://rustsec.org). It needs network access and `cargo-deny`
+0.22.3 (`cargo install cargo-deny --version 0.22.3 --locked`). CI runs it every
+Monday and for each change of `Cargo.lock`
+(`.github/workflows/advisories.yml`).
+
+Update the crate that a notice names. If a dependency holds the old version,
+look for a release of that dependency first. Only when there is none, add an
+exception to `deny.toml`. It needs a reason, with what the notice means for
+ArcForge, and the last day on which it counts, at most three months ahead.
+After that day the check fails until someone looked again. Say in `[bans]` who
+may still bring the old version, so that nothing else does.
 
 ### Keeping forks current
 
@@ -623,6 +646,26 @@ has the `ci-screenshots` label. Without it the native legs skip `gui-capture`,
 `type-capture` and the Linux packages only they use, and the macOS 26 job
 (with its archive pointer and outline scroll checks) does not run. Pushes to
 main, runs started by hand, the release workflow and tags always capture.
+
+The pull request also runs two VoiceOver checks on disposable macOS 26
+desktops. The jobs verify the packaged apps, use Guidepup setup 0.30.0 and
+read the phrase VoiceOver reports after VO-Shift-F5 moves its cursor to
+the Unpacker link or More Options in New Archive. The link stays unopened.
+The [Windows replay](../.github/workflows/windows-caption.yml) checks
+Narrator's speech recap for the prefilled name and More options. It also
+switches native menus across monitors at 100% and 150%. On each display
+the replay samples a patch of the toolbar normally covered by both File
+and Edit. Each switch records how many consecutive samples showed the
+uncovered toolbar, the sample count and the elapsed time. The edge case
+checks placement separately because the popup opens upward. The
+[document replay](../scripts/check_windows_document_windows.ps1) checks
+pointer and keyboard switching, chooses Extract all after crossing the
+end of the title bar and cancels after visiting both forms.
+On Ubuntu x64 the [Orca driver](../scripts/check_x11_form_speech.py)
+tabs to More Options and Fewer Options, presses Space and checks which
+phrases Speech Dispatcher accepted. The audio output uses a temporary
+PulseAudio sink. These records establish which text reached the speech
+systems. Actual pronunciation and completion still need a listener.
 
 Adding the label to an open pull request starts a run with the captures; later
 pushes capture while the label stays. Any other label starts a run that skips

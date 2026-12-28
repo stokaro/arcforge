@@ -66,19 +66,41 @@ impl Session<'_> {
     pub(super) fn refresh_steps(&self, form: &Form, page: usize) -> bool {
         let steps = &self.steps;
         let is_on = form.assistant.is_some();
-        let controls = [&steps.question, &steps.status, &steps.back, &steps.next];
+        let full = is_on && form.brief().is_none();
+        let controls = [
+            (steps.question.get(), full),
+            (steps.status.get(), is_on),
+            (steps.back.get(), is_on),
+            (steps.next.get(), full),
+        ];
         let mut moves = false;
-        for control in controls {
-            moves |= control.get().is_shown() != is_on;
-            control.get().show(is_on);
+        for (control, show) in controls {
+            moves |= control.is_shown() != show;
+            control.show(show);
         }
         let Some(assistant) = &form.assistant else {
             return moves;
         };
         let question = form.pages.get(page).map_or("", |page| &page.question);
         moves |= steps.question.get().set_text(question);
-        moves |= steps.status.get().set_text(&assistant.status);
-        let [back, forward, finish] = button_texts(assistant);
+        if steps.status.get().set_text(&form.spoken_status()) {
+            moves = true;
+            use windows_sys::Win32::UI::Accessibility::NotifyWinEvent;
+            use windows_sys::Win32::UI::WindowsAndMessaging::{
+                CHILDID_SELF, EVENT_OBJECT_LIVEREGIONCHANGED, OBJID_CLIENT,
+            };
+            // SAFETY: The static status control belongs to this dialog.
+            unsafe {
+                NotifyWinEvent(
+                    EVENT_OBJECT_LIVEREGIONCHANGED,
+                    steps.status.get().0,
+                    OBJID_CLIENT,
+                    CHILDID_SELF as i32,
+                )
+            };
+        }
+        let detail = form.detail_button();
+        let [back, forward, finish] = button_texts(assistant, detail.map(|(title, _)| title));
         moves |= steps.back.get().set_text(&back);
         moves |= steps.next.get().set_text(&forward);
         moves |= self.accept.get().set_text(&finish);
@@ -99,7 +121,11 @@ impl Session<'_> {
         // to Cancel.
         enable(self.accept.get(), assistant.can_finish, self.pages.get().0);
         enable(steps.next.get(), !last && open, self.accept.get());
-        enable(steps.back.get(), page > 0 && open, steps.next.get());
+        enable(
+            steps.back.get(),
+            (page > 0 || detail.is_some()) && open,
+            self.accept.get(),
+        );
         enable(self.pages.get().0, open, self.close.get());
         self.set_default(if last { ACCEPT } else { NEXT });
         moves
@@ -130,6 +156,12 @@ impl Session<'_> {
     pub(super) fn step(&self, step: isize) {
         self.finish_focused();
         let page = *self.page.borrow().latest();
+        if step < 0
+            && let Some((_, steps)) = self.form().detail_button()
+        {
+            self.tell(FormEvent::Detail(steps));
+            return;
+        }
         let pages = self.form().pages.len();
         let Some(to) = page.checked_add_signed(step).filter(|to| *to < pages) else {
             return;

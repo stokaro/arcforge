@@ -5,7 +5,7 @@ use std::mem::discriminant;
 
 use arcforge_core::archive::credentials::{MemoryStore, RememberedPasswords, StoreKind};
 
-use arcforge_core::BuildVariant;
+use arcforge_core::{BuildVariant, Edition, Level};
 
 use super::*;
 use crate::WorkspaceCommand as C;
@@ -19,7 +19,7 @@ macro_rules! commands {
         fn outside_the_menus(command: &C) -> Option<&'static str> {
             match command { $($(#[$attr])* $pattern => $reason,)* }
         }
-        fn editions(command: &C) -> &'static [BuildVariant] {
+        fn editions(command: &C) -> &'static [Edition] {
             match command { $($(#[$attr])* $pattern => $editions,)* }
         }
         fn every_command() -> Vec<C> {
@@ -44,34 +44,69 @@ const CUSTOMIZES_IN_PLACE: Option<&str> = if cfg!(target_os = "macos") {
     IN_A_MENU
 };
 
-const EVERY: &[BuildVariant] = &[
-    BuildVariant::Full,
-    BuildVariant::AppStore,
-    BuildVariant::Free,
-    BuildVariant::UnpackerFree,
+/// The app for the Mac with this level (#1161).
+const fn sold(level: Level) -> Edition {
+    Edition {
+        variant: BuildVariant::AppStore,
+        level,
+    }
+}
+
+const FULL: Edition = Edition {
+    variant: BuildVariant::Full,
+    level: Level::Ultimate,
+};
+/// The free build on GitHub.
+const FREE: Edition = Edition {
+    variant: BuildVariant::Free,
+    level: Level::Free,
+};
+const SMALL: Edition = Edition {
+    variant: BuildVariant::UnpackerFree,
+    level: Level::Free,
+};
+
+const EVERY: &[Edition] = &[
+    FULL,
+    sold(Level::Ultimate),
+    sold(Level::Pro),
+    sold(Level::Free),
+    FREE,
+    SMALL,
 ];
-/// The editions that create and change archives and open protected ones:
-/// all but ArcForge Unpacker Free (#643).
-const WRITERS: &[BuildVariant] = &[
-    BuildVariant::Full,
-    BuildVariant::AppStore,
-    BuildVariant::Free,
+/// The editions that create archives and open protected ones: all but ArcForge
+/// Unpacker (#643).
+const CREATORS: &[Edition] = &[
+    FULL,
+    sold(Level::Ultimate),
+    sold(Level::Pro),
+    sold(Level::Free),
+    FREE,
 ];
-/// Left out of the free macOS edition (#784).
-const PAID: &[BuildVariant] = &[BuildVariant::Full, BuildVariant::AppStore];
-const UNPACKER: &[BuildVariant] = &[BuildVariant::UnpackerFree];
+/// What changes an archive, or does without asking what the user does by hand.
+const PRO: &[Edition] = &[FULL, sold(Level::Ultimate), sold(Level::Pro)];
+/// What only the special formats have.
+const ULTIMATE: &[Edition] = &[FULL, sold(Level::Ultimate)];
+const UNPACKER: &[Edition] = &[SMALL];
+/// The apps of the Mac App Store.
+const STORE: &[Edition] = &[
+    sold(Level::Ultimate),
+    sold(Level::Pro),
+    sold(Level::Free),
+    SMALL,
+];
 
 commands! {
-    C::PortableCleanup => C::PortableCleanup, IN_A_MENU, WRITERS;
-    C::NewArchive => C::NewArchive, IN_A_MENU, WRITERS;
-    C::NewArchiveWith(_) => C::NewArchiveWith(PresetChoice::Nothing), ONE_PER_PRESET, PAID;
-    C::ExtractWith(_) => C::ExtractWith(PresetChoice::Nothing), ONE_PER_PRESET, PAID;
-    C::OpenPresetSettings => C::OpenPresetSettings, IN_A_MENU, PAID;
+    C::PortableCleanup => C::PortableCleanup, IN_A_MENU, PRO;
+    C::NewArchive => C::NewArchive, IN_A_MENU, CREATORS;
+    C::NewArchiveWith(_) => C::NewArchiveWith(PresetChoice::Nothing), ONE_PER_PRESET, PRO;
+    C::ExtractWith(_) => C::ExtractWith(PresetChoice::Nothing), ONE_PER_PRESET, PRO;
+    C::OpenPresetSettings => C::OpenPresetSettings, IN_A_MENU, PRO;
     C::OpenArchive => C::OpenArchive, IN_A_MENU, EVERY;
     C::OpenByPath => C::OpenByPath, IN_A_MENU, EVERY;
     C::OpenAs => C::OpenAs, IN_A_MENU, EVERY;
     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
-    C::OpenAsFolder => C::OpenAsFolder, IN_A_MENU, if cfg!(target_os = "macos") { WRITERS } else { EVERY };
+    C::OpenAsFolder => C::OpenAsFolder, IN_A_MENU, if cfg!(target_os = "macos") { CREATORS } else { EVERY };
     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     C::OpenMountedFolder(_) => C::OpenMountedFolder(mount_key()), Some("one per mounted archive"), EVERY;
     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
@@ -91,35 +126,35 @@ commands! {
         choice: FilenameChoice::default(),
     }, Some("a button in Settings"), EVERY;
     C::ResetWorkspaceSettings => C::ResetWorkspaceSettings, Some("a button in Settings"), EVERY;
-    C::ZipWriteLimits => C::ZipWriteLimits, IN_A_MENU, WRITERS;
-    C::MacMetadata => C::MacMetadata, IN_A_MENU, WRITERS;
+    C::ZipWriteLimits => C::ZipWriteLimits, IN_A_MENU, CREATORS;
+    C::MacMetadata => C::MacMetadata, IN_A_MENU, CREATORS;
     C::CloseArchive => C::CloseArchive, IN_A_MENU, EVERY;
     C::CloseWindow => C::CloseWindow, Some("the native window close request"), EVERY;
     C::NewWindow => C::NewWindow, IN_A_MENU, EVERY;
     C::QuitApplication => C::QuitApplication, IN_A_MENU, EVERY;
-    C::DeleteSelected => C::DeleteSelected, IN_A_MENU, WRITERS;
-    C::RenameSelected => C::RenameSelected, IN_A_MENU, PAID;
+    C::DeleteSelected => C::DeleteSelected, IN_A_MENU, PRO;
+    C::RenameSelected => C::RenameSelected, IN_A_MENU, PRO;
     C::Undo => C::Undo, IN_A_MENU, EVERY;
     C::Redo => C::Redo, IN_A_MENU, EVERY;
-    C::Save => C::Save, IN_A_MENU, WRITERS;
-    C::SaveAs => C::SaveAs, IN_A_MENU, WRITERS;
-    C::ConvertArchive => C::ConvertArchive, IN_A_MENU, PAID;
+    C::Save => C::Save, IN_A_MENU, PRO;
+    C::SaveAs => C::SaveAs, IN_A_MENU, PRO;
+    C::ConvertArchive => C::ConvertArchive, IN_A_MENU, PRO;
     C::ReopenArchive => C::ReopenArchive, IN_A_MENU, EVERY;
     C::FilenameEncoding => C::FilenameEncoding, IN_A_MENU, EVERY;
-    C::ConvertFilenamesToUtf8 => C::ConvertFilenamesToUtf8, IN_A_MENU, WRITERS;
+    C::ConvertFilenamesToUtf8 => C::ConvertFilenamesToUtf8, IN_A_MENU, PRO;
     C::ExportListing { .. } => C::ExportListing {
         scope: ListingScope::Archive,
         format: ListingFormat::Csv,
     }, IN_A_MENU, EVERY;
-    C::ExportMessages => C::ExportMessages, IN_A_MENU, WRITERS;
+    C::ExportMessages => C::ExportMessages, IN_A_MENU, ULTIMATE;
     C::ExtractAll => C::ExtractAll, IN_A_MENU, EVERY;
     C::ExtractSelected => C::ExtractSelected, IN_A_MENU, EVERY;
     C::TestArchive => C::TestArchive, IN_A_MENU, EVERY;
-    C::ArchivePassword => C::ArchivePassword, IN_A_MENU, PAID;
-    C::ForgetRememberedPassword => C::ForgetRememberedPassword, IN_A_MENU, WRITERS;
-    C::ForgetAllRememberedPasswords => C::ForgetAllRememberedPasswords, IN_A_MENU, WRITERS;
-    C::RepairArchive => C::RepairArchive, IN_A_MENU, WRITERS;
-    C::RebuildVolumes => C::RebuildVolumes, IN_A_MENU, WRITERS;
+    C::ArchivePassword => C::ArchivePassword, IN_A_MENU, PRO;
+    C::ForgetRememberedPassword => C::ForgetRememberedPassword, IN_A_MENU, CREATORS;
+    C::ForgetAllRememberedPasswords => C::ForgetAllRememberedPasswords, IN_A_MENU, CREATORS;
+    C::RepairArchive => C::RepairArchive, IN_A_MENU, PRO;
+    C::RebuildVolumes => C::RebuildVolumes, IN_A_MENU, PRO;
     C::PreviewSelected => C::PreviewSelected, IN_A_MENU, EVERY;
     C::OpenPreviewWindow => C::OpenPreviewWindow, IN_A_MENU, EVERY;
     C::BrowseImagesFullScreen => C::BrowseImagesFullScreen, IN_A_MENU, EVERY;
@@ -140,11 +175,11 @@ commands! {
         left: true,
     }, Some("the menu of a column heading"), EVERY;
     C::ToggleAutoSizeColumns => C::ToggleAutoSizeColumns, IN_A_MENU, EVERY;
-    C::ToggleStagedChanges => C::ToggleStagedChanges, IN_A_MENU, WRITERS;
-    C::ToggleDirectMode => C::ToggleDirectMode, IN_A_MENU, WRITERS;
-    C::ToggleCollectMode => C::ToggleCollectMode, IN_A_MENU, PAID;
-    C::NewArchiveFromCollection => C::NewArchiveFromCollection, IN_A_MENU, PAID;
-    C::ClearCollection => C::ClearCollection, IN_A_MENU, PAID;
+    C::ToggleStagedChanges => C::ToggleStagedChanges, IN_A_MENU, PRO;
+    C::ToggleDirectMode => C::ToggleDirectMode, IN_A_MENU, PRO;
+    C::ToggleCollectMode => C::ToggleCollectMode, IN_A_MENU, PRO;
+    C::NewArchiveFromCollection => C::NewArchiveFromCollection, IN_A_MENU, PRO;
+    C::ClearCollection => C::ClearCollection, IN_A_MENU, PRO;
     C::GoBack => C::GoBack, IN_A_MENU, EVERY;
     C::GoForward => C::GoForward, IN_A_MENU, EVERY;
     C::OpenSelectedFolder => C::OpenSelectedFolder, IN_A_MENU, EVERY;
@@ -163,32 +198,34 @@ commands! {
     C::RefreshSelectedPlace => C::RefreshSelectedPlace, IN_A_MENU, EVERY;
     C::SelectAll => C::SelectAll, IN_A_MENU, EVERY;
     C::ClearSelection => C::ClearSelection, IN_A_MENU, EVERY;
-    C::SelectByFilter(_) => C::SelectByFilter(FilterStart::Last), IN_A_MENU, PAID;
+    C::ShowLevels => C::ShowLevels, Some("the menu of the app, when it has a store"), EVERY;
+    C::SelectByFilter(_) => C::SelectByFilter(FilterStart::Last), IN_A_MENU, PRO;
     C::CancelOperation => C::CancelOperation, IN_A_MENU, EVERY;
     C::Cut => C::Cut, IN_A_MENU, EVERY;
     C::Copy => C::Copy, IN_A_MENU, EVERY;
     C::Paste => C::Paste, IN_A_MENU, EVERY;
-    C::AddFiles(UpdateMode::AddReplace) => C::AddFiles(UpdateMode::AddReplace), IN_A_MENU, WRITERS;
-    C::AddFiles(_) => C::AddFiles(UpdateMode::Freshen), IN_A_MENU, PAID;
-    C::AddFolder(UpdateMode::AddReplace) => C::AddFolder(UpdateMode::AddReplace), IN_A_MENU, WRITERS;
-    C::AddFolder(_) => C::AddFolder(UpdateMode::Synchronize), IN_A_MENU, PAID;
-    C::NewFolder => C::NewFolder, IN_A_MENU, WRITERS;
+    C::AddFiles(UpdateMode::AddReplace) => C::AddFiles(UpdateMode::AddReplace), IN_A_MENU, PRO;
+    C::AddFiles(_) => C::AddFiles(UpdateMode::Freshen), IN_A_MENU, PRO;
+    C::AddFolder(UpdateMode::AddReplace) => C::AddFolder(UpdateMode::AddReplace), IN_A_MENU, PRO;
+    C::AddFolder(_) => C::AddFolder(UpdateMode::Synchronize), IN_A_MENU, PRO;
+    C::NewFolder => C::NewFolder, IN_A_MENU, PRO;
     C::Appearance(_) => C::Appearance(Appearance::System), IN_A_MENU, EVERY;
     C::ToggleHiddenFiles => C::ToggleHiddenFiles, IN_A_MENU, EVERY;
     C::Help(HelpItem::CreatingArchives) => C::Help(HelpItem::CreatingArchives), IN_A_MENU, UNPACKER;
+    C::Help(HelpItem::PrivacyPolicy) => C::Help(HelpItem::PrivacyPolicy), IN_A_MENU, STORE;
     C::Help(_) => C::Help(HelpItem::Documentation), IN_A_MENU, EVERY;
-    C::MoveArchive(_) => C::MoveArchive(MoveTarget::Rename), IN_A_MENU, WRITERS;
+    C::MoveArchive(_) => C::MoveArchive(MoveTarget::Rename), IN_A_MENU, CREATORS;
 }
 
 /// The editions that have a page of Settings.
-fn page_editions(page: SettingsPage) -> &'static [BuildVariant] {
+fn page_editions(page: SettingsPage) -> &'static [Edition] {
     use SettingsPage::{
         Advanced, Columns, Extracting, Filters, Formats, General, Opening, Passwords, Places,
         Presets, Saving, Toolbar,
     };
     match page {
-        Filters | Presets => PAID,
-        Saving | Passwords => WRITERS,
+        Filters | Presets => PRO,
+        Saving | Passwords => CREATORS,
         General | Toolbar | Columns | Extracting | Opening | Formats | Places | Advanced => EVERY,
     }
 }
@@ -238,6 +275,17 @@ fn every_command_has_a_menu_item_or_a_reason_for_none() {
     }
 }
 
+/// A store that is there and does nothing.
+struct NoStore;
+
+impl crate::Store for NoStore {
+    fn show(&self, _: Option<crate::Wanted>) {}
+
+    fn trial(&self) -> crate::Trial {
+        crate::Trial::Over
+    }
+}
+
 /// What an edition leaves out has no menu item, so the command search does not
 /// find it either, and does nothing when a shell sends it anyway.
 #[test]
@@ -248,8 +296,11 @@ fn each_edition_has_the_commands_the_table_gives_it() {
     workspace.set_managed_windows();
     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     workspace.set_archive_folders(|_, _, _, _| unreachable!(), |_, _| unreachable!());
+    workspace.set_store(std::sync::Arc::new(NoStore));
     for &edition in EVERY {
         workspace.edition = edition;
+        // The archive that is open would keep the level of the edition before.
+        workspace.kept_level = Level::Free;
         let found = find_commands(&workspace.desktop_menus());
         let in_a_menu = |command: &C| {
             found
@@ -270,6 +321,83 @@ fn each_edition_has_the_commands_the_table_gives_it() {
                 "{edition:?}: {} › {}",
                 found.menu,
                 found.title
+            );
+        }
+    }
+}
+
+/// A command that a level has can run whenever it can run with everything. The menu of
+/// a row and of the list have some of their own.
+#[test]
+fn a_level_disables_none_of_the_commands_that_it_has() {
+    use crate::row_menu::MenuEntry;
+    fn read(entries: &[MenuEntry], found: &mut Vec<(MenuCommand, bool)>) {
+        for entry in entries {
+            match entry {
+                MenuEntry::Item {
+                    command, enabled, ..
+                } => found.push((command.clone(), *enabled)),
+                MenuEntry::Submenu { entries, .. } => read(entries, found),
+                MenuEntry::Separator => {}
+            }
+        }
+    }
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    drop(moving_workspace(&fixture, &context));
+    let commands = |edition: Edition| {
+        let mut workspace = ArchiveWorkspace {
+            edition,
+            ..ArchiveWorkspace::default()
+        };
+        workspace.open(fixture.path.clone(), &context);
+        finish_job(&mut workspace);
+        workspace.set_managed_windows();
+        select_entry(&mut workspace, "notes.txt");
+        let document = workspace.document.clone().unwrap();
+        let entry = *workspace.selected_entries.first().unwrap();
+        let mut found = Vec::new();
+        for menu in [
+            workspace.desktop_menus(),
+            workspace.background_menu(),
+            workspace.row_menu(&document, &RowKey::Entry(entry)),
+        ] {
+            // A context menu is filtered when it is shown.
+            read(&crate::edition::offered(edition, menu), &mut found);
+        }
+        found
+    };
+    let full = commands(FULL);
+    for &edition in EVERY {
+        let less = commands(edition);
+        assert!(less.len() > 60, "{edition:?}: {}", less.len());
+        for (command, enabled) in less {
+            let expected: Vec<_> = full
+                .iter()
+                .filter(|(other, _)| *other == command)
+                .map(|(_, enabled)| *enabled)
+                .collect();
+            // Only ArcForge Unpacker points to ArcForge.
+            if command == MenuCommand::Workspace(C::Help(HelpItem::CreatingArchives)) {
+                assert_eq!(edition, SMALL);
+                continue;
+            }
+            // Nor has the full edition the policy of the store's apps.
+            if command == MenuCommand::Workspace(C::Help(HelpItem::PrivacyPolicy)) {
+                assert!(edition.variant.is_sandboxed(), "{edition:?}");
+                continue;
+            }
+            // The Edit menu has these for text in every edition.
+            let only_text = match command {
+                MenuCommand::Workspace(C::Copy) => edition == SMALL,
+                MenuCommand::Workspace(C::Cut | C::Paste | C::Undo | C::Redo) => {
+                    !edition.has(arcforge_core::EditionFeature::Editing)
+                }
+                _ => false,
+            };
+            assert!(
+                expected.contains(&enabled) || only_text,
+                "{edition:?} {command:?}: {enabled}, with everything {expected:?}"
             );
         }
     }

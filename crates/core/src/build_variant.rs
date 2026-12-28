@@ -1,14 +1,14 @@
 //! Which of the four variants of the desktop app this is, chosen when it is
-//! compiled.
+//! compiled. What the user has bought is [`crate::level`], and both together are
+//! the [`Edition`] that a window works as.
 //!
 //! `cargo xtask package --variant app-store` compiles the workspace with
 //! `--cfg arcforge_variant="app-store"`; a build without that cfg is the full
 //! one. docs/decisions/build-variants.md has the variants and why they are a
 //! compiler cfg and not a Cargo feature.
 
-use crate::archive::stream::StreamFormat;
-use crate::archive::tar::TarVariant;
 use crate::archive::{CreateFormat, UpdateMode};
+use crate::level::Level;
 
 #[cfg(all(arcforge_variant = "app-store", not(target_os = "macos")))]
 compile_error!("the App Store variant exists only for macOS");
@@ -27,15 +27,15 @@ pub enum BuildVariant {
     Free,
     /// The sandboxed Mac App Store application, paid.
     AppStore,
-    /// ArcForge Unpacker Free, also in the Mac App Store: it opens ZIP and
+    /// ArcForge Unpacker, also in the Mac App Store: it opens ZIP and
     /// `.tar.gz` archives without a password and writes none.
     UnpackerFree,
 }
 
-/// A part of the desktop app that an edition can leave out. The window asks
-/// [`BuildVariant::has`] where it makes a command, a menu or a page, and
-/// the worker asks again before it writes. The core's own operations and
-/// `afc` have every feature in every build but the unpacker.
+/// A part of the desktop app that an edition can leave out, for its variant or for
+/// the level that the user has. The window asks [`Edition::has`] where it makes a
+/// command, a menu or a page, and the worker asks again before it writes. The core's
+/// own operations and `afc` have every feature in every build but the unpacker.
 ///
 /// The unpacker has none of these, and its executable must not hold their
 /// code. The libraries of the formats it lacks are not among its
@@ -49,6 +49,8 @@ pub enum EditionFeature {
     RarSevenZipCabAndWimWriting,
     /// Writing a new archive by converting an existing one.
     Conversion,
+    /// A repaired copy of a damaged archive, and missing volumes, from recovery data.
+    Repair,
     /// A password, volumes or recovery data for a new archive.
     ProtectedArchives,
     /// Presets, filters, and what follows a finished archive or extraction.
@@ -61,7 +63,7 @@ pub enum EditionFeature {
     /// that changes archives.
     UpdateFromDisk,
     /// New files that hold an archive or a part of one: creating, joining
-    /// and splitting, converting, and repair from recovery data.
+    /// and splitting. Converting and repairing need it too.
     Creating,
     /// Any change to an open archive, and to its own file.
     Editing,
@@ -72,9 +74,10 @@ pub enum EditionFeature {
 }
 
 impl EditionFeature {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::RarSevenZipCabAndWimWriting,
         Self::Conversion,
+        Self::Repair,
         Self::ProtectedArchives,
         Self::Automation,
         Self::Renaming,
@@ -148,75 +151,77 @@ impl BuildVariant {
             Self::Full => None,
             Self::Free => Some("Free"),
             Self::AppStore => Some("Mac App Store"),
-            Self::UnpackerFree => Some("Unpacker Free"),
+            Self::UnpackerFree => Some("Unpacker"),
         }
     }
 
     /// The application's name, as macOS shows it and as its folders for
-    /// settings and cached files are called. ArcForge Unpacker Free is an
+    /// settings and cached files are called. ArcForge Unpacker is an
     /// application of its own, installed beside ArcForge (#643).
     pub const fn application_name(self) -> &'static str {
         match self {
             Self::Full | Self::Free | Self::AppStore => "ArcForge",
-            Self::UnpackerFree => "ArcForge Unpacker Free",
+            Self::UnpackerFree => "ArcForge Unpacker",
         }
     }
 
-    /// Whether this edition has `feature`. Every edition names every
-    /// feature, so a new one has to be assigned here.
+    /// Whether this variant was compiled with `feature`. The free one and those of
+    /// the store have everything, and the level decides ([`Edition::has`]).
+    pub const fn has(self, _: EditionFeature) -> bool {
+        !matches!(self, Self::UnpackerFree)
+    }
+}
+
+/// What a window of the app works as: the variant that was compiled, and the level
+/// that the user has (#1161).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Edition {
+    pub variant: BuildVariant,
+    pub level: Level,
+}
+
+impl Edition {
+    /// The app as it is now.
+    #[inline(always)]
+    pub fn now() -> Self {
+        Self::at(crate::level::level())
+    }
+
+    /// The app with this level.
+    #[inline(always)]
+    pub const fn at(level: Level) -> Self {
+        Self {
+            variant: BuildVariant::CURRENT,
+            level,
+        }
+    }
+
+    /// Whether this edition has `feature`. The answer of the unpacker is a constant,
+    /// so the compiler drops what follows.
+    #[inline(always)]
     pub const fn has(self, feature: EditionFeature) -> bool {
-        match self {
-            Self::Full | Self::AppStore => true,
-            Self::Free => match feature {
-                EditionFeature::RarSevenZipCabAndWimWriting
-                | EditionFeature::Conversion
-                | EditionFeature::ProtectedArchives
-                | EditionFeature::Automation
-                | EditionFeature::Renaming
-                | EditionFeature::EditorChanges
-                | EditionFeature::UpdateFromDisk => false,
-                EditionFeature::Creating
-                | EditionFeature::Editing
-                | EditionFeature::EveryFormat
-                | EditionFeature::Passwords => true,
-            },
-            Self::UnpackerFree => false,
-        }
-    }
-
-    /// Whether this edition creates archives in the format with this ID and
-    /// saves changes to them, as far as the format can do either. The free
-    /// edition has its formats listed here, so a new one is left out until
-    /// it is added.
-    pub fn writes(self, format: &str) -> bool {
-        match self {
-            Self::Full | Self::AppStore => true,
-            Self::Free => {
-                matches!(format, "zip" | "zip64")
-                    || TarVariant::from_id(format).is_some()
-                    || StreamFormat::ALL.iter().any(|stream| stream.id() == format)
-            }
-            Self::UnpackerFree => false,
-        }
+        self.variant.has(feature) && self.level.has(feature)
     }
 
     /// Whether New Archive offers this format.
     pub const fn creates(self, format: CreateFormat) -> bool {
-        match format {
-            CreateFormat::Zip | CreateFormat::Stream(_) | CreateFormat::Tar(_) => {
-                self.has(EditionFeature::Creating)
-            }
-            CreateFormat::Rar(_)
-            | CreateFormat::SevenZip(_)
-            | CreateFormat::Cab
-            | CreateFormat::Wim(_) => self.has(EditionFeature::RarSevenZipCabAndWimWriting),
-        }
+        self.has(EditionFeature::Creating) && self.level.creates(format)
     }
 
     /// Whether files from disk can be taken in this way.
     pub const fn updates(self, mode: UpdateMode) -> bool {
         self.has(EditionFeature::Editing)
             && (matches!(mode, UpdateMode::AddReplace) || self.has(EditionFeature::UpdateFromDisk))
+    }
+}
+
+impl From<BuildVariant> for Edition {
+    /// The app of this variant before anything was bought.
+    fn from(variant: BuildVariant) -> Self {
+        Self {
+            variant,
+            level: variant.first_level(),
+        }
     }
 }
 
@@ -232,11 +237,7 @@ static MARKER: &str = match BuildVariant::CURRENT {
 
 #[cfg(test)]
 mod tests {
-    use crate::archive::builtin_registry;
-    use crate::archive::rar::RarWriteOptions;
     use crate::archive::sevenz::SevenZipWriteOptions;
-    use crate::archive::tar::TarWriteOptions;
-    use crate::archive::wim::WimWriteOptions;
 
     use super::*;
 
@@ -253,66 +254,38 @@ mod tests {
         }
     }
 
-    /// The owner's list (#784): ZIP and TAR, and everything else read-only.
     #[test]
-    fn the_free_edition_writes_zip_and_tar_and_the_full_one_every_format() {
-        let written = |variant: BuildVariant| -> Vec<String> {
-            let mut formats: Vec<_> = builtin_registry()
-                .descriptors()
-                .flat_map(|provider| &provider.variants)
-                .filter(|format| format.write && variant.writes(&format.id))
-                .map(|format| format.id.clone())
-                .collect();
-            formats.sort();
-            formats
-        };
-        let full = written(BuildVariant::Full);
-        for format in ["7z", "rar", "wim", "asar", "tar-pax", "zip", "gzip"] {
-            assert!(full.iter().any(|id| id == format), "{format}: {full:?}");
-        }
-        assert_eq!(full, written(BuildVariant::AppStore));
-        let mut free = full;
-        free.retain(|id| !matches!(id.as_str(), "7z" | "rar" | "cab" | "wim" | "asar"));
-        assert_eq!(free, written(BuildVariant::Free));
-        assert!(written(BuildVariant::UnpackerFree).is_empty());
-    }
-
-    #[test]
-    fn new_archives_of_the_free_edition_are_zip_and_tar() {
-        let free = BuildVariant::Free;
-        assert!(free.creates(CreateFormat::Zip));
-        assert!(free.creates(CreateFormat::Tar(TarWriteOptions::default())));
-        assert!(free.creates(CreateFormat::stream(StreamFormat::Gzip).unwrap()));
-        for format in [
-            CreateFormat::Rar(RarWriteOptions::default()),
-            CreateFormat::SevenZip(SevenZipWriteOptions::default()),
-            CreateFormat::Wim(WimWriteOptions::default()),
-        ] {
-            assert!(!free.creates(format));
-            assert!(BuildVariant::Full.creates(format));
-            assert!(BuildVariant::AppStore.creates(format));
-        }
-        assert!(!free.has(EditionFeature::ProtectedArchives));
-    }
-
-    #[test]
-    fn editions_that_change_archives_add_files_and_only_the_full_ones_update() {
+    fn an_edition_has_what_both_its_variant_and_its_level_have() {
         for variant in BuildVariant::ALL {
-            let updates = variant.has(EditionFeature::UpdateFromDisk);
-            for mode in UpdateMode::ALL {
+            for level in Level::ALL {
+                let edition = Edition { variant, level };
+                for feature in EditionFeature::ALL {
+                    let expected = variant != BuildVariant::UnpackerFree && level.has(feature);
+                    assert_eq!(edition.has(feature), expected, "{edition:?} {feature:?}");
+                }
                 assert_eq!(
-                    variant.updates(mode),
-                    updates
-                        || (mode == UpdateMode::AddReplace && variant.has(EditionFeature::Editing)),
-                    "{variant:?} {mode:?}"
+                    edition.creates(CreateFormat::Zip),
+                    variant != BuildVariant::UnpackerFree
                 );
+                let seven = CreateFormat::SevenZip(SevenZipWriteOptions::default());
+                assert_eq!(
+                    edition.creates(seven),
+                    variant != BuildVariant::UnpackerFree && level.includes(Level::Pro)
+                );
+                for mode in UpdateMode::ALL {
+                    assert_eq!(
+                        edition.updates(mode),
+                        variant != BuildVariant::UnpackerFree && level.includes(Level::Pro),
+                        "{edition:?} {mode:?}"
+                    );
+                }
             }
         }
-        for feature in EditionFeature::ALL {
-            assert!(BuildVariant::Full.has(feature));
-            assert!(BuildVariant::AppStore.has(feature));
-            assert!(!BuildVariant::UnpackerFree.has(feature));
+        // Nothing was bought in the build on GitHub and in the store at first.
+        for variant in [BuildVariant::Free, BuildVariant::AppStore] {
+            assert_eq!(Edition::from(variant).level, Level::Free);
         }
+        assert_eq!(Edition::from(BuildVariant::Full).level, Level::Ultimate);
     }
 
     /// `cargo xtask test --variant app-store` runs this in that variant.

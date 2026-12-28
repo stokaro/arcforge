@@ -449,6 +449,51 @@ class SigningTests(unittest.TestCase):
         sign.assert_called_once_with(unpacker.resolve())
         store.assert_not_called()
 
+    def test_a_store_application_is_signed_inside_out_with_the_given_identity(self):
+        identity, keychain = "ab" * 20, self.root / "signing.keychain-db"
+        for variant, bundle, expected in (
+            (macos_sign.APP_STORE, macos_sign.APP, ["ArcForgeQuickLook.entitlements", "ArcForge.entitlements"]),
+            (macos_sign.UNPACKER, macos_sign.UNPACKER_APP, ["ArcForgeUnpackerFree.entitlements"]),
+        ):
+            with self.subTest(variant=variant):
+                staging = self.root / f"store-{variant}"
+                contents = staging / bundle / "Contents"
+                contents.mkdir(parents=True)
+                signed = []
+
+                def run(args, **kwargs):
+                    output = ""
+                    if "--sign" in args:
+                        self.assertEqual(args[args.index("--sign") + 1], identity)
+                        self.assertEqual(args[args.index("--keychain") + 1], str(keychain))
+                        signed.append(Path(args[args.index("--entitlements") + 1]))
+                    elif args[:2] == ["lipo", "-archs"]:
+                        output = "x86_64 arm64"
+                    elif "--entitlements" in args:
+                        index = 0 if args[-1].endswith(".appex") else -1
+                        output = signed[index].read_text()
+                    return subprocess.CompletedProcess(args, 0, output, "")
+
+                with patch.object(subprocess, "run", side_effect=run):
+                    with self.assertRaisesRegex(ValueError, "no embedded provisioning profile"):
+                        macos_sign.sign_store(staging, variant, identity, keychain)
+                    self.assertEqual(signed, [])
+                    (contents / "embedded.provisionprofile").write_bytes(b"profile")
+                    macos_sign.sign_store(staging, variant, identity, keychain)
+                self.assertEqual([path.name for path in signed], expected)
+                self.assertTrue(all(path.parent == macos_sign.STORE_DISTRIBUTION_ENTITLEMENTS for path in signed))
+
+    def test_store_signing_takes_no_ad_hoc_identity_and_no_other_variant(self):
+        for arguments in (
+            ["--variant", "app-store", "--identity", "-", "--keychain", "k"],
+            ["--variant", "app-store", "--identity", "ab" * 20],
+            ["--variant", "full", "--identity", "ab" * 20, "--keychain", "k"],
+        ):
+            with self.subTest(arguments=arguments), patch.object(sys, "argv", ["macos_sign.py", "store", "d", *arguments]), \
+                    patch.object(sys, "stderr"), self.assertRaises(SystemExit) as caught:
+                macos_sign.main()
+            self.assertEqual(caught.exception.code, 2)
+
     def test_every_executable_of_the_app_store_variant_is_sandboxed(self):
         signed = []
 

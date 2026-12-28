@@ -10,6 +10,13 @@ readme = "README.md"
 keywords = ["filesystem", "keychain", "credentials", "trash", "arcforge"]
 categories = ["filesystem", "os"]
 
+[features]
+default = []
+# The credential store of the system: the login keychain, Credential Manager
+# or a Secret Service. On Linux it brings a D-Bus client. Without it there is
+# no store, as on a system that has none.
+password-store = ["dep:async-io", "dep:futures-lite", "dep:zbus"]
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Wdk_System_SystemServices", "Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Time"] }
 # The Recycle Bin, whose operation reports to a COM object of the caller.
@@ -27,11 +34,10 @@ objc2-core-foundation = { version = "0.3.2", default-features = false, features 
 
 # The Secret Service over the session bus, as the Settings portal is read.
 [target.'cfg(target_os = "linux")'.dependencies]
-async-io.workspace = true
-futures-lite.workspace = true
+async-io = { workspace = true, optional = true }
+futures-lite = { workspace = true, optional = true }
 rustix = { workspace = true, features = ["process"] }
-# The SDK uses the corrected D-Bus reader. The desktop portal still uses ashpd's zbus 5 types.
-zbus = { version = "6.9.0", default-features = false, features = ["default-rt", "proxy"] }
+zbus = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "freebsd")'.dependencies]
 libc = "0.2.191"

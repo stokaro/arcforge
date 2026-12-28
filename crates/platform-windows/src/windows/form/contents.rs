@@ -99,6 +99,8 @@ impl Session<'_> {
     /// Show a new form. What the user is doing stays as it is.
     pub(super) fn take(&self, form: Form) -> Result<(), String> {
         self.flush_selections();
+        let brief = form.brief().is_some();
+        let switching = self.form().brief().is_some() != brief;
         let before = *self.page.borrow().latest();
         self.page.borrow_mut().follow(form.page);
         let navigates = *self.page.borrow().latest() != before;
@@ -108,7 +110,18 @@ impl Session<'_> {
             self.search.get().set_text("");
         }
         self.form.replace(Rc::new(form));
-        self.refresh()
+        self.refresh()?;
+        if switching {
+            self.center(true);
+            // While the pane held WM_SETREDRAW its old rectangle was
+            // hidden from Windows. Repaint the exposed dialog background
+            // too, including the space beside the list of pages.
+            Control(self.dialog.get()).repaint_all();
+            if brief {
+                self.focus_first();
+            }
+        }
+        Ok(())
     }
 
     /// Bring the window in line with the form and the search text.
@@ -152,7 +165,12 @@ impl Session<'_> {
             moves = true;
         }
         let rows = self.rows();
-        let texts = texts(contents, accept, form.assistant.as_ref());
+        let texts = texts(
+            contents,
+            accept,
+            form.assistant.as_ref(),
+            form.detail_button().map(|(title, _)| title),
+        );
         let filter = if table_window { query.as_str() } else { "" };
         {
             let ruler = self.ruler();
@@ -318,7 +336,12 @@ impl Session<'_> {
         let accept = self.accept_key();
         let mut controls = Vec::new();
         let form = self.form();
-        let texts = texts(page, accept, form.assistant.as_ref());
+        let texts = texts(
+            page,
+            accept,
+            form.assistant.as_ref(),
+            form.detail_button().map(|(title, _)| title),
+        );
         for (row, texts) in page.rows.iter().zip(&texts) {
             let frame = table_window.then_some(&mut in_frame);
             let built = RowControls::build(&mut in_pane, frame, row, texts, accept);
@@ -456,6 +479,9 @@ impl Session<'_> {
                 (self.steps.back.get(), 4),
             ];
             for (control, gap) in gaps {
+                if !control.is_shown() {
+                    continue;
+                }
                 let size = button(&ruler, &control.text(), right - edge_x);
                 right -= ruler.x(gap) + size[0];
                 put(control, [right, bottom], size, false);

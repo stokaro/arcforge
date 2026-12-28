@@ -206,16 +206,11 @@ mod tests {
     use super::*;
     use std::os::unix::process::ExitStatusExt;
 
+    /// The error of a reply, as zbus reads it from the bus.
     fn method_error(name: &str) -> ashpd::Error {
-        let message = zbus::message::Message::method_call("/", "Ping")
-            .unwrap()
-            .build(&())
-            .unwrap();
-        ashpd::Error::Zbus(zbus::Error::MethodError(
-            name.try_into().unwrap(),
-            Some("details".into()),
-            message,
-        ))
+        let call = zbus::Message::method_call("/", "Ping").build(&()).unwrap();
+        let reply = zbus::Message::error(&call.header(), name);
+        ashpd::Error::Zbus(reply.build(&"details").unwrap().into())
     }
 
     #[test]

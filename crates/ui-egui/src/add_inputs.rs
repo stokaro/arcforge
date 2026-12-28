@@ -44,17 +44,10 @@ pub(super) struct AddReview {
 
 impl ArchiveWorkspace {
     pub(super) fn can_add(&self) -> bool {
-        if !self.has(arcforge_core::EditionFeature::Editing) {
-            return false;
-        }
-        self.workspace_idle()
+        self.supports(ArchiveCapability::AddFiles)
+            && self.workspace_idle()
             && !self.blocks_selection
             && !self.source_changed
-            && self.document.as_ref().is_some_and(|doc| {
-                doc.snapshot
-                    .capabilities()
-                    .supports(ArchiveCapability::AddFiles)
-            })
     }
 
     pub(super) fn add_target(&self, mode: UpdateMode, folder_picker: bool) -> Option<AddTarget> {

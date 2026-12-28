@@ -447,6 +447,10 @@ impl FormHost {
             }
             list.or(search).or(table)
         });
+        self.announce_choices();
+        if self.focus_brief() {
+            return;
+        }
         window.setInitialFirstResponder(first.as_deref());
         if let Some(first) = first {
             window.makeFirstResponder(Some(&first));
@@ -615,7 +619,10 @@ impl FormHost {
         match button {
             root::CANCEL => self.leave(),
             root::BACK => {
-                if let Some(page) = form.page.checked_sub(1) {
+                if let Some((_, steps)) = form.detail_button() {
+                    self.commit_edits();
+                    self.notify(FormEvent::Detail(steps));
+                } else if let Some(page) = form.page.checked_sub(1) {
                     self.go_to(page);
                 }
             }
@@ -725,8 +732,59 @@ impl FormHost {
         result
     }
 
+    fn announce_choices(&self) {
+        use objc2_app_kit::{
+            NSAccessibilityAnnouncementKey, NSAccessibilityAnnouncementRequestedNotification,
+            NSAccessibilityPostNotificationWithUserInfo,
+        };
+        use objc2_foundation::NSDictionary;
+        let form = self.form();
+        let Some(brief) = form.brief().filter(|it| !it.notice.is_empty()) else {
+            return;
+        };
+        let notice = text(&brief.notice);
+        // SAFETY: The panel is an AppKit accessibility element on its main
+        // thread. The required announcement value is an NSString.
+        unsafe {
+            let info = NSDictionary::from_slices(
+                &[NSAccessibilityAnnouncementKey],
+                &[&*notice as &AnyObject],
+            );
+            NSAccessibilityPostNotificationWithUserInfo(
+                self.window(),
+                NSAccessibilityAnnouncementRequestedNotification,
+                Some(&info),
+            );
+        }
+    }
+
+    fn focus_brief(&self) -> bool {
+        let form = self.form();
+        let Some(brief) = form.brief() else {
+            return false;
+        };
+        let Some(view) = self
+            .shown()
+            .and_then(|shown| shown.enabled_stop(&format!("row.{}", brief.focus)))
+        else {
+            return false;
+        };
+        let Some(field) = view.downcast_ref::<NSTextField>() else {
+            return false;
+        };
+        self.window().setInitialFirstResponder(Some(&view));
+        if self.window().makeFirstResponder(Some(field)) {
+            // SAFETY: NSTextField accepts nil as the sender of selectText:.
+            unsafe { field.selectText(None) };
+        }
+        true
+    }
+
     pub(super) fn update(&self, form: Form) {
         let kind = Kind::of(&form);
+        let previous = self.form();
+        let entering = previous.brief().is_none() && form.brief().is_some();
+        let announce = previous.brief().map(|it| &it.notice) != form.brief().map(|it| &it.notice);
         *self.ivars().form.borrow_mut() = Rc::new(form);
         if self.root().is_none_or(|root| root.kind != kind) {
             self.quietly(|| {
@@ -736,6 +794,12 @@ impl FormHost {
             });
         }
         self.refresh();
+        if entering {
+            self.focus_brief();
+        }
+        if announce {
+            self.announce_choices();
+        }
     }
 
     /// Make the window show the form and the search, changing only what is

@@ -170,7 +170,7 @@ impl ArchiveWorkspace {
     /// The archive file can be moved: it is open, it is a file on disk, and
     /// nothing else is working on it.
     pub fn can_move_archive(&self) -> bool {
-        if !self.has(arcforge_core::EditionFeature::Editing) {
+        if self.is_unpacker() {
             return false;
         }
         self.relocating.is_none()
@@ -286,7 +286,7 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn request_move(&mut self, target: MoveTarget, context: &egui::Context) {
-        if !self.has(arcforge_core::EditionFeature::Editing) {
+        if self.is_unpacker() {
             return;
         }
         let allowed = match target {
@@ -318,7 +318,7 @@ impl ArchiveWorkspace {
 
     /// Run a move once the edits are saved or the user chose not to save.
     pub(super) fn start_move(&mut self, target: Move, context: &egui::Context) {
-        if !self.has(arcforge_core::EditionFeature::Editing) {
+        if self.is_unpacker() {
             return;
         }
         let Some(source) = self
@@ -532,7 +532,7 @@ impl ArchiveWorkspace {
                 }
                 // The window shows the archive at its new path; edits the
                 // user chose not to save are gone with the old document.
-                self.open_document(moved.path, context);
+                self.open_document_keeping(true, moved.path, None, None, None, context);
             }
             Ok(Outcome::NameTaken(folder)) => {
                 self.status = format!("{} already has {label}.", archive_label(&folder));

@@ -39,13 +39,24 @@ export ARCFORGE_REPLAY_SESSION=$session
 if [[ ${6:-} != inner ]]; then
     mkdir "$output"
     export DISPLAY=:86 LC_ALL=C.UTF-8 LIBGL_ALWAYS_SOFTWARE=1
-    export XDG_RUNTIME_DIR="$output/runtime" XDG_CONFIG_HOME="$output/config"
+    # Speech Dispatcher and PulseAudio add their own socket names. The
+    # artifact directory can already exceed the Unix socket path limit.
+    speech_runtime=
+    if [[ $session == x11 && $driver == check_x11_form_speech.py ]]; then
+        speech_runtime=$(mktemp -d /tmp/af-speech.XXXXXXXX)
+    fi
+    cleanup_display() {
+        if [[ -n ${xvfb:-} ]]; then kill "$xvfb" 2>/dev/null || true; fi
+        if [[ -n $speech_runtime ]]; then rm -rf -- "$speech_runtime"; fi
+    }
+    xvfb=
+    trap cleanup_display EXIT
+    export XDG_RUNTIME_DIR="${speech_runtime:-$output/runtime}" XDG_CONFIG_HOME="$output/config"
     export XDG_DATA_HOME="$output/data" XDG_CACHE_HOME="$output/cache"
     install -d -m 700 "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
     # Keep the XKB layout set below when its client disconnects (-noreset).
     Xvfb "$DISPLAY" -screen 0 "${screen}x24" -dpi 96 -nolisten tcp -noreset > "$output/xvfb.log" 2>&1 &
     xvfb=$!
-    trap 'kill "$xvfb" 2>/dev/null || true' EXIT
     timeout 15 bash -c 'until xdotool getdisplaygeometry >/dev/null 2>&1; do sleep .15; done'
     if [[ -n ${ARCFORGE_REPLAY_KEYMAP:-} ]]; then
         read -r layout variant <<< "$ARCFORGE_REPLAY_KEYMAP"
@@ -73,7 +84,20 @@ fi
 } > "$output/versions.txt"
 packages=(xvfb xdotool python3-pyatspi at-spi2-core libgtk-4-1 libadwaita-1-0 libegl-mesa0 imagemagick tesseract-ocr)
 processes=()
-trap 'if (("${#processes[@]}" > 0)); then kill "${processes[@]}" 2>/dev/null || true; fi' EXIT
+trap 'if [[ -n ${keyring_pid:-} ]]; then kill "$keyring_pid" 2>/dev/null || true; fi; if (("${#processes[@]}" > 0)); then kill "${processes[@]}" 2>/dev/null || true; fi' EXIT
+
+# Claim the test session's bus name before Plasma can activate KWallet.
+# There is no PAM login on the hosted runner.
+if [[ $driver == check_linux_desktop_services.py && ${GITHUB_ACTIONS:-} == true ]]; then
+    gnome-keyring-daemon --foreground --components=secrets > "$output/keyring.log" 2>&1 &
+    keyring_pid=$!
+    gdbus wait --session --timeout 15 org.freedesktop.secrets
+    if [[ $session == gnome ]]; then
+        mkdir -p "$XDG_CONFIG_HOME/xdg-desktop-portal"
+        printf '%s\n' '[preferred]' 'default=gnome;gtk;' 'org.freedesktop.impl.portal.FileChooser=gtk' \
+            > "$XDG_CONFIG_HOME/xdg-desktop-portal/portals.conf"
+    fi
+fi
 
 enable_accessibility() {
     gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
@@ -274,6 +298,21 @@ if [[ $session != x11 ]]; then
     gdbus call --session --timeout 15 --dest org.freedesktop.portal.Desktop --object-path /org/freedesktop/portal/desktop \
         --method org.freedesktop.DBus.Properties.Get org.freedesktop.portal.FileChooser version \
         > "$output/filechooser-version.txt" || true
+fi
+if [[ $session == x11 && $driver == check_x11_form_speech.py ]]; then
+    [[ ${RUNNER_ENVIRONMENT:-} == github-hosted && ${GITHUB_ACTIONS:-} == true ]]
+    packages+=(orca speech-dispatcher speech-dispatcher-espeak-ng pulseaudio)
+    gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
+        --method org.freedesktop.DBus.Properties.Set org.a11y.Status ScreenReaderEnabled '<true>'
+    socket="$XDG_RUNTIME_DIR/pulse-socket"
+    pulseaudio -n --daemonize=no --exit-idle-time=-1 --log-target=stderr \
+        -L "module-native-protocol-unix socket=$socket" \
+        -L "module-null-sink sink_name=arcforge_orca" > "$output/pulseaudio.log" 2>&1 &
+    processes+=("$!")
+    export PULSE_SERVER="unix:$socket"
+    timeout 15 bash -c 'until pactl info >/dev/null 2>&1; do sleep .1; done'
+    pactl set-default-sink arcforge_orca
+    timeout 10 /usr/bin/python3 -c 'import speechd; client = speechd.SSIPClient("arcforge-orca-preflight"); client.speak("Ready"); client.cancel(); client.close()'
 fi
 dpkg-query -W -f='${binary:Package}\t${Version}\n' "${packages[@]}" >> "$output/versions.txt" 2>/dev/null || true
 

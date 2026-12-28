@@ -13,6 +13,17 @@ mod macos;
 pub mod archive_volumes;
 mod file_url;
 
+/// Whether this is a direct download. The editions of the Mac App Store
+/// install nothing outside of their bundle and never ask for an
+/// administrator (App Review guidelines 2.4.5 (ii) and (v)). They offer no
+/// such command, and with this constant the compiler leaves its code out too:
+/// `cargo xtask package` checks it.
+#[cfg(target_os = "macos")]
+const DIRECT_DOWNLOAD: bool = cfg!(not(any(
+    arcforge_variant = "app-store",
+    arcforge_variant = "unpacker-free"
+)));
+
 #[cfg(all(target_os = "macos", feature = "native-capture"))]
 pub use macos::PaneCaptureInput;
 #[cfg(target_os = "macos")]
@@ -21,9 +32,9 @@ pub use macos::save_panel;
 pub use macos::{
     ArchiveDrag, ArchivePathItem, EmbeddedQuickLook, FilePromise, FormWindow, NativeShell,
     PathIcon, PromiseDelivery, discard_marked_text, disclosure_icons, file_path_icon,
-    file_type_icon, folder_with_subfolders_icon, generic_file_icon, permits_pdf_preview,
-    persistent_scrollbars, reduce_motion, review_inputs, show_alert, supports_native_shell,
-    title_bar_height,
+    file_type_icon, folder_with_subfolders_icon, generic_file_icon, increase_contrast,
+    permits_pdf_preview, persistent_scrollbars, reduce_motion, review_inputs, show_alert,
+    supports_native_shell, title_bar_height,
 };
 #[cfg(target_os = "macos")]
 pub use macos::{ScopedAccess, ask_access, create_bookmark, start_bookmark};
@@ -56,6 +67,26 @@ pub struct OpenRequest {
     pub activated: bool,
     /// What the user asked ArcForge to do with these paths.
     pub intent: OpenIntent,
+}
+
+/// Let the application have more files open than the 256 that macOS gives a
+/// program from Finder. Each open archive keeps its file, a set of volumes
+/// several, so some fifty windows used up the 256.
+///
+/// Call it before the first archive opens. A failure leaves the limit as it
+/// is. The programs that ArcForge starts inherit the higher one, unless
+/// [`with_usual_open_files`] prepares them.
+#[cfg(target_os = "macos")]
+pub fn allow_many_open_files() {
+    macos::open_files::allow_many_open_files();
+}
+
+/// Start `command` with the limit of open files that ArcForge itself got from
+/// macOS. A program can rely on it, such as one that closes every possible file
+/// or waits with `select`, which takes no more than 1024.
+#[cfg(target_os = "macos")]
+pub fn with_usual_open_files(command: &mut std::process::Command) {
+    macos::open_files::with_usual_open_files(command);
 }
 
 /// Whether the desktop application is hidden. Query on the main thread
@@ -490,11 +521,29 @@ pub fn applications_for(name: &str) -> Result<Vec<Application>, String> {
 pub fn menu_bar_items(edition: Edition<'_>) -> Result<(Vec<[String; 3]>, Vec<isize>), String> {
     #[cfg(target_os = "macos")]
     {
-        macos::menu_bar_items(edition)
+        macos::menu_bar_items(edition, None)
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = edition;
+        Err("AppKit menus are only on macOS".into())
+    }
+}
+
+/// The same after the edition changed while the menus were there: `then` says which
+/// commands it has now.
+#[doc(hidden)]
+pub fn menu_bar_items_after(
+    edition: Edition<'_>,
+    then: &dyn Fn(&Command) -> bool,
+) -> Result<(Vec<[String; 3]>, Vec<isize>), String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::menu_bar_items(edition, Some(then))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (edition, then);
         Err("AppKit menus are only on macOS".into())
     }
 }
@@ -600,11 +649,29 @@ pub type MenuCommands = Vec<(String, Option<Command>)>;
 pub fn preset_menu_items(edition: Edition, states: &[State]) -> Result<Vec<MenuCommands>, String> {
     #[cfg(target_os = "macos")]
     {
-        macos::preset_menu_items(edition, states)
+        macos::preset_menu_items(edition, states, None)
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (edition, states);
+        Err("AppKit menus are only on macOS".into())
+    }
+}
+
+/// The same after the edition changed: `then` says which commands it has now.
+#[doc(hidden)]
+pub fn preset_menu_items_after(
+    edition: Edition<'_>,
+    states: &[State],
+    then: &dyn Fn(&Command) -> bool,
+) -> Result<Vec<MenuCommands>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::preset_menu_items(edition, states, Some(then))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (edition, states, then);
         Err("AppKit menus are only on macOS".into())
     }
 }
@@ -783,6 +850,7 @@ pub struct FilenameReviewForm<'a> {
 /// Selector values are interpreted by the host that supplied the form.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ExtractionFormAction {
+    Options(bool),
     ScopeAll(bool),
     NewFolder(bool),
     FolderName(String),
@@ -802,6 +870,7 @@ pub struct ExtractionPolicyControl<'a> {
 }
 
 pub struct ExtractionForm<'a> {
+    pub expanded: bool,
     pub serial: u64,
     pub title: &'a str,
     pub parent: &'a str,
@@ -964,6 +1033,8 @@ pub enum Command {
         accepted: bool,
     },
     OpenSettings,
+    /// ArcForge > ArcForge Pro and Ultimate…, in an app with a store (#1161).
+    ShowLevels,
     ZipWriteLimits,
     /// Archive > macOS Metadata in Archives… (#494).
     MacMetadata,
@@ -1118,6 +1189,7 @@ impl Command {
                 | Self::CloseWindow
                 | Self::NewWindow
                 | Self::OpenSettings
+                | Self::ShowLevels
                 | Self::EditPresets
                 | Self::EditPlaces
                 | Self::ShowActivity
@@ -1137,8 +1209,8 @@ impl Command {
     }
 }
 
-/// What the edition of the app has. The shell asks once, when it is made, and
-/// has no menu item or toolbar button for a command that is left out.
+/// What the edition of the app has. The shell has no menu item or toolbar button for
+/// a command that is left out, and `NativeShell::update_offers` follows a change.
 #[derive(Clone, Copy)]
 pub struct Edition<'a> {
     /// What About ArcForge calls it; `None` for the full one.
@@ -1177,6 +1249,8 @@ pub enum HelpItem {
     CopyDiagnostics,
     DesktopSetup,
     RevealSettings,
+    /// In the editions of the Mac App Store.
+    PrivacyPolicy,
     /// Create Archives with ArcForge, in an edition that creates none.
     CreatingArchives,
 }

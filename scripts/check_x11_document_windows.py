@@ -260,6 +260,9 @@ def run(application, output, source):
             new_archive = wait("the window of New Archive", new_archive_window)
             # It becomes the archive window, so there is no empty one beside it.
             assert compression_workspace() is None
+            wait("the simple form", lambda: listed("More Options"))
+            capture(output, "01b-simple-compression")
+            wait("More Options", lambda: listed("More Options", press=True))
             wait("the selected option-like Unicode file", lambda: listed(note.name))
             wait("the selected directory", lambda: listed(directory.name))
             wait("the list of all contents", lambda: listed("All Contents", press=True))

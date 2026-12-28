@@ -22,33 +22,20 @@ edition of a copy.
 
 ## What the free edition leaves out
 
-The free edition opens, previews, searches, tests and extracts every format that
-ArcForge reads, encrypted and multi-volume archives included. It creates ZIP and
-TAR archives and adds and deletes files in them. Compared with the full edition
-it does not have:
+The build on GitHub is the free edition. It has what ArcForge from the App Store has
+without a purchase: it opens ZIP, TAR, TAR.GZ and TAR.XZ, also with a password and in
+several files, with previews, search, Quick Look, Test and Extract, and it creates these
+four formats. [The levels](levels.md) list what ArcForge Pro and ArcForge Ultimate add:
+the other formats, passwords and volumes for new archives, changes to the files in an
+archive, conversion, repair, presets and filters.
 
-- **RAR, 7z, CAB and WIM for writing.** A new archive is a ZIP, a TAR with or
-  without compression, or one file compressed on its own, such as a `.gz`. A
-  RAR, 7z or WIM that you open is read-only, and View → Inspector →
-  Information says so.
-- **Protection of new archives.** No password, no split volumes and no recovery
-  data.
-- **Automation.** No presets, no filters and no actions after an archive is
-  created or extracted.
-- **Changes to files that are in an archive.** No Rename and no moving of
-  entries, no saving of what you changed in another application back into the
-  archive, and no Update from Disk (Update, Freshen and Synchronize). You can
-  still open a file of the archive in another application, copy entries, and
-  name a new folder when you create it.
+When you open a file of another format, ArcForge says which level opens it. The commands
+that this edition does not have are not in the menus, and Settings has no pages for them.
+If you used the full edition before, its presets and filters stay in the settings file for
+when you go back to it.
 
-These commands are not in the menus, and Settings has no pages for them. If you
-used the full edition before, its presets and filters stay in the settings file
-for when you go back to it. The command-line tool in the application is complete,
-with every format and operation, and so is ArcForge for Windows and Linux.
-
-Why these parts are left out, and what follows for each part of the window, is in
-the decisions on [editions](decisions/macos-distribution.md) and
-[build variants](decisions/build-variants.md#what-the-free-edition-has).
+The command-line tool in the application is complete, with every format and operation, and
+so is ArcForge for Windows and Linux. The [decision](decisions/levels.md) has the reasons.
 
 ## Install
 

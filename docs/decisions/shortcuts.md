@@ -179,12 +179,13 @@ keychain access group can lift this; see Follow-up.
 
 ### Editions and systems
 
-- The **free and paid direct downloads** have the actions. The free edition's
-  are those of its desktop: ZIP and TAR only, and no presets, both refused
-  with `edition` before anything is written.
+- The **free and paid direct downloads** have the actions, with the
+  [level](levels.md) of the desktop. The free level creates ZIP and TAR, TAR.GZ
+  and TAR.XZ, lists no other format, and has no presets. An archive or a choice
+  above the level is refused with `edition` before anything is written.
 - The **App Store editions** leave them out until their signing is checked
   with the extension, as for the Share extension (#640). Their entitlements
-  would also have to drop the temporary exception. **Unpacker Free** creates
+  would also have to drop the temporary exception. **Unpacker** creates
   nothing and has no actions.
 - The extension needs **macOS 15** (`LSMinimumSystemVersion` 15.0, its own):
   the file parameters use `supportedContentTypes`, and 15 and 26 are the

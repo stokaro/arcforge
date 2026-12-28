@@ -256,6 +256,10 @@ def run(application, output, source):
             keys("Return")
             time.sleep(1.5)
             frame("08-extraction", WORKSPACE)
+            reach("Tab", "More Options", WORKSPACE, "button")
+            keys("space")
+            time.sleep(0.5)
+            frame("08b-extraction-options", WORKSPACE)
             if reach("Tab", "Continue…", WORKSPACE, "button"):
                 # The system's dialog asks for the metadata; Extract is its default.
                 keys("Return")
@@ -285,6 +289,9 @@ def run(application, output, source):
             keys("Return")
             time.sleep(2.0)
             frame("15-items-chosen", "New Archive")
+            reach("Tab", "More Options", "New Archive")
+            keys("space")
+            time.sleep(0.5)
             for _ in range(5):
                 reach("Tab", "Next", "New Archive")
                 keys("Return")

@@ -307,7 +307,7 @@ impl StreamProvider {
         )?;
         let format = facts.format;
         let opened_read = counted.count;
-        // ArcForge Unpacker Free decodes no Zstandard, so it asks for no
+        // ArcForge Unpacker decodes no Zstandard, so it asks for no
         // dictionary.
         let zstd_dictionary = match (format, sidecars) {
             (StreamFormat::Zstd, Some(access)) if cfg!(not(arcforge_variant = "unpacker-free")) => {

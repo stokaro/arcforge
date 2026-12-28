@@ -26,7 +26,7 @@ pub use recent::RecentArchiveChange;
 use crate::activity::{ActivityRetention, Lock};
 use crate::archive::{AppleDoubleChoice, StreamLimits};
 use crate::jobs::JobConcurrency;
-use crate::{BuildVariant, EditionFeature};
+use crate::{BuildVariant, Edition, EditionFeature};
 
 /// Most bytes read from a settings file: a handful of keys, and the filters
 /// and presets the user saved. Versions before these read 64 KiB and refuse a
@@ -56,6 +56,7 @@ const FOLDERS_FIRST: &str = "folders_first";
 pub const ARCHIVE_COLUMN_SLOTS: usize = u16::BITS as usize;
 pub const MIN_ARCHIVE_COLUMN_WIDTH: u16 = 40;
 pub const MAX_ARCHIVE_COLUMN_WIDTH: u16 = 16_384;
+const NEW_ARCHIVE_STEPS: &str = "new_archive_steps";
 const ZIP_WRITE_PROFILE: &str = "zip_write_profile";
 const APPLE_DOUBLE: &str = "apple_double";
 const LAST_NEW_ARCHIVE: &str = "last_new_archive";
@@ -498,6 +499,15 @@ fn extensions<'a>(words: impl Iterator<Item = &'a str>) -> Vec<String> {
 }
 
 impl Settings {
+    /// Start directly on Files instead of the short New Archive form.
+    pub fn new_archive_steps(&self) -> bool {
+        self.flag(NEW_ARCHIVE_STEPS, false)
+    }
+
+    pub fn set_new_archive_steps(&mut self, steps: bool) {
+        self.values.insert(NEW_ARCHIVE_STEPS.into(), steps.into());
+    }
+
     /// Schema recorded by the file. An unversioned file reports zero.
     pub fn schema_version(&self) -> u64 {
         self.values
@@ -1043,16 +1053,16 @@ impl Settings {
     /// Remove only settings ArcForge currently owns. Keys written by a newer
     /// version or another tool stay intact.
     pub fn reset_owned(&mut self) {
-        self.reset_owned_in(BuildVariant::Full);
+        self.reset_owned_in(BuildVariant::Full.into());
     }
 
     /// The same in `edition`, which shares the settings with the other
     /// editions: what it does not show stays too.
-    pub fn reset_owned_in(&mut self, edition: BuildVariant) {
+    pub fn reset_owned_in(&mut self, edition: Edition) {
         #[cfg(target_os = "macos")]
         self.values.remove(USE_SYSTEM_VIEWER_FOR_PREVIEWS);
         #[cfg(target_os = "macos")]
-        if edition.attaches_disk_images() {
+        if edition.variant.attaches_disk_images() {
             self.values.remove(OPEN_ARCHIVES_AS_FOLDERS);
         }
         if edition.has(EditionFeature::Automation) {
@@ -1079,6 +1089,7 @@ impl Settings {
             ARCHIVE_COLUMN_ORDER,
             FOLDERS_FIRST,
             ZIP_WRITE_PROFILE,
+            NEW_ARCHIVE_STEPS,
             LAST_NEW_ARCHIVE,
             APPLE_DOUBLE,
             LEGACY_TAR_APPLE_DOUBLE,
@@ -1502,7 +1513,7 @@ mod tests {
             settings.set_not_archives(&[".ZIP".into(), "cbz".into(), "CBZ".into()]);
         })
         .unwrap();
-        preview_policy::project(&source, &policy).unwrap();
+        preview_policy::project(&source, || None, &policy).unwrap();
         let shared = Settings::load(&policy).unwrap();
         assert_eq!(shared.not_archives(), ["zip", "cbz"]);
         assert_eq!(
@@ -1513,14 +1524,47 @@ mod tests {
         assert!(!shared.relative_dates());
 
         update(&source, |settings| settings.set_not_archives(&[])).unwrap();
-        preview_policy::project(&source, &policy).unwrap();
+        preview_policy::project(&source, || None, &policy).unwrap();
         assert!(Settings::load(&policy).unwrap().not_archives().is_empty());
 
         update(&source, Settings::reset_owned).unwrap();
-        preview_policy::project(&source, &policy).unwrap();
+        preview_policy::project(&source, || None, &policy).unwrap();
         assert_eq!(
             Settings::load(&policy).unwrap().not_archives(),
             DEFAULT_NOT_ARCHIVES
+        );
+        assert_eq!(
+            preview_policy::level_in(&Settings::load(&policy).unwrap()),
+            None
+        );
+
+        // An old file did not distinguish a trial from a permanent purchase.
+        let mut legacy = Settings::default();
+        legacy
+            .values
+            .insert("level".into(), serde_json::json!("ultimate"));
+        assert_eq!(preview_policy::level_in(&legacy), None);
+        // The level is shared as well, and is gone again in a variant without one.
+        for level in crate::Level::ALL {
+            preview_policy::project(
+                &source,
+                || {
+                    Some(crate::level::StoreAccess {
+                        owned: level,
+                        trial_until: None,
+                    })
+                },
+                &policy,
+            )
+            .unwrap();
+            let shared = Settings::load(&policy).unwrap();
+            assert_eq!(preview_policy::level_in(&shared), Some(level));
+            assert_eq!(shared.not_archives(), DEFAULT_NOT_ARCHIVES);
+        }
+        preview_policy::project(&source, || None, &policy).unwrap();
+        assert_eq!(
+            preview_policy::level_in(&Settings::load(&policy).unwrap()),
+            None
         );
     }
 

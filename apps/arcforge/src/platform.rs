@@ -851,6 +851,9 @@ pub(crate) struct NativeShell {
     attempted: bool,
     #[cfg(target_os = "macos")]
     inner: Option<arcforge_platform_macos::NativeShell>,
+    /// The edition that the menus and the toolbar are made for.
+    #[cfg(target_os = "macos")]
+    offered: Option<arcforge_core::Edition>,
     #[cfg(target_os = "macos")]
     archive_drag: Option<arcforge_platform_macos::ArchiveDrag>,
     #[cfg(windows)]
@@ -885,6 +888,8 @@ pub(crate) struct NativeShell {
     /// The choice in the last Win32 context menu, once it closed.
     #[cfg(windows)]
     menu_answer: std::rc::Rc<std::cell::Cell<Option<Option<usize>>>>,
+    #[cfg(windows)]
+    open_heading: std::rc::Rc<std::cell::Cell<Option<usize>>>,
     /// The last appearance applied to Win32 popup menus.
     #[cfg(windows)]
     menu_appearance: Option<arcforge_platform_windows::MenuAppearance>,
@@ -1134,6 +1139,7 @@ impl NativeShell {
         #[cfg(target_os = "macos")]
         {
             self.apply_motion_preference(context, arcforge_platform_macos::reduce_motion());
+            workspace.set_increased_contrast(arcforge_platform_macos::increase_contrast());
             workspace.set_native_pane_scrollbars_always_visible(
                 arcforge_platform_macos::persistent_scrollbars(),
             );
@@ -1205,11 +1211,14 @@ impl NativeShell {
                     Err(arcforge_platform_macos::AttachError::WindowNotFound)
                 } else {
                     let edition = arcforge_platform_macos::Edition {
-                        name: workspace.edition().edition(),
-                        application: workspace.edition().application_name(),
-                        command_line_tool: workspace.edition().installs_command_line_tool()
+                        name: workspace.edition().variant.edition(),
+                        application: workspace.edition().variant.application_name(),
+                        command_line_tool: workspace.edition().variant.installs_command_line_tool()
                             && arcforge_platform_macos::own_bundle().is_some(),
-                        spotlight_importer: workspace.edition().installs_command_line_tool()
+                        spotlight_importer: workspace
+                            .edition()
+                            .variant
+                            .installs_command_line_tool()
                             && arcforge_platform_macos::own_bundle().is_some(),
                         offers: &|command| offers(workspace, command),
                     };
@@ -1391,6 +1400,8 @@ impl NativeShell {
         if let Some(choice) = self.menu_answer.take() {
             workspace.answer_context_menu(choice, context);
         }
+        #[cfg(windows)]
+        workspace.set_windows_open_heading(self.open_heading.get());
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         {
             use arcforge_platform_linux::AppearanceChange;
@@ -1480,6 +1491,9 @@ impl NativeShell {
             if band.finish_startup_geometry(|| context.request_repaint()) {
                 let size = band.metrics();
                 let scale = context.pixels_per_point();
+                if band.take_alt_tap() {
+                    workspace.toggle_windows_menu_focus();
+                }
                 workspace.set_windows_title_bar(Some([
                     size.height_px as f32 / scale,
                     size.caption_buttons_px as f32 / scale,
@@ -1603,6 +1617,7 @@ impl NativeShell {
             })
             .collect();
         shell.update_extraction_form(Some(ExtractionForm {
+            expanded: view.expanded,
             serial: view.serial,
             title: &view.title,
             parent: &view.parent,
@@ -1799,6 +1814,10 @@ impl NativeShell {
                 let pane_widths = workspace
                     .native_side_pane_widths()
                     .map(|width| f64::from(width * zoom));
+                let edition = workspace.edition();
+                if self.offered.replace(edition) != Some(edition) {
+                    shell.update_offers(&|command| offers(workspace, command));
+                }
                 shell.update(
                     &native_state(state, workspace, zoom, context.text_edit_focused()),
                     pane_widths,
@@ -1962,8 +1981,27 @@ impl NativeShell {
                     use crate::winui_trial::open_menu;
                     #[cfg(not(feature = "winui"))]
                     use arcforge_platform_windows::open_menu;
-                    open_menu(arcforge_platform_windows::MenuRequest {
+                    let caption = workspace.windows_menu_heading().map(|(initial, headings)| {
+                        let active = self.open_heading.clone();
+                        let paint = context.clone();
+                        arcforge_platform_windows::CaptionMenu {
+                            initial,
+                            headings: headings
+                                .iter()
+                                .map(|rect| {
+                                    [rect.left(), rect.top(), rect.right(), rect.bottom()]
+                                        .map(|point| (point * scale).round() as i32)
+                                })
+                                .collect(),
+                            changed: Box::new(move |index| {
+                                active.set(index);
+                                paint.request_repaint();
+                            }),
+                        }
+                    });
+                    let request = arcforge_platform_windows::MenuRequest {
                         owner,
+                        caption,
                         items: windows_menu(&menu.entries, menu.show_shortcuts.then_some(context)),
                         point: (
                             (menu.anchor.x * scale).round() as i32,
@@ -1988,7 +2026,12 @@ impl NativeShell {
                             answer.set(Some(choice));
                             repaint.request_repaint();
                         }),
-                    });
+                    };
+                    if request.caption.is_some() {
+                        arcforge_platform_windows::open_menu(request);
+                    } else {
+                        open_menu(request);
+                    }
                 }
                 None => workspace.answer_context_menu(None, context),
             }
@@ -2601,6 +2644,7 @@ fn extraction_form_action(
     use arcforge_platform_macos::ExtractionFormAction as Native;
     use arcforge_ui_egui::{ExtractionFormAction as Workspace, ExtractionPolicy};
     Some(match action {
+        Native::Options(value) => Workspace::Options(value),
         Native::ScopeAll(value) => Workspace::ScopeAll(value),
         Native::NewFolder(value) => Workspace::NewFolder(value),
         Native::FolderName(value) => Workspace::FolderName(value),
@@ -2870,6 +2914,7 @@ fn workspace_command(
         Native::ForgetRememberedPassword => Workspace::ForgetRememberedPassword,
         Native::ForgetAllRememberedPasswords => Workspace::ForgetAllRememberedPasswords,
         Native::OpenSettings => Workspace::OpenSettings,
+        Native::ShowLevels => Workspace::ShowLevels,
         Native::ZipWriteLimits => Workspace::ZipWriteLimits,
         Native::MacMetadata => Workspace::MacMetadata,
         Native::CloseArchive => Workspace::CloseArchive,
@@ -2987,6 +3032,7 @@ fn workspace_command(
             arcforge_platform_macos::HelpItem::CopyDiagnostics => HelpItem::CopyDiagnostics,
             arcforge_platform_macos::HelpItem::DesktopSetup => HelpItem::DesktopSetup,
             arcforge_platform_macos::HelpItem::RevealSettings => HelpItem::RevealSettings,
+            arcforge_platform_macos::HelpItem::PrivacyPolicy => HelpItem::PrivacyPolicy,
             arcforge_platform_macos::HelpItem::CreatingArchives => HelpItem::CreatingArchives,
         }),
         Native::EditPlaces => Workspace::OpenPlacesSettings,
@@ -3512,17 +3558,20 @@ fn an_alert_reaches_the_macos_shell_with_its_details_and_destructive_action() {
     );
 }
 
-/// The window is the edition that was compiled, and the menu bar of the free
-/// one has the rest of the commands (#784), that of ArcForge Unpacker Free
-/// those that read and extract (#643). `cargo xtask test --variant free` and
+/// The window is the edition that was compiled. The menu bar of the free one has what
+/// the free level has (#1161), and that of ArcForge Unpacker the commands that
+/// read and extract (#643). `cargo xtask test --variant free` and
 /// `--variant unpacker-free` run this in those editions.
 #[cfg(all(test, target_os = "macos"))]
 #[test]
 fn the_menu_bar_has_the_commands_of_the_compiled_edition() {
     use arcforge_core::BuildVariant;
+    // This binary test runs without main. Start at the compiled edition's
+    // level before the menu asks the document what it can do.
+    arcforge_core::level::start();
     let mut workspace = ArchiveWorkspace::default();
     workspace.set_managed_windows();
-    assert_eq!(workspace.edition(), BuildVariant::CURRENT);
+    assert_eq!(workspace.edition().variant, BuildVariant::CURRENT);
     let left_out: Vec<String> = arcforge_platform_macos::menu_commands()
         .iter()
         .filter(|command| !offers(&workspace, command))
@@ -3530,14 +3579,27 @@ fn the_menu_bar_has_the_commands_of_the_compiled_edition() {
         .collect();
     let expected: &[&str] = if cfg!(arcforge_variant = "free") {
         &[
+            "DeleteSelected",
             "RenameSelected",
+            "NewFolder",
+            "AddFiles",
+            "AddFolder",
             "ArchivePassword",
             "ConvertArchive",
+            "ExportMessages",
+            "Save",
+            "SaveAs",
             "UpdateFiles",
             "UpdateFolder",
             "FreshenFiles",
             "FreshenFolder",
             "SynchronizeFolder",
+            "ConvertFilenamesToUtf8",
+            "PortableCleanup",
+            "RepairArchive",
+            "RebuildVolumes",
+            "ToggleStagedChanges",
+            "ToggleDirectMode",
             "SelectByFilter",
             "EditPresets",
             "ToggleCollectMode",
@@ -3589,11 +3651,15 @@ fn the_menu_bar_has_the_commands_of_the_compiled_edition() {
     } else {
         &[]
     };
-    // Only ArcForge Unpacker Free points to ArcForge.
+    // Only ArcForge Unpacker points to ArcForge.
     let expected: Vec<&str> = expected
         .iter()
         .copied()
+        // A workspace of a test has no store.
+        .chain(["ShowLevels"])
         .chain((!cfg!(arcforge_variant = "unpacker-free")).then_some("Help(CreatingArchives)"))
+        // The privacy policy is that of the store's apps.
+        .chain((!BuildVariant::CURRENT.is_sandboxed()).then_some("Help(PrivacyPolicy)"))
         .collect();
     let sorted = |names: Vec<String>| {
         let mut names = names;

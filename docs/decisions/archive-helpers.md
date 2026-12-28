@@ -53,7 +53,7 @@ host may have only a stream and no permission to create a copy or run a tool.
   app imports the existing type as an alternate viewer. The Quick Look
   extension and Explorer preview handler use the same reader and
   [preview cases](../../tests/fixtures/native-preview-corpus.json).
-  ArcForge Unpacker Free leaves this dependency out.
+  ArcForge Unpacker leaves this dependency out.
 
 [Reader tests](../../crates/core/src/archive/lha/tests.rs) use the
 [libarchive fixtures](../../tests/fixtures/libarchive-lha/README.md) and the
@@ -179,7 +179,7 @@ it keeps as raw bytes. A method libarchive does not decode, such as
 
 The Mac App Store edition reads LHA too. It runs only macOS's own
 `/usr/bin/bsdtar` and ignores `ARCFORGE_BSDTAR`, so it runs no program the
-user installed and nothing it downloaded. Unpacker Free, which reads only
+user installed and nothing it downloaded. Unpacker, which reads only
 ZIP and `.tar.gz`, does not include the helper.
 
 The App Sandbox allows this. A child process inherits the parent's

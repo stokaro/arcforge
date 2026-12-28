@@ -46,7 +46,7 @@ without a password. Some documents encrypt only their attachments: the list
 opens, and a file asks for the password. Encryption for certificates is not
 read.
 
-ArcForge Unpacker Free does not list the contents of a PDF.
+ArcForge Unpacker does not list the contents of a PDF.
 
 ## Checks and damage
 

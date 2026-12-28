@@ -70,7 +70,7 @@ pub(crate) struct Target {
     pub variant: Variant,
     pub runner: String,
     pub archive: String,
-    /// The command-line tool; ArcForge Unpacker Free has none.
+    /// The command-line tool; ArcForge Unpacker has none.
     pub cli: Option<String>,
     pub gui: String,
     /// The installer built beside the bundle: `msi` on Windows (#59).
@@ -104,6 +104,9 @@ impl Target {
         }
         if variant != Variant::Full {
             target.gui = application.contents("MacOS/arcforge");
+        }
+        if let Some(minimum) = variant.minimum_macos() {
+            target.minimum_macos = Some(minimum.into());
         }
         Ok(target)
     }

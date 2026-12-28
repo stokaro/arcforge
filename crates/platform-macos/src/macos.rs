@@ -59,6 +59,7 @@ mod form;
 mod image_io;
 mod notification;
 pub(crate) mod open_documents;
+pub(crate) mod open_files;
 mod open_path;
 mod outbound_drag;
 mod password;
@@ -89,6 +90,11 @@ pub enum PaneCaptureInput {
     FavoritesShortcut,
     FavoritesToolbar,
     InspectorToolbar,
+}
+
+/// Whether macOS requests stronger outlines and text in the current theme.
+pub fn increase_contrast() -> bool {
+    objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldIncreaseContrast()
 }
 
 /// Whether the macOS accessibility setting requests less on-screen motion.
@@ -483,6 +489,8 @@ enum Action {
     ArchiveFolder,
     StopFolderRead,
     ExportMessages,
+    ShowLevels,
+    HelpPrivacyPolicy,
 }
 
 /// The tags of the View > Sort By and View > Columns items for each
@@ -730,6 +738,8 @@ impl Action {
             119 => Self::RemoveSpotlight,
             120 => Self::OpenAsFolder,
             123 => Self::ExportMessages,
+            124 => Self::ShowLevels,
+            125 => Self::HelpPrivacyPolicy,
             tag if let Some((_, item)) = folder_item(tag) => match item {
                 crate::FolderItem::StopRead => Self::StopFolderRead,
                 _ => Self::ArchiveFolder,
@@ -753,7 +763,11 @@ impl Action {
             Self::InstallSpotlight | Self::RemoveSpotlight => spotlight::available(),
             Self::NewArchive | Self::Open | Self::CreatePreset => state.can_open,
             // Windows of their own, which a running task does not block.
-            Self::Settings | Self::Activity | Self::EditPlaces | Self::EditPresets => true,
+            Self::Settings
+            | Self::Activity
+            | Self::EditPlaces
+            | Self::EditPresets
+            | Self::ShowLevels => true,
             Self::OpenByPath => state.can_open_by_path,
             Self::OpenRecentArchive => state.can_open,
             Self::RemoveRecentArchive | Self::ClearRecentArchives => {
@@ -859,6 +873,7 @@ impl Action {
             | Self::HelpReportIssue
             | Self::HelpDiagnostics
             | Self::HelpDesktopSetup
+            | Self::HelpPrivacyPolicy
             | Self::HelpCreatingArchives => true,
             Self::HelpSettings => state.can_reveal_settings,
             Self::MoveTrash => state.can_trash_archive,
@@ -925,6 +940,7 @@ impl Action {
             Self::ExportViewText => Command::ExportViewText,
             Self::ExportSelectionText => Command::ExportSelectionText,
             Self::ExportMessages => Command::ExportMessages,
+            Self::ShowLevels => Command::ShowLevels,
             Self::Quit => Command::QuitApplication,
             Self::NewWindow => Command::NewWindow,
             Self::ExtractAll => Command::ExtractAll,
@@ -980,6 +996,7 @@ impl Action {
             Self::HelpDiagnostics => Command::Help(HelpItem::CopyDiagnostics),
             Self::HelpDesktopSetup => Command::Help(HelpItem::DesktopSetup),
             Self::HelpSettings => Command::Help(HelpItem::RevealSettings),
+            Self::HelpPrivacyPolicy => Command::Help(HelpItem::PrivacyPolicy),
             Self::HelpCreatingArchives => Command::Help(HelpItem::CreatingArchives),
             Self::MoveTrash => Command::MoveArchive(MoveItem::Trash),
             Self::MoveDocuments => Command::MoveArchive(MoveItem::Documents),
@@ -1041,15 +1058,14 @@ struct TargetIvars {
     register_items: Cell<bool>,
     /// What About ArcForge calls the edition; `None` for the full one.
     edition: Option<String>,
-    /// The application's name in its menus, ArcForge or ArcForge Unpacker
-    /// Free.
+    /// The application's name in its menus, ArcForge or ArcForge Unpacker.
     application: String,
     command_line_tool: bool,
     /// Whether the edition carries the Spotlight importer the user can
     /// install (#104).
     spotlight_importer: bool,
-    /// The tags of the actions that the edition does not have.
-    left_out: Vec<isize>,
+    /// The tags of the actions that the edition does not have now.
+    left_out: RefCell<Vec<isize>>,
     /// A context menu waiting to open outside winit's event handler, with
     /// its location in the view.
     pending_menu: RefCell<Option<PendingMenu>>,
@@ -1705,10 +1721,7 @@ impl ShellTarget {
         edition: Edition<'_>,
         wake: impl Fn() + 'static,
     ) -> Retained<Self> {
-        let left_out = command_tags()
-            .filter(|(_, command)| !(edition.offers)(command))
-            .map(|(tag, _)| tag)
-            .collect();
+        let left_out = RefCell::new(left_out_tags(edition.offers));
         let allocated = Self::alloc(mtm).set_ivars(TargetIvars {
             queue: RefCell::new(VecDeque::new()),
             state: RefCell::new(State::default()),
@@ -1739,7 +1752,7 @@ impl ShellTarget {
             tracking_menu: RefCell::new(None),
             menu_dismiss: RefCell::new(None),
         });
-        if edition.spotlight_importer {
+        if crate::DIRECT_DOWNLOAD && edition.spotlight_importer {
             // An installed importer follows the app's updates.
             spotlight::refresh();
         }
@@ -1782,38 +1795,84 @@ impl ShellTarget {
     }
 
     fn leaves_out(&self, action: Action) -> bool {
-        self.ivars().left_out.contains(&(action as isize))
+        self.ivars().left_out.borrow().contains(&(action as isize))
     }
 
-    /// Take the items of left-out commands out of `menu`, then the submenus
-    /// and separators that divide nothing anymore.
-    fn remove_left_out(&self, menu: &NSMenu) {
-        if self.ivars().left_out.is_empty() {
+    /// Hide the items of left-out commands in `menu`, then the submenus that have
+    /// nothing else and the separators that divide nothing anymore, and show the
+    /// rest. The items stay in the menu, as the level can change while the app
+    /// runs. AppKit does not run the shortcut of a hidden item. Returns whether
+    /// anything is left.
+    fn hide_left_out(&self, menu: &NSMenu) -> bool {
+        // An item since the last separator, and that separator.
+        let mut divided = false;
+        let mut last: Option<Retained<NSMenuItem>> = None;
+        for item in menu.itemArray() {
+            if item.isSeparatorItem() {
+                item.setHidden(!divided);
+                if divided {
+                    last = Some(item);
+                }
+                divided = false;
+                continue;
+            }
+            if let Some(submenu) = item.submenu() {
+                item.setHidden(!self.hide_left_out(&submenu));
+            } else if (1..SORT_COLUMN_TAG).contains(&item.tag()) {
+                // Sort By hides items of its own, which have higher tags.
+                item.setHidden(self.ivars().left_out.borrow().contains(&item.tag()));
+            } else if [CREATE_PRESET_TAG, EXTRACT_PRESET_TAG]
+                .iter()
+                .any(|base| preset(item.tag(), *base).is_some())
+            {
+                item.setHidden(self.leaves_out(Action::EditPresets));
+            }
+            if !item.isHidden() {
+                divided = true;
+                last = None;
+            }
+        }
+        if let Some(separator) = last {
+            separator.setHidden(true);
+        }
+        divided || menu.itemArray().iter().any(|item| !item.isHidden())
+    }
+
+    /// Follow a change of what the edition has (#1161). Returns whether there was
+    /// one.
+    fn set_offers(&self, offers: &dyn Fn(&Command) -> bool) -> bool {
+        let left_out = left_out_tags(offers);
+        let before = self.ivars().left_out.replace(left_out);
+        before != *self.ivars().left_out.borrow()
+    }
+
+    /// [`Self::set_offers`], and give the menu bar `main` and `toolbar` what is offered now.
+    fn follow_offers(&self, offers: &dyn Fn(&Command) -> bool, main: &NSMenu, toolbar: &NSToolbar) {
+        if !self.set_offers(offers) {
             return;
         }
-        for item in menu.itemArray() {
-            let left_out = if let Some(submenu) = item.submenu() {
-                self.remove_left_out(&submenu);
-                submenu.numberOfItems() == 0
-            } else {
-                self.ivars().left_out.contains(&item.tag())
-            };
-            if left_out {
-                menu.removeItem(&item);
+        self.renew_toolbar(toolbar);
+        let state = self.ivars().state.borrow().clone();
+        self.update_preset_menus(toolbar, &state);
+        self.hide_left_out(main);
+    }
+
+    /// Make the groups of the toolbar again whose buttons depend on the edition, at
+    /// the place where the user has them.
+    fn renew_toolbar(&self, toolbar: &NSToolbar) {
+        let offered = self.offered_identifiers(&allowed_identifiers()).to_vec();
+        // From the end, as an item that goes moves the ones after it.
+        for (index, item) in toolbar.items().to_vec().into_iter().enumerate().rev() {
+            let index = index as isize;
+            let identifier = item.itemIdentifier();
+            let depends =
+                [ARCHIVE_GROUP, EDIT_GROUP, MODE_GROUP].contains(&identifier.to_string().as_str());
+            if depends {
+                toolbar.removeItemAtIndex(index);
+                if offered.contains(&identifier) {
+                    toolbar.insertItemWithItemIdentifier_atIndex(&identifier, index);
+                }
             }
-        }
-        let mut divided = false;
-        for item in menu.itemArray() {
-            if item.isSeparatorItem() && !divided {
-                menu.removeItem(&item);
-            } else {
-                divided = !item.isSeparatorItem();
-            }
-        }
-        if let Some(last) = menu.itemArray().lastObject()
-            && last.isSeparatorItem()
-        {
-            menu.removeItem(&last);
         }
     }
 
@@ -1875,7 +1934,7 @@ impl ShellTarget {
             }
         }
         if matches!(action, Action::InstallCli | Action::RemoveCli) {
-            if self.ivars().command_line_tool {
+            if crate::DIRECT_DOWNLOAD && self.ivars().command_line_tool {
                 let task = if matches!(action, Action::InstallCli) {
                     cli_tool::Task::Install
                 } else {
@@ -1887,7 +1946,7 @@ impl ShellTarget {
             return;
         }
         if matches!(action, Action::InstallSpotlight | Action::RemoveSpotlight) {
-            if self.ivars().spotlight_importer {
+            if crate::DIRECT_DOWNLOAD && self.ivars().spotlight_importer {
                 let task = if matches!(action, Action::InstallSpotlight) {
                     spotlight::Task::Install
                 } else {
@@ -2006,7 +2065,7 @@ impl ShellTarget {
         group.setPaletteLabel(&NSString::from_str(label));
         let offered: Vec<_> = items
             .iter()
-            .filter(|item| !self.ivars().left_out.contains(&item.tag()))
+            .filter(|item| !self.ivars().left_out.borrow().contains(&item.tag()))
             .cloned()
             .collect();
         group.setSubitems(&NSArray::from_retained_slice(&offered));
@@ -2199,10 +2258,6 @@ impl ShellTarget {
     /// A submenu of File or Archive with the saved presets (#48).
     fn preset_menu(&self, title: &str, list: PresetList) -> Retained<NSMenu> {
         let menu = new_menu(self.mtm(), title);
-        // Empty, it is taken out of its menu.
-        if self.leaves_out(Action::EditPresets) {
-            return menu;
-        }
         self.add_menu_item(&menu, "Edit Presets…", "", Action::EditPresets);
         self.list_presets(&menu, list, &self.ivars().state.borrow());
         self.ivars()
@@ -2216,7 +2271,8 @@ impl ShellTarget {
     /// them. The item that leaves out a preset is there only while one of
     /// them is the default.
     fn list_presets(&self, menu: &NSMenu, list: PresetList, state: &State) {
-        if self.leaves_out(Action::EditPresets) {
+        // The Extract menu of the toolbar has none in an edition without them.
+        if menu.indexOfItemWithTag(Action::EditPresets as isize) < 0 {
             return;
         }
         let (action, base) = list.action();
@@ -2234,8 +2290,11 @@ impl ShellTarget {
             menu.removeItemAtIndex(edit() - 1);
         }
         let first = edit();
-        let none = presets.has_default.then_some((0, "No Preset"));
-        let titles = presets.titles.iter().take(PRESETS).map(String::as_str);
+        // An edition without presets lists none of those that another one saved.
+        let offered = !self.leaves_out(Action::EditPresets);
+        let none = (offered && presets.has_default).then_some((0, "No Preset"));
+        let count = if offered { PRESETS } else { 0 };
+        let titles = presets.titles.iter().take(count).map(String::as_str);
         for ((offset, title), index) in (1..).zip(titles).chain(none).zip(first..) {
             let item = self.make_menu_item(title, "", action);
             item.setTag(base + offset);
@@ -2550,6 +2609,14 @@ fn configure_item(item: &NSToolbarItem, title: &str, symbol: &str, action: Actio
     }
 }
 
+/// The tags of the commands that `offers` does not have.
+fn left_out_tags(offers: &dyn Fn(&Command) -> bool) -> Vec<isize> {
+    command_tags()
+        .filter(|(_, command)| !offers(command))
+        .map(|(tag, _)| tag)
+        .collect()
+}
+
 /// The tags of the actions that send a command of their own. The items for
 /// one preset, place, column or page have tags above these.
 pub(crate) fn command_tags() -> impl Iterator<Item = (isize, Command)> {
@@ -2611,13 +2678,15 @@ fn new_menu(mtm: MainThreadMarker, title: &str) -> Retained<NSMenu> {
 }
 
 /// The items of the menu bar as [menu, title, shortcut], and how many
-/// commands have no item. A test writes `docs/commands.md` from them.
+/// commands have no item. A test writes `docs/commands.md` from them. `then` is what
+/// the edition has after a change.
 pub(crate) fn menu_bar_items(
     edition: Edition<'_>,
+    then: Option<&dyn Fn(&Command) -> bool>,
 ) -> Result<(Vec<[String; 3]>, Vec<isize>), String> {
     fn walk(menu: &NSMenu, path: &str, found: &mut Vec<[String; 3]>) {
         for item in menu.itemArray() {
-            if item.isSeparatorItem() {
+            if item.isSeparatorItem() || item.isHidden() {
                 continue;
             }
             let title = item.title().to_string();
@@ -2636,6 +2705,10 @@ pub(crate) fn menu_bar_items(
     let mtm = MainThreadMarker::new().ok_or("menus are built on the main thread")?;
     let target = ShellTarget::new(mtm, edition, || {});
     let (main, _, _) = build_menus(&target);
+    if let Some(then) = then {
+        let toolbar = NSToolbar::initWithIdentifier(NSToolbar::alloc(mtm), &NSString::new());
+        target.follow_offers(then, &main, &toolbar);
+    }
     let mut found = Vec::new();
     walk(&main, "", &mut found);
     let in_a_menu: Vec<isize> = target
@@ -2643,7 +2716,7 @@ pub(crate) fn menu_bar_items(
         .menu_items
         .borrow()
         .iter()
-        .filter(|(_, item)| unsafe { item.menu() }.is_some())
+        .filter(|(_, item)| unsafe { item.menu() }.is_some() && !item.isHiddenOrHasHiddenAncestor())
         .map(|(action, _)| *action as isize)
         .collect();
     let without = (1..SORT_COLUMN_TAG)
@@ -2879,15 +2952,16 @@ pub(crate) fn move_menu_items(first: &State, then: &State) -> Result<Vec<(String
 }
 
 /// What the preset menus of File and Archive and the toolbar's Extract menu
-/// have from the first preset on, after each of `states` in turn. A separator
-/// has no title and no command.
+/// have from the first preset on, after each of `states` in turn and, with `then`, a
+/// change of what the edition has. A separator has no title and no command.
 pub(crate) fn preset_menu_items(
     edition: Edition,
     states: &[State],
+    then: Option<&dyn Fn(&Command) -> bool>,
 ) -> Result<Vec<crate::MenuCommands>, String> {
     let mtm = MainThreadMarker::new().ok_or("menus are built on the main thread")?;
     let target = ShellTarget::new(mtm, edition, || {});
-    let _menu_bar = build_menus(&target);
+    let (menu_bar, _, _) = build_menus(&target);
     // A toolbar of no window, with the items of the default one.
     let toolbar = NSToolbar::initWithIdentifier(NSToolbar::alloc(mtm), &NSString::from_str("menu"));
     toolbar.setDelegate(Some(ProtocolObject::from_ref(&*target)));
@@ -2895,6 +2969,9 @@ pub(crate) fn preset_menu_items(
     for state in states {
         target.ivars().state.replace(state.clone());
         target.update_preset_menus(&toolbar, state);
+    }
+    if let Some(then) = then {
+        target.follow_offers(then, &menu_bar, &toolbar);
     }
     let in_file = target.ivars().preset_menus.borrow();
     let mut menus: Vec<_> = in_file.iter().map(|(_, menu)| menu.clone()).collect();
@@ -2915,6 +2992,7 @@ pub(crate) fn preset_menu_items(
             items
                 .iter()
                 .skip(heading.map_or(0, |index| index + 1))
+                .filter(|item| !item.isHidden())
                 .map(|item| (item.title().to_string(), command(item.tag())))
                 .collect()
         })
@@ -3009,6 +3087,12 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     }
     application.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&application, "Settings…", ",", Action::Settings);
+    target.add_menu_item(
+        &application,
+        "ArcForge Pro and Ultimate…",
+        "",
+        Action::ShowLevels,
+    );
     if target.ivars().command_line_tool {
         application.addItem(&NSMenuItem::separatorItem(mtm));
         target.add_menu_item(
@@ -3068,6 +3152,15 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     target
         .add_menu_item(&file, "New Window", "n", Action::NewWindow)
         .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Option);
+    // Who looks for New Archive here, in an edition without it, finds the way.
+    if target.leaves_out(Action::NewArchive) {
+        target.add_menu_item(
+            &file,
+            "Create Archives with ArcForge",
+            "",
+            Action::HelpCreatingArchives,
+        );
+    }
     let title = "New Archive with Preset";
     add_submenu(
         &file,
@@ -3406,6 +3499,7 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     help.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&help, "Release Notes", "", Action::HelpReleaseNotes);
     target.add_menu_item(&help, "License and Notices", "", Action::HelpNotices);
+    target.add_menu_item(&help, "Privacy Policy", "", Action::HelpPrivacyPolicy);
     help.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&help, "Report an Issue…", "", Action::HelpReportIssue);
     target.add_menu_item(&help, "Copy Diagnostics", "", Action::HelpDiagnostics);
@@ -3425,7 +3519,7 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
         Action::HelpCreatingArchives,
     );
     add_submenu(&main, "Help", &help, mtm);
-    target.remove_left_out(&main);
+    target.hide_left_out(&main);
     (main, window, help)
 }
 
@@ -4906,6 +5000,13 @@ impl NativeShell {
         alert.beginSheetModalForWindow_completionHandler(&self.window, Some(&answer));
     }
 
+    /// Give the menus and the toolbar what the edition has now, when the level of the
+    /// user is another one. [`Self::update`] follows with the state of the items.
+    pub fn update_offers(&self, offers: &dyn Fn(&Command) -> bool) {
+        let menu = &self.menu_observer.ivars().menu;
+        self.target.follow_offers(offers, menu, &self.toolbar);
+    }
+
     pub fn update(&self, state: &State, pane_widths: [f64; 2]) {
         let before = self.target.ivars().state.replace(state.clone());
         if before.recent_archives != state.recent_archives
@@ -6319,6 +6420,22 @@ mod tests {
             command(Action::ClearRecentArchives as isize),
             Some(Command::ClearRecentArchives)
         );
+    }
+
+    #[test]
+    fn purchases_and_privacy_dispatch_their_own_menu_actions() {
+        for (action, expected) in [
+            (Action::ShowLevels, Command::ShowLevels),
+            (
+                Action::HelpPrivacyPolicy,
+                Command::Help(HelpItem::PrivacyPolicy),
+            ),
+        ] {
+            assert_eq!(
+                Action::from_tag(action as isize).and_then(Action::command),
+                Some(expected)
+            );
+        }
     }
 
     #[test]

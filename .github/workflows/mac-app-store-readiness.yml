@@ -9,8 +9,21 @@ on:
       - release/targets.json
       - scripts/check_mas_readiness.py
       - scripts/test_check_mas_readiness.py
+      - scripts/check_mas_public_api.py
+      - scripts/macos_objc_methods.m
+      - scripts/test_check_mas_public_api.py
+      - scripts/mas_package.py
+      - scripts/test_mas_package.py
+      - .github/workflows/mac-app-store-upload.yml
+      - release/app-store/**
       - scripts/test_mas_listing.py
       - appstore/*listing.json
+      - appstore/privacy-policy.md
+      - appstore/support.md
+      - crates/store-macos/src/lib.rs
+      - crates/store-macos/test-store/HostTests/Store.storekit
+      - crates/ui-egui/src/arcforge_page.rs
+      - crates/ui-egui/src/help.rs
       - appstore/review-notes.md
       - scripts/release_assets.py
       - scripts/test_release_assets.py
@@ -23,8 +36,21 @@ on:
       - release/targets.json
       - scripts/check_mas_readiness.py
       - scripts/test_check_mas_readiness.py
+      - scripts/check_mas_public_api.py
+      - scripts/macos_objc_methods.m
+      - scripts/test_check_mas_public_api.py
+      - scripts/mas_package.py
+      - scripts/test_mas_package.py
+      - .github/workflows/mac-app-store-upload.yml
+      - release/app-store/**
       - scripts/test_mas_listing.py
       - appstore/*listing.json
+      - appstore/privacy-policy.md
+      - appstore/support.md
+      - crates/store-macos/src/lib.rs
+      - crates/store-macos/test-store/HostTests/Store.storekit
+      - crates/ui-egui/src/arcforge_page.rs
+      - crates/ui-egui/src/help.rs
       - appstore/review-notes.md
       - scripts/release_assets.py
       - scripts/test_release_assets.py
@@ -54,6 +80,8 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - run: python3 -B -m unittest discover -s scripts -p test_check_mas_readiness.py -v
+      - run: python3 -B -m unittest discover -s scripts -p test_check_mas_public_api.py -v
+      - run: python3 -B -m unittest discover -s scripts -p test_mas_package.py -v
       - run: python3 -B -m unittest discover -s scripts -p test_mas_listing.py -v
       - run: python3 -B -m unittest discover -s scripts -p test_release_assets.py -v
   credentials:

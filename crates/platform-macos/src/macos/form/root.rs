@@ -109,11 +109,14 @@ pub(super) enum Kind {
     Table,
     /// Steps with buttons under them.
     Assistant,
+    Brief,
 }
 
 impl Kind {
     pub(super) fn of(form: &Form) -> Self {
-        if form.assistant.is_some() {
+        if form.brief().is_some() {
+            Self::Brief
+        } else if form.assistant.is_some() {
             Self::Assistant
         } else if form.pages.len() > 1 {
             Self::Pages
@@ -128,6 +131,7 @@ impl Kind {
     fn sizes(self) -> (NSSize, NSSize) {
         match self {
             Self::Pages => (NSSize::new(800.0, 540.0), NSSize::new(680.0, 400.0)),
+            Self::Brief => (NSSize::new(660.0, 516.0), NSSize::new(540.0, 380.0)),
             Self::Page => (NSSize::new(640.0, 740.0), NSSize::new(480.0, 400.0)),
             Self::Table => (NSSize::new(720.0, 480.0), NSSize::new(480.0, 320.0)),
             Self::Assistant => (NSSize::new(840.0, 640.0), NSSize::new(720.0, 440.0)),
@@ -219,11 +223,13 @@ impl Footer {
     /// True when a button needs another width.
     fn apply(&self, form: &Form, assistant: &Assistant) {
         let next = form.next_page();
+        let detail = form.detail_button();
+        self.forward.setHidden(form.brief().is_some());
         for (button, title, enabled) in [
             (
                 &self.back,
-                &assistant.back,
-                form.page > 0 && !assistant.locked,
+                detail.map_or(assistant.back.as_str(), |(text, _)| text),
+                (detail.is_some() || form.page > 0) && !assistant.locked,
             ),
             (
                 &self.forward,
@@ -232,7 +238,7 @@ impl Footer {
             ),
             (&self.finish, &assistant.finish, assistant.can_finish),
         ] {
-            if button.title().to_string() != *title {
+            if button.title().to_string() != title {
                 button.setTitle(&text(title));
             }
             if button.isEnabled() != enabled {
@@ -266,6 +272,9 @@ impl Footer {
         self.line.setFrame(rect(0.0, edge, width, 1.0));
         let mut right = width - FOOTER_MARGIN;
         for button in [&self.finish, &self.forward, &self.back] {
+            if button.isHidden() {
+                continue;
+            }
             let wide = button.intrinsicContentSize().width.max(LEAST_BUTTON).ceil();
             place(button, rect(right - wide, top, wide, tall));
             right -= wide + BETWEEN_BUTTONS;
@@ -288,7 +297,7 @@ impl FormHost {
         // A window with pages is named after its page, as System Settings is.
         let title = match root.kind {
             Kind::Pages => &page.title,
-            Kind::Page | Kind::Table | Kind::Assistant => &form.title,
+            Kind::Page | Kind::Table | Kind::Assistant | Kind::Brief => &form.title,
         };
         if window.title().to_string() != *title {
             window.setTitle(&text(title));
@@ -423,7 +432,8 @@ impl FormHost {
         content.addSubview(&scroll);
 
         let search = matches!(kind, Kind::Pages | Kind::Table).then(|| self.search_field("search"));
-        let footer = (kind == Kind::Assistant).then(|| Footer::new(self, &content));
+        let footer =
+            matches!(kind, Kind::Assistant | Kind::Brief).then(|| Footer::new(self, &content));
         let (sidebar, split) = if matches!(kind, Kind::Pages | Kind::Assistant) {
             let sidebar = self.sidebar(search.as_deref(), kind == Kind::Assistant);
             let split = split_controller(mtm, &sidebar.view, &content, size);
@@ -446,7 +456,10 @@ impl FormHost {
             window.setContentView(Some(&content));
             (None, None)
         };
-        window.setExcludedFromWindowsMenu(matches!(kind, Kind::Pages | Kind::Assistant));
+        window.setExcludedFromWindowsMenu(matches!(
+            kind,
+            Kind::Pages | Kind::Assistant | Kind::Brief
+        ));
         window.setContentMinSize(least);
         window.setContentSize(size);
         self.ivars().root.replace(Some(Rc::new(Root {

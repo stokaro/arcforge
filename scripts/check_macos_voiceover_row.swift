@@ -13,10 +13,10 @@
 // last phrase through its AppleScript interface (`content of last phrase`).
 // The AppleScript route works only after VoiceOver's "Allow VoiceOver to be controlled with
 // AppleScript" setting is on, which a runner can set only with SIP disabled;
-// the report records every failure as it happened. The tool never performs
-// an AX action and stops VoiceOver before it exits.
+// the report records every failure as it happened. The packaged checks may raise the app window and focus the
+// control without activating it. The tool stops VoiceOver before it exits.
 //
-// Usage: check_macos_voiceover_row ARCFORGE ARCHIVE OUTPUT.json
+// Usage: check_macos_voiceover_row ARCFORGE ARCHIVE|--unpacker-link|--new-archive OUTPUT.json
 
 import AppKit
 import ApplicationServices
@@ -357,14 +357,16 @@ final class NativeOutline: NSObject, NSOutlineViewDataSource, NSOutlineViewDeleg
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(searching ? search : outline)
         app.activate(ignoringOtherApps: true)
-        app.run()
+        // NSOutlineView holds weak references to both its delegate and data source.
+        withExtendedLifetime(self) { app.run() }
         exit(0)
     }
 }
 
 let environment = ProcessInfo.processInfo.environment
 if environment["GITHUB_ACTIONS"] == "true", CommandLine.arguments.dropFirst().first == "--native-outline" {
-    NativeOutline().run(searching: CommandLine.arguments.last == "search")
+    let native = NativeOutline()
+    native.run(searching: CommandLine.arguments.last == "search")
 }
 guard environment["GITHUB_ACTIONS"] == "true", environment["RUNNER_ENVIRONMENT"] == "github-hosted",
       CommandLine.arguments.count == 4 else {
@@ -387,7 +389,8 @@ func note(_ what: String, _ detail: Any) {
 let application = Process()
 application.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
 let bundlePath = URL(fileURLWithPath: CommandLine.arguments[1]).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path
-application.arguments = [CommandLine.arguments[2]]
+let productCheck = ["--unpacker-link", "--new-archive"].contains(CommandLine.arguments[2])
+application.arguments = productCheck ? [] : [CommandLine.arguments[2]]
 let settings = output.deletingLastPathComponent().appendingPathComponent("voiceover-settings", isDirectory: true)
 try? FileManager.default.createDirectory(at: settings, withIntermediateDirectories: true)
 application.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": settings.path]) { _, new in new }
@@ -428,10 +431,125 @@ func send(_ code: CGKeyCode, _ flags: CGEventFlags, extra: CGEventFlags = []) {
     }
     pause(0.1)
 }
+
+// Observe a single control from the same package as the screenshot job.
+// VO-Shift-F5 moves VoiceOver to the pointer without activating the link.
+func readPackagedControl(_ app: AXUIElement, link: Bool) {
+    report["source_commit"] = environment["GITHUB_SHA"]
+    let target = link ? "ArcForge creates ZIP files. Pro opens RAR and 7z. View in App Store" : "More Options"
+    let role = link ? "AXLink" : "AXButton"
+    func foreground() -> Bool {
+        application.isRunning && NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier
+    }
+    func bringForward() -> Bool {
+        let deadline = Date().addingTimeInterval(45)
+        while application.isRunning && Date() < deadline {
+            if let window = (attribute(app, "AXWindows") as? [AXUIElement])?.first {
+                if foreground() && mainWindow(app) != nil { return true }
+                NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+                AXUIElementSetAttributeValue(app, "AXFrontmost" as CFString, kCFBooleanTrue)
+                AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+            }
+            pause(0.25)
+        }
+        return false
+    }
+    guard bringForward() else {
+        problems.append("The packaged window did not become active before VoiceOver started.")
+        return
+    }
+    let starter = "/System/Library/CoreServices/VoiceOver.app/Contents/MacOS/VoiceOverStarter"
+    let started = run(starter, [], timeout: 15)
+    note("VoiceOverStarter", ["status": started.0, "output": started.1])
+    pause(4)
+    guard lastPhrase().0 == 0 else {
+        problems.append("VoiceOver did not make its last phrase available.")
+        return
+    }
+    guard bringForward() else {
+        problems.append("The packaged app was not frontmost.")
+        return
+    }
+    if !link { send(45, .maskCommand) } // Command-N
+    let deadline = Date().addingTimeInterval(15)
+    var matches: [AXUIElement] = []
+    while Date() < deadline {
+        let windows = attribute(app, "AXWindows") as? [AXUIElement] ?? []
+        // A sheet may be listed both as a window and as a child of its owner.
+        for window in windows {
+            let sheets = attribute(window, "AXSheets") as? [AXUIElement] ?? []
+            for root in [window] + sheets {
+                for node in tree(root) where string(node, "AXRole") == role
+                    && (name(node) ?? string(node, "AXValue")) == target
+                    && !matches.contains(where: { CFEqual($0, node) }) {
+                    matches.append(node)
+                }
+            }
+        }
+        if !matches.isEmpty { break }
+        pause(0.25)
+    }
+    report["role"] = role
+    report["count"] = matches.count
+    guard matches.count == 1, let box = frame(matches[0]), !box.isEmpty, foreground() else {
+        problems.append("Expected one visible \(role) named \(target).")
+        return
+    }
+    spoken.start()
+    pause(1)
+    let center = CGPoint(x: box.midX, y: box.midY)
+    report["frame"] = describeFrame(matches[0])
+    CGWarpMouseCursorPosition(center)
+    CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: center, mouseButton: .left)?
+        .post(tap: .cghidEventTap)
+    pause(0.6)
+    report["under"] = elementsAt(center, in: app)
+    _ = spoken.take()
+    guard foreground() else {
+        problems.append("Lost the packaged window before the VoiceOver command.")
+        return
+    }
+    let voShift: CGEventFlags = [.maskControl, .maskAlternate, .maskShift]
+    let words = link ? ["arcforge creates zip files", "pro opens rar", "7z", "view in app store", "link"] : ["more options", "button"]
+    let listen: TimeInterval = link ? 9 : 4
+    send(96, voShift, extra: .maskSecondaryFn)
+    pause(listen)
+    phrases = spoken.take().map { $0.phrase }
+    func heardName() -> Bool { phrases.joined(separator: " ").lowercased().contains(words[0]) }
+    // A native toolbar can keep the VoiceOver cursor even after the pointer
+    // moves. Try keyboard focus only if the reader never spoke the name.
+    if !heardName() && foreground() {
+        note("pointer", ["speech": phrases, "cursor": voiceOverCursor()])
+        phrases.removeAll()
+        let result = AXUIElementSetAttributeValue(matches[0], kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        report["focus_result"] = result.rawValue
+        pause(listen)
+        report["keyboard_focus"] = focusDescription(app)
+        phrases += spoken.take().map { $0.phrase }
+        if !heardName() && foreground() {
+            send(118, voShift, extra: .maskSecondaryFn)
+            pause(listen)
+            phrases += spoken.take().map { $0.phrase }
+        }
+    }
+    report["cursor"] = voiceOverCursor()
+    let speech = phrases.joined(separator: " ").lowercased()
+    let missing = words.filter { !speech.contains($0) }
+    if !missing.isEmpty { problems.append("Missing from speech: \(missing)") }
+    if speech.components(separatedBy: words[0]).count > 2 {
+        problems.append("The reader repeated the control name.")
+    }
+    spokeRow = problems.isEmpty
+}
+
 main: do {
     try application.run()
     let app = AXUIElementCreateApplication(application.processIdentifier)
     AXUIElementSetMessagingTimeout(app, 0.8)
+    if productCheck {
+        readPackagedControl(app, link: CommandLine.arguments[2] == "--unpacker-link")
+        break main
+    }
     let deadline = Date().addingTimeInterval(20)
     while Date() < deadline && rowLabels(app).count < 2 { pause(0.2) }
     note("archive rows", rowLabels(app))
@@ -1560,7 +1678,7 @@ report["status"] = spokeRow ? "spoken" : "unverified"
 report["problems"] = problems
 let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
 try data.write(to: output)
-print("VoiceOver row speech: \(report["status"]!)")
+print("VoiceOver speech: \(report["status"]!)")
 if !problems.isEmpty {
     fputs(problems.joined(separator: "\n") + "\n", stderr)
     exit(1)

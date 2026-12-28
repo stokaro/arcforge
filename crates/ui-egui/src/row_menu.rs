@@ -491,8 +491,14 @@ impl ArchiveWorkspace {
                     self.context_menu = Some(pending);
                     return None;
                 }
-                pending.menu.entries = target
-                    .entries(self.desktop_menus_with_text_history(pending.return_focus.is_some()));
+                // Freeze the entire bar so a command chosen after switching
+                // headings still indexes the same generation and editor.
+                let menus = self.desktop_menus_with_text_history(pending.return_focus.is_some());
+                pending.menu.entries = if self.caption.headings.len() > 1 {
+                    menus
+                } else {
+                    target.entries(menus)
+                };
                 pending.generation = self.generation;
             }
             self.refresh_open_with(&mut pending.menu);
@@ -576,6 +582,23 @@ impl ArchiveWorkspace {
         let Some(pending) = self.context_menu.take() else {
             return;
         };
+        #[cfg(any(windows, test))]
+        if pending.desktop_target.is_some() {
+            // TrackPopupMenuEx can consume the release of the key which
+            // opened it. Otherwise the next Down looks like auto-repeat.
+            context.input_mut(|input| {
+                for key in [egui::Key::ArrowDown, egui::Key::Enter, egui::Key::Space] {
+                    input.keys_down.remove(&key);
+                }
+            });
+            context.memory_mut(|memory| {
+                if let Some(id) = memory.focused()
+                    && self.menu_headings.contains(&id)
+                {
+                    memory.surrender_focus(id);
+                }
+            });
+        }
         if pending.generation != self.generation {
             return;
         }
@@ -764,6 +787,27 @@ impl ArchiveWorkspace {
         if policy_menu(&self.drawn_menu) {
             self.drawn_menu = None;
         }
+    }
+
+    #[cfg(any(windows, test))]
+    pub fn windows_menu_heading(&self) -> Option<(usize, &[egui::Rect])> {
+        let pending = self.context_menu.as_ref()?;
+        let DesktopMenuTarget::Heading(index) = pending.desktop_target? else {
+            return None;
+        };
+        (pending.shown && self.caption.headings.len() > 1)
+            .then_some((index, self.caption.headings.as_slice()))
+    }
+
+    #[cfg(any(windows, test))]
+    pub fn set_windows_open_heading(&mut self, active: Option<usize>) {
+        self.caption.active = if self.caption.headings.len() == 1 {
+            self.context_menu.as_ref().and_then(|pending| {
+                (pending.shown && pending.desktop_target.is_some()).then_some(0)
+            })
+        } else {
+            active
+        };
     }
 
     #[cfg(any(windows, test))]

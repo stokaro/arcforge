@@ -15,7 +15,7 @@ To look up a command by what it does, use **Help > Find a Command…** on Window
 
 Some titles change with the state: Show Toolbar and Hide Toolbar, or Show Inspector and Hide Inspector. The tables show them as a new window without an archive has them. On Windows and Linux, **File > Move Archive To** also lists Documents, Desktop, Downloads and the folders you added to Files. [Why the shortcuts are what they are](reference/betterzip-6.md#settings-activity-and-find-a-command) records where they differ from Finder, File Explorer or BetterZip.
 
-The macOS build that GitHub publishes is the [free edition](install-macos.md#what-the-free-edition-leaves-out). It has no Rename…, Update from Disk, presets or Select by Filter…, so its menus do not have those lines of the first table.
+The tables show ArcForge Ultimate. On macOS the menus have only the commands of the [level that you have](levels.md), and they change with it while ArcForge runs. **ArcForge Pro and Ultimate…** is there in an app that has a store, so not in the build that GitHub publishes, which has the free level.
 
 ## macOS
 
@@ -30,6 +30,7 @@ and **Eject**, and with **Stop Reading** while a program waits for a file. See
 | --- | --- | --- |
 | ArcForge | About ArcForge |  |
 | ArcForge | Settings… | Command-Comma |
+| ArcForge | ArcForge Pro and Ultimate… |  |
 | ArcForge | Install Command-Line Tool… |  |
 | ArcForge | Remove Command-Line Tool… |  |
 | ArcForge | Install Spotlight Importer… |  |

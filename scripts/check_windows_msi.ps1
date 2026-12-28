@@ -1722,7 +1722,7 @@ Invoke-Check 'open-archive-through-registration' {
     Invoke-ExplorerAction $Sample 'Compress with ArcForge'
     $compressionDialog = Wait-Window $process.Id {
         $_[2] -eq '#32770' -and $_[3] -eq 'New archive' -and
-            @(Get-WindowTextSample $_[0] | Where-Object { $_ -like '*What goes into the archive?*' }).Count -gt 0
+            @(Get-WindowTextSample $_[0] | Where-Object { $_ -like '*More options*' }).Count -gt 0
     } 30
     Assert ($null -ne $compressionDialog) 'The Explorer Compress action did not start New Archive with the selected file.'
     Save-Capture $compressionDialog[0] '05e-explorer-compress' 'File Explorer opened New Archive with one selected file' -Fit

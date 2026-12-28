@@ -201,8 +201,23 @@ pub(super) fn capture(
                         && (last_phase == "momentum-ended" || gesture_number == count)
                     {
                         edge_capture = None;
-                        let pixels =
+                        let mut pixels =
                             capture_mac_window(helper, &directory, name, pid, Some(window), None);
+                        // WindowServer can briefly decline the image just after
+                        // presentation. Keep the failed attempt and ask once
+                        // more for the same window, without replaying input.
+                        if retry_image(&pixels, window) {
+                            report[format!("{name}-first-attempt")] = pixels;
+                            std::thread::sleep(Duration::from_millis(250));
+                            pixels = capture_mac_window(
+                                helper,
+                                &directory,
+                                &format!("{name}-retry"),
+                                pid,
+                                Some(window),
+                                None,
+                            );
+                        }
                         if pixels["status"] != "captured" || pixels["window_id"] != window {
                             return Err(format!(
                                 "native scroll window screenshot {name} was unavailable: {pixels}"
@@ -267,6 +282,13 @@ pub(super) fn capture(
     }
     evidence["outline_scroll"] = report;
     outcome
+}
+
+fn retry_image(capture: &Value, window: u32) -> bool {
+    capture["status"] == "unavailable"
+        && capture["reason"] == "screencapture did not produce a PNG"
+        && capture["exit_code"] == 1
+        && capture["window_id"] == window
 }
 
 type Step = (&'static str, i32, Position);
@@ -523,7 +545,31 @@ fn verify_frame(
 
 #[cfg(test)]
 mod tests {
-    use super::{Position, STEPS, gestures, json, verify_frame};
+    use super::{Position, STEPS, gestures, json, retry_image, verify_frame};
+
+    #[test]
+    fn only_a_failed_screenshot_of_the_observed_window_can_repeat() {
+        let missing = json!({
+            "status": "unavailable",
+            "reason": "screencapture did not produce a PNG",
+            "exit_code": 1,
+            "window_id": 332,
+        });
+        assert!(retry_image(&missing, 332));
+        assert!(!retry_image(&missing, 334));
+        assert!(!retry_image(
+            &json!({"status": "captured", "window_id": 332}),
+            332
+        ));
+        assert!(!retry_image(
+            &json!({"status": "blocked", "window_id": 332}),
+            332
+        ));
+        assert!(!retry_image(
+            &json!({"status": "unavailable", "window_id": 332}),
+            332
+        ));
+    }
 
     #[test]
     fn a_late_event_repeats_only_the_gesture_it_belongs_to() {

@@ -46,7 +46,7 @@ func toggle(in root: AXUIElement) -> AXUIElement? {
         let names = labels(element) + [attribute(element, "AXValue") as? String ?? ""]
         return names.contains { value in
             let normalized = value.lowercased().filter(\.isLetter)
-            return normalized.hasSuffix("reducemotion")
+            return normalized.hasSuffix(contrast ? "increasecontrast" : "reducemotion")
         }
     }
     if let named = nodes.first(where: { isToggle($0) && describesToggle($0) }) {
@@ -97,19 +97,25 @@ func click(_ control: AXUIElement, in application: NSRunningApplication) -> Bool
 let environment = ProcessInfo.processInfo.environment
 guard environment["GITHUB_ACTIONS"] == "true",
       environment["RUNNER_ENVIRONMENT"] == "github-hosted",
-      CommandLine.arguments.count == 2 else {
+      CommandLine.arguments.count == 2 || (CommandLine.arguments.count == 3 && CommandLine.arguments[2] == "--contrast") else {
     throw MotionError(description: "Run only in an isolated GitHub-hosted desktop session.")
 }
 let workspace = NSWorkspace.shared
+// Keep the original one-argument form for the Reduce Motion replay.
+let contrast = CommandLine.arguments.count == 3
+let setting = contrast ? "Increase Contrast" : "Reduce Motion"
+func currentValue() -> Bool {
+    contrast ? workspace.accessibilityDisplayShouldIncreaseContrast : workspace.accessibilityDisplayShouldReduceMotion
+}
 let argument = CommandLine.arguments[1]
 if argument == "read" {
-    print(workspace.accessibilityDisplayShouldReduceMotion)
+    print(currentValue())
     exit(EXIT_SUCCESS)
 }
 guard let requested = Bool(argument), AXIsProcessTrusted() else {
     throw MotionError(description: "Set true or false from a process with Accessibility access.")
 }
-if workspace.accessibilityDisplayShouldReduceMotion == requested {
+if currentValue() == requested {
     print(requested)
     exit(EXIT_SUCCESS)
 }
@@ -117,7 +123,7 @@ if workspace.accessibilityDisplayShouldReduceMotion == requested {
 let settingsBundle = "com.apple.systempreferences"
 // Display contains this setting on older releases. Newer releases also expose
 // a distinct Motion pane under Accessibility.
-for anchor in ["Display", "Motion"] {
+for anchor in (contrast ? ["Display"] : ["Display", "Motion"]) {
     let url = URL(string: "x-apple.systempreferences:com.apple.Accessibility-Settings.extension?\(anchor)")!
     guard workspace.open(url) else { continue }
     let result: (AXUIElement, NSRunningApplication)? = poll(for: 9) {
@@ -130,7 +136,7 @@ for anchor in ["Display", "Motion"] {
     }
     if let (control, settings) = result {
         let matches: () -> Bool = {
-            workspace.accessibilityDisplayShouldReduceMotion == requested
+            currentValue() == requested
                 || (attribute(control, "AXValue") as? NSNumber)?.boolValue == requested
         }
         let status = AXUIElementPerformAction(control, kAXPressAction as CFString)
@@ -139,7 +145,7 @@ for anchor in ["Display", "Motion"] {
             observed = poll(for: 8, { matches() ? true : nil }) == true
         }
         guard observed else {
-            throw MotionError(description: "The Reduce Motion switch did not change to \(requested) after AXPress (\(status.rawValue)) and pointer input.")
+            throw MotionError(description: "The \(setting) switch did not change to \(requested) after AXPress (\(status.rawValue)) and pointer input.")
         }
         // The workflow checks the effective value from a fresh process.
         settings.hide()
@@ -157,4 +163,4 @@ for anchor in ["Display", "Motion"] {
         print("Settings after \(anchor) request: \(controls.prefix(120).joined(separator: "\n"))")
     }
 }
-throw MotionError(description: "Reduce Motion did not appear in the Accessibility Display or Motion pane.")
+throw MotionError(description: "\(setting) did not appear in the Accessibility Display or Motion pane.")

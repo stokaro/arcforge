@@ -68,7 +68,7 @@ end.
 
 ArcForge ships in four macOS editions ([distribution decision](../../docs/decisions/macos-distribution.md),
 [build variants](../../docs/decisions/build-variants.md)): ArcForge in the Mac
-App Store (paid, sandboxed), ArcForge Unpacker Free in the Mac App Store
+App Store (paid, sandboxed), ArcForge Unpacker in the Mac App Store
 (sandboxed, ZIP and TAR.GZ only), the paid direct download (Developer ID,
 notarized, not sandboxed), and the free GitHub build (ad hoc, not notarized).
 
@@ -650,7 +650,7 @@ capability state truthful:
 2. App Store editions, macOS 27 and later: the same module, mounted with
    `FSClient.mountSingleVolume` and `com.apple.developer.fskit.mount`, into
    `/Volumes`. On macOS 26 the command is shown as unavailable with the reason.
-   ArcForge Unpacker Free offers it for ZIP and TAR.GZ, its two formats.
+   ArcForge Unpacker offers it for ZIP and TAR.GZ, its two formats.
 3. Free GitHub build: no volume. The command is shown as unavailable with the
    reason, and ArcForge's own browser and extraction stay the way to look
    inside an archive.

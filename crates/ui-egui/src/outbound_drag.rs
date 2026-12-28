@@ -433,7 +433,7 @@ impl ArchiveWorkspace {
 
     pub(crate) fn can_begin_archive_drag(&self) -> bool {
         self.native_archive_drag_attached
-            && self.has(arcforge_core::EditionFeature::Editing)
+            && !self.is_unpacker()
             && self.workspace_idle()
             && !self.source_changed
             && !self.blocks_selection

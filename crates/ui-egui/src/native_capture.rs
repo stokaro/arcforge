@@ -145,6 +145,7 @@ pub enum Scene {
     MoveDrag,
     MovedEntries,
     NewFolder,
+    ExtractSimple,
     ExtractOptions,
     ExtractConflicts,
     ExtractProgress,
@@ -215,6 +216,7 @@ pub enum Scene {
     AddStaged,
     /// The pages of New Archive in front of the demo archive with a staged
     /// edit (#1124): a file, a folder and a folder with links as a ZIP.
+    NewArchiveSimple,
     NewArchiveFiles,
     NewArchivePurpose,
     NewArchiveCompression,
@@ -467,6 +469,8 @@ impl Scene {
         Self::MoveDrag,
         Self::MovedEntries,
         Self::NewFolder,
+        #[cfg(not(windows))]
+        Self::ExtractSimple,
         Self::ExtractOptions,
         Self::ExtractConflicts,
         Self::ExtractProgress,
@@ -509,6 +513,7 @@ impl Scene {
         Self::AddPickedReview,
         #[cfg(any(windows, target_os = "linux"))]
         Self::AddStaged,
+        Self::NewArchiveSimple,
         Self::NewArchiveFiles,
         Self::NewArchivePurpose,
         Self::NewArchiveCompression,
@@ -663,6 +668,7 @@ impl Scene {
             Self::MoveDrag => "32-move-drag",
             Self::MovedEntries => "33-moved-entries",
             Self::NewFolder => "34-new-folder",
+            Self::ExtractSimple => "193-extract-simple",
             Self::ExtractOptions => "35-extract-options",
             Self::ExtractConflicts => "36-extract-conflicts",
             Self::ExtractProgress => "112-extract-progress",
@@ -736,6 +742,7 @@ impl Scene {
             Self::AddPicker => "52-add-picker",
             Self::AddPickedReview => "53-add-picked-review",
             Self::AddStaged => "54-add-staged",
+            Self::NewArchiveSimple => "192-new-archive-simple",
             Self::NewArchiveFiles => "172-new-archive-files",
             Self::NewArchivePurpose => "173-new-archive-purpose",
             Self::NewArchiveCompression => "174-new-archive-compression",
@@ -1471,6 +1478,7 @@ pub struct ReadyExtraction {
     pub folders: &'static str,
     /// `editing` for the options, `conflicts` for the list.
     pub state: &'static str,
+    pub expanded: bool,
     /// The blocked output paths, sorted.
     pub conflicts: Vec<String>,
     /// `PATH=CHOICE` for each row with a choice, sorted.
@@ -2325,7 +2333,7 @@ impl ArchiveWorkspace {
             Scene::ExtractWritingProgress | Scene::Operations => {
                 return self.prepare_operations_capture(scene, context);
             }
-            Scene::ExtractOptions | Scene::ExtractConflicts => {
+            Scene::ExtractSimple | Scene::ExtractOptions | Scene::ExtractConflicts => {
                 return self.prepare_extraction_capture(scene, context);
             }
             Scene::Cp850Fallback => {
@@ -4548,7 +4556,7 @@ impl ArchiveWorkspace {
             .clone()
             .ok_or("extraction capture lost its archive")?;
         let folder = extraction_capture_folder(document.source.path())?;
-        if scene == Scene::ExtractOptions {
+        if matches!(scene, Scene::ExtractSimple | Scene::ExtractOptions) {
             if !self.extraction.open && self.inline_rename.is_some() {
                 self.finish_inline_rename(context, false);
                 return Ok(None);
@@ -4569,6 +4577,10 @@ impl ArchiveWorkspace {
                     return Ok(None);
                 }
                 self.review_extraction_parent(ExtractionScope::Selected, folder, false);
+                return Ok(None);
+            }
+            if scene == Scene::ExtractOptions && !self.extraction.expanded {
+                self.extraction.expanded = true;
                 return Ok(None);
             }
             if !matches!(self.extraction.state, ExtractionState::Editing) {
@@ -4601,7 +4613,8 @@ impl ArchiveWorkspace {
                 }
             }
         }
-        let native_sheet = (scene == Scene::ExtractOptions && self.native_extraction_form_attached)
+        let native_sheet = (matches!(scene, Scene::ExtractSimple | Scene::ExtractOptions)
+            && self.native_extraction_form_attached)
             || (scene == Scene::ExtractConflicts && self.native_extraction_conflicts_attached);
         if !native_sheet && !self.extraction_sheet_settled(context) {
             return Ok(None);
@@ -4641,6 +4654,7 @@ impl ArchiveWorkspace {
             state,
             conflicts,
             chosen,
+            expanded: self.extraction.expanded,
             nothing_written: extraction_capture_untouched(&self.extraction.parent()),
             status: self.status.clone(),
             error: self.error.clone(),

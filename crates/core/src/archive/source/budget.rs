@@ -11,7 +11,7 @@
 //! [`MetadataCharge`]): a layer that did not open retains none.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -89,6 +89,8 @@ struct BudgetState {
     /// Handles of files beside the archive held open, and the handles
     /// reopened from them.
     file_handles: Arc<AtomicUsize>,
+    /// A file beside the archive was wanted, and its folder may not be read.
+    folder_refused: AtomicBool,
 }
 
 /// Metadata charged for a layer that is still being opened, given back
@@ -164,6 +166,7 @@ impl TraversalBudget {
                 temp: AtomicU64::new(0),
                 peak_temp: AtomicU64::new(0),
                 file_handles: Arc::default(),
+                folder_refused: AtomicBool::new(false),
             }),
             beside: None,
         }
@@ -195,6 +198,7 @@ impl TraversalBudget {
                 temp: AtomicU64::new(0),
                 peak_temp: AtomicU64::new(0),
                 file_handles: Arc::clone(&self.state.file_handles),
+                folder_refused: AtomicBool::new(false),
             }),
             beside: None,
         }
@@ -252,6 +256,16 @@ impl TraversalBudget {
         max: usize,
     ) -> Result<super::sidecar::HandleSlot, ArchiveError> {
         super::sidecar::HandleSlot::take(&self.state.file_handles, max)
+    }
+
+    /// Record that a file beside the archive was wanted from a folder that
+    /// may not be read.
+    pub(in crate::archive) fn note_refused_folder(&self) {
+        self.state.folder_refused.store(true, Ordering::Release);
+    }
+
+    pub(in crate::archive) fn folder_refused(&self) -> bool {
+        self.state.folder_refused.load(Ordering::Acquire)
     }
 
     pub fn limits(&self) -> &TraversalLimits {

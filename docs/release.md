@@ -5,7 +5,7 @@ ArcForge builds portable development archives for six primary native targets. Or
 ## macOS distribution channels
 
 The [owner's distribution decision](decisions/macos-distribution.md) has four
-macOS products: ArcForge and ArcForge Unpacker Free in the Mac App Store, the
+macOS products: ArcForge and ArcForge Unpacker in the Mac App Store, the
 paid direct download from the owner's site and the free GitHub build. The free
 build is the ad hoc signed artifact of the CI run, packaged as the
 [free variant](#free-variant). The release workflow signs both macOS targets of
@@ -19,7 +19,7 @@ The universal bundle uses the same edition as its two per-architecture inputs.
 The Mac App Store products are separate, explicitly selected build variants under
 [#571](https://github.com/stokaro/arcforge/issues/571): the
 [App Store variant](#app-store-variant) and the
-[Unpacker Free variant](#unpacker-free-variant). App Sandbox, store-only
+[Unpacker variant](#unpacker-variant). App Sandbox, store-only
 file-access changes and feature restrictions must not affect ordinary builds.
 The development packager builds ad hoc Store bundles. Signed submission packaging is tracked in [#636](https://github.com/stokaro/arcforge/issues/636).
 That flavor's Quick Look extension must carry no temporary exception and
@@ -52,7 +52,7 @@ cargo xtask verify-package --target x86_64-unknown-linux-gnu
 
 Packaging always uses the release profile. Each archive has one root directory named `arcforge-{version}-{target}`. Direct packages contain the GUI and CLI in the manifest's locations (Windows archives also carry the Explorer preview handler `arcforge_preview.dll` beside them, unregistered there, checked for its PE machine and COM exports, and `arcforge-sfx.exe`, the console program ArcForge copies into each [self-extracting 7z](sevenz.md#self-extracting-archives-for-windows) it creates. The Arm64 package also includes `arcforge-sfx-x64.exe` from the `x86_64-pc-windows-msvc` target. Install the Rust standard library for that target and the x64 MSVC tools on the Arm64 builder. The packager builds each extraction program in its own Cargo invocation to isolate its features and checks its PE machine, console subsystem and static runtime; the release check runs it bare and expects it to refuse with exit code 2), development documentation, licenses, dependency inventory, and `BUILD-INFO.json`. That metadata records the product, the [build variant and intended distribution channel](decisions/build-variants.md#what-keeps-the-variants-apart), the version, target, source commit, dirty-tree state, and target-manifest hash. The macOS application bundle retains its notices when moved away from the surrounding directory.
 
-For macOS, select Xcode 26 or newer before packaging. The macOS CI jobs select Xcode 26.3 on GitHub's macOS 15 Apple silicon runner. The x86_64 job runs there too: it cross-compiles with the Apple silicon Rust toolchain and runs its x86_64 tests, packaged executables, native command verification and captures under Rosetta 2. Its native evidence records the Apple silicon host and `"translation": "rosetta-2"`; the release gate accepts that pair only for x86_64 macOS. The tests do not run on Intel hardware: the Intel runners had reached the job's 90-minute limit, an x86_64 toolchain under Rosetta was slower still, and Intel Macs are near the end of macOS support. The packaged x86_64 code does run on an Intel Mac, on main, in the check of the [universal bundle](#universal-macos-bundle). The packaged GUI's Mach-O header must record a macOS SDK version of at least 26, so AppKit can draw its current toolbar on supported systems. The deployment target is independent of the linked SDK: the packager builds with `MACOSX_DEPLOYMENT_TARGET` set to the manifest's `minimum_macos`, 11.0, and the packager and the release gate require every macOS executable, the Quick Look extension's included, to record exactly that version (the Shortcuts extension, which needs macOS 15, records 15.0 instead; see [Shortcuts actions](#shortcuts-actions)) and to load only libraries from macOS's own locations (`/usr/lib`, `/System/Library`). Both Info.plist files publish it as `LSMinimumSystemVersion`. The [disk image decision](decisions/macos-dmg.md#minimum-macos) records why 11.0 is the real minimum. [Apple's AppKit toolbar guidance](https://developer.apple.com/videos/play/wwdc2025/310/)
+For macOS, select Xcode 26 or newer before packaging. The macOS CI jobs select Xcode 26.3 on GitHub's macOS 15 Apple silicon runner. The x86_64 job runs there too: it cross-compiles with the Apple silicon Rust toolchain and runs its x86_64 tests, packaged executables, native command verification and captures under Rosetta 2. Its native evidence records the Apple silicon host and `"translation": "rosetta-2"`; the release gate accepts that pair only for x86_64 macOS. The tests do not run on Intel hardware: the Intel runners had reached the job's 90-minute limit, an x86_64 toolchain under Rosetta was slower still, and Intel Macs are near the end of macOS support. The packaged x86_64 code does run on an Intel Mac, on main, in the check of the [universal bundle](#universal-macos-bundle). The packaged GUI's Mach-O header must record a macOS SDK version of at least 26, so AppKit can draw its current toolbar on supported systems. The deployment target is independent of the linked SDK. The packager sets `MACOSX_DEPLOYMENT_TARGET` to the product minimum. The packager and release gate check the minimum of each executable, including the Quick Look extension, and restrict load paths to the system locations `/usr/lib` and `/System/Library`. Both Info.plist files publish the minimum as `LSMinimumSystemVersion`. The default is 11.0 on both architectures. [ArcForge with StoreKit](#app-store-variant) uses 12.0. The optional [Shortcuts extension](#shortcuts-actions) in direct builds requires 15.0. The [disk image decision](decisions/macos-dmg.md#minimum-macos) records why 11.0 is the real minimum. [Apple's AppKit toolbar guidance](https://developer.apple.com/videos/play/wwdc2025/310/)
 
 ### Application identity
 
@@ -67,7 +67,7 @@ macOS bundle ID.
 
 | Platform | Starting point for the published builds |
 | --- | --- |
-| macOS | [macOS 11](decisions/macos-dmg.md#minimum-macos) on Intel or Apple silicon. The [Shortcuts extension](#shortcuts-actions) requires macOS 15. |
+| macOS | [macOS 11](decisions/macos-dmg.md#minimum-macos) on Intel or Apple silicon. The [Shortcuts extension](#shortcuts-actions) requires macOS 15. Only ArcForge with [StoreKit purchases](../crates/store-macos/README.md) needs macOS 12. ArcForge Unpacker still supports macOS 11. |
 | Windows | [Windows 10 version 1809](#windows-installer) or later on x64 or ARM64. The desktop needs OpenGL 2.0. |
 | Linux | Use glibc 2.39 or later and libgcc on x86-64 or ARM64 for the portable builds. The desktop also needs X11 or Wayland, a graphics driver, GTK 4 and libadwaita for the helper. See [file panels](development.md#linux-native-file-panels-at-runtime) and [tested desktop sessions](verification/desktop-feasibility.md) for GNOME, Plasma and Openbox. |
 
@@ -340,7 +340,15 @@ differs from the macOS bundle described here in this:
 CI packages and checks it in **App Store variant macOS ARM64** on main and
 pull requests labeled `ci-screenshots`. The native replay jobs each start
 from that verified package, with a separate Finder session and sandbox
-container for TextEdit, Open Recent, and Quick Look. Store distribution
+container for TextEdit, Open Recent, and Quick Look. The purchase replay runs
+on macOS 15 and 27 against the [Xcode test store](../crates/store-macos/test-store).
+It checks the trial deadline, both refund orders, Ask to Buy, a purchase
+on another device and offline startup with and without a purchase. It
+checks Restore Purchases on a fresh direct Ultimate purchase and on an
+[empty account](https://developer.apple.com/documentation/storekit/testing-restoring-purchases-in-xcode).
+The independent test host checks that the transaction count remains one
+and zero respectively. The [account checks](../appstore/review-notes.md)
+cover the separate sandbox and TestFlight requirements. Store distribution
 signing, packaging, and upload are tracked in #636.
 
 #### Universal App Store development candidates
@@ -375,7 +383,7 @@ signatures. The two checksum files also matched.
 | Product | Build jobs | ZIP entries | Bytes | SHA-256 of both product ZIPs |
 | --- | --- | ---: | ---: | --- |
 | ArcForge | [CI](https://github.com/stokaro/arcforge/actions/runs/49691844594/job/153067258522) · [packaging](https://github.com/stokaro/arcforge/actions/runs/49691844549/job/153067257158) | 200 | 72,657,632 | `d0c63b28c6d152c0c616f441c04dd7e1b57d1a404c82ab2e2c303911f3e1018f` |
-| Unpacker Free | [CI](https://github.com/stokaro/arcforge/actions/runs/49691844594/job/153067258436) · [packaging](https://github.com/stokaro/arcforge/actions/runs/49691844549/job/153067256762) | 196 | 47,971,653 | `6ea06331fe08bd7d83656b028a8f66bc122a3bfd11cf8bd3c4f167613b974300` |
+| Unpacker | [CI](https://github.com/stokaro/arcforge/actions/runs/49691844594/job/153067258436) · [packaging](https://github.com/stokaro/arcforge/actions/runs/49691844549/job/153067256762) | 196 | 47,971,653 | `6ea06331fe08bd7d83656b028a8f66bc122a3bfd11cf8bd3c4f167613b974300` |
 
 All four jobs checked out the clean test merge
 `b01ca857d4ea1e9fe9be93fd9cbeae6f2ccadbc3` (same tree as
@@ -390,33 +398,33 @@ in two fresh checkouts with `--target aarch64-apple-darwin` and the same
 `--variant app-store` or `--variant unpacker-free` in both. For the hosted
 jobs, verify each Actions artifact against its own digest and unpack it to
 a separate directory. These outer ZIPs differ in timestamps and, for
-Unpacker Free, entry order. In each directory, run `shasum -a 256 -c *.zip.sha256`
+Unpacker, entry order. In each directory, run `shasum -a 256 -c *.zip.sha256`
 and compare the enclosed product ZIP and sidecar with their counterparts
 using `cmp`. Each product ZIP also passed its entry CRC checks. This sample
 does not measure Intel or universal builds, distribution signatures,
 timestamp services or installer packages.
 
-### Unpacker Free variant
+### Unpacker variant
 
-`cargo xtask package --variant unpacker-free` builds ArcForge Unpacker Free
-([what it is](unpacker-free.md), [how it is built](decisions/build-variants.md#arcforge-unpacker-free))
+`cargo xtask package --variant unpacker-free` builds ArcForge Unpacker
+([what it is](unpacker.md), [how it is built](decisions/build-variants.md#arcforge-unpacker))
 into `dist-unpacker-free/`. Its root folder has the notices, the documents and
-`ArcForge Unpacker Free.app`, and nothing else:
+`ArcForge Unpacker.app`, and nothing else:
 
 - The application is the only executable. It has no CLI, inside or beside it,
   and no Quick Look extension.
 - Its Info.plist has the bundle ID `com.stokaro.arcforge.unpacker`, the name
-  ArcForge Unpacker Free, the icon `ArcForgeUnpackerFree` from
+  ArcForge Unpacker, the icon `ArcForgeUnpackerFree` from
   [`assets/brand/unpacker`](../assets/brand/unpacker), made by
   `python3 scripts/generate_app_icons.py --unpacker-only`, and the document types
   ZIP, TAR in gzip and Android packages as a viewer.
-- It is signed ad hoc with [Unpacker Free's sandbox entitlements](../release/app-store/ArcForgeUnpackerFree.entitlements).
+- It is signed ad hoc with [Unpacker's sandbox entitlements](../release/app-store/ArcForgeUnpackerFree.entitlements).
 - Packaging and `verify-package --variant unpacker-free` fail when the
   application's dependency graph or executable has code of a package or module
   it leaves out ([exclusions](../xtask/src/release/exclusions.rs)). Neither
   starts the application.
 
-The **Unpacker Free variant macOS ARM64** job packages and tests it on
+The **Unpacker variant macOS ARM64** job packages and tests it on
 pushes to main and on pull requests labeled `ci-screenshots`. Those pull
 requests also capture the packaged application's workspace and menus.
 
@@ -577,7 +585,7 @@ read-only temporary exception for `~/Library/Application Support/ArcForge`.
 executable's architectures, deployment target, system libraries and variant
 marker, and requires the three actions in the metadata; the signature check
 compares its entitlements with the committed file. The App Store variants and
-Unpacker Free have no Shortcuts extension, and signing them refuses a bundle
+Unpacker have no Shortcuts extension, and signing them refuses a bundle
 that has one ([decision](decisions/shortcuts.md)).
 
 ### Application icon
@@ -638,7 +646,7 @@ Mac App Store bundles continue to use Open With and the in-app commands.
 
 The [ArcForge brand assets](../assets/brand/README.md) supply a closed
 orange pangolin for the main application and an awake teal companion for
-ArcForge Unpacker Free. macOS uses the same bundle artwork in Finder,
+ArcForge Unpacker. macOS uses the same bundle artwork in Finder,
 the Dock and Cmd+Tab. Keep the layered Icon Composer sources, asset catalogs
 and ten ICNS representations in sync. The previous [Thaw and Crystal Clear
 captures](../screenshots/application-icon/README.md#thaw-in-finder-and-crystal-clear-while-running)
@@ -1437,7 +1445,8 @@ any host. The minimum macOS and the system libraries are checked for each
 slice, and the signed entitlements of the extension too: `codesign --verify`
 covers all slices, but `codesign --display` shows one unless it is told which.
 
-Both architectures have the minimum 11.0, so `LSMinimumSystemVersion`
+Both architectures share a product minimum (12.0 for ArcForge with
+purchases, 11.0 for the other variants), so `LSMinimumSystemVersion`
 states it for the whole bundle. The manifest is refused if the two rows
 ever differ: the bundle would then need
 `LSMinimumSystemVersionByArchitecture`, which the packager does not write.

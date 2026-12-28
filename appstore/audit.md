@@ -10,7 +10,7 @@ remain open.
 ## What was in the two development packages
 
 On December 16, 2026, the [paid app](https://github.com/stokaro/arcforge/actions/runs/49661228229/artifacts/16938455970)
-and [Unpacker Free](https://github.com/stokaro/arcforge/actions/runs/49661228229/artifacts/16937388993)
+and [Unpacker](https://github.com/stokaro/arcforge/actions/runs/49661228229/artifacts/16937388993)
 from test merge `3fe946241d6c9dd5ef27dcb9d7143db41ebded01` passed their ZIP
 checksums and `codesign --verify --deep --strict`. Both build records identify
 the clean test merge. Its Git tree matches that of [7cddcbfd0](https://github.com/stokaro/arcforge/commit/7cddcbfd0704f5a84ce7e38aed80f2f55c983e98).
@@ -20,7 +20,7 @@ The signatures were ad hoc. Repeat this inventory on the distribution build.
 | --- | ---: | ---: |
 | ArcForge | 303 / 307 | 22 |
 | Its Quick Look extension | 118 / 119 | 11 |
-| ArcForge Unpacker Free | 261 / 265 | 22 |
+| ArcForge Unpacker | 261 / 265 | 22 |
 
 The only executables found in the apps were the three above. Neither app
 included the CLI. `lipo -archs` showed arm64 and x86_64 on each executable.
@@ -72,10 +72,10 @@ need individual attention when comparing the graphs with the notices.
 
 On December 17, 2026 the same command at `0cdaf54a5` counted these normal
 packages, ARM64 / Intel: 307 / 311 for paid ArcForge, 124 / 125 for its Quick
-Look extension and 261 / 265 for ArcForge Unpacker Free. At `2cee1052b`
+Look extension and 261 / 265 for ArcForge Unpacker. At `2cee1052b`
 (#862) it counts 308 / 312 and 125 / 126: the Zstandard encoder
 `zstd-codec` 0.10.2 (Apache-2.0) is the one package added, and it is not
-in ArcForge Unpacker Free, whose counts stay 261 / 265. The licenses Cargo
+in ArcForge Unpacker, whose counts stay 261 / 265. The licenses Cargo
 records for them, apart from MIT, Apache-2.0, BSD, ISC, Zlib, Unicode and
 their alternatives, are:
 
@@ -93,6 +93,13 @@ generated the bundle notices, so a new package cannot ship without its
 license text. None of the six graphs has a network client, TLS or socket
 package: no `reqwest`, `ureq`, `hyper`, `h2`, `curl`, `native-tls`, `rustls`,
 `openssl`, `socket2`, `mio`, `tokio`, `quinn`, `tungstenite` or `sentry`.
+Graphs do not show the standard library: until December 27, 2026 both
+executables also had the local server of archives as Finder folders, which the
+store apps never started. It is compiled out now, and
+[a check](../scripts/check_mas_public_api.py) looks for the known functions,
+classes and methods that open a connection. It finds a mistake early and is no
+proof. The guarantee is the App Sandbox: neither app has the permission for the
+network, and the finished package is refused with other entitlements.
 
 Neither package contained a `.xcprivacy` file. Comparing normalized package
 and dynamic library names with [Apple's third-party SDK list](https://developer.apple.com/support/third-party-SDK-requirements/)
@@ -100,23 +107,94 @@ on December 16 found no direct name matches. Check for renamed or repackaged
 SDKs and review actual API use separately. No privacy answer follows from
 a name comparison.
 
+## App Review rules against the program
+
+Checked on December 27, 2026 against the packages of source `c176a8a69` and the
+[App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/)
+of that day. "Repaired" means in the source since then.
+
+| Rule | What the store apps do | State |
+| --- | --- | --- |
+| 2.1 Complete, no placeholders, no crash | The support and policy pages are drafts. Every store replay starts the packaged app, and the sandbox gives it no network, so it starts without one | Open: publish both pages first |
+| 2.3.1 No hidden features | The capture code is not compiled into packages. The helper mode `--archive-folder-helper` was in them and could be started by hand | Repaired: compiled out |
+| 2.3.2 Say what costs extra | The listing separates the levels, and the pictures have to say when something in them needs a purchase | Repaired in the texts. The pictures come from the signed candidate |
+| 2.3.7 No price in a name, no other products in keywords | "ArcForge Unpacker Free" had one. The keyword `unrar` is the name of a program of another company | Repaired: the app is ArcForge Unpacker, the keyword is gone |
+| 2.3.10 No other mobile platforms | Both apps open APK files and call them "Android Package" in Finder. The listings do not mention them | Small risk. If a reviewer objects, call the type "APK Package" |
+| 2.4.5 (i) Sandbox, public ways to files | App Sandbox and files that the user selects. No temporary exception | Fine |
+| 2.4.5 (ii) One bundle, nothing in shared places | The installer of the command-line tool and of the Spotlight importer was in the executable, without a command for it | Repaired: compiled out, and packaging checks it |
+| 2.4.5 (iii) Nothing starts or stays by itself | The Quick Look extension is started by macOS. ArcForge starts no other process that stays | Fine |
+| 2.4.5 (iv), 2.5.2 No downloaded code | No updater, no plugins, no programs after an operation | Fine |
+| 2.4.5 (v) No administrator | The same installer asked for one | Repaired: compiled out |
+| 2.4.5 (vi) No license screen or key | None. Purchases use StoreKit only | Fine |
+| 2.4.5 (vii) Updates from the store only | No updater | Fine |
+| 2.4.5 (viii) Runs on the current macOS, no deprecated technology | The window is drawn with OpenGL, which Apple has deprecated since macOS 10.14 and still ships | Small risk now, larger with each macOS. The replays run on macOS 15; macOS 26 and 27 have to be added |
+| 2.5.1 Public API only | Two CoreGraphics functions and eleven AppKit methods of winit were private. The window also adds controls beside its content view, a place that AppKit does not document ([why](../docs/architecture.md#macos-workspace-control-placement)) | Repaired, and [checked](../scripts/check_mas_public_api.py) on each package. The placement is a small risk |
+| 3.1.1 Purchases inside, a way to restore them, and a trial that says its terms | StoreKit 2 with non-consumable products. The trial has no price and is called "14-day Trial". Before it starts the window says how long it lasts, what ends with it, that nothing is charged by itself, and what Pro and Ultimate cost. **Restore Purchases** is in the same window | Built in [store-macos](../crates/store-macos/README.md), and tried with Apple's local test store. A sandbox account and TestFlight are open |
+| 3.1.1, 3.1.3 No other way to pay | Help opens pages on GitHub. Some pages that they lead to speak of a paid download from the website | Risk once that download can be bought: [give the store apps help pages of their own](#links-that-leave-the-store-apps) |
+| 4.1, 5.2.1 Names of others | RAR, 7z and other names stand for formats. No icon or name of another product | The review notes say that the code for RAR is open source and part of the app, and that there is no connection to its makers |
+| 4.2.3 Works on its own | Unpacker needs no other app | Fine |
+| 4.3 (a) No second bundle ID for the same app | Two apps, and the smaller one does a part of the larger one | [Risk](#two-apps-and-later-perhaps-four) |
+| 4.4 Say which extensions there are | The listing did not name the Quick Look preview | Repaired in the listing |
+| 5.1.1 (i) Privacy policy in the app too | Neither app had a link | Repaired: **Help > Privacy Policy**. The address has to be live |
+| 5.1.1 (iii), (iv) Ask only for what is needed | One folder at a time, with one sentence that says what for. Cancel is respected | Repaired for formats that [open without their other files](../docs/mac-app-store-capabilities.md#files) |
+| Quarantine attribute ([requirement](https://developer.apple.com/news/upcoming-requirements/) of February 2025) | No file of the bundle has it | Checked on each package |
+| Privacy manifest | [Required reasons](https://developer.apple.com/documentation/bundleresources/privacy-manifest-files) do not apply to macOS, the apps collect nothing, and they contain no SDK of Apple's list | None needed |
+| Accessibility labels | [Voluntary](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/overview-of-accessibility-nutrition-labels) for now | Leave them empty until each task was tried with VoiceOver |
+
+**Settings > Extracting > Leave out the download mark** lets a user extract
+programs without the mark that makes macOS check them. It is off, and it is the
+user's choice, but a reviewer can see it as a way around Gatekeeper. If that
+happens, the smallest repair is to leave this one setting out of the store apps.
+
+### Links that leave the store apps
+
+| From | To | Is there something to buy? |
+| --- | --- | --- |
+| Help > ArcForge Help | `docs/zip-browser.md` on GitHub | No |
+| Help > ArcForge Unpacker Help | `docs/unpacker.md` on GitHub | No |
+| Unpacker empty window, format alert, File and Help | ArcForge in the Mac App Store | The separate app offers purchases through StoreKit. Nothing is purchased or unlocked in Unpacker. |
+| Help > Report an Issue | A form on GitHub | No |
+| Help > Privacy Policy | [Privacy policy](privacy-policy.md) on GitHub | No |
+
+Guideline 3.1.1 allows no button or link that leads to another way to pay,
+except in the United States. When the website sells the direct download
+([#641](https://github.com/stokaro/arcforge/issues/641)), the pages that Help
+opens must not lead there in one step.
+
+### Two apps, and later perhaps four
+
+Guideline 4.3 (a) says: "Don't create multiple Bundle IDs of the same app", and
+recommends one app that offers its variations through purchases. ArcForge with
+its levels follows that. ArcForge Unpacker does a part of what the free level
+does, so a reviewer can ask why it exists. The answer for the review notes: it
+only reads, it offers no purchases, and it is for people and organizations that
+want exactly that. If Apple does not accept it, ArcForge does not depend on it:
+ArcForge is submitted and released first, and Unpacker only after that (owner,
+December 27, 2026).
+
+Separate apps for Pro and Ultimate would be the same program under two more
+bundle IDs, which is the case that the rule describes. A rejection is likely,
+and the rule says that repeated submissions of this kind can cost the developer
+account. The product page of ArcForge names Pro and Ultimate with their prices
+in any case.
+
 ## Product-page claims
 
-The table covers paid ArcForge. The [Unpacker Free guide](../docs/unpacker-free.md)
+The table covers paid ArcForge. The [Unpacker guide](../docs/unpacker.md)
 covers the separate app for unencrypted ZIP and TAR.GZ archives.
 
 | Draft claim | Current source evidence | Final-candidate check |
 | --- | --- | --- |
-| Browse and extract ZIP, 7z, TAR and RAR | [Format matrix](../docs/formats.md), [provider registry](../crates/core/src/archive/registry.rs) | Test the advertised variants after sandbox file-access changes |
-| Create ZIP, 7z, TAR and RAR | [New Archive contract](../docs/zip-browser.md#creating-an-archive), [creation UI](../crates/ui-egui/src/new_archive.rs) | Create, reopen and independently inspect representative archives |
+| Browse and extract the formats that the page names | [Format matrix](../docs/formats.md), [provider registry](../crates/core/src/archive/registry.rs) | Test the advertised variants after sandbox file-access changes |
+| Create ZIP, 7z, TAR, RAR, CAB and WIM, also in several parts | [New Archive contract](../docs/zip-browser.md#creating-an-archive), [creation UI](../crates/ui-egui/src/new_archive.rs) | Create, reopen and independently inspect representative archives |
 | Preview files and inspect properties | [Archive views](../screenshots/archive-views/README.md), [workspace](../screenshots/desktop-workspace/README.md) | Verify the actual retained preview route and temporary storage in MAS |
 | Rename, undo/redo and save a ZIP copy | [ZIP editing](../docs/zip-browser.md#staged-editing-save-and-save-as) | Exercise Save As and cancellation through native panels |
 | Open encrypted ZIP, 7z and RAR archives and protect new ones with a password | [Encryption inventory](#encryption-inventory); `cargo xtask package --variant app-store` fails unless the executable has the code of the RAR 5 and RAR 3 ciphers of `rars`, 7zAES of `sevenz-rust2`, WinZip AES and the legacy ZIP cipher, each a module only its cipher feature compiles ([check](../xtask/src/release/exclusions.rs)) | Exercise content and header encryption of each format and optional Keychain persistence |
 
 The listing does not advertise complete support for every archive variant,
-Finder extensions, external CLI installation, downloadable
-plugins, a self-updater or a translated Russian application interface. The store
-build must establish any such claim independently. Existing direct-edition
+external CLI installation, downloadable plugins, a self-updater or a translated
+Russian application interface. The store build must establish any such claim
+independently. Existing direct-edition
 functionality is not to be removed to simplify this review.
 
 ## Privacy and data flow
@@ -131,7 +209,7 @@ functionality is not to be removed to simplify this review.
 | Report an Issue | `help.rs::issue_url` includes application version, edition, OS and CPU architecture in the GitHub new-issue URL | Treat opening the URL as sending those fields to GitHub, even before the user submits a public issue |
 | Copy Diagnostics | `help.rs::diagnostics` assembles version/build/system/renderer/provider/preferences into the clipboard; implementation omits archive paths and user/computer names | Verify the exact candidate's output and that there is no automatic submission |
 | Telemetry and crash reporting | A targeted source scan of `apps/` and first-party core/UI/macOS code found no `reqwest`, `ureq`, `TcpStream`, `UdpSocket`, analytics or Sentry integration | This limited scan does not establish behavior of every dependency, OS service or future code change; finish the binary/SDK and runtime audit |
-| Support and website | [Support](support.md) offers private email at `ask@stokaro.com` and public GitHub Issues. Both proposed pages are hosted on GitHub. | Verify the contact routes and the treatment of optional support in App Privacy. |
+| Support and website | [Support](support.md) offers private email at `ask@stokaro.com` and public GitHub Issues. Both pages are hosted on GitHub. | Verify the contact routes and the treatment of optional support in App Privacy. |
 
 ### Support correspondence
 
@@ -150,11 +228,22 @@ flow, before using it for that app.
 
 In the source after [the Help change](https://github.com/stokaro/arcforge/commit/a062a2eaac025a43067c4ee3e77df455d896f242), the browser routes are
 `github.com/stokaro/arcforge/blob/<revision>/` followed by `docs/zip-browser.md`
-for paid ArcForge or `docs/unpacker-free.md` for Unpacker Free. The creation
-link in Unpacker Free goes to the same page at `#arcforge`. Release notes and
+for ArcForge or `docs/unpacker.md` for Unpacker. The empty window, relevant
+format alerts and the creation links in File and Help open the Mac App Store
+page for ArcForge (Apple ID `6844269021`). Check the live destination after
+ArcForge ships and before submitting Unpacker. Release notes and
 notices use `docs/release-notes.md` and `THIRD_PARTY_NOTICES.md` respectively.
 Issue reports open `github.com/stokaro/arcforge/issues/new` with prefilled
-text. The packages inspected above predate the change to Unpacker Free Help.
+text. The packages inspected above predate the change to Unpacker Help.
+
+### Unpacker and the ArcForge product page
+
+Under [App Review Guidelines 3.2.1(i) and 3.1.1](https://developer.apple.com/app-store/review/guidelines/),
+Unpacker provides its own archive viewer and extraction tools independently.
+The optional link opens the developer's other app on the Mac App Store. It
+offers no external payment or alternate unlock. Closing the format alert is
+the default action. Verify these surfaces in the final screenshots and check
+the destination on a Mac with the live storefront before submission.
 
 ### Proposed App Privacy answers
 
@@ -162,6 +251,9 @@ For both apps the proposal is **Data Not Collected**. The owner gives the
 answer in App Store Connect after checking the signed candidate (#640). It
 rests on these facts of the source at `0cdaf54a5`:
 
+- The purchases go through the agent of macOS for the App Store. ArcForge learns
+  on the Mac which products the Apple Account has, and sends it nowhere. Apple's
+  definition of collecting does not cover this.
 - Neither store app nor the Quick Look extension has the network client or
   server entitlement, so App Sandbox refuses their connections. No graph has a
   network, TLS or socket package (above), and there is no analytics,
@@ -202,7 +294,7 @@ Source: [Privacy manifest files](https://developer.apple.com/documentation/bundl
 Inventory of 17 December 2026 at `0cdaf54a5` (main after #858), by reading the
 code paths each product reaches. It is the input for the questionnaire and
 not a classification. The paid app and Quick Look graphs both contain `aes`,
-`cbc`, `hmac`, `pbkdf2`, `md-5`, `sha1` and `sha2`; the Unpacker Free graph
+`cbc`, `hmac`, `pbkdf2`, `md-5`, `sha1` and `sha2`; the Unpacker graph
 contains `sha2` alone of those
 ([exclusions](../xtask/src/release/exclusions.rs)). A library in a graph does
 not by itself make an operation available, so each row names the operation a
@@ -232,10 +324,10 @@ It links the same archive core but never asks for a password: an encrypted
 archive or entry is listed with a lock, or the preview says that the archive
 is encrypted. It decrypts nothing a user can reach, and it has no PDF preview.
 
-### ArcForge Unpacker Free
+### ArcForge Unpacker
 
 No cipher is compiled in. An encrypted ZIP and an encrypted PDF are refused
-([what it leaves out](../docs/unpacker-free.md#what-it-leaves-out)), and the
+([what it leaves out](../docs/unpacker.md#what-it-leaves-out)), and the
 `aes`, `cbc`, `hmac`, `pbkdf2`, `md-5` and `sha1` packages are absent from its
 graph. It uses SHA-256 for checksums and CRC-32 for integrity checks only.
 
@@ -257,7 +349,7 @@ These are facts for whoever answers in App Store Connect, not answers.
   ([Apple's overview](https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance/), read 17 December 2026).
   Archive encryption stores files securely, so the paid app's distribution in
   France needs its own answer.
-- Unpacker Free contains no encryption beyond hashing and the system's own
+- Unpacker contains no encryption beyond hashing and the system's own
   services, which is the input for its separate questionnaire.
 - The direct and GitHub editions have the same encryption as the paid app;
   distribution outside the App Store does not settle their export obligations.

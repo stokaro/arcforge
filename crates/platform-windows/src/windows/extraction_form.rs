@@ -17,7 +17,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetWindowRect, IsWindowVisible, MapDialogRect, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    GetClientRect, GetWindowRect, MapDialogRect, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
     SWP_NOZORDER, SetWindowPos,
 };
 
@@ -42,11 +42,13 @@ const POLICIES: [u16; 2] = [109, 111];
 const NOTE: u16 = 112;
 const LIMITS_TOGGLE: u16 = 113;
 const LIMITS: u16 = 114;
+const OPTIONS: u16 = 115;
+const SCOPE_LABEL: u16 = 116;
 const EDIT_LIMIT: usize = 32_767;
 const UPDATE_TIMER: usize = 1;
-const COLLAPSED_HEIGHT: u16 = 236;
-const FOOTER_Y: u16 = 214;
-const LIMITS_HEIGHT: u16 = 36;
+const FOOTER_Y: u16 = 221;
+const BOTTOM: u16 = 22;
+const COLLAPSED_HEIGHT: u16 = FOOTER_Y + BOTTOM;
 const FOOTER_BUTTONS: [(u16, u16); 2] = [(IDOK as u16, 213), (IDCANCEL as u16, 276)];
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -61,6 +63,7 @@ pub struct ExtractionPolicyControl {
 /// Display paths are strings, and the workspace retains the actual path.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ExtractionForm {
+    pub expanded: bool,
     pub revision: u64,
     pub heading: String,
     pub destination: String,
@@ -80,6 +83,7 @@ pub struct ExtractionForm {
 }
 
 pub enum ExtractionFormChange {
+    Options(bool),
     All(bool),
     NewFolder(bool),
     FolderName(String),
@@ -255,12 +259,15 @@ unsafe fn command(dialog: HWND, state: &Session<'_>, wparam: WPARAM) -> isize {
                 return 1;
             }
             if id == LIMITS_TOGGLE {
-                show_limits(dialog, checked(dialog, id));
+                size_options(dialog, &state.shown.borrow());
                 return 1;
             }
         }
 
         let change = match (id, notification) {
+            (OPTIONS, BN_CLICKED) => Some(ExtractionFormChange::Options(
+                !state.shown.borrow().expanded,
+            )),
             (SCOPE, CBN_SELCHANGE) => chosen(dialog, id).map(|choice| {
                 ExtractionFormChange::All(choice == usize::from(state.shown.borrow().selected > 0))
             }),
@@ -318,6 +325,29 @@ unsafe fn render(
     // SAFETY: All HWNDs are dialog children. Native messages copy their short
     // string inputs synchronously. Programmatic edit notifications are ignored.
     unsafe {
+        if old.is_none_or(|old| old.expanded != form.expanded) {
+            set_text(
+                dialog,
+                OPTIONS,
+                if form.expanded {
+                    "&Fewer options"
+                } else {
+                    "&More options"
+                },
+            );
+            let show = if form.expanded { SW_SHOWNA } else { SW_HIDE };
+            for id in [SCOPE_LABEL, SCOPE, FLATTEN, SKIP_EMPTY, LIMITS_TOGGLE] {
+                ShowWindow(control(dialog, id), show);
+            }
+            if !form.expanded {
+                set_checked(dialog, LIMITS_TOGGLE, false);
+            }
+        }
+        if old.is_none_or(|old| {
+            old.expanded != form.expanded || old.policies.len() != form.policies.len()
+        }) {
+            size_options(dialog, form);
+        }
         set_text(dialog, HEADING, &form.heading);
         set_text(dialog, DESTINATION, &form.destination);
         if old.is_none_or(|old| old.selected != form.selected || old.total != form.total) {
@@ -341,7 +371,11 @@ unsafe fn render(
         EnableWindow(control(dialog, SKIP_EMPTY), i32::from(!form.flatten));
         for (slot, (label, combo)) in POLICY_LABELS.into_iter().zip(POLICIES).enumerate() {
             let policy = form.policies.get(slot);
-            let show = if policy.is_some() { SW_SHOWNA } else { SW_HIDE };
+            let show = if form.expanded && policy.is_some() {
+                SW_SHOWNA
+            } else {
+                SW_HIDE
+            };
             ShowWindow(control(dialog, label), show);
             ShowWindow(control(dialog, combo), show);
             if let Some(policy) = policy {
@@ -433,91 +467,127 @@ fn set_checked(dialog: HWND, id: u16, value: bool) {
     unsafe { SendMessageW(control(dialog, id), BM_SETCHECK, checked as usize, 0) };
 }
 
-fn show_limits(dialog: HWND, expanded: bool) {
-    let limits = control(dialog, LIMITS);
-    // SAFETY: The dialog and its controls belong to this callback thread. The
-    // rectangles are the current window size and coordinates in dialog units.
+#[derive(Debug)]
+struct OptionsLayout {
+    note: u16,
+    toggle: u16,
+    limits: u16,
+    footer: u16,
+}
+
+fn options_layout(expanded: bool, policies: usize, show_limits: bool) -> OptionsLayout {
+    // All coordinates are dialog units. A platform or archive without a
+    // policy does not need a blank row for its missing pop-up.
+    let note = if expanded {
+        135 + 18 * policies.min(POLICIES.len()) as u16
+    } else {
+        84
+    };
+    let toggle = note + 34;
+    let limits = toggle + 14;
+    let footer = if !expanded {
+        note + 36
+    } else if show_limits {
+        limits + 32
+    } else {
+        toggle + 16
+    };
+    OptionsLayout {
+        note,
+        toggle,
+        limits,
+        footer,
+    }
+}
+
+fn size_options(dialog: HWND, form: &ExtractionForm) {
+    let details = form.expanded && checked(dialog, LIMITS_TOGGLE);
+    let layout = options_layout(form.expanded, form.policies.len(), details);
+    // SAFETY: All handles belong to this dialog on the callback thread.
+    // Use the template's font and absolute client height. Repeated changes
+    // must not accumulate rounding errors or move the footer into a control.
     unsafe {
-        if (IsWindowVisible(limits) != 0) == expanded {
-            return;
-        }
         let mut frame = RECT::default();
-        let mut extra = RECT {
-            bottom: i32::from(LIMITS_HEIGHT),
+        let mut client = RECT::default();
+        let mut size = RECT {
+            bottom: i32::from(layout.footer + BOTTOM),
             ..RECT::default()
         };
-        if GetWindowRect(dialog, &mut frame) == 0 || MapDialogRect(dialog, &mut extra) == 0 {
-            set_checked(dialog, LIMITS_TOGGLE, !expanded);
+        if GetWindowRect(dialog, &mut frame) == 0
+            || GetClientRect(dialog, &mut client) == 0
+            || MapDialogRect(dialog, &mut size) == 0
+        {
             return;
         }
-        let footer = FOOTER_Y + if expanded { LIMITS_HEIGHT } else { 0 };
-        for (id, x) in FOOTER_BUTTONS {
-            let mut placement = RECT {
+        let positions = [
+            (NOTE, 9, layout.note),
+            (LIMITS_TOGGLE, 9, layout.toggle),
+            (LIMITS, 19, layout.limits),
+            (OPTIONS, 9, layout.footer),
+        ]
+        .into_iter()
+        .chain(FOOTER_BUTTONS.map(|(id, x)| (id, x, layout.footer)));
+        for (id, x, y) in positions {
+            let mut area = RECT {
                 left: i32::from(x),
-                top: i32::from(footer),
+                top: i32::from(y),
                 ..RECT::default()
             };
-            if MapDialogRect(dialog, &mut placement) != 0 {
+            if MapDialogRect(dialog, &mut area) != 0 {
                 SetWindowPos(
                     control(dialog, id),
                     null_mut(),
-                    placement.left,
-                    placement.top,
+                    area.left,
+                    area.top,
                     0,
                     0,
                     SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
                 );
             }
         }
-        let delta = if expanded {
-            extra.bottom
-        } else {
-            -extra.bottom
-        };
         SetWindowPos(
             dialog,
             null_mut(),
             0,
             0,
             frame.right - frame.left,
-            frame.bottom - frame.top + delta,
+            frame.bottom - frame.top - client.bottom + size.bottom,
             SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
         );
-        ShowWindow(limits, if expanded { SW_SHOWNA } else { SW_HIDE });
+        ShowWindow(
+            control(dialog, LIMITS),
+            if details { SW_SHOWNA } else { SW_HIDE },
+        );
     }
 }
 
 fn extraction_template() -> Template {
-    let mut template = Template::new("Extract archive", [342, COLLAPSED_HEIGHT], 21);
-    for (id, rect, text, style) in [
-        (HEADING, [9, 8, 324, 13], "", SS_NOPREFIX),
-        (u16::MAX, [9, 29, 90, 12], "&Scope", 0),
-    ] {
-        template.item(0x82, id, rect, style, 0, text);
-    }
+    let mut template = Template::new("Extract archive", [342, COLLAPSED_HEIGHT], 22);
+    template.item(0x82, HEADING, [9, 8, 324, 13], SS_NOPREFIX, 0, "");
     let combo = WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST as u32;
-    template.item(0x85, SCOPE, [103, 26, 230, 110], combo, 0, "");
-    template.item(0x82, u16::MAX, [9, 49, 90, 12], 0, 0, "Destination");
+    template.item(0x82, u16::MAX, [9, 29, 90, 12], 0, 0, "Destination");
     template.item(
         0x82,
         DESTINATION,
-        [103, 49, 164, 12],
+        [103, 29, 164, 12],
         SS_NOPREFIX | SS_PATHELLIPSIS,
         0,
         "",
     );
-    template.item(0x80, CHOOSE, [271, 46, 62, 14], WS_TABSTOP, 0, "&Choose…");
-    template.item(0x82, u16::MAX, [9, 69, 90, 12], 0, 0, "&Placement");
-    template.item(0x85, PLACEMENT, [103, 66, 230, 110], combo, 0, "");
-    template.item(0x82, u16::MAX, [9, 89, 90, 12], 0, 0, "Folder &name");
+    template.item(0x80, CHOOSE, [271, 26, 62, 14], WS_TABSTOP, 0, "&Choose…");
+    template.item(0x82, u16::MAX, [9, 49, 90, 12], 0, 0, "&Placement");
+    template.item(0x85, PLACEMENT, [103, 46, 230, 110], combo, 0, "");
+    template.item(0x82, u16::MAX, [9, 69, 90, 12], 0, 0, "Folder &name");
     template.item(
         0x81,
         NAME,
-        [103, 86, 230, 14],
+        [103, 66, 230, 14],
         WS_TABSTOP | ES_AUTOHSCROLL as u32,
         WS_EX_CLIENTEDGE,
         "",
     );
+    template.item(0x82, SCOPE_LABEL, [9, 89, 90, 12], 0, 0, "&Scope");
+    template.item(0x85, SCOPE, [103, 86, 230, 110], combo, 0, "");
     let check = WS_TABSTOP | BS_AUTOCHECKBOX as u32;
     template.item(
         0x80,
@@ -551,6 +621,14 @@ fn extraction_template() -> Template {
     template.item(0x82, LIMITS, [19, 219, 314, 28], SS_NOPREFIX, 0, "");
     template.item(
         0x80,
+        OPTIONS,
+        [9, FOOTER_Y, 94, 14],
+        WS_TABSTOP,
+        0,
+        "&More options",
+    );
+    template.item(
+        0x80,
         IDOK as u16,
         [FOOTER_BUTTONS[0].1, FOOTER_Y, 57, 14],
         WS_TABSTOP | BS_DEFPUSHBUTTON as u32,
@@ -566,4 +644,25 @@ fn extraction_template() -> Template {
         "Cancel",
     );
     template
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn the_limits_and_actions_never_share_a_row() {
+        let brief = options_layout(false, 2, true);
+        assert!(brief.note > 80 && brief.footer > brief.note + 31);
+        for count in 0..=2 {
+            let plain = options_layout(true, count, false);
+            let limits = options_layout(true, count, true);
+            assert!(plain.note >= 135 + count as u16 * 18);
+            assert!(plain.toggle > plain.note + 31);
+            assert!(plain.footer > plain.toggle + 12);
+            assert!(limits.limits > limits.toggle + 12);
+            assert!(limits.footer > limits.limits + 28);
+            assert_eq!(plain.footer + 30, limits.footer);
+        }
+        assert_eq!(options_layout(true, 2, false).footer, FOOTER_Y);
+    }
 }

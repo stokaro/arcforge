@@ -679,7 +679,7 @@ mod tests {
         settings.set_default_preset(&id).unwrap();
         let presets = settings.values.clone();
         settings.set_list_every_volume(true);
-        settings.reset_owned_in(crate::BuildVariant::Free);
+        settings.reset_owned_in(crate::BuildVariant::Free.into());
         assert_eq!(settings.values, presets);
     }
 }

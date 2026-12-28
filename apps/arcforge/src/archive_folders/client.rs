@@ -205,11 +205,15 @@ fn write(input: &Input, message: &Value) -> Result<(), String> {
 
 impl Client {
     fn start() -> std::io::Result<Self> {
-        let mut child = Command::new(std::env::current_exe()?)
+        let mut command = Command::new(std::env::current_exe()?);
+        command
             .arg("--archive-folder-helper")
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()?;
+            .stdout(Stdio::piped());
+        // The helper starts tools of macOS, which get its limits.
+        #[cfg(target_os = "macos")]
+        arcforge_platform_macos::with_usual_open_files(&mut command);
+        let mut child = command.spawn()?;
         let stdout = child
             .stdout
             .take()

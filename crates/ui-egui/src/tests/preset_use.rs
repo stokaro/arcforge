@@ -534,7 +534,7 @@ fn the_free_edition_leaves_the_default_preset_alone() {
         let id = add(settings, "Tidy", tidy(folder));
         settings.set_default_preset(&id).unwrap();
     });
-    stage.workspace.edition = arcforge_core::BuildVariant::Free;
+    stage.workspace.edition = arcforge_core::BuildVariant::Free.into();
     let file = stage.folder.path().join("settings.json");
     let before = fs::read(&file).unwrap();
     for kind in [PresetKind::Create, PresetKind::Extract] {
@@ -1360,6 +1360,8 @@ fn a_transferred_7z_preset_keeps_its_rule_and_looks_up_only_a_local_reference() 
     here.workspace
         .set_native_password_prompt(Box::new(|_, _| panic!("the local store has it")));
     here.begin(LISTED);
+    assert!(here.form().brief().is_some());
+    here.send(arcforge_form::FormEvent::Detail(true));
     assert_eq!(here.state(Step::Protection), "Password, names hidden");
     assert!(!format!("{:?}", here.form()).contains("local-sentinel"));
     let archive = here.archives().join("Send-Field Notes.7z");

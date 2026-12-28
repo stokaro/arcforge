@@ -1303,7 +1303,9 @@ impl Session {
             return;
         }
         #[cfg(any(target_os = "macos", windows))]
-        if scene == Scene::ExtractOptions && extraction_form_window_ids.is_none() {
+        if matches!(scene, Scene::ExtractSimple | Scene::ExtractOptions)
+            && extraction_form_window_ids.is_none()
+        {
             context.request_repaint_after(Duration::from_millis(25));
             return;
         }
@@ -1367,7 +1369,7 @@ impl Session {
                     });
                 }
                 #[cfg(any(target_os = "macos", windows))]
-                if scene == Scene::ExtractOptions
+                if matches!(scene, Scene::ExtractSimple | Scene::ExtractOptions)
                     && let Some((sheet, parent)) = extraction_form_window_ids
                 {
                     metadata["native_extraction_form"] = json!({
@@ -1849,6 +1851,7 @@ fn scene_metadata(
             value["extraction_files"] = json!(extraction.files);
             value["extraction_folders"] = json!(extraction.folders);
             value["extraction_state"] = json!(extraction.state);
+            value["extraction_expanded"] = json!(extraction.expanded);
             value["extraction_conflicts"] = json!(extraction.conflicts);
             value["extraction_chosen"] = json!(extraction.chosen);
             value["extraction_nothing_written"] = json!(extraction.nothing_written);

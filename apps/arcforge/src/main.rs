@@ -9,6 +9,8 @@ use arcforge_ui_egui::ArchiveWorkspace;
 
 #[cfg(feature = "native-capture")]
 mod alert_replay;
+#[cfg(target_os = "macos")]
+mod app_store;
 mod applications;
 #[cfg(any(windows, target_os = "macos"))]
 mod archive_folders;
@@ -150,10 +152,13 @@ fn parse_args(args: Vec<OsString>) -> Result<Startup, &'static str> {
 }
 
 fn main() -> ExitCode {
+    // The constant comes first, so an edition without archive folders is
+    // compiled without the helper and its local server.
     #[cfg(any(windows, target_os = "macos"))]
-    if std::env::args_os()
-        .skip(1)
-        .eq([std::ffi::OsStr::new("--archive-folder-helper")])
+    if arcforge_core::BuildVariant::CURRENT.attaches_disk_images()
+        && std::env::args_os()
+            .skip(1)
+            .eq([std::ffi::OsStr::new("--archive-folder-helper")])
     {
         return archive_folders::serve();
     }
@@ -205,6 +210,15 @@ fn main() -> ExitCode {
         },
     };
 
+    #[cfg(target_os = "macos")]
+    {
+        arcforge_platform_macos::allow_many_open_files();
+        arcforge_core::archive::post_action::prepare_programs(
+            arcforge_platform_macos::with_usual_open_files,
+        );
+    }
+
+    arcforge_core::level::start();
     let settings = match arcforge_ui_egui::settings_path() {
         Ok(settings) => settings,
         Err(error) => {
@@ -243,6 +257,17 @@ fn main() -> ExitCode {
         "ArcForge",
         options,
         Box::new(move |creation| {
+            // The store answers on a thread of its own, and every window has menus.
+            let context = creation.egui_ctx.clone();
+            arcforge_core::level::on_change(move || {
+                let windows: Vec<_> =
+                    context.input(|input| input.raw.viewports.keys().copied().collect());
+                for window in windows {
+                    context.request_repaint_of(window);
+                }
+            });
+            #[cfg(target_os = "macos")]
+            arcforge_store_macos::start();
             let workspace =
                 configured_workspace(None, settings.as_deref(), &creation.egui_ctx, true);
             let root = DesktopApp {
@@ -259,7 +284,9 @@ fn main() -> ExitCode {
         }),
     );
     #[cfg(any(target_os = "macos", windows))]
-    archive_folders::shutdown();
+    if arcforge_core::BuildVariant::CURRENT.attaches_disk_images() {
+        archive_folders::shutdown();
+    }
     #[cfg(all(windows, feature = "winui"))]
     arcforge_platform_windows::winui::shutdown();
     match result {
@@ -326,6 +353,8 @@ fn configured_workspace(
     });
     #[cfg(target_os = "macos")]
     platform::install_embedded_quick_look(&mut workspace);
+    #[cfg(target_os = "macos")]
+    app_store::install(&mut workspace);
     #[cfg(target_os = "linux")]
     workspace.set_viewport_windows(std::sync::Arc::new(platform::SystemWindows));
     workspace.set_managed_windows();

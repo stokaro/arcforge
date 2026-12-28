@@ -14,6 +14,7 @@ use super::{
 };
 use crate::Result;
 
+pub(super) const SHORT_SCENE: &str = "192-new-archive-simple";
 pub(super) const FILES_SCENE: &str = "172-new-archive-files";
 pub(super) const NAME_SCENE: &str = "178-new-archive-name-taken";
 pub(super) const CREATED_SCENE: &str = "60-new-archive-created";
@@ -211,7 +212,8 @@ const PAGES: [Expected; 15] = [
 
 /// The scene shows a page of New Archive in a window of its own.
 pub(super) fn is_page(scene: &str) -> bool {
-    PAGES.iter().any(|page| page.scene == scene)
+    scene == SHORT_SCENE
+        || PAGES.iter().any(|page| page.scene == scene)
         || scene == super::workflows::COLLECTION_ARCHIVE_SCENE
 }
 
@@ -260,6 +262,33 @@ fn has_archive(value: &Value, archive: &str) -> bool {
 }
 
 pub(super) fn validate_page(value: &Value, scene: &str) -> Result<()> {
+    if scene == SHORT_SCENE {
+        let os = value["os"].as_str().unwrap_or_default();
+        let title = os_case(os, "New Archive");
+        let page = &value["new_archive_page"];
+        let texts = strings(&page["texts"]);
+        let essentials = [
+            "Name",
+            "Folder",
+            "Send it to anyone",
+            "Password",
+            "More Options",
+        ];
+        if !has_archive(value, DEMO)
+            || !has_window(value)
+            || page["step"] != title
+            || page["window_title"] != title
+            || page["steps"] != json!([[title, ""]])
+            || page["can_finish"] != true
+            || page["finish"] != "Create"
+            || !essentials
+                .iter()
+                .all(|text| texts.contains(&os_case(os, text).as_str()))
+        {
+            return Err(format!("the one-page archive form is incomplete: {page}").into());
+        }
+        return Ok(());
+    }
     let expected = PAGES
         .iter()
         .find(|page| page.scene == scene)
@@ -391,7 +420,8 @@ pub(super) fn verify_files(
         RECOVERY_SCENE | ADVANCED_SCENE => "71-rar-archive-info",
         EACH_SCENE => STREAM_SCENE,
         scene if DARK_SCENES.contains(&scene) => "88-compressed-tar-info",
-        FILES_SCENE | CREATED_SCENE | STREAM_SCENE => return reject_save_staging(directory),
+        SHORT_SCENE | CREATED_SCENE | STREAM_SCENE => return reject_save_staging(directory),
+        FILES_SCENE => SHORT_SCENE,
         _ => FILES_SCENE,
     };
     let before = read_json(&clients.join(format!("{first}.json")))?;
@@ -441,6 +471,29 @@ mod tests {
                 "can_finish": expected.can_finish,
             },
         })
+    }
+
+    #[test]
+    fn short_archive_capture_requires_one_page_and_the_way_to_the_full_form() {
+        let scene = "192-new-archive-simple";
+        for os in ["macos", "windows", "linux"] {
+            let mut ready = page(FILES_SCENE, os);
+            assert!(validate_page(&ready, scene).is_err());
+            let title = os_case(os, "New Archive");
+            let form = &mut ready["new_archive_page"];
+            form["steps"] = json!([[title, ""]]);
+            form["step"] = json!(title);
+            form["question"] = json!(title);
+            form["texts"] = json!(["Name", "Folder", "Send it to anyone", "Password"]);
+            assert!(validate_page(&ready, scene).is_err());
+            ready["new_archive_page"]["texts"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!(os_case(os, "More Options")));
+            validate_page(&ready, scene).unwrap();
+            ready["new_archive_page"]["can_finish"] = json!(false);
+            assert!(validate_page(&ready, scene).is_err());
+        }
     }
 
     #[test]

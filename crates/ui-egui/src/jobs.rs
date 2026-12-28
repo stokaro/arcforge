@@ -8,7 +8,6 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
-use arcforge_core::BuildVariant;
 use arcforge_core::access::{Access, Grant};
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveItem, ArchiveLimits, ArchivePassword,
@@ -31,6 +30,7 @@ use arcforge_core::archive::{
     validate_archive_comment,
 };
 use arcforge_core::formatted::FormattedKind;
+use arcforge_core::{Edition, Level};
 
 use super::RowKey;
 use super::columns::{AUTO_SIZE_SAMPLE_ROWS, MetadataSamples};
@@ -1582,11 +1582,9 @@ impl Task {
 
 pub(super) struct Request {
     pub ticket: Ticket,
-    /// The edition of the app that asks, which limits what the job may do
-    /// and what the document it opens can, for a test; see
-    /// [`Self::edition`].
-    #[cfg(test)]
-    pub edition: BuildVariant,
+    /// The edition of the app that asks, which limits what the job may do and which
+    /// files it opens. The job keeps it when the level changes meanwhile.
+    pub edition: Edition,
     pub order: super::columns::Order,
     pub cancel: CancellationToken,
     pub task: Task,
@@ -2529,18 +2527,6 @@ impl Worker {
     }
 }
 
-impl Request {
-    /// The edition that was compiled, outside the tests, as
-    /// `ArchiveWorkspace::edition` is.
-    #[inline(always)]
-    pub(super) fn edition(&self) -> BuildVariant {
-        #[cfg(test)]
-        return self.edition;
-        #[cfg(not(test))]
-        BuildVariant::CURRENT
-    }
-}
-
 impl Drop for Worker {
     fn drop(&mut self) {
         self.cancel();
@@ -2549,7 +2535,7 @@ impl Drop for Worker {
 
 /// What a nested open needs from its task.
 struct NestedOpen<'a> {
-    edition: BuildVariant,
+    level: Level,
     parent: &'a Arc<PreparedDocument>,
     entry: &'a arcforge_core::archive::nesting::NestedEntry,
     preferences: Option<&'a std::path::Path>,
@@ -2595,6 +2581,7 @@ fn open_nested(
     let inherited = open.parent.source.password_for_reopen();
     let mut request = arcforge_core::archive::source::OpenRequest::new(&policy, &limits, &budget);
     request.open_as = open.entry.open_as.as_deref();
+    request.level = open.level;
     request.password = open.password.or(inherited.as_ref());
     request.copy_memory = Some(open.parent.decoder_memory());
     request.copied = open.copied.as_ref();
@@ -2628,7 +2615,7 @@ fn open_nested(
         }
     };
     let document = super::filename_review::load_preferences(
-        snapshot.for_edition(open.edition).for_nested_editing(),
+        snapshot.for_nested_editing(),
         open.preferences,
         cancel,
         &sink,
@@ -2658,7 +2645,7 @@ pub(super) fn execute(
     progress: &ReportProgress,
 ) -> Result<Completed, ArchiveError> {
     check_cancel(&request.cancel)?;
-    super::edition::check(request.edition(), &request.task)?;
+    super::edition::check(request.edition, &request.task)?;
     let write_limits = request.zip_write_profile.limits();
     let result = match &request.task {
         Task::ReviewConversion(conversion) => {
@@ -2824,8 +2811,7 @@ pub(super) fn execute(
             // arrives while preparing its first view.
             let view = match &created.snapshot {
                 Ok(snapshot) => {
-                    prepare_clean_view(snapshot.clone().for_edition(request.edition()), *mode)
-                        .map_err(NotOpened::from)
+                    prepare_clean_view(snapshot.clone(), *mode).map_err(NotOpened::from)
                 }
                 Err(reason) => Err(reason.clone()),
             };
@@ -2845,7 +2831,8 @@ pub(super) fn execute(
                 .map(Completed::Filenames);
         }
         Task::TestFile { path } => {
-            let snapshot = arcforge_core::archive::open_archive_with_progress(
+            let snapshot = arcforge_core::archive::builtin_registry().open_at_level(
+                request.edition.level,
                 path,
                 &FilenamePolicy::default(),
                 &ArchiveLimits::user_started(),
@@ -3002,9 +2989,11 @@ pub(super) fn execute(
                 open.password = password.as_ref();
                 open.progress = open_progress.clone();
                 open.sidecars = Some(&chosen);
+                open.level = request.edition.level;
                 arcforge_core::archive::builtin_registry().open_request(path, &open)
             } else {
-                arcforge_core::archive::open_archive_with_progress(
+                arcforge_core::archive::builtin_registry().open_at_level(
+                    request.edition.level,
                     path,
                     policy,
                     &user_started,
@@ -3029,7 +3018,7 @@ pub(super) fn execute(
                 Err(error) => return Err(error),
             };
             let document = super::filename_review::load_preferences(
-                snapshot.for_edition(request.edition()),
+                snapshot,
                 preferences.as_deref(),
                 &request.cancel,
                 &open_progress,
@@ -3057,7 +3046,7 @@ pub(super) fn execute(
             copied,
         } => open_nested(
             &NestedOpen {
-                edition: request.edition(),
+                level: request.edition.level,
                 parent,
                 entry,
                 preferences: preferences.as_deref(),
@@ -3743,7 +3732,7 @@ pub(super) fn execute(
             // Publication won the race against any late cancel. Always report
             // the committed copy, even if preparing its display should fail.
             let path = saved.snapshot.path().to_path_buf();
-            let view = prepare_clean_view(saved.snapshot.for_edition(request.edition()), *mode);
+            let view = prepare_clean_view(saved.snapshot, *mode);
             return Ok(Completed::Saved {
                 report: saved.report,
                 nested: false,
@@ -4277,7 +4266,7 @@ mod tests {
                 generation: 1,
                 request: number,
             },
-            edition: BuildVariant::Full,
+            edition: arcforge_core::BuildVariant::Full.into(),
             cancel: CancellationToken::new(),
             zip_write_profile: Default::default(),
             order: super::super::columns::Order::default(),
@@ -4317,6 +4306,25 @@ mod tests {
             *path = file;
         }
         request
+    }
+
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
+    #[test]
+    fn drop_bar_test_uses_the_level_that_started_the_job() {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/outlook/items.pst");
+        let mut job = request(1);
+        job.edition.level = arcforge_core::Level::Pro;
+        job.task = Task::TestFile { path };
+        let mut worker = Worker::new(egui::Context::default(), Access::default()).unwrap();
+        let reply = reply_of(&mut worker, job).unwrap();
+        assert!(matches!(
+            reply.result,
+            Err(ArchiveError::NeedsLevel {
+                level: arcforge_core::Level::Ultimate,
+                ..
+            })
+        ));
     }
 
     /// A defect in the reader of one format ends the open of that file, and nothing

@@ -785,6 +785,7 @@ impl SidecarResolver {
             }
         }
         if !unreadable.is_empty() {
+            budget.note_refused_folder();
             return Err(deny(
                 format!(
                     "ArcForge may not read the folder {}; allow access to it",

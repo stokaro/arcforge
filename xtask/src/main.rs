@@ -2,6 +2,7 @@
 //!
 //! The workspace/xtask split follows ArtCraft; see THIRD_PARTY_NOTICES.md.
 
+mod advisories;
 mod baselines;
 mod cargo_env;
 mod crates_io;
@@ -36,6 +37,7 @@ Usage: cargo xtask <command> [options]
   library-header  Write crates/ffi/include/arcforge.h, the C library's header, with cbindgen
   rars-pin  Check the pinned rars commit against the stokaro/rars arcforge branch (needs Git and network)
   forks    List the changed copies of other crates that are behind upstream (needs network)
+  advisories  Check Cargo.lock against the RustSec security notices (needs cargo-deny and network)
   crates-io  Package the crates that can go to crates.io now and list what the others wait for (needs network)
   skills   Verify scoped agent skills and generated Claude entry points
   skills-sync  Update generated Claude entry points from canonical skills
@@ -47,6 +49,7 @@ Usage: cargo xtask <command> [options]
   package-appimage  Build a development AppImage from the inspected native Linux bundle
   package-universal  Merge both macOS bundles into the universal one (macOS)
   package-store-installer-dev  Rehearse App Store installer creation and inspect its payload
+  package-store-installer  Sign a store app and its installer; started by scripts/mas_package.py
   ci-matrix  Print native target/runner matrix from release/targets.json
   ci-universal-matrix  Print the runners that check the universal macOS bundle
   verify-package  Inspect and smoke-test an unpacked native development bundle
@@ -81,6 +84,8 @@ verify-dmg: [--target TARGET] [--directory DIR] [--variant VARIANT] (after verif
 package-universal: [--directory DIR] [--variant VARIANT] [--sign-macos] (needs both macOS ZIPs of the same variant)
 package-store-installer-dev: --variant app-store|unpacker-free --store-version X.Y.Z
                 --store-build BUILD --report NEW_DIR [--directory BUNDLE_DIR] (macOS)
+package-store-installer: the same and --store-signing FILE, which names the identities,
+                their keychain and the provisioning profile
 verify-release: --commit FULL_SHA [--directory DIR] [--sign-macos] (default: dist)
                 [--conformance-reports DIR] (each target's TARGET.json from the provider
                                              conformance harness; required in CI)
@@ -96,7 +101,7 @@ Other commands take no options.
 package always uses the release profile. Cross-compilation requires an installed
 target and its toolchain; test requires a native target or a configured runner.
 VARIANT is full (the default), free (the macOS build on GitHub), app-store (the
-sandboxed Mac App Store application) or unpacker-free (ArcForge Unpacker Free,
+sandboxed Mac App Store application) or unpacker-free (ArcForge Unpacker,
 sandboxed too, which only opens and extracts ZIP and TAR in gzip); see
 docs/decisions/build-variants.md. All but full are for macOS only. It is
 never inferred, and the Cargo output and packages of each variant stay apart:
@@ -120,6 +125,7 @@ struct Options {
     report: Option<PathBuf>,
     store_version: Option<String>,
     store_build: Option<String>,
+    store_signing: Option<PathBuf>,
     large_zip64: bool,
     sign_macos: bool,
     without_universal: bool,
@@ -182,6 +188,14 @@ fn execute() -> Result<()> {
                 add_options(&root, &mut clippy, &options)?;
                 clippy.args(["--", "-D", "warnings"]);
                 run(&mut clippy)?;
+                // As other programs build the libraries: the features of the
+                // application are not united with theirs.
+                let mut libraries = cargo(&root);
+                libraries.args(["clippy", "--locked"]);
+                libraries.args(["-p", "arcforge-sdk", "-p", library::PACKAGE]);
+                add_options(&root, &mut libraries, &options)?;
+                libraries.args(["--", "-D", "warnings"]);
+                run(&mut libraries)?;
             }
             cargo_operation(&root, "test", &options)?;
             cargo_operation(&root, "build", &options)
@@ -196,6 +210,7 @@ fn execute() -> Result<()> {
         Some("rars-pin") => rars_pin::run(&root, options.directory.as_deref()),
         Some("crates-io") => crates_io::run(&root),
         Some("forks") => forks::run(&root),
+        Some("advisories") => advisories::run(&root),
         Some("skills") => skills::check(&root),
         Some("skills-sync") => skills::sync(&root),
         Some(operation @ ("build" | "test")) => cargo_operation(&root, operation, &options),
@@ -204,7 +219,9 @@ fn execute() -> Result<()> {
         Some("package-rpm") => release::rpm::package(&root, &options),
         Some("package-appimage") => release::appimage::package(&root, &options),
         Some("package-universal") => package::universal::run(&root, &options),
-        Some("package-store-installer-dev") => release::store_installer::rehearse(&root, &options),
+        Some("package-store-installer-dev" | "package-store-installer") => {
+            release::store_installer::package(&root, &options)
+        }
         Some("ci-matrix") => release::matrix(&root),
         Some("ci-universal-matrix") => release::universal_matrix(&root),
         Some("verify-package") => release::verify_package(&root, &options),
@@ -291,6 +308,16 @@ fn parse_options(args: impl Iterator<Item = OsString>) -> Result<Options> {
                     .filter(|path| !path.is_empty() && !path.as_encoded_bytes().starts_with(b"--"))
                     .ok_or("--conformance-reports requires a directory")?;
                 options.conformance_reports = Some(PathBuf::from(path));
+            }
+            Some("--store-signing") => {
+                if options.store_signing.is_some() {
+                    return Err("--store-signing may be supplied only once".into());
+                }
+                let path = args
+                    .next()
+                    .filter(|path| !path.is_empty() && !path.as_encoded_bytes().starts_with(b"--"))
+                    .ok_or("--store-signing requires a file")?;
+                options.store_signing = Some(PathBuf::from(path));
             }
             Some(flag @ ("--store-version" | "--store-build")) => {
                 let slot = if flag == "--store-version" {
@@ -435,6 +462,7 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
             | "type-capture"
             | "rars-pin"
             | "package-store-installer-dev"
+            | "package-store-installer"
     );
     let supports_variant = matches!(
         command,
@@ -448,6 +476,11 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
             | "verify-dmg"
             | "bench-package"
             | "package-store-installer-dev"
+            | "package-store-installer"
+    );
+    let store_installer = matches!(
+        command,
+        "package-store-installer-dev" | "package-store-installer"
     );
     if (options.target.is_some() && !supports_target)
         || (options.variant.is_some() && !supports_variant)
@@ -468,17 +501,16 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
             && command != "verify-package")
         || ((options.msi_evidence.is_some() || options.opengl.is_some() || options.no_desktop)
             && command != "verify-msi")
-        || (options.report.is_some()
-            && !matches!(command, "bench-package" | "package-store-installer-dev"))
-        || ((options.store_version.is_some() || options.store_build.is_some())
-            && command != "package-store-installer-dev")
+        || (options.report.is_some() && command != "bench-package" && !store_installer)
+        || ((options.store_version.is_some() || options.store_build.is_some()) && !store_installer)
+        || (options.store_signing.is_some() && command != "package-store-installer")
         || (options.conformance_reports.is_some() && command != "verify-release")
     {
         return Err(format!("unsupported option for {command}; use cargo xtask --help").into());
     }
     let variant = options.variant();
-    if command == "package-store-installer-dev" {
-        release::store_installer::validate_options(options)?;
+    if store_installer {
+        release::store_installer::validate_options(command, options)?;
     }
     if options.sign_macos && variant != variant::Variant::Full {
         return Err(format!(
@@ -738,6 +770,14 @@ mod tests {
         let options = parse(&args)?;
         validate_options("package-store-installer-dev", &options)?;
         assert!(validate_options("package", &options).is_err());
+        // The rehearsal takes no identities, and the signed package needs them.
+        let error = validate_options("package-store-installer", &options).unwrap_err();
+        assert!(error.to_string().contains("--store-signing"), "{error}");
+        let signed = parse(&[&args[..], &["--store-signing", "signing.json"]].concat())?;
+        validate_options("package-store-installer", &signed)?;
+        for command in ["package-store-installer-dev", "package"] {
+            assert!(validate_options(command, &signed).is_err(), "{command}");
+        }
         for variant in ["full", "free"] {
             let args = [&["--variant", variant][..], &values].concat();
             assert!(validate_options("package-store-installer-dev", &parse(&args)?).is_err());

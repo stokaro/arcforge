@@ -21,6 +21,12 @@ use crate::{DesktopApp, configured_workspace, platform};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 const STARTING: Duration = Duration::from_secs(2);
 
+/// StoreKit reads local transactions asynchronously. On a cold launch
+/// this can outlast the interval for identifying a Finder service request.
+/// Never wait for product prices or require a connection to open a file.
+#[cfg(target_os = "macos")]
+const LOCAL_PURCHASES_TIMEOUT: Duration = Duration::from_secs(10);
+
 struct Child {
     window: DesktopApp,
     initially_active: bool,
@@ -171,6 +177,12 @@ impl DocumentDesktop {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    fn take_after_store(&mut self, ready: bool) -> Option<Vec<DocumentRequest>> {
+        (ready || self.started.elapsed() >= LOCAL_PURCHASES_TIMEOUT)
+            .then(|| std::mem::take(&mut self.queued))
+    }
+
     fn route(&mut self, context: &egui::Context) {
         if let Some(resolving) = &self.resolving {
             match resolving.incoming.try_recv() {
@@ -219,6 +231,16 @@ impl DocumentDesktop {
         if self.queued.is_empty() {
             return;
         }
+        // A Finder open can arrive before StoreKit has read the on-device
+        // transactions. Keep the queue intact and let the window draw. A
+        // service failure must not block opening free formats indefinitely.
+        #[cfg(target_os = "macos")]
+        let Some(requests) = self.take_after_store(arcforge_store_macos::entitlements_ready())
+        else {
+            context.request_repaint_after(Duration::from_millis(50));
+            return;
+        };
+        #[cfg(not(target_os = "macos"))]
         let requests = std::mem::take(&mut self.queued);
         let in_window = requests
             .iter()
@@ -1260,6 +1282,34 @@ impl eframe::App for DocumentDesktop {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_cold_finder_open_keeps_its_place_until_local_purchases_are_known() {
+        let path = PathBuf::from("Field notes.7z");
+        let mut desktop = DocumentDesktop::new(
+            DesktopApp::default(),
+            None,
+            OpenRequestRouter::default(),
+            SystemRequest {
+                paths: vec![path.clone()],
+                ..SystemRequest::default()
+            },
+        );
+        desktop.started = Instant::now() - Duration::from_secs(3);
+        assert!(desktop.take_after_store(false).is_none());
+        let requests = desktop.take_after_store(true).unwrap();
+        assert!(matches!(
+            &requests[..],
+            [DocumentRequest::System(request)] if request.paths == [path]
+        ));
+        assert!(desktop.queued.is_empty());
+        // A broken StoreKit service cannot strand even a free archive.
+        desktop.queued = requests;
+        desktop.started = Instant::now() - Duration::from_secs(11);
+        assert_eq!(desktop.take_after_store(false).unwrap().len(), 1);
+        assert!(desktop.queued.is_empty());
+    }
+
     #[test]
     fn a_deferred_close_resumes_for_the_last_archive_window() {
         let mut desktop = DocumentDesktop::new(
@@ -1285,7 +1335,7 @@ mod tests {
         assert!(!desktop.root_hidden);
     }
 
-    /// ArcForge Unpacker Free cannot change an archive.
+    /// ArcForge Unpacker cannot change an archive.
     #[cfg(not(arcforge_variant = "unpacker-free"))]
     mod minimized {
         use super::*;

@@ -228,6 +228,122 @@ try {
     Save-Frame $second '03-second-document-after-closing-first'
     $report.steps.Add($report.stage)
 
+    # Resolve the actual caption geometry through UI Automation before the
+    # native menu starts its modal loop. Observe the popup, not hover paint.
+    $report.stage = 'Track the File and Edit headings in the Windows title bar'
+    Activate-Window $second
+    function Get-HeadingPoint([string]$Name) {
+        $element = Wait-For "the $Name heading" {
+            Find-Typed $second $Name ([System.Windows.Automation.ControlType]::Button)
+        }
+        $bounds = $element.Current.BoundingRectangle
+        return @([int]($bounds.Left + $bounds.Width / 2), [int]($bounds.Top + $bounds.Height / 2))
+    }
+    function Wait-Menu([string]$Item) {
+        $null = Wait-For "the menu containing $Item" {
+            [ArcForgeDesktop]::PopupLabels($app.Id) -contains $Item
+        } 5
+    }
+    function Wait-Dismissed {
+        $null = Wait-For 'no open menu' { [ArcForgeDesktop]::PopupLabels($app.Id).Length -eq 0 } 5
+    }
+    $file = Get-HeadingPoint 'File'
+    $edit = Get-HeadingPoint 'Edit'
+    $report.headings = @{ file = $file; edit = $edit }
+    [ArcForgeDesktop]::ClickAt($second, $file[0], $file[1])
+    Wait-Menu 'New window'
+    foreach ($pause in @(400, 0)) {
+        [ArcForgeDesktop]::MovePointer($edit[0], $edit[1])
+        Wait-Menu 'Undo'
+        if ($pause) { Save-Frame $second '04-edit-hover' }
+        Start-Sleep -Milliseconds $pause
+        [ArcForgeDesktop]::MovePointer($file[0], $file[1])
+        Wait-Menu 'New window'
+    }
+    $report.steps.Add($report.stage)
+
+    $report.stage = 'Change a menu by key, then click another heading once and again'
+    Send-Chord $app.Id 'Right'
+    Wait-Menu 'Undo'
+    Save-Frame $second '05-edit-by-key'
+    # The pointer is still on File. A click must work without a preceding hover.
+    [ArcForgeDesktop]::ClickAt($second, $file[0], $file[1])
+    Wait-Menu 'New window'
+    [ArcForgeDesktop]::ClickAt($second, $file[0], $file[1])
+    Wait-Dismissed
+    $report.steps.Add($report.stage)
+
+    $report.stage = 'Open File with Alt+F'
+    [ArcForgeDesktop]::MovePointer($file[0], $file[1] + 240)
+    Send-Chord $app.Id 'Alt+F'
+    Wait-Menu 'New window'
+    $report.steps.Add($report.stage)
+    $report.stage = 'Move from File to Edit and back with arrows'
+    Send-Chord $app.Id 'Right'
+    Wait-Menu 'Undo'
+    Send-Chord $app.Id 'Left'
+    Wait-Menu 'New window'
+    Send-Chord $app.Id 'Escape'
+    Wait-Dismissed
+    $report.steps.Add($report.stage)
+    foreach ($key in @('F10', 'Alt', 'F10')) {
+        $report.stage = "Use $key then Down to reopen File"
+        Send-Chord $app.Id $key
+        $null = Wait-For "$key to focus File" { (Get-Focused $app.Id).Current.Name -eq 'File' } 5
+        Send-Chord $app.Id 'Down'
+        Wait-Menu 'New window'
+        Send-Chord $app.Id 'Escape'
+        Wait-Dismissed
+        $report.steps.Add($report.stage)
+    }
+
+    # Exercising a command after crossing the end of the bar catches a
+    # local popup index being interpreted as a different File command.
+    $report.stage = 'Wrap through Help to Archive and choose Extract all'
+    Send-Chord $app.Id 'Alt+F'
+    Wait-Menu 'New window'
+    Send-Chord $app.Id 'Left'
+    Wait-Menu 'Find a command'
+    Send-Chord $app.Id 'Left'
+    Wait-Menu 'Extract all'
+    Move-MenuTo $app.Id 'Extract all'
+    Send-Chord $app.Id 'Enter'
+    $folder = (New-Item -ItemType Directory -Path (Join-Path $Output 'Extract here')).FullName
+    $picker = Wait-For 'the extraction folder picker' {
+        $handle = [ArcForgeDesktop]::Find($app.Id, 'Choose a folder for extraction', $true)
+        if ($handle -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $handle) { $handle }
+    }
+    $null = Enter-DialogPath $app.Id $folder
+    Send-Chord $app.Id 'Enter'
+    Start-Sleep -Milliseconds 1200
+    if ([ArcForgeDesktop]::GetForegroundWindow() -eq $picker) {
+        $null = Move-FocusTo $app.Id @('Select Folder')
+        Send-Chord $app.Id 'Enter'
+    }
+    $form = Wait-For 'the short Win32 extraction form' {
+        $handle = [ArcForgeDesktop]::GetForegroundWindow()
+        if ([ArcForgeDesktop]::Owner($handle) -eq $second -and
+            [ArcForgeDesktop]::ClassOf($handle) -eq '#32770' -and
+            (Find-Named $handle 'More options') -and (Find-Named $handle 'Extract')) { $handle }
+    }
+    Save-Frame $form '06-extract'
+    $report.steps.Add($report.stage)
+    $report.stage = 'Expand and collapse the extraction form and cancel without writing'
+    foreach ($button in @('More options', 'Fewer options')) {
+        $null = Move-FocusTo $app.Id @($button)
+        Send-Chord $app.Id 'Space'
+        if ($button -eq 'More options') {
+            $null = Wait-For 'the full form' { (Find-Named $form 'Fewer options') -and (Find-Named $form 'Continue…') }
+            Save-Frame $form '07-extract-options'
+        } else {
+            $null = Wait-For 'the short form again' { (Find-Named $form 'More options') -and (Find-Named $form 'Extract') }
+        }
+    }
+    Send-Chord $app.Id 'Escape'
+    $null = Wait-For 'return to the South archive' { [ArcForgeDesktop]::GetForegroundWindow() -eq $second }
+    if (Get-ChildItem -LiteralPath $folder -Force) { throw 'Cancel wrote to the extraction destination.' }
+    $report.steps.Add($report.stage)
+
     $report.stage = 'Close the last archive and exit cleanly'
     [ArcForgeDesktop]::Close($second)
     if (-not $app.WaitForExit(15000) -or $app.ExitCode -ne 0) { throw 'ArcForge did not exit cleanly.' }
@@ -240,6 +356,8 @@ try {
     $report.status = 'passed'
 } catch {
     $report.error = $_.Exception.Message
+    $report.popups = [ArcForgeDesktop]::Popups($app.Id)
+    $report.failed_at = $_.InvocationInfo.ScriptLineNumber
     $report.windows = [ArcForgeDesktop]::Describe($app.Id)
     $foreground = [ArcForgeDesktop]::GetForegroundWindow()
     if ($foreground -ne [IntPtr]::Zero -and [ArcForgeDesktop]::ProcessOf($foreground) -eq $app.Id) {

@@ -1,9 +1,10 @@
 {
   "schema_version": 1,
   "status": "draft_requires_store_candidate_verification",
-  "reviewed_source_commit": "98ff42712128eb2468e96571f6e8d6d79be0d8a9",
-  "reviewed_on": "2026-12-07",
+  "reviewed_source_commit": "c176a8a69",
+  "reviewed_on": "2026-12-27",
   "platform": "MAC_OS",
+  "bundle_name": "ArcForge",
   "bundle_id": "com.stokaro.arcforge",
   "team_id": "G663WAP3L2",
   "seller": "V-Media s.r.o.",
@@ -11,25 +12,79 @@
   "copyright": "2026 V-Media s.r.o.",
   "primary_locale": "en-US",
   "existing_app_store_sku": null,
-  "app_store_apple_id": null,
+  "app_store_apple_id": "6844269021",
   "primary_category": "UTILITIES",
   "secondary_category": "PRODUCTIVITY",
   "bundle_category": "public.app-category.utilities",
   "store_version": null,
   "build_number": null,
-  "minimum_macos_version": null,
+  "minimum_macos_version": "12.0",
   "verified_architectures": [],
   "verified_application_ui_languages": [],
-  "proposed_business_model": "paid_upfront",
-  "approved_price": null,
+  "proposed_business_model": "free_with_one_time_purchases",
+  "business_model_note": "Decided by the owner on 27 December 2026: free to download with the levels free, Pro and Ultimate (#1161), bought once inside of the app (#1162). The description may be used only when the submitted build has these levels and purchases.",
+  "in_app_purchases": [
+    {
+      "product_id": "com.stokaro.arcforge.trial",
+      "type": "non_consumable",
+      "display_name": {
+        "en-US": "14-day Trial",
+        "ru": "Пробные 14 дней"
+      },
+      "description": {
+        "en-US": "Everything in Ultimate, for 14 days",
+        "ru": "Все возможности Ultimate на 14 дней"
+      },
+      "price": "free",
+      "note": "14 days until the owner decides otherwise. Guideline 3.1.1 asks for a name of this form, and crates/store-macos/src/lib.rs has the same number."
+    },
+    {
+      "product_id": "com.stokaro.arcforge.pro",
+      "type": "non_consumable",
+      "display_name": {
+        "en-US": "ArcForge Pro",
+        "ru": "ArcForge Pro"
+      },
+      "description": {
+        "en-US": "Everything about ordinary archives",
+        "ru": "Всё для обычных архивов"
+      },
+      "price": null
+    },
+    {
+      "product_id": "com.stokaro.arcforge.ultimate",
+      "type": "non_consumable",
+      "display_name": {
+        "en-US": "ArcForge Ultimate",
+        "ru": "ArcForge Ultimate"
+      },
+      "description": {
+        "en-US": "Pro, and disks, installers, mail and games",
+        "ru": "Pro, а также диски, установщики, почта и игры"
+      },
+      "price": null
+    },
+    {
+      "product_id": "com.stokaro.arcforge.ultimate.upgrade",
+      "type": "non_consumable",
+      "display_name": {
+        "en-US": "Upgrade to Ultimate",
+        "ru": "Переход на Ultimate"
+      },
+      "description": {
+        "en-US": "From Pro to Ultimate, for the difference",
+        "ru": "С Pro на Ultimate с доплатой разницы"
+      },
+      "price": null,
+      "note": "Offered only to owners of Pro."
+    }
+  ],
   "approved_base_country": null,
   "approved_territories": null,
-  "support_url": null,
-  "privacy_policy_url": null,
+  "support_url": "https://github.com/stokaro/arcforge/blob/main/appstore/support.md",
+  "privacy_policy_url": "https://github.com/stokaro/arcforge/blob/main/appstore/privacy-policy.md",
   "marketing_url": null,
   "proposed_unverified_urls": {
-    "support": "https://github.com/stokaro/arcforge/blob/main/appstore/support.md",
-    "privacy_policy": "https://github.com/stokaro/arcforge/blob/main/appstore/privacy-policy.md",
     "marketing": "https://stokaro.com/arcforge"
   },
   "app_privacy_answers": null,
@@ -38,23 +93,29 @@
   "content_rights_answers": null,
   "localizations": {
     "en-US": {
-      "name": "ArcForge",
+      "name": "ArcForge: Archive Manager",
       "subtitle": "Browse, create and unpack",
-      "keywords": "zip,rar,tar,unzip,unrar,compression,extract,files,preview,archive manager",
-      "promotional_text": "Browse archive contents, inspect files before extracting, and create ZIP, 7z, TAR and RAR archives in a familiar Mac workspace.",
-      "description": "ArcForge is an archive manager for your Mac. Browse folders inside archives, inspect files and their properties, and extract the items you need.\n\nWORK WITH COMMON ARCHIVE FORMATS\nBrowse and extract supported ZIP, 7z, TAR and RAR archives. Create new ZIP, 7z, TAR and RAR archives from selected files and folders. Available operations depend on the format and archive variant.\n\nSEE WHAT IS INSIDE\nSearch archive contents, switch between views, and preview supported files before extracting them. Inspect sizes, compression details and file metadata in the inspector.\n\nEDIT WITH CONTROL\nRename or delete files in supported ZIP archives, undo or redo staged changes, then save a separate copy. Use the archive test operation to check supported archive contents.\n\nPASSWORD-PROTECTED ARCHIVES\nOpen encrypted ZIP, 7z and RAR archives through the macOS password prompt, and protect new ones with a password. Remember a password in the system credential store only when you choose to.\n\nDESIGNED FOR MAC WORKFLOWS\nUse native macOS menus and file panels, light or dark appearance, and familiar keyboard actions. Choose the files and destination folders the application needs to access.\n\nArcForge is developed by Stokaro, part of V-Media s.r.o. The archive core is open source under the MIT license; the code for macOS is published under the PolyForm Strict license. Included components retain their own licenses.",
+      "keywords": "zip,rar,7z,tar,iso,dmg,extract,compress,unzip,unpack,archiver,preview,password,split,ntfs,pst",
+      "promotional_text": "Look inside an archive before you unpack it, take out only what you need, and make new archives in one clear window.",
+      "description": "ArcForge shows what is inside an archive before you unpack it. Browse the folders, look at pictures, documents and text, and extract only what you need. The original file stays as it is until you save a change.\n\nWITHOUT A PURCHASE\n• Open, extract and create ZIP, TAR, TAR.GZ and TAR.XZ archives\n• Open ZIP archives that have a password\n• Preview files in the window, and whole archives in the Finder\n• Test whether an archive is intact\n\nARCFORGE PRO, A ONE-TIME PURCHASE\n• Open RAR, 7z, CAB, WIM, ISO, DMG, DEB, RPM, PKG and many older formats\n• Create RAR, 7z, CAB and WIM archives, with a password or in several parts\n• Add, delete, rename and edit files inside an archive\n• Repair and convert archives, and save your choices as presets\n\nARCFORGE ULTIMATE, A ONE-TIME PURCHASE\n• Everything in Pro\n• Open disks of virtual machines, and disks with NTFS, ext4, APFS, exFAT and other file systems\n• Look into Windows installers, Outlook and other mail files, firmware and archives of games\n\nPro and Ultimate are bought once inside of the app. There is no subscription. A trial opens everything for a limited time. What can be created or changed depends on the format, and some formats are read only.\n\nIN THE FINDER\nArcForge adds a Quick Look preview for archives, which you can turn off in System Settings, and Compress, Extract and Test in the Services menu.\n\nPRIVATE\nThere is no account, no advertising and no tracking. Your archives and passwords stay on your Mac. A password is kept in the keychain only if you ask for it.\n\nArcForge is made by Stokaro, a brand of V-Media s.r.o. Its archive core is open source under the MIT license.",
       "whats_new": null,
       "screenshots": []
     },
     "ru": {
       "name": "ArcForge",
       "subtitle": "Создание и распаковка архивов",
-      "keywords": "zip,rar,tar,архив,сжатие,распаковка,файлы",
-      "promotional_text": "Просматривайте содержимое архивов, проверяйте файлы перед распаковкой и создавайте ZIP, 7z, TAR и RAR в привычном интерфейсе Mac.",
-      "description": "ArcForge — архиватор для Mac. Открывайте папки внутри архивов, просматривайте файлы и их свойства, распаковывайте выбранные элементы.\n\nРАБОТА С РАСПРОСТРАНЁННЫМИ ФОРМАТАМИ\nПросматривайте и распаковывайте поддерживаемые архивы ZIP, 7z, TAR и RAR. Создавайте новые архивы этих форматов из выбранных файлов и папок. Доступные операции зависят от формата и варианта архива.\n\nПРОСМОТР СОДЕРЖИМОГО\nИщите файлы в архиве, переключайте представления и просматривайте поддерживаемые файлы перед распаковкой. В панели свойств доступны размеры, параметры сжатия и метаданные.\n\nРЕДАКТИРОВАНИЕ С ОТМЕНОЙ ДЕЙСТВИЙ\nПереименовывайте и удаляйте файлы в поддерживаемых ZIP-архивах, отменяйте и повторяйте изменения, сохраняйте отдельную копию. Проверяйте содержимое поддерживаемых архивов командой тестирования.\n\nАРХИВЫ С ПАРОЛЕМ\nОткрывайте зашифрованные архивы ZIP, 7z и RAR через системный диалог macOS и защищайте паролем новые. Сохранение пароля в системном хранилище включается по вашему выбору.\n\nПРИВЫЧНАЯ РАБОТА НА MAC\nСистемные меню и диалоги выбора файлов, светлая и тёмная темы, знакомые действия с клавиатуры. Выбирайте файлы и папки назначения, к которым приложению нужен доступ.\n\nArcForge разрабатывает Stokaro, проект V-Media s.r.o. Ядро для работы с архивами открыто под лицензией MIT, код для macOS опубликован под лицензией PolyForm Strict. Включённые компоненты сохраняют свои лицензии.",
+      "keywords": "zip,rar,7z,tar,iso,архив,распаковать,сжать,пароль,тома",
+      "promotional_text": "Загляните в архив до распаковки, достаньте только нужные файлы и создавайте новые архивы в одном понятном окне.",
+      "description": "ArcForge показывает, что внутри архива, ещё до распаковки. Откройте папки, посмотрите фотографии, документы и тексты и распакуйте только нужное. Исходный файл не меняется, пока вы не сохраните изменения.\n\nБЕЗ ПОКУПКИ\n• Открытие, распаковка и создание ZIP, TAR, TAR.GZ и TAR.XZ\n• Открытие ZIP с паролем\n• Просмотр файлов в окне и целых архивов в Finder\n• Проверка целостности архива\n\nARCFORGE PRO, РАЗОВАЯ ПОКУПКА\n• Открытие RAR, 7z, CAB, WIM, ISO, DMG, DEB, RPM, PKG и многих старых форматов\n• Создание RAR, 7z, CAB и WIM, с паролем или в нескольких частях\n• Добавление, удаление, переименование и правка файлов внутри архива\n• Восстановление и преобразование архивов, наборы настроек\n\nARCFORGE ULTIMATE, РАЗОВАЯ ПОКУПКА\n• Всё, что есть в Pro\n• Диски виртуальных машин и диски с NTFS, ext4, APFS, exFAT и другими файловыми системами\n• Содержимое установщиков Windows, почты Outlook и других программ, прошивок и игровых архивов\n\nPro и Ultimate покупаются внутри приложения один раз. Подписки нет. Пробный период открывает все возможности на ограниченное время. Что можно создать или изменить, зависит от формата, а некоторые форматы открываются только для чтения.\n\nВ FINDER\nArcForge добавляет просмотр архивов через Quick Look, который можно выключить в Системных настройках, и команды Compress, Extract и Test в меню «Службы».\n\nПРИВАТНОСТЬ\nНет учётной записи, рекламы и отслеживания. Архивы и пароли остаются на вашем Mac. Пароль попадает в связку ключей, только если вы об этом попросите.\n\nИнтерфейс приложения на английском языке. ArcForge выпускает Stokaro, бренд V-Media s.r.o. Ядро для работы с архивами открыто под лицензией MIT.",
       "whats_new": null,
       "screenshots": []
     }
   },
-  "proposed_first_release_mode": "manual"
+  "proposed_first_release_mode": "manual",
+  "proposed_age_rating_answers": {
+    "question_groups": "violence, sexual content, profanity, horror, drugs, gambling, contests, medical information, user-generated content, messaging, advertising, unrestricted web access",
+    "answer": "none",
+    "result": "4+"
+  },
+  "proposed_content_rights_answer": "The app does not contain, show or access third-party content. It shows the files that the user opens."
 }

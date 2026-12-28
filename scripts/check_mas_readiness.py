@@ -30,18 +30,23 @@ EDITIONS = {
 }
 PLACEHOLDER_PREFIX = "PLACEHOLDER_REPLACE_WITH_"
 PASSWORD_ENV = "ARCFORGE_MAS_PREFLIGHT_PASSWORD"
-SHARED_SECRETS = (
+SIGNING_SECRETS = (
     "MAS_APP_CERT_P12",
     "MAS_APP_CERT_PASSWORD",
     "MAS_INSTALLER_CERT_P12",
     "MAS_INSTALLER_CERT_PASSWORD",
-    "ASC_API_KEY",
-    "ASC_API_KEY_ID",
-    "ASC_API_ISSUER_ID",
 )
+API_SECRETS = ("ASC_API_KEY", "ASC_API_KEY_ID", "ASC_API_ISSUER_ID")
+SHARED_SECRETS = (*SIGNING_SECRETS, *API_SECRETS)
 # Strip every edition's secrets from subprocesses, including an unused profile.
 SECRETS = (*SHARED_SECRETS, "MAS_PROVISIONING_PROFILE", "MAS_FREE_PROVISIONING_PROFILE")
 VARIABLES = ("MAS_BUNDLE_ID", "MAS_FREE_BUNDLE_ID", "MAS_TEAM_ID")
+# The secret with an identity, the one with its password, and how the names of
+# such certificates begin.
+IDENTITIES = (
+    ("MAS_APP_CERT_P12", "MAS_APP_CERT_PASSWORD", ("Apple Distribution:", "3rd Party Mac Developer Application:")),
+    ("MAS_INSTALLER_CERT_P12", "MAS_INSTALLER_CERT_PASSWORD", ("3rd Party Mac Developer Installer:",)),
+)
 LIMITATIONS = (
     "These are local credential checks only. Apple certificate trust/revocation, "
     "App Store Connect access, agreements, the sandboxed app, packaging, "
@@ -182,45 +187,53 @@ def profile(cms, app_certificate, now, bundle_id=BUNDLE_ID):
         raise CheckError("profile does not include MAS_APP_CERT_P12's certificate; regenerate it with that identity")
 
 
-def validate(values, now=None, *, edition="paid"):
-    """Return only fixed diagnostics; never return supplied credential values."""
-    if edition not in EDITIONS:
-        return ["edition: choose paid or free"]
-    bundle_id, bundle_variable, profile_secret = EDITIONS[edition]
+def unfilled(values, names):
+    """The names whose value is missing or still a placeholder."""
     issues = []
-    for name in (*SHARED_SECRETS, profile_secret, bundle_variable, "MAS_TEAM_ID"):
+    for name in names:
         value = values.get(name, "")
         if not value.strip():
             issues.append(f"{name}: missing")
         elif value.strip().startswith(PLACEHOLDER_PREFIX):
             issues.append(f"{name}: replace the placeholder")
-    # Do not invoke any tool if even one required input is still a placeholder.
-    if issues:
-        return issues
+    return issues
+
+
+def signing_format(values, edition):
+    """What is wrong with the signing inputs before any tool reads them, and
+    their decoded files."""
+    bundle_id, bundle_variable, profile_secret = EDITIONS[edition]
+    issues = []
     if values["MAS_TEAM_ID"] != TEAM_ID:
         issues.append("MAS_TEAM_ID: must be G663WAP3L2")
     if values[bundle_variable] != bundle_id:
         issues.append(f"{bundle_variable}: must be {bundle_id}")
-    if not re.fullmatch(r"[A-Z0-9]{10}", values["ASC_API_KEY_ID"]):
-        issues.append("ASC_API_KEY_ID: expected a 10-character App Store Connect key ID")
-    try:
-        uuid.UUID(values["ASC_API_ISSUER_ID"])
-    except ValueError:
-        issues.append("ASC_API_ISSUER_ID: expected the team API issuer UUID")
     decoded = {}
     for name in ("MAS_APP_CERT_P12", "MAS_INSTALLER_CERT_P12", profile_secret):
         try:
             decoded[name] = decode_base64(values[name])
         except CheckError as error:
             issues.append(f"{name}: {error}")
-    if issues:
-        return issues
+    return issues, decoded
+
+
+def api_format(values):
+    issues = []
+    if not re.fullmatch(r"[A-Z0-9]{10}", values["ASC_API_KEY_ID"]):
+        issues.append("ASC_API_KEY_ID: expected a 10-character App Store Connect key ID")
+    try:
+        uuid.UUID(values["ASC_API_ISSUER_ID"])
+    except ValueError:
+        issues.append("ASC_API_ISSUER_ID: expected the team API issuer UUID")
+    return issues
+
+
+def signing_contents(values, decoded, now, edition):
+    bundle_id, _, profile_secret = EDITIONS[edition]
+    issues = []
     now = now or datetime.datetime.now(datetime.timezone.utc)
     app_certificate = None
-    for name, password, prefixes in (
-        ("MAS_APP_CERT_P12", "MAS_APP_CERT_PASSWORD", ("Apple Distribution:", "3rd Party Mac Developer Application:")),
-        ("MAS_INSTALLER_CERT_P12", "MAS_INSTALLER_CERT_PASSWORD", ("3rd Party Mac Developer Installer:",)),
-    ):
+    for name, password, prefixes in IDENTITIES:
         try:
             der = certificate(decoded[name], values[password], prefixes, now)
             if name == "MAS_APP_CERT_P12":
@@ -228,13 +241,45 @@ def validate(values, now=None, *, edition="paid"):
         except CheckError as error:
             issues.append(f"{name} / {password}: {error}")
     try:
-        api_key(values["ASC_API_KEY"])
-    except CheckError as error:
-        issues.append(f"ASC_API_KEY: {error}")
-    try:
         profile(decoded[profile_secret], app_certificate, now, bundle_id)
     except CheckError as error:
         issues.append(f"{profile_secret}: {error}")
+    return issues
+
+
+def api_contents(values):
+    try:
+        api_key(values["ASC_API_KEY"])
+    except CheckError as error:
+        return [f"ASC_API_KEY: {error}"]
+    return []
+
+
+def validate(values, now=None, *, edition="paid", signing=True, api=True):
+    """What is wrong with the inputs, as fixed sentences that never hold a
+    supplied value. `signing` are both identities and the edition's profile,
+    `api` is the App Store Connect key."""
+    if edition not in EDITIONS:
+        return ["edition: choose paid or free"]
+    _, bundle_variable, profile_secret = EDITIONS[edition]
+    names = (*(SIGNING_SECRETS if signing else ()), *(API_SECRETS if api else ()))
+    if signing:
+        names = (*names, profile_secret, bundle_variable, "MAS_TEAM_ID")
+    # Do not invoke any tool if even one required input is still a placeholder.
+    issues = unfilled(values, names)
+    if issues:
+        return issues
+    decoded = {}
+    if signing:
+        issues, decoded = signing_format(values, edition)
+    if api:
+        issues = issues + api_format(values)
+    if issues:
+        return issues
+    if signing:
+        issues = signing_contents(values, decoded, now, edition)
+    if api:
+        issues = issues + api_contents(values)
     return issues
 
 

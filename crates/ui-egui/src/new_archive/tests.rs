@@ -8,6 +8,7 @@ mod names;
 use std::collections::VecDeque;
 use std::sync::{Mutex, MutexGuard};
 
+use arcforge_core::BuildVariant;
 use arcforge_core::archive::rar::{RarRecoveryVolumes, RarVersion};
 use arcforge_core::archive::stream::StreamFormat;
 use arcforge_core::archive::{CreateOptions, FilenamePolicy, VolumeKind, VolumeOptions};
@@ -372,6 +373,7 @@ fn way_out(row: &Row) -> &str {
 #[test]
 fn files_and_one_click_make_a_zip() {
     let mut window = Window::open(&["notes.txt"]);
+    window.send(FormEvent::Detail(true));
     assert_eq!(window.form().page, 0);
     assert_eq!(window.state(Step::Purpose), "ZIP");
     assert_eq!(window.state(Step::Compression), "Normal");
@@ -387,8 +389,11 @@ fn files_and_one_click_make_a_zip() {
 #[test]
 fn nothing_can_be_made_of_nothing_but_an_empty_archive_can() {
     let mut window = Window::open(&[]);
+    assert!(window.form().row(key::FILES).is_some());
+    assert!(window.form().row(key::SHOW_FILES).is_none());
     assert!(!window.can_create());
     assert_eq!(window.status(), "Add files or folders first.");
+    window.send(FormEvent::Detail(true));
     assert_eq!(window.state(Step::Files), "Nothing yet");
     window.press(Step::Files, key::EMPTY);
     assert_eq!(window.state(Step::Files), "Empty archive");
@@ -1472,6 +1477,7 @@ fn the_last_choices_are_remembered_without_the_password() {
     assert!(!stored.contains("tree frog"));
 
     window.start(&["data.csv"]);
+    window.send(FormEvent::Detail(true));
     assert_eq!(window.state(Step::Purpose), "RAR 5");
     assert_eq!(window.state(Step::Compression), "Best");
     assert_eq!(window.state(Step::Protection), "No password");
@@ -1486,45 +1492,38 @@ fn the_last_choices_are_remembered_without_the_password() {
     assert_eq!(window.archive(), output.join("data.csv.rar"));
 }
 
+/// What a level leaves out is not there, and nothing says that it could be bought.
 #[test]
-fn the_free_edition_offers_what_it_writes_and_says_the_rest() {
+fn the_free_level_offers_what_it_writes_and_nothing_else() {
     let mut window = Window::new();
-    window.workspace.edition = BuildVariant::Free;
+    window.workspace.edition = BuildVariant::Free.into();
     window.start(&["notes.txt", "data.csv"]);
     let Control::Radio { options, .. } = window.row(Step::Purpose, key::PURPOSE).control else {
         panic!("radio buttons");
     };
-    assert_eq!(
-        options[2].detail,
-        "This needs RAR, which ArcForge Free does not write."
+    assert!(options.iter().all(|option| option.enabled));
+    let titles: Vec<_> = options.iter().map(|option| option.title.as_str()).collect();
+    assert_eq!(titles.len(), 4, "{titles:?}");
+    assert!(
+        !titles.iter().any(|title| title.contains("repair")),
+        "{titles:?}"
     );
-    assert!(!options[2].enabled);
-    // An event that comes anyway changes nothing.
-    window.send(FormEvent::Choose {
-        row: key::PURPOSE,
-        option: 2,
-    });
-    assert_eq!(window.state(Step::Purpose), "ZIP");
     window.choose(Step::Purpose, key::PURPOSE, "As small as possible");
     assert_eq!(window.state(Step::Purpose), "TAR, XZ");
     for kind in window.creation().kinds() {
         assert!(matches!(
             kind,
-            ArchiveKind::Zip | ArchiveKind::Tar(_) | ArchiveKind::Stream(_)
+            ArchiveKind::Zip | ArchiveKind::Tar(None | Some(StreamFormat::Gzip | StreamFormat::Xz))
         ));
     }
-    assert!(window.find(Step::Protection, key::PROTECT).is_none());
     let titles: Vec<_> = window
         .form()
         .pages
         .into_iter()
         .map(|page| page.title)
         .collect();
-    assert_eq!(
-        titles,
-        ["Files", "Purpose", "Compression", "Protection", "Save"]
-    );
-    window.send(FormEvent::Page(4));
+    assert_eq!(titles, ["Files", "Purpose", "Compression", "Save"]);
+    window.send(FormEvent::Page(3));
     let form = window.form();
     assert_eq!(form.pages[form.page].question, "Where does it go?");
     assert!(window.find(Step::Files, key::LEAVE_OUT).is_none());
@@ -1540,7 +1539,7 @@ fn the_free_edition_offers_what_it_writes_and_says_the_rest() {
             encrypted: false,
             place: None,
         };
-        crate::edition::check(BuildVariant::Free, &task)
+        crate::edition::check(BuildVariant::Free.into(), &task)
     };
     assert!(check(None).is_ok());
     assert!(
@@ -1554,6 +1553,18 @@ fn the_free_edition_offers_what_it_writes_and_says_the_rest() {
     assert_eq!(window.entries().len(), 2);
 }
 
+/// An open archive keeps a level that ended. A new one is another document.
+#[test]
+fn a_new_archive_has_the_level_of_now() {
+    let mut window = Window::new();
+    window.workspace.edition = BuildVariant::Free.into();
+    window.workspace.kept_level = arcforge_core::Level::Ultimate;
+    window.start(&["notes.txt"]);
+    for kind in window.creation().kinds() {
+        assert!(matches!(kind, ArchiveKind::Zip | ArchiveKind::Tar(_)));
+    }
+}
+
 #[test]
 fn a_preset_brings_no_parts_into_the_free_edition() {
     let kept = CreatePreset {
@@ -1564,7 +1575,7 @@ fn a_preset_brings_no_parts_into_the_free_edition() {
     };
     for (edition, parts) in [(BuildVariant::Full, true), (BuildVariant::Free, false)] {
         let mut window = Window::new();
-        window.workspace.edition = edition;
+        window.workspace.edition = edition.into();
         window.start(&["notes.txt"]);
         let creation = window.workspace.new_archive.as_mut().unwrap();
         creation.start_with(&kept);
@@ -1600,13 +1611,35 @@ fn a_place_without_room_for_a_wim_in_parts_is_named_with_the_folder() {
     window.choose(Step::Parts, key::PARTS, "Several parts");
     window.settle();
     let note = window.row(Step::Save, key::ROOM).label;
-    assert!(note.contains("free"), "{note}");
-    // Create says the same, once, on the same page.
+    // Create measures the volume again. Concurrent writers can change
+    // the available space between the preview and the final check.
+    fn reason(message: &str) -> &str {
+        let (available, rest) = message
+            .strip_prefix("The destination has ")
+            .and_then(|text| text.split_once(" free, and writing "))
+            .unwrap_or_else(|| panic!("missing space warning: {message}"));
+        let (amount, unit) = available.split_once(' ').unwrap();
+        assert!(
+            amount
+                .parse::<f64>()
+                .is_ok_and(|value| value.is_finite() && value >= 0.0)
+        );
+        assert!(matches!(
+            unit,
+            "bytes" | "KiB" | "MiB" | "GiB" | "TiB" | "PiB"
+        ));
+        assert!(rest.ends_with("ArcForge keeps free; nothing was written."));
+        rest
+    }
     window.create();
     let form = window.form();
     assert_eq!(form.page, window.page_of(Step::Save));
-    assert_eq!(window.row(Step::Save, key::PROBLEM).label, note);
+    let problem = window.row(Step::Save, key::PROBLEM).label;
+    assert_eq!(reason(&problem), reason(&note));
     assert!(window.find(Step::Save, key::ROOM).is_none());
+    let mut entries = std::fs::read_dir(window.folder.path()).unwrap();
+    assert_eq!(entries.next().unwrap().unwrap().file_name(), "Film");
+    assert!(entries.next().is_none(), "Create left an output or stage");
     // Nothing looks into the folder for a format without such a reason.
     window.kind("ZIP");
     window.settle();
@@ -1799,7 +1832,7 @@ fn changes() -> Vec<Change> {
         ("the format", |it| it.draft.kind = ArchiveKind::Tar(None)),
         ("the purpose", |it| {
             it.draft
-                .choose_purpose(kinds::Purpose::Linux, BuildVariant::Full);
+                .choose_purpose(kinds::Purpose::Linux, BuildVariant::Full.into());
         }),
         ("the protection", |it| {
             it.draft.password = PasswordPolicy::None
@@ -2073,7 +2106,7 @@ fn the_job_refuses_an_archive_without_its_protection() {
                 generation: 1,
                 request: 1,
             },
-            edition: BuildVariant::Full,
+            edition: BuildVariant::Full.into(),
             order: Default::default(),
             cancel: arcforge_core::archive::CancellationToken::new(),
             task: Task::Create {
@@ -2209,4 +2242,80 @@ fn changed_inputs_are_reported_separately_from_omissions() {
     let shown = message(["one", "two", "three"].into_iter()).unwrap();
     assert!(shown.contains("“one” and 2 more items changed"), "{shown}");
     assert!(super::contents::changed_text(std::iter::empty()).is_none());
+}
+
+#[test]
+fn short_form_opens_on_the_name_and_creates_without_changing_a_setting() {
+    let mut window = Window::open(&["letter.txt"]);
+    let form = window.form();
+    assert_eq!(form.brief().unwrap().focus, key::NAME);
+    assert!(matches!(
+        form.row(key::PURPOSE).unwrap().control,
+        Control::Choice { .. }
+    ));
+    assert!(matches!(
+        form.row(key::PROTECT).unwrap().control,
+        Control::Toggle(false)
+    ));
+    assert!(form.row(key::FILES).is_none());
+    assert!(form.row(key::PASSWORD).is_none());
+    assert!(form.row(key::PRESET).is_none());
+    assert_eq!(form.next_page(), None);
+    window.create();
+    assert_eq!(window.entries(), ["letter.txt"]);
+}
+
+#[test]
+fn short_form_keeps_the_advanced_choices_and_explains_them() {
+    let mut window = Window::open(&["letter.txt", "a.txt"]);
+    window.send(FormEvent::Detail(true));
+    assert!(window.form().brief().is_none());
+    window.send(FormEvent::Page(window.page_of(Step::Parts)));
+    window.send(FormEvent::Choose {
+        row: key::PARTS,
+        option: 1,
+    });
+    let size = window.draft().parts.unwrap();
+    window.send(FormEvent::Detail(false));
+    assert!(window.form().brief().unwrap().notice.contains("parts of"));
+    assert_eq!(window.draft().parts, Some(size));
+    window.send(FormEvent::Toggle {
+        row: key::PROTECT,
+        on: true,
+    });
+    assert!(window.form().row(key::PASSWORD).is_some());
+    window.send(FormEvent::Detail(true));
+    assert!(window.draft().protected());
+    assert_eq!(window.draft().parts, Some(size));
+}
+
+#[test]
+fn short_form_is_per_window_and_the_preference_starts_on_files() {
+    let mut window = Window::new();
+    window.workspace.stored.set_new_archive_steps(true);
+    window.start(&["one.txt"]);
+    assert!(window.form().brief().is_none());
+    assert_eq!(window.form().page, 0);
+    window.send(FormEvent::Detail(false));
+    assert!(window.form().brief().is_some());
+    assert!(window.workspace.stored.new_archive_steps());
+}
+
+#[test]
+fn short_form_has_only_the_choices_of_the_level() {
+    let mut window = Window::new();
+    window.workspace.edition = BuildVariant::Free.into();
+    window.start(&["one.txt"]);
+    let form = window.form();
+    assert!(form.brief().is_some());
+    assert!(form.row(key::PROTECT).is_none());
+    let Control::Choice { options, .. } = &form.row(key::PURPOSE).unwrap().control else {
+        panic!("a list of purposes");
+    };
+    assert!(!options.iter().any(|option| option.contains("repaired")));
+    window.send(FormEvent::Toggle {
+        row: key::SHOW_FILES,
+        on: true,
+    });
+    assert_eq!(cells(window.form().row(key::FILES).unwrap()).len(), 1);
 }

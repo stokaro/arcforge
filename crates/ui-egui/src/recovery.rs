@@ -734,7 +734,7 @@ impl ArchiveWorkspace {
     /// volume set to rebuild, and no alert of an earlier check or repair is
     /// still open.
     pub(super) fn can_use_recovery(&self, ready: bool, needs: fn(RecoveryData) -> bool) -> bool {
-        if !self.has(arcforge_core::EditionFeature::Creating) {
+        if !self.has(arcforge_core::EditionFeature::Repair) {
             return false;
         }
         // Repair and Rebuild Volumes write files beside the archive, which
@@ -765,7 +765,7 @@ impl ArchiveWorkspace {
     /// Archive > Rebuild Volumes, or Rebuild Volumes… in the alert about a
     /// file that did not open: check the set of `path` on the worker.
     pub(super) fn start_rebuild(&mut self, path: PathBuf, context: &egui::Context) {
-        if !self.has(arcforge_core::EditionFeature::Creating) {
+        if !self.has(arcforge_core::EditionFeature::Repair) {
             return;
         }
         if let Some(reason) = self.recovery_blocked() {
@@ -787,7 +787,7 @@ impl ArchiveWorkspace {
     /// Archive > Repair Archive, or Repair… in the alert about a file that did
     /// not open: choose the repaired copy's name in the save panel.
     pub(super) fn start_repair(&mut self, source: PathBuf) {
-        if !self.has(arcforge_core::EditionFeature::Creating) {
+        if !self.has(arcforge_core::EditionFeature::Repair) {
             return;
         }
         if let Some(reason) = self.recovery_blocked() {

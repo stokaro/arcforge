@@ -197,6 +197,42 @@ fn a_missing_numbered_file_does_not_stop_the_list() {
     holds_the_inputs(&snapshot);
 }
 
+/// The App Sandbox lets ArcForge read the list, and not its folder. The files
+/// may well be there, so nothing says that they are missing, and the window can
+/// ask for the folder (#639).
+#[cfg(target_os = "macos")]
+#[test]
+fn numbered_files_in_a_folder_that_may_not_be_read_are_not_called_missing() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let folder = copied(&["v1_dir.vpk", "v1_000.vpk", "v1_001.vpk"]);
+    let path = folder.write("v1_dir.vpk", &bytes("v1_dir.vpk"));
+    let place = path.parent().unwrap();
+    let mode =
+        |mode| std::fs::set_permissions(place, std::fs::Permissions::from_mode(mode)).unwrap();
+    assert!(
+        !open_with(&path, &ArchiveLimits::default())
+            .unwrap()
+            .folder_refused()
+    );
+
+    mode(0o300);
+    let snapshot = open_with(&path, &ArchiveLimits::default()).unwrap();
+    mode(0o700);
+    assert!(snapshot.folder_refused());
+    assert_eq!(snapshot.entries.len(), 4);
+    let said = format!("{:?} {:?}", snapshot.warnings, snapshot.entries);
+    assert!(
+        said.contains("Allow it, and open the file again."),
+        "{said}"
+    );
+    assert!(!said.contains("is missing"), "{said}");
+
+    let snapshot = open_with(&path, &ArchiveLimits::default()).unwrap();
+    assert!(!snapshot.folder_refused());
+    holds_the_inputs(&snapshot);
+}
+
 /// The user names a file that is elsewhere, as `--sidecar` does.
 #[test]
 fn a_numbered_file_can_be_given() {

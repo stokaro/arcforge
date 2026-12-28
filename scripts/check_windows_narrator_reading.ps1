@@ -132,6 +132,89 @@ try {
         ForEach-Object { [ArcForgeDesktop]::Describe($_.Id) })
     Clear-NarratorWindows
 
+    if ($env:ARCFORGE_NARRATOR_NEW_ARCHIVE -eq '1') {
+        # Start from an Explorer selection. Use the actual focused edit and
+        # Narrator's recap, rather than accepting a control name from UIA.
+        $report.stage = 'open the short form with selected files'
+        $sample = Join-Path $work 'Field notes.txt'
+        Set-Content -LiteralPath $sample -Value 'Public archive fixture'
+        $app = Start-Process -FilePath $Application -ArgumentList ('--compress -- "' + $sample + '"') -PassThru `
+            -RedirectStandardError (Join-Path $Output 'application-stderr.log')
+        $form = Wait-For 'the New archive window with More options' {
+            Clear-NarratorWindows
+            $window = [ArcForgeDesktop]::Find($app.Id, 'New archive', $true)
+            if ($window -ne [IntPtr]::Zero -and (Find-Named $window 'More options')) { $window }
+        } 30
+        $script:target = $form
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while ($clock.Elapsed.TotalSeconds -lt 30 -and $script:dismissed.Count -eq 0) {
+            Clear-NarratorWindows
+            Start-Sleep -Milliseconds 500
+        }
+        $report.stage = 'read the prefilled name and More options'
+        $name = Wait-For 'focus on the prefilled ZIP name' {
+            Clear-NarratorWindows
+            # On the isolated desktop UIA may see this Win32 Edit as a
+            # Pane. Require the focused, visible Edit of the form's own
+            # process and read the actual text before asking Narrator.
+            $edit = [ArcForgeNativeFocus]::FocusedEdit($form)
+            if ($edit -ne [IntPtr]::Zero) {
+                $value = [ArcForgeNativeFocus]::EditText($edit)
+                if ($value -eq 'Field notes.txt.zip') { $value }
+            }
+        }
+        $report.name_focus = Get-NativeFocus $form
+        $report.expected = @{ archive_name = $name; button = 'More options' }
+        Press 'Insert+Tab'
+        Start-Sleep -Seconds 3
+        $report.short_size = [ArcForgeDesktop]::Capture($form, $app.Id, (Join-Path $Output 'short.png'))
+        $report.options = Move-FocusTo $app.Id @('More options') -BeforeKey { Clear-NarratorWindows }
+        Press 'Insert+Tab'
+        Start-Sleep -Seconds 2
+        Press 'Space'
+        $null = Wait-For 'the full New archive form' { Find-Named $form 'Fewer options' }
+        $full = Join-Path $Output 'full.png'
+        $report.full_size = [ArcForgeDesktop]::Capture($form, $app.Id, $full)
+        $report.stage = 'check the space between the page list and the Files pane'
+        # The old name and folder used to show through this uncovered strip.
+        # Locate it relative to PAGES in form/session.rs on the hosted desktop.
+        $frame = [ArcForgeDesktop]::FrameBounds($form)
+        $pages = [ArcForgeDesktop]::ItemBounds($form, 103)
+        $left = $pages[2] - $frame[0] + 4
+        $top = $pages[1] - $frame[1] + 16
+        $end = $pages[3] - $frame[1] - 16
+        $image = [System.Drawing.Bitmap]::new($full)
+        try {
+            $background = $image.GetPixel($left, $top).ToArgb()
+            for ($y = $top; $y -lt $end; $y++) {
+                for ($x = $left; $x -lt $left + 6; $x++) {
+                    if ($image.GetPixel($x, $y).ToArgb() -ne $background) {
+                        throw "The previous form still shows beside the Files pane at ($x, $y)."
+                    }
+                }
+            }
+        } finally { $image.Dispose() }
+        if ($report.short_size[1] -ge $report.full_size[1]) {
+            throw 'The short form still occupies the whole six-page window.'
+        }
+        $report.stage = 'check Narrator speech for the form'
+        Press 'Insert+Alt+X'
+        $report.recap = Read-Recap
+        $said = @($report.recap.text | ForEach-Object { $_ -split '[\r\n]+' })
+        $report.heard = @{
+            name = [bool]@($said | Where-Object {
+                $_.Contains($name, [StringComparison]::OrdinalIgnoreCase) -and $_ -match '\bName, edit\b'
+            }).Count
+            options = [bool]($said -match '\bMore options, button\b')
+        }
+        if (-not ($report.recap.recap_window -and $report.heard.name -and $report.heard.options)) {
+            throw 'Narrator did not read both the archive name edit and More options button.'
+        }
+        if (Test-Path -LiteralPath (Join-Path $work $name)) { throw 'Changing forms created a ZIP.' }
+        $report.status = 'passed'
+        return
+    }
+
     $report.stage = 'open the archive'
     $app = Start-Process -FilePath $Application -ArgumentList ('"' + $fixture + '"') -PassThru `
         -RedirectStandardError (Join-Path $Output 'application-stderr.log')

@@ -18,7 +18,7 @@ native-capture = ["arcforge-ui-egui/native-capture", "arcforge-platform-macos/na
 winui = ["arcforge-platform-windows/winui", "dep:winit"]
 
 [dependencies]
-arcforge-core.workspace = true
+arcforge-core = { workspace = true, features = ["password-store"] }
 arcforge-form.workspace = true
 # The Trash for the actions after an archive operation.
 arcforge-platform-fs.workspace = true
@@ -33,6 +33,7 @@ serde_json.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 arcforge-platform-macos.workspace = true
+arcforge-store-macos.workspace = true
 eframe = { workspace = true, features = ["macos-transactional-present"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]

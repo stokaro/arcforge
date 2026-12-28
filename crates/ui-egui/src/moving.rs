@@ -219,15 +219,6 @@ impl ArchiveWorkspace {
         self.toolbar_state().can_move
     }
 
-    fn supports(&self, capability: ArchiveCapability) -> bool {
-        if !self.has(arcforge_core::EditionFeature::Editing) {
-            return false;
-        }
-        self.document
-            .as_ref()
-            .is_some_and(|document| document.snapshot.capabilities().supports(capability))
-    }
-
     pub(super) fn can_copy(&self) -> bool {
         self.toolbar_state().can_copy
     }

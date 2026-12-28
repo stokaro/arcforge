@@ -4,7 +4,7 @@
 
 ![ArcForge](guide/logos/horizontal-color.svg)
 
-The project owner approved this first edition on December 20, 2026. The mark is **15, Curl**. A sleeping orange pangolin curls into a compact ball and a gold pull closes the archive. Keep the nose on the left, the pull at the top and the spaces between the plates clear. The owner also selected the teal pangolin for Unpacker Free and document icons by format on December 20, 2026. Keep square Breeze documents as an optional KDE theme. The guide covers the companion, document system, lettering and website language. Check product claims against the actual release before publication. The previous Thaw, Crystal Clear and Monolith designs remain historical studies.
+The project owner approved this first edition on December 20, 2026. The mark is **15, Curl**. A sleeping orange pangolin curls into a compact ball and a gold pull closes the archive. Keep the nose on the left, the pull at the top and the spaces between the plates clear. The owner also selected the teal pangolin for Unpacker and document icons by format on December 20, 2026. Keep square Breeze documents as an optional KDE theme. The guide covers the companion, document system, lettering and website language. Check product claims against the actual release before publication. The previous Thaw, Crystal Clear and Monolith designs remain historical studies.
 
 ## Read and use the guide
 
@@ -19,7 +19,7 @@ Print in a Chromium browser with CSS page size, background graphics, no added he
 | Use | Source | Delivery |
 | --- | --- | --- |
 | App, hero | [Detailed foreground](macos/ArcForge.icon/Assets/Pangolin.png) | Transparent PNG, 1254 × 1254 |
-| Separate Unpacker Free app | [Awake companion](macos/ArcForgeUnpackerFree.icon/Assets/Awake.png) | Transparent PNG, 1254 × 1254 |
+| Separate Unpacker app | [Awake companion](macos/ArcForgeUnpackerFree.icon/Assets/Awake.png) | Transparent PNG, 1254 × 1254 |
 | Soft relief | [Vector](arcforge.svg) | Scalable paths and gradients |
 | Color symbol | [Flat SVG](arcforge-flat.svg) | Site and print |
 | One ink | [Symbolic SVG](arcforge-symbolic.svg) | Tinting and stamps |

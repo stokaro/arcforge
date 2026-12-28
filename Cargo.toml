@@ -20,6 +20,7 @@ arcforge-core = { path = "crates/core", version = "=0.4.0-dev" }
 arcforge-sdk = { path = "crates/sdk" }
 arcforge-ui-egui = { path = "crates/ui-egui" }
 arcforge-platform-macos = { path = "crates/platform-macos" }
+arcforge-store-macos = { path = "crates/store-macos" }
 arcforge-platform-windows = { path = "crates/platform-windows" }
 arcforge-platform-fs = { path = "crates/platform-fs", version = "=0.4.0-dev" }
 arcforge-form = { path = "crates/form" }
@@ -53,12 +54,14 @@ clap_complete = { version = "=4.6.12", default-features = false }
 # NO_COLOR and the color mode of a Windows console, and the width of help.
 anstyle-query = "=1.1.6"
 terminal_size = "=0.4.4"
-# The XDG Settings portal on Linux, with the features accesskit already uses.
-zbus = { version = "5.19.0", default-features = false, features = ["async-io"] }
+# D-Bus on Linux: the portals, notifications, the credential store and the
+# requests of file managers. Before 6.9, one message could end a connection
+# (RUSTSEC-2026-0724). accesskit_unix and atspi still bring version 5.
+zbus = { version = "6.9.0", default-features = false, features = ["default-rt", "proxy"] }
 async-io = "2.6.0"
 # The exported handle of a Wayland window (xdg-foreign), for a dialog of
 # another process to be transient for it.
-ashpd = { version = "=0.13.13", default-features = false, features = ["async-io", "raw_handle", "wayland"] }
+ashpd = { version = "=0.14.3", default-features = false, features = ["async-io", "raw_handle", "wayland"] }
 futures-lite = "2.6.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -158,7 +161,7 @@ codegen-units = 1
 accesskit_macos = { path = "vendor/accesskit_macos" }
 # Install an AccessKit adapter for each native Glow viewport.
 eframe = { path = "vendor/eframe" }
-# Preserve native X11 and Windows input, and expose the held Wayland drag press. See THIRD_PARTY_NOTICES.md.
-winit = { git = "https://github.com/stokaro/winit", rev = "5250787f917ac57b1398670d874e0d2fe77ed8be" }
+# Preserve native X11 and Windows input, expose the held Wayland drag press, and use public macOS API only. See THIRD_PARTY_NOTICES.md.
+winit = { git = "https://github.com/stokaro/winit", rev = "a8e80ee37c7b031f1a2a3bebd4dd7d92187cd61e" }
 # Files dropped from other applications under Wayland, on the clipboard's data device (#55).
 smithay-clipboard = { path = "vendor/smithay-clipboard" }
