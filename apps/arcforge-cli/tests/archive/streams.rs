@@ -406,7 +406,7 @@ fn each_compresses_every_selected_file_into_a_stream_of_its_own() {
     );
     assert!(fs::read_dir(&outputs).unwrap().next().is_none());
 
-    let created = success(create_each(
+    let created = incomplete(create_each(
         directory,
         &sources,
         &[
@@ -452,7 +452,7 @@ fn each_compresses_every_selected_file_into_a_stream_of_its_own() {
         &sources,
         &["--format", "gzip", "--skip-problems"],
     );
-    assert!(again.status.success(), "{again:?}");
+    assert_eq!(again.status.code(), Some(11), "{again:?}");
     let text = String::from_utf8(again.stdout).unwrap();
     assert!(text.contains("a.txt.gz ("), "{text}");
     assert!(text.contains("Skipped 1 inputs."), "{text}");

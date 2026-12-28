@@ -39,7 +39,7 @@ pub(in crate::archive) const TBB: &str = "tbb";
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Export parts and attachments with filesystem defaults. The date of a message is restored only when selected. No permission is copied.",
+    "Export parts and attachments as any new files, with the date that the message has for them. No permission is copied.",
     &[EXTRACT_DEFAULT],
 );
 

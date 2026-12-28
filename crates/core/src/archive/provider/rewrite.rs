@@ -16,6 +16,8 @@ use same_file::Handle;
 use sha2::{Digest, Sha256};
 
 use super::super::clock::local_zone;
+#[cfg(unix)]
+use super::super::destination::NEW_FILE;
 use super::super::destination::{DestinationParent, directory_identity};
 use super::super::folder::{self, StageHome};
 use super::super::free_space::SpaceChecked;
@@ -2386,7 +2388,9 @@ impl<'a> StagingZip<'a> {
         }
     }
 
-    /// Create the stage's file. Take its identity once it is written, from
+    /// Create the stage's file, with the permissions of any new file (#1159).
+    /// Nobody else can reach it in the stage's private folder before it has its
+    /// name. Take its identity once it is written, from
     /// the handle written through: FAT on macOS numbers an empty file
     /// provisionally and gives it its own number with its first data.
     pub(in crate::archive) fn create_file(&self) -> Result<cap_std::fs::File, ArchiveError> {
@@ -2395,7 +2399,7 @@ impl<'a> StagingZip<'a> {
         #[cfg(unix)]
         {
             use cap_std::fs::OpenOptionsExt;
-            options.mode(0o600);
+            options.mode(NEW_FILE);
         }
         Ok(self.directory.open_with(STAGED_FILE, &options)?)
     }
@@ -2437,7 +2441,7 @@ impl<'a> StagingZip<'a> {
         #[cfg(unix)]
         {
             use cap_std::fs::OpenOptionsExt;
-            options.mode(0o600);
+            options.mode(NEW_FILE);
         }
         let file = self.directory.open_with(name, &options)?.into_std();
         self.named_files().push(name.to_owned());
@@ -2953,17 +2957,17 @@ mod new_directory_tests {
             late.time.dos_datetime(),
             (127 << 9 | 12 << 5 | 31, 23 << 11 | 59 << 5 | 29)
         );
-        assert_eq!(late.time.utc_seconds(), None);
+        assert_eq!(late.time.utc_seconds(), Some(7_258_118_400));
     }
 
     #[test]
-    fn the_extended_timestamp_is_left_out_after_2038() {
+    fn a_time_after_2038_goes_into_the_ntfs_field() {
         let folder = record(2_200_000_000, &TimeZone::UTC);
-        assert_eq!(folder.time.utc_seconds(), None);
-        assert!(folder.time.extra().is_empty());
+        assert_eq!(folder.time.utc_seconds(), Some(2_200_000_000));
         let mut central = Vec::new();
-        assert_eq!(folder.write_central(&mut central, 0).unwrap(), 46 + 2);
-        assert_eq!(&central[30..32], &[0, 0]);
+        assert_eq!(folder.write_central(&mut central, 0).unwrap(), 46 + 2 + 36);
+        assert_eq!(&central[30..32], &[36, 0]);
+        assert_eq!(&central[48..50], &[0x0a, 0]);
         assert_eq!(record(1_000, &TimeZone::UTC).time.extra().len(), 9);
     }
 }

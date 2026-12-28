@@ -4,12 +4,12 @@ use super::add_files::no_edits;
 use super::*;
 
 #[test]
-fn rejects_a_replacement_file_with_the_same_windows_timestamps() {
+fn create_reports_and_save_rejects_a_replacement_file_with_the_same_windows_timestamps() {
     check_replaced_input(false);
 }
 
 #[test]
-fn rejects_a_replacement_directory_with_the_same_windows_timestamps() {
+fn create_reports_and_save_rejects_a_replacement_directory_with_the_same_windows_timestamps() {
     check_replaced_input(true);
 }
 
@@ -56,7 +56,7 @@ fn create_holds_the_windows_input_against_writes_during_streaming() {
 }
 
 #[test]
-fn create_and_save_leave_outputs_unchanged_when_a_windows_input_has_a_writer() {
+fn create_reads_beside_an_existing_writer_but_save_still_refuses() {
     let fixture = zip_fixture(&[EntryFixture::stored(b"input.txt", b"before")], b"");
     let archive = TempArchive::new(&fixture.bytes);
     let source = archive.open();
@@ -77,7 +77,7 @@ fn create_and_save_leave_outputs_unchanged_when_a_windows_input_has_a_writer() {
     let destination = archive.directory.join("existing.zip");
     fs::write(&destination, b"keep existing contents").unwrap();
     let writer = OpenOptions::new().write(true).open(&input).unwrap();
-    let error = create_archive(
+    let created = create_archive(
         &plan,
         &output,
         &CreateOptions::default(),
@@ -85,11 +85,10 @@ fn create_and_save_leave_outputs_unchanged_when_a_windows_input_has_a_writer() {
         &cancel,
         &mut |_| {},
     )
-    .unwrap_err();
-    assert!(
-        matches!(error, ArchiveError::InputUnavailable { .. }),
-        "{error}"
-    );
+    .unwrap();
+    // An open writer alone does not mean the bytes changed.
+    assert!(created.report.is_complete());
+    assert_eq!(preview(&created.snapshot, 0).bytes, b"replacement");
     for target in [
         SaveTarget::ReplaceSource,
         SaveTarget::ReplaceExisting(&destination),
@@ -108,7 +107,7 @@ fn create_and_save_leave_outputs_unchanged_when_a_windows_input_has_a_writer() {
         );
     }
     drop(writer);
-    assert!(!output.exists());
+    assert_eq!(fs::read(&input).unwrap(), b"replacement");
     assert_eq!(fs::read(&archive.path).unwrap(), fixture.bytes);
     assert_eq!(fs::read(&destination).unwrap(), b"keep existing contents");
 }
@@ -254,12 +253,17 @@ fn check_replaced_input(directory: bool) {
         &StreamLimits::default(),
         &cancel,
         &mut |_| {},
-    );
-    assert!(
-        matches!(created, Err(ArchiveError::InputUnavailable { .. })),
-        "Create must refuse a replacement that has the same timestamps"
-    );
-    assert!(!destination.exists());
+    )
+    .unwrap();
+    let path = if directory { "reviewed/" } else { "reviewed" };
+    assert_eq!(created.report.changed().collect::<Vec<_>>(), [path]);
+    assert!(!created.report.is_complete());
+    assert!(created.report.left_out.is_empty());
+    assert_eq!(created.snapshot.entries.len(), 1);
+    assert_eq!(created.snapshot.entries[0].is_directory, directory);
+    if !directory {
+        assert_eq!(preview(&created.snapshot, 0).bytes, b"new");
+    }
 
     let mut removed = BTreeSet::new();
     let mut files = StagedFiles::new();
@@ -414,10 +418,11 @@ fn a_new_archive_stores_windows_symbolic_links_with_forward_slashes() {
     }
 
     // A link made again after the review is another link.
-    fs::remove_file(root.join("file-link")).unwrap();
+    // Keep the old link alive so the filesystem cannot reuse its ID.
+    fs::rename(root.join("file-link"), archive.directory.join("old-link")).unwrap();
     symlink_file(r"data\file.txt", root.join("file-link")).unwrap();
     let output = archive.directory.join("again.zip");
-    let error = create_archive(
+    let created = create_archive(
         &plan,
         &output,
         &CreateOptions::default(),
@@ -425,14 +430,13 @@ fn a_new_archive_stores_windows_symbolic_links_with_forward_slashes() {
         &cancel,
         &mut |_| {},
     )
-    .unwrap_err();
-    // NTFS gives the new link another file ID; were it the old one, the
-    // link's time would differ.
-    assert!(
-        matches!(&error, ArchiveError::InputUnavailable { reason, .. }
-            if reason == "was replaced by another link after it was added"
-                || reason.starts_with("changed after it was added")),
-        "{error}"
+    .unwrap();
+    assert_eq!(
+        created.report.changed().collect::<Vec<_>>(),
+        ["root/file-link"]
     );
-    assert!(!output.exists());
+    assert_eq!(
+        stored_link(&created.snapshot, "root/file-link"),
+        "data/file.txt"
+    );
 }

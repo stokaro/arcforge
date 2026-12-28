@@ -373,6 +373,8 @@ pub enum Scene {
     ExtractUnreadReport,
     /// The report about a damaged file in an archive that ends too early.
     ExtractDamagedReport,
+    /// Two files written, one with an undeclared name encoding.
+    ExtractGuessedName,
     /// The alert before a save over the archive of an app.
     AppArchiveChange,
     /// The report about messages that were exported from a damaged file.
@@ -570,6 +572,7 @@ impl Scene {
         Self::MacBinHex,
         Self::ExtractUnreadReport,
         Self::ExtractDamagedReport,
+        Self::ExtractGuessedName,
         Self::AppArchiveChange,
         Self::MessageExportReport,
         Self::SplitZipInfo,
@@ -702,6 +705,7 @@ impl Scene {
             Self::MacBinHex => "161-mac-binhex",
             Self::ExtractUnreadReport => "163-extract-unread-report",
             Self::ExtractDamagedReport => "168-extract-damaged-report",
+            Self::ExtractGuessedName => "191-extract-guessed-name",
             Self::AppArchiveChange => "164-app-archive-change",
             Self::MessageExportReport => "165-message-export-report",
             Self::SplitZipInfo => "95-split-zip-info",
@@ -849,6 +853,7 @@ impl Scene {
                 | Self::MemoryExtracted
                 | Self::ExtractUnreadReport
                 | Self::ExtractDamagedReport
+                | Self::ExtractGuessedName
                 | Self::AppArchiveChange
                 | Self::MessageExportReport
                 | Self::AppleDoubleReview
@@ -2443,7 +2448,9 @@ impl ArchiveWorkspace {
             Scene::ExtractNewNames => {
                 return self.prepare_new_names_capture(context, saved_copy);
             }
-            Scene::ExtractUnreadReport | Scene::ExtractDamagedReport => {
+            Scene::ExtractUnreadReport
+            | Scene::ExtractDamagedReport
+            | Scene::ExtractGuessedName => {
                 return self.prepare_unread_report_capture(scene, context, saved_copy);
             }
             Scene::AppArchiveChange => {

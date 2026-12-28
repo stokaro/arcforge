@@ -199,7 +199,7 @@ For `extract`:
 | `existing_folders` | `merge`, `skip`, `keep_both` or `stop` |
 | `flat` | Extract files without their folders |
 | `skip_empty_folders` | Leave out folders that would stay empty |
-| `preserve_metadata` | Restore times and safe permissions |
+| `preserve_metadata` | Restore the exact permissions, and check them and the times |
 | `apple_double` | `ask`, `apply`, `keep` or `skip` for the macOS metadata in `._` files. `ask` needs version 3. A command cannot ask and uses the [default of the system](apple-double.md#ask) |
 | `leave_out_download_mark` | Do not pass the archive's download mark on |
 

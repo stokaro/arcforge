@@ -312,7 +312,7 @@ fn exact_size(size: u64) -> String {
 
 pub const RAR_CREATE_POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Create,
-    "Each entry keeps its modification time and Unix permissions. Ownership, other times and extended attributes are not stored.",
+    "Each entry keeps its modification time, in RAR 4 from 1980 to 2107, and Unix permissions. Links, ownership, other times and extended attributes are not stored.",
     &[MetadataRuleGroup {
         scope: MetadataScope::DiskInputs,
         rules: CREATE_RULES,

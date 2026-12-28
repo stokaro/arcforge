@@ -43,13 +43,13 @@ const DEFLATE: &str = "deflate";
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extract files with filesystem defaults. Times are restored only when selected. The DOS attributes are shown.",
+    "Extract files with their times and the permissions of any new file. The DOS attributes are shown.",
     &[EXTRACT_DEFAULT],
 );
 
 const SETUP_POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extract files with filesystem defaults. The setup program records no times or attributes for them.",
+    "Extract files as any new files. The setup program records no times or attributes for them.",
     &[EXTRACT_DEFAULT],
 );
 

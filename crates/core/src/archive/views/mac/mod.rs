@@ -39,7 +39,7 @@ pub(in crate::archive) const APPLEDOUBLE: &str = "appledouble";
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Export the data fork with filesystem defaults. A date is restored only when selected. The resource fork and the Finder information follow the choice for macOS metadata.",
+    "Export the data fork with its date and the permissions of any new file. The resource fork and the Finder information follow the choice for macOS metadata.",
     &[EXTRACT_DEFAULT],
 );
 

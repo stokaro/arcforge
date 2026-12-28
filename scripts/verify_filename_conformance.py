@@ -27,7 +27,7 @@ def digest(data):
     return sha256(data).hexdigest()
 
 
-def fixture(entries):
+def fixture(entries, *, unix=True):
     """Use Python's independent writer, then patch equal-length raw ZIP names."""
     output = BytesIO()
     replacements = []
@@ -43,8 +43,8 @@ def fixture(entries):
                 require(len(stored_name) == len(raw), "placeholder length")
                 replacements.append((stored_name.encode(), raw))
             info = zipfile.ZipInfo(stored_name, (2024, 1, 2, 3, 4, 6))
-            info.create_system = 3
-            info.external_attr = 0o100644 << 16
+            info.create_system = 3 if unix else 0
+            info.external_attr = (0o100644 << 16) if unix else 0x20
             info.compress_type = zipfile.ZIP_DEFLATED if ordinal % 2 == 0 else zipfile.ZIP_STORED
             info.comment = comment
             archive.writestr(info, content)
@@ -152,8 +152,32 @@ def main():
         require(listing["entries"][0]["name"]["state"] == "provisional", "legacy starts unresolved")
         require(listing["entries"][1]["name"]["provenance"] == "declared_utf8", "declared Unicode")
         revision = listing["metadata_revision"]
+        # Unix ZIP names can be written as bytes on byte-oriented filesystems.
+        # A DOS ZIP uses the displayed interpretation even on those systems.
+        dos = directory / f"{codec}-dos.zip"
+        dos_bytes = fixture(entries, unix=False)
+        dos.write_bytes(dos_bytes)
+        raw = name.encode(python_codec)
+        for archive in (source, dos):
+            output = directory / f"{archive.stem}-ordinary"
+            extracted = run("extract", archive, "--output", output)["report"]
+            require(extracted["completed_entries"] == [0, 1] and extracted["files_written"] == 2
+                    and extracted["crc32_verified"], f"both files verified in {archive.name}")
+            if archive == source and os.name == "posix" and sys.platform != "darwin":
+                placed = os.fsdecode(raw)
+                require(not extracted.get("guessed_names"), "raw Unix filename needs no guess")
+            else:
+                placed = raw.decode("cp437")
+                require(listing["entries"][0]["name"]["display"] == placed, "independent CP437 display")
+                guesses = extracted["guessed_names"]
+                require(len(guesses) == 1 and guesses[0]["entry_id"] == 0
+                        and guesses[0]["encoding"] == "cp437" and guesses[0]["path"] == placed,
+                        f"only the legacy filename was guessed in {archive.name}")
+            require((output / placed).read_bytes() == entries[0][3], "ordinary legacy payload")
+            require((output / unicode_entry[0]).read_bytes() == unicode_entry[3], "ordinary Unicode payload")
+        require(dos.read_bytes() == dos_bytes, "DOS source byte preservation")
         rejected = directory / f"{codec}-rejected"
-        failure = run("extract", source, "--output", rejected, expected=4)
+        failure = run("extract", source, "--names", "stop", "--output", rejected, expected=4)
         require(failure["filename_resolution"]["affected_entry_ids"] == [0], "structured unresolved IDs")
         require(not rejected.exists(), "preflight failure before placement")
         tested = run("test", source)

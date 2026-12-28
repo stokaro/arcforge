@@ -327,8 +327,16 @@ fn capture_checked(
     let extract_metadata = matches!(scene, "98-appledouble-review" | "125-editor-extract-review");
     // What the report's heading must say, by the name the observers use.
     let extraction_report = match scene {
-        "99-appledouble-report" | "126-editor-extract-report" | "158-memory-extracted" => {
-            Some(("complete", EXTRACTION_COMPLETE))
+        "99-appledouble-report"
+        | "126-editor-extract-report"
+        | "158-memory-extracted"
+        | "191-extract-guessed-name" => {
+            let report = if cfg!(windows) && scene == "191-extract-guessed-name" {
+                "guessed"
+            } else {
+                "complete"
+            };
+            Some((report, EXTRACTION_COMPLETE))
         }
         "163-extract-unread-report" | "168-extract-damaged-report" => {
             Some(("unread", EXTRACTION_UNREAD))
@@ -762,7 +770,8 @@ fn windows_alert_buttons(value: &Value, buttons: &[String], ids: &[u64]) -> bool
     if value["button_labels"] != json!(buttons) {
         return false;
     }
-    let report = buttons == ["Copy destination", "Done"];
+    let encoding = buttons == ["Copy destination", "Choose encoding…", "Done"];
+    let report = encoding || buttons == ["Copy destination", "Done"];
     let direct = buttons == ["Turn On", "Cancel"];
     let Some(observed) = value["button_ids"].as_array() else {
         return false;
@@ -786,7 +795,9 @@ fn windows_alert_buttons(value: &Value, buttons: &[String], ids: &[u64]) -> bool
                 || buttons.iter().any(|label| method == invoked(label))
         }
     };
-    let heading_verified = if report {
+    let heading_verified = if encoding {
+        value["extraction_report_heading"] == EXTRACTION_COMPLETE
+    } else if report {
         // The caller knows which of the two its scene shows.
         [EXTRACTION_COMPLETE, EXTRACTION_UNREAD]
             .iter()
@@ -1325,6 +1336,31 @@ mod tests {
             bad[key] = value;
             assert!(validate(&bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn windows_encoding_report_checks_the_heading_and_closes_with_done() {
+        let buttons = ["Copy destination", "Choose encoding…", "Done"].map(str::to_owned);
+        let ids = [100, 101, 2];
+        let mut alert = json!({
+            "button_labels": buttons,
+            "button_ids": ids,
+            "button_automation_ids": ["CommandButton_100", "CommandButton_101", "CommandButton_2"],
+            "extraction_report_heading": "Extraction complete",
+            "cancellation": {"method": "TDM_CLICK_BUTTON (verified Done button 2)"},
+        });
+        assert!(windows_alert_buttons(&alert, &buttons, &ids));
+        alert["extraction_report_heading"] = json!(EXTRACTION_UNREAD);
+        assert!(!windows_alert_buttons(&alert, &buttons, &ids));
+        alert["extraction_report_heading"] = json!(EXTRACTION_COMPLETE);
+        alert["button_ids"] = json!([0, 0, 0]);
+        alert["button_automation_ids"] = json!(["", "", ""]);
+        alert["cancellation"]["method"] = json!(invoked("Choose encoding…"));
+        assert!(!windows_alert_buttons(&alert, &buttons, &ids));
+        alert["cancellation"]["method"] = json!(invoked("Done"));
+        assert!(windows_alert_buttons(&alert, &buttons, &ids));
+        let helper = include_str!("../../../scripts/capture_windows_dialog.ps1");
+        assert!(helper.contains(&buttons.join("|")));
     }
 
     #[test]

@@ -2,7 +2,8 @@
 //! private stage, verification and exclusive publication as a new ZIP.
 //!
 //! The writer reads the selected file once with the ZIP writer's
-//! [`copy_verified`], so a file that changes while it is read is refused.
+//! [`open_as_found`]. A file that changes is stored as it was read, and the
+//! report says it (#1154).
 //! The stage is then decoded with ArcForge's own decoder and must give back
 //! exactly the bytes that were read, by size and SHA-256, before it is
 //! linked to the chosen name. Output is deterministic: no header gets a name
@@ -24,7 +25,7 @@ use super::super::metadata_policy::{
     MetadataAction, MetadataField, MetadataOperation, MetadataPolicy, MetadataRule,
     MetadataRuleGroup, MetadataScope,
 };
-use super::super::provider::{StagingZip, check_zip_destination, copy_verified};
+use super::super::provider::{OpenInput, StagingZip, check_zip_destination, open_as_found};
 use super::super::registry::{ArchiveProvider, ProviderSource, hold_published, snapshot_id};
 use super::super::source::SourceFile;
 use super::super::{
@@ -147,7 +148,7 @@ pub const STREAM_CREATE_POLICY: MetadataPolicy = MetadataPolicy::new(
 
 pub(in crate::archive) const STREAM_EXTRACT_POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "The decompressed file gets the current time and default permissions. The time in a gzip header is restored only when selected, and the name in it is shown.",
+    "The decompressed file gets the permissions of any new file, and the time in a gzip header if there is one. The name in it is shown.",
     &[MetadataRuleGroup {
         scope: MetadataScope::ExtractionOutputs,
         rules: EXTRACT_RULES,
@@ -629,6 +630,10 @@ fn encode_input<W: Write + Send>(
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(u64),
 ) -> Result<(W, InputDigest), ArchiveError> {
+    let file = open_as_found(input)?.ok_or_else(|| ArchiveError::InputUnavailable {
+        path: input.source.to_string_lossy().into_owned(),
+        reason: "no longer exists".into(),
+    })?;
     let mut sha = Sha256::new();
     let mut size = 0_u64;
     let sink = if pulls_input(options) {
@@ -647,7 +652,7 @@ fn encode_input<W: Write + Send>(
                 codecs::zstd(&mut source, &mut target);
                 target.into_result()
             });
-            let read = feed(input, &sender, cancel, &mut |chunk| {
+            let read = feed(file, &sender, cancel, &mut |chunk| {
                 sha.update(chunk);
                 size += chunk.len() as u64;
                 progress(size);
@@ -670,7 +675,7 @@ fn encode_input<W: Write + Send>(
             },
             None,
         )?;
-        copy_verified(input, cancel, |chunk| {
+        file.copy(cancel, |chunk| {
             encoder.writer().write_all(chunk)?;
             sha.update(chunk);
             size += chunk.len() as u64;
@@ -690,12 +695,12 @@ fn encode_input<W: Write + Send>(
 
 /// Read the input with the ZIP writer's checks into the channel.
 fn feed(
-    input: &StagedInput,
+    file: OpenInput<'_>,
     sender: &SyncSender<Vec<u8>>,
     cancel: &CancellationToken,
     observe: &mut dyn FnMut(&[u8]),
 ) -> Result<(), ArchiveError> {
-    copy_verified(input, cancel, |chunk| {
+    file.copy(cancel, |chunk| {
         observe(chunk);
         sender
             .send(chunk.to_vec())
@@ -860,6 +865,8 @@ fn write_stream(
             links: 0,
             folders: 0,
             skipped: inputs.preview().summary().skipped,
+            left_out: Vec::new(),
+            notes: Vec::new(),
             bytes_written,
             post_commit_warnings,
             volumes: Vec::new(),
@@ -979,6 +986,8 @@ pub(in crate::archive) fn create_stream_parts(
         links: 0,
         folders: 0,
         skipped: inputs.preview().summary().skipped,
+        left_out: Vec::new(),
+        notes: Vec::new(),
         bytes_written,
         post_commit_warnings: published.warnings,
         volumes: published.paths,

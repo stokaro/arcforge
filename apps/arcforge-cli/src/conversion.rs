@@ -10,8 +10,8 @@ pub(super) use arcforge_core::archive::ConversionConsent as Consent;
 use super::options::ArchiveOptions;
 use super::work_progress::WorkLine;
 use super::{
-    Document, Output, archive_error, changed_name_line, relative_line, stream_json, stream_output,
-    warning_lines,
+    Document, Output, archive_error, changed_name_line, create, relative_line, stream_json,
+    stream_output, warning_lines,
 };
 
 pub(super) fn opens_encrypted_payload(
@@ -76,20 +76,37 @@ pub(super) fn run(
             Ok(report) => report,
             Err(error) => return archive_error(error, options.json),
         };
+        // As for a new archive that misses something.
+        let code = create::exit_code(report.review.left_out.is_empty());
         if options.json {
-            return stream_json(&Document::new("conversion", report), stdout);
+            let output = stream_json(&Document::new("conversion", report), stdout);
+            return Output {
+                code: if output.code == 0 { code } else { output.code },
+                ..output
+            };
         }
         let written = report.written;
+        let links = match written.links {
+            0 => String::new(),
+            links => format!(", {links} links"),
+        };
         let mut text = format!(
-            "Created {} with {} files and {} folders. The source archive is unchanged.\n{}",
+            "Created {} with {} files{links} and {} folders. The source archive is unchanged.\n{}{}",
             escape_display(&written.destination),
             written.files,
             written.folders,
+            warning_lines(&report.link_warnings),
             warning_lines(&written.post_commit_warnings),
         );
         text.extend(report.review.changed_names.iter().map(changed_name_line));
         text.push_str(&relative_line(report.review.relative_paths, "new archive"));
-        return Output { code: 0, text };
+        let left_out = &report.review.left_out;
+        text.push_str(&create::left_out_lines(left_out.iter(), std::iter::empty()));
+        text.push_str(&create::missing_line(
+            left_out.len(),
+            "The archive was created",
+        ));
+        return Output { code, text };
     }
     let review = match review_conversion(snapshot, destination, format, consent, &limits, cancel) {
         Ok(review) => review,
@@ -122,6 +139,10 @@ pub(super) fn run(
     }
     text.extend(review.changed_names.iter().map(changed_name_line));
     text.push_str(&relative_line(review.relative_paths, "new archive"));
+    text.push_str(&create::left_out_lines(
+        review.left_out.iter(),
+        std::iter::empty(),
+    ));
     for feature in review.blocked_by {
         use arcforge_core::archive::ConversionFeature;
         let message = match feature {

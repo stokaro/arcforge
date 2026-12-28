@@ -32,15 +32,21 @@ use super::zip_metadata::EntryTime;
 use super::zip_metadata::policy::CREATE_POLICY;
 use super::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken, EntryId,
-    EntryKind, ExtractionLimits, InputFilter, MetadataOperation, MetadataPolicy, MissingValue,
-    ModifiedTime, NameState, NewFolders, PasswordChange, StoredNames, StreamLimits,
-    ZipInputMetadata, ZipInputPermissions, ZipReplacementMetadata,
+    EntryKind, ExtractionLimits, InputFilter, ItemLimits, LeftOut, MetadataOperation,
+    MetadataPolicy, MissingValue, ModifiedTime, NameState, NewFolders, PasswordChange, StoredItems,
+    StoredNames, StreamLimits, ZipInputMetadata, ZipInputPermissions, ZipReplacementMetadata,
 };
 
+pub(super) mod live;
+pub(super) mod naming;
 pub(super) mod record;
 mod sorted;
 pub(super) mod tape;
 mod wide;
+
+pub use live::ChangedInputs;
+use live::Live;
+use naming::{Naming, Twins, raw_name, readable, stored_text};
 
 /// The largest file a classic ZIP entry holds.
 pub const MAX_CLASSIC_FILE_BYTES: u64 = u32::MAX as u64 - 1;
@@ -62,8 +68,8 @@ pub struct StagedInput {
     /// The native path, with the platform's own bytes.
     pub source: PathBuf,
     pub directory: bool,
-    /// For a symbolic link, its target as the archive stores it: Unicode in
-    /// NFC, with `/` between its components. The link is not followed.
+    /// For a symbolic link, its target as the archive stores it, with `/`
+    /// between its components, on macOS in NFC. The link is not followed.
     pub link: Option<String>,
     /// The size when it was staged; 0 for a folder.
     pub size: u64,
@@ -80,6 +86,17 @@ pub struct StagedInput {
     // Ordinary adds and replacements do not need a binding. Share it
     // among the staged change, worker snapshots, and undo history.
     saved_child_parent: Option<Arc<SavedChildParent>>,
+    /// An input of a new archive may change until it is read. The log is
+    /// shared by all inputs of the archive.
+    pub(super) live: Option<Live>,
+    /// The path in a new archive as bytes, when it is not UTF-8. A ZIP and a
+    /// TAR store it, and other formats the readable path of the plan.
+    pub(super) raw_path: Option<Arc<[u8]>>,
+    /// The path in the new archive of an earlier entry that this is another
+    /// name of. Only a TAR has such links; other formats store the file.
+    pub(super) hard_link: Option<String>,
+    /// A link that was read from an archive, so there is none on the disk.
+    pub(super) converted_link: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -326,6 +343,18 @@ impl StagedInput {
             private_folder: None,
             recovery_save: None,
             saved_child_parent: None,
+            live: None,
+            raw_path: None,
+            hard_link: None,
+            converted_link: false,
+        }
+    }
+
+    /// The input as a reader takes it that refuses any change.
+    pub(super) fn unchanging(&self) -> Self {
+        Self {
+            live: None,
+            ..self.clone()
         }
     }
 
@@ -344,6 +373,18 @@ impl StagedInput {
             size: 0,
             mode: LINK_MODE,
             ..Self::new(source, metadata, zone, stamp)
+        }
+    }
+
+    /// A symbolic link to `target` that was read from another archive.
+    pub(super) fn converted_link(self, target: String) -> Self {
+        Self {
+            link: Some(target),
+            size: 0,
+            mode: LINK_MODE,
+            directory: false,
+            converted_link: true,
+            ..self
         }
     }
 
@@ -459,6 +500,14 @@ impl StagedInput {
 
     pub(super) fn zip_time(&self) -> EntryTime {
         EntryTime::from_modified(self.modified, &self.zone)
+    }
+
+    /// Whether the times of Windows, which start in 1601, hold its time.
+    pub(super) fn has_windows_time(&self) -> bool {
+        let first = std::time::Duration::from_secs(11_644_473_600);
+        let first = SystemTime::UNIX_EPOCH.checked_sub(first);
+        self.modified
+            .is_some_and(|time| first.is_none_or(|first| time >= first))
     }
 
     pub(super) fn zip_metadata(&self) -> ZipInputMetadata {
@@ -761,6 +810,14 @@ pub enum InputSkip {
     FilterUndecided {
         missing: Vec<MissingValue>,
     },
+    /// The format of the new archive cannot hold the item.
+    NotStorable {
+        reason: String,
+    },
+    /// It changed each time it was read.
+    Changing,
+    /// A later entry of a converted archive has the same path.
+    Superseded,
 }
 
 impl std::fmt::Display for KeepReason {
@@ -836,6 +893,11 @@ impl std::fmt::Display for InputSkip {
                 "has no {}, which the filter needs",
                 MissingValue::names(missing)
             ),
+            Self::NotStorable { reason } => f.write_str(reason),
+            Self::Changing => f.write_str("changed each time it was read"),
+            Self::Superseded => {
+                f.write_str("a later entry of the archive has the same name and replaces it")
+            }
         }
     }
 }
@@ -855,6 +917,12 @@ impl InputSkip {
                 | Self::Filtered
                 | Self::Ignored
         )
+    }
+
+    /// Whether the archive misses something that the user asked for. A filter
+    /// and Freshen leave out what the user did not ask for.
+    pub fn is_loss(&self) -> bool {
+        !matches!(self, Self::NotInArchive | Self::Filtered | Self::Ignored)
     }
 }
 
@@ -880,6 +948,8 @@ pub struct PlannedInput {
     /// to it.
     #[serde(skip)]
     is_link: bool,
+    #[serde(skip)]
+    naming: Naming,
     #[serde(
         rename = "metadata",
         serialize_with = "serialize_planned_metadata",
@@ -929,9 +999,25 @@ impl PlannedInput {
 
     /// Why a format with `names` cannot store this item, if it would.
     fn name_problem(&self, names: StoredNames) -> Option<String> {
-        (self.action == InputAction::Add && (self.staged.is_some() || self.link.is_some()))
+        (self.is_added())
             .then(|| names.problem(&self.path))
             .flatten()
+    }
+
+    /// Whether the plan writes this item from disk as a new one.
+    fn is_added(&self) -> bool {
+        self.action == InputAction::Add && (self.staged.is_some() || self.link.is_some())
+    }
+
+    /// Why it is not in the new archive, if that is a loss.
+    pub(super) fn left_out(&self) -> Option<LeftOut> {
+        match &self.action {
+            InputAction::Skip { reason } if reason.is_loss() => Some(LeftOut {
+                path: self.path.clone(),
+                reason: reason.clone(),
+            }),
+            _ => None,
+        }
     }
 
     /// Do `action` instead, which adds or replaces nothing.
@@ -1064,6 +1150,10 @@ pub struct PlanSummary {
     pub problems: usize,
     /// Bytes of the files to add or replace.
     pub bytes: u64,
+    /// Names that are stored in another Unicode form than on disk, which
+    /// happens only on macOS.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub composed: Option<usize>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -1082,7 +1172,10 @@ pub struct InputPlan {
 
 impl InputPlan {
     pub fn summary(&self) -> PlanSummary {
-        let mut summary = PlanSummary::default();
+        let mut summary = PlanSummary {
+            composed: self.composed_names().map(|(count, _)| count),
+            ..PlanSummary::default()
+        };
         for item in &self.items {
             match &item.action {
                 InputAction::Add => summary.added += 1,
@@ -1125,12 +1218,16 @@ impl InputPlan {
         })
     }
 
-    /// One sentence for each stored link the user should know about.
+    /// One sentence for each stored link the user should know about, and one
+    /// for names of which macOS and Windows can hold only one.
     pub fn warnings(&self) -> Vec<String> {
+        let mut twins = Twins::default();
+        self.items.iter().for_each(|item| twins.consider(item));
         self.items
             .iter()
             .filter(|item| item.staged.is_some())
             .filter_map(PlannedInput::link_warning)
+            .chain(twins.warning())
             .collect()
     }
 
@@ -1163,6 +1260,21 @@ impl InputPlan {
                 });
             }
         }
+    }
+
+    /// Leave out what the format cannot hold for another reason than its
+    /// name. These are problems, too.
+    fn leave_out_unstorable(&mut self, limits: ItemLimits) {
+        for (at, reason) in limits.problems(&self.items) {
+            self.items[at].leave_out(InputAction::Skip {
+                reason: InputSkip::NotStorable { reason },
+            });
+        }
+    }
+
+    /// What the archive does not have although it was asked for.
+    pub fn left_out(&self) -> impl Iterator<Item = LeftOut> {
+        self.items.iter().filter_map(PlannedInput::left_out)
     }
 
     /// Items that exist but cannot be added as asked.
@@ -1228,16 +1340,23 @@ impl InputPlan {
 /// step can use the same staged paths and version stamps after confirmation.
 #[derive(Clone, Debug, Serialize)]
 #[serde(transparent)]
-pub struct NewArchiveInputs(InputPlan);
+pub struct NewArchiveInputs {
+    plan: InputPlan,
+    /// The log of the inputs that change until they are read, which each of
+    /// them has as well. The files of a conversion are copies and have none.
+    #[serde(skip)]
+    live: Option<Live>,
+}
 
 impl NewArchiveInputs {
-    /// Bind already-validated archive names to separately staged disk inputs.
+    /// Bind already-validated archive names to separately staged disk inputs,
+    /// and to links with what the user should know about each.
     pub(super) fn from_conversion(
-        entries: impl IntoIterator<Item = (String, StagedInput)>,
+        entries: impl IntoIterator<Item = (String, StagedInput, Option<LinkWarning>)>,
     ) -> Self {
         let items = entries
             .into_iter()
-            .map(|(mut path, input)| {
+            .map(|(mut path, input, warning)| {
                 if input.directory && !path.ends_with('/') {
                     path.push('/');
                 }
@@ -1248,38 +1367,45 @@ impl NewArchiveInputs {
                     size: input.size,
                     action: InputAction::Add,
                     replacement_metadata: None,
-                    link: None,
-                    is_link: false,
+                    is_link: input.link.is_some(),
+                    link: input
+                        .link
+                        .clone()
+                        .map(|target| PlannedLink { target, warning }),
+                    naming: Naming::PLAIN,
                     modified: input.modified_time(),
                     staged: Some(input),
                 }
             })
             .collect();
-        Self(InputPlan {
-            mode: UpdateMode::AddReplace,
-            destination: String::new(),
-            scope: None,
-            items,
-            metadata_policy: Some(CREATE_POLICY),
-        })
+        Self {
+            plan: InputPlan {
+                mode: UpdateMode::AddReplace,
+                destination: String::new(),
+                scope: None,
+                items,
+                metadata_policy: Some(CREATE_POLICY),
+            },
+            live: None,
+        }
     }
 
     pub fn preview(&self) -> &InputPlan {
-        &self.0
+        &self.plan
     }
 
     /// The plan as `format` writes it. ZIP and TAR store symbolic links as
     /// links; the other formats leave them out. A name that the format
     /// cannot store is a problem. The plan says why.
     pub fn for_format(&self, format: &super::CreateFormat) -> std::borrow::Cow<'_, Self> {
-        self.adapted(format.stores_links(), format.stored_names())
+        self.adapted(format.stored_items())
             .map_or(std::borrow::Cow::Borrowed(self), std::borrow::Cow::Owned)
     }
 
-    /// The plan for formats that store links, or not, and only `names`.
+    /// The plan for the formats that hold only `stored`.
     #[must_use]
-    pub fn for_formats_with(self, links: bool, names: StoredNames) -> Self {
-        self.adapted(links, names).unwrap_or(self)
+    pub fn for_formats_with(self, stored: StoredItems) -> Self {
+        self.adapted(stored).unwrap_or(self)
     }
 
     /// The plan without the files in `unreadable`, which has a reason for
@@ -1287,7 +1413,7 @@ impl NewArchiveInputs {
     /// that. They are problems of the plan, as a file that is missing.
     #[must_use]
     pub fn leaving_out(mut self, unreadable: &BTreeMap<PathBuf, String>) -> Self {
-        for item in &mut self.0.items {
+        for item in &mut self.plan.items {
             let reason = item.source.as_ref().and_then(|it| unreadable.get(it));
             if let Some(reason) = reason
                 && !item.directory
@@ -1304,24 +1430,34 @@ impl NewArchiveInputs {
     }
 
     /// The changed plan, if a format with these rules changes it.
-    fn adapted(&self, links: bool, names: StoredNames) -> Option<Self> {
-        let without_links = !links && self.0.has_links_to_leave_out();
+    fn adapted(&self, stored: StoredItems) -> Option<Self> {
+        let StoredItems {
+            links,
+            names,
+            limits,
+        } = stored;
+        let without_links = !links && self.plan.has_links_to_leave_out();
         if !without_links
             && !self
-                .0
+                .plan
                 .items
                 .iter()
                 .any(|item| item.name_problem(names).is_some())
+            && limits.problems(&self.plan.items).is_empty()
         {
             return None;
         }
         let mut plan = if without_links {
-            self.0.without_links()
+            self.plan.without_links()
         } else {
-            self.0.clone()
+            self.plan.clone()
         };
         plan.leave_out_names(names);
-        Some(Self(plan))
+        plan.leave_out_unstorable(limits);
+        Some(Self {
+            plan,
+            live: self.live.clone(),
+        })
     }
 
     /// The selected file when the plan holds exactly one file and nothing
@@ -1338,7 +1474,7 @@ impl NewArchiveInputs {
 
     #[cfg(test)]
     pub(super) fn forget_modified_time(&mut self, name: &str) {
-        self.0
+        self.plan
             .items
             .iter_mut()
             .find(|item| item.path == name)
@@ -1348,7 +1484,7 @@ impl NewArchiveInputs {
     }
 
     pub(super) fn staged(&self) -> impl Iterator<Item = (&str, &StagedInput)> {
-        self.0.items.iter().filter_map(|item| {
+        self.plan.items.iter().filter_map(|item| {
             item.staged
                 .as_ref()
                 .map(|input| (item.path.as_str(), input))
@@ -1387,11 +1523,15 @@ pub fn plan_filtered_archive_inputs(
     );
     planner.filter = filter;
     planner.store_links = true;
+    planner.creating = true;
+    planner.live = Some(Live::default());
     planner.roots = roots(&children);
     planner.visit("", children, None)?;
-    Ok(NewArchiveInputs(
-        planner.finish(String::new(), Some(CREATE_POLICY))?,
-    ))
+    let live = planner.live.clone();
+    Ok(NewArchiveInputs {
+        plan: planner.finish(String::new(), Some(CREATE_POLICY))?,
+        live,
+    })
 }
 
 /// Use the same portable names, collision decisions and no-follow
@@ -1416,6 +1556,7 @@ pub(super) fn scan_new_disk(
         cancel,
     );
     planner.store_links = true;
+    planner.creating = true;
     planner.accept = Some(accept);
     planner.spill_children = spill;
     planner.visit("", children, None)?;
@@ -1451,15 +1592,18 @@ pub(super) fn plan_archive_roots(
         planner.files_only = files_only;
         // A ZIP stores links; a single-file stream holds one file.
         planner.store_links = !files_only;
+        planner.creating = true;
         planner.filter = filter;
+        planner.live = Some(Live::default());
         planner.roots = vec![source.clone()];
         planner.visit("", vec![(name, source)], None)?;
         let visited = planner.visited;
+        let live = planner.live.clone();
         // The batch carries one shared policy, independent of its output count.
         let plan = planner.finish(String::new(), None)?;
         remaining.max_items -= visited;
         remaining.max_total_bytes -= plan.summary().bytes;
-        plans.push(NewArchiveInputs(plan));
+        plans.push(NewArchiveInputs { plan, live });
     }
     Ok(plans)
 }
@@ -1629,6 +1773,19 @@ fn top_level_sources(
             Ok((name.to_owned(), input_source_path(source)))
         })
         .collect()
+}
+
+/// The path in a new archive of `sources` of the item at `path` on disk.
+pub(super) fn archive_path(sources: &[PathBuf], path: &Path) -> String {
+    let within = sources.iter().find_map(|source| {
+        let source = input_source_path(source);
+        let source = std::path::absolute(&source).unwrap_or(source);
+        let name = source.file_name()?.to_owned();
+        Some(Path::new(&name).join(path.strip_prefix(&source).ok()?))
+    });
+    let within = within.as_deref().unwrap_or(path);
+    let parts = within.iter().map(OsStr::to_string_lossy);
+    parts.collect::<Vec<_>>().join("/")
 }
 
 /// Redundant trailing slashes and dots must not change how the final
@@ -1842,8 +1999,8 @@ pub(super) fn read_disk_link(
     }
 }
 
-/// A link's target as an archive stores it: Unicode in NFC, as names are,
-/// with `/` between its components.
+/// A link's target as an archive stores it, in the form that names have, with
+/// `/` between its components.
 pub(super) fn link_text(target: &DiskTarget) -> Result<String, String> {
     let text = target
         .name
@@ -1853,7 +2010,7 @@ pub(super) fn link_text(target: &DiskTarget) -> Result<String, String> {
         Some(relative) => windows_link_text(text, relative),
         None => text.to_owned(),
     };
-    let text: String = text.nfc().collect();
+    let text = stored_text(&text).into_owned();
     if text.contains('\0') {
         return Err("its target has a NUL character".into());
     }
@@ -2291,6 +2448,16 @@ struct Planner<'a> {
     /// The names of sources that come from another archive and have another
     /// name on the disk, and the names that this archive can store.
     names: Option<(&'a InputNames, StoredNames)>,
+    /// The log for the inputs of a new archive.
+    live: Option<Live>,
+    /// Plan a new archive, which gets every name that the disk has. An
+    /// archive that exists gets no second name for what macOS and Windows
+    /// take for one file.
+    creating: bool,
+    /// What is special about the name of the item that is planned next.
+    naming: Naming,
+    /// The folders whose path is not UTF-8, by their path in the plan.
+    raw_folders: BTreeMap<String, Vec<u8>>,
 }
 
 impl<'a> Planner<'a> {
@@ -2319,6 +2486,22 @@ impl<'a> Planner<'a> {
             filter: None,
             roots: Vec::new(),
             names: None,
+            live: None,
+            creating: false,
+            naming: Naming::PLAIN,
+            raw_folders: BTreeMap::new(),
+        }
+    }
+
+    /// `input`, with the log of a new archive and the bytes of its path.
+    fn watched(&self, input: StagedInput) -> StagedInput {
+        StagedInput {
+            live: self.live.clone(),
+            raw_path: self.naming.raw.as_deref().map(|raw| {
+                let slash: &[u8] = if input.directory { b"/" } else { b"" };
+                [raw, slash].concat().into()
+            }),
+            ..input
         }
     }
 
@@ -2469,6 +2652,7 @@ impl<'a> Planner<'a> {
                             replacement_metadata: None,
                             link: None,
                             is_link: false,
+                            naming: Naming::PLAIN,
                             staged: None,
                             modified: ModifiedTime::default(),
                         });
@@ -2508,14 +2692,23 @@ impl<'a> Planner<'a> {
                     let location = DiskLocation::at(Some(directory), &child.name);
                     let (path, skip) = match child.name.to_str() {
                         Some(name) => (
-                            join(parent, &name.nfc().collect::<String>()),
+                            join(parent, &stored_text(name)),
                             child.duplicate.then_some(InputSkip::Duplicate),
                         ),
-                        None => (
-                            join(parent, &child.name.to_string_lossy()),
-                            Some(InputSkip::NameNotUnicode),
-                        ),
+                        // Such a name cannot be compared with all others here.
+                        None => match raw_name(&child.name) {
+                            Some(raw) => (join(parent, &readable(raw, &BTreeSet::new())), None),
+                            None => (
+                                join(parent, &child.name.to_string_lossy()),
+                                Some(InputSkip::NameNotUnicode),
+                            ),
+                        },
                     };
+                    let same_as = child.same_as.map(|name| {
+                        let name = name.to_string_lossy();
+                        join(parent, &stored_text(&name))
+                    });
+                    self.name_next(parent, &path, &child.name, same_as);
                     self.visit_named(path, source, location, skip)?;
                 }
                 Ok(())
@@ -2532,6 +2725,7 @@ impl<'a> Planner<'a> {
         directory: Option<&Dir>,
     ) -> Result<(), ArchiveError> {
         let mut named = Vec::with_capacity(children.len());
+        let mut raw = Vec::new();
         for (name, source) in children {
             self.cancel.check()?;
             self.visited += 1;
@@ -2539,8 +2733,9 @@ impl<'a> Planner<'a> {
                 return Err(input_item_limit());
             }
             match name.to_str() {
-                Some(utf8) => {
-                    named.push((join(parent, &utf8.nfc().collect::<String>()), name, source))
+                Some(utf8) => named.push((join(parent, &stored_text(utf8)), name, source)),
+                None if self.creating && raw_name(&name).is_some() => {
+                    raw.push((name, source));
                 }
                 None => {
                     let path = join(parent, &name.to_string_lossy());
@@ -2553,19 +2748,51 @@ impl<'a> Planner<'a> {
             }
         }
         self.restore_names(parent, &mut named);
-        // Two disk items with one archive name both stay out, whatever
-        // order the file system lists them in.
-        let mut uses = BTreeMap::<String, usize>::new();
-        for (path, _, _) in &named {
-            *uses.entry(portable_collision_key(path)).or_default() += 1;
+        if !raw.is_empty() {
+            let leaf = |path: &str| path[path.rfind('/').map_or(0, |at| at + 1)..].to_owned();
+            let mut taken: BTreeSet<String> = named
+                .iter()
+                .map(|(path, _, _)| portable_collision_key(&leaf(path)))
+                .collect();
+            for (name, source) in raw {
+                let shown = readable(raw_name(&name).unwrap_or_default(), &taken);
+                taken.insert(portable_collision_key(&shown));
+                named.push((join(parent, &shown), name, source));
+            }
         }
+        // Two disk items with one archive name both stay out, whatever
+        // order the file system lists them in. In a new archive names that
+        // differ only in case are two names.
+        let mut uses = BTreeMap::<String, (usize, String)>::new();
+        let mut exact = BTreeMap::<&str, usize>::new();
+        for (path, _, _) in &named {
+            let first = uses
+                .entry(portable_collision_key(path))
+                .or_insert_with(|| (0, path.clone()));
+            first.0 += 1;
+            if self.creating {
+                *exact.entry(path).or_default() += 1;
+            }
+        }
+        let twice: BTreeSet<String> = exact
+            .into_iter()
+            .filter(|&(_, count)| count > 1)
+            .map(|(path, _)| path.to_owned())
+            .collect();
         for (path, name, source) in named {
             let location = DiskLocation::at(directory, &name);
             let key = portable_collision_key(&path);
-            let duplicate = uses[&key] > 1;
+            let (count, first) = &uses[&key];
+            let duplicate = if self.creating {
+                twice.contains(&path)
+            } else {
+                *count > 1
+            };
+            let same_as = (self.creating && *count > 1 && *first != path).then(|| first.clone());
             if self.mode == UpdateMode::Synchronize {
                 self.found.insert(key);
             }
+            self.name_next(parent, &path, &name, same_as);
             self.visit_named(
                 path,
                 source,
@@ -2574,6 +2801,30 @@ impl<'a> Planner<'a> {
             )?;
         }
         Ok(())
+    }
+
+    /// Note what is special about the name of the disk item `name`, which is
+    /// planned next as `path` in `parent`.
+    fn name_next(&mut self, parent: &str, path: &str, name: &OsStr, same_as: Option<String>) {
+        let text = name.to_str();
+        let raw = match (raw_name(name), self.raw_folders.get(parent)) {
+            _ if !self.creating => None,
+            (None, _) => None,
+            (Some(_), None) if text.is_some() => None,
+            (Some(name), above) => {
+                let mut raw = above.map_or_else(|| parent.as_bytes().to_vec(), Vec::clone);
+                if !raw.is_empty() {
+                    raw.push(b'/');
+                }
+                raw.extend_from_slice(name);
+                Some(raw)
+            }
+        };
+        self.naming = Naming {
+            same_as,
+            composed: text.is_some_and(|text| !text.is_ascii() && !path.ends_with(text)),
+            raw,
+        };
     }
 
     /// Give the disk items `named` in `parent` the names they have in the
@@ -2728,8 +2979,13 @@ impl<'a> Planner<'a> {
         if self.mode == UpdateMode::Synchronize {
             self.read.insert(portable_collision_key(&path));
         }
-        let staged = (action == InputAction::Add)
-            .then(|| StagedInput::new(source.clone(), metadata, self.zone, folder.stamp));
+        let staged = (action == InputAction::Add).then(|| {
+            let input = StagedInput::new(source.clone(), metadata, self.zone, folder.stamp);
+            self.watched(input)
+        });
+        if let Some(raw) = &self.naming.raw {
+            self.raw_folders.insert(path.clone(), raw.clone());
+        }
         self.items.push(PlannedInput {
             path: format!("{path}/"),
             source: Some(source.clone()),
@@ -2739,6 +2995,7 @@ impl<'a> Planner<'a> {
             replacement_metadata: None,
             link: None,
             is_link: false,
+            naming: std::mem::take(&mut self.naming),
             staged,
             modified: staged_time(modified_time(metadata)),
         });
@@ -2830,7 +3087,8 @@ impl<'a> Planner<'a> {
             }
             #[cfg(not(windows))]
             let stamp = InputStamp::from_stat(metadata);
-            Some(StagedInput::new(source.clone(), metadata, self.zone, stamp))
+            let input = StagedInput::new(source.clone(), metadata, self.zone, stamp);
+            Some(self.watched(input))
         } else {
             None
         };
@@ -2843,6 +3101,7 @@ impl<'a> Planner<'a> {
             replacement_metadata: None,
             link: None,
             is_link: false,
+            naming: std::mem::take(&mut self.naming),
             staged,
             modified: staged_time(modified_time(metadata)),
         });
@@ -2907,7 +3166,8 @@ impl<'a> Planner<'a> {
                 warning,
             }),
             is_link: true,
-            staged: Some(input),
+            naming: std::mem::take(&mut self.naming),
+            staged: Some(self.watched(input)),
             modified: staged_time(modified_time(metadata)),
         });
     }
@@ -2922,6 +3182,7 @@ impl<'a> Planner<'a> {
             replacement_metadata: None,
             link: None,
             is_link: true,
+            naming: Naming::PLAIN,
             staged: None,
             modified: staged_time(modified_time(metadata)),
         });
@@ -3050,6 +3311,7 @@ impl<'a> Planner<'a> {
                     replacement_metadata: None,
                     link: None,
                     is_link: false,
+                    naming: Naming::PLAIN,
                     staged: None,
                     modified,
                 });
@@ -3113,6 +3375,7 @@ impl<'a> Planner<'a> {
             replacement_metadata: None,
             link: None,
             is_link: false,
+            naming: Naming::PLAIN,
             staged: None,
             modified: ModifiedTime::default(),
         });
@@ -3129,6 +3392,7 @@ impl<'a> Planner<'a> {
             replacement_metadata: None,
             link: None,
             is_link: false,
+            naming: Naming::PLAIN,
             staged: None,
             modified: staged_time(modified_time(metadata)),
         });

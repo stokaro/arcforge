@@ -768,3 +768,30 @@ fn doctor_names_another_afc_that_comes_first_on_path() {
         theirs.to_string_lossy().as_ref()
     );
 }
+
+/// ArcForge has no pipes, and nobody means a file that is called so.
+#[test]
+fn a_dash_is_refused_as_an_archive_and_as_a_target() {
+    for args in [
+        &["list", "-"][..],
+        &["extract", "-", "-o", "out"],
+        &["extract", "missing.zip", "-o", "-"],
+        &["extract", "missing.zip", "--into", "-"],
+        &["create", "-", "input"],
+        &["create", "new.zip", "-"],
+        &["convert", "missing.zip", "-o", "-"],
+        &["test", "-"],
+    ] {
+        let output = cli(args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            error.contains("afc reads and writes files, not pipes"),
+            "{args:?}: {error}"
+        );
+    }
+    // A file with that name can still be given.
+    let output = cli(&["list", "./-"]);
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!error.contains("pipes"), "{error}");
+}

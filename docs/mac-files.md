@@ -53,7 +53,7 @@ characters outside Mac OS Roman.
 Info shows the type, creator, Finder flags, dates, Finder comment, and the
 locked and protected marks, as far as the format keeps them. MacBinary and
 BinHex have no time zone: a MacBinary date is shown as written, and BinHex
-has no date. `--preserve-metadata` restores the modification date, as
+has no date. An extraction restores the modification date, as
 [local time of this computer](zip-browser.md#restoring-times) when it has no zone.
 
 **An AppleDouble file opened on its own** holds everything but the data,

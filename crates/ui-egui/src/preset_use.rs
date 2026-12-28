@@ -298,15 +298,11 @@ impl Prepared<'_> {
         encryption: Option<&NewArchiveEncryption>,
         cancel: &CancellationToken,
     ) {
-        let archives = self
-            .inputs
-            .into_iter()
-            .zip(reports)
-            .map(|((path, inputs), report)| {
-                WrittenArchive::open_created(report, &path, encryption, inputs, cancel)
-            })
-            .collect();
-        self.after.leave(self.actions.after_writing(archives));
+        let actions = match WrittenArchive::open_batch(self.inputs, reports, encryption, cancel) {
+            Some(archives) => self.actions.after_writing(archives),
+            None => self.actions.without_result("not every archive was written"),
+        };
+        self.after.leave(actions);
     }
 }
 

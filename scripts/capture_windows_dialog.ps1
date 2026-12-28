@@ -51,7 +51,7 @@ param(
     [string]$MemoryAction,
     [switch]$WriteLimits,
     [switch]$ExtractWithMetadata,
-    [ValidateSet('complete', 'unread')]
+    [ValidateSet('complete', 'unread', 'guessed')]
     [string]$ExtractionReport,
     [switch]$MacMetadata,
     [switch]$ConfirmExtraction,
@@ -158,10 +158,17 @@ try {
             throw 'macOS Metadata in Archives requires the owned ArcForge alert with its three sentence-case choices.'
         }
     }
-    if ($ExtractionReport -and ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or
-        $Buttons -cne 'Copy destination|Done' -or $WaitForExpiry -or $PasswordPrompt -or
-        $WriteLimits -or $MacMetadata -or $ConfirmExtraction -or $ActionLabel)) {
-        throw 'Extraction report requires the owned ArcForge TaskDialog with Copy destination and Done.'
+    if ($ExtractionReport) {
+        $ReportButtons = if ($ExtractionReport -eq 'guessed') {
+            'Copy destination|Choose encoding…|Done'
+        } else {
+            'Copy destination|Done'
+        }
+        if ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or
+            $Buttons -cne $ReportButtons -or $WaitForExpiry -or $PasswordPrompt -or
+            $WriteLimits -or $MacMetadata -or $ConfirmExtraction -or $ActionLabel) {
+            throw "Extraction report requires the owned ArcForge TaskDialog with $ReportButtons."
+        }
     }
     $ExtractionOptions = $Kind -eq 'extraction-options'
     if ($ExtractionOptions -and ($Title -cne 'Extract archive' -or $Buttons -cne 'Continue…|Cancel' -or
@@ -1250,6 +1257,7 @@ namespace ArcForge.Capture
 '@
     $ReportHeading = switch ($ExtractionReport) {
         'complete' { 'Extraction complete' }
+        'guessed' { 'Extraction complete' }
         'unread' { 'Some files were not extracted' }
         default { '' }
     }

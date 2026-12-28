@@ -816,7 +816,7 @@ Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `container-rs`. Common, GNU, BS
 | solid_streams | unsupported |  | Independent stored members, in link order for AIX big archives. |
 | volumes | unsupported |  | The format is one file. A byte split of one opens from any part as the joined file (#84). |
 | comments | unsupported |  | AR has no comments. |
-| metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
+| metadata_preservation | partial |  | Files get their modification times and permissions, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -846,7 +846,7 @@ Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `container-rs`. All archives of
 | solid_streams | partial |  | A compressed CPIO is one stream: members asked for in archive order are read in one pass, and a member before the current one decodes the stream again from its start. |
 | volumes | unsupported |  | The format is one file. A byte split of one opens from any part as the joined file (#84). |
 | comments | unsupported |  | CPIO has no comments. |
-| metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
+| metadata_preservation | partial |  | Files get their modification times and permissions, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -886,7 +886,7 @@ Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `container-rs`. Read-only. LZFS
 | solid_streams | partial |  | A compressed archive is read in order. Going back starts a new decoder. |
 | volumes | unsupported |  | The format is one file. A byte split of one opens from any part as the joined file (#84). |
 | comments | unsupported |  | No editable archive comment. |
-| metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
+| metadata_preservation | partial |  | Files get their modification times and permissions, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -920,7 +920,7 @@ Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `container-rs`. Format version 
 | solid_streams | unsupported |  | Each member is compressed on its own. |
 | volumes | unsupported |  | The format is one file. A byte split of one opens from any part as the joined file (#84). |
 | comments | unsupported |  | XAR has no comments. |
-| metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
+| metadata_preservation | partial |  | Files get their modification times and permissions, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -954,7 +954,7 @@ Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `package-rs`. Also: udeb. The i
 | solid_streams | partial |  | The control and the data member are one stream each, decoded in archive order. |
 | volumes | unsupported |  | The format is one file. A byte split of one opens from any part as the joined file (#84). |
 | comments | unsupported |  | DEB has no comments; the description is shown in Info. |
-| metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
+| metadata_preservation | partial |  | Files get their modification times and permissions, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -989,7 +989,7 @@ Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `package-rs`. Also: srpm. Paylo
 | solid_streams | partial |  | The payload is one stream: files asked for in archive order are read in one pass. |
 | volumes | unsupported |  | The format is one file. A byte split of one opens from any part as the joined file (#84). |
 | comments | unsupported |  | RPM has no comments; the description is shown in Info. |
-| metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
+| metadata_preservation | partial |  | Files get their modification times and permissions, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1024,7 +1024,7 @@ Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `package-rs`. Also: mpkg. Flat 
 | solid_streams | partial |  | A component's payload is one stream, decoded in archive order. |
 | volumes | unsupported |  | The format is one file. A byte split of one opens from any part as the joined file (#84). |
 | comments | unsupported |  | PKG has no comments. |
-| metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
+| metadata_preservation | partial |  | Files get their modification times and permissions, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1126,7 +1126,7 @@ Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `lha-rs`. Archives of LHA, LArc, PMa
 | solid_streams | unsupported |  | Each member is compressed on its own. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The comment of a file is shown in the inspector, in the encoding of its name. It cannot be edited. LHA has no comment for the archive. |
-| metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners are shown and never applied. On macOS, extraction gives a file of MacLHA its resource fork and Finder information; elsewhere they can be kept as a ._name file. |
+| metadata_preservation | partial |  | Files get their modification times and permissions, as for TAR. Owners are shown and never applied. On macOS, extraction gives a file of MacLHA its resource fork and Finder information; elsewhere they can be kept as a ._name file. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1169,7 +1169,7 @@ Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `arj-rs`. Archives in one file, in v
 | solid_streams | unsupported |  | Each file is compressed on its own. |
 | volumes | partial |  | Sets named .arj, .a01 to .a99, then .100, opened from any volume. A split file is joined, and each part is compared with its CRC-32. A volume that is missing or of another set is named, and the files that do not need it are read. Volumes are not written. |
 | comments | unsupported |  | The comments of the archive and of its files are shown, as text when they are ASCII or UTF-8 and as bytes otherwise. They cannot be edited. |
-| metadata_preservation | partial |  | Modification times and safe permissions from Unix programs can be restored, as for TAR. DOS times have no time zone and are taken for the local time of this computer. DOS attributes are shown. |
+| metadata_preservation | partial |  | Files get their modification times and, from Unix programs, permissions, as for TAR. DOS times have no time zone and are taken for the local time of this computer. DOS attributes are shown. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |

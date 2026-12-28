@@ -636,7 +636,7 @@ pub(in crate::archive) fn create_zip_parts(
         Sizes::Described,
         options.size_mode,
     );
-    let checksums = parallel::Ordered {
+    let entries = parallel::Ordered {
         writer: &mut writer,
         started,
         limits,
@@ -666,10 +666,10 @@ pub(in crate::archive) fn create_zip_parts(
     verifier_limits.max_read_bytes =
         verification_remaining(verifier_limits.max_read_bytes, opened.source.opened_read)?;
     let metadata_reads = limits.max_read_bytes - verifier_limits.max_read_bytes;
+    inputs.require_some(entries.len())?;
     let verification_reads = verify_contents(
         &opened,
         &entries,
-        &checksums,
         // The reader numbers a split ZIP as one disk, and an offset past
         // 4 GiB there is not one of the archive.
         !split,
@@ -690,11 +690,7 @@ pub(in crate::archive) fn create_zip_parts(
     remaining_time(started, limits)?;
     let bytes_written = parts.iter().map(|part| part.length).sum();
     let published = publish(place, staging, &parts, cancel)?;
-    let folders = entries.iter().filter(|(_, entry)| entry.directory).count();
-    let links = entries
-        .iter()
-        .filter(|(_, entry)| entry.link.is_some())
-        .count();
+    let (folders, links) = counts(&entries);
     let opens = if split {
         published.paths.last()
     } else {
@@ -711,6 +707,8 @@ pub(in crate::archive) fn create_zip_parts(
             links,
             folders,
             skipped: inputs.preview().summary().skipped,
+            left_out: Vec::new(),
+            notes: Vec::new(),
             bytes_written,
             post_commit_warnings: published.warnings,
             volumes: published.paths,

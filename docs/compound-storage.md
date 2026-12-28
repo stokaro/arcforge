@@ -37,7 +37,7 @@ are limited to 256 components and 16 KiB of displayed UTF-8. An operation
 stops on cancellation, timeout, an exceeded read or output limit, or a
 changed source. Test can check structure and length and compute a digest.
 CFB contains no expected payload checksum, so a successful read alone gives
-an unverified result. Export uses filesystem defaults for properties.
+an unverified result. Exported files get the time and permissions of any new file.
 
 ## Windows Installer
 

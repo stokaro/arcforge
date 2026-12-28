@@ -39,7 +39,7 @@ const LEFT_OUT: MetadataRuleGroup = MetadataRuleGroup {
 
 pub(super) const EXTRACT: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extract files and folders with the destination's default times and permissions.",
+    "Files and folders get the times of the image and the permissions of any new file or folder.",
     &[LEFT_OUT],
 );
 

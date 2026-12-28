@@ -28,6 +28,7 @@ mod add_files;
 mod archive_comment;
 mod archives_in_parts;
 mod byte_splits;
+mod changing_inputs;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod compound;
 mod container;
@@ -38,6 +39,7 @@ mod creation;
 mod damaged_extraction;
 mod decoded_cache;
 mod direct_mode;
+mod disk_names;
 mod editions;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod edits_of_new_zips;
@@ -56,11 +58,13 @@ mod inno;
 mod installer;
 mod integrity;
 mod interrupted_saves;
+mod left_out;
 mod local_name_evidence;
 mod local_names;
 mod methods;
 mod move_entries;
 mod names_between_archives;
+mod names_not_text;
 #[cfg(unix)]
 mod network_inputs;
 mod new_folders;
@@ -83,12 +87,15 @@ mod sevenz;
 mod sevenz_codecs;
 mod sevenz_coders;
 mod sevenz_edits;
+mod sevenz_permissions;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod sevenz_sfx;
 mod split_zip;
 mod transfer_response;
 pub(super) mod user_started;
 mod user_started_work;
+#[cfg(unix)]
+mod usual_permissions;
 #[cfg(windows)]
 mod windows_inputs;
 #[cfg(unix)]
@@ -1126,10 +1133,13 @@ fn a_zip_with_cp852_names_is_listed_and_extracted_in_the_chosen_encoding() {
         )
     };
     let destination = file.directory.join("out");
-    assert!(matches!(
-        extract(&original, &destination),
-        Err(ArchiveError::FilenameEncodingRequired { .. })
-    ));
+    let report = extract(&original, &destination).unwrap();
+    assert_eq!(report.guessed_names.len(), 2);
+    assert_eq!(
+        fs::read(destination.join("ºlut∞/kàσ.txt")).unwrap(),
+        b"horse"
+    );
+    fs::remove_dir_all(&destination).unwrap();
     let policy = FilenamePolicy {
         archive: FilenameChoice {
             encoding: Some(FilenameEncoding::Cp852),

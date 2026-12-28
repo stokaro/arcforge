@@ -819,24 +819,56 @@ fn a_header_change_by_another_application_is_still_refused() {
     assert_eq!(fs::read(&file.path).unwrap(), changed);
 }
 
-#[test]
-fn a_payload_change_behind_unchanged_headers_is_found_and_named_as_a_change() {
-    let fixture = two_entries();
-    let file = TempArchive::new(&fixture.bytes);
-    let source = file.open();
-    let mut changed = fixture.bytes.clone();
-    let payload = changed
+fn change_payload(bytes: &mut [u8]) {
+    let payload = bytes
         .windows(b"kept payload".len())
         .position(|window| window == b"kept payload")
         .unwrap();
-    changed[payload] = b'K';
+    bytes[payload] = b'K';
+}
+
+#[test]
+fn a_payload_change_behind_unchanged_headers_is_found_and_named_as_a_change() {
+    let mut changed = two_entries().bytes;
+    let file = TempArchive::new(&changed);
+    let source = file.open();
+    // Two writes can share both timestamps on Windows. Give the second
+    // write a distinct time so the reader has evidence of a change.
+    let modified = fs::metadata(&file.path).unwrap().modified().unwrap();
+    change_payload(&mut changed);
     fs::write(&file.path, &changed).unwrap();
-    // The headers are the same, so the save goes on until the payload fails its CRC.
+    OpenOptions::new()
+        .write(true)
+        .open(&file.path)
+        .unwrap()
+        .set_modified(modified + Duration::from_secs(120))
+        .unwrap();
+    assert_ne!(
+        fs::metadata(&file.path).unwrap().modified().unwrap(),
+        modified
+    );
     assert_eq!(
         save_in_place(&source).unwrap_err(),
         ArchiveError::SourceChanged
     );
     assert_eq!(fs::read(&file.path).unwrap(), changed);
+    assert_eq!(
+        directory_names(&file.directory),
+        BTreeSet::from(["fixture.zip".to_owned()])
+    );
+}
+
+#[test]
+fn a_payload_already_damaged_at_open_still_fails_its_checksum_on_save() {
+    let mut damaged = two_entries().bytes;
+    change_payload(&mut damaged);
+    let file = TempArchive::new(&damaged);
+    let error = save_in_place(&file.open()).unwrap_err();
+    assert!(
+        matches!(&error, ArchiveError::InvalidArchive(reason) if reason.contains("checksum")),
+        "{error:?}"
+    );
+    assert_eq!(fs::read(&file.path).unwrap(), damaged);
     assert_eq!(
         directory_names(&file.directory),
         BTreeSet::from(["fixture.zip".to_owned()])

@@ -330,11 +330,7 @@ Where the two extractions differ:
   ([outcomes](zip-browser.md#outcomes-and-cancellation)); an earlier member
   that the refused one would replace stays as it was. A refusal before
   anything was written leaves no folder: the archive is then opened and
-  refused as usual. For a name that needs an encoding choice, the CLI opens
-  the archive to name every such entry and the metadata revision a choice
-  needs, and names the folder that holds what was written
-  (`retained_output` in JSON). The command with the choice creates a new
-  folder, so remove that one or choose another `--output` first.
+  refused as usual.
 - Nothing estimates the space up front. The opened archive refuses before
   writing when the recorded sizes would not leave the free-space reserve; a
   streamed extraction learns each size when its member arrives, so only the
@@ -395,9 +391,9 @@ opens as one compressed file, with a warning.
 | Field | Info | Extract | Extract with metadata | Create | Save (rewrite) |
 | --- | --- | --- | --- | --- | --- |
 | Name (PAX path, GNU long name, USTAR prefix) | shown, with where it is stored | used through the shared name policy | same | PAX path record, GNU long name or USTAR prefix; USTAR refuses names over 255 bytes | copied; a renamed member gets new name records in the archive's own style |
-| Modification time | shown, with its fraction | filesystem time | applied | whole seconds; PAX to the nanosecond in a member's extended header, where it has one; USTAR refuses times before 1970 or after 2242 | copied |
+| Modification time | shown, with its fraction | applied in whole seconds | applied and checked | whole seconds; PAX to the nanosecond in a member's extended header, where it has one; USTAR refuses times before 1970 or after 2242 | copied |
 | Access and change times | shown | not applied | not applied | not stored | copied |
-| Mode | shown | default output permissions | safe permission bits applied; setuid, setgid and sticky never | permission bits, at most 0777 | copied |
+| Mode | shown | applied, less the umask; setuid, setgid and sticky never | applied exactly; setuid, setgid and sticky never | permission bits, at most 0777 | copied |
 | Owner and group, names and IDs | shown | not applied | never applied | written as 0 without names | copied |
 | Extended attributes and ACLs in PAX records | shown | not applied | never applied | not stored | copied |
 | AppleDouble members (`._name`) | listed as members, with what each describes and holds | as chosen: applied as the metadata of the item they describe (macOS only, the default there), kept as `._` files, or left out (the default on Windows and Linux) ([macOS metadata](apple-double.md)) | same | not written | copied |
@@ -485,8 +481,9 @@ so a compressed TAR is decoded once.
 A path that `tar -r` or `tar -u` appended again is extracted from its latest
 member, as `tar -x` leaves it, and the earlier members with that path are
 skipped with `superseded`. A folder that comes again is one folder, and is not
-reported. Selecting one copy extracts that copy. Names that
-differ only in case or Unicode normalization are still refused.
+reported. Selecting one copy extracts that copy. Names that differ only in
+case or Unicode normalization follow the
+[rules of the destination](zip-browser.md#names-the-destination-cannot-use).
 
 Member paths and replacements follow the shared rules as well
 ([preflight](zip-browser.md#preflight-and-destination),

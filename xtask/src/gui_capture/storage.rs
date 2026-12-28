@@ -40,6 +40,8 @@ const UNREAD_FILES: [(&str, &[u8]); 2] = [
 const UNREAD_OUTPUT: &str = "Field kit_dir-extracted";
 /// An ARJ archive of three files in a folder of its own. The data of the
 /// second has a wrong byte, and the archive ends in the header of the third.
+const GUESSED: (&str, &str) = ("Legacy names", "Postcards.zip");
+const GUESSED_OUTPUT: &str = "Postcards-extracted";
 const DAMAGED_ARCHIVE: (&str, &str) = ("Damaged archive", "Field notes.arj");
 const DAMAGED_ARCHIVE_SOURCE: &[u8] = include_bytes!("../../../tests/fixtures/arj/method1.arj");
 const DAMAGED_ARCHIVE_BYTE: usize = 2_000;
@@ -236,6 +238,19 @@ impl Fixtures {
             fs::write(&path, bytes)?;
             inputs.insert(relative, file_sha256(&path)?);
         }
+        let (folder, name) = GUESSED;
+        let path = directory.join(folder).join(name);
+        fs::create_dir(directory.join(folder))?;
+        let mut bytes = decode_hex(include_str!("../../../tests/fixtures/python-cp850.hex"))?;
+        // Mark the first entry as made on DOS. With a Unix origin, a Unix
+        // host restores the name bytes instead of guessing the encoding.
+        let central = bytes
+            .windows(4)
+            .position(|w| w == b"PK\x01\x02")
+            .ok_or("no central directory in the legacy ZIP")?;
+        bytes[central + 5] = 0;
+        fs::write(&path, bytes)?;
+        inputs.insert(format!("{folder}/{name}"), file_sha256(&path)?);
         let (folder, name) = DAMAGED_ARCHIVE;
         let path = directory.join(folder).join(name);
         fs::create_dir(directory.join(folder))?;
@@ -274,6 +289,7 @@ impl Fixtures {
             },
             "new_names_source": "tests/fixtures/extraction-names.zip",
             "missing_vpk_file_source": "research/game-archives/fixtures/v1_dir.vpk",
+            "guessed_name_source": "tests/fixtures/python-cp850.hex with DOS origin for entry 1",
             "damaged_archive_source": "tests/fixtures/arj/method1.arj",
             "app_archive_source": "tests/fixtures/asar/app.asar",
             "wim_source": "tests/fixtures/wim/dism-lzx.wim.gz",
@@ -361,6 +377,48 @@ pub(super) fn verify_unread_output(directory: &Path) -> Result<Value> {
         written.insert(format!("{parent}/{name}"), file_sha256(&file)?);
     }
     Ok(json!(written))
+}
+
+/// Scene 191 must finish writing both files before it offers another encoding.
+pub(super) fn verify_guessed_output(directory: &Path) -> Result<Value> {
+    let (folder, name) = GUESSED;
+    let folder = directory.join(folder);
+    require_names(&folder, &[GUESSED_OUTPUT, name])?;
+    let output = folder.join(GUESSED_OUTPUT);
+    // macOS may return the declared name in decomposed form. Look it up
+    // directly and count the entries independently.
+    if fs::read_dir(&output)?.count() != 2
+        || fs::read(output.join("S¢ren.txt"))? != b"Legacy filename fixture.\n"
+        || fs::read(output.join("café.txt"))? != b"Declared UTF-8 filename.\n"
+    {
+        return Err("the guessed name or the declared UTF-8 name lost its file".into());
+    }
+    Ok(json!(["S¢ren.txt", "café.txt"]))
+}
+
+pub(super) fn validate_guessed_report(value: &Value) -> Result<()> {
+    let report = &value["unread_report"];
+    let os = value["os"].as_str().unwrap_or_default();
+    let copy = super::os_case(os, "Copy Destination");
+    let choose = super::os_case(os, "Choose Encoding…");
+    if value["archive_open"] == true
+        && value["archive_name"] == GUESSED.1
+        && value["snapshot_id"].as_str().is_some_and(|id| !id.is_empty())
+        && report["question"] == "Extraction complete"
+        && report["kind"] == "information"
+        && report["actions"] == json!([copy, choose])
+        && report["default_button"] == "Done"
+        && report["files_written"] == 2
+        && report["unread"] == 0
+        && report["detail"].as_str().is_some_and(|detail| {
+            detail.contains(GUESSED_OUTPUT)
+                && detail.contains("The archive does not specify the encoding for 1 filename. ArcForge used CP437 (DOS).")
+        })
+    {
+        Ok(())
+    } else {
+        Err(format!("the extraction report lacks the filename choice: {value}").into())
+    }
 }
 
 fn damaged_archive() -> Vec<u8> {

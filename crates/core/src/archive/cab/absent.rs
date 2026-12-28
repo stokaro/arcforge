@@ -13,6 +13,7 @@ pub const CAB_PROVIDER: &str = "cab-rs";
 mod policy;
 
 pub use policy::CAB_CREATE_POLICY;
+pub(super) use policy::{EMPTY_FOLDER, name_problem};
 
 fn absent<T>() -> Result<T, ArchiveError> {
     Err(super::capabilities::not_in_this_build("CAB archives"))

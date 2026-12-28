@@ -1993,6 +1993,7 @@ pub(super) fn read_while(
             let consent = ConversionConsent {
                 allow_comment_loss: true,
                 allow_encryption_loss: true,
+                follow_links: false,
             };
             let options = ConversionOptions {
                 format: ConversionFormat::Tar,

@@ -257,7 +257,7 @@ fn native_metadata_review_can_cancel_then_restore_the_previewed_time() {
         let shown = time.in_zone(&local_zone()).unwrap();
         assert!(rows.contains(&format!("to {shown}")), "{rows}");
         if cfg!(unix) {
-            assert!(rows.contains("0755 from archive mode 0777"), "{rows}");
+            assert!(rows.contains("Set permissions to 0777"), "{rows}");
         }
         assert_eq!(preview.actions[0].label, "Extract with Metadata");
         if pass == 0 {
@@ -281,6 +281,42 @@ fn native_metadata_review_can_cancel_then_restore_the_previewed_time() {
         1
     );
     assert_eq!(fs::read(&fixture.path).unwrap(), source);
+}
+
+/// Extract without a review gives a file what `tar` and `unzip` give it: the
+/// time of the archive, and its mode without what the umask takes away (#1159).
+#[cfg(unix)]
+#[test]
+fn an_extraction_of_the_window_gives_the_usual_permissions_and_times() {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let fixture = Fixture::new(b"script.sh");
+    let utc_seconds = 1_600_000_000;
+    let record = [(&b"script.sh"[..], &b"payload"[..], 0)];
+    let modes = Some((utc_seconds, 0o100777));
+    fs::write(&fixture.path, stored_zip_records(&record, modes)).unwrap();
+    let parent = folder(&fixture);
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.review_extraction_parent(ExtractionScope::All, parent.clone(), false);
+    workspace.extraction.placement = Placement::NewDirectory;
+    let target = workspace.extraction.target();
+    start_default_extraction(&mut workspace, &context);
+    finish_job(&mut workspace);
+
+    let mode = |path: &std::path::Path| fs::metadata(path).unwrap().permissions().mode() & 0o7777;
+    let probe = parent.join("probe");
+    (fs::OpenOptions::new().write(true).create_new(true))
+        .mode(0o777)
+        .open(&probe)
+        .unwrap();
+    let written = target.join("script.sh");
+    assert_eq!(mode(&written), mode(&probe));
+    assert_eq!(
+        fs::metadata(&written).unwrap().modified().unwrap(),
+        std::time::UNIX_EPOCH + std::time::Duration::from_secs(u64::from(utc_seconds))
+    );
+    fs::create_dir(parent.join("folder")).unwrap();
+    assert_eq!(mode(&target), mode(&parent.join("folder")));
 }
 
 #[test]
@@ -2106,6 +2142,7 @@ fn reviewed(
         items,
         blocked,
         changed_names: Vec::new(),
+        guessed_names: Vec::new(),
         relative_paths: 0,
         total_bytes: 3,
         metadata: metadata.then(Vec::new),
@@ -2808,7 +2845,7 @@ fn an_extraction_that_wrote_before_stopping_for_memory_reports_the_amount() {
     });
     tasks.send(Reply {
         ticket: task.ticket,
-        result: Ok(Completed::Extraction(partial)),
+        result: Ok(Completed::Extraction(Box::new(partial))),
     });
     workspace.poll();
     assert!(!workspace.memory_prompt_on_screen());

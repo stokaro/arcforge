@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arcforge_core::archive::{
-    ArchiveError, CancellationToken, InputAction, InputPlan, PlannedInput, ZipInputMetadata,
-    ZipInputPermissions, ZipInputTime, escape_display,
+    ArchiveError, CancellationToken, InputAction, InputPlan, LeftOut, PlannedInput,
+    ZipInputMetadata, ZipInputPermissions, ZipInputTime, escape_display,
 };
 use arcforge_form::{TableQuery, TableRow};
 
@@ -347,20 +347,33 @@ impl Found {
     }
 }
 
-/// What was asked for and is not in the archive, for the report.
-pub(super) fn left_out_text(plan: &CreationPlan) -> Option<String> {
-    let (mut count, mut first) = (0_u64, None);
-    plan.for_each(&mut |plan| {
-        for item in &plan.items {
-            if let InputAction::Skip { reason } = &item.action
-                && reason.is_problem()
-            {
-                count += 1;
-                first.get_or_insert_with(|| (name(item), reason.to_string()));
-            }
-        }
-    });
-    let (name, reason) = first?;
+/// A changed file was still included. Keep this warning separate from
+/// omissions, even if a single creation had both kinds of problems.
+pub(super) fn changed_text<'a>(mut changed: impl Iterator<Item = &'a str>) -> Option<String> {
+    let first = crate::bounded_display(changed.next()?);
+    let more = changed.count();
+    let what = if more == 0 {
+        format!("“{first}”")
+    } else {
+        format!(
+            "“{first}” and {}",
+            counted(more as u64, "more item", "more items")
+        )
+    };
+    Some(format!(
+        "{what} changed during creation. Check the archived contents before removing the originals."
+    ))
+}
+
+/// What was asked for and is not in the archive, for the report. Links that
+/// the format does not hold, pipes and sockets are only in Activity, with all
+/// the others: the window says before that they stay out.
+pub(super) fn left_out_text<'a>(left_out: impl Iterator<Item = &'a LeftOut>) -> Option<String> {
+    let mut problems = left_out.filter(|item| item.reason.is_problem());
+    let first = problems.next()?;
+    let count = 1 + problems.count() as u64;
+    let name = crate::bounded_display(&first.path);
+    let reason = &first.reason;
     Some(sentence(&if count == 1 {
         format!("“{name}” is not in the archive: it {reason}")
     } else {
@@ -444,7 +457,7 @@ fn detail(item: &PlannedInput, zip: bool) -> String {
 /// "Changed 2026-12-26 15:53:59 UTC".
 fn changed(time: ZipInputTime) -> String {
     match time {
-        ZipInputTime::Utc { .. } | ZipInputTime::DosOnly { .. } => {
+        ZipInputTime::Utc { .. } => {
             let text = time.to_string();
             let text = text.trim_start_matches("Modification time ");
             format!("Changed {}", text.trim_end_matches(" only"))

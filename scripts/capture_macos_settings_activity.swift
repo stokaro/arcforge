@@ -3123,8 +3123,8 @@ func captureAppStoreExtraction() throws {
                 currentPicker("Extract with Metadata")
             }
             let details = texts(permissions)
-            try require(details.contains { $0.contains(nested) } && details.contains { $0.contains("0755") },
-                        "The review did not name the fixture and its safe mode: \(details)")
+            try require(details.contains { $0.contains(nested) } && details.contains { $0.contains("0777") },
+                        "The review did not name the fixture and its mode: \(details)")
             try require(files.contentsOfDirectory(atPath: folder.path).isEmpty &&
                         Data(contentsOf: file) == before, "Reviewing metadata wrote output or changed the ZIP")
             try shoot("05-extraction-permissions", window: permissions)
@@ -3153,16 +3153,25 @@ func captureAppStoreExtraction() throws {
         guard let mode = (attributes[.posixPermissions] as? NSNumber)?.intValue else {
             throw Failure("The file has no POSIX mode")
         }
-        try require(metadata ? mode == 0o755 : mode & 0o111 == 0,
+        // The archive says 0777. Other programs take away what the umask of
+        // the user takes away, and the reviewed restore sets the exact mode.
+        try require(mode == (metadata ? 0o777 : 0o755),
                     "Unexpected readme mode \(String(mode, radix: 8)) for metadata=\(metadata)")
         report[metadata ? "reviewed_mode" : "default_mode"] = String(mode, radix: 8)
+        var modes: [String: String] = [:]
+        for path in ["", entry, "Documents"] {
+            let item = path.isEmpty ? destination : destination.appendingPathComponent(path)
+            let bits = (try files.attributesOfItem(atPath: item.path)[.posixPermissions] as? NSNumber)?.intValue ?? 0
+            modes[path.isEmpty ? "." : path] = String(bits, radix: 8)
+        }
+        // Python writes 0600 for an entry without a mode of its own.
+        try require(modes == [".": "755", entry: "600", "Documents": "755"], "Unexpected modes: \(modes)")
         try pressButton("Done", in: completion)
     }
 
     try extract(to: approved, metadata: false)
     try extract(to: reviewed, metadata: true)
     report["extracted_expected_files"] = [nested, entry]
-    report["default_extract_nonexecutable"] = true
     try require(files.contentsOfDirectory(atPath: source.path) == [name] &&
                 Data(contentsOf: file) == before &&
                 files.contentsOfDirectory(atPath: canceled.path).isEmpty &&

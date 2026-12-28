@@ -3,6 +3,7 @@
 //! writer, and archives from the system's `tar` where one is installed.
 
 mod apple_double;
+mod converted_links;
 mod detection;
 mod failures;
 mod fixtures;

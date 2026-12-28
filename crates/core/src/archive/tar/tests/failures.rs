@@ -164,13 +164,13 @@ fn failed_creation_never_publishes_a_partial_archive_or_replaces_a_competitor() 
 }
 
 #[test]
-fn a_changed_or_replaced_disk_input_invalidates_a_spilled_plan() {
+fn a_changed_or_replaced_disk_input_of_a_spilled_plan_is_packed_as_it_is() {
     for replace in [false, true] {
         let source = Folder::new();
         let inputs = [input(&source), source.write("z.txt", b"second")];
         let output = Folder::new();
         let mut changed = false;
-        let error = creation_with_progress(
+        creation_with_progress(
             &tar_options(TarVariant::Pax, None),
             &inputs,
             &output.path("notes.tar"),
@@ -187,13 +187,12 @@ fn a_changed_or_replaced_disk_input_invalidates_a_spilled_plan() {
                 }
             },
         )
-        .unwrap_err();
+        .unwrap();
         assert!(changed);
-        assert!(
-            matches!(error, ArchiveError::InputUnavailable { .. }),
-            "{error:?}"
-        );
-        only(&output.0, &[]);
+        only(&output.0, &["notes.tar"]);
+        let snapshot = open(&output.path("notes.tar")).unwrap();
+        let wanted = if replace { 2400 } else { 7 };
+        assert_eq!(snapshot.entries[0].size, wanted);
     }
 }
 

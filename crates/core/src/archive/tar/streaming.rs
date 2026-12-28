@@ -16,6 +16,7 @@ use std::time::{Instant, SystemTime};
 use same_file::Handle;
 use sha2::{Digest, Sha256};
 
+use super::super::native_names::planned_link;
 use super::super::stream::{
     DecodeBudget, StreamFailure, StreamFormat, XzWindows, declared_memory,
     read_facts_with_xz_windows,
@@ -327,7 +328,9 @@ impl TarStream {
                         member.link_declared_utf8,
                         choice,
                     );
-                    name.display.trim_end_matches('/').to_owned()
+                    let native = planned_link(trim_current(&member.link), &name);
+                    let name = native.unwrap_or(name.display);
+                    name.trim_end_matches('/').to_owned()
                 });
             let streamed = StreamedMember {
                 apple_double: parse::apple_double_name(&member),

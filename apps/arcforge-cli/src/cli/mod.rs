@@ -216,6 +216,7 @@ pub(crate) fn read(args: &[OsString], system: System) -> Result<Request, Usage> 
         }
         Err(error) => return Err(mistake(&error, &tree, &scan)),
     };
+    refuse_pipes(&matches)?;
     let cli = Cli::from_arg_matches(&matches).map_err(|error| mistake(&error, &tree, &scan))?;
     if cli.global.quiet && cli.global.verbose {
         return Err(
@@ -235,6 +236,38 @@ pub(crate) fn read(args: &[OsString], system: System) -> Result<Request, Usage> 
         }
         _ => Ok(Request::Run(Box::new(cli))),
     }
+}
+
+/// In other programs `-` stands for standard input or output. ArcForge reads and
+/// checks files, so it would only look for one with this name (#1157).
+fn refuse_pipes(matches: &clap::ArgMatches) -> Result<(), Usage> {
+    const FILES: [&str; 10] = [
+        "archive",
+        "destination",
+        "directory",
+        "each",
+        "file",
+        "inputs",
+        "into",
+        "output",
+        "part",
+        "volume",
+    ];
+    let mut matches = matches;
+    while let Some((_, inner)) = matches.subcommand() {
+        matches = inner;
+    }
+    let is_pipe = |id: &&str| {
+        let values = matches.try_get_raw(id).ok().flatten();
+        values.is_some_and(|mut values| values.any(|value| value == "-"))
+    };
+    if FILES.iter().any(is_pipe) {
+        return Err(Usage::invalid(
+            "'-' does not stand for standard input or output here: afc reads and writes files, not pipes. Give a file name, or './-' for a file that is called -",
+        )
+        .about("-"));
+    }
+    Ok(())
 }
 
 fn program_and(args: &[OsString]) -> impl Iterator<Item = OsString> + Clone {

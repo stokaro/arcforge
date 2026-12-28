@@ -101,6 +101,39 @@ fn create_test_and_extract_round_trip() {
     assert_eq!(names(&target), ["Photos-extracted"]);
 }
 
+/// The user finds the results in a folder of theirs, so they have what other
+/// programs give: the archive the permissions of any new file, and the files
+/// those of the archive (#1159).
+#[test]
+#[cfg(unix)]
+fn the_results_have_the_usual_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o7777;
+    let root = tempfile::tempdir().unwrap();
+    let script = inputs(root.path())[0].join("trip/run.sh");
+    fs::write(&script, "#!/bin/sh\n").unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    let out = root.path().join("out");
+    fs::create_dir(&out).unwrap();
+    let photos = root.path().join("Photos");
+    let outcome = run(
+        &Request::Create(create(vec![photos.clone()], &out)),
+        &Job::new(),
+    );
+    assert_eq!(outcome.status, Status::Completed, "{outcome:?}");
+    let archive = out.join("Photos.zip");
+    assert_eq!(mode(&archive), mode(&photos.join("a.txt")));
+
+    let extracted = run(&Request::Extract(extract(&archive, &out)), &Job::new());
+    assert_eq!(extracted.status, Status::Completed, "{extracted:?}");
+    let folder = out.join("Photos-extracted");
+    assert_eq!(mode(&folder), mode(&out));
+    for name in ["", "a.txt", "trip", "trip/b.txt", "trip/run.sh"] {
+        let written = folder.join("Photos").join(name);
+        assert_eq!(mode(&written), mode(&photos.join(name)), "{name}");
+    }
+}
+
 /// An action has no window for a question (#1108): with Ask in the settings
 /// it uses the default of the system, and the result says so.
 #[test]

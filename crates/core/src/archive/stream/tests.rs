@@ -2788,12 +2788,12 @@ fn separate_streams_keep_the_finished_outputs_when_one_stops() {
         );
     }
 
-    // A file that changed after the review stops the batch at its output;
-    // the outputs before it stay, and no input is touched.
+    // A file that changed after the review is packed as it is, and no input
+    // is touched.
     fs::write(&b, b"changed after the review").unwrap();
     let destination = folder.0.join("changed");
     fs::create_dir(&destination).unwrap();
-    let stopped = create_archive_batch(
+    let batch = create_archive_batch(
         &plan,
         &destination,
         &options,
@@ -2801,19 +2801,15 @@ fn separate_streams_keep_the_finished_outputs_when_one_stops() {
         &CancellationToken::new(),
         &mut |_| {},
     )
-    .unwrap_err();
-    let ArchiveError::CreateBatchIncomplete {
-        published, cause, ..
-    } = stopped
-    else {
-        panic!("{stopped:?}")
-    };
-    assert!(
-        matches!(*cause, ArchiveError::InputUnavailable { .. }),
-        "{cause:?}"
+    .unwrap();
+    let changed: Vec<_> = (batch.archives.iter())
+        .flat_map(|report| report.changed())
+        .collect();
+    assert_eq!(changed, ["b.txt"]);
+    assert_eq!(
+        decoded_file(StreamFormat::Xz, &destination.join("b.txt.xz")),
+        b"changed after the review"
     );
-    assert_eq!(published.len(), 1);
-    assert_eq!(names_in(&destination), BTreeSet::from(["a.txt.xz".into()]));
     assert_eq!(fs::read(&a).unwrap(), b"first");
     assert_eq!(fs::read(&b).unwrap(), b"changed after the review");
     assert_eq!(fs::read(&c).unwrap(), b"third");

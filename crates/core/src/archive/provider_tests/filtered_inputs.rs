@@ -16,7 +16,7 @@ impl TempFiles {
     }
 }
 
-fn rules(json: serde_json::Value) -> InputFilter {
+pub(super) fn rules(json: serde_json::Value) -> InputFilter {
     let rules = FilterRules::from_value(&json).unwrap();
     InputFilter {
         program: Some(FilterProgram::compile(&rules).unwrap()),

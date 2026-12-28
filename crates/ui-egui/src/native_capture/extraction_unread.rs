@@ -1,5 +1,6 @@
 //! The report of an extraction that left out files it could not read
-//! (#1035, #1062) or that met the end of the archive too early (#1066).
+//! (#1035, #1062), met the end of the archive too early (#1066), or
+//! guessed the encoding of an entry name (#1156).
 
 use std::path::Path;
 
@@ -14,7 +15,10 @@ const MISSING: (&str, &str) = ("Missing VPK file", "Field kit_dir.vpk");
 /// The harness damages the second file of the ARJ and cuts off the third.
 const DAMAGED: (&str, &str) = ("Damaged archive", "Field notes.arj");
 
-/// Scenes 163 and 168: the native report in front of the archive.
+/// The first entry in this ZIP has no encoding flag or Unix origin.
+const GUESSED: (&str, &str) = ("Legacy names", "Postcards.zip");
+
+/// Scenes 163, 168 and 191: the native report in front of the archive.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadyUnreadReport {
     pub snapshot_id: String,
@@ -35,6 +39,7 @@ impl ArchiveWorkspace {
         let name = scene.name();
         let (folder, fixture) = match scene {
             Scene::ExtractDamagedReport => DAMAGED,
+            Scene::ExtractGuessedName => GUESSED,
             _ => MISSING,
         };
         // The bar can have the warnings of the scene before, those of this

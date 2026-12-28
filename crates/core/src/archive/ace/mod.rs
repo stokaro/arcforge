@@ -42,7 +42,7 @@ pub(super) const METHODS: [&str; 3] = ["stored", "ace1", "ace2"];
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extract files with filesystem defaults. Times are restored only when selected.",
+    "Extract files with their times and the permissions of any new file.",
     &[EXTRACT_DEFAULT],
 );
 

@@ -23,8 +23,8 @@ register `.ace` with the system.
   ACE archive.
 - **Names** have no recorded encoding. ArcForge guesses as it does for ZIP, and
   the filename encoding can be chosen for the archive or one file.
-- **Dates** have no time zone. They are shown as written, and
-  `--preserve-metadata` restores them as [local time of this computer](zip-browser.md#restoring-times).
+- **Dates** have no time zone. They are shown as written and
+  restored as [local time of this computer](zip-browser.md#restoring-times).
   The DOS attributes are shown.
 - **Comments** of the archive and of a file are shown as text when they are
   ASCII or UTF-8. In another encoding, only their bytes are given. The bytes

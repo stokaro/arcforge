@@ -16,8 +16,8 @@ use arcforge_core::activity::{
     self, ActivityEntry, ActivityKind, ActivityOutcome, ActivityRetention,
 };
 use arcforge_core::archive::{
-    ArchiveError, ExtractionReport, ExtractionStatus, SkipReason, TestOutcome, TestReport,
-    escape_display,
+    ArchiveError, ExtractionReport, ExtractionStatus, ItemNote, LeftOut, SkipReason, TestOutcome,
+    TestReport, escape_display,
 };
 
 use super::jobs::{Completed, PreparedDocument, Reply, SaveDestination, Task, Ticket};
@@ -188,15 +188,15 @@ impl Running {
             Ok(Completed::Created { report, path, .. }) => {
                 warnings.clone_from(&report.post_commit_warnings);
                 written = Some(path.clone());
-                (
-                    ActivityOutcome::Completed,
-                    report
-                        .volumes
-                        .iter()
-                        .chain(&report.recovery_volumes)
-                        .map(|path| format!("Wrote {}", native_path::display(path)))
-                        .collect(),
-                )
+                let mut lines: Vec<String> = report
+                    .volumes
+                    .iter()
+                    .chain(&report.recovery_volumes)
+                    .map(|path| format!("Wrote {}", native_path::display(path)))
+                    .collect();
+                let complete = report.is_complete();
+                self.creation_lines(&mut lines, report.left_out.iter(), report.notes.iter());
+                (creation_outcome(complete), lines)
             }
             Ok(Completed::Conversion(completed)) => {
                 let super::conversion::Completed::Written(report) = completed.as_ref() else {
@@ -206,16 +206,16 @@ impl Running {
                 if warnings.is_empty() {
                     written = Some(report.review.destination.native_path.clone());
                 }
-                (
-                    ActivityOutcome::Completed,
-                    vec![format!(
-                        "Converted {} files and {} folders from {} to {}.",
-                        report.written.files,
-                        report.written.folders,
-                        report.review.source.format,
-                        report.review.destination.format,
-                    )],
-                )
+                let mut lines = vec![format!(
+                    "Converted {} files and {} folders from {} to {}.",
+                    report.written.files,
+                    report.written.folders,
+                    report.review.source.format,
+                    report.review.destination.format,
+                )];
+                let left_out = &report.review.left_out;
+                self.creation_lines(&mut lines, left_out.iter(), std::iter::empty());
+                (creation_outcome(left_out.is_empty()), lines)
             }
             Ok(Completed::CreatedBatch(batch)) => {
                 for report in &batch.archives {
@@ -235,7 +235,10 @@ impl Running {
                         super::counted(batch.skipped as u64, "item", "items")
                     ));
                 }
-                (ActivityOutcome::Completed, lines)
+                let complete = batch.is_complete();
+                let notes = batch.archives.iter().flat_map(|report| &report.notes);
+                self.creation_lines(&mut lines, batch.left_out(), notes);
+                (creation_outcome(complete), lines)
             }
             Ok(Completed::ListingExported(_)) => (ActivityOutcome::Completed, Vec::new()),
             Ok(Completed::MessagesExported(report)) => {
@@ -349,6 +352,32 @@ impl Running {
         })
     }
 
+    /// What is not in a new archive, and what is there in another way than on
+    /// disk.
+    fn creation_lines<'a>(
+        &self,
+        lines: &mut Vec<String>,
+        left_out: impl Iterator<Item = &'a LeftOut>,
+        notes: impl Iterator<Item = &'a ItemNote>,
+    ) {
+        if self.secret_names {
+            let count = left_out.count();
+            if count > 0 {
+                lines.push(format!(
+                    "Left out {}.",
+                    super::counted(count as u64, "item", "items")
+                ));
+            }
+            return;
+        }
+        bounded(lines, left_out, |item| {
+            format!("Left out: {} ({})", escape_display(&item.path), item.reason)
+        });
+        bounded(lines, notes, |item| {
+            format!("Changed: {} ({})", escape_display(&item.path), item.note)
+        });
+    }
+
     fn test_lines(&self, report: &TestReport) -> Vec<String> {
         let mut lines = vec![format!(
             "{} intact · {} damaged · {} not checked · {} not tested",
@@ -381,6 +410,16 @@ impl Running {
     }
 }
 
+/// A new archive without something that was asked for ends with a warning, as
+/// an extraction does.
+fn creation_outcome(complete: bool) -> ActivityOutcome {
+    if complete {
+        ActivityOutcome::Completed
+    } else {
+        ActivityOutcome::Warnings
+    }
+}
+
 fn extraction_lines(report: &ExtractionReport, secret_names: bool) -> Vec<String> {
     let mut lines = extraction_report::counts_lines(report);
     lines.push(extraction_report::output_notice(report).into());
@@ -400,6 +439,9 @@ fn extraction_lines(report: &ExtractionReport, secret_names: bool) -> Vec<String
     });
     bounded(&mut lines, report.changed_names.iter(), |name| {
         format!("New name: {}", super::extract_into::changed_name_line(name))
+    });
+    bounded(&mut lines, report.guessed_names.iter(), |name| {
+        format!("Used “{}”.", escape_display(&name.path))
     });
     bounded(&mut lines, report.skipped.iter(), |output| {
         format!(
@@ -786,5 +828,27 @@ impl ArchiveWorkspace {
             super::preferences::Change::ActivityRetention(retention),
             context,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use arcforge_core::archive::{FilenameEncoding, GuessedName};
+
+    #[test]
+    fn guessed_filenames_in_activity_respect_the_archive_privacy_setting() {
+        let mut report = crate::tests::extraction_report(ExtractionStatus::Completed);
+        report.guessed_names = vec![GuessedName {
+            entry_id: 0,
+            path: "S¢ren.txt".into(),
+            encoding: Some(FilenameEncoding::Cp437),
+            two_names: false,
+        }];
+        let public = extraction_lines(&report, false).join("\n");
+        assert!(public.contains("S¢ren.txt"), "{public}");
+        let hidden = extraction_lines(&report, true).join("\n");
+        assert!(!hidden.contains("S¢ren.txt"), "{hidden}");
+        assert!(hidden.contains("CP437"), "{hidden}");
     }
 }

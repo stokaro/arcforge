@@ -35,8 +35,8 @@ program, and the one for Unix is a shell script with the data behind it.
 ArcForge reads two lengths from the script as text and never runs it.
 
 - **Files** are listed under the paths that they get when they are installed,
-  with sizes and dates. Dates have no time zone: `--preserve-metadata` restores
-  them as [local time of this computer](zip-browser.md#restoring-times). A folder that several data files have is listed once.
+  with sizes and dates. Dates have no time zone and are
+  restored as [local time of this computer](zip-browser.md#restoring-times). A folder that several data files have is listed once.
 - **Data that is packed twice.** Newer installers compress the ZIP with the
   files again, with LZMA. ArcForge opens it in place. To list the files it
   decodes all of the data once, with progress, and Cancel stops it. Nothing is
@@ -101,7 +101,7 @@ with a 16-bit program, which has no other view in ArcForge.
   archives.
 - **Names** have no recorded encoding, and the filename encoding can be chosen
   for the installer or one file.
-- **Dates** have no time zone: `--preserve-metadata` restores them as
+- **Dates** have no time zone and are restored as
   [local time of this computer](zip-browser.md#restoring-times).
 - **Checks.** Each file has a CRC-32 in the ZIP, which is compared when the file
   is read. The script has a CRC-32 for some files, too. ArcForge does not use

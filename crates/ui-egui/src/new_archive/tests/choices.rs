@@ -196,7 +196,11 @@ fn after_a_failure_the_fields_have_the_password_again() {
     window.password(PasswordEntry::Differs);
     assert_eq!(entered(&mut window), None);
     window.password(same("tree frog"));
-    std::fs::remove_file(window.path("notes.txt")).unwrap();
+    // Without one of the two, the archive has the other. Without both there is
+    // nothing to pack.
+    for name in ["notes.txt", "data.csv"] {
+        std::fs::remove_file(window.path(name)).unwrap();
+    }
     window.create();
     assert!(window.workspace.new_archive.is_some(), "it failed");
     assert_eq!(window.state(Step::Protection), "Password");

@@ -29,6 +29,7 @@ use std::io::{self, Read as _};
 
 use cap_std::fs::{Dir, File};
 
+use super::super::native_names::native;
 #[cfg(unix)]
 use super::super::stamp::Facts;
 use super::{
@@ -253,7 +254,7 @@ pub(super) fn create_symlink(
     #[cfg(unix)]
     {
         let _ = folder;
-        directory.symlink(target.render('/'), name)
+        directory.symlink(target.render('/'), native(name))
     }
     #[cfg(windows)]
     {
@@ -366,7 +367,7 @@ impl Identity {
     pub(super) fn check_named(self, directory: &Dir, name: &str) -> io::Result<()> {
         #[cfg(unix)]
         let matches = {
-            let named = directory.symlink_metadata(name)?;
+            let named = directory.symlink_metadata(native(name))?;
             named.is_file() && Self::from_metadata(&named) == self
         };
         #[cfg(not(unix))]
@@ -380,7 +381,7 @@ impl Identity {
                 const FILE_READ_ATTRIBUTES: u32 = 0x0080;
                 options.access_mode(FILE_READ_ATTRIBUTES);
             }
-            let named = directory.open_with(name, &options)?;
+            let named = directory.open_with(native(name), &options)?;
             named.metadata()?.is_file() && Self::of(&named)? == self
         };
         if matches {
@@ -396,7 +397,7 @@ impl Identity {
         use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt as _};
         let mut options = cap_std::fs::OpenOptions::new();
         options.read(true).follow(FollowSymlinks::No);
-        let file = directory.open_with(name, &options)?;
+        let file = directory.open_with(native(name), &options)?;
         if file.metadata()?.is_file() && Self::of(&file)? == self {
             Ok(file)
         } else {
@@ -1212,7 +1213,7 @@ impl<'p> Output<'_, 'p> {
                     if super::super::provider::test_file_system::refuses_hard_links() {
                         return Err(io::Error::from_raw_os_error(1));
                     }
-                    source_directory.hard_link(&written.name, directory, name)
+                    source_directory.hard_link(native(&written.name), directory, native(name))
                 },
             )?;
             if let Placed::Created { name: actual, .. } = &placed {
@@ -1446,7 +1447,7 @@ impl<'p> Output<'_, 'p> {
                 stage
                     .verify(directory)
                     .map_err(|_| ArchiveError::DestinationChanged)?;
-                stage.directory.rename(STAGED, directory, name)?;
+                stage.directory.rename(STAGED, directory, native(name))?;
                 Ok(Placed::Created {
                     name: name.to_owned(),
                     how,
@@ -1472,7 +1473,7 @@ impl<'p> Output<'_, 'p> {
             // Windows does not rename a folder link over a file, or
             // anything over a folder link; the old item then stays and
             // the link is reported as not created.
-            if let Err(error) = directory.rename(&temporary, directory, name) {
+            if let Err(error) = directory.rename(&temporary, directory, native(name)) {
                 return Ok(Placed::Failed(error));
             }
             Ok(Placed::Created {

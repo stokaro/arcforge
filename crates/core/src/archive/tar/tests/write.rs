@@ -341,7 +341,7 @@ fn ustar_refuses_what_it_cannot_hold_before_choosing_a_file() {
     )
     .unwrap_err();
     assert!(
-        matches!(&error, ArchiveError::Unsupported(message) if message.contains("choose PAX or GNU")),
+        matches!(&error, ArchiveError::InputUnavailable { reason, .. } if reason.contains("choose PAX or GNU")),
         "{error:?}"
     );
     let error = create(
@@ -352,7 +352,7 @@ fn ustar_refuses_what_it_cannot_hold_before_choosing_a_file() {
     )
     .unwrap_err();
     assert!(
-        matches!(error, ArchiveError::Unsupported(_)),
+        matches!(error, ArchiveError::InputUnavailable { .. }),
         "ustar must refuse a path it cannot represent"
     );
     assert!(!folder.path("long.tar").exists());

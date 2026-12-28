@@ -44,7 +44,7 @@ const LZFU: &str = "LZFu";
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Export parts and attachments with filesystem defaults. The date of a message is restored only when selected.",
+    "Export parts and attachments as any new files, with the date of the message.",
     &[EXTRACT_DEFAULT],
 );
 

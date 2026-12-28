@@ -16,6 +16,8 @@ use same_file::Handle;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+#[cfg(unix)]
+use super::destination::NEW_FILE;
 use super::destination::{DestinationParent, directory_identity};
 use super::folder::{StageHome, remove_stage, remove_staged};
 use super::provider::{names, place_new};
@@ -852,7 +854,8 @@ impl ListingStage {
         #[cfg(unix)]
         {
             use cap_std::fs::OpenOptionsExt;
-            options.mode(0o600);
+            // The permissions of any new file, in a folder that is private.
+            options.mode(NEW_FILE);
         }
         let file = stage.directory.open_with("listing", &options);
         #[cfg(unix)]

@@ -1199,7 +1199,9 @@ fn each_item_becomes_an_archive_of_its_own() {
     assert_eq!(asked.question, platform_case("New Compressed Files"));
     assert_eq!(
         asked.detail.lines().next(),
-        Some("Created 2 XZ files. Skipped 1 item.")
+        Some(
+            "Created 2 XZ files. Skipped 1 item. “Field Notes/” is not in the archive: it is a folder, and a compressed file holds one file."
+        )
     );
     window.answer("");
     assert!(window.workspace.new_archive.is_none());
@@ -2199,4 +2201,12 @@ fn the_archive_window_asks_before_the_answers_are_lost() {
         }
         assert_eq!(window.asked().len(), 1, "once");
     }
+}
+
+#[test]
+fn changed_inputs_are_reported_separately_from_omissions() {
+    let message = super::contents::changed_text;
+    let shown = message(["one", "two", "three"].into_iter()).unwrap();
+    assert!(shown.contains("“one” and 2 more items changed"), "{shown}");
+    assert!(super::contents::changed_text(std::iter::empty()).is_none());
 }

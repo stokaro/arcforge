@@ -90,7 +90,7 @@ pub(super) struct Existing {
 
 /// The item named `name` in `directory`, without following a link.
 pub(super) fn probe(directory: &Dir, name: &str) -> io::Result<Option<Existing>> {
-    match directory.symlink_metadata(name) {
+    match directory.symlink_metadata(super::native_names::native(name)) {
         Ok(metadata) => {
             let file_type = metadata.file_type();
             let kind = if file_type.is_symlink() {

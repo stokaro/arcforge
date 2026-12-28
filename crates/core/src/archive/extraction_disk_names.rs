@@ -15,6 +15,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use cap_std::fs::{Dir, File, Metadata};
 
+use super::super::native_names::native;
 use super::super::source::FileKey;
 use super::super::stamp::Created;
 use super::portable_collision_key;
@@ -73,7 +74,7 @@ impl DiskNames {
     /// The extraction made the item `name` in `directory`.
     pub(super) fn made_at(&mut self, directory: &Dir, name: &str) {
         if let Some(key) = key_at(directory, name) {
-            self.made(key, || directory.symlink_metadata(name));
+            self.made(key, || directory.symlink_metadata(native(name)));
         }
     }
 
@@ -90,7 +91,7 @@ impl DiskNames {
         self.made.contains(&key)
             || key.can_change()
                 && directory
-                    .symlink_metadata(name)
+                    .symlink_metadata(native(name))
                     .ok()
                     .and_then(|found| Created::of(&found))
                     .is_some_and(|time| self.times.contains(&time))
@@ -202,7 +203,7 @@ fn key_of(file: &File) -> Option<FileKey> {
 #[cfg(unix)]
 fn key_at(directory: &Dir, name: &str) -> Option<FileKey> {
     use cap_std::fs::MetadataExt as _;
-    let metadata = directory.symlink_metadata(name).ok()?;
+    let metadata = directory.symlink_metadata(native(name)).ok()?;
     Some(FileKey::from_parts(metadata.dev(), metadata.ino()))
 }
 
@@ -220,7 +221,7 @@ fn key_at(directory: &Dir, name: &str) -> Option<FileKey> {
         use cap_std::fs::OpenOptionsExt as _;
         options.access_mode(arcforge_platform_fs::INPUT_METADATA_ACCESS);
     }
-    key_of(&directory.open_with(name, &options).ok()?)
+    key_of(&directory.open_with(native(name), &options).ok()?)
 }
 
 /// Lets a test make second names on any disk: it adds a hard link or a folder,

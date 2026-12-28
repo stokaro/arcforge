@@ -4,6 +4,7 @@
 use std::collections::VecDeque;
 use std::io::Write;
 
+use super::added::Current;
 use super::compress::method_id;
 use super::pool::{BUFFER_LIMIT, Pool, Ticket, charge};
 use super::records::{EntryWriter, Record, Sink};
@@ -21,8 +22,16 @@ struct Row<'a> {
 
 enum Payload<'a> {
     Directory,
-    Link(&'a str),
+    /// A link, whose target is its data.
+    Link(Current<'a>),
     Compressed(Ticket),
+}
+
+/// An entry that is in the archive, with the input as it was read.
+pub(super) struct Entry<'a> {
+    pub name: &'a str,
+    pub input: Current<'a>,
+    pub verification: EntryVerification,
 }
 
 pub(super) struct Ordered<'a, S: Sink> {
@@ -35,12 +44,14 @@ pub(super) struct Ordered<'a, S: Sink> {
 }
 
 impl<S: Sink> Ordered<'_, S> {
-    pub(super) fn write(
+    /// Write `entries` in their order. Returns those that are in the archive:
+    /// an input of a new archive can be gone by now.
+    pub(super) fn write<'a>(
         &mut self,
-        entries: &[(&str, &StagedInput)],
+        entries: &[(&'a str, &'a StagedInput)],
         options: &CreateOptions,
         encryption: Option<&NewArchiveEncryption>,
-    ) -> Result<Vec<EntryVerification>, ArchiveError> {
+    ) -> Result<Vec<Entry<'a>>, ArchiveError> {
         let pool = match options.compression {
             CreateCompression::Deflate { level } if encryption.is_none() => {
                 Pool::start(entries, level, self.limits, self.cancel)
@@ -50,17 +61,34 @@ impl<S: Sink> Ordered<'_, S> {
         let slots = pool.as_ref().map_or(0, Pool::slots);
         let mut pending = VecDeque::<Row<'_>>::with_capacity(slots);
         let mut reserved = 0;
-        let mut checksums = Vec::with_capacity(entries.len());
+        let mut written = Vec::with_capacity(entries.len());
         let mut folders = added::InputFolders::default();
         for &(name, input) in entries {
             self.check()?;
+            let raw_name = input.raw_path.as_deref();
+            // A file is opened first: what its headers say is taken from the
+            // file that is read.
+            let (input, file) = if input.directory {
+                (folders.enter_directory(input)?, None)
+            } else if input.link.is_some() {
+                (folders.read_link(input)?, None)
+            } else {
+                match folders.open_file(input)? {
+                    Some(file) => (Some(file.input.clone()), Some(file)),
+                    None => (None, None),
+                }
+            };
+            let Some(input) = input else {
+                self.completed();
+                continue;
+            };
             let time = input.zip_time();
             let password = encryption.filter(|_| !input.directory).map(|p| &p.password);
-            let record = entry_record(name, input, options, password, time);
+            let record = entry_record((name, raw_name), &input, options, password, time);
             let buffering = pool
                 .as_ref()
-                .and_then(|workers| charge(input).map(|cost| (workers, cost)));
-            let direct = !input.directory && input.link.is_none() && buffering.is_none();
+                .and_then(|workers| charge(&input).map(|cost| (workers, cost)));
+            let direct = file.is_some() && buffering.is_none();
             let reservation = buffering.map_or(0, |(_, cost)| cost);
             // Reserve before allocating the input. A streaming member must
             // also wait for all earlier descriptors to reach the archive.
@@ -74,7 +102,7 @@ impl<S: Sink> Ordered<'_, S> {
             }
 
             // Draining can call progress, including the callback that
-            // cancels before a streaming file is opened.
+            // cancels before a streaming file is read.
             self.check()?;
             let verification = |crc32| EntryVerification {
                 crc32,
@@ -86,25 +114,38 @@ impl<S: Sink> Ordered<'_, S> {
                 encrypted: password.is_some(),
                 time,
             };
-            let (crc32, payload) = if input.directory {
-                folders.enter_directory(input)?;
-                (0, Payload::Directory)
-            } else if input.link.is_some() {
-                let target = folders.verify_link(input)?;
-                (crc32fast::hash(target.as_bytes()), Payload::Link(target))
-            } else if let Some((workers, _)) = buffering {
-                let mut data = Vec::new();
-                data.try_reserve_exact(input.size as usize)
-                    .map_err(io::Error::other)?;
-                let crc = self.read(&mut folders, input, &mut data)?;
-                (crc, Payload::Compressed(workers.submit(data)?))
-            } else {
-                let crc = self.stream(&mut folders, input, &record)?;
-                self.completed();
-                checksums.push(verification(crc));
-                continue;
+            let (crc32, payload) = match (file, buffering) {
+                (None, _) if input.directory => (0, Payload::Directory),
+                (None, _) => {
+                    let target = input.link.as_deref().unwrap_or_default();
+                    let crc32 = crc32fast::hash(target.as_bytes());
+                    (crc32, Payload::Link(input.clone()))
+                }
+                (Some(file), Some((workers, _))) => {
+                    let mut data = Vec::new();
+                    data.try_reserve_exact(input.size as usize)
+                        .map_err(io::Error::other)?;
+                    let crc = self.read(file, &mut data)?;
+                    (crc, Payload::Compressed(workers.submit(data)?))
+                }
+                (Some(file), None) => {
+                    let crc = self.stream(file, &record)?;
+                    self.completed();
+                    let verification = verification(crc);
+                    written.push(Entry {
+                        name,
+                        input,
+                        verification,
+                    });
+                    continue;
+                }
             };
-            checksums.push(verification(crc32));
+            let verification = verification(crc32);
+            written.push(Entry {
+                name,
+                input,
+                verification,
+            });
             let row = Row {
                 record,
                 payload,
@@ -126,7 +167,7 @@ impl<S: Sink> Ordered<'_, S> {
             self.retire(row)?;
         }
         folders.finish()?;
-        Ok(checksums)
+        Ok(written)
     }
 
     fn check(&self) -> Result<(), ArchiveError> {
@@ -135,14 +176,13 @@ impl<S: Sink> Ordered<'_, S> {
         Ok(())
     }
 
-    /// Read `input` into `buffer`.
+    /// Read `file` into `buffer`.
     fn read(
         &mut self,
-        folders: &mut added::InputFolders,
-        input: &StagedInput,
+        file: added::OpenInput<'_>,
         buffer: &mut Vec<u8>,
     ) -> Result<u32, ArchiveError> {
-        folders.copy_verified(input, self.cancel, |chunk| {
+        file.copy(self.cancel, |chunk| {
             remaining_time(self.started, self.limits).map_err(io::Error::other)?;
             buffer.extend_from_slice(chunk);
             self.sample.bytes_done += chunk.len() as u64;
@@ -151,15 +191,14 @@ impl<S: Sink> Ordered<'_, S> {
         })
     }
 
-    /// Write `input` as it is read.
+    /// Write `file` as it is read.
     fn stream(
         &mut self,
-        folders: &mut added::InputFolders,
-        input: &StagedInput,
+        file: added::OpenInput<'_>,
         record: &Record<'_>,
     ) -> Result<u32, ArchiveError> {
         let mut data = self.writer.start(record)?;
-        let crc = folders.copy_verified(input, self.cancel, |chunk| {
+        let crc = file.copy(self.cancel, |chunk| {
             remaining_time(self.started, self.limits).map_err(io::Error::other)?;
             data.write_all(chunk)?;
             self.sample.bytes_done += chunk.len() as u64;
@@ -174,7 +213,8 @@ impl<S: Sink> Ordered<'_, S> {
         self.check()?;
         match row.payload {
             Payload::Directory => self.writer.write_folder(&row.record)?,
-            Payload::Link(target) => {
+            Payload::Link(input) => {
+                let target = input.link.as_deref().unwrap_or_default();
                 let mut data = self.writer.start(&row.record)?;
                 data.write_all(target.as_bytes())?;
                 data.finish()?;

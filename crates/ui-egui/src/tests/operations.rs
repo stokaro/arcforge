@@ -1185,8 +1185,8 @@ mod extractions {
         ));
         held.send(Reply {
             ticket: request.ticket,
-            result: Ok(Completed::Extraction(crate::tests::extraction_report(
-                ExtractionStatus::Cancelled,
+            result: Ok(Completed::Extraction(Box::new(
+                crate::tests::extraction_report(ExtractionStatus::Cancelled),
             ))),
         });
         workspace.poll();
