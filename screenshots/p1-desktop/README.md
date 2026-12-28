@@ -397,3 +397,50 @@ Both architectures passed the clipboard transfer into Explorer. The ARM64
 Forms run lost focus before Ctrl+N at standard text size. Separate checks
 of creation, conflicts, dragging out and Narrator failed on both machines
 at this revision.
+
+## Opening an archive, creating a ZIP and resolving a conflict
+
+These [Windows Server 2025 x64](https://github.com/stokaro/arcforge/actions/runs/52345982908/job/161901085897)
+captures include native chrome on 24H2 build 26100.34034 at 1024 × 768,
+96 DPI, light appearance. The debug application at `3877bc029` ran in
+merge `b6ba5358a837f4d09b4af04de177b39ae06fb80b`. The start window
+measures 754 × 512 and each assistant measures 770 × 601. Use the
+[workspace replay](../../scripts/check_windows_workspace.ps1) with these scenes.
+
+| Start | Create |
+| --- | --- |
+| ![Open an archive from Home](windows-replay/00-start.png) | ![Only Letter.txt is selected in Letter.txt.zip](windows-replay/12-new-from-explorer.png) |
+
+Start opens Field notes.zip through the file picker. In Create, send
+`arcforge.exe --compress -- "C:\Field report\Letter.txt"` to the running
+application. Press Enter. The replay opened the resulting ZIP with .NET
+and read “Ready for review” from its only entry, Letter.txt. The original
+file still contained the same text.
+
+| Conflict before a choice | After pressing Space on Skip |
+| --- | --- |
+| ![Extract is unavailable while Agenda.txt is unresolved](windows-replay/14-review.png) | ![Skip selected and Extract enabled](windows-replay/15-skip.png) |
+
+Conflict places a different Agenda.txt at the destination. The action
+row stays in place as Extract becomes available. Escape returns to
+the selected entry and leaves the existing file intact.
+
+In LargeText the name in the list grew from 19 to 26 pixels. The
+[adjusted window at 150%](windows-replay/03-new-archive.png) fits
+Start empty and the password switch above the footer without scrolling.
+
+### Screen reader checks
+
+The [Narrator replay](../../scripts/check_windows_narrator_reading.ps1)
+on the same build and on [Windows 11 ARM64](https://github.com/stokaro/arcforge/actions/runs/52345982908/job/161901085286)
+25H2 build 26200.10251 recorded “Workspace speech proof.txt” with
+“1 of 2, selected”, “Name, edit, Archive.zip” and “More options, button”.
+The drag to Explorer timed out on both machines. ARM64 also lost focus
+or timed out in Forms, Create, Drop and the two-monitor replay.
+
+On [Linux x64](https://github.com/stokaro/arcforge/actions/runs/52333760174/job/161860126567)
+at `90f1cd42e`, all 12 window steps and nine New Archive steps passed.
+[Orca](../../scripts/check_x11_form_speech.py) sent “More Options push
+button” and “Fewer Options push button” to Speech Dispatcher. Speech
+Dispatcher accepted both messages. This checks words and roles up to
+the speech service. It does not measure audio quality.
