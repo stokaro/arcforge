@@ -27,6 +27,11 @@ class PublicApiTests(unittest.TestCase):
         )
         self.assertEqual(check.private_imports(listing, PUBLIC), [])
 
+    def test_intel_stack_probes_are_a_compiler_contract_with_libsystem(self):
+        # nm -m prints four underscores, including the Mach-O prefix.
+        listing = imported(("___chkstk_darwin", "libSystem"), ("___chkstk_darwin", "AppKit"))
+        self.assertEqual(check.private_imports(listing, PUBLIC), ["___chkstk_darwin from AppKit"])
+
     def test_the_private_functions_that_the_first_packages_imported_are_found(self):
         listing = imported(
             ("CGSMainConnectionID", "CoreGraphics"), ("CGSSetWindowBackgroundBlurRadius", "CoreGraphics"),

@@ -174,6 +174,10 @@ def private_imports(listing, public, demangle=demangled):
             continue
         if library.startswith("libswift") and SWIFT_RUNTIME.fullmatch(symbol):
             continue
+        # Apple Clang targets this libSystem stack probe on x86_64 when
+        # a frame spans several pages. nm's Mach-O prefix is already gone.
+        if library == "libSystem" and symbol == "___chkstk_darwin":
+            continue
         name = VARIANTS.sub("", symbol)
         name = re.sub(r"^OBJC_(?:CLASS|METACLASS|EHTYPE|IVAR)_\$_", "", name)
         if name not in public and name not in CONTRACT:
