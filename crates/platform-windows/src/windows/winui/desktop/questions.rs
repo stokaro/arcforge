@@ -9,8 +9,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use xaml_core::{EventRevoker, Interface, Result};
 
 use super::super::bindings::*;
-use super::super::{Local, dialog, text};
-use crate::{Alert, Answer, OwnerWindow};
+use super::super::{Local, dialog, string, text, theme};
+use super::part;
+use crate::{Alert, Answer, OwnerWindow, PasswordPrompt, PasswordReply};
 
 type Done = Box<dyn FnOnce(Answer)>;
 
@@ -26,6 +27,7 @@ pub(in crate::windows::winui) struct Questions {
 
 struct Showing {
     _closed: EventRevoker,
+    _opened: Option<EventRevoker>,
     dialog: ContentDialog,
     answer: Rc<Cell<Option<Answer>>>,
     close_requested: Option<Arc<AtomicBool>>,
@@ -67,13 +69,13 @@ impl Questions {
         }
     }
 
-    fn ask(
+    fn present(
         &self,
-        alert: &Alert,
+        prompt: ContentDialog,
+        opened: Option<EventRevoker>,
         close_requested: Option<Arc<AtomicBool>>,
         done: Done,
     ) -> Result<()> {
-        let prompt = dialog::content(alert)?;
         prompt.cast::<IUIElement>()?.SetXamlRoot(&self.root)?;
         let answer = Rc::new(Cell::new(None));
         let result = Local::new(Rc::clone(&answer));
@@ -87,6 +89,7 @@ impl Questions {
         prompt.ShowAsync()?;
         self.showing.replace(Some(Showing {
             _closed: closed,
+            _opened: opened,
             dialog: prompt,
             answer,
             close_requested,
@@ -105,10 +108,116 @@ impl Questions {
         if self.owner != owner || self.showing.borrow().is_some() {
             return Err("The archive window cannot show another question right now.".into());
         }
-        self.ask(alert, close_requested, done).map_err(text)
+        self.present(
+            dialog::content(alert).map_err(text)?,
+            None,
+            close_requested,
+            done,
+        )
+        .map_err(text)
     }
 }
 
 pub(in crate::windows::winui) fn current() -> Option<Rc<Questions>> {
     CURRENT.with_borrow(Clone::clone)
+}
+
+/// An unlock question has one field. New passwords have a separate form
+/// with confirmation, suggestions and mismatch feedback.
+pub fn can_unlock(owner: OwnerWindow, request: &PasswordPrompt<'_>) -> bool {
+    request.confirm.is_none()
+        && request.new_password.is_none()
+        && current().is_some_and(|window| window.owner == owner)
+}
+
+/// Present an archive password question on the active document's dispatcher.
+/// The caller takes the accepted string into zeroizing storage immediately.
+pub fn show_unlock(
+    owner: OwnerWindow,
+    request: &PasswordPrompt<'_>,
+    done: impl FnOnce(PasswordReply) + 'static,
+) -> std::result::Result<(), String> {
+    let Some(window) =
+        current().filter(|window| can_unlock(owner, request) && window.showing.borrow().is_none())
+    else {
+        return Err("The archive window cannot ask for a password right now.".into());
+    };
+    if request
+        .close_requested
+        .as_ref()
+        .is_some_and(|flag| flag.load(Ordering::Acquire))
+    {
+        done(PasswordReply::Cancel);
+        return Ok(());
+    }
+    unlock(&window, request, done).map_err(text)
+}
+
+fn unlock(
+    window: &Questions,
+    request: &PasswordPrompt<'_>,
+    done: impl FnOnce(PasswordReply) + 'static,
+) -> Result<()> {
+    let prompt = ContentDialog::new()?;
+    prompt.SetTitle(&string(request.heading)?)?;
+    prompt.SetPrimaryButtonText(request.accept)?;
+    prompt.SetCloseButtonText(request.cancel)?;
+    prompt.SetDefaultButton(ContentDialogButton::Primary)?;
+    prompt
+        .cast::<IFrameworkElement>()?
+        .SetRequestedTheme(theme())?;
+    let content = XamlReader::Load(include_str!("unlock.xaml"))?;
+    let root = content.cast::<IFrameworkElement>()?;
+    if !request.detail.is_empty() {
+        let detail = part::<ITextBlock>(&root, "Detail")?;
+        detail.SetText(request.detail)?;
+        detail
+            .cast::<IUIElement>()?
+            .SetVisibility(Visibility::Visible)?;
+    }
+    part::<ITextBlock>(&root, "Label")?.SetText(request.field)?;
+    let field = part::<IPasswordBox>(&root, "Entry")?;
+    AutomationProperties::SetName(&field.cast::<DependencyObject>()?, request.field)?;
+    let remember = if let Some((label, checked)) = request.remember {
+        let caption = part::<ITextBlock>(&root, "Choice")?;
+        caption.SetText(label)?;
+        caption
+            .cast::<IUIElement>()?
+            .SetVisibility(Visibility::Visible)?;
+        let toggle = part::<IToggleSwitch>(&root, "Remember")?;
+        AutomationProperties::SetName(&toggle.cast::<DependencyObject>()?, label)?;
+        toggle.SetIsOn(checked)?;
+        toggle
+            .cast::<IUIElement>()?
+            .SetVisibility(Visibility::Visible)?;
+        Some(toggle)
+    } else {
+        None
+    };
+    prompt.cast::<IContentControl>()?.SetContent(&content)?;
+    let focus = Local::new(field.cast::<IUIElement>()?);
+    let opened = prompt.Opened(move |_, _| {
+        if let Some(field) = focus.get() {
+            let _ = field.Focus(FocusState::Keyboard);
+        }
+    })?;
+    let canceled = request.close_requested.clone();
+    let closed = Box::new(move |answer| {
+        let result = crate::unlock_reply(answer, canceled.as_deref(), || {
+            let checked = remember
+                .as_ref()
+                .map(IToggleSwitch::IsOn)
+                .transpose()
+                .map_err(text)?;
+            Ok((field.Password().map_err(text)?, checked.unwrap_or(false)))
+        });
+        let _ = field.SetPassword("");
+        done(result);
+    });
+    window.present(
+        prompt,
+        Some(opened),
+        request.close_requested.clone(),
+        closed,
+    )
 }

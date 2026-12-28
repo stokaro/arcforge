@@ -7,6 +7,7 @@ mod file_drop;
 mod preview;
 pub(super) mod questions;
 pub use preview::{Bitmap, Preview};
+pub use questions::{can_unlock, show_unlock};
 mod row_menu;
 mod rows;
 mod settings;

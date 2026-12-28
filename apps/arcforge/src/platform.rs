@@ -750,7 +750,8 @@ mod windows_alerts {
         })
     }
 
-    /// A Win32 dialog with password edit controls, modal to the window.
+    /// Use the owning WinUI window for unlock. Confirmation dialogs and
+    /// the compatibility shell use the modal Win32 presenter.
     pub(super) fn ask_password(
         request: arcforge_ui_egui::PasswordRequest,
         parent: AlertParent,
@@ -761,8 +762,7 @@ mod windows_alerts {
             Some(RawWindowHandle::Win32(handle)) => Some(handle.hwnd.get()),
             _ => None,
         };
-        // The dialog adds each label's colon and access key itself.
-        password_on_thread(move || {
+        fn prompt(request: &arcforge_ui_egui::PasswordRequest) -> PasswordPrompt<'_> {
             let new_password = request.aids.as_ref().map(|aids| {
                 let suggest = aids.suggest.clone();
                 NewPasswordControls {
@@ -776,7 +776,7 @@ mod windows_alerts {
                     }),
                 }
             });
-            let prompt = PasswordPrompt {
+            PasswordPrompt {
                 title: "ArcForge",
                 heading: &request.heading,
                 detail: &request.detail,
@@ -789,8 +789,10 @@ mod windows_alerts {
                     .remember
                     .map(|choice| (choice.label, choice.checked)),
                 new_password,
-            };
-            match arcforge_platform_windows::ask_password(owner, &prompt) {
+            }
+        }
+        fn answer(reply: PasswordReply) -> PasswordAnswer {
+            match reply {
                 PasswordReply::Typed {
                     password,
                     confirmation,
@@ -803,6 +805,24 @@ mod windows_alerts {
                 PasswordReply::Cancel => PasswordAnswer::Cancel,
                 PasswordReply::Unavailable(reason) => PasswordAnswer::Unavailable(reason),
             }
+        }
+        #[cfg(feature = "winui")]
+        if let Some(owner) = owner
+            && arcforge_platform_windows::winui::desktop::can_unlock(owner, &prompt(&request))
+        {
+            return arcforge_ui_egui::password_from_callback(|done| {
+                arcforge_platform_windows::winui::desktop::show_unlock(
+                    owner,
+                    &prompt(&request),
+                    move |reply| done(answer(reply)),
+                )
+            });
+        }
+        password_on_thread(move || {
+            answer(arcforge_platform_windows::ask_password(
+                owner,
+                &prompt(&request),
+            ))
         })
     }
 

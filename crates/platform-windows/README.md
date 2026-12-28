@@ -3,8 +3,12 @@
 License: [PolyForm Strict 1.0.0](LICENSE), unlike the rest of ArcForge
 ([licensing](../../docs/decisions/licensing.md)).
 
-This crate shows Windows' own task dialog for questions that need a native
-answer, starting with the unsaved-changes alert (#171). The desktop app
+The [WinUI desktop](../../docs/reference/betterzip-6.md#windows-workspace)
+uses a ContentDialog for short questions including unsaved changes (#171)
+and unlocking archives (#49). The password field and the remember choice
+are read only for an accepted, live question on its own XAML root. The
+desktop clears the field before completing the callback. Detailed questions
+and the compatibility shell use Windows' task dialog. The desktop app
 translates the workspace's toolkit-free `NativeAlert` into an `Alert` and
 back. The crate also provides Windows caption integration, the fallback menu
 bar, native popup menus, and the archive password dialog. Its inputs describe
@@ -166,7 +170,7 @@ and COM interfaces on the same thread.
   take the archive owner.
   [Windows progress bar controls](https://learn.microsoft.com/en-us/windows/win32/controls/progress-bar-controls)
 
-- Archive passwords (#49) are asked in a modal dialog built from an in-memory
+- The Win32 fallback for archive passwords (#49) uses an in-memory
   `DLGTEMPLATE` and run by `DialogBoxIndirectParamW`. CredUI was rejected:
   `CredUIPromptForWindowsCredentialsW` and `CredUIPromptForCredentialsW` ask
   for a user name or show a Windows credential tile, and an archive password

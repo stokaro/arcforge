@@ -790,6 +790,31 @@ impl std::fmt::Debug for PasswordReply {
     }
 }
 
+/// Closing may race a job cancellation between the button and the next
+/// dispatcher tick. A canceled question must never sample either control.
+#[cfg(any(test, all(windows, feature = "winui")))]
+fn unlock_reply(
+    answer: Answer,
+    close_requested: Option<&std::sync::atomic::AtomicBool>,
+    read: impl FnOnce() -> Result<(String, bool), String>,
+) -> PasswordReply {
+    if close_requested.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Acquire)) {
+        return PasswordReply::Cancel;
+    }
+    match answer {
+        Answer::Button(0) => match read() {
+            Ok((password, remember)) => PasswordReply::Typed {
+                password,
+                confirmation: None,
+                remember,
+            },
+            Err(reason) => PasswordReply::Unavailable(reason),
+        },
+        Answer::Unavailable(reason) => PasswordReply::Unavailable(reason),
+        _ => PasswordReply::Cancel,
+    }
+}
+
 /// Ask for a password in a dialog modal to `owner`, centered on it, and
 /// wait for the answer. The focus starts in the password field; Enter
 /// chooses `accept` and Escape `cancel`. Blocks the calling thread in the
@@ -821,6 +846,23 @@ pub fn ask_password(owner: Option<OwnerWindow>, prompt: &PasswordPrompt<'_>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closing_an_unlock_question_does_not_read_the_field_or_remember_choice() {
+        let canceled = std::sync::atomic::AtomicBool::new(true);
+        for (answer, request) in [
+            (Answer::Cancel, None),
+            (Answer::Button(1), None),
+            (Answer::Button(0), Some(&canceled)),
+        ] {
+            let reply = unlock_reply(answer, request, || panic!("read after dismissal"));
+            assert!(matches!(reply, PasswordReply::Cancel));
+        }
+        let reply = unlock_reply(Answer::Button(0), None, || Ok(("example".into(), true)));
+        assert!(
+            matches!(reply, PasswordReply::Typed { password, confirmation: None, remember: true } if password == "example")
+        );
+    }
 
     #[test]
     fn password_reply_debug_hides_the_typed_text() {

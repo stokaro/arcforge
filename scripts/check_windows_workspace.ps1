@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output,
-    [ValidateSet('Menu', 'Forms', 'Preview', 'Drop', 'Documents', 'Settings', 'Edit', 'Create', 'Contrast', 'Fallback', 'DarkEdit')]
+    [ValidateSet('Menu', 'Forms', 'Preview', 'Drop', 'Documents', 'Settings', 'Edit', 'Create', 'Contrast', 'Fallback', 'Unlock', 'DarkEdit')]
     [string]$Scene = 'Menu'
 )
 . "$PSScriptRoot/windows_desktop_input.ps1"
@@ -450,6 +450,32 @@ try {
             -not (Find-Named $window 'Cancel') -and (Find-Named $window 'Save').Current.IsEnabled
         }
         if ((Get-FileHash $zip).Hash -ne $original) { throw 'Opening a dialog changed the original ZIP.' }
+    }
+    if ($Scene -eq 'Unlock') {
+        # Use the repository fixture and leave the field empty. This checks
+        # modal ownership, accessibility and Escape without storing anything.
+        $locked = Join-Path $Output 'Field samples.rar'
+        Copy-Item -LiteralPath "$PSScriptRoot/../tests/fixtures/rars/rar15_40/encrypted/rar4_header_encrypted.rar" -Destination $locked
+        $before = (Get-FileHash $locked).Hash
+        $forward = Start-Process -FilePath $Application -ArgumentList ('"' + $locked + '"') -PassThru
+        $question = Wait-For 'a protected field in a WinUI question' {
+            $handle = [ArcForgeDesktop]::GetForegroundWindow()
+            $field = Get-Focused $app.Id
+            if ($field -and $field.Current.IsPassword -and $field.Current.Name -eq 'Password' -and
+                [ArcForgeDesktop]::ClassOf($handle) -eq 'WinUIDesktopWin32WindowClass' -and
+                (Find-NamesContaining $handle 'Enter the password for') -and (Find-Named $handle 'Cancel')) { $handle }
+        } 30
+        if (-not $forward.WaitForExit(5000) -or $forward.ExitCode -ne 0) { throw 'Opening a protected archive did not forward.' }
+        Save-Window $question '13-unlock'
+        Send-Chord $app.Id 'Escape'
+        $null = Wait-For 'the password question to close' {
+            $field = Get-Focused $app.Id
+            (-not $field -or -not $field.Current.IsPassword) -and
+                ([ArcForgeDesktop]::GetForegroundWindow() -ne $question -or
+                -not (Find-NamesContaining $question 'Enter the password for'))
+        }
+        if ((Get-FileHash $locked).Hash -ne $before) { throw 'The protected archive changed.' }
+        $details['unlockCanceled'] = $true
     }
     if ($Scene -eq 'Create') {
         # This is the command Explorer uses with a file already selected.

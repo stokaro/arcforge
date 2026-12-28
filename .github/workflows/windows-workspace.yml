@@ -67,7 +67,7 @@ jobs:
       - name: Exercise each desktop scene with an independent fixture
         run: |
           $failed = @()
-          foreach ($scene in 'Menu', 'Forms', 'Preview', 'Drop', 'Documents', 'Settings', 'Edit', 'Create', 'Contrast', 'Fallback', 'DarkEdit') {
+          foreach ($scene in 'Menu', 'Forms', 'Preview', 'Drop', 'Documents', 'Settings', 'Edit', 'Create', 'Contrast', 'Fallback', 'Unlock', 'DarkEdit') {
             Write-Host "::group::$scene"
             pwsh -NoLogo -NoProfile -File ./scripts/check_windows_workspace.ps1 "$env:RUNNER_TEMP/package/arcforge.exe" "$env:RUNNER_TEMP/workspace/scenes/$scene" -Scene $scene
             if ($LASTEXITCODE) { $failed += $scene }
