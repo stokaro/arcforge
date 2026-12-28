@@ -75,7 +75,7 @@ jobs:
             $enlarge = $scene -eq 'LargeText'
             if ($enlarge) {
               if (-not (Test-Path $accessibility)) { $null = New-Item $accessibility }
-              $previous = Get-ItemPropertyValue $accessibility TextScaleFactor -ErrorAction SilentlyContinue
+              $previous = (Get-Item -LiteralPath $accessibility).GetValue('TextScaleFactor', $null)
             }
             try {
               if ($enlarge) { Set-ItemProperty $accessibility TextScaleFactor 150 -Type DWord }

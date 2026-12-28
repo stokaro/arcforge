@@ -24,7 +24,8 @@ pub(super) struct Panel {
     input: Rc<Input>,
     events: Vec<EventRevoker>,
     rows: Vec<EventRevoker>,
-    focus: Option<(u16, UIElement)>,
+    pending_focus: Option<(u16, UIElement)>,
+    pending_selection: Option<(i32, i32)>,
     compact: bool,
     progress: Option<Progress>,
 }
@@ -65,7 +66,8 @@ impl Panel {
             input: Rc::default(),
             events: Vec::new(),
             rows: Vec::new(),
-            focus: None,
+            pending_focus: None,
+            pending_selection: None,
             compact: false,
             progress: None,
         };
@@ -179,13 +181,36 @@ impl Panel {
         let compact = (1.0..645.0).contains(&self.shell.ActualWidth()?);
         let before = self.input.assistant.borrow().clone();
         if compact == self.compact && before.as_ref().is_some_and(|old| Arc::ptr_eq(old, &form)) {
-            return Ok(());
+            return self.finish_focus();
         }
         self.input.syncing.set(true);
         self.input.assistant.replace(Some(Arc::clone(&form)));
         let result = self.render(&form, before.as_deref(), compact);
         self.input.syncing.set(false);
-        result
+        result?;
+        self.finish_focus()
+    }
+
+    /// The new controls do not have a layout on the first timer tick.
+    /// Keep a single request until WinUI accepts it, then leave the user's
+    /// subsequent Tab or mouse navigation alone.
+    fn finish_focus(&mut self) -> Result<()> {
+        let Some((_, field)) = &self.pending_focus else {
+            return Ok(());
+        };
+        if field.cast::<IFrameworkElement>()?.ActualWidth()? <= 0.0
+            || !self.owner.foreground()
+            || !field.Focus(FocusState::Keyboard)?
+        {
+            return Ok(());
+        }
+        if let Some((start, length)) = self.pending_selection.take()
+            && let Ok(editor) = field.cast::<ITextBox>()
+        {
+            editor.Select(start, length)?;
+        }
+        self.pending_focus = None;
+        Ok(())
     }
 
     fn render(&mut self, form: &Form, before: Option<&Form>, compact: bool) -> Result<()> {
@@ -258,7 +283,10 @@ impl Panel {
         let editing = self.input.active_text.take().filter(|_| !step);
         self.compact = compact;
         self.rows.clear();
-        self.focus = None;
+        let pending = self.pending_focus.take().map(|(key, _)| key);
+        if step || editing.is_some() {
+            self.pending_selection = None;
+        }
         let secondary = !compact
             && (form.brief().is_some() || !self.input.accept_files.get())
             && page
@@ -278,7 +306,11 @@ impl Panel {
         let wanted = if step {
             form.brief().and(name)
         } else {
-            editing.as_ref().map(|(key, _)| *key).or(restore)
+            editing
+                .as_ref()
+                .map(|(key, _)| *key)
+                .or(restore)
+                .or(pending)
         };
         let mut target = &left;
         for row in &page.rows {
@@ -291,12 +323,11 @@ impl Panel {
                 &self.input,
                 &mut self.rows,
                 wanted,
-                &mut self.focus,
+                &mut self.pending_focus,
             )
             .inspect_err(|error| eprintln!("arcforge: assistant row {}: {error}", row.key))?;
         }
-        if let Some((key, field)) = &self.focus {
-            field.Focus(FocusState::Programmatic)?;
+        if let Some((key, field)) = &self.pending_focus {
             if let Some((draft_key, draft)) = editing
                 && *key == draft_key
                 && let Ok(editor) = field.cast::<ITextBox>()
@@ -304,7 +335,7 @@ impl Panel {
                 // Enumeration can finish while the name is being typed. A
                 // refreshed list must not undo an uncommitted text edit.
                 editor.SetText(&draft.Text()?)?;
-                editor.Select(draft.SelectionStart()?, draft.SelectionLength()?)?;
+                self.pending_selection = Some((draft.SelectionStart()?, draft.SelectionLength()?));
             } else if step
                 && Some(*key) == name
                 && let Ok(editor) = field.cast::<ITextBox>()
@@ -313,7 +344,7 @@ impl Panel {
                 let prefix = text
                     .rsplit_once('.')
                     .map_or(text.as_str(), |(stem, _)| stem);
-                editor.Select(0, prefix.encode_utf16().count() as i32)?;
+                self.pending_selection = Some((0, prefix.encode_utf16().count() as i32));
             }
         } else if step && form.pages.len() > 1 {
             steps
