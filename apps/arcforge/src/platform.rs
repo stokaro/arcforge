@@ -2193,7 +2193,7 @@ impl NativeShell {
         &self,
         workspace: &mut ArchiveWorkspace,
         context: &eframe::egui::Context,
-        gesture: &mut Option<(u64, usize)>,
+        gesture: &mut Option<arcforge_platform_windows::winui::desktop::RowPress>,
     ) {
         let Some(drag) = &self.archive_drag else {
             *gesture = None;
@@ -2203,9 +2203,14 @@ impl NativeShell {
             *gesture = None;
         }
         if drag.wants_outside_drag()
-            && let Some((revision, index)) = gesture.take()
+            && let Some(press) = gesture.take()
         {
-            let accepted = workspace.begin_native_row_drag(revision, index, context);
+            let accepted = workspace.begin_native_row_drag(press.revision, press.index, context);
+            if accepted {
+                // A XAML ListViewItem can still own the pointer when the
+                // top-level HWND has already given up mouse capture.
+                press.release();
+            }
             if cfg!(debug_assertions) {
                 eprintln!("arcforge: outside row drag accepted={accepted}");
             }

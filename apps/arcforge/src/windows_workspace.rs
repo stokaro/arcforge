@@ -94,7 +94,7 @@ struct View {
     activate_assistant: bool,
     extraction: crate::windows_extract_panel::Presentation,
     compatibility_extraction: bool,
-    row_drag: Option<(u64, usize)>,
+    row_drag: Option<desktop::RowPress>,
     revision: Option<u64>,
     menu: Vec<MenuEntry>,
     closing: bool,
@@ -148,7 +148,7 @@ impl View {
             Action::EndRename(revision, name) => {
                 workspace.answer_native_rename(revision, name, context)
             }
-            Action::PressRow(revision, index) => self.row_drag = Some((revision, index)),
+            Action::PressRow(press) => self.row_drag = Some(press),
             Action::DropFiles(revision, paths) => {
                 workspace.receive_native_drop(revision, paths, context)
             }

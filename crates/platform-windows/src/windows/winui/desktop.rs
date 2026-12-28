@@ -62,7 +62,7 @@ pub enum Command {
 pub enum Action {
     DropFiles(u64, Vec<std::path::PathBuf>),
     DropFailed,
-    PressRow(u64, usize),
+    PressRow(RowPress),
     DismissPreview,
     HideInspector,
     Settings(FormEvent),
@@ -76,6 +76,25 @@ pub enum Action {
     AnswerRowMenu(Option<usize>),
     Select(u64, Vec<Range<usize>>),
     Open(u64, usize),
+}
+
+/// The list owns the pointer through selection. Hand only this pointer
+/// to OLE when a current selection actually leaves the document.
+pub struct RowPress {
+    pub revision: u64,
+    pub index: usize,
+    row: xaml_core::Weak<IUIElement>,
+    pointer: Pointer,
+}
+
+impl RowPress {
+    pub fn release(self) {
+        if let Some(row) = self.row.upgrade()
+            && let Err(error) = row.ReleasePointerCapture(&self.pointer)
+        {
+            eprintln!("arcforge: WinUI could not release the row pointer: {error}");
+        }
+    }
 }
 
 pub struct Row {
@@ -355,13 +374,26 @@ impl Input {
         // Listen on the template before ListViewItem handles the press.
         // Leave selection and capture to the list. Only an outside drag
         // starts OLE, with no second WinUI data package competing for it.
-        let input = Local::new(Rc::downgrade(self));
+        let source = Local::new((
+            Rc::downgrade(self),
+            container.cast::<IUIElement>()?.downgrade()?,
+        ));
         let revision = listing.revision;
-        let press = root.cast::<IUIElement>()?.PointerPressed(move |_, _| {
+        let press = root.cast::<IUIElement>()?.PointerPressed(move |_, args| {
             if super::super::outbound_drag::primary_down()
-                && let Some(input) = input.get().and_then(std::rc::Weak::upgrade)
+                && let Some((weak, row)) = source.get()
+                && let Some(input) = weak.upgrade()
+                && let Some(args) = args.as_ref()
+                && let Ok(pointer) = args
+                    .cast::<IPointerRoutedEventArgs>()
+                    .and_then(|a| a.Pointer())
             {
-                input.send(Action::PressRow(revision, index));
+                input.send(Action::PressRow(RowPress {
+                    revision,
+                    index,
+                    row: row.clone(),
+                    pointer,
+                }));
             }
         })?;
         self.row_presses.borrow_mut().insert(id, press);

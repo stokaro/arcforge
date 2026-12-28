@@ -175,3 +175,5 @@ Microsoft::UI::Xaml::Controls::Primitives::IRangeBase::put_Value
 // Keep typing in the same field while the document worker refreshes a page.
 Microsoft::UI::Xaml::IUIElement::{add_GotFocus, add_PointerPressed}
 Microsoft::UI::Xaml::Controls::ITextBox::{get_SelectionStart, get_SelectionLength}
+Microsoft::UI::Xaml::IUIElement::ReleasePointerCapture
+Microsoft::UI::Xaml::Input::IPointerRoutedEventArgs::get_Pointer
