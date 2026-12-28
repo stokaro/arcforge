@@ -427,6 +427,15 @@ public static class ArcForgeDesktop
         return count;
     }
 
+    // OBJID_MENU positions are one-based. These are screen coordinates.
+    public static int[] MenuPoint(IntPtr hwnd, int item)
+    {
+        var info = new MenuBarInfo { Size = (uint)Marshal.SizeOf<MenuBarInfo>() };
+        if (!GetMenuBarInfo(hwnd, -3, item, ref info) || info.Menu == IntPtr.Zero)
+            throw new InvalidOperationException("The compatibility window has no system menu heading " + item);
+        return new[] { (info.Bounds.Left + info.Bounds.Right) / 2, (info.Bounds.Top + info.Bounds.Bottom) / 2 };
+    }
+
     static void ForPopups(int pid, Func<IntPtr, IntPtr, bool> visitor)
     {
         EnumWindows((hwnd, state) => {

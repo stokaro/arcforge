@@ -882,8 +882,6 @@ pub(crate) struct NativeShell {
     #[cfg(windows)]
     session_end: Option<arcforge_platform_windows::SessionEnd>,
     #[cfg(windows)]
-    title_bar: Option<arcforge_platform_windows::TitleBar>,
-    #[cfg(windows)]
     desktop_menu_entries: Vec<arcforge_ui_egui::MenuEntry>,
     /// The choice in the last Win32 context menu, once it closed.
     #[cfg(windows)]
@@ -995,19 +993,11 @@ impl NativeShell {
         }
     }
 
-    #[cfg(windows)]
-    pub(crate) fn windows_caption_is_integrated(&self) -> bool {
-        self.title_bar.is_some()
-    }
-
     /// Whether the user is moving or resizing the main window by its frame.
     #[cfg(not(target_os = "macos"))]
     pub(crate) fn window_moving(&self) -> bool {
         #[cfg(windows)]
         {
-            if let Some(band) = &self.title_bar {
-                return band.moving();
-            }
             self.archive_owner
                 .is_some_and(arcforge_platform_windows::system_frame_moving)
         }
@@ -1023,13 +1013,6 @@ impl NativeShell {
         context: &eframe::egui::Context,
         size: eframe::egui::Vec2,
     ) {
-        #[cfg(windows)]
-        if let Some(band) = &self.title_bar {
-            let pixels = size * context.pixels_per_point();
-            if band.resize_client(pixels.x.round() as i32, pixels.y.round() as i32) {
-                return;
-            }
-        }
         context.send_viewport_cmd(eframe::egui::ViewportCommand::InnerSize(size));
     }
 
@@ -1457,7 +1440,7 @@ impl NativeShell {
         context: &eframe::egui::Context,
         frame: &eframe::Frame,
     ) {
-        use arcforge_platform_windows::{DesktopMenuBar, TitleBar};
+        use arcforge_platform_windows::DesktopMenuBar;
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
         let owner_window = || {
@@ -1468,7 +1451,6 @@ impl NativeShell {
                 None
             }
         };
-        let mut attach_standard_menu = false;
         if !std::mem::replace(&mut self.desktop_menu_attempted, true)
             && let Some(owner) = owner_window()
         {
@@ -1476,30 +1458,13 @@ impl NativeShell {
             self.archive_drag = arcforge_platform_windows::ArchiveDrag::attach(owner);
             workspace.set_native_archive_drag_attached(self.archive_drag.is_some());
             let repaint = context.clone();
-            self.title_bar = TitleBar::attach(owner, move || repaint.request_repaint());
-            attach_standard_menu = self.title_bar.is_none();
+            // The compatibility window needs a single menu tracking loop
+            // across all headings, including when the pointer leaves a popup.
+            self.desktop_menu = DesktopMenuBar::attach(owner, move || repaint.request_repaint());
         }
         // A logoff waits for the user while closing would ask about changes.
         if let Some(session) = &self.session_end {
             session.set_unsaved_changes(workspace.has_unsaved_changes());
-        }
-        if let Some(band) = &self.title_bar {
-            if band.finish_startup_geometry(|| context.request_repaint()) {
-                let size = band.metrics();
-                let scale = context.pixels_per_point();
-                workspace.set_windows_title_bar(Some([
-                    size.height_px as f32 / scale,
-                    size.caption_buttons_px as f32 / scale,
-                ]));
-                return;
-            }
-            self.title_bar = None;
-            workspace.set_windows_title_bar(None);
-            attach_standard_menu = true;
-        }
-        if attach_standard_menu && let Some(owner) = owner_window() {
-            let repaint = context.clone();
-            self.desktop_menu = DesktopMenuBar::attach(owner, move || repaint.request_repaint());
         }
         let Some(bar) = &self.desktop_menu else {
             return;
@@ -2008,16 +1973,10 @@ impl NativeShell {
         #[cfg(not(any(target_os = "macos", windows)))]
         let _ = frame;
         #[cfg(windows)]
-        if let Some(band) = &self.title_bar {
-            band.set_menu_right(
-                (workspace.windows_title_menu_right() * context.pixels_per_point()).ceil() as i32,
-            );
-        }
-        #[cfg(windows)]
         if let Some(bar) = &mut self.desktop_menu {
             let menu = workspace.desktop_menus_for_input(context);
             if self.desktop_menu_entries != menu
-                && bar.set_items(&windows_menu(&menu, Some(context)))
+                && bar.set_items(&windows_command_groups(&menu, context))
             {
                 self.desktop_menu_entries = menu;
                 context.request_repaint();
@@ -2541,6 +2500,25 @@ fn mac_menu(entries: &[arcforge_ui_egui::MenuEntry]) -> Vec<arcforge_platform_ma
 }
 
 /// Menu-bar entries and context menus as Win32 items.
+/// Keep Alt+F, Alt+E and the other heading keys consistent in the
+/// compatibility window and the WinUI command flyout.
+#[cfg(windows)]
+pub(crate) fn windows_command_groups(
+    entries: &[arcforge_ui_egui::MenuEntry],
+    context: &eframe::egui::Context,
+) -> Vec<arcforge_platform_windows::MenuItem> {
+    let mut groups = windows_menu(entries, Some(context));
+    for group in &mut groups {
+        if let arcforge_platform_windows::MenuItem::Submenu {
+            title, access_key, ..
+        } = group
+        {
+            *access_key = title.chars().next();
+        }
+    }
+    groups
+}
+
 #[cfg(windows)]
 pub(crate) fn windows_menu(
     entries: &[arcforge_ui_egui::MenuEntry],

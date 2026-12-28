@@ -1084,13 +1084,15 @@ binding projection and its audited interoperation.
 version 1809, a missing runtime and `ARCFORGE_WINUI=0` select the old shell.
 If the bundled runtime is present but cannot initialize, the app reports
 the startup error. The following observations apply to the old shell only.
- The Windows `ToolbarWindow32`
+The Windows `ToolbarWindow32`
 control clipped disabled labels in the owner’s startup capture, including
 after explicit DPI-adjusted widths. eframe provides the workspace and command
 strip so the existing window can arrange and scale them together. Windows owns
-the caption buttons, popup menus, pickers, and dialogs. The integrated title
-band draws its application menu headings and opens their Win32 popups. The
-standard frame fallback attaches a system menu bar. The toolbar controls follow
+the caption buttons, popup menus, pickers, and dialogs. The compatibility
+window attaches one system menu bar. Individual popups from painted title
+headings could not track a pointer or arrow keys across File and Edit.
+Windows now tracks the whole menu, highlights the active heading and
+uses the same group initials as the WinUI flyout. The toolbar controls follow
 the interacting states and action
 grouping of [WinUI 3 Gallery](https://github.com/microsoft/WinUI-Gallery) and
 [Windows command bar guidance](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/command-bar).

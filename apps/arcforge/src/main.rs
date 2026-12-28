@@ -417,11 +417,6 @@ impl DesktopApp {
 
 impl eframe::App for DesktopApp {
     fn clear_color(&self, visuals: &eframe::egui::Visuals) -> [f32; 4] {
-        #[cfg(windows)]
-        if self.native_shell.windows_caption_is_integrated() {
-            // Clear pixels let DWM paint the backdrop and system buttons.
-            return [0.0, 0.0, 0.0, 0.0];
-        }
         if cfg!(target_os = "macos") && self.workspace.native_shell_failure().is_none() {
             // Native AppKit sidebar materials live below the GPU view. The
             // archive content paints its own opaque panel; only the side-pane

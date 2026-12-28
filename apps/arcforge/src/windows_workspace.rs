@@ -254,16 +254,7 @@ impl View {
         let entries = workspace.desktop_menus_for_input(context);
         let menu = (entries != self.menu).then(|| {
             self.menu = entries;
-            let mut groups = platform::windows_menu(&self.menu, Some(context));
-            for group in &mut groups {
-                if let arcforge_platform_windows::MenuItem::Submenu {
-                    title, access_key, ..
-                } = group
-                {
-                    *access_key = title.chars().next();
-                }
-            }
-            groups
+            platform::windows_command_groups(&self.menu, context)
         });
         Update {
             inspector: workspace.native_inspector().map(|inspector| Inspector {
