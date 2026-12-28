@@ -21,17 +21,18 @@ pub struct Preview {
 }
 
 pub(super) struct Viewer {
-    window: Window,
+    pub(super) window: Window,
     shell: IFrameworkElement,
     events: Vec<EventRevoker>,
     content: Option<Preview>,
 }
 
 impl Viewer {
-    pub(super) fn new(input: &Rc<Input>) -> Result<Self> {
+    pub(super) fn new(input: &Rc<Input>, caption: crate::MenuAppearance) -> Result<Self> {
         let shell = XamlReader::Load(include_str!("preview.xaml"))?.cast::<IFrameworkElement>()?;
         let window = Window::new()?;
         window.SetContent(&shell.cast::<UIElement>()?)?;
+        super::follow_caption(&window, caption);
         let dismiss = Local::new(Rc::clone(input));
         let close = part::<IButtonBase>(&shell, "Dismiss")?.Click(move |_, _| {
             if let Some(input) = dismiss.get() {

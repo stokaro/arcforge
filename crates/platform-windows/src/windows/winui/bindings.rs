@@ -2426,6 +2426,29 @@ pub struct IAppWindowTitleBar2_Vtbl {
     ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
+    IAppWindowTitleBar3,
+    IAppWindowTitleBar3_Vtbl,
+    0x07146e74_0410_5597_aba7_1af276d2ae07
+);
+impl IAppWindowTitleBar3 {
+    pub(crate) fn SetPreferredTheme(&self, value: TitleBarTheme) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetPreferredTheme)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+}
+#[repr(C)]
+pub struct IAppWindowTitleBar3_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    PreferredTheme: usize,
+    pub SetPreferredTheme:
+        unsafe extern "system" fn(*mut core::ffi::c_void, TitleBarTheme) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
     IApplication,
     IApplication_Vtbl,
     0x06a8f4e7_1146_55af_820d_ebd55643b021
@@ -10117,6 +10140,24 @@ impl windows_core::RuntimeType for TitleBarHeightOption {
     );
     const NAME: windows_core::imp::ConstBuffer =
         windows_core::imp::ConstBuffer::from_slice(b"Microsoft.UI.Windowing.TitleBarHeightOption");
+}
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct TitleBarTheme(pub i32);
+impl TitleBarTheme {
+    pub const Legacy: Self = Self(0);
+    pub const Light: Self = Self(2);
+    pub const Dark: Self = Self(3);
+}
+impl windows_core::imp::TypeKind for TitleBarTheme {
+    type TypeKind = windows_core::imp::CopyType;
+}
+impl windows_core::RuntimeType for TitleBarTheme {
+    const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+        b"enum(Microsoft.UI.Windowing.TitleBarTheme;i4)",
+    );
+    const NAME: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::from_slice(b"Microsoft.UI.Windowing.TitleBarTheme");
 }
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]

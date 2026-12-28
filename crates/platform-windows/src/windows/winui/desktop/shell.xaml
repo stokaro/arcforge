@@ -111,17 +111,17 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
-                    <Grid x:Name="Headings" Grid.Row="0" Margin="12,4,12,0" ColumnSpacing="8">
+                    <Grid x:Name="Headings" Grid.Row="0" Margin="20,4,20,0" ColumnSpacing="8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="3*"/>
                             <ColumnDefinition Width="1.5*"/>
                             <ColumnDefinition Width="2*"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <Button x:Name="ByName" Content="Name" Style="{StaticResource SubtleButtonStyle}"/>
-                        <Button x:Name="ByType" Grid.Column="1" Content="Type" Style="{StaticResource SubtleButtonStyle}"/>
-                        <Button x:Name="ByDate" Grid.Column="2" Content="Modified" Style="{StaticResource SubtleButtonStyle}"/>
-                        <Button x:Name="BySize" Grid.Column="3" Content="Size" HorizontalAlignment="Right" Style="{StaticResource SubtleButtonStyle}"/>
+                        <Button x:Name="ByName" Padding="0,6" Content="Name" Style="{StaticResource SubtleButtonStyle}"/>
+                        <Button x:Name="ByType" Padding="0,6" Grid.Column="1" Content="Type" Style="{StaticResource SubtleButtonStyle}"/>
+                        <Button x:Name="ByDate" Padding="0,6" Grid.Column="2" Content="Modified" Style="{StaticResource SubtleButtonStyle}"/>
+                        <Button x:Name="BySize" Padding="0,6" Grid.Column="3" Content="Size" HorizontalAlignment="Right" Style="{StaticResource SubtleButtonStyle}"/>
                     </Grid>
                     <TextBox x:Name="EditName" Grid.Row="0" Visibility="Collapsed" Margin="12,4,12,0"
                              AutomationProperties.Name="New name" PlaceholderText="New name"

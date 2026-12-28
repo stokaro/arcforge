@@ -19,7 +19,7 @@ pub(super) struct Panel {
     pub(super) questions: Rc<Questions>,
     parent: NonZeroIsize,
     disabled: bool,
-    window: Window,
+    pub(super) window: Window,
     shell: IFrameworkElement,
     input: Rc<Input>,
     events: Vec<EventRevoker>,
@@ -30,7 +30,7 @@ pub(super) struct Panel {
 }
 
 impl Panel {
-    pub(super) fn open(parent: &Owner) -> Result<Self> {
+    pub(super) fn open(parent: &Owner, caption: crate::MenuAppearance) -> Result<Self> {
         let shell = XamlReader::Load(include_str!("assistant.xaml"))
             .inspect_err(|error| eprintln!("arcforge: assistant XAML: {error}"))?
             .cast::<IFrameworkElement>()?;
@@ -47,6 +47,7 @@ impl Panel {
             unsafe {
                 SetWindowLongPtrW(owner.0.get() as _, GWLP_HWNDPARENT, parent.0.get());
             }
+            super::follow_caption(&window, caption);
             window.Activate()?;
             let questions = Questions::new(owner.0.get(), shell.cast::<IUIElement>()?);
             Ok((owner, questions))

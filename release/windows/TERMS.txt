@@ -23,3 +23,7 @@ Microsoft. Section 2 of the accompanying license describes data collection.
 See https://privacy.microsoft.com/privacystatement for Microsoft's policy.
 ArcForge uses the runtime for the desktop interface. The package excludes
 the Windows App SDK components for machine learning, search and widgets.
+
+In a Windows desktop test with this runtime, 22 samples of the ArcForge
+process on each of x64 and ARM64 showed no TCP or UDP endpoints. These
+samples cannot rule out brief connections or activity by other processes.

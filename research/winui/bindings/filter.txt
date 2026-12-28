@@ -98,6 +98,8 @@ Microsoft::UI::Xaml::IWindowEventArgs::put_Handled
 Microsoft::UI::Xaml::Media::MicaBackdrop::CreateInstance
 Microsoft::UI::Windowing::IAppWindow::{Resize, get_Id, get_TitleBar}
 Microsoft::UI::Windowing::IAppWindowTitleBar2::put_PreferredHeightOption
+Microsoft::UI::Windowing::IAppWindowTitleBar3::put_PreferredTheme
+Microsoft::UI::Windowing::TitleBarTheme::{Light, Dark, Legacy}
 Microsoft::UI::Windowing::TitleBarHeightOption::Tall
 Microsoft::UI::Xaml::IUIElement::{Focus, put_Visibility, add_DoubleTapped, add_KeyDown, add_RightTapped}
 Microsoft::UI::Xaml::Input::IKeyRoutedEventArgs::{get_Key, put_Handled}

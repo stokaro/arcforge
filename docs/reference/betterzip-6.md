@@ -1051,9 +1051,13 @@ theme change and the 96 → 144 → 96 DPI round trip with the keyboard menu.
 Follow [Windows command bar guidance](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/command-bar)
 and Explorer's archive actions. Keep the title for search, navigation and
 the system caption controls. Paint's tool groups and Notepad's editing menus
-serve different tasks. Compare their window chrome, spacing, focus and
-visual states with the shipping app at each scale. Side-by-side captures,
-Narrator, contrast themes and live DPI changes remain separate checks.
+serve different tasks. The [side-by-side Windows 11 captures](../../screenshots/p1-desktop/README.md#compare-the-windows-11-desktop)
+show the different uses of the same vertical space. They exposed a dark
+caption with black system buttons and a horizontal offset in the column
+labels. Follow the actual window theme for the system buttons on the main,
+preview and assistant windows. In a contrast theme let Windows choose.
+The list and header share the same column ratios and horizontal insets.
+Limit each name to its own grid cell so long entries keep their ellipsis.
 
 | Action | Surface |
 | --- | --- |

@@ -124,9 +124,11 @@ Closing is the step that needed repetition. Before the last fix, 12 of 160
 closings hung or crashed. After it, all 400 ended with code 0, half of them on
 each architecture.
 
-Not checked: Narrator, contrast themes, a change of the display scale, touch,
-right-to-left languages, and Windows 10. Hosted runners do not have Windows 10.
-#843 needs these before ArcForge can use WinUI by default.
+This experiment did not exercise Narrator, contrast, display scale changes,
+touch, right-to-left languages or Windows 10. See the [subsequent desktop
+runs](../../screenshots/p1-desktop/README.md#windows-11-arm64-high-contrast-and-two-displays)
+for the WinUI application, which now owns the window. Windows 10 remains a
+separate hardware check.
 
 ## Measured
 
@@ -185,8 +187,13 @@ and the number in `runtime.rs`, run the job, and commit its file.
 - The package has its own notices (341 kB). Packaging checks them in the
   installation folder and [the inventory](../../THIRD_PARTY_NOTICES.md#windows-app-sdk-runtime)
   links the originals.
-- The license says that the software may send data to Microsoft. This has to be
-  looked at before the runtime ships, for the privacy text.
+- The license allows data collection by Microsoft. On the [ARM64](https://github.com/stokaro/arcforge/actions/runs/52316200308/job/161798978880)
+  and [x64](https://github.com/stokaro/arcforge/actions/runs/52316200308/job/161798978523)
+  desktops, the packaged debug application at `27ab70ebb` had no TCP or UDP
+  endpoints in 22 samples per architecture. The replay sampled the ArcForge
+  process after window captures, including menu, preview and editing scenes.
+  It recorded only counts. Brief connections, other processes and untested
+  actions are outside that measurement. The Windows terms retain the notice.
 - Version 2 came out on 2026-04-29 and is
   [serviced until 2027-04-29](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/release-channels),
   so ArcForge would move to a new version at least once a year.

@@ -476,6 +476,28 @@ struct Session {
     showing_editor: bool,
 }
 
+/// The native caption buttons have their own appearance. The XAML theme
+/// alone can leave black glyphs over a dark title bar. Defer contrast colors
+/// to the system and keep the window usable on older builds.
+fn follow_caption(window: &Window, theme: MenuAppearance) {
+    let desired = match theme {
+        MenuAppearance::Dark => TitleBarTheme::Dark,
+        MenuAppearance::Light => TitleBarTheme::Light,
+        MenuAppearance::System => TitleBarTheme::Legacy,
+    };
+    let apply = || -> Result<()> {
+        window
+            .cast::<IWindow2>()?
+            .AppWindow()?
+            .TitleBar()?
+            .cast::<IAppWindowTitleBar3>()?
+            .SetPreferredTheme(desired)
+    };
+    if let Err(error) = apply() {
+        eprintln!("arcforge: WinUI caption appearance: {error}");
+    }
+}
+
 impl Session {
     fn new(controller: ControllerBox) -> Result<Self> {
         let window = Window::new()?;
@@ -816,6 +838,13 @@ impl Session {
         };
         if self.appearance.replace(current) != Some(current) {
             crate::set_menu_appearance(current);
+            follow_caption(&self.window, current);
+            if let Some(panel) = &self.assistant {
+                follow_caption(&panel.window, current);
+            }
+            if let Some(preview) = &self.preview {
+                follow_caption(&preview.window, current);
+            }
         }
         Ok(())
     }
@@ -961,16 +990,16 @@ impl Session {
             return self.timer.Stop();
         }
         self.update_appearance(state.appearance)?;
+        let caption = self.appearance.unwrap_or(state.appearance);
         if let Some(form) = state.assistant {
             let update = || {
                 let panel = match &mut self.assistant {
                     Some(panel) => panel,
-                    None => {
-                        self.assistant
-                            .insert(assistant::Panel::open(&self.owner).inspect_err(|error| {
-                                eprintln!("arcforge: WinUI assistant setup: {error}")
-                            })?)
-                    }
+                    None => self.assistant.insert(
+                        assistant::Panel::open(&self.owner, caption).inspect_err(|error| {
+                            eprintln!("arcforge: WinUI assistant setup: {error}")
+                        })?,
+                    ),
                 };
                 panel
                     .update(
@@ -992,7 +1021,9 @@ impl Session {
         if let Some(preview) = state.preview {
             let viewer = match &mut self.preview {
                 Some(viewer) => viewer,
-                None => self.preview.insert(preview::Viewer::new(&self.input)?),
+                None => self
+                    .preview
+                    .insert(preview::Viewer::new(&self.input, caption)?),
             };
             viewer.update(preview, self.shell.RequestedTheme()?)?;
         } else {

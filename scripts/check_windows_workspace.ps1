@@ -557,6 +557,24 @@ try {
         if ([IO.File]::ReadAllText($letter) -cne 'Ready for review') { throw 'The source letter changed.' }
         $details['defaultCreatedZip'] = $true
     }
+    if ($Scene -eq 'DarkEdit' -and $details.dpi -eq 96) {
+        # The 96 DPI minimize glyph is in a 46 px caption button, third
+        # from the right. Sample inside it, away from the border and title.
+        $frame = [Drawing.Bitmap]::new("$Output/01-archive.png")
+        try {
+            $bright = 0
+            $dark = 0
+            foreach ($y in 12..35) {
+                foreach ($offset in 98..138) {
+                    $lightness = $frame.GetPixel($frame.Width - $offset, $y).GetBrightness()
+                    if ($lightness -gt 0.6) { $bright++ }
+                    if ($lightness -lt 0.35) { $dark++ }
+                }
+            }
+            $details['minimizeGlyphPixels'] = $bright
+            if ($bright -lt 4 -or $dark -lt 500) { throw 'The dark window needs a light minimize glyph.' }
+        } finally { $frame.Dispose() }
+    }
     if ((Get-FileHash $zip).Hash -ne $original) { throw 'The original ZIP changed.' }
     $details['passed'] = $true
     $details | ConvertTo-Json -Depth 4 | Set-Content "$Output/workspace.json"

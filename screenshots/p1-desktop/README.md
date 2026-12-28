@@ -225,3 +225,46 @@ outlines the first command. Both this job and the
 [x64 job](https://github.com/stokaro/arcforge/actions/runs/52308925220/job/161774283162)
 observed 96, 144 and 96 DPI in order. Separate tests failed during File
 hover and Narrator startup. These pictures provide no speech evidence.
+
+## Compare the Windows 11 desktop
+
+The [ARM64 desktop](https://github.com/stokaro/arcforge/actions/runs/52316200308/job/161798978880)
+ran Windows 11 25H2 build 26200.10251 at 1024 × 768 and 96 DPI. The source
+was `27ab70ebb` tested as `747bd60c14608e9e1bdda50692455b929e69bc9e`.
+These are unedited screen captures including the system frame and, where
+applicable, the flyout. Run the [reference capture](../../scripts/check_windows_references.ps1)
+on a fresh desktop with empty documents, then the [workspace replay](../../scripts/check_windows_workspace.ps1)
+on the four-entry Field notes.zip fixture above. Each scene uses its own
+settings directory. The Archive window measures 754 × 512 pixels.
+
+| Windows 11, light | ArcForge, light |
+| --- | --- |
+| ![Paint 11.2609.441.0, 805 by 607](windows-comparison/Paint.png) | ![Archive actions and list](windows-comparison/01-archive.png) |
+| ![Notepad 11.2609.11.0, 758 by 514](windows-comparison/Notepad.png) | ![One More commands button and Settings near the bottom](windows-comparison/02-more.png) |
+
+Paint leaves a row for large tools and groups them by action. Notepad
+puts a short editing strip below tabs. ArcForge uses that space for one
+command bar and keeps navigation, the archive name and search together
+above it. Separate archive windows let two lists sit side by side. The
+status line stays below the list. At this width the Inspector covers part
+of the list while open. Its Close button restores all four columns.
+
+| Scenario | Result |
+| --- | --- |
+| In Menu, clear search and move from More commands over File. | ![File opens toward the interior of the screen](windows-comparison/02b-file.png) |
+| In Edit, select Agenda.txt, open the row menu, press Escape, then F2 and type Draft. | ![The pending name keeps its extension](windows-comparison/10b-rename.png) |
+| In Preview, select Agenda.txt and press Space. | ![The text in a separate window](windows-comparison/05e-preview.png) |
+| Close Preview and show Inspector with Ctrl+I. | ![Details beside the selected row](windows-comparison/05f-inspector.png) |
+| In Edit, cancel the rename, stage a deletion and close the document. | ![Light unsaved changes](windows-comparison/11-unsaved.png) |
+| Repeat in DarkEdit with the app set to dark and the system still light. | ![Dark unsaved changes](windows-comparison/11-unsaved-dark.png) |
+
+Both themes show the same three choices. Save has the accent and Escape
+keeps the staged changes. The dark capture also shows black caption glyphs
+on a dark title bar. The column labels sit slightly to the right of Type
+and Modified. These frames predate the caption theme and alignment changes.
+
+On this desktop and [x64](https://github.com/stokaro/arcforge/actions/runs/52316200308/job/161798978523)
+the menu, preview, document identity and both editing sequences passed.
+The Narrator replay reached the named ListItem but could not open the short
+form. The form, Explorer drop, Settings and fallback tests failed separately.
+Neither an accessibility name nor a screenshot establishes spoken output.
