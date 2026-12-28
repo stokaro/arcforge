@@ -1,7 +1,8 @@
 # Exercise the packaged WinUI window on a disposable hosted desktop.
 param(
     [Parameter(Mandatory)][string]$Application,
-    [Parameter(Mandatory)][string]$Output
+    [Parameter(Mandatory)][string]$Output,
+    [switch]$Contrast
 )
 . "$PSScriptRoot/windows_desktop_input.ps1"
 . "$PSScriptRoot/windows_drop_source.ps1"
@@ -91,6 +92,42 @@ try {
     $more = @($details.names | Where-Object { $_ -in @('More commands', 'See more', 'More options') })
     if ($more.Count -ne 1 -or $more[0] -ne 'More commands') { throw "Expected one overflow button, saw $more." }
     Save-Window $window '01-archive'
+    if ($Contrast) {
+        $before = [ArcForgeDesktop]::HighContrastOn()
+        $details['contrastBefore'] = $before
+        try {
+            [ArcForgeDesktop]::SetHighContrast($true)
+            $null = Wait-For 'high contrast and the archive contents' {
+                [ArcForgeDesktop]::HighContrastOn() -and (Find-NamesContaining $window 'Agenda.txt')
+            }
+            Start-Sleep -Seconds 2
+            $details['contrastOn'] = [ArcForgeDesktop]::HighContrastOn()
+            Save-Window $window '02-contrast'
+            Send-Chord $app.Id 'F10'
+            $null = Wait-For 'the command menu in high contrast' { Find-Named $window 'Help' }
+            Save-Window $window '03-contrast-menu'
+            Send-Chord $app.Id 'Escape'
+            $null = Wait-For 'focus after Escape' {
+                [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and -not (Find-Named $window 'Help')
+            }
+            Send-Chord $app.Id 'Ctrl+N'
+            $form = Wait-For 'New Archive in high contrast' {
+                $handle = [ArcForgeDesktop]::GetForegroundWindow()
+                if ($handle -ne $window -and [ArcForgeDesktop]::ProcessOf($handle) -eq $app.Id -and
+                    (Find-Named $handle 'More options')) { $handle }
+            }
+            Save-Window $form '04-contrast-form'
+            Send-Chord $app.Id 'Escape'
+            $null = Wait-For 'focus after closing the form' { [ArcForgeDesktop]::GetForegroundWindow() -eq $window }
+            if ((Get-FileHash $zip).Hash -ne $original) { throw 'The original ZIP changed.' }
+        } finally {
+            [ArcForgeDesktop]::SetHighContrast($before)
+            $null = Wait-For 'the previous contrast scheme' { [ArcForgeDesktop]::HighContrastOn() -eq $before }
+            $details['contrastAfter'] = [ArcForgeDesktop]::HighContrastOn()
+            $details | ConvertTo-Json -Depth 4 | Set-Content "$Output/workspace.json"
+        }
+        return
+    }
     Send-Chord $app.Id 'Ctrl+F'
     $null = Wait-For 'keyboard focus in the search box' {
         $focus = Get-Focused $app.Id

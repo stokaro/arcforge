@@ -66,6 +66,9 @@ jobs:
       - name: Exercise the application with UI Automation
         run: |
           ./scripts/check_windows_workspace.ps1 "$env:RUNNER_TEMP/package/arcforge.exe" "$env:RUNNER_TEMP/workspace"
+      - name: Change the contrast theme with the ZIP open
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: ./scripts/check_windows_workspace.ps1 "$env:RUNNER_TEMP/package/arcforge.exe" "$env:RUNNER_TEMP/workspace/contrast" -Contrast
       - name: Compare blank Paint and Notepad windows on Windows 11
         if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.runner == 'windows-11-arm' }}
         run: ./scripts/check_windows_references.ps1 "$env:RUNNER_TEMP/workspace/references"
@@ -92,6 +95,9 @@ jobs:
             ${{ runner.temp }}/workspace/*.png
             ${{ runner.temp }}/workspace/*.log
             ${{ runner.temp }}/workspace/*.json
+            ${{ runner.temp }}/workspace/contrast/*.png
+            ${{ runner.temp }}/workspace/contrast/*.json
+            ${{ runner.temp }}/workspace/contrast/*.log
             ${{ runner.temp }}/workspace/references/*.png
             ${{ runner.temp }}/workspace/references/*.json
             ${{ runner.temp }}/workspace/narrator/*.png

@@ -32,6 +32,33 @@ using System.Threading;
 public static class ArcForgeDesktop
 {
     [StructLayout(LayoutKind.Sequential)]
+    struct HighContrast { public uint Size; public uint Flags; public IntPtr Scheme; }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern bool SystemParametersInfo(uint action, uint parameter, ref HighContrast value, uint update);
+
+    public static bool HighContrastOn()
+    {
+        var value = new HighContrast { Size = (uint)Marshal.SizeOf<HighContrast>() };
+        if (!SystemParametersInfo(0x0042, value.Size, ref value, 0))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "SPI_GETHIGHCONTRAST");
+        return (value.Flags & 1) != 0;
+    }
+
+    /// Turn high contrast on or off with the user's scheme, and tell
+    /// every window.
+    public static void SetHighContrast(bool on)
+    {
+        var value = new HighContrast { Size = (uint)Marshal.SizeOf<HighContrast>() };
+        if (!SystemParametersInfo(0x0042, value.Size, ref value, 0))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "SPI_GETHIGHCONTRAST");
+        value.Flags = on ? value.Flags | 1u : value.Flags & ~1u;
+        value.Scheme = IntPtr.Zero;
+        if (!SystemParametersInfo(0x0043, value.Size, ref value, 0x0003))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "SPI_SETHIGHCONTRAST");
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     struct NativeRect { public int Left, Top, Right, Bottom; }
 
     [StructLayout(LayoutKind.Sequential)]
