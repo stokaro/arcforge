@@ -315,6 +315,11 @@ jobs:
         with:
           name: mas-dev-universal-${{ matrix.variant }}
           path: ${{ runner.temp }}/store-input
+      - name: Use the same StoreKit SDK as the Apple silicon replays
+        run: |
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          sdk=$(xcrun --sdk macosx --show-sdk-path)
+          printf 'DEVELOPER_DIR=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$sdk" >> "$GITHUB_ENV"
       - name: Verify the universal package and Intel runner
         run: |
           set -euo pipefail

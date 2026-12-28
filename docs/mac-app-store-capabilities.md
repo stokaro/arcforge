@@ -196,8 +196,13 @@ and moves no money. It opens a RAR without a purchase and follows the alert to t
 prices and starts the trial. A second trial expires while the application
 runs. The replay buys Pro and its upgrade, then checks each refund order.
 After refunding Pro first, it relaunches the app and buys Pro again to complete
-the pair. The XCTest host checks a pending Ask to Buy request before
-declining an upgrade. The app must keep Pro across relaunch. A separate
+the pair. The XCTest host checks a pending Ask to Buy request while the
+window stays at Pro. The app quits before the host declines the upgrade.
+Xcode 27.2 can report the same request as failed in StoreKitTest and as
+an active, verified purchase in StoreKit 2. The host checks for the failed
+request and removes only that test record, then verifies that Pro is the
+sole remaining purchase. ArcForge must reopen at Pro. A live decline still
+needs an Apple sandbox account. A separate
 request is approved while the window is open. The local store also
 simulates a network failure so the app must keep Pro without offering
 stale prices. Canceling a purchase on a fresh account must leave Free

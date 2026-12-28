@@ -16,8 +16,10 @@ final class Session: XCTestCase {
         let seed = folder.appendingPathComponent("seed")
         if FileManager.default.fileExists(atPath: seed.path) {
             let product = try String(contentsOf: seed, encoding: .utf8)
-            try await session.buyProduct(identifier: product)
-            XCTAssertTrue(session.allTransactions().contains { $0.productIdentifier == product })
+            // A recorded purchase alone does not establish that the account
+            // already owns it when a new document samples its capabilities.
+            try await run("buy \(product) 60", in: session)
+            try await run("current \(product)", in: session)
         }
         try Data().write(to: folder.appendingPathComponent("ready"))
         var number = 1
@@ -60,26 +62,28 @@ final class Session: XCTestCase {
                 ])
             }
         case "current":
-            // Diagnose a disagreement after sync in the independent host.
+            // Check the grant in the independent host before launch or after sync.
             // Recorded purchases can include refunds. Do not equate history
             // with a current entitlement.
             let expected = try XCTUnwrap(words.last)
-            var verified = false
             var unverified = false
-            for await result in Transaction.currentEntitlements {
-                switch result {
-                case .verified(let transaction):
-                    if transaction.productID == expected && transaction.revocationDate == nil { verified = true }
-                case .unverified(let transaction, _):
-                    if transaction.productID == expected { unverified = true }
+            // StoreKit can publish a verified entitlement slightly after
+            // StoreKitTest reports a successful purchase or approval.
+            for _ in 0..<50 {
+                for await result in Transaction.currentEntitlements {
+                    switch result {
+                    case .verified(let transaction):
+                        if transaction.productID == expected && transaction.revocationDate == nil { return }
+                    case .unverified(let transaction, _):
+                        if transaction.productID == expected { unverified = true }
+                    }
                 }
+                try await Task.sleep(nanoseconds: 100_000_000)
             }
-            guard verified else {
-                let state = unverified ? "unverified" : "missing"
-                throw NSError(domain: "StoreSession", code: 2, userInfo: [
-                    NSLocalizedDescriptionKey: "The test host found the current entitlement for \(expected) \(state)"
-                ])
-            }
+            let state = unverified ? "unverified" : "missing"
+            throw NSError(domain: "StoreSession", code: 2, userInfo: [
+                NSLocalizedDescriptionKey: "The test host found the current entitlement for \(expected) \(state)"
+            ])
         case "refund":
             try session.refundTransaction(identifier: transaction(words[1]).identifier)
         case "approval":
@@ -104,6 +108,17 @@ final class Session: XCTestCase {
                 try session.approveAskToBuyTransaction(identifier: request.identifier)
             } else {
                 try session.declineAskToBuyTransaction(identifier: request.identifier)
+                // Xcode 27.2 can expose a failed request as a verified,
+                // unrevoked entitlement. The app is closed for this step.
+                // Remove only that failed fixture from the local receipt.
+                if let declined = session.allTransactions().first(where: { $0.identifier == request.identifier }) {
+                    guard declined.state == .failed && declined.productIdentifier == words[1] else {
+                        throw NSError(domain: "StoreSession", code: 4, userInfo: [
+                            NSLocalizedDescriptionKey: "The test store did not decline \(words[1])"
+                        ])
+                    }
+                    try session.deleteTransaction(identifier: declined.identifier)
+                }
             }
         case "cancel-purchase":
             try await session.setSimulatedError(.generic(.userCancelled), forAPI: .purchase)

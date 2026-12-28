@@ -4413,6 +4413,11 @@ func captureAppStoreCreation() throws {
     }
     /// Open New Archive and choose `chosen` in its panel.
     func newArchive(_ chosen: [String]) throws -> AXUIElement {
+        // The empty workspace can appear before the local StoreKit grant.
+        // A form opened at Free intentionally has no Password or Parts page.
+        _ = try awaitState("The seeded store did not enable the Save toolbar item", timeout: 30) {
+            toolbarItem { label($0) == "Save" }
+        }
         try press(Key.n, .maskCommand)
         for (index, name) in chosen.enumerated() {
             let sheet = try awaitState("New Archive did not offer to add files") { currentPicker("Add Files…") }
@@ -4957,16 +4962,18 @@ func captureAppStorePurchases() throws {
     try store("pending \(upgrade)")
     try ready(upgradeButton)
     try require(!said("waits for an approval") && said("Bought"), "A pending request changed Pro or left a waiting message")
+    // Keep the packaged app away from Xcode's synthetic verified update
+    // for a failed transaction. Real declines have no callback.
+    quit()
     try store("decline \(upgrade)")
     try store("approval off")
-    try ready(upgradeButton)
-    try require(!said("waits for an approval") && !said("Thank you") && said("Bought"),
-                "A declined request left a confirmation or changed Pro")
-    try shoot("06-declined-upgrade", window: levels()!)
+    try store("only \(pro)")
+    try store("current \(pro)")
     try restart()
     try ready(upgradeButton)
-    try store("current \(pro)")
-    try require(said("Bought") && button("Buy ArcForge Pro") == nil, "The declined upgrade did not retain Pro on relaunch")
+    try require(!said("waits for an approval") && !said("Thank you") && said("Bought")
+                && button("Buy ArcForge Pro") == nil, "The declined upgrade did not retain Pro on relaunch")
+    try shoot("06-declined-upgrade", window: levels()!)
     report["declined_upgrade_kept_pro"] = true
 
     // A purchase on another Mac arrives, and one that a parent has to allow.
@@ -4981,6 +4988,7 @@ func captureAppStorePurchases() throws {
     try ready(upgradeButton)
     try require(!said("waits for an approval"), "Waiting for a parent must not leave a pending status")
     try store("approve \(upgrade)")
+    try store("current \(upgrade)")
     _ = try awaitState("The approval did not arrive", timeout: 30) {
         // The Pro and Ultimate cards must both be owned. Missing prices can
         // also hide the upgrade button without granting Ultimate.
