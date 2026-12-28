@@ -57,10 +57,15 @@ def main(linux, report, source):
     run("gnome-keyring-daemon", "--unlock", "--components=secrets",
         input=b"disposable test session", stdout=subprocess.DEVNULL)
     run("gnome-keyring-daemon", "--start", "--components=secrets", stdout=subprocess.DEVNULL)
-    for service in ("org.freedesktop.secrets", "org.freedesktop.Notifications"):
-        run("gdbus", "wait", "--session", "--timeout", "20", service)
+    run("gdbus", "wait", "--session", "--timeout", "20", "org.freedesktop.secrets")
+    # There is no PAM login in a nested session. Use the temporary, unlocked
+    # collection provided by GNOME Keyring as this session's default.
+    run("gdbus", "call", "--session", "--dest", "org.freedesktop.secrets",
+        "--object-path", "/org/freedesktop/secrets", "--method",
+        "org.freedesktop.Secret.Service.SetAlias", "default", "/org/freedesktop/secrets/collection/session")
     run(*test_command(linux.with_name("fs-tests"),
                       "linux_secret_service::tests::desktop_session_round_trips_one_temporary_item"))
+    run("gdbus", "wait", "--session", "--timeout", "20", "org.freedesktop.Notifications")
     run(*test_command(linux,
                       "portal::tests::desktop_session_reads_the_color_scheme_and_sends_a_notification"))
     command = test_command(linux, "file_chooser::tests::desktop_session_opens_and_dismisses_the_portal_chooser")

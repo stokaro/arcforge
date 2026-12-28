@@ -42,7 +42,7 @@ jobs:
       - name: Install a nested Wayland desktop
         run: |
           if [[ $SESSION == gnome ]]; then
-            desktop=(gnome-shell gnome-session-bin gnome-settings-daemon xdg-desktop-portal-gtk fonts-cantarell)
+            desktop=(gjs gnome-shell gnome-session-bin gnome-settings-daemon xdg-desktop-portal-gtk fonts-cantarell)
           else
             desktop=(plasma-workspace plasma-desktop kwin-wayland xdg-desktop-portal-kde
                      breeze breeze-icon-theme plasma-integration qt6-wayland libkf6config-bin libkf6service-bin)
@@ -66,6 +66,8 @@ jobs:
           install -Dm644 assets/brand/org.stokaro.arcforge.desktop "$RUNNER_TEMP/share/applications/org.stokaro.arcforge.desktop"
       - name: Exercise the installed services with the production clients
         run: |
+          # The notification daemon is a GJS program in libexec.
+          export PATH="/usr/libexec:$PATH"
           bash scripts/run_linux_desktop_replay.sh "$SESSION" "$RUNNER_TEMP/linux-tests" \
             "$RUNNER_TEMP/desktop" "$GITHUB_SHA" check_linux_desktop_services.py
       - name: Show desktop diagnostics
