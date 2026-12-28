@@ -281,6 +281,12 @@ impl ArchiveWorkspace {
                     if self.new_archive.is_none() {
                         return Err("New Archive from Collection did not open its window".into());
                     }
+                    // This scene verifies both file names on the Files page.
+                    self.apply_form_event(
+                        crate::FormWindow::NewArchive,
+                        arcforge_form::FormEvent::Detail(true),
+                        context,
+                    );
                     return Ok(None);
                 }
                 let assistant = self.capture_assistant(context)?;

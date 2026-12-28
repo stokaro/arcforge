@@ -11625,6 +11625,10 @@ fn extraction_form_and_retained_output_report_render_without_filesystem_work() {
         ..Default::default()
     };
     choose_extraction_parent(&mut workspace, ExtractionScope::Selected);
+    let brief = frame(&mut workspace);
+    assert!(brief.contains("More Options"));
+    assert!(!brief.contains("If a file exists"));
+    workspace.extraction.expanded = true;
     let text = frame(&mut workspace);
     assert!(
         text.contains("Selected (1)"),
@@ -11840,6 +11844,7 @@ fn extraction_options_keep_keyboard_focus_inside_and_return_it_on_cancel() {
     assert!(context.memory(|memory| memory.has_focus(search)));
 
     choose_extraction_parent(&mut workspace, ExtractionScope::All);
+    workspace.extraction.expanded = true;
     for _ in 0..3 {
         frame(&mut workspace, None);
     }
@@ -11929,7 +11934,13 @@ fn extraction_dialog_height_tracks_its_content_instead_of_the_viewport() {
         ..Default::default()
     };
     choose_extraction_parent(&mut workspace, ExtractionScope::Selected);
+    let brief = settled_rect(&context, &mut workspace, 822.0);
+    workspace.extraction.expanded = true;
     let editing = settled_rect(&context, &mut workspace, 822.0);
+    assert!(
+        brief.height() < editing.height(),
+        "More Options must add the conflict controls"
+    );
     // The form for an existing folder, with its conflict choices, is the
     // tallest; it still ends well above the bottom of the viewport.
     assert!(
