@@ -7,13 +7,19 @@ import subprocess
 import sys
 import tempfile
 import time
+from xml.etree import ElementTree
 
-import pyatspi
-from gi.repository import GLib
 
-from check_wayland_archive_go import keys, wait, walk
-from check_x11_archive_open_scroll import active_window
-from check_x11_document_windows import visible_windows
+def spoken_button(text, label):
+    # Orca can send SSML with a <mark> before each word. Only the text
+    # content reaches speech. Require the button role with the full label.
+    if text.lstrip().startswith("<"):
+        try:
+            text = "".join(ElementTree.fromstring(text).itertext())
+        except ElementTree.ParseError:
+            return False
+    phrase = " ".join(text.split()).casefold().rstrip(".")
+    return phrase == f"{label} push button".casefold()
 
 
 def stop(process):
@@ -30,6 +36,13 @@ def run(application, output, source):
     if (os.getenv("RUNNER_ENVIRONMENT") != "github-hosted" or os.getenv("ARCFORGE_REPLAY_SESSION") != "x11"
             or os.getenv("GITHUB_ACTIONS") != "true"):
         raise RuntimeError("Run on a disposable hosted X11 desktop.")
+    import pyatspi
+    from gi.repository import GLib
+
+    from check_wayland_archive_go import keys, wait, walk
+    from check_x11_archive_open_scroll import active_window
+    from check_x11_document_windows import visible_windows
+
     output.mkdir()
     report = {"source_commit": source, "status": "failed", "steps": []}
     record = output / "speech.jsonl"
@@ -85,7 +98,7 @@ speechd.SSIPClient.speak = observed
         def spoken():
             with record.open() as stream:
                 stream.seek(start)
-                return any(label.casefold() in json.loads(line)["text"].casefold()
+                return any(spoken_button(json.loads(line)["text"], label)
                            for line in stream if line.endswith("\n"))
 
         wait(f"Orca to send {label} to Speech Dispatcher", spoken)
