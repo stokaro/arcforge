@@ -4996,13 +4996,24 @@ func captureAppStorePurchases() throws {
     try store("pending \(upgrade)")
     try ready(upgradeButton)
     try require(!said("waits for an approval"), "Waiting for a parent must not leave a pending status")
+    // A second activation of the same offer must not submit another
+    // request. No persistent pending message or new grant is expected.
+    try choose(upgradeButton)
+    let submitted = "You already requested this purchase."
+    try shows(submitted)
+    try store("pending \(upgrade)")
+    try require(said("Bought") && button(upgradeButton) != nil && !said("Thank you"),
+                "A duplicate request changed the paid level")
+    try shoot("08-already-requested", window: levels()!)
+    report["duplicate_request_blocked"] = true
     try store("approve \(upgrade)")
     do {
         _ = try awaitState("The approval did not arrive", timeout: 30) {
             // The Pro and Ultimate cards must both be owned. Missing prices can
             // also hide the upgrade button without granting Ultimate.
             let bought = levels().map(texts)?.filter { $0.contains("Bought") }.count
-            return bought == 2 && button(upgradeButton) == nil && button("Start 14-day Trial") == nil ? true : nil
+            return bought == 2 && !said(submitted) && button(upgradeButton) == nil
+                && button("Start 14-day Trial") == nil ? true : nil
         }
     } catch {
         try store("current \(upgrade)")

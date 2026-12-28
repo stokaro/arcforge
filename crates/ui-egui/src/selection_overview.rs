@@ -184,6 +184,22 @@ impl ArchiveWorkspace {
                     ("In folder", folder),
                 ],
             );
+            // Preparing a document indexes AppleDouble names off the UI
+            // thread. Check the selection, independent of the focused row.
+            let snapshot = &document.snapshot;
+            if snapshot.apple_double_indexed()
+                && snapshot.has_apple_double()
+                && (self.selected_entries.iter().any(|&id| {
+                    !snapshot.apple_double_describing(id).is_empty()
+                        || snapshot.apple_double_member(id).is_some()
+                }) || self
+                    .selected_folders
+                    .iter()
+                    .any(|path| !snapshot.apple_double_describing_folder(path).is_empty()))
+            {
+                ui.add_space(10.0);
+                ui.weak("Select one item to see its macOS metadata.");
+            }
         }
     }
 }

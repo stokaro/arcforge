@@ -96,9 +96,15 @@ final class Session: XCTestCase {
             // Only the test store knows whether an Ask to Buy request is
             // outstanding. A decline sends no transaction to the app.
             for _ in 0..<100 {
-                if session.allTransactions().contains(where: {
+                let outstanding = session.allTransactions().filter {
                     $0.productIdentifier == words[1] && $0.pendingAskToBuyConfirmation
-                }) { return }
+                }
+                if outstanding.count == 1 { return }
+                if outstanding.count > 1 {
+                    throw NSError(domain: "StoreSession", code: 3, userInfo: [
+                        NSLocalizedDescriptionKey: "Duplicate pending request for \(words[1])"
+                    ])
+                }
                 try await Task.sleep(nanoseconds: 100_000_000)
             }
             throw NSError(domain: "StoreSession", code: 3, userInfo: [

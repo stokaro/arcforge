@@ -39,7 +39,12 @@ as well. An open archive keeps what it could do when it was opened.
 An [Ask to Buy request](https://developer.apple.com/documentation/storekit/testing-ask-to-buy-in-the-sandbox-environment)
 leaves the current level and controls available. StoreKit sends a transaction
 on approval and no update on decline. The window therefore returns to the
-current offer without a persistent waiting message. Canceling a purchase
+current offer without a persistent waiting message. A second click on the
+same offer in that window explains how to retry without sending a duplicate
+request. Reopening the window allows another attempt. The app never writes
+the submitted IDs to disk or uses them as proof of ownership.
+
+Canceling a purchase
 also leaves the offer available, whether StoreKit returns a cancellation
 result or throws a cancellation error.
 

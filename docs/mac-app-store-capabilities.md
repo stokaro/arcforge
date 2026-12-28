@@ -203,8 +203,10 @@ an active, verified purchase in StoreKit 2. The host waits up to ten
 seconds for the exact request to disappear or fail. It removes only a
 failed test record that is no longer pending, then verifies that Pro is the
 sole remaining purchase. ArcForge must reopen at Pro. A live decline still
-needs an Apple sandbox account. A separate
-request is approved while the window is open. The local store also
+needs an Apple sandbox account. For a separate request, the replay clicks
+the same offer twice in one window and checks the informational response
+and outstanding request. Approval must dismiss that message and grant
+Ultimate in the open window. The local store also
 simulates a network failure so the app must keep Pro without offering
 stale prices. Canceling a purchase on a fresh account must leave Free
 active with no charge or error. The toolbar follows the trial without a

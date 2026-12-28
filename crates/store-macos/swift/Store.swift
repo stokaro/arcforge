@@ -37,6 +37,10 @@ enum Level: Int32, Comparable {
 struct Notice: Equatable {
     let text: String
     var isProblem = false
+
+    static let alreadyRequested = Notice(
+        text: "You already requested this purchase. To try again, close and reopen this window."
+    )
 }
 
 @MainActor
@@ -65,6 +69,16 @@ final class Store: ObservableObject {
     /// A purchase or a restore runs, and its product. Restoring has an empty one.
     @Published var working: String?
     @Published var notice: Notice?
+    // Record a submission, never an entitlement or a claim that the
+    // request is still pending. Declines have no callback.
+    private var submitted: Set<String> = []
+    private var presentation = UUID()
+
+    func beginPresentation() {
+        presentation = UUID()
+        submitted.removeAll()
+        notice = nil
+    }
     /// The level of the file that the window was opened for, and a sentence that
     /// names its format.
     @Published var wanted: Level?
@@ -158,6 +172,7 @@ final class Store: ObservableObject {
         // The trial must explain the cost of keeping the paid features
         // before it starts. Only Pro owners can buy the upgrade.
         let purchased = Set(purchases.map(\.product))
+        submitted.subtract(purchased)
         let missingBase = purchased.contains(offer.upgrade) && !purchased.contains(offer.pro)
             && !purchased.contains(offer.ultimate)
         let priced = missingBase ? products[offer.pro] != nil
@@ -213,6 +228,11 @@ final class Store: ObservableObject {
         case offer.pro: guard owned == .free || needsBase else { return }
         default: return
         }
+        guard !submitted.contains(id) else {
+            notice = .alreadyRequested
+            return
+        }
+        let startedIn = presentation
         let required: Level = id == offer.pro && !needsBase ? .pro : .ultimate
         working = id
         notice = nil
@@ -235,9 +255,10 @@ final class Store: ObservableObject {
             case .success(.unverified):
                 notice = Notice(text: "macOS could not verify this purchase with the App Store, so it has no effect. "
                     + "Choose Restore Purchases to ask again.", isProblem: true)
-            case .pending, .userCancelled:
-                // Ask to Buy delivers an approval through Transaction.updates.
-                // A decline has no callback to clear a waiting message.
+            case .pending:
+                // A sheet may return after its original window was closed.
+                if presentation == startedIn { submitted.insert(id) }
+            case .userCancelled:
                 break
             @unknown default:
                 break
