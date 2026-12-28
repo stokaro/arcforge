@@ -4,6 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -25,6 +26,7 @@ struct Dialog {
     owner: HWND,
     island: Island,
     dialog: ContentDialog,
+    opened: OnOpen,
     close_requested: Option<Arc<AtomicBool>>,
     /// The dialog has asked WinUI to close it.
     closing: Cell<bool>,
@@ -60,7 +62,43 @@ pub fn show_dialog(
     show(&xaml, owner as HWND, alert, close_requested, Box::new(done)).map_err(text)
 }
 
-pub(super) fn content(alert: &Alert) -> xaml_core::Result<(ContentDialog, EventRevoker)> {
+pub(super) struct OnOpen {
+    _event: EventRevoker,
+    pending: Rc<Cell<Option<MissingKeys>>>,
+}
+
+#[derive(Clone, Copy)]
+struct MissingKeys {
+    keys: [Option<char>; 3],
+    started: Instant,
+}
+
+impl OnOpen {
+    pub(super) fn once(event: EventRevoker) -> Self {
+        Self {
+            _event: event,
+            pending: Rc::default(),
+        }
+    }
+
+    // On the first question, WinUI can raise Opened before attaching
+    // all three template parts. Retry only the missing keys on UI ticks.
+    pub(super) fn retry(&self, dialog: &ContentDialog) {
+        let Some(mut pending) = self.pending.take() else {
+            return;
+        };
+        set_access_keys(dialog, &mut pending.keys);
+        if pending.keys.iter().any(Option::is_some) {
+            if pending.started.elapsed() < Duration::from_secs(2) {
+                self.pending.set(Some(pending));
+            } else {
+                eprintln!("arcforge: WinUI could not assign all dialog access keys");
+            }
+        }
+    }
+}
+
+pub(super) fn content(alert: &Alert) -> xaml_core::Result<(ContentDialog, OnOpen)> {
     let dialog = ContentDialog::new()?;
     dialog.SetTitle(&string(&alert.instruction)?)?;
     dialog
@@ -89,20 +127,36 @@ pub(super) fn content(alert: &Alert) -> xaml_core::Result<(ContentDialog, EventR
         .cast::<IFrameworkElement>()?
         .SetRequestedTheme(theme())?;
 
-    let opened = dialog.Opened(move |sender, _| {
-        if let Some(dialog) = sender.as_ref()
-            && let Ok(root) = dialog.cast::<DependencyObject>()
-        {
-            set_access_keys(root, [first, second, cancel]);
+    let pending = Rc::new(Cell::new(None));
+    let missing = Local::new(Rc::clone(&pending));
+    let event = dialog.Opened(move |sender, _| {
+        if let (Some(dialog), Some(missing)) = (sender.as_ref(), missing.get()) {
+            let mut keys = [first, second, cancel];
+            set_access_keys(dialog, &mut keys);
+            if keys.iter().any(Option::is_some) {
+                missing.set(Some(MissingKeys {
+                    keys,
+                    started: Instant::now(),
+                }));
+            }
         }
     })?;
-    Ok((dialog, opened))
+    Ok((
+        dialog,
+        OnOpen {
+            _event: event,
+            pending,
+        },
+    ))
 }
 
 /// Set the key on the real button after WinUI has applied its template.
 /// Overriding the button style loses the key when the default action gets
 /// the accent style. Leave the dialog usable if a future template changes.
-fn set_access_keys(root: DependencyObject, mut keys: [Option<char>; 3]) {
+fn set_access_keys(dialog: &ContentDialog, keys: &mut [Option<char>; 3]) {
+    let Ok(root) = dialog.cast::<DependencyObject>() else {
+        return;
+    };
     let names = ["PrimaryButton", "SecondaryButton", "CloseButton"];
     let mut pending = vec![root];
     while let Some(node) = pending.pop() {
@@ -128,9 +182,6 @@ fn set_access_keys(root: DependencyObject, mut keys: [Option<char>; 3]) {
             }
         }
     }
-    if keys.iter().any(Option::is_some) {
-        eprintln!("arcforge: WinUI could not assign all dialog access keys");
-    }
 }
 
 pub(super) fn answer(result: Option<ContentDialogResult>) -> Answer {
@@ -153,13 +204,14 @@ fn show(
         owner,
         island: Island::new(owner, below_title(owner))?,
         dialog,
+        opened,
         close_requested,
         closing: Cell::new(false),
         done: Cell::new(None),
         events: RefCell::default(),
         watch: RefCell::new(None),
     });
-    let mut events = vec![opened];
+    let mut events = Vec::new();
     let opening = Local::new(Rc::downgrade(&shown));
     events.push(shown.island.element.Loaded(move |_, _| {
         if let Some(shown) = opening.get().and_then(std::rc::Weak::upgrade)
@@ -262,6 +314,7 @@ impl Watcher for Dialog {
     }
 
     fn tick(&self) {
+        self.opened.retry(&self.dialog);
         let asked = self
             .close_requested
             .as_ref()

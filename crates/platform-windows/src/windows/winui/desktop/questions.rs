@@ -27,7 +27,7 @@ pub(in crate::windows::winui) struct Questions {
 
 struct Showing {
     _closed: EventRevoker,
-    _opened: Option<EventRevoker>,
+    opened: dialog::OnOpen,
     dialog: ContentDialog,
     answer: Rc<Cell<Option<Answer>>>,
     close_requested: Option<Arc<AtomicBool>>,
@@ -66,13 +66,15 @@ impl Questions {
             && showing.dialog.Hide().is_ok()
         {
             showing.close_requested = None;
+        } else {
+            showing.opened.retry(&showing.dialog);
         }
     }
 
     fn present(
         &self,
         prompt: ContentDialog,
-        opened: Option<EventRevoker>,
+        opened: dialog::OnOpen,
         close_requested: Option<Arc<AtomicBool>>,
         done: Done,
     ) -> Result<()> {
@@ -93,7 +95,7 @@ impl Questions {
         prompt.ShowAsync()?;
         self.showing.replace(Some(Showing {
             _closed: closed,
-            _opened: opened,
+            opened,
             dialog: prompt,
             answer,
             close_requested,
@@ -113,7 +115,7 @@ impl Questions {
             return Err("The archive window cannot show another question right now.".into());
         }
         let (prompt, opened) = dialog::content(alert).map_err(text)?;
-        self.present(prompt, Some(opened), close_requested, done)
+        self.present(prompt, opened, close_requested, done)
             .map_err(text)
     }
 }
@@ -216,7 +218,7 @@ fn unlock(
     });
     window.present(
         prompt,
-        Some(opened),
+        dialog::OnOpen::once(opened),
         request.close_requested.clone(),
         closed,
     )

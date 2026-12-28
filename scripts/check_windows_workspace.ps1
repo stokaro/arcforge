@@ -502,15 +502,8 @@ try {
         }
         [ArcForgeDesktop]::Close($window)
         $null = Wait-For 'the WinUI unsaved changes prompt' { Find-Named $window 'Cancel' }
-        Save-Window $window '11-unsaved'
-        Send-Chord $app.Id 'Escape'
-        $null = Wait-For 'the unchanged pending edit after Cancel' {
-            -not (Find-Named $window 'Cancel') -and (Find-Named $window 'Save').Current.IsEnabled
-        }
-        # Confirm both key tips on the dialog buttons themselves. The Save
+        # Confirm both key tips on the first dialog itself. The Save
         # command on the underlying bar must not satisfy this check.
-        [ArcForgeDesktop]::Close($window)
-        $null = Wait-For 'the unsaved changes prompt again' { Find-Named $window 'Cancel' }
         foreach ($part in @('PrimaryButton', 'SecondaryButton')) {
             $button = Wait-For "WinUI $part access key" {
                 $condition = [System.Windows.Automation.PropertyCondition]::new(
@@ -523,6 +516,13 @@ try {
         if ($details.PrimaryButton -notmatch 'S$' -or $details.SecondaryButton -notmatch 'N$') {
             throw "Unexpected access keys: $($details.PrimaryButton), $($details.SecondaryButton)"
         }
+        Save-Window $window '11-unsaved'
+        Send-Chord $app.Id 'Escape'
+        $null = Wait-For 'the unchanged pending edit after Cancel' {
+            -not (Find-Named $window 'Cancel') -and (Find-Named $window 'Save').Current.IsEnabled
+        }
+        [ArcForgeDesktop]::Close($window)
+        $null = Wait-For 'the unsaved changes prompt again' { Find-Named $window 'Cancel' }
         Send-Chord $app.Id 'Alt+N'
         if (-not $app.WaitForExit(15000) -or $app.ExitCode -ne 0) { throw 'Alt+N did not close without saving.' }
         if ((Get-FileHash $zip).Hash -ne $original) { throw 'Opening a dialog changed the original ZIP.' }

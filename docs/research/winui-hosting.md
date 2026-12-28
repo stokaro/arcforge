@@ -101,8 +101,11 @@ resized and minimized.
 The prototype lost the Win32 access keys. The desktop now carries the
 marked letters over to the WinUI [access keys](https://learn.microsoft.com/en-us/windows/apps/develop/input/access-keys)
 when the dialog opens. The template gives the default action an accent
-style, so the keys belong on the live buttons. The Windows replay checks
-Alt+S for Save and Alt+N for Don't Save through UI Automation, then uses
+style, so the keys belong on the live buttons. When WinUI attaches the
+buttons after the opening event, the dispatcher retries only the missing
+keys for up to two seconds. The Windows replay checks Alt+S for Save
+and Alt+N for Don't Save on the first dialog through UI Automation,
+cancels it with Escape, reopens it and uses
 Alt+N on a temporary ZIP and compares its bytes with the original.
 
 ## Checked
