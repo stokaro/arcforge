@@ -104,7 +104,7 @@ Microsoft::UI::Windowing::TitleBarHeightOption::Tall
 Microsoft::UI::Xaml::IUIElement::{Focus, put_Visibility, add_DoubleTapped, add_KeyDown, add_RightTapped}
 Microsoft::UI::Xaml::Input::IKeyRoutedEventArgs::{get_Key, put_Handled}
 Microsoft::UI::Xaml::Visibility::{Visible, Collapsed}
-Microsoft::UI::Xaml::IFrameworkElement::{FindName, put_RequestedTheme, put_Width, get_ActualWidth, add_SizeChanged}
+Microsoft::UI::Xaml::IFrameworkElement::{FindName, get_Name, put_RequestedTheme, put_Width, get_ActualWidth, add_SizeChanged}
 Microsoft::UI::Xaml::Controls::IContentControl::{get_Content, put_Content, get_ContentTemplateRoot}
 Microsoft::UI::Xaml::Controls::ITextBlock::put_Text
 Microsoft::UI::Xaml::Controls::ITitleBar::{put_Title, put_Subtitle, put_IsBackButtonEnabled, add_BackRequested, add_PaneToggleRequested}
@@ -144,7 +144,7 @@ Microsoft::UI::Xaml::IFrameworkElement::get_ActualTheme
 Microsoft::UI::Xaml::IUIElement::add_ContextRequested
 Microsoft::UI::Xaml::Input::IContextRequestedEventArgs::{TryGetPosition,put_Handled}
 Microsoft::UI::Xaml::IRoutedEventArgs::get_OriginalSource
-Microsoft::UI::Xaml::Media::VisualTreeHelper::GetParent
+Microsoft::UI::Xaml::Media::VisualTreeHelper::{GetParent, GetChild, GetChildrenCount}
 Microsoft::UI::Xaml::Controls::IListViewItem
 
 // Show the raster already decoded on the archive worker.

@@ -60,16 +60,25 @@ pub fn show_dialog(
     show(&xaml, owner as HWND, alert, close_requested, Box::new(done)).map_err(text)
 }
 
-pub(super) fn content(alert: &Alert) -> xaml_core::Result<ContentDialog> {
+pub(super) fn content(alert: &Alert) -> xaml_core::Result<(ContentDialog, EventRevoker)> {
     let dialog = ContentDialog::new()?;
     dialog.SetTitle(&string(&alert.instruction)?)?;
     dialog
         .cast::<IContentControl>()?
         .SetContent(&string(&alert.content)?)?;
-    let label = |index: usize| alert.buttons.get(index).map(|label| plain(label));
-    dialog.SetPrimaryButtonText(&label(0).unwrap_or_default())?;
-    dialog.SetSecondaryButtonText(&label(1).unwrap_or_default())?;
-    dialog.SetCloseButtonText(&plain(&alert.cancel))?;
+    let label = |index: usize| {
+        alert
+            .buttons
+            .get(index)
+            .map(|name| crate::dialog_label::split(name))
+            .unwrap_or_default()
+    };
+    let (primary, first) = label(0);
+    let (secondary, second) = label(1);
+    let (close, cancel) = crate::dialog_label::split(&alert.cancel);
+    dialog.SetPrimaryButtonText(&primary)?;
+    dialog.SetSecondaryButtonText(&secondary)?;
+    dialog.SetCloseButtonText(&close)?;
     dialog.SetDefaultButton(match alert.default_button {
         Some(0) => ContentDialogButton::Primary,
         Some(_) => ContentDialogButton::Secondary,
@@ -80,7 +89,48 @@ pub(super) fn content(alert: &Alert) -> xaml_core::Result<ContentDialog> {
         .cast::<IFrameworkElement>()?
         .SetRequestedTheme(theme())?;
 
-    Ok(dialog)
+    let opened = dialog.Opened(move |sender, _| {
+        if let Some(dialog) = sender.as_ref()
+            && let Ok(root) = dialog.cast::<DependencyObject>()
+        {
+            set_access_keys(root, [first, second, cancel]);
+        }
+    })?;
+    Ok((dialog, opened))
+}
+
+/// Set the key on the real button after WinUI has applied its template.
+/// Overriding the button style loses the key when the default action gets
+/// the accent style. Leave the dialog usable if a future template changes.
+fn set_access_keys(root: DependencyObject, mut keys: [Option<char>; 3]) {
+    let names = ["PrimaryButton", "SecondaryButton", "CloseButton"];
+    let mut pending = vec![root];
+    while let Some(node) = pending.pop() {
+        if keys.iter().all(Option::is_none) {
+            break;
+        }
+        if let Ok(button) = node.cast::<IButtonBase>() {
+            if let Ok(name) = button
+                .cast::<IFrameworkElement>()
+                .and_then(|part| part.Name())
+                && let Some(i) = names.iter().position(|part| *part == name)
+                && let Some(key) = keys[i]
+                && let Ok(element) = button.cast::<IUIElement>()
+                && element.SetAccessKey(&key.to_string()).is_ok()
+            {
+                keys[i] = None;
+            }
+            continue;
+        }
+        for index in 0..VisualTreeHelper::GetChildrenCount(&node).unwrap_or_default() {
+            if let Ok(child) = VisualTreeHelper::GetChild(&node, index) {
+                pending.push(child);
+            }
+        }
+    }
+    if keys.iter().any(Option::is_some) {
+        eprintln!("arcforge: WinUI could not assign all dialog access keys");
+    }
 }
 
 pub(super) fn answer(result: Option<ContentDialogResult>) -> Answer {
@@ -98,7 +148,7 @@ fn show(
     close_requested: Option<Arc<AtomicBool>>,
     done: Done,
 ) -> xaml_core::Result<()> {
-    let dialog = content(alert)?;
+    let (dialog, opened) = content(alert)?;
     let shown = Rc::new(Dialog {
         owner,
         island: Island::new(owner, below_title(owner))?,
@@ -109,7 +159,7 @@ fn show(
         events: RefCell::default(),
         watch: RefCell::new(None),
     });
-    let mut events = Vec::new();
+    let mut events = vec![opened];
     let opening = Local::new(Rc::downgrade(&shown));
     events.push(shown.island.element.Loaded(move |_, _| {
         if let Some(shown) = opening.get().and_then(std::rc::Weak::upgrade)
@@ -220,19 +270,4 @@ impl Watcher for Dialog {
             let _ = self.dialog.Hide();
         }
     }
-}
-
-/// A Win32 button label without the mark of its access key. A
-/// `ContentDialog` has no access keys.
-fn plain(label: &str) -> String {
-    let mut text = String::with_capacity(label.len());
-    let mut characters = label.chars();
-    while let Some(character) = characters.next() {
-        if character == '&' {
-            text.extend(characters.next());
-        } else {
-            text.push(character);
-        }
-    }
-    text
 }

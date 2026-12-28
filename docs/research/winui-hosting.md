@@ -98,8 +98,12 @@ the mouse and the menu bar from it, as Windows does for a Win32 dialog. The
 dialog is centered below the title row, and the window can still be moved,
 resized and minimized.
 
-One thing is lost: the buttons of a Win32 task dialog have access keys, such as
-Alt+N for Don't Save. A `ContentDialog` has none, so #843 has to add them.
+The prototype lost the Win32 access keys. The desktop now carries the
+marked letters over to the WinUI [access keys](https://learn.microsoft.com/en-us/windows/apps/develop/input/access-keys)
+when the dialog opens. The template gives the default action an accent
+style, so the keys belong on the live buttons. The Windows replay checks
+Alt+S for Save and Alt+N for Don't Save through UI Automation, then uses
+Alt+N on a temporary ZIP and compares its bytes with the original.
 
 ## Checked
 

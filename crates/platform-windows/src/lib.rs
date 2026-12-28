@@ -5,6 +5,8 @@
 
 #[cfg(any(windows, test))]
 mod archive_icons;
+#[cfg(any(test, all(windows, feature = "winui")))]
+mod dialog_label;
 #[cfg(any(windows, test))]
 mod form_sync;
 #[cfg(any(windows, test))]

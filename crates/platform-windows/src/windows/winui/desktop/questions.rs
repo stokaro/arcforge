@@ -112,13 +112,9 @@ impl Questions {
         if self.owner != owner || self.showing.borrow().is_some() {
             return Err("The archive window cannot show another question right now.".into());
         }
-        self.present(
-            dialog::content(alert).map_err(text)?,
-            None,
-            close_requested,
-            done,
-        )
-        .map_err(text)
+        let (prompt, opened) = dialog::content(alert).map_err(text)?;
+        self.present(prompt, Some(opened), close_requested, done)
+            .map_err(text)
     }
 }
 
