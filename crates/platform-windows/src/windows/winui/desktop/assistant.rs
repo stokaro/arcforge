@@ -69,7 +69,6 @@ impl Panel {
                 }
             }
             super::follow_caption(&window, caption);
-            window.Activate()?;
             let questions = Questions::new(owner.0.get(), shell.cast::<IUIElement>()?);
             Ok((owner, questions))
         };
@@ -95,9 +94,6 @@ impl Panel {
             .listen()
             .inspect_err(|error| eprintln!("arcforge: assistant controls: {error}"))?;
         file_drop::accept_shell_files(&panel.owner, &panel.input);
-        // SAFETY: Both windows belong to the same live document session.
-        // Leave an already disabled owner alone when this panel closes.
-        panel.disabled = unsafe { EnableWindow(parent.0.get() as _, 0) == 0 };
         Ok(panel)
     }
 
@@ -195,19 +191,32 @@ impl Panel {
         if self.shell.RequestedTheme()? != theme {
             self.shell.SetRequestedTheme(theme)?;
         }
-        if activate {
-            self.window.Activate()?;
-        }
         let compact = (1.0..645.0).contains(&self.shell.ActualWidth()?);
         let before = self.input.assistant.borrow().clone();
-        if compact == self.compact && before.as_ref().is_some_and(|old| Arc::ptr_eq(old, &form)) {
-            return self.finish_focus();
+        let changed =
+            compact != self.compact || before.as_ref().is_none_or(|old| !Arc::ptr_eq(old, &form));
+        if changed {
+            self.input.syncing.set(true);
+            self.input.assistant.replace(Some(Arc::clone(&form)));
+            let result = self.render(&form, before.as_deref(), compact);
+            self.input.syncing.set(false);
+            result?;
         }
-        self.input.syncing.set(true);
-        self.input.assistant.replace(Some(Arc::clone(&form)));
-        let result = self.render(&form, before.as_deref(), compact);
-        self.input.syncing.set(false);
-        result?;
+        if before.is_none() || activate {
+            // Activate a complete form. With just the XAML skeleton WinUI
+            // can assign the first keyboard focus to the footer instead.
+            self.window.Activate()?;
+        }
+        if before.is_none() {
+            // SAFETY: Both windows belong to the same document. Activate
+            // the child first and only reenable the owner if we disabled it.
+            self.disabled = unsafe { EnableWindow(self.parent.get() as _, 0) == 0 };
+        }
+        // Give WinUI a dispatcher turn to lay out the rows and deliver
+        // their focus events. Enumeration may replace a row before then.
+        if changed || activate {
+            return Ok(());
+        }
         self.finish_focus()
     }
 

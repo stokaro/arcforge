@@ -86,7 +86,7 @@ jobs:
               # Keep Explorer, clipboard and system-wide appearance checks
               # on the regular desktop. Isolate the owned-window replays
               # from the Windows 11 first sign-in overlays.
-              if ($scene -in 'Forms', 'Create', 'Conflict', 'LargeText', 'Drop') {
+              if ($scene -in 'Menu', 'Forms', 'Create', 'Conflict', 'LargeText', 'Drop') {
                 $env:ARCFORGE_WINUI_SCENE = $scene
                 pwsh -NoLogo -NoProfile -File ./scripts/run_windows_native_desktop.ps1 -Check WinUIWorkspace -Output $folder
               } else {

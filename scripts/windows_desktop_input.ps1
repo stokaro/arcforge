@@ -323,14 +323,21 @@ public static class ArcForgeDesktop
             if (x + step < 0 || x + step >= width || y < 0 || y >= height ||
                 ProcessOf(WindowFromPoint(new Point(x + step, y))) != (uint)pid)
                 throw new InvalidOperationException($"Expected the menu at ({x + step},{y}) on the primary display.");
-            var mouse = new MouseInput {
-                X = (int)(((long)(x + step) * 65536 + 32768) / width),
-                Y = (int)(((long)y * 65536 + 32768) / height),
-                Flags = 0x8001 // MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE
-            };
-            Send(new[] { new Input { Type = 0, Data = new InputUnion { Mouse = mouse } } });
+            SendMove(x + step, y, width, height);
             Thread.Sleep(25);
         }
+    }
+
+    static void SendMove(int x, int y, int width, int height)
+    {
+        if (x < 0 || x >= width || y < 0 || y >= height)
+            throw new InvalidOperationException("Expected a point on the primary display.");
+        var mouse = new MouseInput {
+            X = (int)(((long)x * 65536 + 32768) / width),
+            Y = (int)(((long)y * 65536 + 32768) / height),
+            Flags = 0x8001 // MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE
+        };
+        Send(new[] { new Input { Type = 0, Data = new InputUnion { Mouse = mouse } } });
     }
 
     public static void MovePointer(int x, int y)
@@ -391,8 +398,14 @@ public static class ArcForgeDesktop
         Button(0x0002);
         try {
             Thread.Sleep(80);
+            // Keep the entire gesture in the input stream. SetCursorPos
+            // warps the cursor without supplying a pointer event to XAML.
+            int width = GetSystemMetrics(0), height = GetSystemMetrics(1);
             for (int step = 1; step <= 12; step++)
-                MovePointer(x + (endX - x) * step / 12, y + (endY - y) * step / 12);
+            {
+                SendMove(x + (endX - x) * step / 12, y + (endY - y) * step / 12, width, height);
+                Thread.Sleep(60);
+            }
             if (GetAncestor(WindowFromPoint(new Point(endX, endY)), 2) != folder)
                 throw new InvalidOperationException("The selected File Explorer folder did not receive the drag.");
         }

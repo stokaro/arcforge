@@ -982,6 +982,42 @@ impl Transfer {
     }
 }
 
+/// XAML handles pointer messages. OLE needs the matching mouse messages,
+/// including button-up, during the modal drag. Ask Windows to promote just
+/// this contact. Never change the input model of the rest of the process.
+fn promote_mouse_drag() -> Option<bool> {
+    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+    use windows_sys::Win32::UI::Input::Pointer::IsMouseInPointerEnabled;
+
+    // Microsoft documents this user32 ordinal for Windows 11 only.
+    // SAFETY: IsMouseInPointerEnabled reads the input mode of this process.
+    if super::windows_build()? < 22000 || unsafe { IsMouseInPointerEnabled() } == 0 {
+        return None;
+    }
+    // SAFETY: user32 is a static dependency of this window. The handle
+    // remains valid until after the drag, and does not need FreeLibrary.
+    let module = unsafe { GetModuleHandleW(windows_sys::core::w!("user32.dll")) };
+    if module.is_null() {
+        return None;
+    }
+    const CONVERT_PRIMARY_POINTER_TO_MOUSE_DRAG: u16 = 2811;
+    // SAFETY: MAKEINTRESOURCEA form of the documented export. The calling
+    // convention and signature are BOOL WINAPI ConvertPrimaryPointerToMouseDrag().
+    // https://learn.microsoft.com/windows/win32/winmsg/winuser/nf-winuser-convertprimarypointertomousedrag
+    let convert = unsafe {
+        let address = GetProcAddress(
+            module,
+            CONVERT_PRIMARY_POINTER_TO_MOUSE_DRAG as usize as *const u8,
+        )?;
+        std::mem::transmute::<
+            unsafe extern "system" fn() -> isize,
+            unsafe extern "system" fn() -> i32,
+        >(address)
+    };
+    // SAFETY: This is the source window thread and the button is still down.
+    Some(unsafe { convert() } != 0)
+}
+
 fn perform_drag(owner: HWND, job: Job) -> Option<Transfer> {
     let Job {
         prepare,
@@ -1064,6 +1100,9 @@ fn perform_drag(owner: HWND, job: Job) -> Option<Transfer> {
     }
     let source: IDropSource = Source::new(released, owner).into();
     let mut effect = DROPEFFECT_NONE;
+    let _promoted = promote_mouse_drag();
+    #[cfg(feature = "native-capture")]
+    eprintln!("archive drop: pointer promotion={_promoted:?}");
     // SAFETY: The interfaces live through the modal loop, and effect is writable.
     let outcome = unsafe { DoDragDrop(&data, &source, DROPEFFECT_COPY, &raw mut effect) };
     #[cfg(feature = "native-capture")]
