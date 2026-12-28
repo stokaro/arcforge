@@ -196,9 +196,13 @@ and moves no money. It opens a RAR without a purchase and follows the alert to t
 prices and starts the trial. A second trial expires while the application
 runs. The replay buys Pro and its upgrade, then checks each refund order.
 After refunding Pro first, it relaunches the app and buys Pro again to complete
-the pair. A purchase and an approval arrive from elsewhere. Finally, the
-local store simulates a network failure so the app must keep Pro without
-offering stale prices. The toolbar follows the trial without a restart.
+the pair. The XCTest host checks a pending Ask to Buy request before
+declining an upgrade. The app must keep Pro across relaunch. A separate
+request is approved while the window is open. The local store also
+simulates a network failure so the app must keep Pro without offering
+stale prices. Canceling a purchase on a fresh account must leave Free
+active with no charge or error. The toolbar follows the trial without a
+restart.
 
 A small Xcode project opens the test store with the bundle ID of ArcForge. StoreKit
 then serves it to the packaged application as well. The products of App Store

@@ -172,7 +172,7 @@ final class Store: ObservableObject {
         let current = Level(rawValue: state.level) ?? .free
         let purchasedLevel = Level(rawValue: state.owned) ?? .free
         let end = state.trial == 2 ? Date(timeIntervalSince1970: Double(state.trial_until) / 1000) : nil
-        // A confirmation or pending approval must not outlive the purchase
+        // A confirmation must not outlive the purchase
         // it described. Leave focus and trial timing alone on a no-op refresh.
         if current != level || purchasedLevel != owned || needsBase != missingBase || end != trialEnds {
             notice = nil
@@ -235,13 +235,15 @@ final class Store: ObservableObject {
             case .success(.unverified):
                 notice = Notice(text: "macOS could not verify this purchase with the App Store, so it has no effect. "
                     + "Choose Restore Purchases to ask again.", isProblem: true)
-            case .pending:
-                notice = Notice(text: "The purchase waits for an approval. ArcForge changes by itself when it is there.")
-            case .userCancelled:
+            case .pending, .userCancelled:
+                // Ask to Buy delivers an approval through Transaction.updates.
+                // A decline has no callback to clear a waiting message.
                 break
             @unknown default:
                 break
             }
+        } catch StoreKitError.userCancelled {
+            // Cancellation can also arrive as a thrown error.
         } catch {
             notice = Notice(text: explanation(of: error), isProblem: true)
         }

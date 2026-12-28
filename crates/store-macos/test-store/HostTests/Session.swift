@@ -84,8 +84,29 @@ final class Session: XCTestCase {
             try session.refundTransaction(identifier: transaction(words[1]).identifier)
         case "approval":
             session.askToBuyEnabled = words[1] == "on"
-        case "approve":
-            try session.approveAskToBuyTransaction(identifier: transaction(words[1]).identifier)
+        case "pending":
+            // Only the test store knows whether an Ask to Buy request is
+            // outstanding. A decline sends no transaction to the app.
+            for _ in 0..<100 {
+                if session.allTransactions().contains(where: {
+                    $0.productIdentifier == words[1] && $0.pendingAskToBuyConfirmation
+                }) { return }
+                try await Task.sleep(nanoseconds: 100_000_000)
+            }
+            throw NSError(domain: "StoreSession", code: 3, userInfo: [
+                NSLocalizedDescriptionKey: "No pending request for \(words[1])"
+            ])
+        case "approve", "decline":
+            let request = try XCTUnwrap(session.allTransactions().last {
+                $0.productIdentifier == words[1] && $0.pendingAskToBuyConfirmation
+            })
+            if words[0] == "approve" {
+                try session.approveAskToBuyTransaction(identifier: request.identifier)
+            } else {
+                try session.declineAskToBuyTransaction(identifier: request.identifier)
+            }
+        case "cancel-purchase":
+            try await session.setSimulatedError(.generic(.userCancelled), forAPI: .purchase)
         case "network":
             let error: StoreKitError? = words[1] == "off" ? .networkError(URLError(.notConnectedToInternet)) : nil
             try await session.setSimulatedError(error.map { .generic($0) }, forAPI: .loadProducts)

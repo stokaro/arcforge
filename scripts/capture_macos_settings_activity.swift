@@ -4731,6 +4731,15 @@ func captureAppStorePurchases() throws {
         try require(AXUIElementPerformAction(found, "AXPress" as CFString) == .success, "\(part) could not be pressed")
         record("pressed \(part)", keys: "")
     }
+    // Wait for the sheet to finish before checking the unchanged level.
+    // An enabled button alone can also be the state before AXPress ran.
+    func ready(_ title: String, after notice: String? = nil) throws {
+        _ = try awaitState("The store did not return to \(title)", timeout: 30) { () -> AXUIElement? in
+            if let notice, said(notice) { return nil }
+            guard let action = button(title), text(action, "AXEnabled") == "1" else { return nil }
+            return action
+        }
+    }
     func openLevels() throws {
         // After a relaunch Control-F2 can leave the Apple menu selected.
         // Target the app menu by name before inspecting the purchase command.
@@ -4812,7 +4821,8 @@ func captureAppStorePurchases() throws {
     try restart()
     _ = try awaitState("The trial was not offered on the empty account", timeout: 30) { button("Start 14-day Trial") }
     try choose("Restore Purchases")
-    try shows("The App Store has no purchase of ArcForge for this Apple Account.", timeout: 45)
+    let emptyAccount = "The App Store has no purchase of ArcForge for this Apple Account."
+    try shows(emptyAccount, timeout: 45)
     try require(!said("Bought") && button("Start 14-day Trial") != nil, "Restore changed an empty account")
     try store("only")
     report["restored_empty_account"] = true
@@ -4931,17 +4941,45 @@ func captureAppStorePurchases() throws {
     try shows("Thank you. You have ArcForge Ultimate.")
     report["pro_refund_kept_upgrade"] = true
 
+    // Ask to Buy can be declined without an update to the purchasing Mac.
+    // Check the request in the independent store, not a pending label.
+    let upgradeButton = "Upgrade to ArcForge Ultimate"
+    quit()
+    try store("clear")
+    try store("buy \(pro) 60")
+    try restart()
+    try store("approval on")
+    try choose(upgradeButton)
+    try store("pending \(upgrade)")
+    try ready(upgradeButton)
+    try require(!said("waits for an approval") && said("Bought"), "A pending request changed Pro or left a waiting message")
+    try store("decline \(upgrade)")
+    try store("approval off")
+    try ready(upgradeButton)
+    try require(!said("waits for an approval") && !said("Thank you") && said("Bought"),
+                "A declined request left a confirmation or changed Pro")
+    try shoot("06-declined-upgrade", window: levels()!)
+    try restart()
+    try ready(upgradeButton)
+    try store("current \(pro)")
+    try require(said("Bought") && button("Buy ArcForge Pro") == nil, "The declined upgrade did not retain Pro on relaunch")
+    report["declined_upgrade_kept_pro"] = true
+
     // A purchase on another Mac arrives, and one that a parent has to allow.
     quit()
     try store("clear")
     try restart()
     try store("buy \(pro) 60")
-    _ = try awaitState("A purchase elsewhere did not arrive", timeout: 30) { button("Upgrade to ArcForge Ultimate") }
+    try ready(upgradeButton)
     try store("approval on")
-    try choose("Upgrade to ArcForge Ultimate")
-    try shows("waits for an approval")
+    try choose(upgradeButton)
+    try store("pending \(upgrade)")
+    try ready(upgradeButton)
+    try require(!said("waits for an approval"), "Waiting for a parent must not leave a pending status")
     try store("approve \(upgrade)")
-    _ = try awaitState("The approval did not arrive", timeout: 30) { button("Upgrade to ArcForge Ultimate") == nil ? true : nil }
+    _ = try awaitState("The approval did not arrive", timeout: 30) {
+        said("Bought") && button(upgradeButton) == nil && button("Start 14-day Trial") == nil ? true : nil
+    }
     try store("approval off")
     try require(!said("waits for an approval"), "The window still asks for approval after it arrived")
     report["purchase_and_approval_from_elsewhere"] = true
@@ -4972,6 +5010,23 @@ func captureAppStorePurchases() throws {
     try choose("Try Again")
     _ = try awaitState("Try Again did not bring the prices") { button("Upgrade to ArcForge Ultimate") }
     report["pro_kept_without_network"] = true
+
+    // Inject cancellation last so this error cannot affect another purchase.
+    quit()
+    try store("clear")
+    try restart()
+    try ready("Buy ArcForge Pro")
+    try choose("Restore Purchases")
+    try shows(emptyAccount, timeout: 45)
+    try store("cancel-purchase")
+    try choose("Buy ArcForge Pro")
+    try ready("Buy ArcForge Pro", after: emptyAccount)
+    try store("only")
+    try require(!said("Bought") && !said("Thank you") && !said("The App Store could not")
+                && !said("The App Store did not answer") && button("Start 14-day Trial") != nil
+                && button(upgradeButton) == nil, "Canceling a purchase changed Free or showed an error")
+    try shoot("07-canceled-purchase", window: levels()!)
+    report["canceled_purchase_kept_free"] = true
 }
 
 /// Type the list "Not archives" in Settings, for

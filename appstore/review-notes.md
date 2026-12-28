@@ -70,8 +70,11 @@ until the user submits it. Help > Copy Diagnostics only copies text.
   buy Ultimate directly, buy Pro and its upgrade, and use Restore Purchases
   on a second Mac. Check the displayed prices against the chosen storefront.
 - [ ] Cancel before confirming a purchase and verify that the level stays the
-  same. Approve a pending purchase from another device. Refund the upgrade
-  and Pro separately. Check that the open archive remains unchanged.
+  same. Decline an Ask to Buy upgrade and verify Pro remains available
+  after relaunch with no waiting message. Approve a separate request from
+  another device and verify Ultimate becomes available while the window
+  is open. Refund the upgrade and Pro separately. Check that the open
+  archive remains unchanged.
 - [ ] For each product enabled for Family Sharing, verify access on the family
   member's Mac and its removal after revocation. Record products with sharing
   off separately. Keep account identifiers out of reports.
