@@ -559,8 +559,11 @@ impl NewArchive {
 
     fn files_rows(&self, workspace: &ArchiveWorkspace) -> Vec<Row> {
         let mut rows = Vec::new();
-        let show = self.view.show_files || (self.sources.is_empty() && !self.empty);
-        if !self.view.steps {
+        // Until there is a source or an explicit empty archive, the file
+        // controls must stay visible. A disclosure would have no effect.
+        let required = self.sources.is_empty() && !self.empty;
+        let show = self.view.show_files || required;
+        if !self.view.steps && !required {
             rows.push(row(
                 key::SHOW_FILES,
                 &self.state(Step::Files),

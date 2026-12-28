@@ -230,8 +230,21 @@ impl Editor<'_> {
         label(&self.cells, &item.detail, false)?;
         match &item.control {
             Control::Heading => Ok(()),
-            Control::Toggle(on) | Control::Disclosure(on) => {
-                self.switch(*on, true, move |on| FormEvent::Toggle { row, on })
+            Control::Toggle(on) => self.switch(*on, true, move |on| FormEvent::Toggle { row, on }),
+            Control::Disclosure(open) => {
+                let files = self
+                    .input
+                    .assistant
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|form| form.brief().is_some());
+                let title = match (files, open) {
+                    (true, false) => "Show files",
+                    (true, true) => "Hide files",
+                    (false, false) => "Show options",
+                    (false, true) => "Hide options",
+                };
+                self.button(title, true, FormEvent::Toggle { row, on: !open })
             }
             Control::Choice { options, selected }
             | Control::Scale {

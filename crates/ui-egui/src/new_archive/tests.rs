@@ -389,6 +389,8 @@ fn files_and_one_click_make_a_zip() {
 #[test]
 fn nothing_can_be_made_of_nothing_but_an_empty_archive_can() {
     let mut window = Window::open(&[]);
+    assert!(window.form().row(key::FILES).is_some());
+    assert!(window.form().row(key::SHOW_FILES).is_none());
     assert!(!window.can_create());
     assert_eq!(window.status(), "Add files or folders first.");
     window.send(FormEvent::Detail(true));
