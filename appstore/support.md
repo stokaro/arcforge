@@ -1,86 +1,60 @@
-# ArcForge support — publication draft
-
-**Pending:** choose and publish the support URL, fill in the contact details and
-minimum system requirements, and check these instructions against the final
-store build. `https://stokaro.com/arcforge/support` is a proposed URL, not a
-verified live page. A bare issue tracker does not replace the required contact
-information on the support page.
-
----
-
 # ArcForge support
 
-**ArcForge** helps you browse, create and extract archives on your Mac.
-**ArcForge Unpacker Free** lets you preview and extract files from
-unencrypted ZIP and TAR.GZ archives. It leaves the original archive intact.
-
-## Get help
-
-Choose **Help > ArcForge Help** or **Help > ArcForge Unpacker Free Help** in
-the app you installed. The second guide explains how to extract a selection
-and which files the free app can open.
-
-For a public bug report or feature request, use
-[the ArcForge issue tracker](https://github.com/stokaro/arcforge/issues).
-
-Private support: [OWNER-CONFIRMED SUPPORT EMAIL]
-
-Provider: V-Media s.r.o. — Stokaro
-
-Business address and phone: [OWNER-CONFIRMED BUSINESS CONTACT DETAILS]
+For help with **ArcForge** or **ArcForge Unpacker** on your Mac, email
+[ask@stokaro.com](mailto:ask@stokaro.com). You can contact us without a GitHub
+account. Please keep passwords and confidential archives out of your message.
 
 ## Report a problem
 
-Include the app name and version, your macOS version, whether your Mac uses
-Apple silicon or Intel, and where you installed the app from.
-Describe what you tried and what happened. **Help > Copy Diagnostics** prepares
-a report you can review and paste into your message.
+1. Tell us which app and version you use, your macOS version, and whether
+   your Mac has Apple silicon or an Intel processor.
+2. Describe what you tried, the archive format, what you expected, and
+   what happened instead. Include the exact error message if you have it.
+3. If you choose **Help > Copy Diagnostics**, review the text before pasting
+   it into your message. Remove anything you want to keep private.
 
-For an archive-specific problem, state the format and the action that failed.
-If possible, reproduce it with a small sample that contains no private data.
-Keep the original archive. Do not post passwords or confidential files in public
-issues. Contact private support before sending a sensitive sample.
+Keep the original archive. If a sample would help, try to reproduce the
+problem with a small archive of made-up files.
+
+For a **public** bug report or feature request, use
+[GitHub Issues](https://github.com/stokaro/arcforge/issues).
+Anyone can read the report and its attachments. Use email for private questions.
 
 ## Common questions
 
-### Why does the App Store edition ask me to select a folder?
+### How do I extract just a few files?
 
-macOS limits the store edition to locations it may access. Select the destination
-folder when extracting, or the containing folder when an operation needs related
-archive parts. Opening one archive does not automatically grant access to every
-neighboring file.
+Open the archive, select the files or folders you want, and choose
+**Archive > Extract Selected…**. Choose a destination in the macOS panel.
+To unpack everything, choose **Archive > Extract All…**.
+
+### Why does the app ask me to choose a folder?
+
+The Mac App Store edition needs permission to use the destination. For a
+split archive, put the parts in one folder and select that folder when asked.
+Opening a single part may grant access to that file alone.
 
 ### Why can't I create an archive or enter a password?
 
-Unpacker Free only unpacks unencrypted ZIP and TAR.GZ archives. The free
-ArcForge build on GitHub is a different product. Check the name in the app
-menu to see which instructions apply.
+Check the app name in the menu bar. [ArcForge Unpacker](../docs/unpacker-free.md)
+opens unencrypted ZIP and TAR.GZ archives, including `.tgz`. It can preview and
+extract files. It leaves the original archive unchanged and has no commands
+for creating archives or entering passwords.
 
-### Does every format support every operation?
+In [ArcForge](../docs/zip-browser.md), the available operations depend on
+your edition and archive format. The [format table](../docs/formats.md)
+describes the development version. Your installed version may differ.
 
-No. Reading, creation, editing and encryption support depend on the format and
-variant. The application enables the operations supported by the opened archive.
-See the [format table](https://github.com/stokaro/arcforge/blob/main/docs/formats.md)
-for the development version. Your installed version may differ. ArcForge
-opens and creates encrypted ZIP, 7z and RAR archives; Unpacker Free opens no
-encrypted archive.
+### Where do I find updates, compatibility details and licenses?
 
-### How do I update the application?
+For a Mac App Store installation, open the App Store to check for updates
+and see the macOS requirements for the current version. In the app, choose
+**Help > License and Notices** for license information.
 
-Update the Mac App Store edition through the App Store. Direct downloads use the
-project website's separate distribution channel. Use the instructions for the
-edition you installed.
+## Contact and privacy
 
-### What are the system requirements?
+Stokaro is a brand of V-Media s.r.o., Modrého 1104/3, Hloubětín,
+198 00 Praha 9, Czechia.
 
-Minimum macOS version: [VERIFIED MINIMUM]
-
-Architectures for this version: [VERIFIED ARCHITECTURES]
-
-## Privacy and licenses
-
-Privacy policy: [PUBLISHED POLICY URL]
-
-Use **Help > License and Notices** in the application for the included license
-notices. ArcForge's source and third-party components retain their applicable
-licenses.
+Read the [ArcForge privacy policy](privacy-policy.md) for details about
+local files, diagnostics and support requests.
