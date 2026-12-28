@@ -266,9 +266,10 @@ impl View {
             self.extraction.refresh(workspace);
         }
         shell.present_windows_open_path(workspace, context, owner);
-        if workspace.question_window() == Some(FormWindow::NewArchive) {
-            // The first update creates the XAML window. Wait until it can
-            // own its own Shell panels instead of using the disabled parent.
+        if workspace.new_archive_window_open() {
+            // The picker service also advances the plan and starts writing
+            // after a successful check, even when there is no question.
+            // Wait for the XAML window so it can own any Shell panels.
             if let Some(parent) = assistant {
                 workspace.service_native_picker(parent, context);
             }

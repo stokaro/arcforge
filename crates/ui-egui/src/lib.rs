@@ -2005,6 +2005,20 @@ impl ArchiveWorkspace {
             self.open_routed_from_outside(path, context);
         }
         self.service_system_open(context);
+        // A direct extraction may have found existing files. Native
+        // desktops also need the review job, even without a drawn sheet.
+        if self.extraction.open && !self.extraction_waits_for_answer() {
+            if std::mem::take(&mut self.extraction.recheck) {
+                self.run_extraction(true, context);
+            }
+            self.refresh_extraction_proposal();
+        }
+    }
+
+    fn extraction_waits_for_answer(&self) -> bool {
+        self.extraction.metadata_review.is_some()
+            || self.extraction_native_report_pending()
+            || self.memory_prompt_on_screen()
     }
 
     /// Drain worker results, including the actions they started, even when
@@ -13694,17 +13708,9 @@ impl ArchiveWorkspace {
             }
             return;
         }
-        // Native confirmations own focus until the in-window form returns.
-        if self.extraction.metadata_review.is_some()
-            || self.extraction_native_report_pending()
-            || self.memory_prompt_on_screen()
-        {
+        if self.extraction_waits_for_answer() {
             return;
         }
-        if std::mem::take(&mut self.extraction.recheck) {
-            self.run_extraction(true, context);
-        }
-        self.refresh_extraction_proposal();
         if (self.native_extraction_form_attached
             && matches!(self.extraction.state, ExtractionState::Editing))
             || (self.native_extraction_conflicts_attached

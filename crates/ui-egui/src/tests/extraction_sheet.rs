@@ -920,6 +920,28 @@ fn native_conflict_picker_applies_a_choice_without_writing_the_destination() {
 }
 
 #[test]
+fn the_native_document_loop_lists_conflicts_without_drawing_a_sheet() {
+    let fixture = archive(&[(b"Agenda.txt", b"new")]);
+    let out = folder(&fixture);
+    let file = out.join("Agenda.txt");
+    fs::write(&file, b"old").unwrap();
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.set_native_extraction_conflicts_attached(true);
+    workspace.review_extraction_parent(ExtractionScope::All, out, false);
+    start_default_extraction(&mut workspace, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.extraction.recheck);
+    workspace.service_document(&context, false);
+    finish_job(&mut workspace);
+
+    let review = workspace.native_extraction_conflicts().unwrap();
+    assert_eq!(review.rows.count, 1);
+    assert_eq!(review.rows.row(0).unwrap().path, "Agenda.txt");
+    assert_eq!(fs::read(file).unwrap(), b"old");
+}
+
+#[test]
 fn native_conflict_review_retains_its_rows_and_rejects_an_older_review_answer() {
     use ExtractionConflictAction as Action;
 
