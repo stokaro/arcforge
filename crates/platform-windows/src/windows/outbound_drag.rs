@@ -445,6 +445,8 @@ struct Source {
     accepted: Cell<bool>,
     #[cfg(feature = "native-capture")]
     last_query: Cell<Option<(bool, bool)>>,
+    #[cfg(feature = "native-capture")]
+    last_feedback: Cell<Option<(bool, u32)>>,
     owner: HWND,
 }
 
@@ -455,6 +457,8 @@ impl Source {
             accepted: Cell::new(false),
             #[cfg(feature = "native-capture")]
             last_query: Cell::new(None),
+            #[cfg(feature = "native-capture")]
+            last_feedback: Cell::new(None),
             owner,
         }
     }
@@ -498,6 +502,13 @@ impl IDropSource_Impl for Source_Impl {
 
     fn GiveFeedback(&self, effect: DROPEFFECT) -> HRESULT {
         let explorer = over_explorer();
+        #[cfg(feature = "native-capture")]
+        if self.last_feedback.replace(Some((explorer, effect.0))) != Some((explorer, effect.0)) {
+            eprintln!(
+                "archive drop: over Explorer={explorer}, effect={}",
+                effect.0
+            );
+        }
         self.accepted
             .set(!explorer && effect.0 & DROPEFFECT_COPY.0 != 0 && !self.over_owner());
         if explorer || self.accepted.get() {
@@ -1059,15 +1070,18 @@ fn watch_release(owner: HWND, state: &WindowState) -> Option<std::sync::mpsc::Se
     Some(stop)
 }
 
-/// WinUI can consume WM_POINTERUP without forwarding WM_LBUTTONUP to
-/// OLE's private tracking window. Only relay the observed release to the
-/// hidden capture on this same UI thread, never to the drop target.
+/// WinUI can consume the whole pointer stream. OLE needs movement to
+/// track the current destination as well as button-up to finish. Only
+/// relay observed changes to OLE's hidden capture on this UI thread.
 fn check_release(owner: HWND, state: &WindowState, gesture: usize) {
+    use windows_api::Win32::System::SystemServices::{MK_CONTROL, MK_LBUTTON, MK_SHIFT};
     use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
     use windows_sys::Win32::System::Threading::GetCurrentThreadId;
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetCapture, GetKeyState};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        GetCapture, GetKeyState, VK_CONTROL, VK_SHIFT,
+    };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetWindowThreadProcessId, IsWindowVisible, WM_LBUTTONUP,
+        GetWindowThreadProcessId, IsWindowVisible, WM_LBUTTONUP, WM_MOUSEMOVE,
     };
 
     let Some((id, mut release)) = state.release.get() else {
@@ -1079,11 +1093,19 @@ fn check_release(owner: HWND, state: &WindowState, gesture: usize) {
     // SAFETY: GetCapture returns a handle for this thread's input queue.
     // Reject visible windows and any other thread sharing the queue.
     let window = unsafe { GetCapture() };
+    let mut class = [0; 32];
     let local = !window.is_null()
         && window != owner
         && unsafe {
             GetWindowThreadProcessId(window, null_mut()) == GetCurrentThreadId()
                 && IsWindowVisible(window) == 0
+                && {
+                    let len = GetClassNameW(window, class.as_mut_ptr(), class.len() as i32);
+                    class[..len.max(0) as usize]
+                        .iter()
+                        .copied()
+                        .eq("CLIPBRDWNDCLASS".encode_utf16())
+                }
         };
     // SAFETY: Read the logical button in the current thread's input queue.
     let logical = unsafe { GetKeyState(i32::from(VK_LBUTTON)) < 0 };
@@ -1102,25 +1124,39 @@ fn check_release(owner: HWND, state: &WindowState, gesture: usize) {
             window.is_null()
         );
     }
-    state.release.set(Some((id, release)));
-    if relay {
-        let mut point = POINT::default();
-        // SAFETY: Local storage for both coordinates. Keep the release
-        // inside this modal loop and only while its capture is unchanged.
-        unsafe {
-            if GetCursorPos(&raw mut point) != 0
+    let mut point = POINT::default();
+    // SAFETY: Local storage for both coordinates. Check capture and the
+    // real button a second time before posting. No messages go to Explorer.
+    let located = local
+        && unsafe {
+            GetCursorPos(&raw mut point) != 0
                 && ScreenToClient(window, &raw mut point) != 0
                 && GetCapture() == window
-                && !primary_down()
-                && !key_down(VK_ESCAPE)
-            {
-                let position = (point.x as u16 as isize) | ((point.y as u16 as isize) << 16);
-                let _posted = PostMessageW(window, WM_LBUTTONUP, 0, position);
-                #[cfg(feature = "native-capture")]
-                eprintln!("archive drop: forwarded mouse release={_posted}");
-            }
+        };
+    let moved =
+        located && physical && logical && release.moved(window as isize, [point.x, point.y]);
+    state.release.set(Some((id, release)));
+    if !located || !(relay || moved) || key_down(VK_ESCAPE) || primary_down() != moved {
+        return;
+    }
+    let mut keys = 0;
+    for (key, mask) in [(VK_CONTROL, MK_CONTROL), (VK_SHIFT, MK_SHIFT)] {
+        // SAFETY: Read the modifiers of this UI thread, just like the button.
+        if unsafe { GetKeyState(i32::from(key)) < 0 } {
+            keys |= mask.0;
         }
     }
+    let message = if moved {
+        keys |= MK_LBUTTON.0;
+        WM_MOUSEMOVE
+    } else {
+        WM_LBUTTONUP
+    };
+    let position = (point.x as u16 as isize) | ((point.y as u16 as isize) << 16);
+    // SAFETY: The validated capture belongs to this loop. No pointers.
+    let _posted = unsafe { PostMessageW(window, message, keys as usize, position) };
+    #[cfg(feature = "native-capture")]
+    eprintln!("archive drop: forwarded mouse event {message}={_posted}");
 }
 
 fn perform_drag(owner: HWND, job: Job, state: &WindowState) -> Option<Transfer> {

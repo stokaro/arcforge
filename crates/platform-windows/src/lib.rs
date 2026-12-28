@@ -799,13 +799,20 @@ impl std::fmt::Debug for PasswordReply {
 enum DragRelease {
     #[default]
     Waiting,
-    Held(isize),
+    Held(isize, Option<[i32; 2]>),
     Up(isize),
     Done,
 }
 
 #[cfg(any(windows, test))]
 impl DragRelease {
+    fn moved(&mut self, capture: isize, point: [i32; 2]) -> bool {
+        let Self::Held(window, last) = self else {
+            return false;
+        };
+        *window == capture && last.replace(point) != Some(point)
+    }
+
     fn sample(&mut self, capture: Option<isize>, down: bool, escape: bool) -> bool {
         let previous = *self;
         *self = Self::Done;
@@ -813,10 +820,10 @@ impl DragRelease {
             return false;
         }
         match (previous, capture, down) {
-            (Self::Waiting, Some(window), true) => *self = Self::Held(window),
+            (Self::Waiting, Some(window), true) => *self = Self::Held(window, None),
             (Self::Waiting, None, true) => *self = Self::Waiting,
-            (Self::Held(old), Some(window), true) if old == window => *self = previous,
-            (Self::Held(old), Some(window), false) if old == window => *self = Self::Up(window),
+            (Self::Held(old, _), Some(window), true) if old == window => *self = previous,
+            (Self::Held(old, _), Some(window), false) if old == window => *self = Self::Up(window),
             (Self::Up(old), Some(window), false) if old == window => return true,
             _ => {}
         }
@@ -903,6 +910,22 @@ pub fn ask_password(owner: Option<OwnerWindow>, prompt: &PasswordPrompt<'_>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_new_position_on_the_same_held_capture_updates_the_drop_target() {
+        let mut drag = DragRelease::default();
+        assert!(!drag.moved(10, [12, 4]));
+        assert!(!drag.sample(Some(10), true, false));
+        assert!(drag.moved(10, [12, 4]));
+        assert!(!drag.sample(Some(10), true, false));
+        assert!(!drag.moved(10, [12, 4]));
+        assert!(!drag.moved(11, [13, 4]));
+        assert!(drag.moved(10, [-40, 4]));
+        assert!(!drag.sample(Some(10), false, false));
+        assert!(!drag.moved(10, [-41, 5]));
+        assert!(drag.sample(Some(10), false, false));
+        assert!(!drag.moved(10, [-42, 6]));
+    }
 
     #[test]
     fn only_a_confirmed_release_reaches_the_same_ole_capture_once() {
