@@ -215,6 +215,8 @@ try {
             Start-Sleep -Seconds 2
             $details['contrastOn'] = [ArcForgeDesktop]::HighContrastOn()
             Save-Window $window '02-contrast'
+            # Avoid opening a submenu via an unrelated stationary pointer.
+            [ArcForgeDesktop]::MovePointer(4, 4)
             Send-Chord $app.Id 'F10'
             $null = Wait-For 'the command menu in high contrast' { Find-Named $window 'Help' }
             Save-Window $window '03-contrast-menu'
@@ -236,8 +238,10 @@ try {
             [ArcForgeDesktop]::SetHighContrast($before)
             $null = Wait-For 'the previous contrast scheme' { [ArcForgeDesktop]::HighContrastOn() -eq $before }
             $details['contrastAfter'] = [ArcForgeDesktop]::HighContrastOn()
-            $details | ConvertTo-Json -Depth 4 | Set-Content "$Output/workspace.json"
         }
+        $details['passed'] = $true
+        $details['status'] = 'passed'
+        $details | ConvertTo-Json -Depth 4 | Set-Content "$Output/workspace.json"
         $completed = $true
         return
     }
@@ -458,12 +462,20 @@ try {
     }
     if ($Scene -eq 'Clipboard') {
         . "$PSScriptRoot/windows_clipboard_files.ps1"
+        Focus-HostedArchive $window
         if (-not [ArcForgeClipboardFiles]::Clear()) { throw 'The test clipboard is busy.' }
         Send-Chord $app.Id 'Ctrl+C'
         $null = Wait-For 'the copied entry name on the clipboard' {
             (Get-Clipboard -Raw -ErrorAction SilentlyContinue) -ceq 'Agenda.txt'
         }
-        Start-Sleep -Milliseconds 1200
+        $held = [Diagnostics.Stopwatch]::StartNew()
+        while ($held.ElapsedMilliseconds -lt 1200) {
+            $active = [ArcForgeDesktop]::GetForegroundWindow()
+            if ($active -ne $window) {
+                throw "Interrupted clipboard test. Foreground changed to $([ArcForgeDesktop]::ClassOf($active))."
+            }
+            Start-Sleep -Milliseconds 60
+        }
         if (@([ArcForgeClipboardFiles]::Files()).Count -ne 0) { throw 'Copy prepared files before the window lost focus.' }
         $folder = (New-Item -ItemType Directory -Path "$Output/Inbox").FullName
         $target = Open-DeliveryFolder $folder
@@ -565,6 +577,13 @@ try {
         if ([ArcForgeDesktop]::GetForegroundWindow() -ne $window) {
             throw 'Settings opened a separate dialog.'
         }
+        # Formats resolves the default opener for each extension in the
+        # background. Replacing the General controls replays every enabled
+        # switch animation and can dismiss an open combo box.
+        Start-Sleep -Milliseconds 2200
+        $builds = @(Select-String -Path "$Output/application.log" -SimpleMatch 'arcforge: rebuilding the WinUI Settings page')
+        if ($builds.Count -ne 1) { throw "Idle Settings rendered $($builds.Count) times." }
+        $details['idleSettingsBuilds'] = $builds.Count
         Save-Window $window '06-settings'
         # A WinUI ComboBox can rebuild its accessibility peer when its page
         # gains focus. Use its visible placement followed by actual keystrokes.

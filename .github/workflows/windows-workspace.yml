@@ -71,7 +71,7 @@ jobs:
         run: |
           $failed = @()
           if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Use an isolated hosted desktop.' }
-          foreach ($scene in 'Menu', 'Start', 'Forms', 'Conflict', 'Preview', 'Drop', 'Clipboard', 'DragOut', 'Documents', 'Settings', 'Edit', 'Create', 'Contrast', 'Fallback', 'Unlock', 'LargeText', 'DarkEdit') {
+          foreach ($scene in 'Clipboard', 'DragOut', 'Menu', 'Start', 'Forms', 'Conflict', 'Preview', 'Drop', 'Documents', 'Settings', 'Edit', 'Create', 'Contrast', 'Fallback', 'Unlock', 'LargeText', 'DarkEdit') {
             Write-Host "::group::$scene"
             $accessibility = 'HKCU:\Software\Microsoft\Accessibility'
             $enlarge = $scene -eq 'LargeText'
@@ -83,10 +83,10 @@ jobs:
               if ($enlarge) { Set-ItemProperty $accessibility TextScaleFactor 150 -Type DWord }
               $env:ARCFORGE_WINUI_APPLICATION = "$env:RUNNER_TEMP/package/arcforge.exe"
               $folder = "$env:RUNNER_TEMP/workspace/scenes/$scene"
-              # Keep Explorer, clipboard and system-wide appearance checks
-              # on the regular desktop. Isolate the owned-window replays
-              # from the Windows 11 first sign-in overlays.
-              if ($scene -in 'Menu', 'Forms', 'Create', 'Conflict', 'LargeText', 'Drop') {
+              # Exercise Explorer before switching desktops. Keep the
+              # Settings and contrast checks away from the first sign-in
+              # overlays that take focus between key presses.
+              if ($scene -in 'Menu', 'Forms', 'Create', 'Conflict', 'LargeText', 'Drop', 'Contrast', 'Settings') {
                 $env:ARCFORGE_WINUI_SCENE = $scene
                 pwsh -NoLogo -NoProfile -File ./scripts/run_windows_native_desktop.ps1 -Check WinUIWorkspace -Output $folder
               } else {

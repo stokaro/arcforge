@@ -81,13 +81,22 @@ impl Settings {
         }
         let query = find.Text()?;
         if self.query == query
-            && self
-                .form
-                .as_ref()
-                .is_some_and(|old| Arc::ptr_eq(old, &form))
+            && let Some(old) = &self.form
         {
-            return Ok(());
+            if Arc::ptr_eq(old, &form) {
+                return Ok(());
+            }
+            // An answer to a user edit can restore a rejected value even
+            // when the model did not change. Only skip background updates.
+            if input.restore.get().is_none()
+                && crate::form_sync::same_settings_view(old, &form, &query)
+            {
+                self.form = Some(form);
+                return Ok(());
+            }
         }
+        #[cfg(feature = "native-capture")]
+        eprintln!("arcforge: rebuilding the WinUI Settings page");
         let category: ISelector = part(shell, "Category")?;
         if initial
             || self.form.as_ref().is_some_and(|old| {

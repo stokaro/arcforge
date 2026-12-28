@@ -525,6 +525,7 @@ struct Session {
     title: String,
     status: String,
     enabled: Vec<Command>,
+    has_document: Option<bool>,
     show_document: Option<bool>,
     showing_editor: bool,
 }
@@ -601,6 +602,7 @@ impl Session {
             title: String::new(),
             status: String::new(),
             enabled: Vec::new(),
+            has_document: None,
             show_document: None,
             showing_editor: false,
         };
@@ -734,11 +736,14 @@ impl Session {
                     .and_then(|item| item.cast::<IPropertyValue>())
                     .and_then(|s| s.GetString())
                 {
-                    input.leave_settings();
                     match label.as_str() {
+                        // Activity is a separate window. Keep the current
+                        // page and its selection when it opens and closes.
                         "Activity" => input.send(Action::Invoke(Command::Activity)),
-                        "Home" => input.home.set(true),
-                        "Archive" => input.home.set(false),
+                        "Home" | "Archive" => {
+                            input.leave_settings();
+                            input.home.set(label == "Home");
+                        }
                         _ => {}
                     }
                 }
@@ -1110,6 +1115,10 @@ impl Session {
                 list.SelectRange(&ItemIndexRange::CreateInstance(index as i32, 1)?)?;
             }
             self.input.syncing.set(false);
+        }
+        if self.has_document != Some(state.has_document) {
+            part::<IControl>(&self.shell, "Archive")?.SetIsEnabled(state.has_document)?;
+            self.has_document = Some(state.has_document);
         }
         let show = state.has_document && !self.input.home.get();
         let editing = state.rename.is_some();
