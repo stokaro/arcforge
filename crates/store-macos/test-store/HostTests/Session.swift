@@ -44,6 +44,8 @@ final class Session: XCTestCase {
         case "end":
             break
         case "clear":
+            session.resetToDefaultState()
+            session.disableDialogs = true
             session.clearTransactions()
         // Bought on another Mac, so many seconds ago.
         case "buy":

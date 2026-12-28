@@ -4681,7 +4681,12 @@ func captureAppStorePurchases() throws {
     }
     func said(_ part: String) -> Bool { levels().map(texts)?.contains { $0.contains(part) } == true }
     func shows(_ part: String, timeout: Double = 20) throws {
-        _ = try awaitState("The window does not say \(part): \(levels().map(texts) ?? [])", timeout: timeout) { said(part) ? true : nil }
+        do {
+            _ = try awaitState("The window does not say \(part)", timeout: timeout) { said(part) ? true : nil }
+        } catch {
+            // Include the final response of the test store, not the initial window.
+            throw Failure("\(error) Window after waiting: \(levels().map(texts) ?? [])")
+        }
     }
     func button(_ part: String) -> AXUIElement? {
         levels().flatMap { window in
@@ -4825,17 +4830,27 @@ func captureAppStorePurchases() throws {
     try require(!said("Thank you. You have ArcForge Ultimate."), "The window still confirms a refunded purchase")
     report["refund_arrived_while_running"] = true
 
-    // Without a network there are no prices. What was bought stays.
+    // If Pro is refunded first, a second copy of the non-consumable upgrade
+    // cannot complete the pair. The missing purchase is Pro.
+    // Exercise both orders of refunds before injecting errors into the local
+    // store. On macOS 15 a later purchase can still fail after network on.
     quit()
-    try store("network off")
+    try store("clear")
     try restart()
-    try shows("The App Store did not answer")
-    try shows("Bought")
-    try shoot("05-no-network", window: levels()!)
-    try store("network on")
-    try choose("Try Again")
-    _ = try awaitState("Try Again did not bring the prices") { button("Upgrade to ArcForge Ultimate") }
-    report["pro_kept_without_network"] = true
+    try choose("Buy ArcForge Pro")
+    try shows("Thank you. You have ArcForge Pro.")
+    try choose("Upgrade to ArcForge Ultimate")
+    try shows("Thank you. You have ArcForge Ultimate.")
+    try store("refund \(pro)")
+    try shows("You own the upgrade")
+    try require(button("Upgrade to ArcForge Ultimate") == nil, "An owned upgrade was offered again")
+    try shoot("04-pro-refunded", window: levels()!)
+    try restart()
+    try shows("You own the upgrade")
+    try require(button("Upgrade to ArcForge Ultimate") == nil, "An owned upgrade was offered after restart")
+    try choose("Buy ArcForge Pro")
+    try shows("Thank you. You have ArcForge Ultimate.")
+    report["pro_refund_kept_upgrade"] = true
 
     // A purchase on another Mac arrives, and one that a parent has to allow.
     quit()
@@ -4852,26 +4867,19 @@ func captureAppStorePurchases() throws {
     try require(!said("waits for an approval"), "The window still asks for approval after it arrived")
     report["purchase_and_approval_from_elsewhere"] = true
 
-    // If Pro is refunded first, a second copy of the non-consumable upgrade
-    // cannot complete the pair. The missing purchase is Pro.
-    // Start with purchases from this Mac, independent of the backdated
-    // transaction and Ask to Buy in the previous test.
+    // Without a network there are no prices. What was bought stays.
     quit()
     try store("clear")
+    try store("buy \(pro) 60")
+    try store("network off")
     try restart()
-    try choose("Buy ArcForge Pro")
-    try shows("Thank you. You have ArcForge Pro.")
-    try choose("Upgrade to ArcForge Ultimate")
-    try shows("Thank you. You have ArcForge Ultimate.")
-    try store("refund \(pro)")
-    try shows("You own the upgrade")
-    try require(button("Upgrade to ArcForge Ultimate") == nil, "An owned upgrade was offered again")
-    try restart()
-    try shows("You own the upgrade")
-    try require(button("Upgrade to ArcForge Ultimate") == nil, "An owned upgrade was offered after restart")
-    try choose("Buy ArcForge Pro")
-    try shows("Thank you. You have ArcForge Ultimate.")
-    report["pro_refund_kept_upgrade"] = true
+    try shows("The App Store did not answer")
+    try shows("Bought")
+    try shoot("05-no-network", window: levels()!)
+    try store("network on")
+    try choose("Try Again")
+    _ = try awaitState("Try Again did not bring the prices") { button("Upgrade to ArcForge Ultimate") }
+    report["pro_kept_without_network"] = true
 }
 
 /// Type the list "Not archives" in Settings, for
