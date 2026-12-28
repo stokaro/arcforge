@@ -80,7 +80,7 @@ cargo xtask type-capture --directory target/native-type/local-review
 
 `xtask` finds the Cargo workspace from the directory where you start it. A binary reused through a shared `CARGO_TARGET_DIR` checks the current checkout, including when you start it from a workspace subdirectory.
 
-`check` is the standard local gate: formatting, scoped skills, dependency boundaries, license notices, tested baselines, Clippy, tests, and builds. `layers`, `notices`, `skills`, and `baselines` run their respective checks alone; `layers` also checks the [license of each crate](decisions/licensing.md). `skills-sync` regenerates Claude entry points from canonical repository skills; see [skill maintenance](agent-skills.md). `baselines` validates [`release/tested-baselines.json`](../release/tested-baselines.json), the systems, desktop sessions, scales and evidence for each release target, against the target manifest and the repository files it cites, and requires the generated [tested baselines page](verification/tested-baselines.md) to match; `baselines-sync` regenerates that page after an edit. `rars-pin` checks the rars commit ArcForge pins: both manifests and lockfiles name the same commit of the `arcforge` branch of stokaro/rars, the commit is on that branch, and the [rars reference](reference/rars.md) names it and its upstream base. It fetches the branches, so it needs Git and network access and `check` does not run it. Run it after changing the pin; see [syncing with upstream](reference/rars.md#syncing-with-upstream). `forks` lists the changed copies of other crates that are behind upstream ([rules](#keeping-forks-current)); it needs network access too. `build`, `test`, and `package` use the shared Rust orchestration rather than requiring a particular shell. Target/profile options affect Cargo build/test steps, not source-only checks. Packaging always builds the release profile; supplying `--release` to `package` is optional. `library-header` writes `crates/ffi/include/arcforge.h` with cbindgen after a change to the C library; `check` fails while the header is out of date. `verify-library` builds and runs a C and a Rust program against a packaged [C library](library.md). `ci-matrix`, `verify-package`, `verify-library`, and `verify-release` share the [target manifest and release contract](release.md); see `cargo xtask --help` for their options. The target and profile can be supplied explicitly:
+`check` is the standard local gate: formatting, scoped skills, dependency boundaries, license notices, tested baselines, Clippy, tests, and builds. `layers`, `notices`, `skills`, and `baselines` run their respective checks alone; `layers` also checks the [license of each crate](decisions/licensing.md). `skills-sync` regenerates Claude entry points from canonical repository skills; see [skill maintenance](agent-skills.md). `baselines` validates [`release/tested-baselines.json`](../release/tested-baselines.json), the systems, desktop sessions, scales and evidence for each release target, against the target manifest and the repository files it cites, and requires the generated [tested baselines page](verification/tested-baselines.md) to match; `baselines-sync` regenerates that page after an edit. `rars-pin` checks the rars commit ArcForge pins: both manifests and lockfiles name the same commit of the `arcforge` branch of stokaro/rars, the commit is on that branch, and the [rars reference](reference/rars.md) names it and its upstream base. It fetches the branches, so it needs Git and network access and `check` does not run it. Run it after changing the pin; see [syncing with upstream](reference/rars.md#syncing-with-upstream). `forks` lists the changed copies of other crates that are behind upstream ([rules](#keeping-forks-current)); it needs network access too. `advisories` looks for [security notices](#security-notices) about the locked dependencies, with network access and `cargo-deny`. `build`, `test`, and `package` use the shared Rust orchestration rather than requiring a particular shell. Target/profile options affect Cargo build/test steps, not source-only checks. Packaging always builds the release profile; supplying `--release` to `package` is optional. `library-header` writes `crates/ffi/include/arcforge.h` with cbindgen after a change to the C library; `check` fails while the header is out of date. `verify-library` builds and runs a C and a Rust program against a packaged [C library](library.md). `ci-matrix`, `verify-package`, `verify-library`, and `verify-release` share the [target manifest and release contract](release.md); see `cargo xtask --help` for their options. The target and profile can be supplied explicitly:
 
 ```sh
 cargo xtask build --target x86_64-unknown-linux-gnu --release
@@ -237,6 +237,21 @@ All three were published on 2026-12-25, before the 0.2.0 crates, and
 fork version is on crates.io, `cargo xtask crates-io` says that the core and the
 CLI wait for it, so run it again after the forks are published and before the
 first crate of ArcForge.
+
+### Security notices
+
+`cargo xtask advisories` compares `Cargo.lock` with the notices of
+[RustSec](https://rustsec.org). It needs network access and `cargo-deny`
+0.22.3 (`cargo install cargo-deny --version 0.22.3 --locked`). CI runs it every
+Monday and for each change of `Cargo.lock`
+(`.github/workflows/advisories.yml`).
+
+Update the crate that a notice names. If a dependency holds the old version,
+look for a release of that dependency first. Only when there is none, add an
+exception to `deny.toml`. It needs a reason, with what the notice means for
+ArcForge, and the last day on which it counts, at most three months ahead.
+After that day the check fails until someone looked again. Say in `[bans]` who
+may still bring the old version, so that nothing else does.
 
 ### Keeping forks current
 

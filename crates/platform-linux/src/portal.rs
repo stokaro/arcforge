@@ -2,12 +2,15 @@
 //! portal's application chooser.
 
 use std::collections::HashMap;
+use std::num::NonZeroUsize;
 use std::process::Command;
+use std::time::Instant;
 
 use futures_lite::{StreamExt, stream};
-use zbus::zvariant::{OwnedValue, Value};
-use zbus::{Connection, MatchRule, Message, MessageStream, Proxy};
+use zbus::connection::Builder;
+use zbus::{Connection, MatchRule, Message, MessageStream, OwnedVariant, Proxy, Variant};
 
+use super::reconnect::Pause;
 use super::{AppearanceChange, ColorScheme};
 
 const DESTINATION: &str = "org.freedesktop.portal.Desktop";
@@ -25,8 +28,29 @@ enum SettingsSignal {
     KdeConfig(Message),
 }
 
-pub(super) async fn watch(changed: impl Fn(AppearanceChange)) -> zbus::Result<()> {
-    let connection = Connection::session().await?;
+/// Reads the settings and tells of each change, for as long as the application
+/// runs. Fails if there is no bus or no portal at the start. When the bus
+/// closes the connection later, it connects again and reads all settings anew.
+pub(super) async fn watch(
+    connect: impl Fn() -> Builder<'static>,
+    changed: impl Fn(AppearanceChange),
+) -> zbus::Result<()> {
+    let mut pause = Pause::default();
+    let mut started = Instant::now();
+    watch_until_closed(connect(), &changed).await?;
+    loop {
+        pause.wait(started.elapsed()).await;
+        started = Instant::now();
+        // The bus or the portal may need some time to come back.
+        let _ = watch_until_closed(connect(), &changed).await;
+    }
+}
+
+async fn watch_until_closed(
+    connect: Builder<'static>,
+    changed: impl Fn(AppearanceChange),
+) -> zbus::Result<()> {
+    let connection = connect.build().await?;
     let proxy = Proxy::new(&connection, DESTINATION, PATH, INTERFACE).await?;
     // Subscribe before reading, so a change in between is not lost.
     let signals = proxy.receive_signal("SettingChanged").await?;
@@ -65,8 +89,9 @@ pub(super) async fn watch(changed: impl Fn(AppearanceChange)) -> zbus::Result<()
     while let Some(signal) = signals.next().await {
         let change = match signal {
             SettingsSignal::Portal(message) => {
-                let Ok((namespace, key, value)) =
-                    message.body().deserialize::<(String, String, OwnedValue)>()
+                let Ok((namespace, key, value)) = message
+                    .body()
+                    .deserialize::<(String, String, OwnedVariant)>()
                 else {
                     continue;
                 };
@@ -102,11 +127,11 @@ fn in_kde_session() -> bool {
 async fn watch_kde_config(connection: &Connection) -> zbus::Result<MessageStream> {
     let rule = MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
-        .path("/kdeglobals")?
-        .interface("org.kde.kconfig.notify")?
-        .member("ConfigChanged")?
-        .build();
-    MessageStream::for_match_rule(rule, connection, Some(16)).await
+        .path("/kdeglobals")
+        .interface("org.kde.kconfig.notify")
+        .member("ConfigChanged")
+        .build()?;
+    MessageStream::for_match_rule(rule, connection, NonZeroUsize::new(16)).await
 }
 
 fn changes_kde_animation(message: &Message) -> bool {
@@ -152,9 +177,9 @@ fn read_kde_motion() -> Option<bool> {
 
 /// `ReadOne` is in portal version 2. Version 1 has only `Read`, which wraps
 /// the value in one more variant.
-async fn read(proxy: &Proxy<'_>, namespace: &str, key: &str) -> Option<OwnedValue> {
+async fn read(proxy: &Proxy<'_>, namespace: &str, key: &str) -> Option<OwnedVariant> {
     if let Ok(value) = proxy
-        .call::<_, _, OwnedValue>("ReadOne", &(namespace, key))
+        .call::<_, _, OwnedVariant>("ReadOne", &(namespace, key))
         .await
     {
         return Some(value);
@@ -180,7 +205,7 @@ pub(super) async fn open_file(
     const REQUEST_ROOT: &str = "/org/freedesktop/portal/desktop/request";
     const TRANSPORT_LIMIT: Duration = Duration::from_secs(5);
 
-    let connection = zbus::connection::Builder::session()?
+    let connection = Builder::session()
         .method_timeout(TRANSPORT_LIMIT)
         .build()
         .await?;
@@ -211,27 +236,25 @@ pub(super) async fn open_file(
     let sender = connection.unique_name().ok_or(zbus::Error::MissingField)?;
     let rule = MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
-        .sender(owner.as_str())?
-        .destination(sender.clone())?
-        .path_namespace(REQUEST_ROOT)?
-        .interface(REQUEST)?
-        .member("Response")?
-        .build();
-    let mut replies = MessageStream::for_match_rule(rule, &connection, Some(16)).await?;
+        .sender(owner.as_str())
+        .destination(sender.clone())
+        .path_namespace(REQUEST_ROOT)
+        .interface(REQUEST)
+        .member("Response")
+        .build()?;
+    let mut replies =
+        MessageStream::for_match_rule(rule, &connection, NonZeroUsize::new(16)).await?;
     if canceled() {
         return Ok(Canceled);
     }
 
     let nonce = std::hash::RandomState::new().hash_one(sender);
     let mut options = HashMap::new();
-    options.insert("handle_token", Value::from(format!("arcforge_{nonce:x}")));
-    options.insert("ask", Value::from(true));
-    options.insert("writable", Value::from(false));
-    let handle: zbus::zvariant::OwnedObjectPath = match portal
-        .call(
-            "OpenFile",
-            &(parent, zbus::zvariant::Fd::from(file), options),
-        )
+    options.insert("handle_token", Variant::from(format!("arcforge_{nonce:x}")));
+    options.insert("ask", Variant::from(true));
+    options.insert("writable", Variant::from(false));
+    let handle: zbus::OwnedObjectPath = match portal
+        .call("OpenFile", &(parent, zbus::Fd::from(file), options))
         .await
     {
         Ok(handle) => handle,
@@ -266,7 +289,8 @@ pub(super) async fn open_file(
                     .path()
                     .is_some_and(|path| path.as_str() == handle.as_str())
             {
-                let (code, _): (u32, HashMap<String, OwnedValue>) = message.body().deserialize()?;
+                let (code, _): (u32, HashMap<String, OwnedVariant>) =
+                    message.body().deserialize()?;
                 return Ok(code);
             }
         }
@@ -364,22 +388,22 @@ impl Appearance {
         &mut self,
         namespace: &str,
         key: &str,
-        value: &Value<'_>,
+        value: &Variant<'_>,
     ) -> Option<AppearanceChange> {
         let mut value = value;
-        while let Value::Value(inner) = value {
+        while let Variant::Variant(inner) = value {
             value = inner;
         }
         match (namespace, key, value) {
-            (APPEARANCE, COLOR_SCHEME, Value::U32(value)) => {
+            (APPEARANCE, COLOR_SCHEME, Variant::U32(value)) => {
                 return Some(AppearanceChange::ColorScheme(ColorScheme::from_portal(
                     *value,
                 )));
             }
-            (APPEARANCE, REDUCED_MOTION, Value::U32(value)) => {
+            (APPEARANCE, REDUCED_MOTION, Variant::U32(value)) => {
                 self.portal_reduced_motion = Some(*value == 1);
             }
-            (GNOME_INTERFACE, ENABLE_ANIMATIONS, Value::Bool(value)) => {
+            (GNOME_INTERFACE, ENABLE_ANIMATIONS, Variant::Bool(value)) => {
                 self.animations_disabled = !value;
             }
             _ => return None,
@@ -391,29 +415,72 @@ impl Appearance {
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
+    use std::sync::mpsc;
 
-    use zbus::Message;
-    use zbus::zvariant::Value;
+    use futures_lite::future;
+    use zbus::{Message, Variant};
+
+    use crate::small_bus::{SmallBus, method};
 
     use super::{
         APPEARANCE, Appearance, AppearanceChange, COLOR_SCHEME, ColorScheme, ENABLE_ANIMATIONS,
-        GNOME_INTERFACE, KDE_ANIMATION_FACTOR, REDUCED_MOTION, changes_kde_animation,
+        GNOME_INTERFACE, KDE_ANIMATION_FACTOR, REDUCED_MOTION, changes_kde_animation, watch,
     };
+
+    /// The settings can have changed while there was no connection.
+    #[test]
+    fn the_appearance_is_read_again_after_the_bus_closed_the_connection() {
+        let bus = SmallBus::new();
+        let connect = bus.connect();
+        let (send, changes) = mpsc::channel();
+        let (stop, stopped) = futures_channel::oneshot::channel::<()>();
+        let watcher = std::thread::spawn(move || {
+            let watching = watch(connect, move |change| send.send(change).unwrap());
+            let stopped = async { stopped.await.is_err() };
+            // It ends by itself only if it fails.
+            async_io::block_on(future::or(stopped, async { watching.await.is_ok() }))
+        });
+        for scheme in [1_u32, 2] {
+            bus.accept().serve(|client, message| {
+                if method(message).as_deref() != Some("ReadOne") {
+                    return true;
+                }
+                let (_, key): (String, String) = message.body().deserialize().unwrap();
+                let value = match key.as_str() {
+                    COLOR_SCHEME => Variant::U32(scheme),
+                    REDUCED_MOTION => Variant::U32(0),
+                    _ => Variant::Bool(true),
+                };
+                let reply = Message::method_return(&message.header());
+                client.send(&reply.build(&value).unwrap());
+                // The last setting. The bus closes the connection here.
+                key != ENABLE_ANIMATIONS
+            });
+        }
+        let mut schemes = changes.iter().filter_map(|change| match change {
+            AppearanceChange::ColorScheme(scheme) => Some(scheme),
+            AppearanceChange::ReduceMotion(_) => None,
+        });
+        assert_eq!(schemes.next(), Some(ColorScheme::PreferDark));
+        assert_eq!(schemes.next(), Some(ColorScheme::PreferLight));
+        drop(stop);
+        assert!(watcher.join().unwrap());
+    }
 
     #[test]
     fn both_portal_versions_give_the_scheme() {
         let mut appearance = Appearance::default();
         assert_eq!(
-            appearance.update(APPEARANCE, COLOR_SCHEME, &Value::U32(1)),
+            appearance.update(APPEARANCE, COLOR_SCHEME, &Variant::U32(1)),
             Some(AppearanceChange::ColorScheme(ColorScheme::PreferDark))
         );
-        let wrapped = Value::Value(Box::new(Value::U32(2)));
+        let wrapped = Variant::Variant(Box::new(Variant::U32(2)));
         assert_eq!(
             appearance.update(APPEARANCE, COLOR_SCHEME, &wrapped),
             Some(AppearanceChange::ColorScheme(ColorScheme::PreferLight))
         );
         assert_eq!(
-            appearance.update(APPEARANCE, COLOR_SCHEME, &Value::from("dark")),
+            appearance.update(APPEARANCE, COLOR_SCHEME, &Variant::from("dark")),
             None
         );
     }
@@ -423,37 +490,37 @@ mod tests {
         let mut appearance = Appearance::default();
         let reduces = Some(AppearanceChange::ReduceMotion(true));
         let animates = Some(AppearanceChange::ReduceMotion(false));
-        let wrapped = Value::Value(Box::new(Value::U32(1)));
+        let wrapped = Variant::Variant(Box::new(Variant::U32(1)));
         assert_eq!(
             appearance.update(APPEARANCE, REDUCED_MOTION, &wrapped),
             reduces
         );
         assert_eq!(
-            appearance.update(GNOME_INTERFACE, ENABLE_ANIMATIONS, &Value::Bool(true)),
+            appearance.update(GNOME_INTERFACE, ENABLE_ANIMATIONS, &Variant::Bool(true)),
             reduces
         );
         assert_eq!(
-            appearance.update(APPEARANCE, REDUCED_MOTION, &Value::U32(0)),
+            appearance.update(APPEARANCE, REDUCED_MOTION, &Variant::U32(0)),
             animates
         );
         assert_eq!(
-            appearance.update(GNOME_INTERFACE, ENABLE_ANIMATIONS, &Value::Bool(false)),
+            appearance.update(GNOME_INTERFACE, ENABLE_ANIMATIONS, &Variant::Bool(false)),
             reduces
         );
         assert_eq!(
-            appearance.update(APPEARANCE, REDUCED_MOTION, &Value::U32(7)),
+            appearance.update(APPEARANCE, REDUCED_MOTION, &Variant::U32(7)),
             reduces
         );
         assert_eq!(
-            appearance.update(APPEARANCE, REDUCED_MOTION, &Value::Bool(false)),
+            appearance.update(APPEARANCE, REDUCED_MOTION, &Variant::Bool(false)),
             None
         );
         assert_eq!(
-            appearance.update(GNOME_INTERFACE, ENABLE_ANIMATIONS, &Value::Bool(true)),
+            appearance.update(GNOME_INTERFACE, ENABLE_ANIMATIONS, &Variant::Bool(true)),
             animates
         );
         assert_eq!(
-            appearance.update(GNOME_INTERFACE, REDUCED_MOTION, &Value::U32(1)),
+            appearance.update(GNOME_INTERFACE, REDUCED_MOTION, &Variant::U32(1)),
             None
         );
     }
@@ -467,11 +534,11 @@ mod tests {
         };
         assert_eq!(appearance.motion(), AppearanceChange::ReduceMotion(true));
         assert_eq!(
-            appearance.update(GNOME_INTERFACE, ENABLE_ANIMATIONS, &Value::Bool(true)),
+            appearance.update(GNOME_INTERFACE, ENABLE_ANIMATIONS, &Variant::Bool(true)),
             Some(AppearanceChange::ReduceMotion(true))
         );
         assert_eq!(
-            appearance.update(APPEARANCE, REDUCED_MOTION, &Value::U32(0)),
+            appearance.update(APPEARANCE, REDUCED_MOTION, &Variant::U32(0)),
             Some(AppearanceChange::ReduceMotion(false))
         );
     }
@@ -484,15 +551,15 @@ mod tests {
             ..Appearance::default()
         };
         assert_eq!(
-            appearance.update(GNOME_INTERFACE, ENABLE_ANIMATIONS, &Value::Bool(false)),
+            appearance.update(GNOME_INTERFACE, ENABLE_ANIMATIONS, &Variant::Bool(false)),
             Some(AppearanceChange::ReduceMotion(false))
         );
         assert_eq!(
-            appearance.update(APPEARANCE, REDUCED_MOTION, &Value::U32(1)),
+            appearance.update(APPEARANCE, REDUCED_MOTION, &Variant::U32(1)),
             Some(AppearanceChange::ReduceMotion(true))
         );
         assert_eq!(
-            appearance.update(APPEARANCE, REDUCED_MOTION, &Value::U32(0)),
+            appearance.update(APPEARANCE, REDUCED_MOTION, &Variant::U32(0)),
             Some(AppearanceChange::ReduceMotion(false))
         );
     }
@@ -502,7 +569,6 @@ mod tests {
         let message = |group, key: &str| {
             let changes = HashMap::from([(group, vec![key.as_bytes().to_vec()])]);
             Message::signal("/kdeglobals", "org.kde.kconfig.notify", "ConfigChanged")
-                .unwrap()
                 .build(&changes)
                 .unwrap()
         };

@@ -2,6 +2,7 @@
 //!
 //! The workspace/xtask split follows ArtCraft; see THIRD_PARTY_NOTICES.md.
 
+mod advisories;
 mod baselines;
 mod cargo_env;
 mod crates_io;
@@ -36,6 +37,7 @@ Usage: cargo xtask <command> [options]
   library-header  Write crates/ffi/include/arcforge.h, the C library's header, with cbindgen
   rars-pin  Check the pinned rars commit against the stokaro/rars arcforge branch (needs Git and network)
   forks    List the changed copies of other crates that are behind upstream (needs network)
+  advisories  Check Cargo.lock against the RustSec security notices (needs cargo-deny and network)
   crates-io  Package the crates that can go to crates.io now and list what the others wait for (needs network)
   skills   Verify scoped agent skills and generated Claude entry points
   skills-sync  Update generated Claude entry points from canonical skills
@@ -182,6 +184,14 @@ fn execute() -> Result<()> {
                 add_options(&root, &mut clippy, &options)?;
                 clippy.args(["--", "-D", "warnings"]);
                 run(&mut clippy)?;
+                // As other programs build the libraries: the features of the
+                // application are not united with theirs.
+                let mut libraries = cargo(&root);
+                libraries.args(["clippy", "--locked"]);
+                libraries.args(["-p", "arcforge-sdk", "-p", library::PACKAGE]);
+                add_options(&root, &mut libraries, &options)?;
+                libraries.args(["--", "-D", "warnings"]);
+                run(&mut libraries)?;
             }
             cargo_operation(&root, "test", &options)?;
             cargo_operation(&root, "build", &options)
@@ -196,6 +206,7 @@ fn execute() -> Result<()> {
         Some("rars-pin") => rars_pin::run(&root, options.directory.as_deref()),
         Some("crates-io") => crates_io::run(&root),
         Some("forks") => forks::run(&root),
+        Some("advisories") => advisories::run(&root),
         Some("skills") => skills::check(&root),
         Some("skills-sync") => skills::sync(&root),
         Some(operation @ ("build" | "test")) => cargo_operation(&root, operation, &options),

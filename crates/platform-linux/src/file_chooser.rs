@@ -313,7 +313,7 @@ fn unreadable(error: impl std::fmt::Display) -> String {
 fn response_selection(message: &zbus::Message, formats: &ChooserFormats) -> Selection {
     match message
         .body()
-        .deserialize::<(u32, HashMap<String, zbus::zvariant::OwnedValue>)>()
+        .deserialize::<(u32, HashMap<String, zbus::OwnedVariant>)>()
     {
         Ok((code, results)) => typed_selection(code, results, formats),
         Err(error) => Err(unreadable(error)),
@@ -324,7 +324,7 @@ fn response_selection(message: &zbus::Message, formats: &ChooserFormats) -> Sele
 /// and filter; 1 is a dismissal, and GTK also reports 2 for Escape.
 fn typed_selection(
     code: u32,
-    mut results: HashMap<String, zbus::zvariant::OwnedValue>,
+    mut results: HashMap<String, zbus::OwnedVariant>,
     formats: &ChooserFormats,
 ) -> Selection {
     if code != 0 {
@@ -355,11 +355,10 @@ async fn save_typed_on_portal(
     formats: &ChooserFormats,
     parent: &str,
 ) -> zbus::Result<Selection> {
-    use std::hash::BuildHasher;
+    use std::{hash::BuildHasher, num::NonZeroUsize};
 
     use futures_lite::StreamExt;
-    use zbus::zvariant::{OwnedObjectPath, Value};
-    use zbus::{MatchRule, MessageStream, Proxy};
+    use zbus::{MatchRule, MessageStream, OwnedObjectPath, Proxy, Variant};
 
     const PATH: &str = "/org/freedesktop/portal/desktop";
     const REQUEST: &str = "org.freedesktop.portal.Request";
@@ -377,13 +376,14 @@ async fn save_typed_on_portal(
     let sender = connection.unique_name().ok_or(zbus::Error::MissingField)?;
     let rule = MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
-        .sender(owner.as_str())?
-        .destination(sender.clone())?
-        .path_namespace(REQUEST_ROOT)?
-        .interface(REQUEST)?
-        .member("Response")?
-        .build();
-    let mut replies = MessageStream::for_match_rule(rule, &connection, Some(16)).await?;
+        .sender(owner.as_str())
+        .destination(sender.clone())
+        .path_namespace(REQUEST_ROOT)
+        .interface(REQUEST)
+        .member("Response")
+        .build()?;
+    let mut replies =
+        MessageStream::for_match_rule(rule, &connection, NonZeroUsize::new(16)).await?;
 
     let filters: Vec<PortalFilter> = formats
         .formats
@@ -391,21 +391,21 @@ async fn save_typed_on_portal(
         .map(|(label, extension)| (label.clone(), vec![(0, ChooserFormats::pattern(extension))]))
         .collect();
     let nonce = std::hash::RandomState::new().hash_one(sender);
-    let mut options: HashMap<&str, Value<'_>> = HashMap::new();
-    options.insert("handle_token", Value::from(format!("arcforge_{nonce:x}")));
-    options.insert("modal", Value::from(true));
-    options.insert("current_name", Value::from(name));
+    let mut options: HashMap<&str, Variant<'_>> = HashMap::new();
+    options.insert("handle_token", Variant::from(format!("arcforge_{nonce:x}")));
+    options.insert("modal", Variant::from(true));
+    options.insert("current_name", Variant::from(name));
     if let Some(directory) = &request.directory {
         // A byte string with its terminating NUL, as the portal expects.
         let mut folder = directory.as_os_str().as_bytes().to_vec();
         folder.push(0);
-        options.insert("current_folder", Value::from(folder));
+        options.insert("current_folder", Variant::from(folder));
     }
     options.insert(
         "current_filter",
-        Value::from(filters[formats.selected].clone()),
+        Variant::from(filters[formats.selected].clone()),
     );
-    options.insert("filters", Value::from(filters));
+    options.insert("filters", Variant::from(filters));
     let handle: OwnedObjectPath = portal
         .call("SaveFile", &(parent, request.title.as_str(), options))
         .await?;
@@ -846,13 +846,11 @@ mod tests {
         );
     }
 
-    fn owned(value: zbus::zvariant::Value<'_>) -> zbus::zvariant::OwnedValue {
-        zbus::zvariant::OwnedValue::try_from(value).unwrap()
+    fn owned(value: zbus::Variant<'_>) -> zbus::OwnedVariant {
+        zbus::OwnedVariant::try_from(value).unwrap()
     }
 
-    fn answer(
-        entries: Vec<(&str, zbus::zvariant::OwnedValue)>,
-    ) -> HashMap<String, zbus::zvariant::OwnedValue> {
+    fn answer(entries: Vec<(&str, zbus::OwnedVariant)>) -> HashMap<String, zbus::OwnedVariant> {
         entries
             .into_iter()
             .map(|(key, value)| (key.to_owned(), value))
@@ -864,11 +862,11 @@ mod tests {
     /// dialog (#549). It is now this request's failure.
     #[test]
     fn a_portal_answer_that_cannot_be_read_never_opens_a_second_dialog() {
-        use zbus::zvariant::Value;
+        use zbus::Variant;
 
         let formats = archive_types(0);
         let uris = |uris: &[&str]| {
-            owned(Value::from(
+            owned(Variant::from(
                 uris.iter().map(|uri| (*uri).to_owned()).collect::<Vec<_>>(),
             ))
         };
@@ -884,10 +882,10 @@ mod tests {
         assert_eq!(typed_selection(1, HashMap::new(), &formats), Ok(None));
         assert_eq!(typed_selection(2, HashMap::new(), &formats), Ok(None));
         for broken in [
-            answer(vec![("uris", owned(Value::from(7u32)))]),
+            answer(vec![("uris", owned(Variant::from(7u32)))]),
             answer(vec![
                 ("uris", uris(&["file:///tmp/Notes.7z"])),
-                ("current_filter", owned(Value::from("ZIP archive"))),
+                ("current_filter", owned(Variant::from("ZIP archive"))),
             ]),
             answer(vec![("uris", uris(&["https://example.com/Notes.7z"]))]),
         ] {
@@ -904,7 +902,6 @@ mod tests {
             "org.freedesktop.portal.Request",
             "Response",
         )
-        .unwrap()
         .build(&("not a response",))
         .unwrap();
         let selection = response_selection(&message, &formats);
@@ -914,8 +911,7 @@ mod tests {
             "org.freedesktop.portal.Request",
             "Response",
         )
-        .unwrap()
-        .build(&(1u32, HashMap::<String, zbus::zvariant::OwnedValue>::new()))
+        .build(&(1u32, HashMap::<String, zbus::OwnedVariant>::new()))
         .unwrap();
         assert_eq!(response_selection(&message, &formats), Ok(None));
     }

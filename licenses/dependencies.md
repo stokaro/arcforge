@@ -6695,7 +6695,7 @@ SOFTWARE.
 
 ## 168. MIT License (MIT)
 
-Applies to: `ashpd@0.13.13`, `rfd@0.18.0`.
+Applies to: `ashpd@0.14.3`, `rfd@0.18.0`.
 
 ````text
 MIT License

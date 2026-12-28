@@ -1,0 +1,26 @@
+# The security notices of RustSec for the locked dependencies of ArcForge.
+# `cargo xtask advisories` reads this file and runs cargo-deny with it; CI does
+# so each week and for each change of Cargo.lock. See docs/development.md.
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+# A crate without a maintainer is no danger by itself. Tell of our own ones.
+unmaintained = "workspace"
+unsound = "all"
+yanked = "warn"
+# Each exception says why ArcForge can live with the notice, after the day on
+# which it ends. After that day the check fails until someone looked again.
+ignore = [
+    { id = "RUSTSEC-2026-0724", reason = "2027-03-01: accesskit_unix and atspi have no release with zbus 6 (AccessKit/accesskit#881, odilia-app/atspi#391). A program of the same session can cut screen readers off from ArcForge until it starts again. No file is in danger." },
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "allow"
+deny = [
+    # The exception above is for these crates only.
+    { crate = "zbus@5", wrappers = ["accesskit_unix", "atspi-common", "atspi-proxies"] },
+]

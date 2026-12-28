@@ -75,11 +75,6 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     for library in delivery.libraries() {
         build.args(["-p", library.package]);
     }
-    // The C library of #397, compiled with the bundle so that it is the
-    // same variant and reports the same capabilities.
-    if delivery.library_stem().is_some() {
-        build.args(["-p", crate::library::PACKAGE]);
-    }
     if target.contains("apple") {
         if delivery.variant.has_quick_look_extension() {
             build.args(["-p", quicklook::PACKAGE]);
@@ -101,6 +96,21 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         .variant
         .configure(root, Some(&target), &mut build)?;
     crate::run(&mut build)?;
+    // The C library of #397, in the same variant, so that it reports the same
+    // capabilities. One build unites the features of all its packages, and
+    // the library must not have those of the desktop, such as D-Bus (#1166).
+    if delivery.library_stem().is_some() {
+        let mut library = crate::cargo(root);
+        library.args(["build", "--locked", "--release", "--target", &target]);
+        library.args(["-p", crate::library::PACKAGE]);
+        if target.contains("apple") {
+            library.env("MACOSX_DEPLOYMENT_TARGET", delivery.minimum_macos()?);
+        }
+        delivery
+            .variant
+            .configure(root, Some(&target), &mut library)?;
+        crate::run(&mut library)?;
+    }
     for helper in delivery.helpers().iter().filter(|helper| helper.alone) {
         let architecture = helper.build_target(&target);
         let mut alone = crate::cargo(root);

@@ -26,7 +26,7 @@ async-io.workspace = true
 futures-lite.workspace = true
 futures-channel = "=0.3.34"
 percent-encoding = "=2.3.2"
-zbus.workspace = true
+zbus = { workspace = true, features = ["service"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 arcforge-platform-fs.workspace = true

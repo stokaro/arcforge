@@ -65,6 +65,11 @@ archive.extract("photos", &ExtractOptions::default(), &job)?;
 
 `cargo doc -p arcforge-sdk --open` shows the whole API.
 
+The SDK and the C library need no desktop session. The credential store of the
+system, which the application and `afc` use for remembered passwords, is the
+feature `password-store` of `arcforge-core`. It is off here, and on Linux only
+it brings a D-Bus client. A program gives a password with each call.
+
 ## C
 
 A library package holds `include/arcforge.h` and the libraries for one target:

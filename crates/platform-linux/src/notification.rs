@@ -5,8 +5,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use zbus::fdo::DBusProxy;
-use zbus::zvariant::Value;
-use zbus::{Connection, Proxy};
+use zbus::{Connection, Proxy, Variant};
 
 const SERVICE: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
@@ -36,7 +35,7 @@ pub fn notify(title: &str, body: &str) -> Result<(), String> {
 }
 
 async fn connect() -> zbus::Result<Connection> {
-    zbus::connection::Builder::session()?
+    zbus::connection::Builder::session()
         .method_timeout(ANSWER)
         .build()
         .await
@@ -62,7 +61,7 @@ async fn send(title: &str, body: &str) -> zbus::Result<()> {
     } else {
         body.to_owned()
     };
-    let hints = HashMap::from([("desktop-entry", Value::from(DESKTOP_ENTRY))]);
+    let hints = HashMap::from([("desktop-entry", Variant::from(DESKTOP_ENTRY))]);
     let no_actions: [&str; 0] = [];
     // Replaces no other one, and stays as long as the desktop decides.
     let (replaces, stays) = (0_u32, -1_i32);

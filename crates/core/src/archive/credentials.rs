@@ -45,9 +45,11 @@ pub enum StoreKind {
 }
 
 impl StoreKind {
-    /// The store of the system ArcForge was built for.
+    /// The store that [`system_store`] uses in this build, if it has one.
     pub fn of_this_system() -> Option<Self> {
-        if cfg!(target_os = "macos") {
+        if !cfg!(feature = "password-store") {
+            None
+        } else if cfg!(target_os = "macos") {
             Some(Self::Keychain)
         } else if cfg!(windows) {
             Some(Self::CredentialManager)
@@ -288,8 +290,9 @@ impl fmt::Debug for RememberedPasswords {
 /// The operating system's store for ArcForge's items: the login keychain
 /// on macOS, Credential Manager on Windows, the Secret Service on Linux.
 /// The native calls are in `arcforge-platform-fs`, as the filesystem's
-/// are. `None` on a system without one; on Linux a missing Secret Service
-/// shows only when a call answers [`StoreError::Unavailable`].
+/// are. `None` on a system without one, and in a build without the feature
+/// `password-store`; on Linux a missing Secret Service shows only when a call
+/// answers [`StoreError::Unavailable`].
 pub fn system_store() -> Option<RememberedPasswords> {
     if !BuildVariant::CURRENT.has(EditionFeature::Passwords) {
         return None;
@@ -297,7 +300,6 @@ pub fn system_store() -> Option<RememberedPasswords> {
     system_store_for(SERVICE)
 }
 
-#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 fn system_store_for(service: &str) -> Option<RememberedPasswords> {
     use arcforge_platform_fs::{NativeCredentials, NativeKind};
     let native = NativeCredentials::new(service, ITEM_LABEL)?;
@@ -312,19 +314,12 @@ fn system_store_for(service: &str) -> Option<RememberedPasswords> {
     })))
 }
 
-#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
-fn system_store_for(_service: &str) -> Option<RememberedPasswords> {
-    None
-}
-
 /// [`SecretStore`] over `arcforge-platform-fs`.
-#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 struct SystemStore {
     native: arcforge_platform_fs::NativeCredentials,
     kind: StoreKind,
 }
 
-#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 impl From<arcforge_platform_fs::StoreFailure> for StoreError {
     fn from(failure: arcforge_platform_fs::StoreFailure) -> Self {
         use arcforge_platform_fs::StoreFailure;
@@ -336,7 +331,6 @@ impl From<arcforge_platform_fs::StoreFailure> for StoreError {
     }
 }
 
-#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 impl SecretStore for SystemStore {
     fn kind(&self) -> StoreKind {
         self.kind

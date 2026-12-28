@@ -246,11 +246,67 @@ fn check(graph: &Graph) -> BTreeSet<String> {
     violations
 }
 
+/// What other programs build from this repository: a package and its
+/// arguments for Cargo.
+const LIBRARIES: [(&str, &[&str]); 4] = [
+    ("arcforge-core", &[]),
+    ("arcforge-sdk", &[]),
+    ("arcforge-ffi", &[]),
+    ("arcforge-cli", &["--no-default-features"]),
+];
+
+/// Clients of the services of a desktop session, and the runtime they bring.
+fn is_desktop_service(name: &str) -> bool {
+    matches!(name, "zbus" | "zvariant" | "async-io" | "ashpd" | "atspi")
+}
+
+/// The desktop services in the output of `cargo tree --prefix none`.
+fn desktop_services(tree: &str) -> BTreeSet<&str> {
+    tree.lines()
+        .filter_map(|line| line.split_whitespace().next())
+        .filter(|name| is_desktop_service(name))
+        .collect()
+}
+
+/// The libraries leave the services of the desktop to the program that uses
+/// them (#1166). Cargo metadata unites the features of the whole workspace,
+/// and the application turns these on. So each library is asked for alone, as
+/// another program gets it.
+fn check_libraries(root: &Path) -> Result<BTreeSet<String>> {
+    let mut violations = BTreeSet::new();
+    for (package, arguments) in LIBRARIES {
+        let mut command = crate::cargo(root);
+        command.args(["tree", "--locked", "--package", package]);
+        command.args(["--target", "all", "--edges", "normal,build"]);
+        command.args(["--prefix", "none", "--format", "{p}"]);
+        let output = command.args(arguments).output()?;
+        if !output.status.success() {
+            let error = String::from_utf8_lossy(&output.stderr);
+            return Err(format!("cargo tree of {package} failed: {error}").into());
+        }
+        let tree = String::from_utf8(output.stdout)?;
+        if !tree.starts_with(package) {
+            return Err(format!("cargo tree omitted {package}").into());
+        }
+        for service in desktop_services(&tree) {
+            violations.insert(format!(
+                "{package}: depends on {service}, which only the desktop needs; \
+                 cargo tree -p {package} -i {service} --target all shows the way"
+            ));
+        }
+    }
+    Ok(violations)
+}
+
 pub fn run(root: &Path) -> Result<()> {
     let graph = parse(&crate::metadata(root, true)?)?;
-    let violations = check(&graph);
+    let mut violations = check(&graph);
+    violations.extend(check_libraries(root)?);
     if violations.is_empty() {
-        println!("Dependency layers pass; archive core and CLI have no GUI dependency paths.");
+        println!(
+            "Dependency layers pass; archive core and CLI have no GUI dependency paths, \
+             and the libraries need no desktop session."
+        );
         Ok(())
     } else {
         Err(violations.into_iter().collect::<Vec<_>>().join("\n").into())
@@ -380,6 +436,17 @@ mod tests {
                 .iter()
                 .any(|message| message.contains("lower layer"))
         );
+    }
+
+    #[test]
+    fn a_client_of_the_desktop_session_is_found_in_a_dependency_tree() {
+        let tree = "arcforge-sdk v0.4.0-dev (/work/crates/sdk)\n\
+                    arcforge-core v0.4.0-dev (/work/crates/core)\n\
+                    zbus v6.9.0\nasync-io v2.6.0\nzbus v6.9.0 (*)\n\
+                    async-io-mini v0.1.0\nserde v1.0.0\n\n";
+        let found: Vec<_> = desktop_services(tree).into_iter().collect();
+        assert_eq!(found, ["async-io", "zbus"]);
+        assert!(desktop_services("arcforge-sdk v0.4.0-dev\nserde v1.0.0\n").is_empty());
     }
 
     #[test]

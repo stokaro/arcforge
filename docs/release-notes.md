@@ -224,6 +224,7 @@ No version has been released yet. Development bundles contain the following.
 - On Windows and X11 a new window fits between the taskbar and the panels of its display, with its title bar. On a laptop with 1366 × 768 or 1280 × 720 points the status bar with the progress and the results was hidden (#974).
 - On Linux, file managers offer ArcForge for RAR, CAB, WIM, LHA, CPIO, XAR, single compressed files such as `.gz` and `.zst`, DEB and RPM packages and ISO and DMG images, and not only for ZIP, 7z and TAR. RAR archives have **Extract with ArcForge** and **Test with ArcForge** in Dolphin, File Explorer and Finder's Services menu too. The default programs stay as they are (#972).
 - On Linux, ArcForge's own questions, password prompts and file chooser close when ArcForge ends, also after a crash. They stayed on the screen, and their buttons did nothing. A window of KDialog or Zenity, which ArcForge uses where its own is not installed, still stays (#975).
+- On Linux, another program of the session can no longer cut ArcForge off from the file chooser, notifications, the password store and the settings of the desktop with a single message (#1166, RUSTSEC-2026-0724). When the session bus was started again, ArcForge follows the light or dark style and opens files from the file manager again. The connection for screen readers waits for a release of the libraries behind it.
 - View > Appearance follows the system or stays light or dark, and the choice is kept between launches.
 - ArcForge reopens as it was left: Favorites and the Inspector shown or hidden, Outline or List, and the window's size (and place on macOS).
 - The macOS toolbar can be customized with the standard sheet and shown as icons, icons and text, or text only. View > Hide Toolbar hides it.
@@ -250,6 +251,7 @@ No version has been released yet. Development bundles contain the following.
 - `arcforge-core` takes later compatible versions of the libraries it uses. Version 0.1.0 asked for exact ones, so a program that needed a newer version of one of them could not be built with it (#992).
 - An extraction gives new names to entries whose names the folder cannot hold, and `ExtractSummary::changed_names` lists each with the path in the archive. `ExtractOptions::with_strict_names` fails instead, before anything is written. The C library reports each new name as a warning of the job (#990, #1059).
 - `FilenameEncoding` in `arcforge-core` has 13 more values (#1093), `CreateCompression` has bzip2 and LZMA (#1121), `CreatePhase` has `Splitting` and `Opening` (#1125), and `ArchiveError` has `EncoderMemoryNeeded` (#1121). A program that matches all of them without a wildcard has to be changed for this version.
+- `arcforge-sdk`, `libarcforge` and `arcforge-core` no longer bring a D-Bus client on Linux (#1166). Only the application and `afc` use the credential store of the system; it is the feature `password-store` of `arcforge-core`.
 
 ### Command line
 

@@ -14,6 +14,9 @@ tar = "0.4"
 zip.workspace = true
 sha2.workspace = true
 roxmltree = "=0.21.2"
+# Already in the lockfile through cbindgen; reads deny.toml.
+toml = { version = "0.9.12", default-features = false, features = ["parse", "serde", "std"] }
+jiff.workspace = true
 # Already in the lockfile through image; reads capture pixels.
 png = { version = "=0.18.1", default-features = false }
 # Writes the C header of crates/ffi (#397); `check` compares it with the

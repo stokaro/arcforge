@@ -16,6 +16,10 @@ Extraction streams to disk and checks each file's checksum. An edit writes
 a new archive and checks it before it replaces anything, so a failed or
 canceled edit leaves the source as it was.
 
+The feature `password-store` keeps archive passwords in the credential store
+of the system: the login keychain, Credential Manager or, on Linux, a Secret
+Service, for which it brings a D-Bus client. It is off by default.
+
 The API serves ArcForge's own programs and may change in any 0.x release.
 
 ## License

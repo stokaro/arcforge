@@ -18,7 +18,7 @@ native-capture = ["arcforge-ui-egui/native-capture", "arcforge-platform-macos/na
 winui = ["arcforge-platform-windows/winui", "dep:winit"]
 
 [dependencies]
-arcforge-core.workspace = true
+arcforge-core = { workspace = true, features = ["password-store"] }
 arcforge-form.workspace = true
 # The Trash for the actions after an archive operation.
 arcforge-platform-fs.workspace = true
