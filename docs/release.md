@@ -52,7 +52,7 @@ cargo xtask verify-package --target x86_64-unknown-linux-gnu
 
 Packaging always uses the release profile. Each archive has one root directory named `arcforge-{version}-{target}`. Direct packages contain the GUI and CLI in the manifest's locations (Windows archives also carry the Explorer preview handler `arcforge_preview.dll` beside them, unregistered there, checked for its PE machine and COM exports, and `arcforge-sfx.exe`, the console program ArcForge copies into each [self-extracting 7z](sevenz.md#self-extracting-archives-for-windows) it creates. The Arm64 package also includes `arcforge-sfx-x64.exe` from the `x86_64-pc-windows-msvc` target. Install the Rust standard library for that target and the x64 MSVC tools on the Arm64 builder. The packager builds each extraction program in its own Cargo invocation to isolate its features and checks its PE machine, console subsystem and static runtime; the release check runs it bare and expects it to refuse with exit code 2), development documentation, licenses, dependency inventory, and `BUILD-INFO.json`. That metadata records the product, the [build variant and intended distribution channel](decisions/build-variants.md#what-keeps-the-variants-apart), the version, target, source commit, dirty-tree state, and target-manifest hash. The macOS application bundle retains its notices when moved away from the surrounding directory.
 
-For macOS, select Xcode 26 or newer before packaging. The macOS CI jobs select Xcode 26.3 on GitHub's macOS 15 Apple silicon runner. The x86_64 job runs there too: it cross-compiles with the Apple silicon Rust toolchain and runs its x86_64 tests, packaged executables, native command verification and captures under Rosetta 2. Its native evidence records the Apple silicon host and `"translation": "rosetta-2"`; the release gate accepts that pair only for x86_64 macOS. The tests do not run on Intel hardware: the Intel runners had reached the job's 90-minute limit, an x86_64 toolchain under Rosetta was slower still, and Intel Macs are near the end of macOS support. The packaged x86_64 code does run on an Intel Mac, on main, in the check of the [universal bundle](#universal-macos-bundle). The packaged GUI's Mach-O header must record a macOS SDK version of at least 26, so AppKit can draw its current toolbar on supported systems. The deployment target is independent of the linked SDK: the packager builds with `MACOSX_DEPLOYMENT_TARGET` set to the manifest's `minimum_macos`, 11.0, and the packager and the release gate require every macOS executable, the Quick Look extension's included, to record exactly that version (the Shortcuts extension, which needs macOS 15, records 15.0 instead; see [Shortcuts actions](#shortcuts-actions)) and to load only libraries from macOS's own locations (`/usr/lib`, `/System/Library`). Both Info.plist files publish it as `LSMinimumSystemVersion`. The [disk image decision](decisions/macos-dmg.md#minimum-macos) records why 11.0 is the real minimum. [Apple's AppKit toolbar guidance](https://developer.apple.com/videos/play/wwdc2025/310/)
+For macOS, select Xcode 26 or newer before packaging. The macOS CI jobs select Xcode 26.3 on GitHub's macOS 15 Apple silicon runner. The x86_64 job runs there too: it cross-compiles with the Apple silicon Rust toolchain and runs its x86_64 tests, packaged executables, native command verification and captures under Rosetta 2. Its native evidence records the Apple silicon host and `"translation": "rosetta-2"`; the release gate accepts that pair only for x86_64 macOS. The tests do not run on Intel hardware: the Intel runners had reached the job's 90-minute limit, an x86_64 toolchain under Rosetta was slower still, and Intel Macs are near the end of macOS support. The packaged x86_64 code does run on an Intel Mac, on main, in the check of the [universal bundle](#universal-macos-bundle). The packaged GUI's Mach-O header must record a macOS SDK version of at least 26, so AppKit can draw its current toolbar on supported systems. The deployment target is independent of the linked SDK. The packager sets `MACOSX_DEPLOYMENT_TARGET` to the product minimum. The packager and release gate check the minimum of each executable, including the Quick Look extension, and restrict load paths to the system locations `/usr/lib` and `/System/Library`. Both Info.plist files publish the minimum as `LSMinimumSystemVersion`. The default is 11.0 on both architectures. [ArcForge with StoreKit](#app-store-variant) uses 12.0. The optional [Shortcuts extension](#shortcuts-actions) in direct builds requires 15.0. The [disk image decision](decisions/macos-dmg.md#minimum-macos) records why 11.0 is the real minimum. [Apple's AppKit toolbar guidance](https://developer.apple.com/videos/play/wwdc2025/310/)
 
 ### Application identity
 
@@ -67,7 +67,7 @@ macOS bundle ID.
 
 | Platform | Starting point for the published builds |
 | --- | --- |
-| macOS | [macOS 11](decisions/macos-dmg.md#minimum-macos) on Intel or Apple silicon. The [Shortcuts extension](#shortcuts-actions) requires macOS 15. The app from the Mac App Store needs macOS 12, because [its purchases](../crates/store-macos/README.md) do. |
+| macOS | [macOS 11](decisions/macos-dmg.md#minimum-macos) on Intel or Apple silicon. The [Shortcuts extension](#shortcuts-actions) requires macOS 15. Only ArcForge with [StoreKit purchases](../crates/store-macos/README.md) needs macOS 12. ArcForge Unpacker still supports macOS 11. |
 | Windows | [Windows 10 version 1809](#windows-installer) or later on x64 or ARM64. The Windows compatibility shell needs OpenGL 2.0. |
 | Linux | Use glibc 2.39 or later and libgcc on x86-64 or ARM64 for the portable builds. The desktop also needs X11 or Wayland, a graphics driver, GTK 4 and libadwaita for the helper. See [file panels](development.md#linux-native-file-panels-at-runtime) and [tested desktop sessions](verification/desktop-feasibility.md) for GNOME, Plasma and Openbox. |
 
@@ -340,7 +340,13 @@ differs from the macOS bundle described here in this:
 CI packages and checks it in **App Store variant macOS ARM64** on main and
 pull requests labeled `ci-screenshots`. The native replay jobs each start
 from that verified package, with a separate Finder session and sandbox
-container for TextEdit, Open Recent, and Quick Look. Store distribution
+container for TextEdit, Open Recent, and Quick Look. The purchase replay runs
+on macOS 15 and 27 against the [Xcode test store](../crates/store-macos/test-store).
+It checks the trial deadline, both refund orders, Ask to Buy, a purchase
+on another device and offline startup with and without a purchase. It
+also requires one direct Ultimate transaction both before and after
+Restore Purchases. The [account checks](../appstore/review-notes.md)
+cover the separate sandbox and TestFlight requirements. Store distribution
 signing, packaging, and upload are tracked in #636.
 
 #### Universal App Store development candidates
@@ -1478,7 +1484,8 @@ any host. The minimum macOS and the system libraries are checked for each
 slice, and the signed entitlements of the extension too: `codesign --verify`
 covers all slices, but `codesign --display` shows one unless it is told which.
 
-Both architectures have the minimum 11.0, so `LSMinimumSystemVersion`
+Both architectures share a product minimum (12.0 for ArcForge with
+purchases, 11.0 for the other variants), so `LSMinimumSystemVersion`
 states it for the whole bundle. The manifest is refused if the two rows
 ever differ: the bundle would then need
 `LSMinimumSystemVersionByArchitecture`, which the packager does not write.

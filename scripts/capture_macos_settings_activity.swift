@@ -4888,6 +4888,26 @@ func captureAppStorePurchases() throws {
     try shows("Thank you. You have ArcForge Ultimate.")
     report["pro_refund_kept_upgrade"] = true
 
+    // A direct Ultimate purchase and a Pro upgrade use different products.
+    // Ask the Xcode store to count transactions before and after restoring.
+    quit()
+    try store("clear")
+    try restart()
+    _ = try awaitState("The direct Ultimate price did not appear", timeout: 30) { button("Buy ArcForge Ultimate") }
+    try require(button("Upgrade to ArcForge Ultimate") == nil, "A new account was offered the Pro upgrade")
+    try choose("Buy ArcForge Ultimate")
+    try shows("Thank you. You have ArcForge Ultimate.")
+    try store("only com.stokaro.arcforge.ultimate")
+    try restart()
+    try shows("Bought")
+    try choose("Restore Purchases")
+    try shows("Your purchases are restored.", timeout: 45)
+    try require(button("Buy ArcForge") == nil && button("Upgrade to ArcForge Ultimate") == nil
+                && button("Start 14-day Trial") == nil, "A purchase was offered to the Ultimate owner")
+    try store("only com.stokaro.arcforge.ultimate")
+    try shoot("04-ultimate-restored", window: levels()!)
+    report["restored_direct_ultimate"] = true
+
     // A purchase on another Mac arrives, and one that a parent has to allow.
     quit()
     try store("clear")
@@ -4902,6 +4922,19 @@ func captureAppStorePurchases() throws {
     try store("approval off")
     try require(!said("waits for an approval"), "The window still asks for approval after it arrived")
     report["purchase_and_approval_from_elsewhere"] = true
+
+    // On first use without a connection, explain the missing prices without
+    // starting a trial or offering any purchase.
+    quit()
+    try store("clear")
+    try store("network off")
+    try restart()
+    try shows("The App Store did not answer")
+    try require(!said("Bought") && button("Buy ArcForge") == nil && button("Start 14-day Trial") == nil,
+                "The offline account without purchases has an offer or a purchased level")
+    try shoot("05-first-use-offline", window: levels()!)
+    report["first_use_without_network"] = true
+    try store("network on")
 
     // Without a network there are no prices. What was bought stays.
     quit()

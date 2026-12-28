@@ -51,6 +51,13 @@ final class Session: XCTestCase {
         case "buy":
             let date = Date(timeIntervalSinceNow: -(try XCTUnwrap(Double(words[2]))))
             try await session.buyProduct(identifier: words[1], options: [.purchaseDate(date)])
+        case "only":
+            let products = session.allTransactions().map { $0.productIdentifier }
+            guard products == [words[1]] else {
+                throw NSError(domain: "StoreSession", code: 1, userInfo: [
+                    NSLocalizedDescriptionKey: "Expected only \(words[1]), found \(products)"
+                ])
+            }
         case "refund":
             try session.refundTransaction(identifier: transaction(words[1]).identifier)
         case "approval":

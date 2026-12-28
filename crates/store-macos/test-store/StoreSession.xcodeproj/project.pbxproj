@@ -27,7 +27,7 @@
 			PRODUCT_NAME = HostTests; PRODUCT_BUNDLE_IDENTIFIER = com.stokaro.arcforge.tests; GENERATE_INFOPLIST_FILE = YES;
 			TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Host.app/Contents/MacOS/Host"; BUNDLE_LOADER = "$(TEST_HOST)"; }; };
 		A00000000000000000000042 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {
-			SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 15.0; SWIFT_VERSION = 5.0; CODE_SIGN_STYLE = Manual; CODE_SIGN_IDENTITY = "-"; ONLY_ACTIVE_ARCH = YES; }; };
+			SDKROOT = macosx; ALWAYS_SEARCH_USER_PATHS = NO; MACOSX_DEPLOYMENT_TARGET = 15.0; SWIFT_VERSION = 5.0; CODE_SIGN_STYLE = Manual; CODE_SIGN_IDENTITY = "-"; ONLY_ACTIVE_ARCH = YES; }; };
 		A00000000000000000000050 = {isa = PBXProject; buildConfigurationList = A00000000000000000000032; compatibilityVersion = "Xcode 16.0"; developmentRegion = en; knownRegions = (en, Base); mainGroup = A00000000000000000000005; productRefGroup = A00000000000000000000006; projectDirPath = ""; projectRoot = ""; targets = (A00000000000000000000020, A00000000000000000000021); };
 	};
 	rootObject = A00000000000000000000050;

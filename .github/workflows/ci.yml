@@ -1471,7 +1471,8 @@ jobs:
           python3 -B scripts/check_macos_store_purchases.py --app "$ARCFORGE_MAS_CI_APP" --output "$output"
           jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
             and .return_after_try_free_starts_the_trial and .trial_ended_while_running and .refund_arrived_while_running and .pro_kept_without_network
-            and .purchase_and_approval_from_elsewhere and .pro_refund_kept_upgrade and .failures == []' "$output/report.json"
+            and .purchase_and_approval_from_elsewhere and .pro_refund_kept_upgrade
+            and .restored_direct_ultimate and .first_use_without_network and .failures == []' "$output/report.json"
       - name: Upload the transfer report and frames without the fixture directories
         if: always() && !cancelled() && matrix.scene == 'transfer'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
