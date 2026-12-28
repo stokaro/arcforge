@@ -48,6 +48,11 @@ Both listing files are preparation documents, not App Store Connect API payloads
 still needed. Russian store copy does not claim that the application's interface
 is translated into Russian.
 
+The existing English App Store title is **ArcForge: Archive Manager**
+(Apple ID `6844269021`). The installed app remains **ArcForge.app**.
+The candidate job compares the bundle with `bundle_name`. Localized names
+belong to the store page. The second product is **ArcForge Unpacker**.
+
 The ArcForge Mac App Store bundle ID is `com.stokaro.arcforge`; the Apple team is
 `G663WAP3L2`, as recorded in [the release contract](../docs/release.md#application-identity).
 The separate free product's bundle ID is

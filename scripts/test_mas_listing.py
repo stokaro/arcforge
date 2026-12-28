@@ -19,6 +19,7 @@ class ListingTests(unittest.TestCase):
             listing = self.read_listing(filename)
             with self.subTest(listing=filename):
                 self.assertEqual(listing["bundle_id"], bundle_id)
+                self.assertEqual(listing["bundle_name"], name)
                 self.assertEqual(listing["seller"], "V-Media s.r.o.")
                 self.assertEqual(listing["brand"], "Stokaro")
                 self.assertEqual(listing["primary_locale"], "en-US")
@@ -28,7 +29,8 @@ class ListingTests(unittest.TestCase):
                 self.assertIn(listing["primary_locale"], listing["localizations"])
                 for locale, fields in listing["localizations"].items():
                     with self.subTest(locale=locale):
-                        self.assertEqual(fields["name"], name)
+                        store_name = "ArcForge: Archive Manager" if (filename, locale) == ("listing.json", "en-US") else name
+                        self.assertEqual(fields["name"], store_name)
 
     def test_localized_copy_fits_store_field_limits(self):
         for filename, _, _ in PRODUCTS:

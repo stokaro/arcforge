@@ -89,19 +89,10 @@ or own it.
 
 ### 5. The app in App Store Connect
 
-1. Choose **Apps**. If ArcForge is there already, keep it, with its name and SKU.
-2. If it is missing, click **+** and **New App**, and fill in:
-
-| Field | Value |
-| --- | --- |
-| Platforms | macOS |
-| Name | ArcForge |
-| Primary Language | English (U.S.) |
-| Bundle ID | `com.stokaro.arcforge` |
-| SKU | Your own private name for it, for example with letters and numbers |
-| User Access | Full Access |
-
-A name can be taken by another company. If Apple says so, stop and tell us.
+In **Apps**, open **ArcForge: Archive Manager** (Apple ID `6844269021`).
+Keep its SKU. Check that the selected macOS version belongs to
+`com.stokaro.arcforge`. The app appears as **ArcForge** in Finder.
+Use the separate **ArcForge Unpacker** record for the second product.
 
 ### 6. Two certificates
 
@@ -276,7 +267,7 @@ nothing. Contracts, certificates and the key for uploads are the same. What it
 needs of its own:
 
 1. Step 4 with `ArcForge Unpacker` and `com.stokaro.arcforge.unpacker`.
-2. Step 5 with the name ArcForge Unpacker, this bundle ID and another SKU.
+2. Open the existing **ArcForge Unpacker** record with this bundle ID and its own SKU.
 3. Step 7 with this App ID and the name `ArcForge Unpacker Mac App Store`. The
    profile goes into the secret `MAS_FREE_PROVISIONING_PROFILE`.
 4. After ArcForge is available, check that the link in the packaged Unpacker

@@ -120,13 +120,13 @@ jobs:
           test "${#bundles[@]}" -eq 1
           archive="${bundles[0]}"
           root="$(basename "$archive" .zip)"
-          name="$(jq -er '.localizations[.primary_locale].name' "$listing")"
+          name="$(jq -er '.bundle_name' "$listing")"
           unzip -p "$archive" "$root/$name.app/Contents/Info.plist" | plutil -convert json -o - -- - |
             jq -e --slurpfile listing "$listing" '
               $listing[0] as $draft |
               .CFBundleIdentifier == $draft.bundle_id and
               .LSApplicationCategoryType == $draft.bundle_category and
-              .CFBundleName == $draft.localizations[$draft.primary_locale].name and
+              .CFBundleName == $draft.bundle_name and
               .CFBundleDisplayName == .CFBundleName'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

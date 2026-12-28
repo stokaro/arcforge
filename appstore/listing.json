@@ -4,6 +4,7 @@
   "reviewed_source_commit": "c176a8a69",
   "reviewed_on": "2026-12-27",
   "platform": "MAC_OS",
+  "bundle_name": "ArcForge",
   "bundle_id": "com.stokaro.arcforge",
   "team_id": "G663WAP3L2",
   "seller": "V-Media s.r.o.",
@@ -92,7 +93,7 @@
   "content_rights_answers": null,
   "localizations": {
     "en-US": {
-      "name": "ArcForge",
+      "name": "ArcForge: Archive Manager",
       "subtitle": "Browse, create and unpack",
       "keywords": "zip,rar,7z,tar,iso,dmg,extract,compress,unzip,unpack,archiver,preview,password,split,ntfs,pst",
       "promotional_text": "Look inside an archive before you unpack it, take out only what you need, and make new archives in one clear window.",
