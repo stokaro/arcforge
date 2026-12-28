@@ -1,0 +1,146 @@
+"""Reproduce the Mac workspace review and check results with Python's ZIP reader."""
+
+import argparse
+from functools import lru_cache
+import io
+import os
+from pathlib import Path
+import re
+import warnings
+from zipfile import ZIP_STORED, ZipFile
+import zlib
+
+from generate_image_browser_fixture import png
+from generate_ui_fixture import color_study_png, entry
+
+
+FIXTURES = Path(__file__).resolve().parents[1] / "tests" / "fixtures"
+SOURCE = "Field notes.zip"
+FIRST = "Illustrations/Alpine lake.png"
+SECOND = "Illustrations/Blue hour.png"
+THIRD = "Illustrations/First light.png"
+OLD = {FIRST: b"Earlier drawing.\n", SECOND: b"Earlier study.\n"}
+
+
+@lru_cache(maxsize=1)
+def notes():
+    # Distinct, original test images make a stale preview detectable. The
+    # PNGs in the guide are design references and never enter a test run.
+    result = io.BytesIO()
+    with ZipFile(result, "w") as archive:
+        for name, data in [
+            (FIRST, color_study_png()),
+            (SECOND, png((30, 50, 201))),
+            (THIRD, png((237, 167, 63))),
+            ("Documents/Boarding passes.pdf", (FIXTURES / "previews/boarding-passes.pdf").read_bytes()),
+            ("Documents/Guide.txt", b"Archive field notes.\n"),
+            ("Documents/Cre\u0300me/\u6d77.txt", b"Decomposed and non-Latin names.\n"),
+            ("Documents/Empty/", b""),
+            (".Private.txt", b"Hidden item.\n"),
+            ("README.txt", b"Choose a drawing from Illustrations.\n"),
+        ]:
+            archive.writestr(entry(name), data)
+        for i in range(80):
+            archive.writestr(entry(f"Survey/{i:02}.txt"), f"Sample {i}.\n")
+    return result.getvalue()
+
+
+def prepare(root):
+    root.mkdir()
+    original = notes()
+    (root / SOURCE).write_bytes(original)
+    with ZipFile(root / "Delivery.zip", "x") as archive:
+        archive.writestr(entry(SOURCE), original)
+    with ZipFile(root / "Duplicates.zip", "x") as archive, warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="Duplicate name:", category=UserWarning)
+        for data in (b"First physical record.\n", b"Second physical record.\n"):
+            archive.writestr(entry("Report.txt"), data)
+    with ZipFile(root / "Large.zip", "x") as archive:
+        for i in range(10000):
+            archive.writestr(entry(f"Records/{i:05}.txt", ZIP_STORED), f"{i}\n")
+    damaged = io.BytesIO()
+    with ZipFile(damaged, "w") as archive:
+        archive.writestr(entry("Intact.txt"), b"Keep this record.\n")
+        archive.writestr(entry("Damaged.txt", ZIP_STORED), b"Original payload")
+    (root / "Damaged.zip").write_bytes(damaged.getvalue().replace(b"Original payload", b"Modified payload"))
+    with ZipFile(io.BytesIO(original)) as archive:
+        (root / "Partial.zip").write_bytes(original[:archive.start_dir])
+    for name in ("nested.eml", "mailbox.mbox", "broken.eml"):
+        (root / name).write_bytes((FIXTURES / "mail" / name).read_bytes())
+    protected = (FIXTURES / "7zip-26.04-aes-headers.hex").read_text()
+    (root / "Protected.7z").write_bytes(bytes.fromhex(protected))
+    packed = (FIXTURES / "split-zip-sets.hex").read_text()
+    parts = re.findall(r"^(Field\.(?:z01|z02|zip))\n((?:[0-9a-f]+\n)+)", packed, re.M)
+    if [name for name, _ in parts] != ["Field.z01", "Field.z02", "Field.zip"]:
+        raise ValueError("Expected the three Info-ZIP Field volumes")
+    for name, data in parts:
+        (root / name).write_bytes(zlib.decompress(bytes.fromhex(data), -15))
+    (root / "Projects/Illustrations").mkdir(parents=True)
+    for name, data in OLD.items():
+        path = root / "Projects" / name
+        path.write_bytes(data)
+        os.utime(path, (1609459200, 1609459200))
+
+
+def members(source):
+    with ZipFile(source) as archive:
+        rows = archive.infolist()
+        if len(set(archive.namelist())) != len(rows):
+            raise ValueError("Unexpected duplicate record in the saved document")
+        return {row.filename: archive.read(row) for row in rows}
+
+
+def check_projects(root, state):
+    if (root / SOURCE).read_bytes() != notes():
+        raise ValueError("Extraction changed the source")
+    expected = {"Illustrations": None, **OLD}
+    if state in ("canceled", "completed"):
+        expected[THIRD] = None  # The late directory must survive.
+    if state == "completed":
+        inputs = members(io.BytesIO(notes()))
+        expected["Illustrations/Alpine lake 2.png"] = inputs[FIRST]
+        expected[SECOND] = inputs[SECOND]
+        expected["Illustrations/First light 2.png"] = inputs[THIRD]
+    projects = root / "Projects"
+    if projects.is_symlink() or not projects.is_dir():
+        raise ValueError("Missing or redirected Projects directory")
+    actual = set()
+    for path in projects.rglob("*"):
+        name = path.relative_to(projects).as_posix()
+        actual.add(name)
+        if path.is_symlink() or name not in expected:
+            raise ValueError(f"Unexpected output {name}")
+        data = expected[name]
+        if data is None:
+            if not path.is_dir():
+                raise ValueError(f"Expected directory at {name}")
+        elif not path.is_file() or path.read_bytes() != data:
+            raise ValueError(f"Wrong contents at {name}")
+    if expected.keys() != actual:
+        raise ValueError(f"Missing outputs {sorted(expected.keys() - actual)}")
+
+
+def check_save(root):
+    expected = members(io.BytesIO(notes()))
+    if members(root / SOURCE) != {**expected, "Concurrent.txt": b"Keep my work.\n"}:
+        raise ValueError("The other editor's revision was lost")
+    expected["Illustrations/Braies.png"] = expected.pop(FIRST)
+    if members(root / "Revised.zip") != expected:
+        raise ValueError("Save As did not preserve the reviewed members and rename")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("step", choices=("prepare", "before", "canceled", "completed", "saved"))
+    parser.add_argument("root", type=Path)
+    args = parser.parse_args()
+    if args.step == "prepare":
+        prepare(args.root)
+    elif args.step == "saved":
+        check_save(args.root)
+    else:
+        check_projects(args.root, args.step)
+
+
+if __name__ == "__main__":
+    main()

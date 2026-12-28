@@ -9,6 +9,8 @@ use super::super::extract_into::{ConflictStep, Conflicts, TopLevel, allowed};
 use super::*;
 
 pub(super) mod mac_metadata;
+#[cfg(target_os = "macos")]
+mod macos_workspace;
 mod memory;
 
 fn archive(entries: &[(&[u8], &[u8])]) -> Fixture {
@@ -1086,6 +1088,85 @@ fn a_choice_made_before_a_new_conflict_appears_is_kept() {
     assert_eq!(report.skipped.len(), 1);
     assert_eq!(fs::read(out.join("Project/a.txt")).unwrap(), b"new");
     assert_eq!(fs::read(out.join("Project/b.txt")).unwrap(), b"theirs");
+}
+
+/// D01–D09. A directory takes the last filename after two separate decisions.
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_field_notes_rechecks_only_the_late_directory_before_writing() {
+    let fixture = Fixture::new(b"unused.txt");
+    let source = stored_zip_records(
+        &[
+            (b"Illustrations/Alpine lake.png", b"lake", 0),
+            (b"Illustrations/Blue hour.png", b"blue", 0),
+            (b"Illustrations/First light.png", b"light", 0),
+            (b"Illustrations/Unselected.png", b"leave out", 0),
+        ],
+        Some((1_700_000_000, 0o100644)),
+    );
+    fs::write(&fixture.path, &source).unwrap();
+    let out = folder(&fixture);
+    let pictures = out.join("Illustrations");
+    fs::create_dir(&pictures).unwrap();
+    let lake = pictures.join("Alpine lake.png");
+    let blue = pictures.join("Blue hour.png");
+    let late = pictures.join("First light.png");
+    fs::write(&lake, b"prior lake").unwrap();
+    fs::write(&blue, b"older blue").unwrap();
+    fs::File::open(&blue)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000))
+        .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.selected_entries = BTreeSet::from([0, 1, 2]);
+    workspace.review_extraction_parent(ExtractionScope::Selected, out.clone(), false);
+    extract(&mut workspace, &context);
+    let list = conflicts(&mut workspace);
+    assert_eq!(list.rows.len(), 2);
+    for row in 0..2 {
+        let choice = match list.item(row).path.as_str() {
+            "Illustrations/Alpine lake.png" => ConflictChoice::KeepBoth,
+            "Illustrations/Blue hour.png" => ConflictChoice::KeepNewer,
+            path => panic!("Unexpected conflict {path}"),
+        };
+        list.set(row, choice);
+    }
+    assert!(list.complete());
+    fs::create_dir(&late).unwrap();
+    workspace.apply_conflict_step(ConflictStep::Extract, &context);
+    finish_job(&mut workspace);
+    if workspace.extraction.recheck {
+        frame(&mut workspace);
+        finish_job(&mut workspace);
+    }
+    let list = conflicts(&mut workspace);
+    assert_eq!(list.rows.len(), 1);
+    assert_eq!(list.item(0).path, "Illustrations/First light.png");
+    assert!(!allowed(list.item(0)).contains(&ConflictChoice::Replace));
+    assert_eq!(fs::read(&blue).unwrap(), b"older blue");
+    assert_eq!(fs::read_dir(&pictures).unwrap().count(), 3);
+    list.set(0, ConflictChoice::KeepBoth);
+    workspace.apply_conflict_step(ConflictStep::Extract, &context);
+    finish_job(&mut workspace);
+    let result = report(&workspace);
+    assert_eq!(result.status, ExtractionStatus::Completed);
+    assert_eq!(result.kept_both.len(), 2);
+    assert_eq!(result.replaced.len(), 1);
+    assert_eq!(fs::read(&lake).unwrap(), b"prior lake");
+    assert_eq!(
+        fs::read(pictures.join("Alpine lake 2.png")).unwrap(),
+        b"lake"
+    );
+    assert_eq!(fs::read(&blue).unwrap(), b"blue");
+    assert!(fs::read_dir(&late).unwrap().next().is_none());
+    assert_eq!(
+        fs::read(pictures.join("First light 2.png")).unwrap(),
+        b"light"
+    );
+    assert_eq!(fs::read_dir(&pictures).unwrap().count(), 5);
+    assert_eq!(fs::read_dir(&out).unwrap().count(), 1);
+    assert_eq!(fs::read(&fixture.path).unwrap(), source);
 }
 
 /// Two entries of an archive can have one name (#990). The second one gets a

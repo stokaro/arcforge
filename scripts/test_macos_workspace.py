@@ -1,0 +1,77 @@
+"""Check the evidence inputs independently of the desktop being exercised."""
+
+import io
+from pathlib import Path
+import tempfile
+import unittest
+from zipfile import BadZipFile, ZipFile
+
+import macos_workspace as workspace
+
+
+class WorkspaceTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name) / "run"
+        workspace.prepare(self.root)
+
+    def test_baseline_and_alternate_inputs(self):
+        original = self.root / "Field notes.zip"
+        with ZipFile(original) as archive:
+            self.assertIsNone(archive.testzip())
+            pictures = [archive.read(f"Illustrations/{name}.png")
+                        for name in ("Alpine lake", "Blue hour", "First light")]
+            self.assertEqual(len(set(pictures)), 3)
+            self.assertTrue(all(data.startswith(b"\x89PNG") for data in pictures))
+        with ZipFile(self.root / "Delivery.zip") as outer:
+            self.assertEqual(outer.read("Field notes.zip"), original.read_bytes())
+        with ZipFile(self.root / "Duplicates.zip") as archive:
+            first, second = archive.infolist()
+            self.assertEqual(first.filename, second.filename)
+            self.assertNotEqual(archive.read(first), archive.read(second))
+        with ZipFile(self.root / "Damaged.zip") as archive:
+            self.assertEqual(archive.testzip(), "Damaged.txt")
+            self.assertEqual(archive.read("Intact.txt"), b"Keep this record.\n")
+        with self.assertRaises(BadZipFile):
+            ZipFile(self.root / "Partial.zip")
+        self.assertEqual((self.root / "Field.z01").stat().st_size, 65536)
+        self.assertTrue((self.root / "Protected.7z").read_bytes().startswith(b"7z"))
+        with ZipFile(self.root / "Large.zip") as archive:
+            self.assertGreaterEqual(len(archive.infolist()), 10000)
+        with self.assertRaises(FileExistsError):
+            workspace.prepare(self.root)
+
+    def test_changed_collision_requires_only_the_expected_files_and_bytes(self):
+        workspace.check_projects(self.root, "before")
+        target = self.root / "Projects/Illustrations"
+        (target / "First light.png").mkdir()
+        workspace.check_projects(self.root, "canceled")
+        with ZipFile(self.root / "Field notes.zip") as archive:
+            for name, result in [("Alpine lake", "Alpine lake 2"),
+                                 ("Blue hour", "Blue hour"),
+                                 ("First light", "First light 2")]:
+                (target / f"{result}.png").write_bytes(archive.read(f"Illustrations/{name}.png"))
+        workspace.check_projects(self.root, "completed")
+        extra = target / "unexpected.txt"
+        extra.touch()
+        with self.assertRaises(ValueError):
+            workspace.check_projects(self.root, "completed")
+        extra.unlink()
+        (target / "Blue hour.png").write_bytes(b"wrong job")
+        with self.assertRaises(ValueError):
+            workspace.check_projects(self.root, "completed")
+
+    def test_save_as_reopens_and_compares_every_member(self):
+        with ZipFile(self.root / "Delivery.zip") as delivery:
+            original = delivery.read("Field notes.zip")
+        # A concurrent editor has already published another valid ZIP.
+        with ZipFile(self.root / "Field notes.zip", "a") as source:
+            source.writestr("Concurrent.txt", b"Keep my work.\n")
+        with ZipFile(io.BytesIO(original)) as archive, ZipFile(self.root / "Revised.zip", "x") as saved:
+            for row in archive.infolist():
+                saved.writestr(row.filename.replace("Alpine lake", "Braies"), archive.read(row))
+        workspace.check_save(self.root)
+        (self.root / "Field notes.zip").write_bytes(original)
+        with self.assertRaises(ValueError):
+            workspace.check_save(self.root)

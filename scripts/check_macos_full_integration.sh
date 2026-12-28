@@ -66,3 +66,20 @@ jq -e --arg sha "$PACKAGE_COMMIT" '
   and .copy_in_app_container == false and .copy_in_private_session and .editor.replacement_observed
   and .editor_update_staged and .archive_unchanged_before_save and .zip_verified_after_save
   and .failures == []' "$output/report.json"
+
+# Reuse the same verified direct bundle for both keyboard passes. Keep
+# generated inputs and portable preferences out of the evidence upload.
+python3 -B -m unittest discover -s scripts -p 'test_macos_workspace.py'
+xcrun swiftc -warnings-as-errors scripts/check_macos_keyboard_workflow.swift -o "$work/keyboard"
+for appearance in light dark; do
+  run="$output/workspace-$appearance"
+  mkdir "$run"
+  python3 -B scripts/macos_workspace.py prepare "$run/Archive fixtures"
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$app/Contents/MacOS/arcforge" "--workspace-$appearance" "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" --arg appearance "$appearance" '
+    .source_commit == $sha and .appearance == $appearance and .untouched
+    and .status == "passed" and .failures == []
+    and (["B02", "B04", "B05", "B06", "B07", "B02-return", "M04", "M06-search", "C10", "C11", "D01-selection"] - .frames == [])
+  ' "$run/replay.json"
+  python3 -B scripts/macos_workspace.py before "$run/Archive fixtures"
+done

@@ -2,6 +2,10 @@
 
 ## Toolchain and prerequisites
 
+The macOS UI tests use `python3` from the developer tools to create
+[workspace fixtures](verification/macos-workspace.md) and read back ZIPs.
+These checks use the Python standard library.
+
 Use the pinned **Rust 1.100.1** toolchain from `rust-toolchain.toml`. Commit `Cargo.lock` and use locked dependencies for repeatable local and CI builds. Install the native linker, SDK, and desktop development libraries required by the target platform; these are separate from the Rust toolchain.
 
 `cargo xtask verify-library` builds C programs against the [C library](library.md) package: it needs the platform's C compiler (Visual Studio's MSVC tools on Windows, the Xcode command-line tools on macOS, GCC or Clang on Linux) and, on Linux, `pkg-config`.
@@ -772,10 +776,21 @@ archive list after Command-W.
 
 It needs `scripts/check_macos_accessibility_tree.swift` as a compiled tool, and
 it runs only on a GitHub-hosted runner, on a display that is large enough for
-the window (`capture_macos_window.swift --fit-desktop`). No CI job runs it.
+the window (`capture_macos_window.swift --fit-desktop`). No CI job runs this full audit.
 Start it from a probe branch after a change to the keyboard focus, to Settings
 or to the sheets. Its output folder also holds a fixture of 4 GiB, so upload
 only the `.json`, `.txt` and `.png` files.
+
+The full-edition macOS job also runs the shorter `--workspace-light` and
+`--workspace-dark` routes of this driver with the packaged direct build.
+They use [Field notes.zip](verification/macos-workspace.md) to check all
+five views, search focus, hiding and restoring both panes, a round trip
+through Preview and full screen, and extending the selection with the
+keyboard. If Control-F2 fails in both the app and TextEdit, the driver
+records the limitation and uses AXPress to open View.
+In the `macos-direct-replay` artifact,
+each appearance has its own `replay.json` and full-window captures.
+The short routes use no large conflict fixture and need no AX audit tool.
 
 ### macOS test VMs
 

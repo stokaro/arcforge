@@ -15,6 +15,7 @@
 // with AXPress.
 //
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 // Run it only on a disposable hosted runner: it drives the real desktop.
 
 import AppKit
@@ -675,7 +676,7 @@ func controlF2InTextEdit() throws -> [String: Any] {
 /// and Right opens it. On a runner that does not deliver Control-F2 to
 /// TextEdit either, AXPress opens View, the keyboard does the rest, and the
 /// report names the limit.
-func openViewSubmenu(_ title: String) throws -> [String: Any] {
+func highlightViewItem(_ title: String) throws -> [String: Any] {
     var tries = 0
     // A keyboard marks function keys with the Fn flag.
     for name in ["Control-F2", "Control-F2 (second try)"] {
@@ -702,10 +703,16 @@ func openViewSubmenu(_ title: String) throws -> [String: Any] {
     }
     pause(0.3)
     let downs = try moveHighlight(to: title, key: Key.down, name: "Down") { menuItems(of: menuBarItem("View")) }
+    detail["downs_to_item"] = downs
+    return detail
+}
+
+func openViewSubmenu(_ title: String) throws -> [String: Any] {
+    var detail = try highlightViewItem(title)
     try key(Key.right, name: "Right (open \(title))")
     pause(0.3)
     _ = try awaitState("Right did not open \(title)") { highlighted(viewSubmenuItems(title)) }
-    detail["downs_to_submenu"] = downs
+    detail["downs_to_submenu"] = detail["downs_to_item"]
     detail["items"] = viewSubmenuItems(title).compactMap { text($0, "AXTitle") }
     return detail
 }
@@ -828,7 +835,8 @@ func closeMenus() throws {
 func isSelected(_ name: String) -> Bool {
     guard let row = rowNamed(name, in: rows()) else { return false }
     // AccessKit exposes a selected row's toggle as its AXValue on macOS.
-    return row["selected"] as? String == "true" || ["true", "1"].contains(row["value"] as? String ?? "")
+    return ["true", "1"].contains(row["selected"] as? String ?? "")
+        || ["true", "1"].contains(row["value"] as? String ?? "")
 }
 
 func focusIsTextField() -> Bool {
@@ -1175,6 +1183,232 @@ func tabTo(_ labels: Set<String>, maximum: Int = 60) throws -> [String] {
         try key(Key.tab, name: "Tab")
     }
     throw Failure("Tab did not reach \(labels.sorted()); visited \(visited)")
+}
+
+// A shorter packaged replay for #1203. Keep the 4 GiB conflict fixture and
+// Full Keyboard Access changes of the longer audit out of this route.
+func checkWorkspace(_ appearance: String) throws {
+    let source = fixtures.appendingPathComponent("Field notes.zip")
+    let original = try Data(contentsOf: source)
+    let name = "Alpine lake.png"
+    let width = min(Int(display.width) - 48, appearance == "dark" ? 800 : 1092)
+    let height = min(Int(display.height) - 116, 666)
+    let settings = #"{"appearance":"\#(appearance)","window":{"width":\#(width),"height":\#(height)}}"#
+    try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: false)
+    try Data(settings.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    report["input"] = "Quartz keyboard events. View can use AXPress if Control-F2 also fails in TextEdit."
+    report["fixture"] = source.lastPathComponent
+    report["appearance"] = appearance
+
+    func summary(_ count: Int) -> String? {
+        guard let window = archiveWindow() else { return nil }
+        return children(window).filter { text($0, "AXRole") == "AXStaticText" }
+            .compactMap { text($0, "AXValue") ?? label($0) }
+            .first { $0.hasPrefix("\(count) selected · ") }
+    }
+
+    // Only the applied view may supply the caption. Columns and Icons
+    // use selected AccessKit list options. Table layouts use outline rows.
+    func observation(_ mode: String, _ count: Int, hidden: Bool) -> [String: Any]? {
+        guard let window = archiveWindow(), let frame = bounds(window), display.contains(frame.integral),
+              let selection = summary(count) else { return nil }
+        let nodes = descendants(window)
+        guard nodes.contains(where: { text($0, "AXRole") == "AXStaticText" && label($0) == mode }) else { return nil }
+        let role: String
+        if mode == "Columns" || mode == "Icons" {
+            role = "AXStaticText"
+            guard nodes.contains(where: {
+                text($0, "AXRole") == role && label($0) == name && bounds($0) != nil
+                    && ["true", "1"].contains(text($0, "AXSelected") ?? "")
+            }) else { return nil }
+        } else {
+            role = "AXRow"
+            let expected = count == 1 ? [name] : [name, "Blue hour.png", "First light.png"]
+            guard expected.allSatisfy(isSelected) else { return nil }
+        }
+        let controls = appKitControls()
+        guard let pathBar = controls["path_bar"] as? [String: Any],
+              let items = pathBar["items"] as? [[String: Any]] else { return nil }
+        let path = items.compactMap { ($0["label"] ?? $0["value"]) as? String }
+        guard path.contains(where: { $0.contains("Illustrations") }),
+              count > 1 || path.last?.contains(name) == true else { return nil }
+
+        if hidden {
+            guard controls["page_control"] == nil && controls["search_files"] == nil else { return nil }
+        } else {
+            guard selectedPage(controls) == "Overview" else { return nil }
+            if count == 1 {
+                guard nodes.contains(where: {
+                    guard text($0, "AXRole") == "AXImage", let image = bounds($0) else { return false }
+                    return image.midX > frame.midX && image.width > 80 && image.height > 60
+                }) else { return nil }
+            } else {
+                guard nodes.contains(where: { label($0) == "\(count) Items" }) else { return nil }
+            }
+        }
+        return ["mode": mode, "selection": selection, "window_points": [frame.width, frame.height],
+                "selected_role": role, "path": path, "keyboard": focusPlace(),
+                "inspector": hidden ? "hidden" : (count == 1 ? "image" : "selection")]
+    }
+
+    func scene(_ id: String, _ mode: String, _ count: Int = 1, hidden: Bool = false) throws -> [String: Any] {
+        _ = try awaitState("\(id) did not expose the selected rows, path and Inspector in \(mode)") {
+            observation(mode, count, hidden: hidden)
+        }
+        pause(0.35)
+        guard let detail = observation(mode, count, hidden: hidden),
+              let frame = archiveWindow().flatMap(bounds) else {
+            throw Failure("\(id) changed before capture")
+        }
+        capture(id, frame: frame)
+        try require(frames.last == id, "Could not capture \(id)")
+        return detail
+    }
+
+    try start(source, showing: ["README.txt"])
+    try step("B02 disclose Illustrations and select its first image") {
+        for _ in 0..<8 where !isSelected("Illustrations") {
+            try key(Key.down, name: "Down")
+        }
+        try require(isSelected("Illustrations"), "The arrow keys did not reach Illustrations")
+        try key(Key.right, name: "Right")
+        _ = try awaitState("The disclosure did not show Alpine lake.png") { shown(name) ? true : nil }
+        try key(Key.down, name: "Down")
+        _ = try awaitState("The first image was not selected") { isSelected(name) ? true : nil }
+        return try scene("B02", "Outline")
+    }
+    let initial = summary(1)
+    for (id, digit, mode) in [("B04", "1", "List"), ("B05", "3", "Columns"), ("B06", "4", "Icons"),
+                              ("B07", "5", "Flat List"), ("B02-return", "2", "Outline")] {
+        try step("\(id) as \(mode)") {
+            try key(keyCodes[Character(digit)]!.0, .maskCommand, name: "Command-\(digit)")
+            let detail = try scene(id, mode)
+            try require(summary(1) == initial, "The selected member size changed in \(mode)")
+            return detail
+        }
+    }
+    try step("M06 use toolbar search and return to the archive") {
+        try key(Key.f, .maskCommand, name: "Command-F")
+        _ = try awaitState("Search did not take focus") { focusPlace() == "toolbar search" ? true : nil }
+        capture("M06-search")
+        try key(Key.escape, name: "Escape")
+        _ = try awaitState("Search did not return focus to the list") { focusPlace() == "archive list" ? true : nil }
+        try require(isSelected(name), "Search changed the selection")
+        return ["focus": focusPlace()]
+    }
+    try step("M04 hide and restore Files and Inspector") {
+        try key(11, .maskCommand, name: "Command-B")
+        try key(34, .maskCommand, name: "Command-I")
+        _ = try awaitState("The hidden panes still expose controls") {
+            let controls = appKitControls()
+            return controls["search_files"] == nil && controls["page_control"] == nil ? true : nil
+        }
+        let detail = try scene("M04", "Outline", hidden: true)
+        try key(11, .maskCommand, name: "Command-B")
+        try key(34, .maskCommand, name: "Command-I")
+        _ = try awaitState("The sidebar and Inspector did not return") {
+            let controls = appKitControls()
+            return controls["search_files"] != nil && controls["page_control"] != nil ? true : nil
+        }
+        try require(summary(1) == initial && isSelected(name), "The restored panes lost the selection")
+        return detail
+    }
+    func preview(_ file: String, fullScreen: Bool) -> CGRect? {
+        guard let window = children(appElement, "AXWindows").first(where: {
+            text($0, "AXTitle") == "\(file) — Preview"
+        }), let rect = bounds(window), display.contains(rect.integral),
+            text(window, "AXFullScreen") == (fullScreen ? "true" : "false") else { return nil }
+        return rect
+    }
+
+    func waitForList(_ file: String) throws {
+        _ = try awaitState("The preview did not return to \(file)", timeout: 12) {
+            let open = children(appElement, "AXWindows").contains {
+                text($0, "AXTitle")?.hasSuffix("— Preview") == true
+            }
+            return !open && archiveHasKeyboard() && isSelected(file) ? true : nil
+        }
+    }
+
+    try step("C10 Space opens the image and returns to the same row") {
+        let before = archiveRows().first(where: { label($0)?.hasPrefix(name) == true }).flatMap(bounds)
+        try key(Key.space, name: "Space")
+        _ = try awaitState("Space did not open the selected image", timeout: 15) {
+            preview(name, fullScreen: false)
+        }
+        pause(0.7)
+        guard let rect = preview(name, fullScreen: false) else { throw Failure("Preview disappeared") }
+        capture("C10", frame: rect)
+        try key(Key.escape, name: "Escape")
+        try waitForList(name)
+        guard let before, let after = archiveRows().first(where: { label($0)?.hasPrefix(name) == true }).flatMap(bounds)
+        else { throw Failure("No selected row bounds after closing Preview") }
+        try require(abs(before.midY - after.midY) <= 1, "The preview moved the scroll position")
+        return ["row_y_before": before.midY, "row_y_after": after.midY]
+    }
+    try step("C11 browse images in full screen, then exit one layer at a time") {
+        var detail = try highlightViewItem("Browse Images in Full Screen")
+        try key(Key.returnKey, name: "Return")
+        _ = try awaitState("The first image did not enter full screen", timeout: 15) {
+            preview(name, fullScreen: true)
+        }
+        pause(1.0)
+        try key(Key.right, name: "Right")
+        let second = "Blue hour.png"
+        _ = try awaitState("Right did not move to Blue hour") { preview(second, fullScreen: true) }
+        pause(0.6)
+        guard let rect = preview(second, fullScreen: true) else { throw Failure("Lost full screen") }
+        capture("C11", frame: rect)
+        try key(Key.escape, name: "Escape (full screen)")
+        _ = try awaitState("Escape closed the window or left it full screen", timeout: 15) {
+            preview(second, fullScreen: false)
+        }
+        pause(1.0)
+        try key(Key.escape, name: "Escape (preview)")
+        try waitForList(second)
+        detail["last_image"] = second
+        try key(Key.up, name: "Up")
+        _ = try awaitState("Could not return to the first image") { observation("Outline", 1, hidden: false) }
+        return detail
+    }
+    try step("D01 extend through First light.png") {
+        try key(Key.down, .maskShift, name: "Shift-Down")
+        try key(Key.down, .maskShift, name: "Shift-Down")
+        _ = try awaitState("The range did not contain exactly the three illustrations") {
+            [name, "Blue hour.png", "First light.png"].allSatisfy(isSelected) && summary(3) != nil ? true : nil
+        }
+        return try scene("D01-selection", "Outline", 3)
+    }
+    let after = try Data(contentsOf: source)
+    try require(original == after, "Browsing modified the archive")
+    report["untouched"] = true
+}
+
+if auditTool == "--workspace-light" || auditTool == "--workspace-dark" {
+    do {
+        try checkWorkspace(auditTool == "--workspace-dark" ? "dark" : "light")
+        report["status"] = "passed"
+    } catch {
+        failures.append(String(describing: error))
+        if appElement != nil {
+            report["observed_rows"] = rowOrder()
+            report["observed_window"] = appKitControls()
+            capture("workspace-failure")
+        }
+    }
+    if application.isRunning {
+        application.terminate()
+        application.waitUntilExit()
+    }
+    report["stage"] = stage
+    report["runner_limits"] = runnerLimits
+    report["steps"] = steps
+    report["frames"] = frames
+    report["failures"] = failures
+    let bytes = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+    try bytes.write(to: output.appendingPathComponent("replay.json"))
+    for failure in failures { fputs(failure + "\n", stderr) }
+    exit(failures.isEmpty ? 0 : 1)
 }
 
 do {

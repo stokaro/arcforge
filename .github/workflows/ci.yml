@@ -1880,7 +1880,7 @@ jobs:
         run: |
           cargo xtask verify-package --target "$TARGET"
           cargo xtask verify-dmg --target "$TARGET"
-      - name: Exercise direct path entry, TextEdit, and the Midnight Commander helper
+      - name: Exercise direct path entry, TextEdit, the Midnight Commander helper and five archive views
         run: bash scripts/check_macos_full_integration.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
@@ -1889,6 +1889,8 @@ jobs:
           path: |
             ${{ runner.temp }}/arcforge-direct-replay/*.json
             ${{ runner.temp }}/arcforge-direct-replay/*.png
+            ${{ runner.temp }}/arcforge-direct-replay/workspace-*/replay.json
+            ${{ runner.temp }}/arcforge-direct-replay/workspace-*/*.png
           if-no-files-found: warn
           retention-days: 7
       - name: Clippy and tests of the code that asks for the variant in the free edition

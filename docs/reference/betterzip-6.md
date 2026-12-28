@@ -156,6 +156,24 @@ Normal archive opening must use the native platform file picker. Manual path ent
 
 ## Workspace contract
 
+### Selection across Mac views
+
+The [Mac review](../verification/macos-workspace.md) starts with a disclosure
+in Outline. The folder is expanded, but the document still shows the root.
+When the user switches to Columns with a file selected, show its containing
+folder alongside the ancestor columns. Use the existing history so Back
+returns to the earlier scope. Preserve the selected physical record, its
+verified preview and Inspector tab. Filtered results stay in their scope.
+Collapsing a branch still clears selections it hides.
+
+The B02 study puts the selection count and size in the path strip. Keep the
+path as an AppKit path control. An adjacent static label uses the same small
+system font and secondary color without adding a Tab stop. Prefer navigation
+over the size in a narrow pane. Count selected rows while summing each
+subtree once. Show only the count if a total would require an unbounded
+scan or a size is unknown. This leaves the separate status strip for work
+and messages that need attention.
+
 ### macOS toolbar, semantic side panes, and pane motion — 2026-12-01
 
 Preview is the visual reference for corresponding AppKit materials, controls,
