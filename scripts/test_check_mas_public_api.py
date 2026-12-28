@@ -3,6 +3,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 
@@ -52,6 +53,21 @@ class PublicApiTests(unittest.TestCase):
             check.private_strings(strings, PUBLIC, {"ownMethod:"}),
             ["NSTitlebarContainerThing", "_wantsKeyDownForEvent:", "busyButClickableCursor"],
         )
+
+    def test_destructor_is_compiler_metadata_only_in_the_method_section(self):
+        sections = {
+            "__cstring": ".cxx_destruct\n",
+            "__objc_methname": ".cxx_destruct\n.cxx_destructExtra\n_privateMethod:\n",
+            "__objc_classname": "_NSPrivateWindow\n",
+        }
+
+        def listing(*args):
+            return sections[args[-2]]
+
+        with patch.object(check, "tool", side_effect=listing):
+            strings = check.c_strings("sample", "arm64")
+        self.assertEqual(strings, [".cxx_destruct", ".cxx_destructExtra", "_privateMethod:", "_NSPrivateWindow"])
+        self.assertIn(".cxx_destruct", check.private_strings(strings, PUBLIC, set(), {".cxx_destruct"}))
 
     def test_every_part_of_a_method_must_be_public(self):
         self.assertTrue(check.is_public_method("frameResizeCursorFromPosition:inDirections:", PUBLIC))

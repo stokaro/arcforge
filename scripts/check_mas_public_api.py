@@ -240,7 +240,13 @@ def c_strings(executable, architecture):
     strings = []
     for section in ("__cstring", "__objc_methname", "__objc_classname"):
         listing = tool("otool", "-arch", architecture, "-X", "-v", "-s", "__TEXT", section, executable)
-        strings += [re.sub(r"^[0-9a-f]{8,16}\s+", "", line) for line in listing.splitlines()]
+        for line in listing.splitlines():
+            text = re.sub(r"^[0-9a-f]{8,16}\s+", "", line)
+            # Swift emits this destructor for the refresh task stored by
+            # LevelsWindow. A literal string remains subject to the check.
+            if section == "__objc_methname" and text == ".cxx_destruct":
+                continue
+            strings.append(text)
     return strings
 
 

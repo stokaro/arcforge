@@ -114,3 +114,22 @@ Inspector dim behind the sheet.
 A subsequent, separate outline-scroll check stopped when WindowServer
 did not return an image at the lower edge. These four frames predate that
 failure. They do not establish VoiceOver speech or large-text behavior.
+
+## Unpacker listing at 2×
+
+The [listing rehearsal](https://github.com/stokaro/arcforge/actions/runs/52298443637/job/161749062538)
+used the packaged Unpacker from merge
+`ef23aa674621534580865f9073b266acc3db4008` (head `3ae01c168`) on macOS
+26.7.3 (25G342) ARM64. Run the Unpacker listing job in the
+[Mac App Store workflow](../../.github/workflows/mac-app-store-candidate.yml)
+to reproduce the five scenes. The light desktop was 1480 × 960 points,
+the window 1440 × 900 points (2880 × 1800 pixels).
+
+![Empty Unpacker with one link below the drop target](retina/00-empty-window-light.png)
+
+The original window capture includes the toolbar. The small ArcForge icon
+and one line fit between the sidebar and Inspector, below the Open button.
+The accessibility report found one link with the full description. Later
+scenes used Trip Photos.zip. The driver reported no failures and both
+sample archives were unchanged. This is a development reference. The
+workflow made no change to the public listing.
