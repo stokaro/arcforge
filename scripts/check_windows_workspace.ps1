@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output,
-    [ValidateSet('Menu', 'Forms', 'Conflict', 'Preview', 'Drop', 'Clipboard', 'DragOut', 'Documents', 'Settings', 'Edit', 'Create', 'Contrast', 'Fallback', 'Unlock', 'LargeText', 'DarkEdit')]
+    [ValidateSet('Menu', 'Start', 'Forms', 'Conflict', 'Preview', 'Drop', 'Clipboard', 'DragOut', 'Documents', 'Settings', 'Edit', 'Create', 'Contrast', 'Fallback', 'Unlock', 'LargeText', 'DarkEdit')]
     [string]$Scene = 'Menu'
 )
 . "$PSScriptRoot/windows_desktop_input.ps1"
@@ -44,8 +44,13 @@ New-FixtureZip $zip ([ordered]@{
 })
 $original = (Get-FileHash $zip).Hash
 $startup = [Diagnostics.Stopwatch]::StartNew()
-$app = Start-Process -FilePath $Application -ArgumentList ('"' + $zip + '"') -PassThru `
-    -RedirectStandardError "$Output/application.log"
+$launch = @{
+    FilePath = $Application
+    RedirectStandardError = "$Output/application.log"
+    PassThru = $true
+}
+if ($Scene -ne 'Start') { $launch.ArgumentList = '"' + $zip + '"' }
+$app = Start-Process @launch
 $window = [IntPtr]::Zero
 
 # Keep only counts for this ArcForge process. A socket sample cannot
@@ -156,6 +161,25 @@ try {
         if ((Get-FileHash $zip).Hash -ne $original) { throw 'The original ZIP changed.' }
         return
     }
+    if ($Scene -eq 'Start') {
+        $window = Wait-For 'an empty archive window with both actions' {
+            if ($app.HasExited) { throw "ArcForge exited with code $($app.ExitCode)." }
+            $handle = [ArcForgeDesktop]::Find($app.Id, 'ArcForge', $true)
+            if ($handle -ne [IntPtr]::Zero -and (Find-Named $handle 'Open archive') -and
+                (Find-Named $handle 'New archive')) { $handle }
+        } 40
+        [ArcForgeDesktop]::MoveIntoView($window)
+        Focus-Archive
+        Save-Window $window '00-start'
+        Focus-Archive
+        Click-Control $window 'Open archive'
+        $null = Wait-For 'the Shell file picker from Home' {
+            $handle = [ArcForgeDesktop]::Find($app.Id, 'Open archive', $true)
+            $handle -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $handle
+        }
+        $null = Enter-DialogPath $app.Id $zip
+        Send-Chord $app.Id 'Enter'
+    }
     $window = Wait-For 'a WinUI window with the fixture name' {
         if ($app.HasExited) { throw "ArcForge exited during startup with code $($app.ExitCode)." }
         $handle = [ArcForgeDesktop]::Find($app.Id, 'Field notes.zip - ArcForge', $true)
@@ -184,7 +208,11 @@ try {
         $details['nameHeight'] = $cell.Current.BoundingRectangle.Height
     }
     $details['privateBytes'] = $app.PrivateMemorySize64
-    $details['launchToRowsMs'] = [int]$startup.Elapsed.TotalMilliseconds
+    if ($Scene -eq 'Start') {
+        $details['openedFromHome'] = $true
+    } else {
+        $details['launchToRowsMs'] = [int]$startup.Elapsed.TotalMilliseconds
+    }
     $details | ConvertTo-Json -Depth 4 | Set-Content "$Output/workspace.json"
     if (-not (Find-Named $window 'More commands') -or (Find-Named $window 'File')) {
         throw 'Expected an overflow button and no title menu headings.'
