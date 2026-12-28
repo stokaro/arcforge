@@ -2,13 +2,17 @@
 //! tree. Events are queued during callbacks so changing a control, presenting
 //! a panel or closing a window never reenters the document controller.
 
+pub(super) mod questions;
+mod row_menu;
 mod rows;
+mod settings;
 
 use std::cell::{Cell, RefCell};
 use std::num::NonZeroIsize;
 use std::ops::Range;
 use std::rc::Rc;
 
+use arcforge_form::{Form, FormEvent};
 use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, Win32WindowHandle, WindowHandle,
 };
@@ -16,7 +20,7 @@ use xaml_core::{EventRevoker, IInspectable, Interface, Result};
 
 use super::bindings::*;
 use super::{Local, application, menu, runtime, text};
-use crate::MenuItem;
+use crate::{MenuAppearance, MenuItem};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Command {
@@ -38,9 +42,12 @@ pub enum Command {
 }
 
 pub enum Action {
+    Settings(FormEvent),
     Invoke(Command),
     Menu(usize),
     Search(String),
+    RowMenu(u64, usize),
+    AnswerRowMenu(Option<usize>),
     Select(u64, Vec<Range<usize>>),
     Open(u64, usize),
 }
@@ -61,12 +68,15 @@ pub struct Listing {
 }
 
 pub struct Update {
+    pub appearance: MenuAppearance,
+    pub settings: Option<std::sync::Arc<Form>>,
     pub title: String,
     pub status: String,
     pub has_document: bool,
     pub enabled: Vec<Command>,
     pub listing: Option<Listing>,
     pub menu: Option<Vec<MenuItem>>,
+    pub row_menu: Option<Vec<MenuItem>>,
     pub close: bool,
 }
 
@@ -111,7 +121,8 @@ fn failed(error: xaml_core::Error) {
 /// A portable or installed package has the matching class manifest and
 /// runtime. A development build can run from Cargo without downloading it.
 pub fn available() -> bool {
-    runtime::beside_program()
+    supports_runtime(super::super::windows_build())
+        && runtime::beside_program()
         && !std::env::var_os("ARCFORGE_WINUI").is_some_and(|value| value == "0")
 }
 
@@ -164,12 +175,21 @@ struct Input {
     syncing: Cell<bool>,
     closing: Cell<bool>,
     home: Cell<bool>,
+    menu_point: Cell<Option<Point>>,
+    preferences: Cell<bool>,
+    restore: Cell<Option<u16>>,
 }
 
 impl Input {
     fn send(&self, action: Action) {
         if !self.syncing.get() {
             self.queue.borrow_mut().push(action);
+        }
+    }
+
+    fn leave_settings(&self) {
+        if self.preferences.get() {
+            self.send(Action::Settings(FormEvent::Closed));
         }
     }
 
@@ -252,6 +272,10 @@ struct Session {
     timer: DispatcherQueueTimer,
     controller: ControllerBox,
     owner: Owner,
+    questions: Option<Rc<questions::Questions>>,
+    settings: settings::Settings,
+    row_menu: row_menu::RowMenu,
+    appearance: Option<MenuAppearance>,
     window: Window,
     shell: IFrameworkElement,
     input: Rc<Input>,
@@ -259,7 +283,6 @@ struct Session {
     status: String,
     enabled: Vec<Command>,
     show_document: Option<bool>,
-    revision: Option<u64>,
 }
 
 impl Session {
@@ -294,6 +317,10 @@ impl Session {
             window,
             shell,
             owner,
+            questions: None,
+            settings: settings::Settings::default(),
+            row_menu: row_menu::RowMenu::default(),
+            appearance: None,
             controller,
             timer,
             input: Rc::default(),
@@ -304,7 +331,6 @@ impl Session {
             status: String::new(),
             enabled: Vec::new(),
             show_document: None,
-            revision: None,
         };
         session.listen()?;
         session.window.Activate()?;
@@ -355,6 +381,7 @@ impl Session {
                 input.send(Action::Search(text));
             }
         })?);
+        settings::Settings::listen(shell, &self.input, events)?;
         let nav: INavigationView = part(shell, "Places")?;
         let input = local();
         events.push(nav.ItemInvoked(move |_, args| {
@@ -368,6 +395,7 @@ impl Session {
                     .and_then(|item| item.cast::<IPropertyValue>())
                     .and_then(|s| s.GetString())
                 {
+                    input.leave_settings();
                     match label.as_str() {
                         "Activity" => input.send(Action::Invoke(Command::Activity)),
                         "Home" => input.home.set(true),
@@ -389,7 +417,11 @@ impl Session {
         let input = local();
         events.push(title.BackRequested(move |_, _| {
             if let Some(input) = input.get() {
-                input.send(Action::Invoke(Command::Back));
+                if input.preferences.get() {
+                    input.leave_settings();
+                } else {
+                    input.send(Action::Invoke(Command::Back));
+                }
             }
         })?);
         let list: IListViewBase = part(shell, "Entries")?;
@@ -413,6 +445,7 @@ impl Session {
         let input = local();
         let source = Local::new(selector.clone());
         let element = list.cast::<IUIElement>()?;
+        events.push(row_menu::RowMenu::listen(&self.input, &element)?);
         events.push(element.DoubleTapped(move |_, _| {
             if let (Some(input), Some(list)) = (input.get(), source.get()) {
                 let _ = input.activate(list);
@@ -432,17 +465,80 @@ impl Session {
         Ok(())
     }
 
+    fn update_appearance(&mut self, preference: MenuAppearance) -> Result<()> {
+        let theme = match preference {
+            MenuAppearance::System => ElementTheme::Default,
+            MenuAppearance::Dark => ElementTheme::Dark,
+            MenuAppearance::Light => ElementTheme::Light,
+        };
+        if self.shell.RequestedTheme()? != theme {
+            self.shell.SetRequestedTheme(theme)?;
+        }
+        let current = if super::super::system_contrast_colors().is_some() {
+            MenuAppearance::System
+        } else if self.shell.ActualTheme()? == ElementTheme::Dark {
+            MenuAppearance::Dark
+        } else {
+            MenuAppearance::Light
+        };
+        if self.appearance.replace(current) != Some(current) {
+            crate::set_menu_appearance(current);
+        }
+        Ok(())
+    }
+
+    fn set_more(&mut self, items: &[MenuItem]) -> Result<()> {
+        let flyout = MenuFlyout::new()?;
+        let lines = flyout.Items()?;
+        let mut events = Vec::new();
+        // Keep the command IDs of the application menu intact. Settings
+        // is an additional shortcut just before Help, like the pane button.
+        let mut index = 0;
+        let split = items
+            .iter()
+            .position(|item| item.title() == Some("Help"))
+            .unwrap_or(items.len());
+        let (before, after) = items.split_at(split);
+        menu::add_items(&lines, before, &mut index, &self.chosen, &mut events)?;
+        lines.Append(&MenuFlyoutSeparator::new()?.cast::<MenuFlyoutItemBase>()?)?;
+        let settings = MenuFlyoutItem::new()?;
+        settings.SetText("Settings")?;
+        settings
+            .cast::<IControl>()?
+            .SetIsEnabled(self.enabled.contains(&Command::Settings))?;
+        let local = Local::new(Rc::clone(&self.input));
+        events.push(settings.Click(move |_, _| {
+            if let Some(input) = local.get() {
+                input.send(Action::Invoke(Command::Settings));
+            }
+        })?);
+        lines.Append(&settings.cast::<MenuFlyoutItemBase>()?)?;
+        menu::add_items(&lines, after, &mut index, &self.chosen, &mut events)?;
+        part::<IButton>(&self.shell, "More")?.SetFlyout(&flyout.cast::<FlyoutBase>()?)?;
+        self.menu_events = events;
+        Ok(())
+    }
+
     fn refresh(&mut self) -> Result<()> {
         let mut actions = self.input.queue.take();
+        self.row_menu.poll(&mut actions);
         if let Some(index) = self.chosen.take() {
             actions.push(Action::Menu(index));
         }
-        let state = self.controller.update(&self.owner, actions);
+        let questions = match &self.questions {
+            Some(prompts) => prompts,
+            None => self.questions.insert(questions::Questions::new(
+                self.owner.0.get(),
+                self.shell.cast::<IUIElement>()?.XamlRoot()?,
+            )),
+        };
+        let state = questions.during(|| self.controller.update(&self.owner, actions));
         if state.close {
             self.input.closing.set(true);
             self.timer.Stop()?;
             return self.window.Close();
         }
+        self.update_appearance(state.appearance)?;
         if state.title != self.title {
             self.window.SetTitle(&state.title)?;
             part::<ITitleBar>(&self.shell, "WindowTitle")?.SetTitle(&state.title)?;
@@ -452,28 +548,35 @@ impl Session {
             part::<ITextBlock>(&self.shell, "Status")?.SetText(&state.status)?;
             self.status = state.status;
         }
-        if self.enabled != state.enabled || self.show_document.is_none() {
+        let settings = state.settings.is_some();
+        let switching = self.input.preferences.replace(settings) != settings;
+        if self.enabled != state.enabled || self.show_document.is_none() || switching {
             for (name, action) in BUTTONS {
                 part::<IControl>(&self.shell, name)?
                     .SetIsEnabled(state.enabled.contains(&action))?;
             }
             part::<ITitleBar>(&self.shell, "WindowTitle")?
-                .SetIsBackButtonEnabled(state.enabled.contains(&Command::Back))?;
+                .SetIsBackButtonEnabled(settings || state.enabled.contains(&Command::Back))?;
             self.enabled = state.enabled;
         }
         if let Some(items) = state.menu {
-            let flyout = MenuFlyout::new()?;
-            let mut events = Vec::new();
-            menu::add_items(&flyout.Items()?, &items, &mut 0, &self.chosen, &mut events)?;
-            part::<IButton>(&self.shell, "More")?.SetFlyout(&flyout.cast::<FlyoutBase>()?)?;
-            self.menu_events = events;
+            self.set_more(&items)?;
+        }
+        if let Some(items) = state.row_menu
+            && let Err(error) = self.row_menu.show(
+                &part(&self.shell, "Entries")?,
+                self.input.menu_point.take(),
+                &items,
+            )
+        {
+            eprintln!("arcforge: WinUI menu: {error}");
+            self.input.send(Action::AnswerRowMenu(None));
         }
         if let Some(listing) = state.listing {
             let count = listing.count;
             let selected = listing.selected.clone();
             self.input.syncing.set(true);
             self.input.home.set(false);
-            self.revision = Some(listing.revision);
             self.input.listing.replace(Some(listing));
             let list: IListViewBase = part(&self.shell, "Entries")?;
             list.cast::<IItemsControl>()?
@@ -484,7 +587,18 @@ impl Session {
             self.input.syncing.set(false);
         }
         let show = state.has_document && !self.input.home.get();
-        if self.show_document != Some(show) {
+        if self.show_document != Some(show) || switching {
+            for (name, visible) in [
+                ("Preferences", settings),
+                ("Workspace", !settings),
+                ("Search", !settings),
+            ] {
+                part::<IUIElement>(&self.shell, name)?.SetVisibility(if visible {
+                    Visibility::Visible
+                } else {
+                    Visibility::Collapsed
+                })?;
+            }
             for (name, visible) in [("Headings", show), ("Entries", show), ("Start", !show)] {
                 part::<IUIElement>(&self.shell, name)?.SetVisibility(if visible {
                     Visibility::Visible
@@ -492,10 +606,43 @@ impl Session {
                     Visibility::Collapsed
                 })?;
             }
-            let item: IInspectable = part(&self.shell, if show { "Archive" } else { "Home" })?;
-            part::<INavigationView>(&self.shell, "Places")?.SetSelectedItem(&item)?;
+            let nav: INavigationView = part(&self.shell, "Places")?;
+            let item: IInspectable = if settings {
+                nav.SettingsItem()?
+            } else {
+                part(&self.shell, if show { "Archive" } else { "Home" })?
+            };
+            nav.SetSelectedItem(&item)?;
+            if switching && !settings {
+                let target = if show { "Entries" } else { "HomeOpen" };
+                part::<IUIElement>(&self.shell, target)?.Focus(FocusState::Programmatic)?;
+            }
             self.show_document = Some(show);
         }
-        Ok(())
+        self.input.syncing.set(true);
+        let result = self
+            .settings
+            .update(&self.shell, &self.input, state.settings);
+        self.input.syncing.set(false);
+        result
+    }
+}
+
+// The self-contained runtime uses registration-free WinRT activation,
+// introduced in Windows 10 version 1903. Keep the 1809 shell usable.
+fn supports_runtime(build: Option<u32>) -> bool {
+    build.is_some_and(|number| number >= 18362)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_known_builds_with_registration_free_activation_use_the_bundled_runtime() {
+        for build in [None, Some(17763), Some(18361)] {
+            assert!(!super::supports_runtime(build));
+        }
+        for build in [Some(18362), Some(22000), Some(26100)] {
+            assert!(super::supports_runtime(build));
+        }
     }
 }

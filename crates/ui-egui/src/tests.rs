@@ -16947,3 +16947,34 @@ fn native_list_keeps_selection_on_the_same_entry_when_sorting() {
     workspace.select_native_rows(list.revision(), &[]);
     assert_eq!(workspace.selection_count(), 0);
 }
+
+#[test]
+fn native_list_context_menu_retains_a_group_and_rejects_recycled_rows() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"alpha.txt", b"AA"),
+            (b"beta.txt", b"B"),
+            (b"gamma.txt", b"C"),
+        ]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_context_menus(true);
+    let revision = workspace.native_list_revision();
+    workspace.select_native_rows(revision, std::slice::from_ref(&(0..2)));
+    workspace.request_native_row_menu(revision, 1);
+    assert_eq!(workspace.selection_count(), 2);
+    assert!(workspace.take_context_menu().is_some());
+    workspace.answer_context_menu(None, &context);
+    workspace.request_native_row_menu(revision, 2);
+    assert_eq!(workspace.native_selected_rows(), vec![2]);
+    workspace.answer_context_menu(None, &context);
+    workspace.sort_native_list(Column::Size, &context);
+    finish_job(&mut workspace);
+    workspace.request_native_row_menu(revision, 0);
+    workspace.request_native_row_menu(workspace.native_list_revision(), 3);
+    assert!(workspace.take_context_menu().is_none());
+}

@@ -1,9 +1,11 @@
 # Research: WinUI controls in the ArcForge window
 
-Status: research finished 2026-12-23
-([#965](https://github.com/stokaro/arcforge/issues/965)). Nothing here ships.
-Moving the real dialogs and menus is
-[#843](https://github.com/stokaro/arcforge/issues/843).
+This records the XAML Islands experiment completed on 2026-12-23 for
+[#965](https://github.com/stokaro/arcforge/issues/965). The measurements and
+captures below describe that experiment. The [Windows workspace
+decision](../reference/betterzip-6.md#windows-workspace) for
+[#843](https://github.com/stokaro/arcforge/issues/843) supersedes its hosting
+model. WinUI owns the packaged window and its dispatcher.
 
 Windows task dialogs have no dark style, so the question about unsaved changes
 is white in dark mode. WinUI 3 has a dark dialog, and it is the present native
@@ -18,16 +20,15 @@ They can. A prototype puts three WinUI surfaces into the real ArcForge window:
 - the menu of an archive row, as a `MenuFlyout` at that row;
 - a `CommandBar` with three commands, under the archive.
 
-It is behind the `winui` feature of the desktop program. The feature is off by
-default, and no package has it: they do not contain the bindings, their crates
-or the code. `cargo xtask check` and `cargo xtask build` turn on every feature,
-so a build with this one uses WinUI only when `ARCFORGE_WINUI` is `1`. Without
-the runtime it then shows the Win32 dialog and menu as before.
+The original trial used the optional `winui` feature and
+`ARCFORGE_WINUI=1`. The desktop now builds with that feature by default.
+Run the islands experiment from a development folder without the bundled
+runtime, with a compatible installed runtime and the trial switch enabled.
 
 [Pictures](../../screenshots/winui/README.md) show all three in light and dark
 mode on x64 and ARM64.
 
-## What the owner decides
+## Deployment comparison
 
 WinUI is not a part of Windows. Its runtime, the Windows App SDK, has to come
 from somewhere:
@@ -41,7 +42,7 @@ from somewhere:
 | Security updates | ArcForge has to ship them | Microsoft ships them |
 | Windows 10 | Version 1903 or later | Needs one more library, the bootstrapper |
 
-**Recommendation: beside the program.** It adds no installation step, it works
+**Selected deployment beside the program.** It adds no installation step, it works
 in the portable copy, and ArcForge always runs with the version it was tested
 with. The price is a duty: when Microsoft fixes a security problem in the
 runtime, ArcForge has to publish a build with the fix.
@@ -49,7 +50,7 @@ runtime, ArcForge has to publish a build with the fix.
 Both ways keep the Win32 dialogs as the fallback, also for Windows 10 before
 version 1903.
 
-## How it works
+## How the islands experiment works
 
 One thread owns the ArcForge window, egui and all WinUI objects. winit keeps
 its message loop. A surface is a `DesktopWindowXamlSource`, a child window of
@@ -152,7 +153,7 @@ which WinUI needed 1.4 s and 1.7 s. One earlier run waited 20 s there.
 `windows-rs` covers Windows itself, not the Windows App SDK. The bindings are
 made with `windows-bindgen` 0.104.0 from the `.winmd` files of the SDK's NuGet
 packages, version 2.7.2. [`filter.txt`](../../research/winui/bindings/filter.txt)
-names the classes and methods in use, and the result has 5,208 lines.
+names the classes and methods in use. The original projection had 5,208 lines.
 A job compares the committed file with a new one.
 
 They need `windows-core`, `windows-collections` and `windows-future` 0.101.0.
@@ -163,7 +164,7 @@ Apache 2.0.
 There is no XAML compiler. The controls are built in code, and one class
 implements `IXamlMetadataProvider` and loads `XamlControlsResources`.
 
-The hand-written part has about 1,400 lines in
+The original hand-written part had about 1,400 lines in
 `crates/platform-windows/src/windows/winui`, with 27 `unsafe` blocks. They load
 functions by name, handle the holder and the subclasses, and keep values of
 the window thread in handlers that the bindings require to be `Send`. A new

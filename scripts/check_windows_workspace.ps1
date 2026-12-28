@@ -8,6 +8,14 @@ if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or
     $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or -not [Environment]::UserInteractive) {
     throw 'The workspace test needs a disposable Windows desktop.'
 }
+# A first sign-in overlay can cover the entire disposable Windows 11
+# desktop. Dismiss its hosts without answering its privacy questions.
+if ([Environment]::OSVersion.Version.Build -ge 22000) {
+    Get-Process -Name UserOOBEBroker, CloudExperienceHostBroker, WWAHost -ErrorAction SilentlyContinue |
+        Where-Object { $_.SessionId -eq (Get-Process -Id $PID).SessionId } |
+        Stop-Process -ErrorAction SilentlyContinue
+}
+(New-Object -ComObject Shell.Application).MinimizeAll()
 $null = New-Item -ItemType Directory -Path $Output
 $env:ARCFORGE_PORTABLE_HOME = (New-Item -ItemType Directory -Path "$Output/settings").FullName
 $zip = Join-Path $Output 'Field notes.zip'
@@ -37,7 +45,10 @@ try {
         if ($handle -ne [IntPtr]::Zero) { $handle }
     } 40
     [ArcForgeDesktop]::MoveIntoView($window)
-    [void][ArcForgeDesktop]::SetForegroundWindow($window)
+    $null = Wait-For 'the archive window to get the keyboard' {
+        [void][ArcForgeDesktop]::SetForegroundWindow($window)
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $window
+    }
     $null = Wait-For 'the real archive rows' {
         (Find-NamesContaining $window 'Agenda.txt') -and (Find-NamesContaining $window 'Survey.csv')
     }
@@ -73,7 +84,56 @@ try {
     Click-Control $form 'More options'
     $null = Wait-For 'the Files step' { Find-NamesContaining $form 'What goes into the archive?' }
     Save-Window $form '04-files'
+    Click-Control $form 'Fewer options'
+    $null = Wait-For 'the restored short form' { Find-Named $form 'More options' }
+    Save-Window $form '05-short-again'
     Send-Chord $app.Id 'Escape'
+    $null = Wait-For 'the main window after closing the assistant' {
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $window
+    }
+    $entry = Wait-For 'the Agenda row' {
+        Find-NamesContaining $window 'Agenda.txt,' | Select-Object -First 1
+    }
+    Click-Control $window $entry
+    $null = Wait-For 'the selected entry' { Test-Selected $window $entry }
+    Click-Control $window 'Settings'
+    $combo = [System.Windows.Automation.ControlType]::ComboBox
+    $appearance = Wait-For 'Appearance on the Settings page of the archive window' {
+        Find-Typed $window 'Appearance' $combo
+    }
+    if ([ArcForgeDesktop]::GetForegroundWindow() -ne $window) {
+        throw 'Settings opened a separate dialog.'
+    }
+    Save-Window $window '06-settings'
+    $appearance.SetFocus()
+    Send-Chord $app.Id 'End'
+    $null = Wait-For 'the Dark appearance' { Find-NamesContaining $window 'Dark' }
+    Save-Window $window '07-dark-settings'
+    Click-Control $window 'Done'
+    $null = Wait-For 'the selection back in the archive' { Test-Selected $window $entry }
+    Save-Window $window '08-dark-archive'
+    Send-Chord $app.Id 'F10'
+    $null = Wait-For 'Help in the keyboard menu' { Find-Named $window 'Help' }
+    Save-Window $window '09-keyboard-menu'
+    Send-Chord $app.Id 'Escape'
+    $null = Wait-For 'closed overflow before the row menu' { -not (Find-Named $window 'Help') }
+    (Find-Row $window $entry).SetFocus()
+    Send-Chord $app.Id 'Shift+F10'
+    $null = Wait-For 'the row command for renaming a file' { Find-NamesContaining $window 'Rename' }
+    Save-Window $window '10-row-menu'
+    Send-Chord $app.Id 'Escape'
+    $null = Wait-For 'the dismissed row menu' { -not (Find-NamesContaining $window 'Rename') }
+    Click-Control $window 'Delete'
+    $null = Wait-For 'a staged deletion' {
+        -not (Find-NamesContaining $window 'Agenda.txt') -and (Find-Named $window 'Save').Current.IsEnabled
+    }
+    [ArcForgeDesktop]::Close($window)
+    $null = Wait-For 'the WinUI unsaved changes prompt' { Find-Named $window 'Cancel' }
+    Save-Window $window '11-unsaved'
+    Send-Chord $app.Id 'Escape'
+    $null = Wait-For 'the unchanged pending edit after Cancel' {
+        -not (Find-Named $window 'Cancel') -and (Find-Named $window 'Save').Current.IsEnabled
+    }
     if ((Get-FileHash $zip).Hash -ne $original) { throw 'Opening a dialog changed the original ZIP.' }
 } finally {
     if (-not $app.HasExited) {

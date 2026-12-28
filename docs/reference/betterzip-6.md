@@ -1015,7 +1015,57 @@ after Alt+V returns keyboard focus to the existing search field.
 [KDE toolbar layout](https://develop.kde.org/hig/layout_and_nav/) ·
 [KDE show/hide toolbar action](https://develop.kde.org/docs/administration/kiosk/keys/)
 
-**Command strip rendering exception (#334).** The Windows `ToolbarWindow32`
+### Windows workspace
+
+For [#843](https://github.com/stokaro/arcforge/issues/843) and
+[#1164](https://github.com/stokaro/arcforge/issues/1164), the owner chose the
+Windows 11 prototype with a WinUI 3 window, Rust and XAML. The
+[islands experiment](../research/winui-hosting.md) measured startup and memory
+and showed that the old window could host individual WinUI controls. Its
+focus handoffs and two message loops disappear when WinUI owns the window.
+The archive, settings and jobs still use the same Rust commands as the other
+desktops. The WinUI list requests only visible rows of a revisioned snapshot.
+
+The [screen experiment](https://github.com/stokaro/arcforge/actions/runs/52125960857)
+compared three small applications. Rust with generated bindings and XAML
+used 54 MB installed and 25 MB zipped. The windows-reactor preview used
+61 MB and 24 MB and lacked list multiselection and drag events. The C#
+variant used 172 MB and 68 MB and needed a second build and an interface
+across the document model. The packaged application needs its own startup,
+memory and accessibility measurements. Prototype numbers apply only to the
+experiments.
+
+Follow [Windows command bar guidance](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/command-bar)
+and Explorer's archive actions. Keep the title for search, navigation and
+the system caption controls. Paint's tool groups and Notepad's editing menus
+serve different tasks. Compare their window chrome, spacing, focus and
+visual states with the shipping app at each scale. Side-by-side captures,
+Narrator, contrast themes and live DPI changes remain separate checks.
+
+| Action | Surface |
+| --- | --- |
+| Open, New | Home, command bar, Ctrl+O and Ctrl+N |
+| Extract, Add, Test, Save, Delete | Command bar with availability from the active document |
+| Sort, browse and find | Column buttons, list activation, Back and title search |
+| Other File, Edit, View, Archive, Go and Help commands | More commands (F10), grouped by the shared command inventory |
+| Settings and Activity | Navigation pane |
+| Save or discard changes | ContentDialog in the archive window |
+| Choose files, folders and destinations | Windows Shell panels |
+| Detailed alerts and secondary forms | Win32 until their full controls and keyboard behavior have WinUI equivalents |
+
+The [runtime manifest](../../release/windows/winui.json) pins SDK 2.7.2.
+The two portable staging runs each produced 27 runtime files and two notices,
+48,087,882 bytes on x64 and 54,722,778 bytes on ARM64. The MSI uses the
+same payload. The [release contract](../release.md#windows-app-sdk) covers
+updates and the [third-party notices](../../THIRD_PARTY_NOTICES.md) cover
+redistribution. The Windows platform crate owns SDK calls, the checked-in
+binding projection and its audited interoperation.
+
+**Compatibility shell and command strip exception (#334).** Windows 10
+version 1809, a missing runtime and `ARCFORGE_WINUI=0` select the old shell.
+If the bundled runtime is present but cannot initialize, the app reports
+the startup error. The following observations apply to the old shell only.
+ The Windows `ToolbarWindow32`
 control clipped disabled labels in the owner’s startup capture, including
 after explicit DPI-adjusted widths. eframe provides the workspace and command
 strip so the existing window can arrange and scale them together. Windows owns
@@ -1358,10 +1408,9 @@ effective appearance, including when Reset restores System.
 On Linux the
 portal's `color-scheme` is the system appearance; the GTK alert helper gets
 an explicit light or dark choice as an argument, and zenity's alert gets the
-appearance through its environment. Windows task dialogs have no dark style
-in any Windows version, so the unsaved-changes alert stays light there; the
-alternatives were a drawn alert, which the native-controls rule excludes, and
-a WinUI dialog, which needs the Windows App SDK. A prototype (#965) shows that
+appearance through its environment. The Windows compatibility shell uses a light task dialog
+for unsaved changes even in dark mode, since it has no dark style.
+The packaged window uses a WinUI ContentDialog. A prototype (#965) shows that
 WinUI dialogs, menus and command bars work in the ArcForge window; [the
 report](../research/winui-hosting.md) has the measurements and the choice
 between shipping the runtime and installing it. [Native

@@ -24,6 +24,7 @@
                 <NavigationViewItem.Icon><FontIcon Glyph="&#xE81C;"/></NavigationViewItem.Icon>
             </NavigationViewItem>
         </NavigationView.FooterMenuItems>
+        <Grid>
         <Grid x:Name="Workspace">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -133,6 +134,34 @@
                 <TextBlock x:Name="Status" Style="{StaticResource CaptionTextBlockStyle}" TextTrimming="CharacterEllipsis"
                            AutomationProperties.LiveSetting="Polite"/>
             </Border>
+        </Grid>
+        <Grid x:Name="Preferences" Visibility="Collapsed" Padding="24,16" RowSpacing="16"
+              HorizontalAlignment="Stretch" MaxWidth="900" AutomationProperties.Name="ArcForge settings">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+            <Grid>
+                <TextBlock Text="Settings" Style="{StaticResource TitleTextBlockStyle}"/>
+                <Button x:Name="Done" HorizontalAlignment="Right" Content="Done" AccessKey="D"
+                        AutomationProperties.Name="Done">
+                    <Button.KeyboardAccelerators><KeyboardAccelerator Key="Escape"/></Button.KeyboardAccelerators>
+                </Button>
+            </Grid>
+            <Grid Grid.Row="1" ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <ComboBox x:Name="Category" HorizontalAlignment="Stretch" AutomationProperties.Name="Settings category"/>
+                <AutoSuggestBox x:Name="FindSetting" Grid.Column="1" AutomationProperties.Name="Find a setting"
+                                PlaceholderText="Find a setting" QueryIcon="Find"/>
+            </Grid>
+            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="Choices" Spacing="8" Padding="0,0,16,24"/>
+            </ScrollViewer>
+        </Grid>
         </Grid>
     </NavigationView>
 </Grid>

@@ -68,7 +68,7 @@ macOS bundle ID.
 | Platform | Starting point for the published builds |
 | --- | --- |
 | macOS | [macOS 11](decisions/macos-dmg.md#minimum-macos) on Intel or Apple silicon. The [Shortcuts extension](#shortcuts-actions) requires macOS 15. The app from the Mac App Store needs macOS 12, because [its purchases](../crates/store-macos/README.md) do. |
-| Windows | [Windows 10 version 1809](#windows-installer) or later on x64 or ARM64. The desktop needs OpenGL 2.0. |
+| Windows | [Windows 10 version 1809](#windows-installer) or later on x64 or ARM64. The Windows compatibility shell needs OpenGL 2.0. |
 | Linux | Use glibc 2.39 or later and libgcc on x86-64 or ARM64 for the portable builds. The desktop also needs X11 or Wayland, a graphics driver, GTK 4 and libadwaita for the helper. See [file panels](development.md#linux-native-file-panels-at-runtime) and [tested desktop sessions](verification/desktop-feasibility.md) for GNOME, Plasma and Openbox. |
 
 The oldest glibc tested without loader warnings on **both** architectures
@@ -1150,6 +1150,11 @@ bundle. The full report, logs, registry states and screenshots go to
 `NEW_DIR`, which CI uploads as `msi-lifecycle-{target}`.
 
 ## Windows App SDK
+
+Windows 10 version 1903 and later can activate the bundled WinUI runtime.
+Windows 10 version 1809 keeps the compatibility shell. A development build
+without the runtime also starts there. See the [workspace
+decision](reference/betterzip-6.md#windows-workspace) for fallback behavior.
 
 The Windows archive carries the parts of Microsoft's Windows App SDK that
 draw the interface (WinUI 3), beside `arcforge.exe`. Windows does not have

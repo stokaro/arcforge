@@ -1,13 +1,7 @@
-//! WinUI controls in a window that ArcForge draws (#965).
-//!
-//! A prototype behind the `winui` feature. The controls come from the Windows
-//! App SDK runtime, which is not a part of Windows. ArcForge finds it beside
-//! the program or as an installed package. Without it, every function here
-//! returns the reason, and the caller shows the Win32 dialog or menu instead.
-//!
-//! WinUI runs on the thread of the windows. winit keeps the message loop, and
-//! [`message_hook`] shows it every message first. Each surface is a child
-//! window ("island") of the ArcForge window.
+//! The packaged desktop runs a WinUI application with the runtime beside
+//! the executable. The separate XAML Islands experiment uses winit's
+//! message loop and child windows in the fallback shell. It runs only
+//! when explicitly requested, without a WinUI desktop on the same thread.
 
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;

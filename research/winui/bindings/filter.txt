@@ -130,3 +130,16 @@ Windows::Foundation::IPropertyValue::{GetInt32, GetString}
 Windows::Foundation::TimeSpan
 Windows::System::VirtualKey::{Enter, Space, Back, Escape, Delete, F10}
 Windows::Graphics::SizeInt32
+
+// In-window Settings.
+Microsoft::UI::Xaml::Controls::IItemsControl::get_Items
+Microsoft::UI::Xaml::Controls::ITextBox::put_PlaceholderText
+Microsoft::UI::Xaml::IUIElement::add_LostFocus
+Microsoft::UI::Xaml::IFrameworkElement::get_ActualTheme
+
+// Native row menus from the pointer or the keyboard.
+Microsoft::UI::Xaml::IUIElement::add_ContextRequested
+Microsoft::UI::Xaml::Input::IContextRequestedEventArgs::{TryGetPosition,put_Handled}
+Microsoft::UI::Xaml::IRoutedEventArgs::get_OriginalSource
+Microsoft::UI::Xaml::Media::VisualTreeHelper::GetParent
+Microsoft::UI::Xaml::Controls::IListViewItem

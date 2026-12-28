@@ -1,14 +1,18 @@
 //! Translate WinUI events to the shared document commands. The native list
 //! sees an immutable snapshot. The application owns the worker and settings.
 
-use std::{path::Path, process::ExitCode};
+use std::{path::Path, process::ExitCode, sync::Arc};
 
 use arcforge_core::archive::UpdateMode;
+use arcforge_core::settings::Appearance;
+use arcforge_form::{Form, FormEvent};
+use arcforge_platform_windows::MenuAppearance;
 use arcforge_platform_windows::winui::desktop::{
     self, Action, Command, Controller, Listing, Owner, Row, Update,
 };
 use arcforge_ui_egui::{
-    ArchiveFileAction, ArchiveWorkspace, Column, MenuEntry, WorkspaceCommand as Work,
+    ArchiveFileAction, ArchiveWorkspace, Column, FormUpdate, FormWindow, MenuEntry,
+    WorkspaceCommand as Work,
 };
 use eframe::egui;
 
@@ -21,7 +25,8 @@ pub(crate) fn run(
     request: SystemRequest,
 ) -> ExitCode {
     let context = egui::Context::default();
-    let workspace = crate::configured_workspace(None, settings, &context, true);
+    let mut workspace = crate::configured_workspace(None, settings, &context, true);
+    workspace.set_native_context_menus(true);
     let requests = listener.connect(&context);
     let controller = Document {
         context,
@@ -30,6 +35,7 @@ pub(crate) fn run(
         first: Some(request),
         shell: platform::NativeShell::default(),
         forms: FormWindows::default(),
+        settings: None,
         revision: None,
         menu: Vec::new(),
         closing: false,
@@ -58,6 +64,7 @@ struct Document {
     workspace: ArchiveWorkspace,
     shell: platform::NativeShell,
     forms: FormWindows,
+    settings: Option<Arc<Form>>,
     requests: OpenRequestRouter,
     first: Option<SystemRequest>,
     revision: Option<u64>,
@@ -99,10 +106,18 @@ impl Document {
         let workspace = &mut self.workspace;
         let context = &self.context;
         match action {
+            Action::Settings(event) => {
+                if event == FormEvent::Closed {
+                    self.settings = None;
+                }
+                workspace.apply_form_event(FormWindow::Settings, event, context);
+            }
             Action::Select(revision, ranges) => workspace.select_native_rows(revision, &ranges),
             Action::Open(revision, index) => {
                 workspace.activate_native_row(revision, index, context)
             }
+            Action::RowMenu(revision, index) => workspace.request_native_row_menu(revision, index),
+            Action::AnswerRowMenu(answer) => workspace.answer_context_menu(answer, context),
             Action::Search(query) => workspace.search_native_list(query, context),
             Action::Menu(index) => workspace.activate_desktop_menu(&self.menu, index, context),
             Action::Invoke(command) => {
@@ -176,7 +191,20 @@ impl Document {
         {
             workspace.open_routed_archive(path, context);
         }
-        self.forms.service(workspace, owner, context);
+        self.forms
+            .service_with(workspace, owner, context, |window, update| {
+                if window != FormWindow::Settings {
+                    return Some(update);
+                }
+                match update {
+                    FormUpdate::Show { form, .. } | FormUpdate::Update(form) => {
+                        self.settings = Some(Arc::new(form));
+                    }
+                    FormUpdate::Activate => {}
+                    FormUpdate::Close => self.settings = None,
+                }
+                None
+            });
         self.shell
             .present_windows_open_path(workspace, context, owner);
         if !self.forms.present_question(workspace, context)
@@ -246,8 +274,18 @@ impl Controller for Document {
             has_document: state.inspector_has_archive,
             enabled,
             menu,
+            row_menu: self
+                .workspace
+                .take_context_menu()
+                .map(|request| platform::windows_menu(&request.entries, None)),
             close,
             listing: self.listing(),
+            settings: self.settings.clone(),
+            appearance: match self.workspace.appearance() {
+                Appearance::System => MenuAppearance::System,
+                Appearance::Dark => MenuAppearance::Dark,
+                Appearance::Light => MenuAppearance::Light,
+            },
         }
     }
 }

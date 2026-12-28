@@ -120,6 +120,22 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Keep a group when the menu targets a selected row. A recycled list
+    /// container must never apply a command to its successor.
+    pub fn request_native_row_menu(&mut self, revision: u64, index: usize) {
+        if !self.accepts_list_input(revision) || self.menu_open() {
+            return;
+        }
+        let Some((document, row)) = self.document.clone().zip(self.rows.get(index).copied()) else {
+            return;
+        };
+        let key = row_key(&document, row);
+        if !self.row_selected(&key) {
+            self.select_row(index, egui::Modifiers::NONE);
+        }
+        self.open_context_menu(self.row_menu(&document, &key), egui::Pos2::ZERO);
+    }
+
     pub fn activate_native_row(&mut self, revision: u64, index: usize, context: &egui::Context) {
         if !self.accepts_list_input(revision) {
             return;

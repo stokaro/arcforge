@@ -5,8 +5,8 @@ use std::ptr::null_mut;
 
 use arcforge_form::{Assistant, Column, Control as Value, Page, Row, Table, TableButton};
 use windows_sys::Win32::UI::Controls::{
-    BST_CHECKED, BST_UNCHECKED, EM_SETCUEBANNER, LIM_SMALL, LoadIconMetric, TBM_SETPOS,
-    TBM_SETRANGEMAX, TBS_AUTOTICKS, TBS_HORZ,
+    BST_CHECKED, BST_UNCHECKED, CB_SETCUEBANNER, EM_SETCUEBANNER, LIM_SMALL, LoadIconMetric,
+    TBM_SETPOS, TBM_SETRANGEMAX, TBS_AUTOTICKS, TBS_HORZ,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BM_SETCHECK, BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON, BS_MULTILINE, BS_PUSHLIKE,
@@ -479,6 +479,13 @@ impl RowControls {
                     selected.replace(Echo::new(*at));
                     options.replace(new.clone());
                     self.control.set_options(new, widest(ruler, new));
+                    // A picker with only a browse action starts without a
+                    // selection. Keep the action visible and selectable.
+                    let cue = match new.as_slice() {
+                        [only] if *at == usize::MAX => only.as_str(),
+                        _ => "",
+                    };
+                    self.control.send_text(CB_SETCUEBANNER, 0, cue);
                     moves = true;
                 }
                 // An open list keeps the entry under the pointer. It shows
