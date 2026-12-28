@@ -1189,6 +1189,21 @@ fn new_archive_scenes_show_every_page_and_open_what_they_create() {
         }
     };
 
+    let brief = page(ready(&mut workspace, Scene::NewArchiveSimple));
+    assert_eq!(brief.steps.len(), 1);
+    assert_eq!(brief.step, platform_case("New Archive"));
+    assert!(brief.can_finish);
+    assert_eq!(brief.finish, "Create");
+    for label in [
+        "Name",
+        "Folder",
+        "Send it to anyone",
+        "Password",
+        "More Options",
+    ] {
+        assert!(brief.texts.contains(&platform_case(label)), "{brief:?}");
+    }
+    assert!(asked.lock().unwrap().is_empty());
     let files = page(ready(&mut workspace, Scene::NewArchiveFiles));
     assert_eq!(files.question, "What goes into the archive?");
     for name in ["Agenda.txt", "Station Log", "Linked Notes"] {
