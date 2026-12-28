@@ -21,14 +21,23 @@ pub fn load(path: PathBuf, ticket: &PreviewTicket) -> PreviewOutcome {
     let excluded = arcforge_core::settings::preview_policy::not_archives();
     #[cfg(not(target_os = "macos"))]
     let excluded = arcforge_core::settings::Settings::default().not_archives();
+    at_level(path, ticket, arcforge_core::level::of_the_app(), &excluded)
+}
+
+pub(crate) fn at_level(
+    path: PathBuf,
+    ticket: &PreviewTicket,
+    level: arcforge_core::Level,
+    excluded: &[String],
+) -> PreviewOutcome {
     load_preview_with_exclusions(
         PreviewSource::Path(path),
         ticket,
         &PreviewLimits {
-            level: arcforge_core::level::of_the_app(),
+            level,
             ..PreviewLimits::default()
         },
-        &excluded,
+        excluded,
     )
 }
 

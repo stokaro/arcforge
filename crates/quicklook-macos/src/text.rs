@@ -592,10 +592,15 @@ mod tests {
         let folder = tempfile::tempdir()?;
         let path = folder.path().join("hello.txt.gz");
         std::fs::File::create(&path)?.write_all(&gzip)?;
-        let outcome = crate::load::load(
-            path,
-            &arcforge_core::archive::PreviewRequests::new().begin(),
+        let requests = arcforge_core::archive::PreviewRequests::new();
+        let preview = |level| crate::load::at_level(path.clone(), &requests.begin(), level, &[]);
+        let free = preview(arcforge_core::Level::Free);
+        assert_eq!(
+            free.model.state,
+            PreviewState::Unavailable(PreviewFailure::Unsupported)
         );
+        assert!(free.model.nodes.is_empty());
+        let outcome = preview(arcforge_core::Level::Pro);
         assert_eq!(outcome.model.state, PreviewState::Complete);
         let tree = VisibleTree::new(&outcome.model, false);
         assert_eq!(
