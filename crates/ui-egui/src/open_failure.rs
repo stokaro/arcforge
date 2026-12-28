@@ -588,9 +588,9 @@ impl OpenFailed {
             )
         } else if let Some(files) = self.without_data {
             self.missing_data_text(files)
-        } else if let Some(level) = self.needed_level() {
+        } else if self.needed_level().is_some() {
             // Nothing failed, so there is no technical reason to show.
-            let offer = self.offer.sentence(level);
+            let offer = self.offer.sentence();
             (
                 self.diagnosis.failure.summary(&self.name()),
                 format!("{}{offer}", self.explanation()),

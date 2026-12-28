@@ -69,12 +69,12 @@ impl Offer {
     }
 
     /// What the text of the alert says about it, after the format of the file.
-    pub(super) fn sentence(self, level: Level) -> String {
+    pub(super) fn sentence(self) -> String {
         match self {
             Self::Page | Self::Store => String::new(),
             Self::Trial(days) => format!(
                 " You can try {} for {} without paying.",
-                level.product(),
+                Level::Ultimate.product(),
                 counted(days.into(), "day", "days")
             ),
         }

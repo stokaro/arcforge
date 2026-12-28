@@ -4709,6 +4709,7 @@ func captureAppStorePurchases() throws {
     let alert = try awaitState("Nothing says which level opens the RAR", timeout: 30) {
         elements(arcforge, "AXWindows").flatMap(sheets).first { texts($0).contains { $0.contains("opens with ArcForge Pro") } }
     }
+    try require(texts(alert).contains { $0.contains("ArcForge Ultimate for 14 days") }, "The alert does not describe the full trial")
     try require(texts(alert).contains { $0.contains("The format of this file is RAR") }, "The alert does not name RAR: \(texts(alert))")
     _ = shoot("00-rar-needs-pro", area: union([archiveWindow(), alert]))
     guard let lead = buttons(alert).first(where: { $0.hasPrefix("Try Free for 14 Days") || $0.hasPrefix("See ArcForge Pro") }) else {
@@ -4741,6 +4742,7 @@ func captureAppStorePurchases() throws {
     // The trial, and what is bought while it runs.
     try choose("Start 14-day Trial")
     try shows("The trial runs until")
+    try require(!said("The trial runs. You have everything until"), "The trial end date appears twice")
     try require(button("Start 14-day Trial") == nil, "The trial is offered again")
     try shoot("02-trial-runs", window: levels()!)
     try press(Key.w, .maskCommand)
@@ -4813,9 +4815,21 @@ func captureAppStorePurchases() throws {
 
     // If Pro is refunded first, a second copy of the non-consumable upgrade
     // cannot complete the pair. The missing purchase is Pro.
+    // Start with purchases from this Mac, independent of the backdated
+    // transaction and Ask to Buy in the previous test.
+    quit()
+    try store("clear")
+    try restart()
+    try choose("Buy ArcForge Pro")
+    try shows("Thank you. You have ArcForge Pro.")
+    try choose("Upgrade to ArcForge Ultimate")
+    try shows("Thank you. You have ArcForge Ultimate.")
     try store("refund \(pro)")
     try shows("You own the upgrade")
     try require(button("Upgrade to ArcForge Ultimate") == nil, "An owned upgrade was offered again")
+    try restart()
+    try shows("You own the upgrade")
+    try require(button("Upgrade to ArcForge Ultimate") == nil, "An owned upgrade was offered after restart")
     try choose("Buy ArcForge Pro")
     try shows("Thank you. You have ArcForge Ultimate.")
     report["pro_refund_kept_upgrade"] = true

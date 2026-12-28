@@ -225,7 +225,12 @@ fn a_file_above_the_level_is_named_with_the_level_that_opens_it() {
             let alert = workspace.open_failure_alert().expect("the alert");
             assert_eq!(alert.question, format!("“{name}” opens with {product}."));
             assert!(alert.detail.contains(label), "{}", alert.detail);
-            assert_eq!(alert.detail.contains("14 days"), trial == Some(days));
+            assert_eq!(
+                alert.detail.contains("ArcForge Ultimate for 14 days"),
+                trial == Some(days),
+                "{}",
+                alert.detail
+            );
             assert_eq!(alert.kind, crate::AlertKind::Information);
             assert_eq!(alert.details, None);
             let buttons: Vec<_> = alert.actions.iter().map(|one| &*one.label).collect();

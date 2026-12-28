@@ -824,7 +824,7 @@ impl Part {
                 .any(|entry| entry.name.display == views::OVERLAY)
     }
 
-    // Unpacker Free has no program resource view to mistake for an installer.
+    // Unpacker has no program resource view to mistake for an installer.
     #[cfg(arcforge_variant = "unpacker-free")]
     fn has_data_behind(_: &ArchiveSnapshot) -> bool {
         false

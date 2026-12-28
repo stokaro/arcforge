@@ -133,3 +133,32 @@ The accessibility report found one link with the full description. Later
 scenes used Trip Photos.zip. The driver reported no failures and both
 sample archives were unchanged. This is a development reference. The
 workflow made no change to the public listing.
+
+## ArcForge purchases on macOS 27
+
+The [packaged purchase test](https://github.com/stokaro/arcforge/actions/runs/52298443566/job/161755313181)
+ran on macOS 27.0.1 (26A434) ARM64, in light appearance on a 1024 × 768
+display at 1×. It used the same merge
+`ef23aa674621534580865f9073b266acc3db4008` (head `3ae01c168`). The
+prices below come from the local Xcode test store. They are test values.
+
+Run the purchases job in [CI](../../.github/workflows/ci.yml) to reproduce
+the scenes. [The test host](../../scripts/check_macos_store_purchases.py)
+starts a local session for the development app. The Swift driver opens a
+copy of multifile.rar and a Notes.zip with one text file. It visits the
+levels window from the RAR alert and the application menu.
+
+| Before starting the trial (720 × 544) | After buying Pro (720 × 570) |
+| --- | --- |
+| ![All three levels with one trial button](store-27/01-levels-and-prices-light.png) | ![Pro marked as bought and the upgrade price](store-27/03-pro-bought-light.png) |
+| After upgrading (720 × 483) | After refunding the upgrade and disconnecting (720 × 501) |
+| ![Ultimate ownership in the native window](store-27/04-ultimate-bought-light.png) | ![Pro remains available and prices can be reloaded](store-27/05-no-network-light.png) |
+
+These are unedited window captures including the AppKit title bar. The
+three columns keep their labels and price buttons aligned. The footer
+remains visible as the trial and network messages change height. The
+underlying archive toolbar gained commands during the trial and lost them
+at expiration. All 30 recorded steps passed on this system. A separate
+trial frame showed a duplicate end date, addressed in the follow-up.
+The macOS 15 run stopped at the final repurchase after a refund. Neither
+run used a live store account.

@@ -214,8 +214,14 @@ final class Store: ObservableObject {
                 await refresh()
                 await transaction.finish()
                 let delivered = id == offer.trial ? trialEnds != nil : owned >= required && !needsBase
-                notice = delivered ? Notice(text: thanks(for: id))
-                    : Notice(text: "The purchase is not active. Choose Restore Purchases to check again.", isProblem: true)
+                if !delivered {
+                    notice = Notice(text: "The purchase is not active. Choose Restore Purchases to check again.", isProblem: true)
+                } else if id != offer.trial {
+                    // The running trial already has a persistent label with its end date.
+                    notice = Notice(text: owned == .pro
+                        ? "Thank you. You have ArcForge Pro."
+                        : "Thank you. You have ArcForge Ultimate.")
+                }
             case .success(.unverified):
                 notice = Notice(text: "macOS could not verify this purchase with the App Store, so it has no effect. "
                     + "Choose Restore Purchases to ask again.", isProblem: true)
@@ -255,14 +261,6 @@ final class Store: ObservableObject {
         } catch StoreKitError.userCancelled {
         } catch {
             notice = Notice(text: explanation(of: error), isProblem: true)
-        }
-    }
-
-    private func thanks(for id: String) -> String {
-        switch id {
-        case offer.trial: "The trial runs. You have everything until \(endOfTrial)."
-        case offer.pro where owned == .pro: "Thank you. You have ArcForge Pro."
-        default: "Thank you. You have ArcForge Ultimate."
         }
     }
 
