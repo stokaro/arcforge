@@ -90,6 +90,10 @@ struct Document {
 #[derive(Default)]
 struct View {
     settings: Option<Arc<Form>>,
+    assistant: Option<Arc<Form>>,
+    activate_assistant: bool,
+    extraction: crate::windows_extract_panel::Presentation,
+    compatibility_extraction: bool,
     revision: Option<u64>,
     menu: Vec<MenuEntry>,
     closing: bool,
@@ -110,6 +114,24 @@ impl View {
                 }
             }
             Action::DismissPreview => workspace.dismiss_native_preview(),
+            Action::Assistant(event) if self.assistant.is_none() => {
+                self.extraction.answer(event, workspace, context);
+            }
+            Action::Assistant(event) => {
+                if event == FormEvent::Closed {
+                    self.assistant = None;
+                }
+                workspace.apply_form_event(FormWindow::NewArchive, event, context);
+            }
+            Action::AssistantFailed(reason) if self.assistant.is_none() => {
+                eprintln!("arcforge: using the compatibility extraction dialog: {reason}");
+                self.compatibility_extraction = true;
+                self.extraction = Default::default();
+            }
+            Action::AssistantFailed(reason) => {
+                self.assistant = None;
+                workspace.form_window_failed(FormWindow::NewArchive, &reason, context);
+            }
             Action::Settings(event) => {
                 if event == FormEvent::Closed {
                     self.settings = None;
@@ -199,6 +221,7 @@ impl View {
         window: &mut DesktopApp,
         context: &egui::Context,
         owner: &Owner,
+        assistant: Option<&Owner>,
         actions: Vec<Action>,
     ) {
         let DesktopApp {
@@ -214,21 +237,35 @@ impl View {
         workspace.service_document(context, owner.foreground());
         workspace.resume_disk_drop(context);
         forms.service_with(workspace, owner, context, |window, update| {
-            if window != FormWindow::Settings {
-                return Some(update);
-            }
+            let target = match window {
+                FormWindow::Settings => &mut self.settings,
+                FormWindow::NewArchive => &mut self.assistant,
+                _ => return Some(update),
+            };
             match update {
                 FormUpdate::Show { form, .. } | FormUpdate::Update(form) => {
-                    self.settings = Some(Arc::new(form));
+                    *target = Some(Arc::new(form));
                 }
-                FormUpdate::Activate => {}
-                FormUpdate::Close => self.settings = None,
+                FormUpdate::Activate => self.activate_assistant |= window == FormWindow::NewArchive,
+                FormUpdate::Close => *target = None,
             }
             None
         });
+        if !self.compatibility_extraction {
+            self.extraction.refresh(workspace);
+        }
         shell.present_windows_open_path(workspace, context, owner);
-        if !forms.present_question(workspace, context)
-            && shell.service_windows_extraction_form(workspace, context, owner)
+        if workspace.question_window() == Some(FormWindow::NewArchive) {
+            // The first update creates the XAML window. Wait until it can
+            // own its own Shell panels instead of using the disabled parent.
+            if let Some(parent) = assistant {
+                workspace.service_native_picker(parent, context);
+            }
+        } else if assistant.is_none()
+            && self.extraction.form().is_none()
+            && !forms.present_question(workspace, context)
+            && (!self.compatibility_extraction
+                || shell.service_windows_extraction_form(workspace, context, owner))
         {
             workspace.service_native_picker(owner, context);
         }
@@ -291,6 +328,17 @@ impl View {
             close,
             listing: self.listing(workspace),
             settings: self.settings.clone(),
+            assistant: self.assistant.clone().or_else(|| self.extraction.form()),
+            accept_files: self.assistant.is_some(),
+            progress: self
+                .extraction
+                .progress
+                .as_ref()
+                .map(|view| desktop::Progress {
+                    fraction: view.fraction,
+                    can_cancel: view.can_cancel,
+                }),
+            activate_assistant: std::mem::take(&mut self.activate_assistant),
             appearance: match workspace.appearance() {
                 Appearance::System => MenuAppearance::System,
                 Appearance::Dark => MenuAppearance::Dark,
@@ -301,7 +349,7 @@ impl View {
 }
 
 impl Controller for Document {
-    fn update(&mut self, owner: &Owner, actions: Vec<Action>) -> Update {
+    fn update(&mut self, owner: &Owner, assistant: Option<&Owner>, actions: Vec<Action>) -> Update {
         self.registered = true;
         let mut router = self.router.borrow_mut();
         let id = self.id;
@@ -338,8 +386,13 @@ impl Controller for Document {
                 &mut child.window
             };
             window.workspace.set_native_context_menus(true);
-            self.state
-                .step(window, context, owner, pending.take().unwrap_or_default());
+            self.state.step(
+                window,
+                context,
+                owner,
+                assistant,
+                pending.take().unwrap_or_default(),
+            );
             if window.workspace.take_window_close_canceled() {
                 self.state.closing = false;
                 router.closing.remove(&id);

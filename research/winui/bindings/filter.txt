@@ -165,3 +165,11 @@ Windows::ApplicationModel::DataTransfer::IDataPackageView::{Contains, GetStorage
 Windows::ApplicationModel::DataTransfer::StandardDataFormats::get_StorageItems
 Windows::ApplicationModel::DataTransfer::DataPackageOperation::{Copy, None}
 Windows::Storage::IStorageItem::get_Path
+
+// Extraction progress. ArcForge reports thousandths, or no total yet.
+Microsoft::UI::Xaml::Controls::IProgressBar::put_IsIndeterminate
+Microsoft::UI::Xaml::Controls::Primitives::IRangeBase::put_Value
+
+// Keep typing in the same field while the document worker refreshes a page.
+Microsoft::UI::Xaml::IUIElement::add_GotFocus
+Microsoft::UI::Xaml::Controls::ITextBox::{get_SelectionStart, get_SelectionLength}

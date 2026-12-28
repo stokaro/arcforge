@@ -230,12 +230,22 @@ try {
             if ($handle -ne $window -and [ArcForgeDesktop]::ProcessOf($handle) -eq $app.Id -and
                 (Find-Named $handle 'More options')) { $handle }
         }
+        if ([ArcForgeDesktop]::ClassOf($form) -ne 'WinUIDesktopWin32WindowClass' -or
+            [ArcForgeDesktop]::Owner($form) -ne $window) { throw 'New Archive is not a WinUI window owned by the document.' }
+        $null = Wait-For 'a prefilled ZIP name with keyboard focus' {
+            (Get-ElementValue (Get-Focused $app.Id)) -like '*.zip'
+        }
         Save-Window $form '03-new-archive'
+        Send-Chord $app.Id 'Ctrl+A'
+        [ArcForgeDesktop]::TypeText($app.Id, 'Trip notes.zip')
         Click-Control $form 'More options'
         $null = Wait-For 'the Files step' { Find-NamesContaining $form 'What goes into the archive?' }
         Save-Window $form '04-files'
         Click-Control $form 'Fewer options'
         $null = Wait-For 'the restored short form' { Find-Named $form 'More options' }
+        $null = Wait-For 'the name after the round trip through Files' {
+            (Get-ElementValue (Get-Focused $app.Id)) -ceq 'Trip notes.zip'
+        }
         Save-Window $form '05-short-again'
         Send-Chord $app.Id 'Escape'
         $null = Wait-For 'the main window after closing the assistant' {
@@ -260,6 +270,9 @@ try {
             if ([ArcForgeDesktop]::Owner($handle) -eq $window -and (Find-Named $handle 'More options') -and
                 (Find-Named $handle 'Extract')) { $handle }
         }
+        if ([ArcForgeDesktop]::ClassOf($extract) -ne 'WinUIDesktopWin32WindowClass') {
+            throw 'The short extraction form did not open in WinUI.'
+        }
         if (Find-NamesContaining $extract 'limits') { throw 'The short form exposes limits.' }
         [ArcForgeDesktop]::MoveIntoView($extract)
         Save-Window $extract '05b-extract-simple'
@@ -272,8 +285,13 @@ try {
         }
         Save-Window $extract '05c-extract-options'
         Click-Control $extract 'Show extraction limits'
-        $null = Wait-For 'the footer to move below the limit details' {
-            (Find-Named $extract 'Fewer options').Current.BoundingRectangle.Top -gt $limits.Current.BoundingRectangle.Bottom + 30
+        $null = Wait-For 'visible limit details above the fixed footer' {
+            $line = Find-NamesContaining $extract 'Kept free on disk' | Select-Object -First 1
+            if ($line) {
+                $detail = Find-Named $extract $line
+                $footer = Find-Named $extract 'Fewer options'
+                $detail -and $footer -and $detail.Current.BoundingRectangle.Bottom -lt $footer.Current.BoundingRectangle.Top
+            }
         }
         Save-Window $extract '05d-extraction-limits'
         Click-Control $extract 'Fewer options'

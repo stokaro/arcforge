@@ -1069,7 +1069,18 @@ Narrator, contrast themes and live DPI changes remain separate checks.
 | Settings and Activity | Navigation pane |
 | Save or discard changes | ContentDialog in the archive window |
 | Choose files, folders and destinations | Windows Shell panels |
-| Detailed alerts and secondary forms | Win32 until their full controls and keyboard behavior have WinUI equivalents |
+| New Archive | Owned WinUI window. Name and options sit next to the files at 645 effective pixels or more. The short form, steps, preset, password and dropped files share a single draft. |
+| Extraction | Owned WinUI window. Reuse the same destination, limits, conflict choices and progress identities as the other desktops. Show at most 20 pending paths per group. |
+| Remaining detailed alerts, archive unlock and utility forms | Win32 until the Windows-specific controls and keyboard behavior have WinUI equivalents |
+
+Only the dialog's own archive window is disabled while it is open. The
+Windows Shell still owns file and folder pickers. Return commits the field
+before advancing a step or creating an archive. A preset name saves the
+preset. Escape cancels. Password boxes use press-to-reveal, and a mismatch
+cannot enable Create. Extraction progress reports thousandths or shows an
+indeterminate bar until a total is known. A stale choice can reach only
+the original review's serial. In the event of a XAML error, extraction
+returns to the Win32 presenter with the same workspace.
 
 Keep one More commands button. When the primary commands have less than
 820 effective pixels, hide their labels. At smaller sizes remove trailing

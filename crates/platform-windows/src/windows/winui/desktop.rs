@@ -2,6 +2,7 @@
 //! tree. Events are queued during callbacks so changing a control, presenting
 //! a panel or closing a window never reenters the document controller.
 
+mod assistant;
 mod file_drop;
 mod preview;
 pub(super) mod questions;
@@ -58,6 +59,8 @@ pub enum Action {
     DismissPreview,
     HideInspector,
     Settings(FormEvent),
+    Assistant(FormEvent),
+    AssistantFailed(String),
     Invoke(Command),
     Menu(usize),
     Search(String),
@@ -95,12 +98,22 @@ pub struct Inspector {
     pub properties: String,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Progress {
+    pub fraction: Option<u16>,
+    pub can_cancel: bool,
+}
+
 pub struct Update {
     pub inspector: Option<Inspector>,
     pub preview: Option<Preview>,
     pub rename: Option<Rename>,
     pub appearance: MenuAppearance,
     pub settings: Option<std::sync::Arc<Form>>,
+    pub assistant: Option<std::sync::Arc<Form>>,
+    pub activate_assistant: bool,
+    pub accept_files: bool,
+    pub progress: Option<Progress>,
     pub title: String,
     pub status: String,
     pub has_document: bool,
@@ -138,7 +151,7 @@ impl HasDisplayHandle for Owner {
 }
 
 pub trait Controller {
-    fn update(&mut self, owner: &Owner, actions: Vec<Action>) -> Update;
+    fn update(&mut self, owner: &Owner, assistant: Option<&Owner>, actions: Vec<Action>) -> Update;
     fn closed(&mut self);
     fn take_windows(&mut self) -> Vec<Box<dyn Controller>>;
     fn report_error(&mut self, message: &str);
@@ -230,6 +243,10 @@ struct Input {
     menu_point: Cell<Option<Point>>,
     preferences: Cell<bool>,
     restore: Cell<Option<u16>>,
+    assistant: RefCell<Option<std::sync::Arc<Form>>>,
+    accept_files: Cell<bool>,
+    active_text: RefCell<Option<(u16, ITextBox)>>,
+    unconfirmed: RefCell<Option<[arcforge_form::Secret; 2]>>,
 }
 
 impl Input {
@@ -237,6 +254,25 @@ impl Input {
         if !self.syncing.get() {
             self.queue.borrow_mut().push(action);
         }
+    }
+
+    fn form_event(&self, event: FormEvent) {
+        self.send(if self.assistant.borrow().is_some() {
+            Action::Assistant(event)
+        } else {
+            Action::Settings(event)
+        });
+    }
+
+    fn drop_revision(&self) -> Option<u64> {
+        if let Some(form) = self.assistant.borrow().as_ref() {
+            return form
+                .assistant
+                .as_ref()
+                .filter(|a| self.accept_files.get() && !a.locked)
+                .map(|_| 0);
+        }
+        self.listing.borrow().as_ref().map(|list| list.revision)
     }
 
     fn end_rename(&self, field: &ITextBox, commit: bool) {
@@ -390,6 +426,7 @@ struct Session {
     settings: settings::Settings,
     row_menu: row_menu::RowMenu,
     preview: Option<preview::Viewer>,
+    assistant: Option<assistant::Panel>,
     inspector: Option<Inspector>,
     wide: Option<bool>,
     appearance: Option<MenuAppearance>,
@@ -436,6 +473,7 @@ impl Session {
             owner,
             questions: None,
             preview: None,
+            assistant: None,
             inspector: None,
             wide: None,
             settings: settings::Settings::default(),
@@ -854,8 +892,17 @@ impl Session {
                 self.shell.cast::<IUIElement>()?.XamlRoot()?,
             )),
         };
-        let state = questions.during(|| self.controller.update(&self.owner, actions));
+        let state = if let Some(panel) = &self.assistant {
+            panel.poll(&mut actions);
+            panel.questions.during(|| {
+                self.controller
+                    .update(&self.owner, Some(&panel.owner), actions)
+            })
+        } else {
+            questions.during(|| self.controller.update(&self.owner, None, actions))
+        };
         if state.close {
+            self.assistant.take();
             self.preview.take();
             self.input.closing.set(true);
             if let Err(error) = self.window.Close() {
@@ -866,6 +913,27 @@ impl Session {
             return self.timer.Stop();
         }
         self.update_appearance(state.appearance)?;
+        if let Some(form) = state.assistant {
+            let update = || {
+                let panel = match &mut self.assistant {
+                    Some(panel) => panel,
+                    None => self.assistant.insert(assistant::Panel::open(&self.owner)?),
+                };
+                panel.update(
+                    form,
+                    self.shell.RequestedTheme()?,
+                    state.activate_assistant,
+                    state.accept_files,
+                    state.progress,
+                )
+            };
+            if let Err(error) = update() {
+                self.assistant.take();
+                self.input.send(Action::AssistantFailed(text(error)));
+            }
+        } else {
+            self.assistant.take();
+        }
         if let Some(preview) = state.preview {
             let viewer = match &mut self.preview {
                 Some(viewer) => viewer,

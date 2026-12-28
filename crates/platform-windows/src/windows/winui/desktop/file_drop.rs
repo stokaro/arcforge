@@ -27,7 +27,8 @@ impl Drop for Pending {
 }
 
 fn offered(input: &Input, event: &IDragEventArgs) -> Result<Option<IDataPackageView>> {
-    if input.preferences.get()
+    if input.drop_revision().is_none()
+        || input.preferences.get()
         || input.editing.get().is_some()
         || input.closing.get()
         || input.pending_drop.borrow().is_some()
@@ -45,7 +46,7 @@ fn receive(input: &Input, event: IDragEventArgs) -> Result<()> {
     event.SetHandled(true)?;
     event.SetAcceptedOperation(DataPackageOperation::None)?;
     if let Some(view) = offered(input, &event)?
-        && let Some(revision) = input.listing.borrow().as_ref().map(|list| list.revision)
+        && let Some(revision) = input.drop_revision()
     {
         let request = view.GetStorageItemsAsync()?;
         let deferral = event.GetDeferral()?.cast()?;
@@ -97,7 +98,7 @@ pub(super) fn poll(input: &Input, actions: &mut Vec<Action>) -> Result<()> {
     };
     if input.preferences.get()
         || input.editing.get().is_some()
-        || input.listing.borrow().as_ref().map(|list| list.revision) != Some(pending.revision)
+        || input.drop_revision() != Some(pending.revision)
     {
         return Ok(());
     }

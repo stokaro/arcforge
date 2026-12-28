@@ -622,6 +622,20 @@ impl Form {
         Some(self.page + 1).filter(|next| *next < self.pages.len())
     }
 
+    /// Return in a text or password field first commits its value. This
+    /// is the additional action, if any, for the current assistant step.
+    pub fn return_in_field(&self, key: u16) -> Option<FormEvent> {
+        let assistant = self.assistant.as_ref().filter(|a| !a.locked)?;
+        if let Some((field, row)) = assistant.enter
+            && field == key
+        {
+            return Some(FormEvent::Press { row });
+        }
+        self.next_page()
+            .map(FormEvent::Page)
+            .or_else(|| assistant.can_finish.then_some(FormEvent::Finish))
+    }
+
     /// Whether the text of the row with `key` counts while it is typed.
     pub fn is_live(&self, key: u16) -> bool {
         self.row(key)
@@ -1078,6 +1092,25 @@ mod tests {
         assert_eq!(form.next_page(), Some(1));
         form.page = 1;
         assert_eq!(form.next_page(), None);
+    }
+
+    #[test]
+    fn return_in_a_field_saves_a_preset_advances_or_finishes_an_unlocked_assistant() {
+        let mut form = form();
+        assert_eq!(form.return_in_field(7), None);
+        form.assistant = Some(Assistant {
+            enter: Some((7, 8)),
+            ..Assistant::default()
+        });
+        assert_eq!(form.return_in_field(7), Some(FormEvent::Press { row: 8 }));
+        assert_eq!(form.return_in_field(9), Some(FormEvent::Page(1)));
+        form.page = 1;
+        assert_eq!(form.return_in_field(9), None);
+        form.assistant.as_mut().unwrap().can_finish = true;
+        assert_eq!(form.return_in_field(9), Some(FormEvent::Finish));
+        form.assistant.as_mut().unwrap().locked = true;
+        assert_eq!(form.return_in_field(9), None);
+        assert_eq!(form.return_in_field(7), None);
     }
 
     #[test]

@@ -5,7 +5,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use arcforge_form::{Control, Form, FormEvent, Row, Table};
+use arcforge_form::{Control, Form, FormEvent, NewPassword, PasswordEntry, Row, Secret, Table};
 use xaml_collections::IVector;
 use xaml_core::{EventRevoker, IInspectable, Interface, Result};
 
@@ -162,7 +162,7 @@ impl Settings {
     }
 }
 
-fn selected(sender: &IInspectable) -> Option<usize> {
+pub(super) fn selected(sender: &IInspectable) -> Option<usize> {
     sender
         .cast::<ISelector>()
         .ok()?
@@ -185,6 +185,31 @@ fn label(panel: &UIElementCollection, text: &str, heading: bool) -> Result<()> {
     };
     block.cast::<ITextBlock>()?.SetText(text)?;
     panel.Append(&block)
+}
+
+/// Render one row of New Archive with the same keyboard and selection
+/// events as Settings. The input queue and the controls are window-local.
+pub(super) fn assistant_row(
+    body: &UIElementCollection,
+    row: &Row,
+    input: &Rc<Input>,
+    events: &mut Vec<EventRevoker>,
+    restore: Option<u16>,
+    focus: &mut Option<(u16, UIElement)>,
+) -> Result<()> {
+    let section = element!("StackPanel Spacing=\"4\"");
+    Editor {
+        cells: section.cast::<IPanel>()?.Children()?,
+        input,
+        events,
+        key: row.key,
+        title: &row.label,
+        enabled: row.enabled,
+        focus,
+        restore,
+    }
+    .row(row)?;
+    body.Append(&section)
 }
 
 struct Editor<'a> {
@@ -217,14 +242,25 @@ impl Editor<'_> {
                 FormEvent::Choose { row, option }
             }),
             Control::Radio { options, selected } => {
-                let titles = options
-                    .iter()
-                    .map(|option| option.title.clone())
-                    .collect::<Vec<_>>();
-                self.choices(&titles, *selected, false, move |option| FormEvent::Choose {
-                    row,
-                    option,
-                })
+                let control = element!("ComboBox HorizontalAlignment=\"Stretch\"");
+                let items = control
+                    .cast::<IItemsControl>()?
+                    .Items()?
+                    .cast::<IVector<IInspectable>>()?;
+                for option in options {
+                    let item = element!("ComboBoxItem");
+                    item.cast::<IControl>()?.SetIsEnabled(option.enabled)?;
+                    item.cast::<IContentControl>()?
+                        .SetContent(&string(&option.title)?)?;
+                    items.Append(&item.cast::<IInspectable>()?)?;
+                }
+                self.select(&control, options.len(), *selected, move |option| {
+                    FormEvent::Choose { row, option }
+                })?;
+                if let Some(option) = selected.and_then(|i| options.get(i)) {
+                    label(&self.cells, &option.detail, false)?;
+                }
+                Ok(())
             }
             Control::Button { title }
             | Control::Note {
@@ -233,8 +269,8 @@ impl Editor<'_> {
             } => self.button(title, true, FormEvent::Press { row }),
             Control::Text { value, hint, .. } => self.edit(value, hint, false),
             Control::Table(table) => self.table(table),
-            // Password creation belongs only to the separate archive assistant.
-            Control::Note { button: None, .. } | Control::NewPassword(_) => Ok(()),
+            Control::Note { button: None, .. } => Ok(()),
+            Control::NewPassword(fields) => self.password(fields),
         }
     }
 
@@ -310,8 +346,18 @@ impl Editor<'_> {
         for entry in labels {
             items.Append(&string(entry)?)?;
         }
+        self.select(&control, labels.len(), current, changed)
+    }
+
+    fn select(
+        &mut self,
+        control: &UIElement,
+        count: usize,
+        current: Option<usize>,
+        changed: impl Fn(usize) -> FormEvent + 'static,
+    ) -> Result<()> {
         let picker = control.cast::<ISelector>()?;
-        if let Some(index) = current.filter(|i| *i < labels.len()) {
+        if let Some(index) = current.filter(|i| *i < count) {
             picker.SetSelectedIndex(index as i32)?;
         }
         let local = Local::new((Rc::clone(self.input), changed));
@@ -324,7 +370,7 @@ impl Editor<'_> {
                 input.setting(key, changed(index));
             }
         })?);
-        self.add(&control, !labels.is_empty(), self.title)
+        self.add(control, count > 0, self.title)
     }
 
     fn edit(&mut self, value: &str, hint: &str, search: bool) -> Result<()> {
@@ -333,9 +379,23 @@ impl Editor<'_> {
         text.SetPlaceholderText(hint)?;
         text.SetText(value)?;
         let row = self.key;
+        let live = self
+            .input
+            .assistant
+            .borrow()
+            .as_ref()
+            .is_some_and(|form| search || form.is_live(row));
+        if self.input.assistant.borrow().is_some() {
+            let at = Local::new((Rc::clone(self.input), text.clone()));
+            self.events.push(field.GotFocus(move |_, _| {
+                if let Some((input, text)) = at.get() {
+                    input.active_text.replace(Some((row, text.clone())));
+                }
+            })?);
+        }
         let local = Local::new((
             Rc::clone(self.input),
-            text,
+            text.clone(),
             std::cell::RefCell::new(value.to_owned()),
         ));
         let commit = Rc::new(move |restore: bool| {
@@ -353,27 +413,145 @@ impl Editor<'_> {
                 if restore {
                     input.setting(row, event);
                 } else {
-                    input.send(Action::Settings(event));
+                    input.form_event(event);
                 }
             }
         });
-        let blur = Local::new(Rc::clone(&commit));
+        if live {
+            let typing = Local::new(Rc::clone(&commit));
+            self.events.push(text.TextChanged(move |_, _| {
+                if let Some(save) = typing.get() {
+                    save(true);
+                }
+            })?);
+        }
+        let blur = Local::new((Rc::clone(&commit), Rc::clone(self.input)));
         self.events.push(field.LostFocus(move |_, _| {
-            if let Some(save) = blur.get() {
+            if let Some((save, input)) = blur.get() {
+                if input
+                    .active_text
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|(key, _)| *key == row)
+                {
+                    input.active_text.take();
+                }
                 save(false);
             }
         })?);
-        let enter = Local::new(commit);
+        let enter = Local::new((commit, Rc::clone(self.input)));
         self.events.push(field.KeyDown(move |_, args| {
             if let Some(args) = args.as_ref()
                 && args.Key() == Ok(VirtualKey::Enter)
-                && let Some(save) = enter.get()
+                && let Some((save, input)) = enter.get()
             {
                 let _ = args.SetHandled(true);
                 save(true);
+                if let Some(action) = input
+                    .assistant
+                    .borrow()
+                    .as_ref()
+                    .and_then(|form| form.return_in_field(row))
+                {
+                    input.form_event(action);
+                }
             }
         })?);
         self.add(&field, true, if search { hint } else { self.title })
+    }
+
+    fn password(&mut self, fields: &NewPassword) -> Result<()> {
+        let first = element!("PasswordBox PasswordRevealMode=\"Peek\"");
+        let repeat = element!("PasswordBox PasswordRevealMode=\"Peek\"");
+        let line =
+            element!("TextBlock TextWrapping=\"Wrap\" AutomationProperties.LiveSetting=\"Polite\"");
+        let message = line.cast::<ITextBlock>()?;
+        let pair = [
+            first.cast::<IPasswordBox>()?,
+            repeat.cast::<IPasswordBox>()?,
+        ];
+        // Reopening a step restores a confirmed value from the shared model.
+        // An unfinished pair stays in this window only and is never logged.
+        if let Some(draft) = self.input.unconfirmed.borrow().as_ref() {
+            for (field, text) in pair.iter().zip(draft) {
+                field.SetPassword(text.text())?;
+            }
+            message.SetText(&fields.differing)?;
+        } else if let Some(secret) = fields.entered.make() {
+            for field in &pair {
+                field.SetPassword(secret.text())?;
+            }
+            message.SetText(&fields.matching)?;
+        }
+        let row = self.key;
+        for (index, (element, title)) in [(&first, &fields.field), (&repeat, &fields.repeat)]
+            .into_iter()
+            .enumerate()
+        {
+            label(&self.cells, title, false)?;
+            self.add(element, true, title)?;
+            let local = Local::new((
+                Rc::clone(self.input),
+                pair.clone(),
+                message.clone(),
+                fields.clone(),
+            ));
+            self.events.push(pair[index].PasswordChanged(move |_, _| {
+                let Some((input, pair, message, fields)) = local.get() else {
+                    return;
+                };
+                if input.syncing.get() {
+                    return;
+                }
+                let (Ok(first), Ok(second)) = (pair[0].Password(), pair[1].Password()) else {
+                    return;
+                };
+                let entry = if first != second {
+                    input
+                        .unconfirmed
+                        .replace(Some([Secret::new(first), Secret::new(second)]));
+                    PasswordEntry::Differs
+                } else {
+                    input.unconfirmed.take();
+                    PasswordEntry::of(first, second)
+                };
+                let _ = message.SetText(entry.line(fields));
+                input.form_event(FormEvent::Password { row, entry });
+            })?);
+            let input = Local::new(Rc::clone(self.input));
+            self.events.push(element.KeyDown(move |_, args| {
+                if let (Some(input), Some(args)) = (input.get(), args.as_ref())
+                    && args.Key() == Ok(VirtualKey::Enter)
+                {
+                    let _ = args.SetHandled(true);
+                    if let Some(action) = input
+                        .assistant
+                        .borrow()
+                        .as_ref()
+                        .and_then(|form| form.return_in_field(row))
+                    {
+                        input.form_event(action);
+                    }
+                }
+            })?);
+        }
+        self.cells.Append(&line)?;
+        let button = element!("Button");
+        button
+            .cast::<IContentControl>()?
+            .SetContent(&string(&fields.suggest)?)?;
+        let local = Local::new((pair, fields.suggestion.clone()));
+        self.events
+            .push(button.cast::<IButtonBase>()?.Click(move |_, _| {
+                if let Some((pair, suggest)) = local.get()
+                    && let Some(value) = suggest.make()
+                {
+                    for field in pair {
+                        let _ = field.SetPassword(value.text());
+                    }
+                }
+            })?);
+        self.add(&button, true, &fields.suggest)
     }
 
     fn table(&mut self, table: &Table) -> Result<()> {
@@ -446,7 +624,7 @@ impl Input {
     fn setting(&self, key: u16, event: FormEvent) {
         if !self.syncing.get() {
             self.restore.set(Some(key));
-            self.send(Action::Settings(event));
+            self.form_event(event);
         }
     }
 }

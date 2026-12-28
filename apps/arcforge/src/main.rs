@@ -41,6 +41,8 @@ mod wayland_drop;
 mod window_size;
 #[cfg(windows)]
 mod windows_clipboard;
+#[cfg(any(test, all(windows, feature = "winui")))]
+mod windows_extract_panel;
 #[cfg(windows)]
 mod windows_extraction;
 #[cfg(all(windows, feature = "winui"))]
