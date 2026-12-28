@@ -1167,7 +1167,7 @@ impl ArchiveWorkspace {
         self.end_document();
         let name = archive_label(&path);
         self.document = None;
-        self.rows.clear();
+        self.publish_rows(Vec::new());
         self.reset_document_view();
         self.submit(
             Task::Open {

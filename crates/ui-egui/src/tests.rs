@@ -16893,3 +16893,57 @@ fn only_utf8_html_and_markdown_entries_have_a_rendered_view() {
         .is_err()
     );
 }
+
+#[test]
+fn native_list_reads_the_visible_order_and_refuses_a_late_selection_after_search() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"alpha.txt", b"A"), (b"beta.txt", b"B")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let list = workspace.native_list();
+    assert_eq!(list.len(), 2);
+    assert_eq!(list.row(0).unwrap().name, "alpha.txt");
+    assert!(list.row(2).is_none());
+    workspace.select_native_rows(list.revision(), std::slice::from_ref(&(0..2)));
+    assert_eq!(workspace.selection_count(), 2);
+    workspace.search_native_list("beta".into(), &context);
+    finish_job(&mut workspace);
+    let filtered = workspace.native_list();
+    assert_ne!(list.revision(), filtered.revision());
+    assert_eq!(filtered.row(0).unwrap().name, "beta.txt");
+    assert_eq!(list.row(0).unwrap().name, "alpha.txt");
+    workspace.clear_selection();
+    workspace.select_native_rows(list.revision(), std::slice::from_ref(&(0..1)));
+    workspace.select_native_rows(filtered.revision(), std::slice::from_ref(&(0..2)));
+    assert_eq!(workspace.selection_count(), 0);
+    workspace.select_native_rows(filtered.revision(), std::slice::from_ref(&(0..1)));
+    assert_eq!(workspace.selected, Some(1));
+}
+
+#[test]
+fn native_list_keeps_selection_on_the_same_entry_when_sorting() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"alpha.txt", b"AA"), (b"beta.txt", b"B")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_native_rows(
+        workspace.native_list().revision(),
+        std::slice::from_ref(&(0..1)),
+    );
+    workspace.sort_native_list(Column::Size, &context);
+    finish_job(&mut workspace);
+    let list = workspace.native_list();
+    assert_eq!(list.row(0).unwrap().name, "beta.txt");
+    assert_eq!(workspace.selected, Some(0));
+    assert_eq!(workspace.native_selected_rows(), vec![1]);
+    workspace.select_native_rows(list.revision(), &[]);
+    assert_eq!(workspace.selection_count(), 0);
+}

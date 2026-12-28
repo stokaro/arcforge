@@ -585,7 +585,7 @@ impl ArchiveWorkspace {
             format!("{status} · Read-only")
         };
         self.document = Some(document);
-        self.rows = rows;
+        self.publish_rows(rows);
         self.applied_list_order = self.list_order;
         self.query.clear();
         self.applied_query.clear();
@@ -652,7 +652,7 @@ impl ArchiveWorkspace {
         // A change found inside a child is a change to the file.
         let changed = self.source_changed;
         self.document = None;
-        self.rows.clear();
+        self.publish_rows(Vec::new());
         let mut history = std::mem::take(&mut self.history);
         let mut restored = None;
         for step in 0..count {
@@ -706,7 +706,7 @@ impl ArchiveWorkspace {
         let entry = outer.child.entry_id;
         let document = Arc::clone(&kept.document);
         self.document = Some(kept.document);
-        self.rows = kept.rows;
+        self.publish_rows(kept.rows);
         self.error = None;
         // The entry the child came from is selected and shown.
         if !self.selected_entries.contains(&entry) || self.selection_count() != 1 {

@@ -73,6 +73,8 @@ pub use moving::outbound::{DropFeedback, LinuxArchiveDragRequest};
 pub use moving::outbound::{
     DropOutcome, WindowsArchiveDragRequest, WindowsArchiveDrop, WindowsVirtualFile,
 };
+mod native_list;
+pub use native_list::{NativeArchiveList, NativeArchiveRow};
 mod native_path;
 mod native_stops;
 mod nested;
@@ -908,6 +910,7 @@ pub struct ArchiveWorkspace {
     worker: Option<Worker>,
     document: Option<Arc<PreparedDocument>>,
     rows: Vec<ViewRow>,
+    list_revision: u64,
     selected: Option<EntryId>,
     selected_folder: Option<String>,
     selected_entries: BTreeSet<EntryId>,
@@ -1541,6 +1544,7 @@ impl ArchiveWorkspace {
             worker: None,
             document: None,
             rows: Vec::new(),
+            list_revision: 0,
             selected: None,
             selected_folder: None,
             selected_entries: BTreeSet::new(),
@@ -1947,6 +1951,58 @@ impl ArchiveWorkspace {
             search_composition: Default::default(),
             error: None,
         }
+    }
+
+    /// Advance the shared document and pending native requests once per UI
+    /// turn. The WinUI dispatcher also calls this without an egui viewport.
+    pub fn service_document(&mut self, context: &egui::Context, focused: bool) {
+        self.poll_background(context);
+        self.report_clipboard_failures(context);
+        self.poll_settings();
+        self.poll_presets(context);
+        if std::mem::replace(&mut self.had_focus, focused) != focused && focused {
+            self.refresh_shared_settings(context);
+        }
+        self.save_folder_order(context);
+        self.poll_open_with(context);
+        if let Some(icons) = &mut self.file_icons {
+            icons.poll(context);
+        }
+        if let Some(thumbnails) = &mut self.thumbnails {
+            thumbnails.poll(self.document.as_deref(), context);
+        }
+        self.poll_help();
+        self.poll_desktop_setup();
+        self.poll_relocation(context);
+        // The click that ended the inline editor selects its row once the
+        // typed name is staged.
+        if self.rename_in_flight.is_none()
+            && self.workspace_idle()
+            && let Some((key, modifiers)) = self.select_after_rename.take()
+        {
+            self.select_row_key(&key, modifiers, context);
+        }
+        if self.rename_in_flight.is_none()
+            && self.workspace_idle()
+            && let Some(command) = self.command_after_rename.take()
+        {
+            self.dispatch_command(command, context);
+        }
+        self.finish_filter_selection(context);
+        self.finish_reveal(context);
+        self.poll_apple_double(context);
+        if let Some(folder) = self.created_folder.take() {
+            self.name_created_folder(&folder, context);
+        }
+        self.pump_filename_review(context);
+        self.poll_filesystem_favorites();
+        self.resume_transition(context);
+        self.service_direct_save(context);
+        self.service_collect(context);
+        if let Some(path) = self.initial_path.take() {
+            self.open_routed_from_outside(path, context);
+        }
+        self.service_system_open(context);
     }
 
     /// Drain worker results, including the actions they started, even when
@@ -3996,54 +4052,7 @@ impl ArchiveWorkspace {
             ui.visuals_mut().widgets.noninteractive.bg_stroke = egui::Stroke::new(width, separator);
         }
         let native_titlebar = self.reserve_native_titlebar(ui);
-        self.poll_background(ui.ctx());
-        self.report_clipboard_failures(ui.ctx());
-        self.poll_settings();
-        self.poll_presets(ui.ctx());
-        let focused = ui.input(|input| input.focused);
-        if std::mem::replace(&mut self.had_focus, focused) != focused && focused {
-            self.refresh_shared_settings(ui.ctx());
-        }
-        self.save_folder_order(ui.ctx());
-        self.poll_open_with(ui.ctx());
-        if let Some(icons) = &mut self.file_icons {
-            icons.poll(ui.ctx());
-        }
-        if let Some(thumbnails) = &mut self.thumbnails {
-            thumbnails.poll(self.document.as_deref(), ui.ctx());
-        }
-        self.poll_help();
-        self.poll_desktop_setup();
-        self.poll_relocation(ui.ctx());
-        // The click that ended the inline editor selects its row once the
-        // typed name is staged.
-        if self.rename_in_flight.is_none()
-            && self.workspace_idle()
-            && let Some((key, modifiers)) = self.select_after_rename.take()
-        {
-            self.select_row_key(&key, modifiers, ui.ctx());
-        }
-        if self.rename_in_flight.is_none()
-            && self.workspace_idle()
-            && let Some(command) = self.command_after_rename.take()
-        {
-            self.dispatch_command(command, ui.ctx());
-        }
-        self.finish_filter_selection(ui.ctx());
-        self.finish_reveal(ui.ctx());
-        self.poll_apple_double(ui.ctx());
-        if let Some(folder) = self.created_folder.take() {
-            self.name_created_folder(&folder, ui.ctx());
-        }
-        self.pump_filename_review(ui.ctx());
-        self.poll_filesystem_favorites();
-        self.resume_transition(ui.ctx());
-        self.service_direct_save(ui.ctx());
-        self.service_collect(ui.ctx());
-        if let Some(path) = self.initial_path.take() {
-            self.open_routed_from_outside(path, ui.ctx());
-        }
-        self.service_system_open(ui.ctx());
+        self.service_document(ui.ctx(), ui.input(|input| input.focused));
         if self.show_new_archive_alone(ui) {
             return;
         }
@@ -5270,7 +5279,7 @@ impl ArchiveWorkspace {
         );
         self.document = Some(document);
         self.keep_level();
-        self.rows = rows;
+        self.publish_rows(rows);
         self.applied_list_order = self.list_order;
         self.applied_query = query.clone();
         self.query = query;
@@ -5464,7 +5473,7 @@ impl ArchiveWorkspace {
         self.forget_password_prompt();
         self.native_picker_request = None;
         self.document = None;
-        self.rows.clear();
+        self.publish_rows(Vec::new());
         self.reset_document_view();
         self.path_input = path.as_os_str().to_owned();
         // Files chosen for another archive's parts do not carry over.
@@ -5569,7 +5578,7 @@ impl ArchiveWorkspace {
         self.native_picker_request = None;
         self.forget_password_prompt();
         self.document = None;
-        self.rows.clear();
+        self.publish_rows(Vec::new());
         self.selected = None;
         self.selected_entries.clear();
         self.selected_folders.clear();
@@ -8134,7 +8143,7 @@ impl ArchiveWorkspace {
             .as_ref()
             .map(|document| self.keyboard_row_and_parents(document))
             .unwrap_or_default();
-        self.rows = rows;
+        self.publish_rows(rows);
         self.preview_image_order = None;
         self.keep_visible_selection();
         self.keyboard_row = None;
