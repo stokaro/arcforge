@@ -16,6 +16,10 @@ use eframe::egui::{self, ViewportCommand, ViewportId};
 use crate::open_requests::{OpenRequestRouter, SystemRequest};
 use crate::{DesktopApp, configured_workspace, platform};
 
+#[cfg(all(windows, feature = "winui"))]
+#[path = "windows_workspace.rs"]
+pub(crate) mod windows_workspace;
+
 /// How long after its start a request can be the reason for the program to
 /// run.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -31,6 +35,23 @@ struct Child {
     pending_open: Option<PathBuf>,
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     pending_file_actions: Vec<(PathBuf, ArchiveFileAction)>,
+}
+
+impl Child {
+    /// Deliver only when the caller can parent native dialogs to this child.
+    fn serve_pending_opens(&mut self, context: &egui::Context) {
+        if let Some(path) = self.pending_open.take()
+            && self.window.workspace.finish_window_open_request(&path)
+        {
+            self.window.workspace.open_routed_archive(path, context);
+        }
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+        for (path, action) in std::mem::take(&mut self.pending_file_actions) {
+            self.window
+                .workspace
+                .file_manager_action_on_owned_archive(&path, action, context);
+        }
+    }
 }
 
 enum DocumentRequest {
@@ -1188,18 +1209,7 @@ impl eframe::App for DocumentDesktop {
             #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             self.wayland_targets
                 .associate(frame, context, &child.window.wayland_drops);
-            if let Some(path) = child.pending_open.take()
-                && child.window.workspace.finish_window_open_request(&path)
-            {
-                child.window.workspace.open_routed_archive(path, context);
-            }
-            #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
-            for (path, action) in std::mem::take(&mut child.pending_file_actions) {
-                child
-                    .window
-                    .workspace
-                    .file_manager_action_on_owned_archive(&path, action, context);
-            }
+            child.serve_pending_opens(context);
             child.window.logic(context, frame);
             #[cfg(target_os = "macos")]
             if child.behind_new_archive {

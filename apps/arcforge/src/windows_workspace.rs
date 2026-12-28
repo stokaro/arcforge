@@ -1,8 +1,9 @@
 //! Translate WinUI events to the shared document commands. The native list
 //! sees an immutable snapshot. The application owns the worker and settings.
 
-use std::{path::Path, process::ExitCode, sync::Arc};
+use std::{cell::RefCell, path::Path, process::ExitCode, rc::Rc, sync::Arc};
 
+use super::DocumentDesktop;
 use arcforge_core::archive::UpdateMode;
 use arcforge_core::settings::Appearance;
 use arcforge_form::{Form, FormEvent};
@@ -11,13 +12,12 @@ use arcforge_platform_windows::winui::desktop::{
     self, Action, Command, Controller, Listing, Owner, Row, Update,
 };
 use arcforge_ui_egui::{
-    ArchiveFileAction, ArchiveWorkspace, Column, FormUpdate, FormWindow, MenuEntry,
-    WorkspaceCommand as Work,
+    ArchiveWorkspace, Column, FormUpdate, FormWindow, MenuEntry, WorkspaceCommand as Work,
 };
-use eframe::egui;
+use eframe::egui::{self, ViewportId};
 
-use crate::open_requests::{Intent, OpenRequestRouter, SystemRequest};
-use crate::{form_windows::FormWindows, platform, startup_failure};
+use crate::open_requests::SystemRequest;
+use crate::{DesktopApp, platform, startup_failure};
 
 pub(crate) fn run(
     settings: Option<&Path>,
@@ -25,20 +25,23 @@ pub(crate) fn run(
     request: SystemRequest,
 ) -> ExitCode {
     let context = egui::Context::default();
-    let mut workspace = crate::configured_workspace(None, settings, &context, true);
-    workspace.set_native_context_menus(true);
+    let workspace = crate::configured_workspace(None, settings, &context, true);
     let requests = listener.connect(&context);
-    let controller = Document {
-        context,
-        workspace,
+    let router = DocumentDesktop::new(
+        DesktopApp {
+            workspace,
+            ..Default::default()
+        },
+        settings.map(Path::to_owned),
         requests,
-        first: Some(request),
-        shell: platform::NativeShell::default(),
-        forms: FormWindows::default(),
-        settings: None,
-        revision: None,
-        menu: Vec::new(),
-        closing: false,
+        request,
+    );
+    let controller = Document {
+        router: Rc::new(RefCell::new(router)),
+        context,
+        id: ViewportId::ROOT,
+        state: View::default(),
+        registered: false,
     };
     let result = desktop::run(Box::new(controller));
     if arcforge_core::BuildVariant::CURRENT.attaches_disk_images() {
@@ -59,52 +62,32 @@ pub(crate) fn run(
     }
 }
 
+// The same routing worker, file identities and pending requests serve
+// both Windows shells. Every native window owns its own controls and
+// command indices. The router owns the live workspaces.
 struct Document {
+    router: Rc<RefCell<DocumentDesktop>>,
     context: egui::Context,
-    workspace: ArchiveWorkspace,
-    shell: platform::NativeShell,
-    forms: FormWindows,
+    id: ViewportId,
+    state: View,
+    registered: bool,
+}
+
+#[derive(Default)]
+struct View {
     settings: Option<Arc<Form>>,
-    requests: OpenRequestRouter,
-    first: Option<SystemRequest>,
     revision: Option<u64>,
     menu: Vec<MenuEntry>,
     closing: bool,
 }
 
-impl Document {
-    fn route(&mut self, request: SystemRequest) {
-        let context = &self.context;
-        let mut paths = request.paths;
-        if request.unresolved != 0 && request.intent != Intent::OpenArchives {
-            self.workspace
-                .open_files_from_system(Vec::new(), request.unresolved, context);
-            return;
-        }
-        let action = match request.intent {
-            Intent::OpenArchives => {
-                if !paths.is_empty() || request.unresolved != 0 {
-                    self.workspace
-                        .open_files_from_system(paths, request.unresolved, context);
-                }
-                return;
-            }
-            Intent::Compress => {
-                self.workspace.new_archive_from_files(paths, context);
-                return;
-            }
-            Intent::Test => ArchiveFileAction::Test,
-            Intent::Extract => ArchiveFileAction::Extract,
-            Intent::OpenAsFolder => ArchiveFileAction::OpenAsFolder,
-        };
-        if let Some(path) = paths.pop() {
-            self.workspace.open_for_file_manager(path, action, context);
-        }
-    }
-
-    fn perform(&mut self, action: Action) {
-        let workspace = &mut self.workspace;
-        let context = &self.context;
+impl View {
+    fn perform(
+        &mut self,
+        action: Action,
+        workspace: &mut ArchiveWorkspace,
+        context: &egui::Context,
+    ) {
         match action {
             Action::Settings(event) => {
                 if event == FormEvent::Closed {
@@ -151,16 +134,16 @@ impl Document {
         }
     }
 
-    fn listing(&mut self) -> Option<Listing> {
-        let revision = self.workspace.native_list_revision();
+    fn listing(&mut self, workspace: &ArchiveWorkspace) -> Option<Listing> {
+        let revision = workspace.native_list_revision();
         if self.revision.replace(revision) == Some(revision) {
             return None;
         }
-        let snapshot = self.workspace.native_list();
+        let snapshot = workspace.native_list();
         Some(Listing {
             revision,
             count: snapshot.len(),
-            selected: self.workspace.native_selected_rows(),
+            selected: workspace.native_selected_rows(),
             read: Box::new(move |index| {
                 let row = snapshot.row(index)?;
                 Some(Row {
@@ -174,74 +157,52 @@ impl Document {
         })
     }
 
-    fn step(&mut self, owner: &Owner, actions: Vec<Action>) {
-        self.shell
-            .prepare_winui(&mut self.workspace, &self.context, owner);
-        for request in self.first.take().into_iter().chain(self.requests.take()) {
-            self.route(request);
-        }
+    fn step(
+        &mut self,
+        window: &mut DesktopApp,
+        context: &egui::Context,
+        owner: &Owner,
+        actions: Vec<Action>,
+    ) {
+        let DesktopApp {
+            workspace,
+            native_shell: shell,
+            form_windows: forms,
+            ..
+        } = window;
+        shell.prepare_winui(workspace, context, owner);
         for action in actions {
-            self.perform(action);
+            self.perform(action, workspace, context);
         }
-        let context = &self.context;
-        let workspace = &mut self.workspace;
-        workspace.service_document(context, true);
-        if let Some(path) = workspace.take_window_open_request()
-            && workspace.finish_window_open_request(&path)
-        {
-            workspace.open_routed_archive(path, context);
-        }
-        self.forms
-            .service_with(workspace, owner, context, |window, update| {
-                if window != FormWindow::Settings {
-                    return Some(update);
+        workspace.service_document(context, owner.foreground());
+        forms.service_with(workspace, owner, context, |window, update| {
+            if window != FormWindow::Settings {
+                return Some(update);
+            }
+            match update {
+                FormUpdate::Show { form, .. } | FormUpdate::Update(form) => {
+                    self.settings = Some(Arc::new(form));
                 }
-                match update {
-                    FormUpdate::Show { form, .. } | FormUpdate::Update(form) => {
-                        self.settings = Some(Arc::new(form));
-                    }
-                    FormUpdate::Activate => {}
-                    FormUpdate::Close => self.settings = None,
-                }
-                None
-            });
-        self.shell
-            .present_windows_open_path(workspace, context, owner);
-        if !self.forms.present_question(workspace, context)
-            && self
-                .shell
-                .service_windows_extraction_form(workspace, context, owner)
+                FormUpdate::Activate => {}
+                FormUpdate::Close => self.settings = None,
+            }
+            None
+        });
+        shell.present_windows_open_path(workspace, context, owner);
+        if !forms.present_question(workspace, context)
+            && shell.service_windows_extraction_form(workspace, context, owner)
         {
             workspace.service_native_picker(owner, context);
         }
-        self.closing |= workspace.take_quit_request();
-        if workspace.take_window_close_canceled() {
-            self.closing = false;
-        }
     }
-}
 
-impl Controller for Document {
-    fn update(&mut self, owner: &Owner, actions: Vec<Action>) -> Update {
-        // The shared command layer uses the context for focus, picker
-        // callbacks and close requests. WinUI owns every visible pixel.
-        let mut pending = Some(actions);
-        let mut output = self.context.clone().run_ui(egui::RawInput::default(), |_| {
-            self.step(owner, pending.take().unwrap_or_default());
-        });
-        // There is no egui renderer to consume the font atlas on the first frame.
-        output.textures_delta.clear();
-        self.closing |= output.viewport_output.values().any(|out| {
-            out.commands
-                .iter()
-                .any(|cmd| matches!(cmd, egui::ViewportCommand::Close))
-        });
-        let close = self.closing && !self.workspace.hold_window_close();
-        if close {
-            self.workspace.save_layout(&self.context);
-            self.workspace.release_closed_document();
-        }
-        let state = self.workspace.toolbar_state();
+    fn snapshot(
+        &mut self,
+        workspace: &mut ArchiveWorkspace,
+        context: &egui::Context,
+        close: bool,
+    ) -> Update {
+        let state = workspace.toolbar_state();
         let enabled = [
             (Command::Open, state.can_open),
             (Command::New, state.can_open),
@@ -263,29 +224,153 @@ impl Controller for Document {
         .into_iter()
         .filter_map(|(command, on)| on.then_some(command))
         .collect();
-        let entries = self.workspace.desktop_menus_for_input(&self.context);
+        let entries = workspace.desktop_menus_for_input(context);
         let menu = (entries != self.menu).then(|| {
             self.menu = entries;
-            platform::windows_menu(&self.menu, Some(&self.context))
+            platform::windows_menu(&self.menu, Some(context))
         });
         Update {
-            title: self.workspace.portable_window_title(),
-            status: self.workspace.native_list_status().into(),
+            title: workspace.portable_window_title(),
+            status: workspace.native_list_status().into(),
             has_document: state.inspector_has_archive,
             enabled,
             menu,
-            row_menu: self
-                .workspace
+            row_menu: workspace
                 .take_context_menu()
                 .map(|request| platform::windows_menu(&request.entries, None)),
             close,
-            listing: self.listing(),
+            listing: self.listing(workspace),
             settings: self.settings.clone(),
-            appearance: match self.workspace.appearance() {
+            appearance: match workspace.appearance() {
                 Appearance::System => MenuAppearance::System,
                 Appearance::Dark => MenuAppearance::Dark,
                 Appearance::Light => MenuAppearance::Light,
             },
+        }
+    }
+}
+
+impl Controller for Document {
+    fn update(&mut self, owner: &Owner, actions: Vec<Action>) -> Update {
+        self.registered = true;
+        let mut router = self.router.borrow_mut();
+        let id = self.id;
+        let context = &self.context;
+        let mut pending = Some(actions);
+        let mut output = context.run_ui(egui::RawInput::default(), |_| {
+            let router = &mut *router;
+            // Keep the open-request listener alive even after the first
+            // archive window has closed.
+            if id == ViewportId::ROOT
+                || (router.root_hidden && router.children.keys().next() == Some(&id))
+            {
+                router.note_session_end();
+                router.route(context);
+            }
+            if owner.foreground() {
+                router.last_focused = id;
+            }
+            if router.windows_focus == Some(id) {
+                router.windows_focus = None;
+                arcforge_platform_windows::desktop_open::focus_document(owner);
+            }
+            let window = if id == ViewportId::ROOT {
+                &mut router.root
+            } else {
+                let child = router
+                    .children
+                    .get_mut(&id)
+                    .expect("registered WinUI document");
+                child.serve_pending_opens(context);
+                &mut child.window
+            };
+            window.workspace.set_native_context_menus(true);
+            self.state
+                .step(window, context, owner, pending.take().unwrap_or_default());
+            if window.workspace.take_window_close_canceled() {
+                self.state.closing = false;
+                router.closing.remove(&id);
+                router.stop_quitting();
+            }
+            router.observe_window_requests(id, context);
+        });
+        // There is no egui renderer to consume the font atlas on the first frame.
+        output.textures_delta.clear();
+        // Window commands are relative to the owning headless context. The
+        // router tracks application-wide Quit separately, one window at a time.
+        self.state.closing |= router.closing.contains_key(&id)
+            || output
+                .viewport_output
+                .get(&ViewportId::ROOT)
+                .is_some_and(|out| {
+                    out.commands
+                        .iter()
+                        .any(|cmd| matches!(cmd, egui::ViewportCommand::Close))
+                });
+        // WinUI exits with the last window. Give new children a chance
+        // to acquire their own native window before closing their parent.
+        let can_close = self.state.closing
+            && router
+                .children
+                .values()
+                .all(|child| child.viewport_requested);
+        let workspace = router.workspace_mut(id).expect("registered WinUI document");
+        let close = can_close && !workspace.hold_window_close();
+        self.state.snapshot(workspace, context, close)
+    }
+
+    fn closed(&mut self) {
+        let mut router = self.router.borrow_mut();
+        let id = self.id;
+        let context = &self.context;
+        if id == ViewportId::ROOT {
+            router.root.workspace.save_layout(context);
+            router.root.workspace.release_closed_document();
+            router.closing.remove(&id);
+            router.root_hidden = true;
+            if !router.children.is_empty() {
+                router.advance_quit(context);
+            }
+        } else {
+            router.remove_child(id, context);
+        }
+    }
+
+    fn take_windows(&mut self) -> Vec<Box<dyn Controller>> {
+        let mut router = self.router.borrow_mut();
+        let mut windows: Vec<Box<dyn Controller>> = Vec::new();
+        for (&id, child) in &mut router.children {
+            if !std::mem::replace(&mut child.viewport_requested, true) {
+                let context = egui::Context::default();
+                platform::install_clipboard(&context, true);
+                windows.push(Box::new(Self {
+                    router: Rc::clone(&self.router),
+                    context,
+                    id,
+                    state: View::default(),
+                    registered: false,
+                }));
+            }
+        }
+        windows
+    }
+
+    fn report_error(&mut self, message: &str) {
+        if let Some(workspace) = self.router.borrow_mut().workspace_mut(self.id) {
+            workspace.report_window_open_failure(message);
+        }
+        eprintln!("arcforge: WinUI: {message}");
+    }
+}
+
+impl Drop for Document {
+    fn drop(&mut self) {
+        // If constructing or activating the new XAML window failed before
+        // its first tick, do not reserve its archive for an invisible owner.
+        if self.id != ViewportId::ROOT && !self.registered {
+            let mut router = self.router.borrow_mut();
+            router.children.remove(&self.id);
+            router.closing.remove(&self.id);
         }
     }
 }

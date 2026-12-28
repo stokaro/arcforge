@@ -44,7 +44,7 @@ mod windows_clipboard;
 #[cfg(windows)]
 mod windows_extraction;
 #[cfg(all(windows, feature = "winui"))]
-mod windows_workspace;
+use document_windows::windows_workspace;
 #[cfg(all(windows, feature = "winui"))]
 mod winui_trial;
 

@@ -84,6 +84,14 @@ pub struct Update {
 /// only during the call to the application, on the window thread.
 pub struct Owner(NonZeroIsize);
 
+impl Owner {
+    pub fn foreground(&self) -> bool {
+        // SAFETY: Query only. No handle returned by the OS is dereferenced.
+        let active = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+        active as isize == self.0.get()
+    }
+}
+
 impl HasWindowHandle for Owner {
     fn window_handle(&self) -> std::result::Result<WindowHandle<'_>, HandleError> {
         // SAFETY: The owning WinUI window is retained by the session throughout
@@ -100,6 +108,9 @@ impl HasDisplayHandle for Owner {
 
 pub trait Controller {
     fn update(&mut self, owner: &Owner, actions: Vec<Action>) -> Update;
+    fn closed(&mut self);
+    fn take_windows(&mut self) -> Vec<Box<dyn Controller>>;
+    fn report_error(&mut self, message: &str);
 }
 
 type ControllerBox = Box<dyn Controller>;
@@ -107,7 +118,7 @@ type ControllerBox = Box<dyn Controller>;
 thread_local! {
     static PENDING: RefCell<Option<ControllerBox>> = const { RefCell::new(None) };
     static APPLICATION: RefCell<Option<Application>> = const { RefCell::new(None) };
-    static LIVE: RefCell<Option<Session>> = const { RefCell::new(None) };
+    static LIVE: RefCell<Vec<Session>> = const { RefCell::new(Vec::new()) };
     static ERROR: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
@@ -156,8 +167,12 @@ pub(super) fn launch() -> Result<()> {
     // The fallback's XAML islands share the metadata provider, without
     // starting another top-level window.
     if let Some(controller) = PENDING.with(RefCell::take) {
-        match Session::new(controller) {
-            Ok(session) => LIVE.with(|slot| *slot.borrow_mut() = Some(session)),
+        let start = || {
+            application::add_styles(&Application::Current()?)?;
+            Session::new(controller)
+        };
+        match start() {
+            Ok(session) => LIVE.with_borrow_mut(|windows| windows.push(session)),
             Err(error) => failed(error),
         }
     }
@@ -287,7 +302,6 @@ struct Session {
 
 impl Session {
     fn new(controller: ControllerBox) -> Result<Self> {
-        application::add_styles(&Application::Current()?)?;
         let window = Window::new()?;
         let frame = window.cast::<IWindow2>()?.AppWindow()?;
         let owner = Owner(
@@ -353,13 +367,34 @@ impl Session {
                 input.send(Action::Invoke(Command::Close));
             }
         })?);
-        events.push(self.timer.Tick(|_, _| {
+        let owner = self.owner.0;
+        events.push(self.timer.Tick(move |_, _| {
             LIVE.with(|slot| {
-                if let Ok(mut live) = slot.try_borrow_mut()
-                    && let Some(session) = live.as_mut()
-                    && let Err(error) = session.refresh()
-                {
-                    failed(error);
+                // A native picker may run a nested message loop. A second tick
+                // waits until the document and its XamlRoot are available.
+                let Ok(mut windows) = slot.try_borrow_mut() else {
+                    return;
+                };
+                let Some(index) = windows.iter().position(|window| window.owner.0 == owner) else {
+                    return;
+                };
+                let session = &mut windows[index];
+                let result = session.refresh();
+                if let Err(error) = result {
+                    // A broken control must never discard other documents or
+                    // bypass the unsaved-changes check on this one.
+                    session.input.syncing.set(false);
+                    session.controller.report_error(&text(error));
+                }
+                let closed = session.input.closing.get();
+                for controller in session.controller.take_windows() {
+                    match Session::new(controller) {
+                        Ok(child) => windows.push(child),
+                        Err(error) => windows[index].controller.report_error(&text(error)),
+                    }
+                }
+                if closed {
+                    windows.swap_remove(index);
                 }
             });
         })?);
@@ -535,8 +570,12 @@ impl Session {
         let state = questions.during(|| self.controller.update(&self.owner, actions));
         if state.close {
             self.input.closing.set(true);
-            self.timer.Stop()?;
-            return self.window.Close();
+            if let Err(error) = self.window.Close() {
+                self.input.closing.set(false);
+                return Err(error);
+            }
+            self.controller.closed();
+            return self.timer.Stop();
         }
         self.update_appearance(state.appearance)?;
         if state.title != self.title {

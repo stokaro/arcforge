@@ -1026,6 +1026,13 @@ focus handoffs and two message loops disappear when WinUI owns the window.
 The archive, settings and jobs still use the same Rust commands as the other
 desktops. The WinUI list requests only visible rows of a revisioned snapshot.
 
+Each document uses its own WinUI window, selection and XAML root. The shared
+desktop router compares file identities on a worker before assigning a window.
+A second name for the same file brings its owner forward and keeps any edits.
+Closing a window waits for the document to finish saving or ask the user.
+The controller releases that document only after WinUI accepts the close.
+Other windows keep the dispatcher and the Explorer open-request listener.
+
 The [screen experiment](https://github.com/stokaro/arcforge/actions/runs/52125960857)
 compared three small applications. Rust with generated bindings and XAML
 used 54 MB installed and 25 MB zipped. The windows-reactor preview used

@@ -124,6 +124,34 @@ try {
     }
     Click-Control $window $entry
     $null = Wait-For 'the selected entry' { Test-Selected $window $entry }
+    # Opening another file must not replace the first document. Opening
+    # another name for the first file must focus the original window.
+    $other = Join-Path $Output 'Field maps.zip'
+    New-FixtureZip $other ([ordered]@{ 'Map.txt' = 'Second document' })
+    $aliasPath = Join-Path $Output 'Other name.zip'
+    $null = New-Item -ItemType HardLink -Path $aliasPath -Target $zip
+    $forward = Start-Process -FilePath $Application -ArgumentList ('"' + $other + '"') -PassThru
+    $second = Wait-For 'a second archive in the same process' {
+        $handle = [ArcForgeDesktop]::Find($app.Id, 'Field maps.zip - ArcForge', $true)
+        if ($handle -ne [IntPtr]::Zero -and $handle -ne $window -and
+            (Find-NamesContaining $handle 'Map.txt')) { $handle }
+    }
+    if (-not $forward.WaitForExit(5000) -or $forward.ExitCode -ne 0) { throw 'The second launch did not forward.' }
+    $forward = Start-Process -FilePath $Application -ArgumentList ('"' + $aliasPath + '"') -PassThru
+    $null = Wait-For 'the original selection after opening an alias' {
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and (Test-Selected $window $entry)
+    }
+    if (-not $forward.WaitForExit(5000) -or $forward.ExitCode -ne 0) { throw 'The alias launch did not forward.' }
+    if ([ArcForgeDesktop]::Find($app.Id, 'Other name.zip - ArcForge', $true) -ne [IntPtr]::Zero) {
+        throw 'Two editable windows own the same file.'
+    }
+    [ArcForgeDesktop]::Close($second)
+    $null = Wait-For 'the second window to close independently' {
+        [ArcForgeDesktop]::Find($app.Id, 'Field maps.zip - ArcForge', $true) -eq [IntPtr]::Zero
+    }
+    $details.distinctWindows = $true
+    $details.aliasRestoredSelection = $true
+    $details | ConvertTo-Json -Depth 4 | Set-Content "$Output/workspace.json"
     Click-Control $window 'Settings'
     $combo = [System.Windows.Automation.ControlType]::ComboBox
     $appearance = Wait-For 'Appearance on the Settings page of the archive window' {
