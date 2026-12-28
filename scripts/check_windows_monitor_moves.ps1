@@ -619,7 +619,7 @@ if ($WinUI) {
             $handle = [ArcForgeDesktop]::Find($app.Id, 'Field notes.zip - ArcForge', $true)
             if ($handle -ne [IntPtr]::Zero -and (Find-Row $handle 'Agenda.txt')) { $handle }
         } 30
-        Focus-Window $workspace
+        Focus-HostedArchive $workspace
         if ([ArcForgeDesktop]::ClassOf($workspace) -ne 'WinUIDesktopWin32WindowClass') {
             throw 'The packaged WinUI workspace did not open.'
         }

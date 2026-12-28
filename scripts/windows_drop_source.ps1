@@ -33,7 +33,7 @@ function Drop-ExternalFile([type]$Desktop, [string]$Output, [string]$Path, [stri
             $handle = $Desktop::Find($source.Id, 'ArcForge file drag fixture')
             if ($handle -ne [IntPtr]::Zero -and (Test-Path -LiteralPath $status) -and
                 'shown' -cin (Get-Content -LiteralPath $status)) { $handle }
-        }
+        } 40
         $from = $Desktop::Frame($form)
         $to = $Desktop::Frame($Target)
         $sourceX = $from.Left + [int]($from.Width / 2)

@@ -1074,6 +1074,34 @@ function Wait-For([string]$Description, [scriptblock]$Probe, [double]$Seconds = 
     throw "Timed out waiting for $Description."
 }
 
+# Only for initial activation on the disposable hosted desktops. A later
+# keyboard or mouse assertion must keep its own focus.
+function Focus-HostedArchive([IntPtr]$Window) {
+    if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+        throw 'Initial activation requires the disposable hosted desktop.'
+    }
+    $null = Wait-For 'the archive window to get the keyboard' {
+        $front = [ArcForgeDesktop]::GetForegroundWindow()
+        if ($front -ne $Window) {
+            $processId = [ArcForgeDesktop]::ProcessOf($front)
+            $frontApp = Get-Process -Id $processId -ErrorAction SilentlyContinue
+            if ($frontApp) {
+                Write-Host "Foreground is $($frontApp.ProcessName) [$([ArcForgeDesktop]::ClassOf($front))]"
+                if ($frontApp.ProcessName -in @('StartMenuExperienceHost', 'SearchHost', 'ShellExperienceHost')) {
+                    Send-Chord $processId 'Escape'
+                } elseif ($frontApp.ProcessName -in @('UserOOBEBroker','CloudExperienceHostBroker','CloudExperienceHost','WWAHost')) {
+                    $null = [ArcForgeDesktop]::CloseWindowsOf($processId)
+                } else {
+                    Send-Chord 0 'Alt'
+                }
+                Start-Sleep -Milliseconds 400
+            }
+            [void][ArcForgeDesktop]::SetForegroundWindow($Window)
+        }
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $Window
+    }
+}
+
 function Get-Root([IntPtr]$Window) { [System.Windows.Automation.AutomationElement]::FromHandle($Window) }
 
 function Get-Focused([int]$AppId) {

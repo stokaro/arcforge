@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output,
     [ValidateSet('Menu', 'Start', 'Forms', 'Conflict', 'Preview', 'Drop', 'Clipboard', 'DragOut', 'Documents', 'Settings', 'Edit', 'Create', 'Contrast', 'Fallback', 'Unlock', 'LargeText', 'DarkEdit')]
-    [string]$Scene = 'Menu'
+    [string]$Scene = 'Menu',
+    [switch]$Isolated
 )
 . "$PSScriptRoot/windows_desktop_input.ps1"
 . "$PSScriptRoot/windows_drop_source.ps1"
@@ -13,12 +14,12 @@ if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or
 }
 # A first sign-in overlay can cover the entire disposable Windows 11
 # desktop. Dismiss its hosts without answering its privacy questions.
-if ([Environment]::OSVersion.Version.Build -ge 22000) {
+if (-not $Isolated -and [Environment]::OSVersion.Version.Build -ge 22000) {
     Get-Process -Name UserOOBEBroker, CloudExperienceHostBroker, CloudExperienceHost, WWAHost -ErrorAction SilentlyContinue |
         Where-Object { $_.SessionId -eq (Get-Process -Id $PID).SessionId } |
         Stop-Process -ErrorAction SilentlyContinue
 }
-(New-Object -ComObject Shell.Application).MinimizeAll()
+if (-not $Isolated) { (New-Object -ComObject Shell.Application).MinimizeAll() }
 $null = New-Item -ItemType Directory -Path $Output
 $env:ARCFORGE_PORTABLE_HOME = (New-Item -ItemType Directory -Path "$Output/settings").FullName
 if ($Scene -eq 'DarkEdit') {
@@ -70,28 +71,6 @@ function Measure-Sockets([string]$Stage) {
         udp = $udp.Count
     })
     $counts | ConvertTo-Json -AsArray | Set-Content "$Output/socket-counts.json"
-}
-function Focus-Archive {
-    $null = Wait-For 'the archive window to get the keyboard' {
-        $front = [ArcForgeDesktop]::GetForegroundWindow()
-        if ($front -ne $window) {
-            $processId = [ArcForgeDesktop]::ProcessOf($front)
-            $frontApp = Get-Process -Id $processId -ErrorAction SilentlyContinue
-            if ($frontApp) {
-                Write-Host "Foreground is $($frontApp.ProcessName) [$([ArcForgeDesktop]::ClassOf($front))]"
-                if ($frontApp.ProcessName -in @('StartMenuExperienceHost', 'SearchHost', 'ShellExperienceHost')) {
-                    Send-Chord $processId 'Escape'
-                } elseif ($frontApp.ProcessName -in @('UserOOBEBroker','CloudExperienceHostBroker','CloudExperienceHost','WWAHost')) {
-                    $null = [ArcForgeDesktop]::CloseWindowsOf($processId)
-                } else {
-                    Send-Chord 0 'Alt'
-                }
-                Start-Sleep -Milliseconds 400
-            }
-            [void][ArcForgeDesktop]::SetForegroundWindow($window)
-        }
-        [ArcForgeDesktop]::GetForegroundWindow() -eq $window
-    }
 }
 function Save-Window([IntPtr]$Handle, [string]$Name) {
     Start-Sleep -Milliseconds 500
@@ -169,9 +148,9 @@ try {
                 (Find-Named $handle 'New archive')) { $handle }
         } 40
         [ArcForgeDesktop]::MoveIntoView($window)
-        Focus-Archive
+        Focus-HostedArchive $window
         Save-Window $window '00-start'
-        Focus-Archive
+        Focus-HostedArchive $window
         Click-Control $window 'Open archive'
         $null = Wait-For 'the Shell file picker from Home' {
             $handle = [ArcForgeDesktop]::Find($app.Id, 'Open archive', $true)
@@ -186,7 +165,7 @@ try {
         if ($handle -ne [IntPtr]::Zero) { $handle }
     } 40
     [ArcForgeDesktop]::MoveIntoView($window)
-    Focus-Archive
+    Focus-HostedArchive $window
     $null = Wait-For 'the real archive rows' {
         (Find-NamesContaining $window 'Agenda.txt') -and (Find-NamesContaining $window 'Survey.csv')
     }
@@ -222,7 +201,7 @@ try {
     Save-Window $window '01-archive'
     # The first socket query can take several seconds on a hosted machine.
     # Recheck the target after that pause, before replaying the first key.
-    Focus-Archive
+    Focus-HostedArchive $window
     if ($Scene -eq 'Contrast') {
         $before = [ArcForgeDesktop]::HighContrastOn()
         $details['contrastBefore'] = $before
@@ -737,6 +716,7 @@ try {
     }
     if ((Get-FileHash $zip).Hash -ne $original) { throw 'The original ZIP changed.' }
     $details['passed'] = $true
+    $details['status'] = 'passed'
     $details | ConvertTo-Json -Depth 4 | Set-Content "$Output/workspace.json"
 } finally {
     if (-not $app.HasExited) {

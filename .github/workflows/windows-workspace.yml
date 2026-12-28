@@ -81,7 +81,17 @@ jobs:
             }
             try {
               if ($enlarge) { Set-ItemProperty $accessibility TextScaleFactor 150 -Type DWord }
-              pwsh -NoLogo -NoProfile -File ./scripts/check_windows_workspace.ps1 "$env:RUNNER_TEMP/package/arcforge.exe" "$env:RUNNER_TEMP/workspace/scenes/$scene" -Scene $scene
+              $env:ARCFORGE_WINUI_APPLICATION = "$env:RUNNER_TEMP/package/arcforge.exe"
+              $folder = "$env:RUNNER_TEMP/workspace/scenes/$scene"
+              # Keep Explorer, clipboard and system-wide appearance checks
+              # on the regular desktop. Isolate the owned-window replays
+              # from the Windows 11 first sign-in overlays.
+              if ($scene -in 'Forms', 'Create', 'Conflict', 'LargeText', 'Drop') {
+                $env:ARCFORGE_WINUI_SCENE = $scene
+                pwsh -NoLogo -NoProfile -File ./scripts/run_windows_native_desktop.ps1 -Check WinUIWorkspace -Output $folder
+              } else {
+                pwsh -NoLogo -NoProfile -File ./scripts/check_windows_workspace.ps1 $env:ARCFORGE_WINUI_APPLICATION $folder -Scene $scene
+              }
               if ($LASTEXITCODE) { $failed += $scene }
             } finally {
               if ($enlarge) {

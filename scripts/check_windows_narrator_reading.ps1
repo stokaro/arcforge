@@ -208,11 +208,18 @@ try {
         Start-Sleep -Milliseconds 2000
         Press 'Insert+Alt+X'
         $report.recap = Read-Recap
-        $said = ($report.recap.text -join "`n")
+        # Match one spoken item at a time. The first list announcement
+        # can say "non-selected" before Home selects the row.
+        $said = @($report.recap.text | ForEach-Object { $_ -split '[\r\n]+' })
         $report.heard = [ordered]@{
-            entry = $said.Contains($rowName, [StringComparison]::OrdinalIgnoreCase)
-            name = $said.Contains($name, [StringComparison]::OrdinalIgnoreCase)
-            options = $said -match 'More options'
+            entry = [bool]@($said | Where-Object {
+                $_.Contains($rowName, [StringComparison]::OrdinalIgnoreCase) -and
+                    $_ -match '\b1 of 2\b' -and $_ -match '(?<!\bnot\s|\bnon-)\bselected\b'
+            }).Count
+            name = [bool]@($said | Where-Object {
+                $_.Contains($name, [StringComparison]::OrdinalIgnoreCase) -and $_ -match '\bName, edit\b'
+            }).Count
+            options = [bool]($said -match '\bMore options, button\b')
         }
         if (-not $report.recap.recap_window) { throw 'No Narrator Speech recap window appeared.' }
         if (-not ($report.heard.entry -and $report.heard.name -and $report.heard.options)) {
