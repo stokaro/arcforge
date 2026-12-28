@@ -1392,12 +1392,16 @@ func pressButton(_ title: String, in root: AXUIElement) throws {
 }
 
 /// The summary is the accessible name of the disclosure triangle.
-func hasFileSummary(_ root: AXUIElement, _ expected: String) -> Bool {
-    descendants(root).contains { node in
+func fileSummary(_ root: AXUIElement, _ expected: String) -> AXUIElement? {
+    descendants(root).first { node in
         ["AXDescription", "AXTitle", "AXValue"].contains { key in
             text(node, key)?.contains(expected) == true
         }
     }
+}
+
+func hasFileSummary(_ root: AXUIElement, _ expected: String) -> Bool {
+    fileSummary(root, expected) != nil
 }
 
 func texts(_ root: AXUIElement) -> [String] {
@@ -5392,10 +5396,20 @@ func captureListingCreation(
     }
     try require(files.contentsOfDirectory(atPath: destination.path).isEmpty,
                 "New Archive wrote to the destination before Create")
-    _ = try awaitState("The sheet of New Archive did not settle on the listing display") {
-        bounds(review).flatMap { !$0.isEmpty && frame.contains($0) ? true : nil }
+    // Adding files expands the list. Return to the one-line summary so
+    // the purpose and password controls fit in the listing screenshot.
+    let summary = "\(names.count) files, "
+    guard let disclosure = fileSummary(review, summary),
+          AXUIElementPerformAction(disclosure, "AXPress" as CFString) == .success else {
+        throw Failure("Could not collapse the file list for the listing")
     }
-    try capture("03-create-zip", window, frame)
+    _ = try awaitState("New Archive did not return to its short form") {
+        let actions = buttons(review)
+        return hasFileSummary(review, summary) && !actions.contains("Add Files…")
+            && actions.contains("More Options") && actions.contains("Create") ? true : nil
+    }
+    try captureListingSheet("03-create-zip", window, review, frame, capture)
+    report["listing_compact_creation"] = true
 
     // The folder comes from the panel of the system, which lets the sandbox
     // use it.
@@ -5500,7 +5514,7 @@ func captureListing() throws {
     let fixture = fixtures.appendingPathComponent(listingPaid ? "Design Assets.zip" : "Trip Photos.zip")
     let files = FileManager.default
     try files.createDirectory(at: fixtures, withIntermediateDirectories: true)
-    let generated = run("/usr/bin/python3", ["-I", "scripts/generate_ui_fixture.py", fixture.path, "--file-types"])
+    let generated = run("/usr/bin/python3", ["-I", "scripts/generate_ui_fixture.py", fixture.path, "--images"])
     try require(generated.status == 0, "Could not make the listing ZIP fixture")
     let previewEntry = listingPaid ? "Guide.txt" : "Captions.txt"
     if !listingPaid {
@@ -5593,7 +5607,7 @@ func captureListing() throws {
 
     try openPackagedApplication(bundleID, name: product, archive: fixture)
     let window = try awaitState("The installed product did not list the ZIP fixture") {
-        recentArchiveListing(fixture.lastPathComponent, entry: "Image.png")
+        recentArchiveListing(fixture.lastPathComponent, entry: "Photos")
     }
     let frame = try placeWorkspace(window)
 
@@ -5619,7 +5633,10 @@ func captureListing() throws {
     try require(AXUIElementSetAttributeValue(documents, "AXDisclosing" as CFString, kCFBooleanTrue) == .success,
                 "Could not expand Documents")
     _ = try listingRow("Guide.txt")
-    try selectListingRow("Image.png")
+    let photos = try listingRow("Photos")
+    try require(AXUIElementSetAttributeValue(photos, "AXDisclosing" as CFString, kCFBooleanTrue) == .success,
+                "Could not expand Photos")
+    try selectListingRow("Color-study.png")
     _ = try awaitState("The PNG preview did not settle in the inspector") {
         texts(window).first { $0.contains("PNG image") }
     }
