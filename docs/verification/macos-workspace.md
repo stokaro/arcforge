@@ -118,12 +118,33 @@ per-entry checksums, so successful listing alone cannot verify payloads.
   The [packaged replay](../../scripts/check_macos_keyboard_workflow.swift)
   checks the selected accessibility item, path and Overview before each
   view capture. C10 and C11 check scroll position, the active image and
-  both Escape actions. A frame alone does not establish which renderer ran.
+  both Escape actions. The [pixel check](../../scripts/check_macos_workspace_pixels.swift)
+  looks for the nine tiles of Alpine lake in the Inspector and in the
+  preview window, then the blue swatch of Blue hour in full screen.
+  A frame alone does not establish which renderer ran. When a selection
+  has macOS metadata, the [AppleDouble test](../../crates/ui-egui/src/tests/apple_double.rs)
+  requires both the item count and the single-item hint with either row active.
 - D09 exercises two different policies followed by a late directory. The
   [extraction regression](../../crates/ui-egui/src/tests/extraction_sheet.rs)
   inspects the actual conflict list, output bytes and untouched source.
   [Independent fixture tests](../../scripts/test_macos_workspace.py)
   reject extra files, swapped contents and a lost concurrent edit.
+- L05 uses the [local test store](../../crates/store-macos/test-store/HostTests/Session.swift).
+  Two clicks on the same offer in one window must leave a single request.
+  The second click explains how to retry. Verify that approval in the open
+  window replaces that message and grants the new level. The
+  [decline case](../mac-app-store-capabilities.md) has different requirements.
+- M01–M04 and M10–M11 run on a disposable hosted Mac with the verified
+  direct package. The [integration script](../../scripts/check_macos_full_integration.sh)
+  tests a wide light window with Reduce Motion off and a compact dark
+  window with Reduce Motion on. It restores the runner's original preference.
+  In each mode the pointer replays use Light appearance, the 200-row
+  long Outline fixture and a separate Field notes window with saved
+  widths of 230 and 300 points. The run records the drag through collapse
+  and reopen, release beyond each edge and the stability of the visible
+  selection afterward. The keyboard trace samples the native path control
+  and selection label during a reversal. Accessibility may skip frames.
+  Measure display cadence separately on physical hardware for #693.
 
 
 ## A · Launch and open archives

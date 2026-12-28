@@ -267,7 +267,8 @@ func postModifiers(_ flags: CGEventFlags, down: Bool) {
     }
 }
 
-func post(_ code: CGKeyCode, _ flags: CGEventFlags, unicode: String? = nil, toArcForge: Bool = true) throws {
+func post(_ code: CGKeyCode, _ flags: CGEventFlags, unicode: String? = nil, toArcForge: Bool = true,
+          measureMotion: Bool = false) throws {
     try require(!toArcForge || foreground(), "ArcForge lost foreground focus before keyboard input")
     postModifiers(flags, down: true)
     defer { postModifiers(flags, down: false) }
@@ -281,7 +282,7 @@ func post(_ code: CGKeyCode, _ flags: CGEventFlags, unicode: String? = nil, toAr
             event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
         }
         event.post(tap: .cghidEventTap)
-        pause(0.03)
+        if !measureMotion { pause(0.03) }
     }
 }
 
@@ -1185,6 +1186,73 @@ func tabTo(_ labels: Set<String>, maximum: Int = 60) throws -> [String] {
     throw Failure("Tab did not reach \(labels.sorted()); visited \(visited)")
 }
 
+// Read the document's native controls, outside the render loop. The
+// NSPathControl follows the sidebar edge. The trailing count label
+// follows the Inspector edge. AX readings can miss rendered frames.
+func checkPaneReversal(_ window: AXUIElement, path: AXUIElement, count: AXUIElement,
+                       collapsed: (CGFloat, CGFloat), left: Bool) throws -> [String: Any] {
+    guard let bar = bounds(path), let label = bounds(count) else { throw Failure("Lost the path bar") }
+    let start = left ? bar.minX : label.maxX
+    let finish = left ? collapsed.0 : collapsed.1
+    let fixed = left ? label.maxX : bar.minX
+    try require(abs(finish - start) > 80, "Pane has no measurable travel")
+    let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    let shortcut = left ? "Command-B" : "Command-I"
+    let code: CGKeyCode = left ? 11 : 34
+    var samples = [[Double]]()
+    var reversed: Double?
+    var peak = 0.0
+    var last = 0.0
+    var returned: Double?
+    let began = DispatchTime.now().uptimeNanoseconds
+    func elapsed() -> Double { Double(DispatchTime.now().uptimeNanoseconds - began) / 1e6 }
+    func toggle() throws {
+        keyLog.append(shortcut)
+        try post(code, .maskCommand, measureMotion: true)
+    }
+
+    try toggle()
+    while elapsed() < 2500 {
+        guard let a = bounds(path), let b = bounds(count) else { throw Failure("Lost the path during \(shortcut)") }
+        let current = left ? a.minX : b.maxX
+        let opposite = left ? b.maxX : a.minX
+        let progress = Double((current - start) / (finish - start))
+        let ms = elapsed()
+        try require(abs(fixed - opposite) <= 1.5, "Opposite pane moved during \(shortcut)")
+        try require((-0.01...1.01).contains(progress), "\(shortcut) passed an endpoint")
+        if samples.isEmpty || progress != last {
+            samples.append([ms, Double(current)])
+            last = progress
+        }
+        peak = max(peak, progress)
+        if reversed == nil && progress >= (reduced ? 0.99 : 0.12) {
+            reversed = ms
+            try toggle()
+        } else if reversed != nil && abs(current - start) <= 1 {
+            if let returned, ms - returned >= 300 { break }
+            if returned == nil { returned = ms }
+        } else {
+            returned = nil
+        }
+        pause(0.005)
+    }
+    let trace: [String: Any] = ["shortcut": shortcut, "reduce_motion": reduced,
+        "endpoint_points": [start, finish], "elapsed_ms_and_edge_pt": samples,
+        "reverse_ms": reversed ?? -1, "returned_ms": returned ?? -1, "peak_fraction": peak]
+    report[left ? "sidebar_reversal" : "inspector_reversal"] = trace
+    try require(reversed != nil && returned.map { elapsed() - $0 >= 300 } == true,
+                "\(shortcut) did not restore the pane at its original width")
+    try require(archiveWindow().map { CFEqual($0, window) } == true && archiveHasKeyboard(),
+                "\(shortcut) lost the document or keyboard focus")
+    if reduced {
+        try require(samples.allSatisfy { abs($0[1] - start) <= 1 || abs($0[1] - finish) <= 1 },
+                    "Observed intermediate geometry with Reduce Motion")
+    } else {
+        try require(peak < 0.99, "Could not observe \(shortcut) reversing before the endpoint")
+    }
+    return trace
+}
+
 // A shorter packaged replay for #1203. Keep the 4 GiB conflict fixture and
 // Full Keyboard Access changes of the longer audit out of this route.
 func checkWorkspace(_ appearance: String) throws {
@@ -1297,18 +1365,30 @@ func checkWorkspace(_ appearance: String) throws {
         return ["focus": focusPlace()]
     }
     try step("M04 hide and restore Files and Inspector") {
+        guard let window = archiveWindow(),
+              let path = children(window).first(where: { text($0, "AXRole") == "AXList" }),
+              let count = children(window).first(where: {
+                  text($0, "AXRole") == "AXStaticText" && (text($0, "AXValue") ?? label($0)) == initial
+              }) else { throw Failure("No native path and count controls") }
         try key(11, .maskCommand, name: "Command-B")
         try key(34, .maskCommand, name: "Command-I")
         _ = try awaitState("The hidden panes still expose controls") {
             let controls = appKitControls()
             return controls["search_files"] == nil && controls["page_control"] == nil ? true : nil
         }
-        let detail = try scene("M04", "Outline", hidden: true)
+        var detail = try scene("M04", "Outline", hidden: true)
+        guard let bar = bounds(path), let labelFrame = bounds(count) else { throw Failure("No path on collapse") }
+        let hidden = (bar.minX, labelFrame.maxX)
         try key(11, .maskCommand, name: "Command-B")
         try key(34, .maskCommand, name: "Command-I")
         _ = try awaitState("The sidebar and Inspector did not return") {
             let controls = appKitControls()
             return controls["search_files"] != nil && controls["page_control"] != nil ? true : nil
+        }
+        pause(0.35)
+        for left in [true, false] {
+            let trace = try checkPaneReversal(window, path: path, count: count, collapsed: hidden, left: left)
+            detail[left ? "sidebar_peak" : "inspector_peak"] = trace["peak_fraction"]
         }
         try require(summary(1) == initial && isSelected(name), "The restored panes lost the selection")
         return detail

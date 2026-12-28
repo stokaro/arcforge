@@ -71,15 +71,91 @@ jq -e --arg sha "$PACKAGE_COMMIT" '
 # generated inputs and portable preferences out of the evidence upload.
 python3 -B -m unittest discover -s scripts -p 'test_macos_workspace.py'
 xcrun swiftc -warnings-as-errors scripts/check_macos_keyboard_workflow.swift -o "$work/keyboard"
-for appearance in light dark; do
-  run="$output/workspace-$appearance"
+xcrun swiftc -O -warnings-as-errors scripts/check_macos_workspace_pixels.swift -o "$work/preview-pixels"
+# Use the same verified bundle in each scene. The probes only run on an
+# isolated hosted Mac. Read the system preference from a separate process
+# before launching a fresh app and restore it even if a probe fails.
+xcrun swiftc -warnings-as-errors scripts/set_hosted_macos_reduce_motion.swift -o "$work/motion"
+xcrun swiftc -warnings-as-errors scripts/check_macos_marquee.swift -o "$work/marquee"
+xcrun swiftc -warnings-as-errors scripts/check_macos_pane_width_restoration.swift -o "$work/dividers"
+original_motion=$("$work/motion" read)
+restore_motion() {
+  "$work/motion" "$original_motion"
+  test "$("$work/motion" read)" = "$original_motion"
+}
+trap restore_motion EXIT
+export PRODUCT_SOURCE="$PACKAGE_COMMIT"
+export ARCFORGE_PROBE_ROWS=200
+program="$app/Contents/MacOS/arcforge"
+
+check_pointer() (
+  set -e
+  local run="$output/pointer-reduce-$2"
+  mkdir "$run"
+  local fixture="$run/marquee-demo.zip"
+  python3 -B scripts/generate_ui_fixture.py "$fixture" --long-outline "$ARCFORGE_PROBE_ROWS"
+  local original
+  original=$(shasum -a 256 "$fixture")
+  ARCFORGE_FIXTURE_SHA256="${original%% *}" "$work/marquee" "$program" "$run"
+  test "$(shasum -a 256 "$fixture")" = "$original"
+  jq -e --arg sha "$PACKAGE_COMMIT" --argjson reduced "$2" '
+    .bundle_source_commit == $sha and .reduce_motion == $reduced and .status == "captured"
+    and ([.trace[].stage] | index("down-03-released") != null and index("up-03-released") != null)
+  ' "$run/marquee.json"
+)
+
+check_dividers() (
+  set -e
+  local run="$output/dividers-reduce-$2"
+  mkdir -p "$run/settings"
+  printf '%s\n' '{"appearance":"light","pane_sizes":{"favorites":230,"inspector":300}}' > "$run/settings/settings.json"
+  local fixture="$run/Field notes.zip"
+  cp "$output/workspace-$1/Archive fixtures/Field notes.zip" "$fixture"
+  "$work/dividers" "$program" "$run" "$fixture"
+  cmp "$output/workspace-$1/Archive fixtures/Field notes.zip" "$fixture"
+  jq -e --arg sha "$PACKAGE_COMMIT" --argjson reduced "$2" '
+    .app_source == $sha and .reduce_motion == $reduced and (.transitions | length) == 20
+  ' "$run/sidebar.json"
+)
+
+check_workspace() (
+  set -e
+  local run="$output/workspace-$1"
   mkdir "$run"
   python3 -B scripts/macos_workspace.py prepare "$run/Archive fixtures"
-  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$app/Contents/MacOS/arcforge" "--workspace-$appearance" "$run"
-  jq -e --arg sha "$PACKAGE_COMMIT" --arg appearance "$appearance" '
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" "--workspace-$1" "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" --arg appearance "$1" --argjson reduced "$2" '
     .source_commit == $sha and .appearance == $appearance and .untouched
+    and .sidebar_reversal.reduce_motion == $reduced and .inspector_reversal.reduce_motion == $reduced
     and .status == "passed" and .failures == []
     and (["B02", "B04", "B05", "B06", "B07", "B02-return", "M04", "M06-search", "C10", "C11", "D01-selection"] - .frames == [])
   ' "$run/replay.json"
+  "$work/preview-pixels" "$run"
   python3 -B scripts/macos_workspace.py before "$run/Archive fixtures"
+)
+
+# Preserve each failing status and still gather independent evidence.
+failed=0
+check_result() {
+  if [[ $1 != 0 ]]; then
+    printf '%s failed in %s with exit code %s\n' "$2" "$appearance" "$1" >&2
+    failed=1
+  fi
+}
+for appearance in light dark; do
+  reduced=false
+  if [[ "$appearance" == dark ]]; then reduced=true; fi
+  "$work/motion" "$reduced"
+  test "$("$work/motion" read)" = "$reduced"
+  set +e
+  check_workspace "$appearance" "$reduced"
+  check_result "$?" "Keyboard replay"
+  check_pointer "$appearance" "$reduced"
+  check_result "$?" "Outside release"
+  check_dividers "$appearance" "$reduced"
+  check_result "$?" "Divider drag"
+  set -e
 done
+restore_motion
+trap - EXIT
+exit "$failed"

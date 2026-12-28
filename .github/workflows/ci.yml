@@ -1474,6 +1474,7 @@ jobs:
             and .return_after_try_free_starts_the_trial and .trial_ended_while_running and .refund_arrived_while_running and .pro_kept_without_network
             and .purchase_and_approval_from_elsewhere and .pro_refund_kept_upgrade
             and .declined_upgrade_kept_pro and .canceled_purchase_kept_free
+            and .duplicate_request_blocked
             and .restored_direct_ultimate and .restored_empty_account and .first_use_without_network and .failures == []' "$output/report.json"
       - name: Upload the transfer report and frames without the fixture directories
         if: always() && !cancelled() && matrix.scene == 'transfer'
@@ -1890,7 +1891,12 @@ jobs:
             ${{ runner.temp }}/arcforge-direct-replay/*.json
             ${{ runner.temp }}/arcforge-direct-replay/*.png
             ${{ runner.temp }}/arcforge-direct-replay/workspace-*/replay.json
+            ${{ runner.temp }}/arcforge-direct-replay/workspace-*/preview-pixels.json
             ${{ runner.temp }}/arcforge-direct-replay/workspace-*/*.png
+            ${{ runner.temp }}/arcforge-direct-replay/pointer-*/marquee.json
+            ${{ runner.temp }}/arcforge-direct-replay/pointer-*/*.png
+            ${{ runner.temp }}/arcforge-direct-replay/dividers-*/sidebar.json
+            ${{ runner.temp }}/arcforge-direct-replay/dividers-*/*.png
           if-no-files-found: warn
           retention-days: 7
       - name: Clippy and tests of the code that asks for the variant in the free edition

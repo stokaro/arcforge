@@ -1,0 +1,98 @@
+// Check original screen captures, independently of VoiceOver labels and the
+// selected row. Compare only the synthetic fixtures in macos_workspace.py.
+import Foundation
+import CoreGraphics
+import ImageIO
+
+struct Sample {
+    var count = 0
+    var x = 0
+    var y = 0
+
+    mutating func add(_ column: Int, _ row: Int) {
+        count += 1
+        x += column
+        y += row
+    }
+    var centerX: Int { x / max(count, 1) }
+    var centerY: Int { y / max(count, 1) }
+}
+
+struct Failure: Error, CustomStringConvertible {
+    let description: String
+    init(_ message: String) { description = message }
+}
+
+let study = [
+    (36, 85, 143), (55, 126, 180), (111, 179, 202),
+    (44, 109, 91), (105, 154, 103), (176, 189, 125),
+    (173, 92, 72), (217, 156, 83), (232, 205, 145),
+]
+
+func check(_ url: URL, inspector: Bool, blue: Bool) throws -> [Int] {
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+          let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+          image.width > 0, image.height > 0, image.width <= 8192, image.height <= 8192,
+          let space = CGColorSpace(name: CGColorSpace.sRGB) else {
+        throw Failure("Could not read \(url.lastPathComponent)")
+    }
+    let width = image.width, height = image.height
+    let colors = blue ? [(30, 50, 201)] : study
+    var samples = [Sample](repeating: Sample(), count: colors.count)
+    var rgba = [UInt8](repeating: 0, count: width * height * 4)
+    try rgba.withUnsafeMutableBytes { raw in
+        guard let context = CGContext(data: raw.baseAddress, width: width, height: height,
+                                      bitsPerComponent: 8, bytesPerRow: width * 4, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { throw Failure("Could not read the capture colors") }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+    }
+    // A thumbnail in Icons belongs to the archive list. Only a picture in
+    // the Inspector can satisfy the right-side check in the document views.
+    let start = inspector ? width * 2 / 3 : 0
+    for y in stride(from: 0, to: height, by: 2) {
+        for x in stride(from: start, to: width, by: 2) {
+            let at = (y * width + x) * 4
+            let red = Int(rgba[at]), green = Int(rgba[at + 1]), blue = Int(rgba[at + 2])
+            for (index, color) in colors.enumerated() {
+                if abs(red - color.0) <= 12 && abs(green - color.1) <= 12 && abs(blue - color.2) <= 12 {
+                    samples[index].add(x, y)
+                    break
+                }
+            }
+        }
+    }
+    let counts = samples.map(\.count)
+    guard samples.allSatisfy({ $0.count >= (blue ? 1000 : 50) }) else {
+        throw Failure("\(url.lastPathComponent) lacks the expected colors, samples \(counts)")
+    }
+    if !blue {
+        // The nine tiles must be arranged in the original three by three
+        // grid, independent of how much margin the viewer leaves.
+        for i in 0..<3 {
+            let row = i * 3
+            guard samples[row].centerX < samples[row + 1].centerX,
+                  samples[row + 1].centerX < samples[row + 2].centerX,
+                  samples[i].centerY < samples[i + 3].centerY,
+                  samples[i + 3].centerY < samples[i + 6].centerY,
+                  samples[row + 2].centerX - samples[row].centerX >= 65
+            else { throw Failure("\(url.lastPathComponent) has no full-size color study grid") }
+        }
+    }
+    return counts
+}
+
+do {
+    guard CommandLine.arguments.count == 2 else { throw Failure("Pass a workspace replay directory") }
+    let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+    var results = [String: [Int]]()
+    for scene in ["B02", "B04", "B05", "B06", "B07", "B02-return", "C10", "C11"] {
+        results[scene] = try check(root.appendingPathComponent(scene + ".png"),
+                                   inspector: scene.hasPrefix("B"), blue: scene == "C11")
+    }
+    let report = try JSONSerialization.data(withJSONObject: results, options: [.prettyPrinted, .sortedKeys])
+    try report.write(to: root.appendingPathComponent("preview-pixels.json"))
+} catch {
+    fputs("\(error)\n", stderr)
+    exit(1)
+}
