@@ -92,8 +92,34 @@ found one named link.
 
 These full window captures (1024 × 674) show stronger toolbar outlines,
 a clear underline and the complete sentence aligned with the icon.
-The sidebar, Open button and Inspector retain their positions. Speech,
-larger text and the live product page need independent checks.
+The sidebar, Open button and Inspector retain their positions.
+
+### Larger text and VoiceOver on macOS 26
+
+The [next packaged replay](https://github.com/stokaro/arcforge/actions/runs/52325419563/job/161844364731)
+used `d74983ac7` as `95556bc2b247e513222ee0de5725033f83724cb7` on
+macOS 26.7.3 (25G342), Apple silicon, 1024 × 768 at 1×. Both screenshots
+include the 1024 × 674 window and toolbar. Start with no archive, enable
+Increase Contrast, press Command-= six times and reset with Command-0.
+
+| Light | Dark |
+| --- | --- |
+| ![The complete underlined link in the larger layout](unpacker-26/contrast/02-larger-text-light.png) | ![The enlarged link and icon below the open button](unpacker-26/contrast/02-larger-text-dark.png) |
+
+In each appearance the link grew from 28 to 75.8 points tall. The text
+wraps to three lines without clipping or covering Open Archive. The icon
+stays beside it. The wider sidebar labels can scroll horizontally. The
+window still has one link. All eight contrast steps and the 92 ordinary
+steps passed. The [macOS 15 replay](https://github.com/stokaro/arcforge/actions/runs/52325419563/job/161830774194)
+also passed the 92 ordinary steps.
+
+On the same macOS 26 build, the [VoiceOver driver](../../scripts/check_macos_voiceover_row.swift)
+read the [Unpacker link](https://github.com/stokaro/arcforge/actions/runs/52325419563/job/161844364668)
+after the pointer command left the cursor on the toolbar. Moving to
+keyboard focus produced one complete label with the link role. The
+[New Archive run](https://github.com/stokaro/arcforge/actions/runs/52325419563/job/161844365523)
+recorded “More Options button” once. The driver did not follow the link.
+The public product page still requires a check after publication.
 
 ## Short and full forms on macOS 26
 
