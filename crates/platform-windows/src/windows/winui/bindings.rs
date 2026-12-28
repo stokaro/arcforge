@@ -10409,8 +10409,15 @@ impl VirtualKey {
     pub const Left: Self = Self(37);
     pub const Right: Self = Self(39);
     pub const Delete: Self = Self(46);
+    pub const C: Self = Self(67);
+    pub const D: Self = Self(68);
     pub const F: Self = Self(70);
+    pub const J: Self = Self(74);
+    pub const N: Self = Self(78);
+    pub const P: Self = Self(80);
     pub const S: Self = Self(83);
+    pub const V: Self = Self(86);
+    pub const X: Self = Self(88);
     pub const Y: Self = Self(89);
     pub const Z: Self = Self(90);
     pub const F2: Self = Self(113);

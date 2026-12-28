@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output,
-    [ValidateSet('Menu', 'Forms', 'Conflict', 'Preview', 'Drop', 'DragOut', 'Documents', 'Settings', 'Edit', 'Create', 'Contrast', 'Fallback', 'Unlock', 'LargeText', 'DarkEdit')]
+    [ValidateSet('Menu', 'Forms', 'Conflict', 'Preview', 'Drop', 'Clipboard', 'DragOut', 'Documents', 'Settings', 'Edit', 'Create', 'Contrast', 'Fallback', 'Unlock', 'LargeText', 'DarkEdit')]
     [string]$Scene = 'Menu'
 )
 . "$PSScriptRoot/windows_desktop_input.ps1"
@@ -75,6 +75,16 @@ function Click-Control([IntPtr]$Handle, [string]$Name) {
     $button = Wait-For $Name { Find-Named $Handle $Name }
     $box = $button.Current.BoundingRectangle
     [ArcForgeDesktop]::ClickAt($Handle, [int]($box.X + $box.Width / 2), [int]($box.Y + $box.Height / 2), $true)
+}
+function Open-DeliveryFolder([string]$Folder) {
+    $explorer = New-Object -ComObject Shell.Application
+    $explorer.Open($folder)
+    $target = Wait-For 'a new empty File Explorer folder' {
+        foreach ($item in $explorer.Windows()) {
+            try { if ($item.Document.Folder.Self.Path -eq $folder) { return [IntPtr]$item.HWND } } catch {}
+        }
+    }
+    return $target
 }
 function Open-Extraction([string]$Destination) {
     Click-Control $window 'Extract'
@@ -320,7 +330,7 @@ try {
         if (Get-ChildItem -Force -LiteralPath $destination) { throw 'Cancel wrote to the extraction folder.' }
         [IO.Directory]::Delete($destination)
     }
-    if ($Scene -in @('Conflict', 'Preview', 'Drop', 'DragOut', 'Documents', 'Settings', 'Edit', 'DarkEdit')) {
+    if ($Scene -in @('Conflict', 'Preview', 'Drop', 'Clipboard', 'DragOut', 'Documents', 'Settings', 'Edit', 'DarkEdit')) {
         $entry = Wait-For 'the Agenda row' {
             Find-NamesContaining $window 'Agenda.txt,' | Select-Object -First 1
         }
@@ -424,17 +434,41 @@ try {
         }
         $details['externalDropCanceled'] = $true
     }
+    if ($Scene -eq 'Clipboard') {
+        . "$PSScriptRoot/windows_clipboard_files.ps1"
+        if (-not [ArcForgeClipboardFiles]::Clear()) { throw 'The test clipboard is busy.' }
+        Send-Chord $app.Id 'Ctrl+C'
+        $null = Wait-For 'the copied entry name on the clipboard' {
+            (Get-Clipboard -Raw -ErrorAction SilentlyContinue) -ceq 'Agenda.txt'
+        }
+        Start-Sleep -Milliseconds 1200
+        if (@([ArcForgeClipboardFiles]::Files()).Count -ne 0) { throw 'Copy prepared files before the window lost focus.' }
+        $folder = (New-Item -ItemType Directory -Path "$Output/Inbox").FullName
+        $target = Open-DeliveryFolder $folder
+        try {
+            $null = Wait-For 'the destination folder in the foreground' {
+                [void][ArcForgeDesktop]::SetForegroundWindow($target)
+                [ArcForgeDesktop]::GetForegroundWindow() -eq $target
+            }
+            $null = Wait-For 'the selected entry as a file after leaving the archive' {
+                $files = [ArcForgeClipboardFiles]::Files()
+                $files -and $files.Count -eq 1 -and [IO.Path]::GetFileName($files[0]) -ceq 'Agenda.txt'
+            } 30
+            if ([ArcForgeDesktop]::GetForegroundWindow() -ne $target) { throw 'Explorer lost focus before Paste.' }
+            Send-Chord ([ArcForgeDesktop]::ProcessOf($target)) 'Ctrl+V'
+            $file = Join-Path $folder 'Agenda.txt'
+            $null = Wait-For 'the pasted file and its original contents' {
+                (Test-Path -LiteralPath $file) -and [IO.File]::ReadAllText($file) -ceq 'Review the meeting notes and field observations.'
+            } 30
+            if (@(Get-ChildItem -LiteralPath $folder -Force).Count -ne 1) { throw 'Unexpected pasted files.' }
+            $details['clipboardToExplorer'] = $true
+        } finally { [ArcForgeDesktop]::Close($target) }
+    }
     if ($Scene -eq 'DragOut') {
         # Only the disposable empty folder is a valid drop target. A hover
         # and a canceled drag must not publish files there.
         $folder = (New-Item -ItemType Directory -Path "$Output/Delivered").FullName
-        $explorer = New-Object -ComObject Shell.Application
-        $explorer.Open($folder)
-        $target = Wait-For 'a new empty File Explorer folder' {
-            foreach ($item in $explorer.Windows()) {
-                try { if ($item.Document.Folder.Self.Path -eq $folder) { return [IntPtr]$item.HWND } } catch {}
-            }
-        }
+        $target = Open-DeliveryFolder $folder
         try {
             $screen = [ArcForgeDesktop]::Screen()
             [ArcForgeDesktop]::PlaceWindows($window, $target, $screen[0], $screen[1])

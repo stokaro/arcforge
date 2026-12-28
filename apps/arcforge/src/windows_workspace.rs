@@ -171,6 +171,11 @@ impl View {
                     Command::Add => Work::AddFiles(UpdateMode::AddReplace),
                     Command::Save => Work::Save,
                     Command::SaveAs => Work::SaveAs,
+                    Command::Cut => Work::Cut,
+                    Command::Copy => Work::Copy,
+                    Command::Paste => Work::Paste,
+                    Command::NewFolder => Work::NewFolder,
+                    Command::FindCommand => Work::FindCommand,
                     Command::Undo => Work::Undo,
                     Command::Redo => Work::Redo,
                     Command::Forward => Work::GoForward,
@@ -364,7 +369,13 @@ impl Controller for Document {
             router.source = pending.take().expect("first WinUI frame").connect(context);
         }
         let mut pending = Some(actions);
-        let mut output = context.run_ui(egui::RawInput::default(), |_| {
+        // The shared file clipboard waits for the archive to lose focus
+        // before it prepares files for another application.
+        let input = egui::RawInput {
+            focused: owner.foreground(),
+            ..Default::default()
+        };
+        let mut output = context.run_ui(input, |_| {
             let router = &mut *router;
             // Keep the open-request listener alive even after the first
             // archive window has closed.

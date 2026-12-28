@@ -42,6 +42,11 @@ pub enum Command {
     Inspector,
     Undo,
     Redo,
+    Cut,
+    Copy,
+    Paste,
+    NewFolder,
+    FindCommand,
     SaveAs,
     Forward,
     Back,
@@ -427,6 +432,36 @@ impl Strip {
     }
 }
 
+// Keep editing commands on the ListView. Search, rename and assistant
+// fields own their clipboard keys. Ctrl+A and Ctrl+Space stay with WinUI's
+// extended selection model, which sends the resulting ranges to ArcForge.
+fn list_shortcut(key: VirtualKey, modifiers: (bool, bool, bool)) -> Option<Command> {
+    match modifiers {
+        (true, false, false) => match key {
+            VirtualKey::X => Some(Command::Cut),
+            VirtualKey::C => Some(Command::Copy),
+            VirtualKey::V => Some(Command::Paste),
+            VirtualKey::Z => Some(Command::Undo),
+            VirtualKey::Y => Some(Command::Redo),
+            VirtualKey::D => Some(Command::Add),
+            VirtualKey::J => Some(Command::Activity),
+            _ => None,
+        },
+        (true, false, true) => match key {
+            VirtualKey::N => Some(Command::NewFolder),
+            VirtualKey::P => Some(Command::FindCommand),
+            _ => None,
+        },
+        (false, false, false) => match key {
+            VirtualKey::Space => Some(Command::Preview),
+            VirtualKey::F2 => Some(Command::Rename),
+            VirtualKey::Delete => Some(Command::Delete),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 fn modifiers() -> (bool, bool, bool) {
     // SAFETY: These virtual key codes are valid. GetKeyState reads the
     // current thread's keyboard state without borrowing any memory.
@@ -729,22 +764,14 @@ impl Session {
             if let Some(args) = args.as_ref()
                 && let (Some(input), Some(list)) = (input.get(), source.get())
             {
-                match args.Key() {
-                    Ok(VirtualKey::Enter) => {
-                        let _ = input.activate(list);
-                    }
-                    Ok(VirtualKey::Space) if modifiers() == (false, false, false) => {
-                        input.send(Action::Invoke(Command::Preview))
-                    }
-                    Ok(VirtualKey::Z) if modifiers() == (true, false, false) => {
-                        input.send(Action::Invoke(Command::Undo))
-                    }
-                    Ok(VirtualKey::Y) if modifiers() == (true, false, false) => {
-                        input.send(Action::Invoke(Command::Redo))
-                    }
-                    Ok(VirtualKey::F2) => input.send(Action::Invoke(Command::Rename)),
-                    Ok(VirtualKey::Delete) => input.send(Action::Invoke(Command::Delete)),
-                    _ => return,
+                let Ok(key) = args.Key() else { return };
+                let keys = modifiers();
+                if key == VirtualKey::Enter && keys == (false, false, false) {
+                    let _ = input.activate(list);
+                } else if let Some(command) = list_shortcut(key, keys) {
+                    input.send(Action::Invoke(command));
+                } else {
+                    return;
                 }
                 let _ = args.SetHandled(true);
             }
@@ -1116,6 +1143,28 @@ fn supports_runtime(build: Option<u32>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn list_shortcuts_keep_clipboard_and_command_keys_separate() {
+        use super::{Command, VirtualKey, list_shortcut};
+        for (key, action) in [
+            (VirtualKey::C, Command::Copy),
+            (VirtualKey::X, Command::Cut),
+            (VirtualKey::V, Command::Paste),
+            (VirtualKey::Y, Command::Redo),
+            (VirtualKey::Z, Command::Undo),
+        ] {
+            assert_eq!(list_shortcut(key, (true, false, false)), Some(action));
+            assert_eq!(list_shortcut(key, (false, false, false)), None);
+            assert_eq!(list_shortcut(key, (true, true, false)), None);
+        }
+        assert_eq!(list_shortcut(VirtualKey::Space, (true, false, false)), None);
+        assert_eq!(list_shortcut(VirtualKey::F10, (false, false, true)), None);
+        assert_eq!(
+            list_shortcut(VirtualKey::Delete, (false, false, true)),
+            None
+        );
+    }
+
     #[test]
     fn primary_commands_fit_the_space_left_of_the_single_more_button() {
         use super::{Command, Strip};

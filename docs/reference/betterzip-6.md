@@ -1066,6 +1066,8 @@ Limit each name to its own grid cell so long entries keep their ellipsis.
 | Sort, browse and find | Column buttons, list activation, Alt+Left and Alt+Right for history, Ctrl+F for title search and Escape to clear it |
 | Inspector | Ctrl+I or the command bar. A right pane shares space with the list when at least 850 effective pixels are available. In a narrower window it opens over the list on request. |
 | Preview | Space or the Inspector opens a separate window. Escape returns to the list. The background worker prepares the image or text. The display caps a text run at 64 KiB of UTF-8 and a hex view at 4 KiB of input. |
+| File clipboard and selection | Ctrl+X, Ctrl+C and Ctrl+V act on the archive list. Text controls handle their own clipboard. WinUI owns Ctrl+A and Ctrl+Space in the list. |
+| Other list shortcuts | Ctrl+D adds files, Ctrl+Shift+N creates a folder, Ctrl+J opens Activity and Ctrl+Shift+P finds a command. |
 | Save As, Undo and Redo | Ctrl+Shift+S, Ctrl+Z and Ctrl+Y. Text fields keep their own undo history. |
 | Rename | F2 or the row menu. The native text field replaces the column headings while editing so the selected row stays visible. Enter or leaving the field stages the name. Escape cancels. |
 | Other File, Edit, View, Archive, Go and Help commands | More commands (F10), grouped by the shared command inventory |
