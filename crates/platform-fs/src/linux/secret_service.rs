@@ -354,6 +354,25 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "requires the disposable Wayland session in check_linux_desktop_services.py"]
+    fn desktop_session_round_trips_one_temporary_item() {
+        assert_eq!(
+            std::env::var("ARCFORGE_DISPOSABLE_SESSION").as_deref(),
+            Ok("1")
+        );
+        let store =
+            SecretService::new("org.stokaro.arcforge.test", "ArcForge test item").without_prompts();
+        let account = format!("replay-{}", std::process::id());
+        assert_eq!(store.read(&account), Ok(None));
+        let sample = b"temporary test data";
+        store.write(&account, sample).expect("write");
+        let read = store.read(&account);
+        assert_eq!(store.delete(&account), Ok(true));
+        assert_eq!(read, Ok(Some(sample.to_vec())));
+        assert_eq!(store.read(&account), Ok(None));
+    }
+
+    #[test]
     fn bus_errors_map_to_locked_unavailable_or_failed() {
         use zbus::Message;
 

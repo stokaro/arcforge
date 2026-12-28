@@ -565,6 +565,27 @@ mod tests {
     use std::time::{Duration, Instant};
 
     #[test]
+    #[ignore = "requires the disposable Wayland session in check_linux_desktop_services.py"]
+    fn desktop_session_opens_and_dismisses_the_portal_chooser() {
+        assert_eq!(
+            std::env::var("ARCFORGE_DISPOSABLE_SESSION").as_deref(),
+            Ok("1")
+        );
+        let request = ChooserRequest {
+            title: "ArcForge desktop test".into(),
+            directory: None,
+            mode: ChooserMode::Files { multiple: false },
+            filter: None,
+            formats: None,
+        };
+        // Bypass the GTK fallback. A missing portal must fail this test.
+        let result = async_io::block_on(pick_on_portal(&request, None))
+            .expect("portal reply")
+            .expect("chooser response");
+        assert!(result.is_none(), "Escape should return no selection");
+    }
+
+    #[test]
     fn terminal_portal_dismissal_and_invalid_selection_never_call_the_fallback() {
         assert_eq!(
             finish(Ok(Ok(None)), || panic!("fallback on dismissal")),

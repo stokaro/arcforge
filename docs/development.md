@@ -15,6 +15,14 @@ filesystem limits and replay commands](freebsd.md).
 
 ### Linux native file panels at runtime
 
+The Linux desktop services workflow runs the platform tests in nested GNOME
+and Plasma sessions on disposable runners. It reads the color scheme through
+the Settings portal, sends a notification and dismisses a real file chooser
+after AT-SPI sees it. Both sessions use GNOME Keyring as their Secret Service.
+The test writes, reads and deletes a synthetic item in an isolated collection.
+This covers the common D-Bus client on Plasma. It leaves KWallet-specific
+prompts and appearance to the manual desktop checks.
+
 The portable Linux build first uses the session's XDG FileChooser portal. A GNOME, GTK, or KDE backend supplies its native Open, Save, and folder panels. If the portal request fails, the bundled GTK helper opens an owned file chooser. The X11 window ID or exported Wayland surface stays valid until the chooser closes. Dismissing a portal dialog ends the request. A save with file types, such as New Archive's, talks to the portal over D-Bus directly: it starts a portal that D-Bus starts on demand before the request, so the first save after login uses the portal too, and any answer ends the request, including one ArcForge cannot read, which is reported as an error rather than followed by a second chooser.
 
 A development build without the GTK helper can still use the desktop FileChooser portal. When `zenity` is executable on the application's `PATH`, the development build uses pinned `rfd` 0.18.0, which tries the portal and falls back to Zenity. When the portal is unavailable and neither fallback is installed, ArcForge reports the chooser failure and keeps the open archive and selection.

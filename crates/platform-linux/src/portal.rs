@@ -427,6 +427,35 @@ mod tests {
         GNOME_INTERFACE, KDE_ANIMATION_FACTOR, REDUCED_MOTION, changes_kde_animation, watch,
     };
 
+    #[test]
+    #[ignore = "requires the disposable Wayland session in check_linux_desktop_services.py"]
+    fn desktop_session_reads_the_color_scheme_and_sends_a_notification() {
+        assert_eq!(
+            std::env::var("ARCFORGE_DISPOSABLE_SESSION").as_deref(),
+            Ok("1")
+        );
+        async_io::block_on(async {
+            let connection = super::Builder::session().build().await.unwrap();
+            let proxy = super::Proxy::new(
+                &connection,
+                super::DESTINATION,
+                super::PATH,
+                super::INTERFACE,
+            )
+            .await
+            .unwrap();
+            let value = super::read(&proxy, APPEARANCE, COLOR_SCHEME)
+                .await
+                .expect("portal color scheme");
+            assert!(matches!(
+                Appearance::default().update(APPEARANCE, COLOR_SCHEME, &value),
+                Some(AppearanceChange::ColorScheme(_))
+            ));
+        });
+        assert_eq!(crate::notifications_unavailable(), None);
+        crate::notify("ArcForge", "Desktop integration test").expect("notification reply");
+    }
+
     /// The settings can have changed while there was no connection.
     #[test]
     fn the_appearance_is_read_again_after_the_bus_closed_the_connection() {
