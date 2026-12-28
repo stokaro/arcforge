@@ -46,8 +46,8 @@ Apple handles App Store downloads, updates and payments. ArcForge uses
 Apple's StoreKit service to show prices, start a trial, make or restore a
 purchase and check which features are available. Apple may connect to its
 servers for these requests. ArcForge checks Apple's transaction records on
-your Mac. It shares the available feature level with its local extensions
-for Finder, Spotlight and Shortcuts. We do not receive your payment details or archive contents through
+your Mac. The app shares the purchased level and any active trial's end
+date with its Quick Look extension on this Mac. We do not receive your payment details or archive contents through
 StoreKit. ArcForge Unpacker has no in-app purchases.
 
 If you choose to share crash reports with developers in macOS, Apple may provide those reports

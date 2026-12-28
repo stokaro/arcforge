@@ -62,10 +62,13 @@ and the Shortcuts actions.
 - A process has Ultimate until it says otherwise. So `afc`, the libraries and the apps
   for Windows and Linux never ask, and only the app for the Mac and the extensions in
   its bundle call `level::start` or `level::of_the_app`.
-- The store calls `level::set_level` when it has an answer and when it changes. The
+- The store calls `level::set_store_access` when it has an answer and when it changes. The
   windows follow without a restart.
-- The app writes its level into the file that it shares with the extensions of its
-  bundle through the App Group. They read it each time.
+- The store app publishes the purchased level and trial deadline to Quick Look
+  through its App Group. Quick Look checks the deadline on each request, even
+  if ArcForge has quit. Missing or older policy files default to Free. This
+  local preference is a hint for previews only. A change to it cannot unlock
+  the desktop app. The store bundle omits Spotlight and Shortcuts.
 - An open archive keeps the highest level that it had until it is closed, so that
   staged changes can be saved. A job keeps the level that it began with. A window that
   opens another file asks for the level of now.

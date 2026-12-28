@@ -574,10 +574,12 @@ pub struct FormatRecord {
 }
 
 impl FormatRecord {
-    /// Whether the reader of disks has it: a table, a file system or an image.
-    pub(crate) fn is_disk(&self) -> bool {
+    /// A partition table or file system can be part of a DMG or ISO. Virtual
+    /// machine disks use the same provider but are archives of their own.
+    pub(crate) fn is_image_component(&self) -> bool {
         #[cfg(not(arcforge_variant = "unpacker-free"))]
-        return self.provider == Some(super::views::disk::PROVIDER);
+        return self.provider == Some(super::views::disk::PROVIDER)
+            && self.matrix_row != MATRIX_ROWS[25];
         #[cfg(arcforge_variant = "unpacker-free")]
         false
     }

@@ -297,12 +297,13 @@ pub(crate) fn edition() -> arcforge_core::Edition {
 pub fn formats() -> Vec<FormatChoice> {
     use arcforge_core::EditionFeature;
     use arcforge_core::archive::preset::PresetFormat;
+    let edition = edition();
     PresetFormat::writable()
         .into_iter()
         .filter(|format| {
             !matches!(format, PresetFormat::Stream(_))
-                && edition().has(EditionFeature::Creating)
-                && edition().level.includes(format.level())
+                && edition.has(EditionFeature::Creating)
+                && edition.level.includes(format.level())
         })
         .map(|format| FormatChoice {
             value: format.name(),

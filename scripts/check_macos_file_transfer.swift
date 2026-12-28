@@ -484,8 +484,11 @@ func step(_ title: String, _ body: () throws -> [String: Any]) {
 // The checks before this one in the job may have stopped an ArcForge,
 // whose session the first window here would offer to delete; that
 // question is not the review this check answers.
-try expect(NSRunningApplication.runningApplications(withBundleIdentifier: Bundle(url: app)?.bundleIdentifier ?? "").isEmpty,
-           "Another ArcForge is running; this check needs the desktop to itself")
+// The XCTest host for the local StoreKit session shares the app's bundle
+// identifier. A second instance of the package being tested is still a failure.
+let running = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle(url: app)?.bundleIdentifier ?? "")
+try expect(!running.contains { !storeEdition || $0.bundleURL?.resolvingSymlinksInPath().path == app.resolvingSymlinksInPath().path },
+           "Another ArcForge is running. This check needs the desktop to itself.")
 let staleSessions = try sessionContents().filter { !$0.contains("/") }
 if storeEdition {
     try expect(!staleSessions.contains { $0.hasPrefix("session-") }, "The Store replay needs a clean container")

@@ -93,6 +93,10 @@ struct LevelsView: View {
                 Text(headline).font(.title2.weight(.semibold))
                 Text("Pro and Ultimate are bought once. There is no subscription.").foregroundStyle(.secondary)
             }
+            if store.needsBase {
+                Text("You own the upgrade. Pro features remain available. Buy Pro to use Ultimate again.")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack(alignment: .top, spacing: 12) {
                 ForEach(LevelText.all, id: \.level) { card($0) }
             }
@@ -138,18 +142,22 @@ struct LevelsView: View {
     @ViewBuilder private func action(for text: LevelText) -> some View {
         if text.level == .free {
             Text("Free").foregroundStyle(.secondary).frame(height: 28)
+        } else if store.needsBase && text.level == .pro {
+            Text("Available").frame(height: 28)
         } else if store.owned >= text.level {
             Label("Bought", systemImage: "checkmark.circle.fill").foregroundStyle(.secondary).frame(height: 28)
         } else if let id = product(for: text.level), let price = store.price(id) {
             let upgrades = id == store.offer.upgrade
+            let action = store.needsBase ? "Buy Pro for" : upgrades ? "Upgrade for" : "Buy for"
+            let productName = store.needsBase ? "ArcForge Pro" : text.name
             Button {
                 Task { await store.buy(id, in: window()) }
             } label: {
-                Text("\(upgrades ? "Upgrade for" : "Buy for") \(price)").frame(maxWidth: .infinity)
+                Text("\(action) \(price)").frame(maxWidth: .infinity)
             }
             .controlSize(.large)
             .disabled(store.working != nil)
-            .accessibilityLabel("\(upgrades ? "Upgrade to" : "Buy") \(text.name) for \(price)")
+            .accessibilityLabel("\(upgrades ? "Upgrade to" : "Buy") \(productName) for \(price)")
             .leading(lead == text.level.rawValue)
         } else if store.prices == .loading {
             ProgressView().controlSize(.small).frame(height: 28).accessibilityLabel("Loading the price")
@@ -163,7 +171,7 @@ struct LevelsView: View {
         switch level {
         case .free: nil
         case .pro: store.offer.pro
-        case .ultimate: store.owned == .pro ? store.offer.upgrade : store.offer.ultimate
+        case .ultimate: store.needsBase ? store.offer.pro : store.owned == .pro ? store.offer.upgrade : store.offer.ultimate
         }
     }
 
@@ -198,7 +206,9 @@ struct LevelsView: View {
         let days = store.offer.trialDays
         let files = "Your archives and files stay as they are."
         if store.owned == .pro {
-            let keep = store.price(store.offer.upgrade).map { "To keep the rest, upgrade for \($0)." } ?? ""
+            let keep = store.price(store.needsBase ? store.offer.pro : store.offer.upgrade).map {
+                store.needsBase ? "To keep Ultimate, buy Pro for \($0)." : "To keep Ultimate, upgrade for \($0)."
+            } ?? ""
             return "Try everything in Ultimate for \(days) days, for free. After that you keep ArcForge Pro, and nothing "
                 + "is charged by itself. \(keep) \(files)"
         }

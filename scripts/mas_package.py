@@ -123,6 +123,22 @@ def private_file(path, contents):
 # MARK: The temporary keychain
 
 
+def signing_identifier(listing, name):
+    """Use the native codesign selector reported by security for this name.
+
+    The isolated keychain contains only the two preflighted identities. The
+    unfiltered rehearsal lists an identity twice if it is also valid. Reject
+    ambiguous names. After signing, check_code compares the entire leaf DER
+    against the certificate in the original export.
+    """
+    identities = {
+        selector.upper()
+        for selector, subject in re.findall(r'^\s*\d+\)\s+([0-9a-fA-F]{40})\s+"([^"\n]+)"', listing, re.MULTILINE)
+        if subject == name
+    }
+    return identities.pop() if len(identities) == 1 else None
+
+
 class SigningKeychain:
     """A keychain in a private folder with exactly the two store identities. It
     is in the search list only while the block runs, because codesign finds a
@@ -136,6 +152,7 @@ class SigningKeychain:
         self.now = now or datetime.datetime.now(datetime.timezone.utc)
         self.folder = self.path = self.searched = None
         self.certificates = {}
+        self.identifiers = {}
 
     def __enter__(self):
         self.folder = Path(tempfile.mkdtemp(prefix="arcforge-store-signing-", dir=os.environ.get("RUNNER_TEMP")))
@@ -153,11 +170,14 @@ class SigningKeychain:
                 self.path)
             valid = output("security", "find-identity", *(["-v"] if self.trusted else []), self.path)
             for name, certificate in self.certificates.items():
-                if hashlib.sha1(certificate).hexdigest().upper() not in valid:
+                identifier = signing_identifier(valid, common_name(certificate))
+                if identifier is None:
                     raise PackageError(
                         f"{name}: this Mac does not accept the certificate. Either Apple revoked it, or the Mac "
-                        "lacks Apple's intermediate certificate (Worldwide Developer Relations)."
+                        "lacks Apple's intermediate certificate (Worldwide Developer Relations), or there are "
+                        "multiple matching identities."
                     )
+                self.identifiers[name] = identifier
         except BaseException:
             self.__exit__()
             raise
@@ -219,7 +239,7 @@ def common_name(certificate):
     ).decode(errors="replace")
     found = re.search(r"^\s*CN\s*=\s*(.+)$", text, re.MULTILINE)
     if not found:
-        raise PackageError("the installer certificate has no name")
+        raise PackageError("the signing certificate has no name")
     return found.group(1).strip()
 
 
@@ -447,7 +467,7 @@ def sign(edition, version, build, directory, target, values=None, apple=True):
             installer = keychain.certificates["MAS_INSTALLER_CERT_P12"]
             signing = keychain.folder / "signing.json"
             private_file(signing, json.dumps({
-                "application_identity": hashlib.sha1(app_certificate).hexdigest(),
+                "application_identity": keychain.identifiers["MAS_APP_CERT_P12"],
                 "installer_identity": common_name(installer) if apple else None,
                 "keychain": str(keychain.path),
                 "profile": str(keychain.folder / "store.provisionprofile"),

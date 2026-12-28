@@ -6,8 +6,9 @@ use std::path::Path;
 
 use super::{Settings, SettingsError};
 use crate::Level;
+use crate::level::StoreAccess;
 
-const LEVEL: &str = "level";
+const ACCESS: &str = "store_access";
 
 /// Read the host's current policy. An absent or unreadable file uses the
 /// same defaults as the application.
@@ -27,16 +28,17 @@ pub(crate) fn level() -> Option<Level> {
 
 #[cfg(any(target_os = "macos", test))]
 pub(super) fn level_in(policy: &Settings) -> Option<Level> {
-    serde_json::from_value(policy.values.get(LEVEL)?.clone()).ok()
+    let access: StoreAccess = serde_json::from_value(policy.values.get(ACCESS)?.clone()).ok()?;
+    Some(access.at(std::time::SystemTime::now()))
 }
 
 /// Publish the current policy from the desktop settings worker. An
 /// unbundled build or a process without group access has no shared file.
 #[cfg(target_os = "macos")]
 pub fn publish(source: &Path) -> Result<(), SettingsError> {
-    let sells = crate::BuildVariant::CURRENT.sells_levels();
-    let level = sells.then(crate::level::level);
-    path().map_or(Ok(()), |path| project(source, level, &path))
+    path().map_or(Ok(()), |path| {
+        project(source, crate::level::store_access, &path)
+    })
 }
 
 #[cfg(target_os = "macos")]
@@ -56,10 +58,10 @@ fn path() -> Option<std::path::PathBuf> {
     )
 }
 
-/// `level` is `None` in a variant whose level never changes.
+/// Read the latest verified state under the publication lock.
 pub(super) fn project(
     source: &Path,
-    level: Option<Level>,
+    access: impl FnOnce() -> Option<StoreAccess>,
     destination: &Path,
 ) -> Result<(), SettingsError> {
     // Load the source under the destination lock. An older desktop worker
@@ -71,8 +73,8 @@ pub(super) fn project(
     saved.check_writable()?;
     let mut policy = Settings::default();
     policy.set_not_archives(&saved.not_archives());
-    if let Some(level) = level.and_then(|level| serde_json::to_value(level).ok()) {
-        policy.values.insert(LEVEL.into(), level);
+    if let Some(value) = access().and_then(|state| serde_json::to_value(state).ok()) {
+        policy.values.insert(ACCESS.into(), value);
     }
     let mut current = Settings::load(destination)?;
     current.check_writable()?;

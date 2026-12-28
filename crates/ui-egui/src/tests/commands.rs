@@ -279,7 +279,7 @@ fn every_command_has_a_menu_item_or_a_reason_for_none() {
 struct NoStore;
 
 impl crate::Store for NoStore {
-    fn show(&self, _: Option<arcforge_core::Level>) {}
+    fn show(&self, _: Option<crate::Wanted>) {}
 
     fn trial(&self) -> crate::Trial {
         crate::Trial::Over

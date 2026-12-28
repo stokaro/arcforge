@@ -1502,7 +1502,7 @@ mod tests {
             settings.set_not_archives(&[".ZIP".into(), "cbz".into(), "CBZ".into()]);
         })
         .unwrap();
-        preview_policy::project(&source, None, &policy).unwrap();
+        preview_policy::project(&source, || None, &policy).unwrap();
         let shared = Settings::load(&policy).unwrap();
         assert_eq!(shared.not_archives(), ["zip", "cbz"]);
         assert_eq!(
@@ -1513,11 +1513,11 @@ mod tests {
         assert!(!shared.relative_dates());
 
         update(&source, |settings| settings.set_not_archives(&[])).unwrap();
-        preview_policy::project(&source, None, &policy).unwrap();
+        preview_policy::project(&source, || None, &policy).unwrap();
         assert!(Settings::load(&policy).unwrap().not_archives().is_empty());
 
         update(&source, Settings::reset_owned).unwrap();
-        preview_policy::project(&source, None, &policy).unwrap();
+        preview_policy::project(&source, || None, &policy).unwrap();
         assert_eq!(
             Settings::load(&policy).unwrap().not_archives(),
             DEFAULT_NOT_ARCHIVES
@@ -1527,14 +1527,30 @@ mod tests {
             None
         );
 
+        // An old file did not distinguish a trial from a permanent purchase.
+        let mut legacy = Settings::default();
+        legacy
+            .values
+            .insert("level".into(), serde_json::json!("ultimate"));
+        assert_eq!(preview_policy::level_in(&legacy), None);
         // The level is shared as well, and is gone again in a variant without one.
         for level in crate::Level::ALL {
-            preview_policy::project(&source, Some(level), &policy).unwrap();
+            preview_policy::project(
+                &source,
+                || {
+                    Some(crate::level::StoreAccess {
+                        owned: level,
+                        trial_until: None,
+                    })
+                },
+                &policy,
+            )
+            .unwrap();
             let shared = Settings::load(&policy).unwrap();
             assert_eq!(preview_policy::level_in(&shared), Some(level));
             assert_eq!(shared.not_archives(), DEFAULT_NOT_ARCHIVES);
         }
-        preview_policy::project(&source, None, &policy).unwrap();
+        preview_policy::project(&source, || None, &policy).unwrap();
         assert_eq!(
             preview_policy::level_in(&Settings::load(&policy).unwrap()),
             None

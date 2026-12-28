@@ -129,7 +129,11 @@ pub fn entitlements_ready() -> bool {
 fn changed(facts: &Facts) -> State {
     let state = decide(facts, SystemTime::now());
     *TRIAL_NOW.lock().unwrap_or_else(PoisonError::into_inner) = state.trial;
-    arcforge_core::level::set_level(state.level);
+    let trial_until = match state.trial {
+        Trial::Running { until } => Some(until),
+        _ => None,
+    };
+    arcforge_core::level::set_store_access(state.owned, trial_until);
     READY.store(true, Ordering::Release);
     state
 }

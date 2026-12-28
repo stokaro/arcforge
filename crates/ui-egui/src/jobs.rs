@@ -2831,7 +2831,8 @@ pub(super) fn execute(
                 .map(Completed::Filenames);
         }
         Task::TestFile { path } => {
-            let snapshot = arcforge_core::archive::open_archive_with_progress(
+            let snapshot = arcforge_core::archive::builtin_registry().open_at_level(
+                request.edition.level,
                 path,
                 &FilenamePolicy::default(),
                 &ArchiveLimits::user_started(),
@@ -4305,6 +4306,25 @@ mod tests {
             *path = file;
         }
         request
+    }
+
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
+    #[test]
+    fn drop_bar_test_uses_the_level_that_started_the_job() {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/outlook/items.pst");
+        let mut job = request(1);
+        job.edition.level = arcforge_core::Level::Pro;
+        job.task = Task::TestFile { path };
+        let mut worker = Worker::new(egui::Context::default(), Access::default()).unwrap();
+        let reply = reply_of(&mut worker, job).unwrap();
+        assert!(matches!(
+            reply.result,
+            Err(ArchiveError::NeedsLevel {
+                level: arcforge_core::Level::Ultimate,
+                ..
+            })
+        ));
     }
 
     /// A defect in the reader of one format ends the open of that file, and nothing

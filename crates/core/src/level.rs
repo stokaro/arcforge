@@ -12,6 +12,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
@@ -128,11 +129,11 @@ impl PresetFormat {
 /// mailbox in a DMG, have their own level.
 pub fn needed<'a>(format: &str, around: impl IntoIterator<Item = &'a str>) -> Level {
     let own = format_record(format).map_or(Level::Ultimate, |record| record.level);
-    if own <= Level::Pro || !is_disk(format) {
+    if own <= Level::Pro || !is_image_component(format) {
         return own;
     }
     let in_an_image = around.into_iter().fold(false, |inside, outer| {
-        matches!(outer, "dmg" | "iso9660" | "udf") || inside && is_disk(outer)
+        matches!(outer, "dmg" | "iso9660" | "udf") || inside && is_image_component(outer)
     });
     if in_an_image { Level::Pro } else { own }
 }
@@ -150,9 +151,9 @@ pub(crate) fn is_image_name(name: &str) -> bool {
         })
 }
 
-/// Whether this is a table, a file system or an image of a disk.
-fn is_disk(format: &str) -> bool {
-    format_record(format).is_some_and(FormatRecord::is_disk)
+/// Whether this is a component of a disk image.
+fn is_image_component(format: &str) -> bool {
+    format_record(format).is_some_and(FormatRecord::is_image_component)
 }
 
 /// The level of a TAR in this compressed stream.
@@ -212,28 +213,63 @@ pub fn level() -> Level {
     CURRENT.level()
 }
 
-/// Set what the user has: after the start, when the store answered, after a
-/// purchase or a refund, and when a trial starts and ends. A trial is
-/// [`Level::Ultimate`]. It can be called from any thread, and `true` means that
-/// the level is another one now. Archives that are open keep what they had when
-/// the level goes down.
-pub fn set_level(level: Level) -> bool {
-    let changed = BuildVariant::CURRENT.sells_levels() && CURRENT.set(level);
-    if changed {
-        let listeners = LISTENERS.lock().unwrap_or_else(PoisonError::into_inner);
-        for listener in &*listeners {
-            listener();
-        }
-    }
-    changed
+/// The desktop publishes the purchased level separately from any temporary
+/// trial. Quick Look can outlive the app or run after a trial has expired.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StoreAccess {
+    pub(crate) owned: Level,
+    pub(crate) trial_until: Option<SystemTime>,
 }
 
-/// How often the level changed. A window compares it to renew what it shows.
+impl StoreAccess {
+    pub(crate) fn at(self, now: SystemTime) -> Level {
+        if self.trial_until.is_some_and(|end| now < end) {
+            Level::Ultimate
+        } else {
+            self.owned
+        }
+    }
+}
+
+static STORE_ACCESS: Mutex<Option<StoreAccess>> = Mutex::new(None);
+
+#[cfg(target_os = "macos")]
+pub(crate) fn store_access() -> Option<StoreAccess> {
+    *STORE_ACCESS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Apply a verified StoreKit result. A purchase during a trial changes what
+/// the extension should use later, even when today's level stays Ultimate.
+pub fn set_store_access(owned: Level, trial_until: Option<SystemTime>) {
+    if !BuildVariant::CURRENT.sells_levels() {
+        return;
+    }
+    let access = StoreAccess { owned, trial_until };
+    {
+        let mut saved = STORE_ACCESS.lock().unwrap_or_else(PoisonError::into_inner);
+        if saved.replace(access) == Some(access) {
+            return;
+        }
+        if !CURRENT.set(access.at(SystemTime::now())) {
+            CURRENT.0.fetch_add(1 << 8, Ordering::AcqRel);
+        }
+    }
+    let listeners = LISTENERS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    for listener in listeners {
+        listener();
+    }
+}
+
+/// Revision of the level or its trial terms, observed by each window.
 pub fn revision() -> u64 {
     CURRENT.revision()
 }
 
-type Listener = Box<dyn Fn() + Send + Sync>;
+type Listener = std::sync::Arc<dyn Fn() + Send + Sync>;
 
 static LISTENERS: Mutex<Vec<Listener>> = Mutex::new(Vec::new());
 
@@ -243,7 +279,7 @@ pub fn on_change(listener: impl Fn() + Send + Sync + 'static) {
     LISTENERS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .push(Box::new(listener));
+        .push(std::sync::Arc::new(listener));
 }
 
 /// Only StoreKit can raise the store app's level. In particular, never
@@ -281,6 +317,22 @@ mod tests {
             BuildVariant::UnpackerFree,
         ] {
             assert!(!variant.sells_levels(), "{variant:?}");
+        }
+    }
+
+    #[test]
+    fn a_preview_after_the_trial_uses_what_was_bought_even_with_the_app_closed() {
+        use std::time::{Duration, UNIX_EPOCH};
+
+        let end = UNIX_EPOCH + Duration::from_secs(1234);
+        for owned in [Level::Free, Level::Pro] {
+            let access = StoreAccess {
+                owned,
+                trial_until: Some(end),
+            };
+            assert_eq!(access.at(end - Duration::from_nanos(1)), Level::Ultimate);
+            assert_eq!(access.at(end), owned);
+            assert_eq!(access.at(end + Duration::from_secs(1)), owned);
         }
     }
 
@@ -405,6 +457,9 @@ mod tests {
             ("apfs-snapshots", &["zip", "dmg", "gpt"], Level::Pro),
             ("hfs", &["iso9660"], Level::Pro),
             ("raw-disk", &["udf"], Level::Pro),
+            ("vdi", &["iso9660"], Level::Ultimate),
+            ("vhdx", &["dmg", "hfsplus"], Level::Ultimate),
+            ("ext4", &["dmg", "qcow2", "gpt"], Level::Ultimate),
             ("apfs", &["gpt"], Level::Ultimate),
             ("ntfs", &[], Level::Ultimate),
             ("ext4", &["dmg", "zip"], Level::Ultimate),

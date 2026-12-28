@@ -57,6 +57,9 @@ final class Store: ObservableObject {
     @Published var prices = Prices.loading
     @Published var level = Level.free
     @Published var owned = Level.free
+    // An upgrade left after refunding Pro still grants Pro features, but
+    // the missing product to complete the pair is Pro, never another upgrade.
+    @Published private(set) var needsBase = false
     @Published var trialCanStart = false
     @Published var trialEnds: Date?
     /// A purchase or a restore runs, and its product. Restoring has an empty one.
@@ -144,8 +147,11 @@ final class Store: ObservableObject {
         }
         // The trial must explain the cost of keeping the paid features
         // before it starts. Only Pro owners can buy the upgrade.
-        let hasPro = purchases.contains { $0.product == offer.pro || $0.product == offer.upgrade }
-        let priced = hasPro ? products[offer.upgrade] != nil
+        let purchased = Set(purchases.map(\.product))
+        let missingBase = purchased.contains(offer.upgrade) && !purchased.contains(offer.pro)
+            && !purchased.contains(offer.ultimate)
+        let priced = missingBase ? products[offer.pro] != nil
+            : purchased.contains(offer.pro) ? products[offer.upgrade] != nil
             : products[offer.pro] != nil && products[offer.ultimate] != nil
         let facts = Facts(purchases: purchases, trialOffered: priced && products[offer.trial] != nil)
         let encoder = JSONEncoder()
@@ -155,6 +161,7 @@ final class Store: ObservableObject {
         String(decoding: data, as: UTF8.self).withCString { arcforge_store_changed($0, &state) }
         level = Level(rawValue: state.level) ?? .free
         owned = Level(rawValue: state.owned) ?? .free
+        needsBase = missingBase
         trialCanStart = state.trial == 1
         trialEnds = state.trial == 2 ? Date(timeIntervalSince1970: Double(state.trial_until) / 1000) : nil
         waitForTheEndOfTheTrial()
@@ -181,10 +188,12 @@ final class Store: ObservableObject {
         // drawing the button and dispatching its action.
         switch id {
         case offer.trial: guard trialCanStart else { return }
-        case offer.upgrade: guard owned == .pro else { return }
-        case offer.ultimate, offer.pro: guard owned == .free else { return }
+        case offer.upgrade: guard owned == .pro && !needsBase else { return }
+        case offer.ultimate: guard owned == .free else { return }
+        case offer.pro: guard owned == .free || needsBase else { return }
         default: return
         }
+        let required: Level = id == offer.pro && !needsBase ? .pro : .ultimate
         working = id
         notice = nil
         defer { working = nil }
@@ -194,7 +203,7 @@ final class Store: ObservableObject {
                 guard transaction.productID == id else { return }
                 await refresh()
                 await transaction.finish()
-                let delivered = id == offer.trial ? trialEnds != nil : owned >= (id == offer.pro ? .pro : .ultimate)
+                let delivered = id == offer.trial ? trialEnds != nil : owned >= required && !needsBase
                 notice = delivered ? Notice(text: thanks(for: id))
                     : Notice(text: "The purchase is not active. Choose Restore Purchases to check again.", isProblem: true)
             case .success(.unverified):
@@ -242,7 +251,7 @@ final class Store: ObservableObject {
     private func thanks(for id: String) -> String {
         switch id {
         case offer.trial: "The trial runs. You have everything until \(endOfTrial)."
-        case offer.pro: "Thank you. You have ArcForge Pro."
+        case offer.pro where owned == .pro: "Thank you. You have ArcForge Pro."
         default: "Thank you. You have ArcForge Ultimate."
         }
     }

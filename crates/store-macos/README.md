@@ -28,7 +28,9 @@ has the command, and no Swift compiler is needed.
 | The upgrade, after Pro was refunded | Pro |
 
 The upgrade costs only the difference, so it gives Ultimate only together with
-Pro. The trial can be started once, also by owners of Pro, who keep Pro when it
+Pro. If Pro is refunded first, the app offers Pro to complete the existing
+upgrade and explains why. It never offers to sell the same upgrade twice.
+The trial can be started once, also by owners of Pro, who keep Pro when it
 ends. Buying Pro takes no day of a running trial away. StoreKit keeps what was bought
 on the Mac, so it works without a network. A refund, a purchase on another Mac
 and an approval by a parent arrive while ArcForge runs. The end of the trial does

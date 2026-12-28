@@ -4658,6 +4658,12 @@ func captureAppStorePurchases() throws {
     // A RAR needs Pro. The alert names the format and the level, and leads to the
     // window with the prices. The file stays as it is.
     let fieldBytes = digest(field)
+    // Local entitlements arrive independently of the prices. Wait until the
+    // trial is available before testing Return on a "Try Free" alert.
+    try restart()
+    _ = try awaitState("The local store has no trial", timeout: 30) { button("Start 14-day Trial") }
+    try press(Key.w, .maskCommand)
+    _ = try awaitState("The levels window did not close") { levels() == nil ? true : nil }
     try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge", archive: field)
     let alert = try awaitState("Nothing says which level opens the RAR", timeout: 30) {
         elements(arcforge, "AXWindows").flatMap(sheets).first { texts($0).contains { $0.contains("opens with ArcForge Pro") } }
@@ -4761,6 +4767,15 @@ func captureAppStorePurchases() throws {
     _ = try awaitState("The approval did not arrive", timeout: 30) { button("Upgrade to ArcForge Ultimate") == nil ? true : nil }
     try store("approval off")
     report["purchase_and_approval_from_elsewhere"] = true
+
+    // If Pro is refunded first, a second copy of the non-consumable upgrade
+    // cannot complete the pair. The missing purchase is Pro.
+    try store("refund \(pro)")
+    try shows("You own the upgrade")
+    try require(button("Upgrade to ArcForge Ultimate") == nil, "An owned upgrade was offered again")
+    try choose("Buy ArcForge Pro")
+    try shows("Thank you. You have ArcForge Ultimate.")
+    report["pro_refund_kept_upgrade"] = true
 }
 
 /// Type the list "Not archives" in Settings, for

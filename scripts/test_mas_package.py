@@ -268,8 +268,9 @@ import mas_package
 class Keychain(mas_package.SigningKeychain):
     def add(self, *_):
         return b""
+mas_package.common_name = lambda _: "Mock identity"
 mas_package.output = lambda *arguments, show=mas_package.output: (
-    "DA39A3EE5E6B4B0D3255BFEF95601890AFD80709" if arguments[1] == "find-identity" else show(*arguments))
+    '  1) 0123456789ABCDEF0123456789ABCDEF01234567 "Mock identity"' if arguments[1] == "find-identity" else show(*arguments))
 def work(*_, **__):
     with Keychain({{}}):
         print("ready", flush=True)
@@ -301,9 +302,22 @@ sys.exit(mas_package.main(sys.argv[sys.argv.index("scripts/mas_package.py") + 1:
             step.kill()
             step.communicate()
 
+    def test_only_one_native_identifier_can_match_the_entire_certificate_name(self):
+        name = "Apple Distribution: Example (ABCDEFGHIJ)"
+        identity = "AB" * 20
+        other = "CD" * 20
+        line = f'  1) {identity} "{name}"\n'
+        find = mas_package.signing_identifier
+        self.assertEqual(find(line + line, name), identity)
+        self.assertEqual(find(line + f'  2) {other} "{name} 2"\n', name), identity)
+        self.assertIsNone(find(line + f'  2) {other} "{name}"\n', name))
+        self.assertIsNone(find(line, "Apple Distribution"))
+        self.assertIsNone(find(line.replace(identity, "----"), name))
+
     def test_an_identity_that_the_mac_does_not_accept_is_named(self):
         with tempfile.TemporaryDirectory() as name, patch.dict("os.environ", {"RUNNER_TEMP": name}), \
                 patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, b"0 valid identities", b"")), \
+                patch.object(mas_package, "common_name", return_value="Mock identity"), \
                 patch.object(mas_package.SigningKeychain, "add", return_value=b"certificate"):
             with self.assertRaisesRegex(mas_package.PackageError, "MAS_APP_CERT_P12: this Mac does not accept"):
                 with mas_package.SigningKeychain({}):
