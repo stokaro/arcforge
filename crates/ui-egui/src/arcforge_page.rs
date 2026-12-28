@@ -3,7 +3,7 @@
 //! ArcForge opens, and the File and Help menus. Nothing comes up by itself, and
 //! nothing counts how often the application was used.
 
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use arcforge_core::EditionFeature;
 
@@ -22,8 +22,19 @@ pub(super) const SHOW: &str = "View ArcForge in App Store";
 const LINE: &str = "ArcForge creates ZIP files. Pro opens RAR and 7z.";
 const LINK: &str = "View in App Store";
 
-/// The height that the line takes from the empty window.
-pub(super) const HEIGHT: f32 = 48.0;
+/// Text is measured with the current width, platform fonts and zoom before
+/// the empty window lays out the drop target and its Open button.
+pub(super) struct Footer {
+    text: Arc<egui::Galley>,
+    foreground: egui::Color32,
+    place: egui::Rect,
+}
+impl Footer {
+    pub(super) fn height(&self) -> f32 {
+        self.place.height()
+    }
+}
+
 const ICON: f32 = 20.0;
 const GAP: f32 = 8.0;
 
@@ -60,9 +71,8 @@ impl ArchiveWorkspace {
         !self.has(EditionFeature::Creating)
     }
 
-    /// One link in `place`, the lower edge of the empty window. It is drawn,
-    /// because AppKit has no control for a link beside a picture.
-    pub(super) fn arcforge_line(&mut self, ui: &mut egui::Ui, place: egui::Rect) {
+    pub(super) fn measure_arcforge_line(&self, ui: &egui::Ui) -> Footer {
+        let mut place = ui.available_rect_before_wrap();
         let font = typography::regular(METRICS.small);
         let part = |color| egui::TextFormat::simple(font.clone(), color);
         let mut text = egui::text::LayoutJob::default();
@@ -93,6 +103,23 @@ impl ArchiveWorkspace {
         text.append(LINK, if same_line { 6.0 } else { 0.0 }, action);
         text.wrap.max_width = width;
         let text = ui.painter().layout_job(text);
+        let height = (text.size().y + 20.0).max(48.0);
+        place.min.y = place.max.y - height;
+        Footer {
+            text,
+            foreground,
+            place,
+        }
+    }
+
+    /// One link at the lower edge of the empty window. It is drawn
+    /// because AppKit has no control for a link beside a picture.
+    pub(super) fn arcforge_line(&mut self, ui: &mut egui::Ui, footer: Footer) {
+        let Footer {
+            text,
+            foreground,
+            place,
+        } = footer;
         let size = egui::vec2(ICON + GAP + text.size().x, text.size().y.max(ICON));
         let link = egui::Rect::from_center_size(place.center(), size);
         let response = ui

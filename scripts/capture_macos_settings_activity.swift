@@ -1878,8 +1878,10 @@ func captureUnpackerExtraction() throws {
                 "The short form did not show the selected destination before extraction")
     try pressButton("Extract", in: form)
     let completion = try awaitState("Extract All did not show completion", timeout: 60) {
-        currentPicker("Done").flatMap { panel in
-            texts(panel).contains { $0.contains("Extraction complete") } ? panel : nil
+        // The completion sheet has Done and Copy Destination. Only the
+        // earlier options sheet has Cancel, which currentPicker requires.
+        sheets(archiveWindow()).first { panel in
+            buttons(panel).contains("Done") && texts(panel).contains { $0.contains("Extraction complete") }
         }
     }
     try require(extracted().count == 4, "Expected four extracted files, got \(extracted())")

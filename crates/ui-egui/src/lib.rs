@@ -8541,27 +8541,34 @@ impl ArchiveWorkspace {
             self.collection_view(ui, native_startup);
             return;
         }
-        let arcforge_line = (self.current.is_none() && self.points_to_arcforge()).then(|| {
-            let mut place = ui.available_rect_before_wrap();
-            place.min.y = place.max.y - arcforge_page::HEIGHT;
-            ui.set_max_height((ui.available_height() - arcforge_page::HEIGHT).max(0.0));
-            place
-        });
-        let mut content_height = if native_startup { 270.0 } else { 235.0 };
+        let arcforge_line = (self.current.is_none() && self.points_to_arcforge())
+            .then(|| self.measure_arcforge_line(ui));
+        // A parent may already have allocated the entire workspace.
+        // set_max_height cannot shrink that minimum, so subtract the measured
+        // footer explicitly in both the centering and the drop target.
+        let footer = arcforge_line
+            .as_ref()
+            .map_or(0.0, arcforge_page::Footer::height);
+        let available = (ui.available_height() - footer).max(0.0);
+        let mut content_height = if native_startup || arcforge_line.is_some() {
+            270.0
+        } else {
+            235.0
+        };
         // The Drop Bar goes under the buttons where the window has room for
         // all of it; a drop then lands on the window's own area.
         let drop_bar_height = drop_bar::height(self.drop_bar_targets().len(), ui.available_width());
         let show_drop_bar = self.current.is_none()
             && drop_bar_height > 0.0
-            && ui.available_height() >= content_height + drop_bar_height;
+            && available >= content_height + drop_bar_height;
         if show_drop_bar {
             content_height += drop_bar_height;
         } else {
             self.drop_bar_hidden();
         }
-        let compact_startup = ui.available_height() < content_height;
+        let compact_startup = available < content_height;
         let minimum_top = if compact_startup { 8.0 } else { 24.0 };
-        ui.add_space(((ui.available_height() - content_height) / 2.0).max(minimum_top));
+        ui.add_space(((available - content_height) / 2.0).max(minimum_top));
         ui.vertical_centered(|ui| {
             if self.current.is_some() {
                 ui.spinner();
@@ -8587,7 +8594,7 @@ impl ArchiveWorkspace {
                 return;
             }
             let drop_size = if compact_startup {
-                (ui.available_height() - 112.0).clamp(0.0, 132.0)
+                (ui.available_height() - footer - 112.0).clamp(0.0, 132.0)
             } else {
                 132.0
             };

@@ -255,46 +255,52 @@ fn the_unpacker_link_survives_zoom_and_does_not_depend_on_color_for_increased_co
             edition: BuildVariant::UnpackerFree.into(),
             ..ArchiveWorkspace::default()
         };
-        workspace.set_native_toolbar_attached(true);
-        let size = egui::vec2(512.0, 384.0);
-        for (index, increase) in [false, true, false].into_iter().enumerate() {
-            workspace.set_increased_contrast(increase);
-            let mut frame =
-                || native_workspace_frame(&context, &mut workspace, size, index as u32 + 1, vec![]);
-            frame();
-            let output = frame();
-            let (shape, clip) = output
-                .shapes
-                .iter()
-                .find_map(|s| match &s.shape {
-                    egui::Shape::Text(t)
-                        if t.galley.job.text.starts_with("ArcForge creates ZIP") =>
-                    {
-                        Some((t, s.clip_rect))
-                    }
-                    _ => None,
-                })
-                .expect("one line about ArcForge");
-            let line = shape.galley.rect.translate(shape.pos.to_vec2());
-            assert!(clip.contains_rect(line), "{line:?} outside {clip:?}");
-            assert!(!shape.galley.elided);
-            let open = workspace.native_startup_controls()[0]
-                .or_else(|| {
-                    painted_text_rect(&output, crate::STARTUP_ACTIONS[0]).map(|(rect, _)| rect)
-                })
-                .expect("Open Archive");
-            assert!(open.bottom() < line.top(), "{open:?} overlaps {line:?}");
-            let sections = &shape.galley.job.sections;
-            let action = &sections.last().unwrap().format;
-            assert_eq!(action.underline.width > 0.0, increase);
-            if increase {
-                assert_eq!(action.color, sections[0].format.color);
-                assert!(
-                    super::palette::contrast(
-                        action.color,
-                        context.global_style().visuals.panel_fill
-                    ) >= 7.0
-                );
+        for (native, size) in [
+            (true, egui::vec2(512.0, 384.0)),
+            (false, egui::vec2(468.0, 358.0)),
+            (false, egui::vec2(512.0, 384.0)),
+        ] {
+            workspace.set_native_toolbar_attached(native);
+            for (index, increase) in [false, true, false].into_iter().enumerate() {
+                workspace.set_increased_contrast(increase);
+                let mut frame = || {
+                    native_workspace_frame(&context, &mut workspace, size, index as u32 + 1, vec![])
+                };
+                frame();
+                let output = frame();
+                let (shape, clip) = output
+                    .shapes
+                    .iter()
+                    .find_map(|s| match &s.shape {
+                        egui::Shape::Text(t)
+                            if t.galley.job.text.starts_with("ArcForge creates ZIP") =>
+                        {
+                            Some((t, s.clip_rect))
+                        }
+                        _ => None,
+                    })
+                    .expect("one line about ArcForge");
+                let line = shape.galley.rect.translate(shape.pos.to_vec2());
+                assert!(clip.contains_rect(line), "{line:?} outside {clip:?}");
+                assert!(!shape.galley.elided);
+                let open = workspace.native_startup_controls()[0]
+                    .or_else(|| {
+                        painted_text_rect(&output, crate::STARTUP_ACTIONS[0]).map(|(rect, _)| rect)
+                    })
+                    .expect("Open Archive");
+                assert!(open.bottom() < line.top(), "{open:?} overlaps {line:?}");
+                let sections = &shape.galley.job.sections;
+                let action = &sections.last().unwrap().format;
+                assert_eq!(action.underline.width > 0.0, increase);
+                if increase {
+                    assert_eq!(action.color, sections[0].format.color);
+                    assert!(
+                        super::palette::contrast(
+                            action.color,
+                            context.global_style().visuals.panel_fill
+                        ) >= 7.0
+                    );
+                }
             }
         }
     }
