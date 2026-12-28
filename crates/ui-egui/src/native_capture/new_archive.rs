@@ -61,7 +61,8 @@ impl Scene {
     pub fn shows_assistant(self) -> bool {
         matches!(
             self,
-            Self::NewArchiveFiles
+            Self::NewArchiveSimple
+                | Self::NewArchiveFiles
                 | Self::NewArchivePurpose
                 | Self::NewArchiveCompression
                 | Self::NewArchiveProtection
@@ -94,7 +95,7 @@ impl Scene {
     /// go on in the window of the scene before.
     fn assistant_files(self) -> Option<&'static [&'static str]> {
         match self {
-            Self::NewArchiveFiles => Some(&[ADD_INPUT, RAR_INPUT, LINK_INPUT]),
+            Self::NewArchiveSimple => Some(&[ADD_INPUT, RAR_INPUT, LINK_INPUT]),
             Self::NewStreamCreated => Some(&[ADD_INPUT]),
             Self::NewArchiveEach | Self::DarkNewArchiveFiles => Some(&[ADD_INPUT, RAR_INPUT]),
             Self::NewArchiveRecovery => Some(&[RAR_INPUT]),
@@ -453,7 +454,13 @@ impl ArchiveWorkspace {
                 .iter()
                 .map(|page| (page.title.clone(), page.state.clone()))
                 .collect(),
-            texts: texts(page),
+            texts: {
+                let mut labels = texts(page);
+                if let Some((button, _)) = form.detail_button() {
+                    labels.push(button.to_owned());
+                }
+                labels
+            },
             chosen: chosen(page),
             status: assistant.status.clone(),
             finish: assistant.finish.clone(),
@@ -472,7 +479,7 @@ impl ArchiveWorkspace {
         // On macOS nothing comes between the save review that expired and the
         // first page, so its message is still there. Any other one is an
         // error of this scene.
-        if scene == Scene::NewArchiveFiles
+        if scene == Scene::NewArchiveSimple
             && self.new_archive.is_none()
             && self.error.as_deref() == Some(SAVE_REVIEW_EXPIRED)
         {
@@ -716,10 +723,10 @@ mod tests {
                 .prepare_assistant_capture(scene, &context, Path::new("saved.zip"))
                 .unwrap_err()
         };
-        let said = prepare(SAVE_REVIEW_EXPIRED, Scene::NewArchiveFiles);
+        let said = prepare(SAVE_REVIEW_EXPIRED, Scene::NewArchiveSimple);
         assert!(said.contains("has no open document"), "{said}");
         // Every other message is one of the scene, and so is this one later.
-        let said = prepare("The disk is full.", Scene::NewArchiveFiles);
+        let said = prepare("The disk is full.", Scene::NewArchiveSimple);
         assert!(said.contains("The disk is full."), "{said}");
         let said = prepare(SAVE_REVIEW_EXPIRED, Scene::NewArchivePurpose);
         assert!(said.contains("expired"), "{said}");

@@ -875,7 +875,11 @@ fn each_format_opens_from_its_level_on() {
                 ));
             }
         }
-        std::fs::remove_dir_all(&folder).unwrap();
+        // Some providers keep the source open in the snapshot. Release
+        // the reference view before asking Windows to delete its files.
+        drop(whole);
+        std::fs::remove_dir_all(&folder)
+            .unwrap_or_else(|error| panic!("cleaning up {}: {error}", fixture.id));
     }
     assert!(wrong.is_empty(), "{}\n{}", wrong.len(), wrong.join("\n"));
 }

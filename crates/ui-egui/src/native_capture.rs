@@ -215,6 +215,7 @@ pub enum Scene {
     AddStaged,
     /// The pages of New Archive in front of the demo archive with a staged
     /// edit (#1124): a file, a folder and a folder with links as a ZIP.
+    NewArchiveSimple,
     NewArchiveFiles,
     NewArchivePurpose,
     NewArchiveCompression,
@@ -509,6 +510,7 @@ impl Scene {
         Self::AddPickedReview,
         #[cfg(any(windows, target_os = "linux"))]
         Self::AddStaged,
+        Self::NewArchiveSimple,
         Self::NewArchiveFiles,
         Self::NewArchivePurpose,
         Self::NewArchiveCompression,
@@ -736,6 +738,7 @@ impl Scene {
             Self::AddPicker => "52-add-picker",
             Self::AddPickedReview => "53-add-picked-review",
             Self::AddStaged => "54-add-staged",
+            Self::NewArchiveSimple => "192-new-archive-simple",
             Self::NewArchiveFiles => "172-new-archive-files",
             Self::NewArchivePurpose => "173-new-archive-purpose",
             Self::NewArchiveCompression => "174-new-archive-compression",

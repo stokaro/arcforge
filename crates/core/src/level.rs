@@ -330,7 +330,10 @@ mod tests {
                 owned,
                 trial_until: Some(end),
             };
-            assert_eq!(access.at(end - Duration::from_nanos(1)), Level::Ultimate);
+            // Windows rounds a single nanosecond down to zero in SystemTime.
+            let before = end - Duration::from_micros(1);
+            assert!(before < end);
+            assert_eq!(access.at(before), Level::Ultimate);
             assert_eq!(access.at(end), owned);
             assert_eq!(access.at(end + Duration::from_secs(1)), owned);
         }

@@ -125,6 +125,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("54-add-staged", None),
     // The pages of New Archive in front of the demo ZIP with a staged edit.
     // The observer cancels the question about the name.
+    (new_archive::SHORT_SCENE, None),
     (new_archive::FILES_SCENE, None),
     ("173-new-archive-purpose", None),
     ("174-new-archive-compression", None),
