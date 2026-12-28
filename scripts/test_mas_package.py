@@ -371,6 +371,16 @@ class WorkflowTests(unittest.TestCase):
     """The workflow is the only place that sees the secrets, so its rules are
     checked as text."""
 
+    def test_installer_evidence_is_separate_from_signing_secrets(self):
+        workflow = (ROOT / ".github/workflows/mac-app-store-candidate.yml").read_text()
+        report = re.search(r'--report "\$RUNNER_TEMP/([^"/]+)"', workflow).group(1)
+        self.assertIn("/" + report + "/INSTALLER-INFO.json", workflow)
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name)
+            (folder / report).mkdir()
+            (folder / "arcforge-store-signing-test").mkdir()
+            self.assertEqual(rehearsal.leftovers(folder), ["arcforge-store-signing-test"])
+
     def test_only_a_person_starts_it_and_only_from_main(self):
         events = WORKFLOW[WORKFLOW.index("\non:\n"):WORKFLOW.index("\npermissions:\n")]
         self.assertEqual(re.findall(r"^  (\w+):$", events, re.MULTILINE), ["workflow_dispatch"])
