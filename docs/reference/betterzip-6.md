@@ -850,21 +850,19 @@ retain their original colors. [GTK icon lookup flags](https://docs.gtk.org/gtk4/
 
 ### Windows and Linux desktop controls — 2026-12-02
 
-ArcForge exposes File, Edit, View, Go, and Help at the top of the window. On Windows
-11 the headings and centered title share the caption row with the system window
-buttons. The owner’s Fork example showed how to reclaim the separate menu row.
-The headings use the workspace layout so they can collapse into a Menu button
-at small widths. They open native Win32 popup menus. F10 focuses the headings,
-arrow keys move between them, and Alt plus the heading's initial opens its menu.
-A caption access key consumes its press and the text it generates. A focused
-editor keeps its contents and receives subsequent ordinary typing.
-[Native caption focus captures](../../screenshots/windows-caption-mnemonic/README.md)
-record opening Go while Search is focused.
-[Compact File menu captures](../../screenshots/windows-nested-file-menu/README.md)
+The Windows captures in this section record the earlier design. The
+[current Windows workspace](#windows-workspace) uses a command bar and one
+More commands menu. The compatibility shell uses a system menu bar.
+
+The former Windows 11 window placed File, Edit, View, Go and Help beside
+the centered title. At small widths these headings collapsed into one
+Menu button. The [caption focus captures](../../screenshots/windows-caption-mnemonic/README.md)
+record opening Go while Search had focus. The
+[compact File menu captures](../../screenshots/windows-nested-file-menu/README.md)
 record keyboard navigation through recent archives and CSV export, including
-focus after the native Save dialog closes.
-Windows 10 and windows without DWM frame extension use the standard Windows
-title bar and native menu bar. Open with uses the icon reported by each
+focus after the native Save dialog closed.
+
+Open with uses the icon reported by each
 Shell association. For an indirect packaged logo reference, ArcForge asks
 Windows to resolve the installed asset and converts it with Windows Imaging
 Component. [Shell association icon locations](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-iassochandler-geticonlocation) · [Indirect packaged resources](https://learn.microsoft.com/en-us/windows/win32/api/shlwapi/nf-shlwapi-shloadindirectstring)

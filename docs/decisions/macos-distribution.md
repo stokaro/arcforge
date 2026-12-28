@@ -17,7 +17,7 @@ and Linux use the `full` variant.
 
 | Concern | ArcForge, Mac App Store | ArcForge Unpacker | Paid direct download | Free GitHub build |
 | --- | --- | --- | --- | --- |
-| Price and priority | Free, with ArcForge Pro and ArcForge Ultimate as purchases inside; highest | Free, together with the other store app | Paid, medium | Free, low |
+| Price and priority | Free, with ArcForge Pro and ArcForge Ultimate as purchases inside; highest | Free, after ArcForge is available | Paid, medium | Free, low |
 | Build variant | `app-store` | `unpacker-free` | `full`, the default | `free` |
 | Functionality | [By level](../levels.md), without [what the store does not allow](#what-the-store-edition-leaves-out) | [Unpacking of ZIP and TAR.GZ](#arcforge-unpacker) | Everything | [The free level](#what-the-free-github-build-leaves-out) |
 | Signature | Apple Distribution, with the store profile | Apple Distribution, with its own profile | Developer ID Application | Ad hoc |
@@ -32,6 +32,22 @@ and Linux use the `full` variant.
 The permissions of macOS and the guarantees of extraction and of transactional
 writes are the same in all of them. The limits of the free GitHub build concern
 the desktop application: the `afc` beside it is complete.
+
+## Organizations and managed Macs
+
+[Apple's deployment guide](https://support.apple.com/guide/deployment/intro-to-content-distribution-depe1553f932/web)
+excludes in-app purchases from volume purchasing, managed apps and
+Managed Apple Accounts. Assigning ArcForge through Apps and Books does
+not provide a way to buy Pro or Ultimate. ArcForge Unpacker offers no
+purchases.
+
+The planned channel for organizations that need paid features is the
+[direct Mac download](https://github.com/stokaro/arcforge/issues/641).
+It currently builds with all features. Its sales process and commercial
+terms are pending. The [Windows edition](https://github.com/stokaro/arcforge/issues/807)
+also has its own distribution work. Use the same [feature table](../levels.md)
+for future Pro and Ultimate offers in either channel. Neither build
+reads a Mac App Store purchase and the store build accepts no external key.
 
 ## What the free GitHub build leaves out
 
@@ -122,6 +138,10 @@ full ArcForge in one quiet link. The `unpacker-free`
 [its page](../unpacker.md) says what it opens and leaves out.
 
 ## Delivery order
+
+[Release ArcForge first](../mac-app-store-setup.md). Once the public
+product page is available, check the link in the packaged ArcForge
+Unpacker and submit Unpacker separately. Each app has its own review.
 
 1. Establish the variants (#633), the free GitHub edition (#784) and Unpacker
    (#643), all done, and apply security-scoped access through the document
