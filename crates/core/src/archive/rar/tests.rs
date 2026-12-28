@@ -1677,6 +1677,83 @@ fn a_new_rar_archive_holds_the_selected_files_in_every_mode() {
     }
 }
 
+/// RAR and UnRAR give a folder its permissions when they come to it. Were a
+/// read-only one before its files, they could not write them (#1150).
+#[test]
+fn a_new_rar_has_each_folder_after_everything_in_it() {
+    let options = |version, solid, recovery_record, volume_size| CreateOptions {
+        format: CreateFormat::Rar(RarWriteOptions {
+            version,
+            level: 3,
+            solid,
+            volume_size,
+            recovery_record,
+            recovery_volumes: None,
+        }),
+        ..CreateOptions::default()
+    };
+    for (version, solid, recovery_record, volume_size) in [
+        (RarVersion::Rar5, false, None, None),
+        (RarVersion::Rar5, true, Some(5), None),
+        (RarVersion::Rar5, false, None, Some(40_000)),
+        (RarVersion::Rar4, false, None, None),
+        (RarVersion::Rar4, true, None, None),
+        (RarVersion::Rar4, false, None, Some(40_000)),
+    ] {
+        let case = format!("{version:?} {solid} {recovery_record:?} {volume_size:?}");
+        let scratch = Scratch::new();
+        let (root, _) = sample_folder(&scratch, false);
+        fs::create_dir_all(root.join("days-off/empty")).unwrap();
+        fs::write(root.join("days-off.txt"), b"beside the folder").unwrap();
+        fs::write(scratch.0.join("alone.txt"), b"beside the root").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(root.join("days"), fs::Permissions::from_mode(0o555)).unwrap();
+        }
+        let created = create_archive(
+            &plan(&[root.clone(), scratch.0.join("alone.txt")]),
+            &scratch.0.join("new.rar"),
+            &options(version, solid, recovery_record, volume_size),
+            &StreamLimits::user_started(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap_or_else(|error| panic!("{case}: {error}"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(root.join("days"), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        assert_eq!(
+            names(&created.snapshot),
+            [
+                "Field Notes/days/late/README.txt",
+                "Field Notes/days/late/empty.txt",
+                "Field Notes/days/late",
+                "Field Notes/days/noise.bin",
+                "Field Notes/days",
+                "Field Notes/days-off/empty",
+                "Field Notes/days-off",
+                "Field Notes/days-off.txt",
+                "Field Notes/readings.csv",
+                "Field Notes",
+                "alone.txt",
+            ],
+            "{case}"
+        );
+        assert_eq!(created.report.folders, 5, "{case}");
+        #[cfg(unix)]
+        {
+            let entries = &created.snapshot.entries;
+            let days = entries
+                .iter()
+                .find(|it| it.name.display == "Field Notes/days");
+            assert_eq!(days.unwrap().posix_permissions, Some(0o555), "{case}");
+        }
+    }
+}
+
 #[test]
 fn a_large_file_that_does_not_compress_is_sampled_then_stored_and_verified() {
     // rars samples a file of 1 MiB or more at sixteen places to see whether

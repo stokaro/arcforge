@@ -175,9 +175,18 @@ fn from_git(metadata: &Value) -> Result<Vec<Fork>> {
         let version = package["version"]
             .as_str()
             .ok_or("package has no version")?;
+        // A fork can need a new package version before upstream releases
+        // the next patch. Keep comparing against the source it was built on.
+        let base = match package.pointer("/metadata/arcforge/upstream-version") {
+            Some(value) => value
+                .as_str()
+                .filter(|base| number(base).is_some())
+                .ok_or_else(|| format!("{name} has an invalid upstream-version: {value}"))?,
+            None => version,
+        };
         forks.push(Fork {
             upstream: upstream_name(name).to_owned(),
-            base: version.to_owned(),
+            base: base.to_owned(),
             place: format!("stokaro/{repository}"),
         });
     }
@@ -253,6 +262,21 @@ mod tests {
         let manifest = "[workspace]\nversion = \"9.9.9\"\n\n[package]\nname = \"zip\"\nversion.workspace = true\n\n[dependencies.x]\nversion = \"1.0.0\"\n";
         assert_eq!(package_field(manifest, "name").as_deref(), Some("zip"));
         assert_eq!(package_field(manifest, "version"), None);
+    }
+
+    #[test]
+    fn a_fork_only_patch_does_not_hide_the_next_upstream_release() {
+        let mut metadata = serde_json::json!({"packages": [{
+            "name": "arcforge-rars", "version": "0.13.7+arcforge",
+            "source": "git+https://github.com/stokaro/rars?rev=abcd#abcd",
+            "metadata": {"arcforge": {"upstream-version": "0.13.6"}}
+        }]});
+        let forks = from_git(&metadata).unwrap();
+        assert_eq!(forks[0].base, "0.13.6");
+        assert!(number(&forks[0].base) < number("0.13.7"));
+
+        metadata["packages"][0]["metadata"]["arcforge"]["upstream-version"] = "typo".into();
+        assert!(from_git(&metadata).is_err());
     }
 
     #[test]

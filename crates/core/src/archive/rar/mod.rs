@@ -116,7 +116,7 @@ use super::{
 pub const RAR_PROVIDER: &str = "rars";
 /// The version of the rars build ArcForge pins, from the `arcforge` branch
 /// of stokaro/rars, as its `crates/rars/Cargo.toml` declares it.
-pub const RARS_VERSION: &str = "0.13.6+arcforge";
+pub const RARS_VERSION: &str = "0.13.7+arcforge";
 /// The format ID in descriptors and support records.
 pub const RAR_FORMAT: &str = "rar";
 
@@ -648,6 +648,9 @@ impl RarProvider {
         if members.len() as u64 > limits.max_entries {
             return Err(ArchiveError::LimitExceeded("archive entry count".into()));
         }
+        // Each step from here on goes through every entry. With a million of
+        // them all steps together take seconds (#1152).
+        cancel.check()?;
         let detected = match &set {
             Some(set) => set.legacy_name_encoding(),
             None => archive.detect_legacy_name_encoding(),
@@ -698,7 +701,9 @@ impl RarProvider {
         };
         cancel.check()?;
         let facts = ArchiveFacts::of(&archive, &members, comment_read);
+        cancel.check()?;
         let (sources, data) = resolve_references(&members);
+        cancel.check()?;
         let solid_before = largest_before(&members, archive.is_solid());
         let window_needs = window_needs(&members, archive.is_solid());
         let entries = build_entries(&members, &sources, policy, detected, cancel, progress)?;
@@ -719,6 +724,7 @@ impl RarProvider {
                 archive.header_damage().len()
             ));
         }
+        cancel.check()?;
         let edit_blocker = match &set {
             Some(_) => Some("it is a volume set, which ArcForge reads but does not edit".into()),
             None => rewrite::editing_blocker(&archive, &members, &facts, comment_read),
@@ -737,7 +743,9 @@ impl RarProvider {
                 .iter()
                 .any(|member| member.meta.name_bytes().contains(separator))
         });
+        cancel.check()?;
         let revision = metadata_revision(&stamp, start, &members, comment.as_deref());
+        cancel.check()?;
         let revision = match &set {
             Some(set) => volume_set_revision(&revision, set),
             None => revision,

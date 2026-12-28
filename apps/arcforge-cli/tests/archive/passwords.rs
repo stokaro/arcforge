@@ -447,10 +447,10 @@ fn encrypted_files_behind_readable_headers_are_edited_with_the_password() {
         assert!(created.status.success(), "{format}: {}", text(&created));
         let original = fs::read(&path).unwrap();
         // The names are readable without the password.
-        let listed = cli("list", &path, &["--json"]);
-        assert!(listed.status.success(), "{format}: {}", text(&listed));
-        let listed: Value = serde_json::from_slice(&listed.stdout).unwrap();
-        let id = |name: &str| {
+        let id = |archive: &Path, name: &str| {
+            let listed = cli("list", archive, &["--json"]);
+            assert!(listed.status.success(), "{format}: {}", text(&listed));
+            let listed: Value = serde_json::from_slice(&listed.stdout).unwrap();
             listed["data"]["entries"]
                 .as_array()
                 .unwrap()
@@ -459,6 +459,7 @@ fn encrypted_files_behind_readable_headers_are_edited_with_the_password() {
                 .unwrap_or_else(|| panic!("{name}"))["id"]
                 .to_string()
         };
+        let remove_id = id(&path, "notes/a.txt");
         let output = fixture.0.join("saved.rar");
         let delete = |input: &str| {
             archive_command(
@@ -466,7 +467,7 @@ fn encrypted_files_behind_readable_headers_are_edited_with_the_password() {
                 &path,
                 &[
                     "--entry",
-                    &id("notes/a.txt"),
+                    &remove_id,
                     "--output",
                     output.to_str().unwrap(),
                     "--password-stdin",
@@ -477,12 +478,7 @@ fn encrypted_files_behind_readable_headers_are_edited_with_the_password() {
         let missing = cli(
             "delete",
             &path,
-            &[
-                "--entry",
-                &id("notes/a.txt"),
-                "--output",
-                output.to_str().unwrap(),
-            ],
+            &["--entry", &remove_id, "--output", output.to_str().unwrap()],
         );
         assert_eq!(
             missing.status.code(),
@@ -492,8 +488,7 @@ fn encrypted_files_behind_readable_headers_are_edited_with_the_password() {
         );
         assert!(
             text(&missing).contains(&format!(
-                "entry {} is encrypted and needs a password",
-                id("notes/a.txt")
+                "entry {remove_id} is encrypted and needs a password"
             )),
             "{format}: {}",
             text(&missing)
@@ -510,7 +505,7 @@ fn encrypted_files_behind_readable_headers_are_edited_with_the_password() {
             &output,
             &[
                 "--entry",
-                "1",
+                &id(&output, "notes/b.txt"),
                 "--name",
                 "renamed.txt",
                 "--in-place",
@@ -535,7 +530,21 @@ fn encrypted_files_behind_readable_headers_are_edited_with_the_password() {
                 .any(|entry| entry["name"] == "notes/renamed.txt" && entry["result"] == "verified"),
             "{format}: {tested}"
         );
-        for output in [&missing, &wrong, &saved, &renamed] {
+        let unpacked = fixture.0.join("unpacked");
+        let extracted = archive_command(
+            "extract",
+            &output,
+            &["--output", unpacked.to_str().unwrap(), "--password-stdin"],
+            &format!("{SENTINEL}\n"),
+        );
+        assert!(extracted.status.success(), "{format}: {}", text(&extracted));
+        assert_eq!(
+            fs::read(unpacked.join("notes/renamed.txt")).unwrap(),
+            fs::read(input.join("b.txt")).unwrap()
+        );
+        assert!(!unpacked.join("notes/a.txt").exists());
+        assert_eq!(fs::read(&path).unwrap(), original);
+        for output in [&missing, &wrong, &saved, &renamed, &extracted] {
             assert!(!text(output).contains(SENTINEL), "{format}");
         }
     }

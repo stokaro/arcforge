@@ -185,7 +185,7 @@ reached.
 
 | Package | Built from | Upstream | License | What upstream's crate lacks | Needed by |
 | --- | --- | --- | --- | --- | --- |
-| `arcforge-rars` 0.13.6+arcforge | Git, `arcforge` branch of stokaro/rars | rars 0.13.6 | Apache-2.0 | The fork's modifications ([inventory](reference/rars.md)) | core, CLI |
+| `arcforge-rars` 0.13.7+arcforge | Git, `arcforge` branch of stokaro/rars | rars 0.13.6 | Apache-2.0 | The fork's modifications ([inventory](reference/rars.md)) | core, CLI |
 | `arcforge-zip` 9.10.1+arcforge | `vendor/zip` | zip 9.10.1 | MIT | `deflate-miniz-oxide`, `write::miniz_oxide_level` and bounded `EntryDeflater` workers ([notices](../THIRD_PARTY_NOTICES.md#zip-writer-source)) | core, CLI |
 | `arcforge-lzma-rust2` 0.27.1+arcforge | `vendor/lzma-rust2` | lzma-rust2 0.27.0 | Apache-2.0 | `XzStream::set_dictionary_limit`, a start at a later block, several filters in a block of `XzStream`, stricter block headers, and inline length decoding on ARM64 ([notices](../THIRD_PARTY_NOTICES.md#xz-decoder-source)) | core, CLI |
 
@@ -246,6 +246,9 @@ cover the copies of hayro in [stokaro/uturis](https://github.com/stokaro/uturis)
 which are [updated there](reference/pdf-renderer.md#the-dependency).
 
 `cargo xtask forks` compares each copy with the newest release on crates.io.
+For Git dependencies it uses `package.metadata.arcforge.upstream-version`
+when present. Set this to the actual upstream release when the fork needs
+a higher patch number. Update it when moving to a new upstream base.
 CI runs it every Monday (`.github/workflows/forks.yml`) and fails when one is
 behind. A copy whose update needs its own work is listed in `PLANNED` in
 `xtask/src/forks.rs` with its issue, and does not fail the run.
