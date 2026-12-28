@@ -13,6 +13,7 @@ use super::{
 /// of the labels in the corresponding form control.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ExtractionFormAction {
+    Options(bool),
     ScopeAll(bool),
     NewFolder(bool),
     FolderName(String),
@@ -35,6 +36,7 @@ pub struct ExtractionFormPolicy {
 }
 
 pub struct ExtractionFormView {
+    pub expanded: bool,
     pub serial: u64,
     pub title: String,
     pub parent: String,
@@ -120,6 +122,10 @@ impl ArchiveWorkspace {
         let new_folder = form.placement == Placement::NewDirectory;
         let all = form.scope == ExtractionScope::All;
         let mut notes = Vec::new();
+        let hidden = self.extraction_summary();
+        if !form.expanded && !hidden.is_empty() {
+            notes.push(hidden.as_str());
+        }
         if !self.selected_staged.is_empty() {
             notes.push("Save to include newly staged items in extraction.");
         }
@@ -152,6 +158,7 @@ impl ArchiveWorkspace {
         });
         let limits = ExtractionLimits::default();
         Some(ExtractionFormView {
+            expanded: form.expanded,
             serial: self.extraction_form_serial,
             title: if all {
                 "Extract Archive".into()
@@ -202,7 +209,7 @@ impl ArchiveWorkspace {
                 limits.max_path_depth,
                 limits.max_path_bytes
             ),
-            action: if form.metadata_review_unavailable {
+            action: if !form.expanded || form.metadata_review_unavailable {
                 "Extract"
             } else {
                 "Continue…"
@@ -222,6 +229,7 @@ impl ArchiveWorkspace {
         }
         use ExtractionFormAction as Action;
         match action {
+            Action::Options(expanded) => self.extraction.expanded = expanded,
             Action::ScopeAll(all) if all || self.archive_selection_count() > 0 => {
                 self.extraction.scope = if all {
                     ExtractionScope::All
@@ -259,12 +267,46 @@ impl ArchiveWorkspace {
                 policy.set(&mut self.extraction_defaults, choice);
             }
             Action::ChooseParent => self.request_extraction_parent(self.extraction.scope, true),
-            Action::Continue => self.start_extraction(context),
+            Action::Continue => self.submit_extraction_form(context),
             Action::Cancel => self.close_extraction_sheet(),
             _ => return,
         }
         self.refresh_extraction_proposal();
         context.request_repaint();
+    }
+
+    pub(super) fn submit_extraction_form(&mut self, context: &egui::Context) {
+        self.extraction.use_defaults = !self.extraction.expanded;
+        self.start_extraction(context);
+    }
+
+    /// A collapsed sheet still names effective choices that differ from the
+    /// defaults, especially a decision to replace an existing file.
+    fn extraction_summary(&self) -> String {
+        let options = &self.extraction_defaults;
+        let usual = extract_into::ExtractionDefaults::default();
+        let mut parts = Vec::new();
+        if options.flatten {
+            parts.push("Leave out folders".to_owned());
+        } else if options.skip_empty_folders {
+            parts.push("Leave out empty folders".to_owned());
+        }
+        for policy in [
+            ExtractionPolicy::ExistingFile,
+            ExtractionPolicy::ExistingFolder,
+            ExtractionPolicy::DuplicateName,
+        ] {
+            if policy.is_visible(self.extraction.placement, options.flatten)
+                && policy.current(options) != policy.current(&usual)
+            {
+                parts.push(format!(
+                    "{} — {}",
+                    policy.title(),
+                    policy.label(policy.current(options))
+                ));
+            }
+        }
+        parts.join(" · ")
     }
 
     pub(super) fn show_extraction_form(
@@ -304,13 +346,25 @@ impl ArchiveWorkspace {
         let action = if self.extraction.metadata_review_unavailable {
             ui.small("The native metadata review is unavailable. Extract uses the destination’s usual settings.");
             "Extract"
-        } else {
+        } else if self.extraction.expanded {
             "Continue…"
+        } else {
+            "Extract"
         };
         let allowed = can_extract && self.extraction.input_error(selected).is_none();
         dialog_actions(ui, |ui| {
             actions.start = ui.add_enabled(allowed, egui::Button::new(action)).clicked();
             actions.dismiss = ui.button("Cancel").clicked();
+            if ui
+                .button(if self.extraction.expanded {
+                    "Fewer Options"
+                } else {
+                    "More Options"
+                })
+                .clicked()
+            {
+                self.extraction.expanded = !self.extraction.expanded;
+            }
         });
         actions.start |=
             allowed && field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
@@ -324,28 +378,30 @@ impl ArchiveWorkspace {
         total: usize,
         actions: &mut FormActions,
     ) -> egui::Response {
-        ui.horizontal(|ui| {
-            ui.label("Scope");
-            ui.add_enabled_ui(selected > 0, |ui| {
+        if self.extraction.expanded {
+            ui.horizontal(|ui| {
+                ui.label("Scope");
+                ui.add_enabled_ui(selected > 0, |ui| {
+                    ui.radio_value(
+                        &mut self.extraction.scope,
+                        ExtractionScope::Selected,
+                        appearance::window_text(ui, format!("Selected ({selected})")),
+                    );
+                });
                 ui.radio_value(
                     &mut self.extraction.scope,
-                    ExtractionScope::Selected,
-                    appearance::window_text(ui, format!("Selected ({selected})")),
+                    ExtractionScope::All,
+                    appearance::window_text(ui, format!("All entries ({total})")),
                 );
             });
-            ui.radio_value(
-                &mut self.extraction.scope,
-                ExtractionScope::All,
-                appearance::window_text(ui, format!("All entries ({total})")),
-            );
-        });
+        }
         if let Some(note) = self.extraction_preset_note() {
             ui.add_space(4.0);
             ui.label(note);
         }
-        ui.small(
-            "Selected folders include their descendants. Paths inside the archive are preserved.",
-        );
+        if self.extraction.expanded && !self.extraction_defaults.flatten {
+            ui.small("Selected folders include their descendants. Paths inside the archive are preserved.");
+        }
         if !self.selected_staged.is_empty() {
             ui.small("Save to include newly staged items in extraction.");
         }
@@ -441,6 +497,13 @@ impl ArchiveWorkspace {
                 ui.small("There are several top-level items; a new folder keeps them together.");
             }
             extract_into::TopLevel::Nothing => {}
+        }
+        if !self.extraction.expanded {
+            let summary = self.extraction_summary();
+            if !summary.is_empty() {
+                ui.label(summary);
+            }
+            return field;
         }
         if !new_folder {
             ui.add_space(8.0);

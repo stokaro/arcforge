@@ -98,6 +98,7 @@ fn extraction(mtm: MainThreadMarker) {
         mtm,
         |shell| {
             shell.update_extraction_form(Some(ExtractionForm {
+                expanded: true,
                 serial: 12,
                 title: "Extract",
                 parent: "Documents",

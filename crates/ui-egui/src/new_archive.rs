@@ -9,6 +9,7 @@
 //! at the page where the problem can be solved.
 
 mod aside;
+mod brief;
 mod closing;
 mod contents;
 mod draft;
@@ -1182,6 +1183,7 @@ impl NewArchive {
         self.create_when_ready = false;
         self.job = None;
         self.cancel_requested = false;
+        self.view.steps = true;
         self.view.step = step;
         self.problem = Some(Obstacle { step, text });
     }
@@ -1254,6 +1256,7 @@ impl ArchiveWorkspace {
                 }),
             ..NewArchive::default()
         };
+        creation.view.steps = self.stored.new_archive_steps();
         if let Some(preset) = self.next_preset.take() {
             creation.fill_in(preset);
         } else if let Some(last) = remembered {
@@ -1531,6 +1534,7 @@ impl ArchiveWorkspace {
             creation.pattern_refused = Some((key.sources.clone(), pattern.clone(), reason.clone()));
             creation.planned = None;
             if waited {
+                creation.view.steps = true;
                 creation.view.step = Step::Save;
             }
             return;
@@ -1562,6 +1566,7 @@ impl ArchiveWorkspace {
         }
         if let Some(obstacle) = creation.obstacle() {
             creation.create_when_ready = false;
+            creation.view.steps = true;
             creation.view.step = obstacle.step;
             return;
         }
@@ -1726,7 +1731,10 @@ impl ArchiveWorkspace {
                 return;
             }
             (Some(Answer::Trash), Some(_)) => return self.check_creation(found.taken, context),
-            (Some(Answer::Rename), _) => creation.view.step = Step::Save,
+            (Some(Answer::Rename), _) => {
+                creation.view.steps = true;
+                creation.view.step = Step::Save;
+            }
             _ => {}
         }
         creation.stage = Stage::Open;

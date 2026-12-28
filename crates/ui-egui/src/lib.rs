@@ -664,6 +664,11 @@ enum ExtractionState {
 
 #[derive(Default)]
 struct ExtractionDialog {
+    /// Local to this sheet, including a trip to the destination picker.
+    expanded: bool,
+    /// The short form uses the destination's metadata defaults. Keep the
+    /// intent across an asynchronous permission or password prompt.
+    use_defaults: bool,
     open: bool,
     /// Activity is showing a question from the pinned background request.
     background_review: bool,
@@ -7524,6 +7529,7 @@ impl ArchiveWorkspace {
         self.dismiss_extraction_options_menu();
         self.extraction_form_serial = self.extraction_form_serial.wrapping_add(1);
         self.extraction = ExtractionDialog {
+            expanded: keep_name && self.extraction.expanded,
             open: true,
             preset,
             scope,
@@ -7753,6 +7759,8 @@ impl ArchiveWorkspace {
         } else if let Some(preserve) = preserve {
             // The preset answered what the review asks first.
             self.run_extraction(preserve, context);
+        } else if self.extraction.use_defaults {
+            self.run_extraction(false, context);
         } else {
             self.extraction.metadata_review = Some(extraction_metadata::Review::choose(
                 policy,
@@ -13859,7 +13867,7 @@ impl ArchiveWorkspace {
             self.request_extraction_parent(self.extraction.scope, true);
         }
         if form_actions.start {
-            self.start_extraction(context);
+            self.submit_extraction_form(context);
         }
         if cancel && !self.cancel_extraction_job() {
             self.cancel();

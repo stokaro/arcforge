@@ -1148,6 +1148,9 @@ impl Drawn {
 fn the_keyboard_goes_over_the_page_the_buttons_and_the_steps() {
     let folder = tempfile::tempdir().unwrap();
     let mut drawn = Drawn::new_archive(folder.path());
+    assert_eq!(drawn.window_focus(), "Name");
+    drawn.send(arcforge_form::FormEvent::Detail(true));
+    drawn.window_frame(Vec::new());
     assert_eq!(drawn.window_focus(), "Files");
     let mut order = Vec::new();
     for _ in 0..40 {
@@ -1163,12 +1166,13 @@ fn the_keyboard_goes_over_the_page_the_buttons_and_the_steps() {
     } else {
         "Next"
     };
-    let around = ["Cancel", next, "Create", "Steps"];
-    let at = order.windows(4).position(|names| names == around);
+    let fewer = platform_case("Fewer Options");
+    let around = ["Cancel", &fewer, next, "Create", "Steps"];
+    let at = order.windows(5).position(|names| names == around);
     let at = at.unwrap_or_else(|| panic!("{order:?}"));
     let add = platform_case("Add Files…");
     assert!(order[..at].contains(&add), "{order:?}");
-    assert_eq!(order[at + 4], "Chosen", "and the page again: {order:?}");
+    assert_eq!(order[at + 5], "Chosen", "and the page again: {order:?}");
 
     // Return in the list goes on. On a radio button it does too, and
     // chooses nothing.

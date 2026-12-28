@@ -669,6 +669,7 @@ pub(crate) fn assistant() -> Form {
             can_finish: true,
             locked: false,
             enter: None,
+            brief: None,
         }),
         ..Form::default()
     }

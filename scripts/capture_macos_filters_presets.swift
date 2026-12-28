@@ -97,6 +97,15 @@ func label(_ node: AXUIElement) -> String? {
 }
 
 /// The texts in an element, in order.
+/// The summary is the accessible name of the disclosure triangle.
+func hasFileSummary(_ root: AXUIElement, _ expected: String) -> Bool {
+    descendants(root).contains { node in
+        ["AXDescription", "AXTitle", "AXValue"].contains { key in
+            text(node, key)?.contains(expected) == true
+        }
+    }
+}
+
 func texts(_ node: AXUIElement) -> [String] {
     descendants(node, limit: 400).filter { ["AXStaticText", "AXTextArea"].contains(role($0)) }.compactMap { text($0, "AXValue") }
 }
@@ -698,7 +707,7 @@ func captureCreation() throws {
     try press(Key.enter)
     pause(1.5)
     _ = try awaitState("New Archive did not take the file") {
-        texts(assistant).contains { $0.contains("1 file, ") } ? true : nil
+        hasFileSummary(assistant, "1 file, ") ? true : nil
     }
     record("chose the files", keys: "Command-Shift-G, the path, Return, Return", ["texts": texts(assistant), "buttons": buttons(assistant)])
     try shootArchive("20-new-archive-files")

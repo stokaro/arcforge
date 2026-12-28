@@ -105,7 +105,7 @@ impl Scene {
     fn assistant_steps(self) -> &'static [Do] {
         use Do::{Choose, Finish, Page, Remove, Toggle, Type};
         match self {
-            Self::NewArchiveFiles => &[],
+            Self::NewArchiveFiles => &[Page(Step::Files)],
             Self::NewArchivePurpose => &[
                 Page(Step::Purpose),
                 Choose(key::PURPOSE, "Send it to anyone"),

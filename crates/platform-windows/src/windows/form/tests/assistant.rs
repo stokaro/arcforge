@@ -306,6 +306,7 @@ pub(super) fn on(page: usize) -> Form {
             can_finish: true,
             locked: false,
             enter: None,
+            brief: None,
         }),
         ..Form::default()
     }
@@ -644,4 +645,34 @@ fn form_escape_leaves_an_assistant() {
     assert_eq!(plain(shown.item(CLOSE)), "Cancel");
     shown.key(VK_ESCAPE);
     assert_eq!(shown.only(), FormEvent::Closed);
+}
+
+#[test]
+fn short_form_starts_with_the_name_and_goes_to_the_steps() {
+    let mut form = on(0);
+    form.pages = vec![form.pages.remove(5)];
+    form.assistant.as_mut().unwrap().brief = Some(arcforge_form::Brief {
+        shown: true,
+        focus: NAME,
+        notice: "Also set: parts of 25 MB.".into(),
+        more: "More options".into(),
+        fewer: "Fewer options".into(),
+    });
+    let shown = Shown::new(form);
+    assert!(!visible(shown.item(PAGES)));
+    assert!(!visible(shown.item(NEXT)));
+    assert_eq!(default(&shown), ACCEPT);
+    assert_eq!(text(shown.focused()), "Photos.zip");
+    assert_eq!(plain(shown.item(BACK)), "More options");
+    press(&shown, shown.item(BACK));
+    assert_eq!(shown.only(), FormEvent::Detail(true));
+    let mut full = on(0);
+    full.assistant.as_mut().unwrap().brief = Some(arcforge_form::Brief {
+        fewer: "Fewer options".into(),
+        ..Default::default()
+    });
+    shown.update(&full);
+    assert!(visible(shown.item(PAGES)));
+    press(&shown, shown.item(BACK));
+    assert_eq!(shown.only(), FormEvent::Detail(false));
 }

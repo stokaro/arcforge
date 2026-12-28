@@ -507,7 +507,17 @@ impl<'a> Session<'a> {
     pub(super) fn focus_first(&self) {
         let search = self.search.get();
         let pages = self.pages.get().0;
-        if search.is_shown() && self.accept_key().is_some() {
+        if let Some(brief) = self.form().brief()
+            && let Some(field) = self
+                .rows()
+                .controls
+                .iter()
+                .find(|row| row.key == brief.focus && matches!(row.kind, Kind::Text(_)))
+                .and_then(RowControls::first_field)
+        {
+            self.focus(field);
+            field.select([0, u32::MAX]);
+        } else if search.is_shown() && self.accept_key().is_some() {
             self.focus(search);
         } else if self.form().assistant.is_some() {
             // The list of files, where Delete and the arrow keys work.

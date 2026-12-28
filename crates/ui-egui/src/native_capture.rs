@@ -4569,6 +4569,7 @@ impl ArchiveWorkspace {
                     return Ok(None);
                 }
                 self.review_extraction_parent(ExtractionScope::Selected, folder, false);
+                self.extraction.expanded = true;
                 return Ok(None);
             }
             if !matches!(self.extraction.state, ExtractionState::Editing) {

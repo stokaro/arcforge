@@ -24,7 +24,8 @@
 //! A window with [`Form::assistant`] asks for something in steps, such as New
 //! Archive (#1124): each page has one question, the list of pages says what
 //! was chosen in each, and the buttons under them go back, on, and do the
-//! work.
+//! work. Such a window can have a short form ([`Brief`], #1165): one page
+//! with what most people need, and a button to the steps and back.
 //!
 //! The platform crates that use this one know neither the archive core nor
 //! egui. Its only dependency wipes a password that was typed into a window.
@@ -89,6 +90,32 @@ pub struct Assistant {
     /// Return in the text field of the first row presses the button of the
     /// second one. It neither goes on nor starts the work.
     pub enter: Option<(u16, u16)>,
+    /// One page for people who do not want to go through the steps.
+    pub brief: Option<Brief>,
+}
+
+/// The short form of an assistant (#1165): one page with the rows that most
+/// people need, in place of the steps. It asks about the same work as the
+/// steps, and its rows have the same keys, so an answer in one is an answer in
+/// the other. The buttons are the one to the steps, the one that starts the
+/// work, which is the default button from every row, and Cancel.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Brief {
+    /// The window shows this page. Otherwise it shows the steps, with the way
+    /// back to this page.
+    pub shown: bool,
+    /// The row where the keyboard starts, with its whole text selected.
+    pub focus: u16,
+    /// What was chosen in the steps and this page does not show, in one
+    /// sentence, or nothing. A row of the page has it for the eye. The window
+    /// gives it to a screen reader when the page opens, and again when it is
+    /// another one.
+    pub notice: String,
+    /// The titles of the buttons: to the steps, and back from them
+    /// ([`FormEvent::Detail`]). Without steps there is no such button, and
+    /// `more` is empty.
+    pub more: String,
+    pub fewer: String,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -455,6 +482,8 @@ pub enum FormEvent {
     Files(Vec<PathBuf>),
     /// The button of an assistant that starts the work.
     Finish,
+    /// Show the steps of an assistant, or its [`Brief`] again.
+    Detail(bool),
     Closed,
 }
 
@@ -542,12 +571,45 @@ impl Form {
         }
     }
 
-    /// The page on screen. A form always has one.
+    /// The short form, while the window shows it.
+    pub fn brief(&self) -> Option<&Brief> {
+        let brief = self.assistant.as_ref()?.brief.as_ref();
+        brief.filter(|brief| brief.shown)
+    }
+
+    /// On the first page, Back switches forms instead of changing steps.
+    pub fn detail_button(&self) -> Option<(&str, bool)> {
+        if self.page != 0 {
+            return None;
+        }
+        let brief = self.assistant.as_ref()?.brief.as_ref()?;
+        let title = if brief.shown {
+            &brief.more
+        } else {
+            &brief.fewer
+        };
+        (!title.is_empty()).then_some((title, brief.shown))
+    }
+
+    /// The status spoken on entering a page and when the answers change.
+    pub fn spoken_status(&self) -> String {
+        let status = self.assistant.as_ref().map_or("", |it| it.status.as_str());
+        let notice = self.brief().map_or("", |it| it.notice.as_str());
+        if status.is_empty() || notice.starts_with(status) {
+            notice.into()
+        } else if notice.is_empty() {
+            status.into()
+        } else {
+            format!("{status} {notice}")
+        }
+    }
+
+    /// The pages always belong to the visible form, even when two forms
+    /// share keys. Only the visible control can answer a lookup.
     pub fn current(&self) -> Option<&Page> {
         self.pages.get(self.page)
     }
 
-    /// The row with `key` on any page.
     pub fn row(&self, key: u16) -> Option<&Row> {
         self.pages
             .iter()
@@ -555,8 +617,7 @@ impl Form {
             .find(|row| row.key == key)
     }
 
-    /// The page that the button of an assistant goes on to. The last one has
-    /// none.
+    /// The last page and the short form go directly to the final action.
     pub fn next_page(&self) -> Option<usize> {
         Some(self.page + 1).filter(|next| *next < self.pages.len())
     }
@@ -1055,6 +1116,49 @@ mod tests {
         let printed = format!("{event:?}");
         assert!(!printed.contains("tree"), "{printed}");
         assert!(!event.is_text(), "the form does not answer it");
+    }
+
+    /// The short form and a step have the same question with another control.
+    #[test]
+    fn the_page_on_screen_is_the_short_form_while_it_is_shown() {
+        const PURPOSE: u16 = 1;
+        let purposes = Control::Choice {
+            options: vec!["Send it to anyone".into(), "As small as possible".into()],
+            selected: 0,
+        };
+        let mut form = form();
+        form.assistant = Some(Assistant {
+            brief: Some(Brief {
+                shown: true,
+                focus: PURPOSE,
+                more: "More Options".into(),
+                fewer: "Fewer Options".into(),
+                ..Brief::default()
+            }),
+            ..Assistant::default()
+        });
+        let steps = std::mem::replace(
+            &mut form.pages,
+            vec![Page {
+                title: "New Archive".into(),
+                rows: vec![row(PURPOSE, "What is the archive for?", purposes.clone())],
+                ..Page::default()
+            }],
+        );
+        assert_eq!(form.detail_button(), Some(("More Options", true)));
+        assert_eq!(form.current().unwrap().title, "New Archive");
+        assert_eq!(form.row(PURPOSE).unwrap().control, purposes);
+        assert_eq!(form.row(3), None, "a row of a step is not on screen");
+        assert_eq!(form.next_page(), None, "it goes on to no step");
+
+        let brief = form.assistant.as_mut().unwrap().brief.as_mut();
+        brief.unwrap().shown = false;
+        form.pages = steps;
+        assert_eq!(form.detail_button(), Some(("Fewer Options", false)));
+        assert_eq!(form.brief(), None);
+        assert_eq!(form.current().unwrap().title, "General");
+        assert_eq!(form.row(PURPOSE).unwrap().label, "Appearance");
+        assert_eq!(form.next_page(), Some(1));
     }
 
     #[test]

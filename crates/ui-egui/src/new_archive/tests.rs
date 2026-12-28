@@ -373,6 +373,7 @@ fn way_out(row: &Row) -> &str {
 #[test]
 fn files_and_one_click_make_a_zip() {
     let mut window = Window::open(&["notes.txt"]);
+    window.send(FormEvent::Detail(true));
     assert_eq!(window.form().page, 0);
     assert_eq!(window.state(Step::Purpose), "ZIP");
     assert_eq!(window.state(Step::Compression), "Normal");
@@ -390,6 +391,7 @@ fn nothing_can_be_made_of_nothing_but_an_empty_archive_can() {
     let mut window = Window::open(&[]);
     assert!(!window.can_create());
     assert_eq!(window.status(), "Add files or folders first.");
+    window.send(FormEvent::Detail(true));
     assert_eq!(window.state(Step::Files), "Nothing yet");
     window.press(Step::Files, key::EMPTY);
     assert_eq!(window.state(Step::Files), "Empty archive");
@@ -1473,6 +1475,7 @@ fn the_last_choices_are_remembered_without_the_password() {
     assert!(!stored.contains("tree frog"));
 
     window.start(&["data.csv"]);
+    window.send(FormEvent::Detail(true));
     assert_eq!(window.state(Step::Purpose), "RAR 5");
     assert_eq!(window.state(Step::Compression), "Best");
     assert_eq!(window.state(Step::Protection), "No password");
@@ -2215,4 +2218,80 @@ fn changed_inputs_are_reported_separately_from_omissions() {
     let shown = message(["one", "two", "three"].into_iter()).unwrap();
     assert!(shown.contains("“one” and 2 more items changed"), "{shown}");
     assert!(super::contents::changed_text(std::iter::empty()).is_none());
+}
+
+#[test]
+fn short_form_opens_on_the_name_and_creates_without_changing_a_setting() {
+    let mut window = Window::open(&["letter.txt"]);
+    let form = window.form();
+    assert_eq!(form.brief().unwrap().focus, key::NAME);
+    assert!(matches!(
+        form.row(key::PURPOSE).unwrap().control,
+        Control::Choice { .. }
+    ));
+    assert!(matches!(
+        form.row(key::PROTECT).unwrap().control,
+        Control::Toggle(false)
+    ));
+    assert!(form.row(key::FILES).is_none());
+    assert!(form.row(key::PASSWORD).is_none());
+    assert!(form.row(key::PRESET).is_none());
+    assert_eq!(form.next_page(), None);
+    window.create();
+    assert_eq!(window.entries(), ["letter.txt"]);
+}
+
+#[test]
+fn short_form_keeps_the_advanced_choices_and_explains_them() {
+    let mut window = Window::open(&["letter.txt", "a.txt"]);
+    window.send(FormEvent::Detail(true));
+    assert!(window.form().brief().is_none());
+    window.send(FormEvent::Page(window.page_of(Step::Parts)));
+    window.send(FormEvent::Choose {
+        row: key::PARTS,
+        option: 1,
+    });
+    let size = window.draft().parts.unwrap();
+    window.send(FormEvent::Detail(false));
+    assert!(window.form().brief().unwrap().notice.contains("parts of"));
+    assert_eq!(window.draft().parts, Some(size));
+    window.send(FormEvent::Toggle {
+        row: key::PROTECT,
+        on: true,
+    });
+    assert!(window.form().row(key::PASSWORD).is_some());
+    window.send(FormEvent::Detail(true));
+    assert!(window.draft().protected());
+    assert_eq!(window.draft().parts, Some(size));
+}
+
+#[test]
+fn short_form_is_per_window_and_the_preference_starts_on_files() {
+    let mut window = Window::new();
+    window.workspace.stored.set_new_archive_steps(true);
+    window.start(&["one.txt"]);
+    assert!(window.form().brief().is_none());
+    assert_eq!(window.form().page, 0);
+    window.send(FormEvent::Detail(false));
+    assert!(window.form().brief().is_some());
+    assert!(window.workspace.stored.new_archive_steps());
+}
+
+#[test]
+fn short_form_has_only_the_choices_of_the_level() {
+    let mut window = Window::new();
+    window.workspace.edition = BuildVariant::Free.into();
+    window.start(&["one.txt"]);
+    let form = window.form();
+    assert!(form.brief().is_some());
+    assert!(form.row(key::PROTECT).is_none());
+    let Control::Choice { options, .. } = &form.row(key::PURPOSE).unwrap().control else {
+        panic!("a list of purposes");
+    };
+    assert!(!options.iter().any(|option| option.contains("repaired")));
+    window.send(FormEvent::Toggle {
+        row: key::SHOW_FILES,
+        on: true,
+    });
+    assert_eq!(cells(window.form().row(key::FILES).unwrap()).len(), 1);
 }

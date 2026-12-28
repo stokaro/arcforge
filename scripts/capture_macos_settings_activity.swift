@@ -1386,6 +1386,15 @@ func pressButton(_ title: String, in root: AXUIElement) throws {
     pause(1.2)
 }
 
+/// The summary is the accessible name of the disclosure triangle.
+func hasFileSummary(_ root: AXUIElement, _ expected: String) -> Bool {
+    descendants(root).contains { node in
+        ["AXDescription", "AXTitle", "AXValue"].contains { key in
+            text(node, key)?.contains(expected) == true
+        }
+    }
+}
+
 func texts(_ root: AXUIElement) -> [String] {
     descendants(root).filter { ["AXStaticText", "AXTextArea"].contains(role($0)) }.compactMap { text($0, "AXValue") ?? label($0) }
 }
@@ -1502,8 +1511,12 @@ func captureFreeNewArchive() throws {
     pause(1)
     try press(Key.enter)
     _ = try awaitState("New Archive did not take the file") {
-        sheets(sheet).isEmpty && texts(sheet).contains { $0.contains("1 file, ") } ? true : nil
+        sheets(sheet).isEmpty && hasFileSummary(sheet, "1 file, ") ? true : nil
     }
+    try require(!buttons(sheet).contains("Continue"), "The simple form opened in steps")
+    _ = shoot("12-new-archive-simple", area: union([archiveWindow(), sheet]))
+    try pressButton("More Options", in: sheet)
+    _ = try awaitState("The Files page did not open") { buttons(sheet).contains("Continue") ? true : nil }
     _ = shoot("12-new-archive-files", area: union([archiveWindow(), sheet]))
     var said: [String] = []
     for (step, picture) in [("Purpose", "13-new-archive-purpose"), ("Compression", nil), ("Save", "13b-new-archive-save")] {
@@ -3058,6 +3071,9 @@ func appStoreExtractionOptions(for destination: URL,
                     "The native panel did not confirm the requested folder")
         record("confirmed the selected extraction folder", keys: "AXPress")
     }
+    let brief = try awaitState("The simple extraction sheet did not appear") { currentPicker("More Options") }
+    try require(buttons(brief).contains("Extract"), "The simple sheet needs Extract")
+    try pressButton("More Options", in: brief)
     let options = try awaitState("The selected \(destination.lastPathComponent) did not open native extraction options") {
         currentPicker("Continue…")
     }
@@ -4325,7 +4341,7 @@ func captureAppStoreCreation() throws {
             try chooseSandboxPath(input.appendingPathComponent(name))
             let expected = index == 0 ? "1 file, " : "\(index + 1) files, "
             _ = try awaitState("New Archive did not accept \(name)") {
-                currentPicker("Create").flatMap { sheet in texts(sheet).contains { $0.contains(expected) } ? sheet : nil }
+                currentPicker("Create").flatMap { sheet in hasFileSummary(sheet, expected) ? sheet : nil }
             }
         }
         return try awaitState("New Archive is gone") { currentPicker("Create") }
@@ -4386,6 +4402,7 @@ func captureAppStoreCreation() throws {
     // In several parts, into the folder that is allowed now.
     var before = try listed()
     sheet = try newArchive(["Recording.bin"])
+    try pressButton("More Options", in: sheet)
     for _ in 0..<4 { try pressButton("Continue", in: sheet) }
     let several = try awaitState("The page Parts does not offer several parts") {
         descendants(sheet).first { role($0) == "AXRadioButton" && label($0) == "Several parts" }
@@ -5126,7 +5143,7 @@ func captureListingCreation(
         let expected = index == 0 ? "1 file, " : "\(index + 1) files, "
         _ = try awaitState("New Archive did not accept \(name)") {
             currentPicker("Create").flatMap { sheet in
-                texts(sheet).contains { $0.contains(expected) } ? sheet : nil
+                hasFileSummary(sheet, expected) ? sheet : nil
             }
         }
     }
@@ -5145,6 +5162,7 @@ func captureListingCreation(
 
     // The folder comes from the panel of the system, which lets the sandbox
     // use it.
+    try pressButton("More Options", in: review)
     for _ in 0..<5 { try pressButton("Continue", in: review) }
     let folders = try awaitState("The page Save has no list of folders") {
         descendants(review).first { role($0) == "AXPopUpButton" && label($0)?.contains("Folder") == true }

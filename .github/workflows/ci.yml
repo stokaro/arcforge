@@ -294,7 +294,11 @@ jobs:
           sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev libgtk-4-dev libadwaita-1-dev
       - name: Install shells and tools for the Linux CLI tests
         if: runner.os == 'Linux'
-        run: sudo apt-get install -y zsh fish fuse3
+        run: |
+          sudo apt-get install -y zsh fish fuse3
+          # Include source locations without carrying every dependency's
+          # debug types in the CLI that the MC qualification tests read.
+          echo 'CARGO_PROFILE_DEV_DEBUG=line-tables-only' >> "$GITHUB_ENV"
       # The TAR interoperability tests read every archive ArcForge writes
       # with GNU tar, bsdtar and Python's tarfile, and the LHA tests compare
       # what bsdtar reads. They fail in CI when one is missing; Windows has
@@ -354,6 +358,12 @@ jobs:
       - name: Format, layers, Clippy, tests and build
         if: matrix.target != 'aarch64-apple-darwin' || inputs.sign_macos
         run: cargo xtask check --target "$TARGET"
+      - name: Record Linux CLI size for Midnight Commander qualification
+        if: always() && runner.os == 'Linux' && !cancelled()
+        run: |
+          if test -f "target/$TARGET/debug/afc"; then
+            stat --format='afc size in bytes %s' "target/$TARGET/debug/afc"
+          fi
       # Official UnRAR 7.23, downloaded from RARLAB at run time and checked
       # against its SHA-256, tests every archive ArcForge's RAR tests save.
       # It is never committed; docs/development.md records the source and

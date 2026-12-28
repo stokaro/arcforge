@@ -56,6 +56,7 @@ const FOLDERS_FIRST: &str = "folders_first";
 pub const ARCHIVE_COLUMN_SLOTS: usize = u16::BITS as usize;
 pub const MIN_ARCHIVE_COLUMN_WIDTH: u16 = 40;
 pub const MAX_ARCHIVE_COLUMN_WIDTH: u16 = 16_384;
+const NEW_ARCHIVE_STEPS: &str = "new_archive_steps";
 const ZIP_WRITE_PROFILE: &str = "zip_write_profile";
 const APPLE_DOUBLE: &str = "apple_double";
 const LAST_NEW_ARCHIVE: &str = "last_new_archive";
@@ -498,6 +499,15 @@ fn extensions<'a>(words: impl Iterator<Item = &'a str>) -> Vec<String> {
 }
 
 impl Settings {
+    /// Start directly on Files instead of the short New Archive form.
+    pub fn new_archive_steps(&self) -> bool {
+        self.flag(NEW_ARCHIVE_STEPS, false)
+    }
+
+    pub fn set_new_archive_steps(&mut self, steps: bool) {
+        self.values.insert(NEW_ARCHIVE_STEPS.into(), steps.into());
+    }
+
     /// Schema recorded by the file. An unversioned file reports zero.
     pub fn schema_version(&self) -> u64 {
         self.values
@@ -1079,6 +1089,7 @@ impl Settings {
             ARCHIVE_COLUMN_ORDER,
             FOLDERS_FIRST,
             ZIP_WRITE_PROFILE,
+            NEW_ARCHIVE_STEPS,
             LAST_NEW_ARCHIVE,
             APPLE_DOUBLE,
             LEGACY_TAR_APPLE_DOUBLE,

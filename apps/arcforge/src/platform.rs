@@ -1609,6 +1609,7 @@ impl NativeShell {
             })
             .collect();
         shell.update_extraction_form(Some(ExtractionForm {
+            expanded: view.expanded,
             serial: view.serial,
             title: &view.title,
             parent: &view.parent,
@@ -2611,6 +2612,7 @@ fn extraction_form_action(
     use arcforge_platform_macos::ExtractionFormAction as Native;
     use arcforge_ui_egui::{ExtractionFormAction as Workspace, ExtractionPolicy};
     Some(match action {
+        Native::Options(value) => Workspace::Options(value),
         Native::ScopeAll(value) => Workspace::ScopeAll(value),
         Native::NewFolder(value) => Workspace::NewFolder(value),
         Native::FolderName(value) => Workspace::FolderName(value),

@@ -115,6 +115,11 @@ fn native_destination_form_preserves_changes_and_ignores_a_stale_sheet_reply() {
     workspace.set_native_extraction_form_attached(true);
     workspace.review_extraction_parent(ExtractionScope::All, first.clone(), false);
     let serial = workspace.native_extraction_form().unwrap().serial;
+    workspace.answer_native_extraction_form(serial, Action::Options(true), &context);
+    assert_eq!(
+        workspace.native_extraction_form().unwrap().action,
+        "Continue…"
+    );
     assert!(!frame(&mut workspace).contains("Leave out empty folders"));
 
     workspace.answer_native_extraction_form(
@@ -185,6 +190,7 @@ fn native_destination_form_preserves_changes_and_ignores_a_stale_sheet_reply() {
 
     let view = workspace.native_extraction_form().unwrap();
     assert_ne!(view.serial, serial);
+    assert!(view.expanded);
     assert_eq!(view.folder_name, name);
     assert_eq!(view.policies[0].selected, keep_both);
     workspace.answer_native_extraction_form(serial, Action::Continue, &context);
@@ -623,6 +629,7 @@ fn extraction_options_present_native_choices_and_do_not_write() {
         workspace.set_native_context_menus(true);
         workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
         workspace.extraction.placement = placement;
+        workspace.extraction.expanded = true;
         workspace.extraction.placement_chosen = true;
         workspace.extraction_defaults.flatten = flatten;
         let target = workspace.extraction.target();
@@ -734,6 +741,7 @@ fn extraction_options_present_native_choices_and_do_not_write() {
             workspace.close_extraction_sheet();
             workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
             workspace.answer_context_menu(Some(1), &context);
+            workspace.extraction.expanded = true;
             assert_eq!(
                 workspace.extraction_defaults.files,
                 ConflictChoice::KeepBoth
@@ -2085,6 +2093,7 @@ fn a_flat_extraction_into_a_new_folder_numbers_repeated_names() {
     assert_eq!(workspace.extraction.placement, Placement::NewDirectory);
     workspace.extraction_defaults.flatten = true;
     let destination = workspace.extraction.destination.clone();
+    workspace.extraction.expanded = true;
     let text = frame(&mut workspace);
     assert!(text.contains("If names repeat"), "{text}");
     extract(&mut workspace, &context);
@@ -3087,6 +3096,7 @@ fn drawn_extraction_labels_share_the_center_line_of_their_controls() {
     let context = egui::Context::default();
     let mut workspace = open(&fixture);
     workspace.review_extraction_parent(ExtractionScope::All, out, false);
+    workspace.extraction.expanded = true;
     let mut centers = row_centers(
         &mut workspace,
         &[
@@ -3153,6 +3163,7 @@ fn the_drawn_form_keeps_its_buttons_and_the_focused_control_in_the_smallest_wind
     };
     press(&mut workspace, None);
     choose_extraction_parent(&mut workspace, ExtractionScope::All);
+    workspace.extraction.expanded = true;
     press(&mut workspace, None);
     let mut seen = Vec::new();
     for _ in 0..24 {
@@ -3367,4 +3378,29 @@ fn stop_in_activity_at_a_held_list_ends_the_review_and_the_window_closes() {
         ExtractionState::Running { .. }
     ));
     assert_eq!(names(&out.join("Notes")), before, "nothing was written");
+}
+
+#[test]
+fn short_extraction_goes_to_the_destination_check_without_a_metadata_question() {
+    let fixture = archive(&[(b"one.txt", b"from the archive")]);
+    let out = folder(&fixture);
+    fs::write(out.join("one.txt"), b"keep me").unwrap();
+    let mut workspace = open(&fixture);
+    let context = egui::Context::default();
+    workspace.set_native_extraction_form_attached(true);
+    workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
+    let form = workspace.native_extraction_form().unwrap();
+    assert_eq!(form.action, "Extract");
+    workspace.answer_native_extraction_form(form.serial, ExtractionFormAction::Continue, &context);
+    assert!(workspace.extraction.metadata_review.is_none());
+    finish_job(&mut workspace);
+    if workspace.extraction.recheck {
+        frame(&mut workspace);
+        finish_job(&mut workspace);
+    }
+    assert!(matches!(
+        workspace.extraction.state,
+        ExtractionState::Conflicts(_)
+    ));
+    assert_eq!(fs::read(out.join("one.txt")).unwrap(), b"keep me");
 }

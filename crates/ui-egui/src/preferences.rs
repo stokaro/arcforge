@@ -67,6 +67,7 @@ pub(super) enum Change {
         order: Vec<u8>,
     },
     FoldersFirst(bool),
+    NewArchiveSteps(bool),
     ZipWriteProfile(ZipWriteProfile),
     /// What the next New Archive starts with.
     LastNewArchive(Box<CreatePreset>),
@@ -239,6 +240,7 @@ impl Change {
                 settings.set_archive_column_order(order);
             }
             Self::FoldersFirst(value) => settings.set_folders_first(*value),
+            Self::NewArchiveSteps(steps) => settings.set_new_archive_steps(*steps),
             Self::ZipWriteProfile(profile) => settings.set_zip_write_profile(*profile),
             Self::LastNewArchive(choices) => settings.set_last_new_archive((**choices).clone()),
             Self::AppleDouble(policy) => settings.set_apple_double(*policy),
@@ -295,6 +297,7 @@ impl Change {
             Self::LargeListIcons(_) => "list icon size",
             Self::ArchiveColumns { .. } => "archive columns",
             Self::FoldersFirst(_) => "folder ordering",
+            Self::NewArchiveSteps(_) => "New Archive window",
             Self::ZipWriteProfile(_) => "ZIP write limits",
             Self::LastNewArchive(_) => "choices for new archives",
             Self::AppleDouble(_) => "choice for macOS metadata in archives",

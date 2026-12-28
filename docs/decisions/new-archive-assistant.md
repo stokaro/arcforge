@@ -2,7 +2,10 @@
 
 Status: decided, 2026-12-26
 ([#1124](https://github.com/stokaro/arcforge/issues/1124)). Replaces the
-review and options alerts of #502.
+review and options alerts of #502. The [short form](#the-short-form) was
+decided on 2026-12-27
+([#1165](https://github.com/stokaro/arcforge/issues/1165)). Its types and its
+sentence about other choices are in the code, no system draws it yet.
 
 ## What was wrong
 
@@ -176,6 +179,89 @@ file and one part, and FAT32 takes no file over 4 GiB. When the place cannot
 do it, the page says so under the folder as soon as both are known, not only
 after Create.
 
+## The short form
+
+Most people have some files and want an archive. They do not want to go
+through six pages. So New Archive opens as one page, and the six pages are one
+button away. Two actions make an archive: open New Archive, press Create.
+
+| Row | Control | When |
+| --- | --- | --- |
+| "4 items, 38.2 MB", and under it the names | `Disclosure`. Open, it shows the table of the Files page with its buttons. | Always. It is open at once when nothing is chosen. |
+| Preset | `Choice` | Only when somebody has made one |
+| Name | `Text`, the keyboard starts here with the whole name selected | Always |
+| Folder | `Choice`, as on the Save page | Always |
+| What is the archive for? | `Choice`, and under it the line of the chosen purpose | Always |
+| Password | `Toggle` | Always, off |
+| The two password fields | `NewPassword` | Only when the password is on |
+| "Also set: parts of 25 MB." | `Note` with the button **Show** | Only when something is chosen that this page does not show |
+
+The buttons are **More options**, **Create** and **Cancel**. Return presses
+Create from every row. **Fewer options** leads back from the pages. A window
+opens in the short form each time. A setting, off by default, opens the pages
+instead.
+
+### One draft
+
+The short form is a part of the assistant and not a window of its own:
+`Assistant::brief` in `crates/form`. Both forms write into the same draft with
+the same keys for the rows, so nothing is copied on the way there and back. Two
+rows have another control than on the pages. The purpose is a `Choice` there
+and a `Radio` on its page, with the same options in the same order. The
+password is a `Toggle`, and on its page a `Radio` that can also hide the names.
+Turning the password off and on again keeps that choice.
+
+`FormEvent::Detail` opens the pages or the short form. It changes no answer.
+**I choose the format myself** opens the Purpose page. While that is the chosen
+purpose, the line under it names the format in the words of the list of steps.
+
+### No choice acts without a word
+
+A preset, the last archive or the pages can have set something that the short
+form does not show. `NewArchive::elsewhere` compares the draft with its
+purpose and says the difference in one sentence, with the page of the first
+one for **Show**: "Also set: fastest compression and parts of 100 MB. Afterward
+the packed files go to the Trash." A choice that the format cannot use is in it
+too.
+
+The function takes the draft apart without `..`, and so does the one for what
+happens afterward. A new option does not compile until somebody decides whether
+the short form shows it.
+
+The notice has a **Show** button that opens the corresponding step.
+AppKit posts an accessibility announcement when the notice changes. The
+Windows form updates its status control and sends a live-region change.
+The Linux form exposes a polite status through AccessKit. The native tests
+check the controls. Spoken output needs a separate screen reader pass.
+
+### Navigation
+
+The visible form owns the rows used for lookup. No hidden control can
+answer for a row that also exists on the other form. Return creates the
+archive from the short form. More Options opens the steps. Fewer Options
+takes the place of Back on the first step and follows the choices on the
+other steps. The setting in Saving applies to the next window.
+
+AppKit uses one window with and without a sidebar. Windows uses native
+controls, and Linux uses the existing desktop form renderer. Each platform
+starts on the name if the current output uses a single editable name.
+The purpose choices use the same level checks as the steps.
+
+### Extract
+
+The first sheet offers the destination, placement and folder name. Extract
+uses the destination’s usual permissions and timestamps. More Options
+reveals selection scope, folder layout, existing file and folder policies
+and limits. Continue opens the existing metadata review. An explicit preset
+answer takes precedence and an archive with Mac metadata can still require
+a decision. An unresolved collision still stops extraction for a choice.
+
+The native forms share the same draft as the drawn form. Changing the
+destination preserves the disclosure state. Starting a new extraction
+collapses the options and clears any remembered replacement choice.
+The collapsed form summarizes nondefault options. Presets carry filters
+and post-extraction actions as before.
+
 ## When the archive is there and not open
 
 An archive in parts gets its names first and is opened after that. The status
@@ -283,6 +369,8 @@ second try closes it.
 | Settings in the save panel, beside the format | Few windows | The portal of Linux has no such place, and a password does not belong there |
 | Pages with a list of steps (chosen) | One question at a time, and every choice in sight | More code in the native forms |
 | Pages without a list, as old setup programs | Simple | Nobody sees where they are or what they chose |
+| A short form with a draft of its own | Easy to add | Answers are copied between two drafts, and one that is forgotten is lost in silence |
+| A short form over the same draft (chosen, #1165) | There and back keeps everything | The form has to say what it does not show |
 
 The window uses the form model of Settings and of the preset editor. It got
 steps with a state, a row of buttons, radio buttons with a line of text, a

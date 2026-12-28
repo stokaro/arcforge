@@ -99,14 +99,19 @@ pub(super) struct RowTexts {
     pub(super) buttons: Vec<String>,
 }
 
-fn around(assistant: &Assistant) -> [MenuItem; 3] {
-    [&assistant.back, &assistant.forward, &assistant.finish].map(|title| keyed(title))
+fn around(assistant: &Assistant, detail: Option<&str>) -> [MenuItem; 3] {
+    [
+        detail.unwrap_or(&assistant.back),
+        &assistant.forward,
+        &assistant.finish,
+    ]
+    .map(keyed)
 }
 
 /// Back, Next and Create with their access keys. They have them before the
 /// page, so they are the same on every page.
-pub(super) fn button_texts(assistant: &Assistant) -> [String; 3] {
-    let mut texts = menu_texts(&around(assistant)).into_iter();
+pub(super) fn button_texts(assistant: &Assistant, detail: Option<&str>) -> [String; 3] {
+    let mut texts = menu_texts(&around(assistant, detail)).into_iter();
     std::array::from_fn(|_| texts.next().flatten().unwrap_or_default())
 }
 
@@ -115,8 +120,12 @@ pub(super) fn texts(
     page: &Page,
     accept: Option<u16>,
     assistant: Option<&Assistant>,
+    detail: Option<&str>,
 ) -> Vec<RowTexts> {
-    let mut items: Vec<_> = assistant.map(around).into_iter().flatten().collect();
+    let mut items: Vec<_> = assistant
+        .into_iter()
+        .flat_map(|it| around(it, detail))
+        .collect();
     let taken = items.len();
     for row in &page.rows {
         match &row.control {

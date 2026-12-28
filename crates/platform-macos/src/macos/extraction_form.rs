@@ -41,11 +41,15 @@ const SKIP_EMPTY: isize = 2;
 const LIMITS: isize = 3;
 const CONTINUE: isize = 4;
 const CANCEL: isize = 5;
+const OPTIONS: isize = 6;
 
 pub(super) struct ExtractionSheet {
     panel: Retained<NSPanel>,
     serial: Cell<Option<u64>>,
     visible_policies: Cell<usize>,
+    expanded: Cell<bool>,
+    options: Retained<NSButton>,
+    scope_label: Retained<NSTextField>,
     title: Retained<NSTextField>,
     scope: Retained<NSPopUpButton>,
     parent: Retained<NSTextField>,
@@ -78,14 +82,12 @@ impl ExtractionSheet {
         title.setFont(Some(&NSFont::boldSystemFontOfSize(17.0)));
 
         let row = |y, height| beside(INSET, LABEL_WIDTH, y, height);
-        label(&content, mtm, "Scope", row(322.0, POPUP_HEIGHT));
-        let scope = extraction_popup(&content, target, SCOPE, 322.0, "Scope");
-        label(&content, mtm, "Where", row(289.0, 26.0));
+        label(&content, mtm, "Where", row(322.0, 26.0));
         let parent = label(
             &content,
             mtm,
             "",
-            beside(VALUE_X, VALUE_WIDTH - 92.0, 289.0, 26.0),
+            beside(VALUE_X, VALUE_WIDTH - 92.0, 322.0, 26.0),
         );
         if let Some(cell) = parent.cell() {
             cell.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
@@ -94,16 +96,16 @@ impl ExtractionSheet {
             &content,
             target,
             "Choose…",
-            rect(WIDTH - 108.0, 289.0, 88.0, 26.0),
+            rect(WIDTH - 108.0, 322.0, 88.0, 26.0),
             sel!(runExtractionFormButton:),
         );
         choose.setTag(CHOOSE);
-        label(&content, mtm, "Placement", row(258.0, POPUP_HEIGHT));
-        let placement = extraction_popup(&content, target, PLACEMENT, 258.0, "Placement");
-        label(&content, mtm, "Folder name", row(227.0, 24.0));
+        label(&content, mtm, "Placement", row(291.0, POPUP_HEIGHT));
+        let placement = extraction_popup(&content, target, PLACEMENT, 291.0, "Placement");
+        label(&content, mtm, "Folder name", row(260.0, 24.0));
         let folder_name = NSTextField::initWithFrame(
             NSTextField::alloc(mtm),
-            rect(VALUE_X, 227.0, VALUE_WIDTH, 24.0),
+            rect(VALUE_X, 260.0, VALUE_WIDTH, 24.0),
         );
         folder_name.setUsesSingleLineMode(true);
         folder_name.setMaximumNumberOfLines(1);
@@ -116,6 +118,8 @@ impl ExtractionSheet {
         unsafe { folder_name.setDelegate(Some(ProtocolObject::from_ref(target))) };
         accessibility_label(&folder_name, "Folder name");
         content.addSubview(&folder_name);
+        let scope_label = label(&content, mtm, "Scope", row(227.0, POPUP_HEIGHT));
+        let scope = extraction_popup(&content, target, SCOPE, 227.0, "Scope");
         let flatten = option_checkbox(
             &content,
             target,
@@ -152,7 +156,7 @@ impl ExtractionSheet {
         }
         note.setAutoresizingMask(NSAutoresizingMaskOptions::empty());
         let limits = NSTextField::wrappingLabelWithString(&NSString::from_str(""), mtm);
-        limits.setFrame(rect(INSET, 49.0, BODY, 56.0));
+        limits.setFrame(rect(INSET, 73.0, BODY, 56.0));
         limits.setFont(Some(&NSFont::systemFontOfSize(
             NSFont::smallSystemFontSize(),
         )));
@@ -160,7 +164,15 @@ impl ExtractionSheet {
         limits.setHidden(true);
         content.addSubview(&limits);
         let limits_toggle =
-            option_checkbox(&content, target, "Show Extraction Limits", LIMITS, 17.0);
+            option_checkbox(&content, target, "Show Extraction Limits", LIMITS, 47.0);
+        let options = button(
+            &content,
+            target,
+            "More Options",
+            rect(INSET, 14.0, 146.0, 28.0),
+            sel!(runExtractionFormButton:),
+        );
+        options.setTag(OPTIONS);
         let cancel = button(
             &content,
             target,
@@ -183,13 +195,16 @@ impl ExtractionSheet {
             .cell()
             .and_then(|cell| cell.downcast::<NSButtonCell>().ok());
         panel.setDefaultButtonCell(cell.as_deref());
-        panel.setInitialFirstResponder(Some(&scope));
+        panel.setInitialFirstResponder(Some(&placement));
         panel.recalculateKeyViewLoop();
 
         Self {
             panel,
             serial: Cell::new(None),
             visible_policies: Cell::new(0),
+            expanded: Cell::new(false),
+            options,
+            scope_label,
             title,
             scope,
             parent,
@@ -209,6 +224,21 @@ impl ExtractionSheet {
         if self.serial.get() != Some(form.serial) {
             self.dismiss();
             self.serial.set(Some(form.serial));
+        }
+        self.expanded.set(form.expanded);
+        self.options.setTitle(&NSString::from_str(if form.expanded {
+            "Fewer Options"
+        } else {
+            "More Options"
+        }));
+        self.scope_label.setHidden(!form.expanded);
+        self.scope.setHidden(!form.expanded);
+        self.flatten.setHidden(!form.expanded);
+        self.skip_empty.setHidden(!form.expanded);
+        self.limits_toggle.setHidden(!form.expanded);
+        if !form.expanded {
+            self.limits_toggle.setState(check_state(false));
+            self.limits.setHidden(true);
         }
         set_label(&self.title, form.title);
         let scopes = [
@@ -239,8 +269,8 @@ impl ExtractionSheet {
         self.skip_empty.setEnabled(!form.flatten);
         for (slot, (label, popup)) in self.policies.iter().enumerate() {
             let policy = form.policies.iter().find(|policy| policy.slot == slot);
-            label.setHidden(policy.is_none());
-            popup.setHidden(policy.is_none());
+            label.setHidden(!form.expanded || policy.is_none());
+            popup.setHidden(!form.expanded || policy.is_none());
             if let Some(policy) = policy {
                 set_label(label, policy.title);
                 accessibility_label(popup, policy.title);
@@ -262,8 +292,8 @@ impl ExtractionSheet {
         if self.panel.sheetParent().is_none() && parent.attachedSheet().is_none() {
             // AppKit applies the initial first responder only the first time a
             // window appears. Start from it on every later use too.
-            if self.scope.canBecomeKeyView() {
-                self.panel.makeFirstResponder(Some(&self.scope));
+            if self.placement.canBecomeKeyView() {
+                self.panel.makeFirstResponder(Some(&self.placement));
             }
             parent.beginSheet_completionHandler(&self.panel, None);
         }
@@ -365,6 +395,7 @@ impl ExtractionSheet {
     pub(super) fn button_pressed(&self, sender: &NSButton) -> Option<Command> {
         let checked = sender.state() == NSControlStateValueOn;
         self.command(match sender.tag() {
+            OPTIONS => Action::Options(!self.expanded.get()),
             CHOOSE => Action::ChooseParent,
             FLATTEN => Action::Flatten(checked),
             SKIP_EMPTY => Action::SkipEmptyFolders(checked),
@@ -399,10 +430,16 @@ impl ExtractionSheet {
             LIMITS_HEIGHT
         };
         let unused_policies = 2_usize.saturating_sub(self.visible_policies.get()) as f64;
-        let height =
-            HEIGHT - unused_policies * POLICY_HEIGHT + limits + note_height - DEFAULT_NOTE_HEIGHT;
+        // The destination controls stay anchored to the top. In the compact
+        // sheet the note replaces the rows between Folder Name and the footer.
+        let (body, extra) = if self.expanded.get() {
+            (HEIGHT - unused_policies * POLICY_HEIGHT, 23.0 + limits)
+        } else {
+            (HEIGHT - 144.0, 0.0)
+        };
+        let height = body + extra + note_height - DEFAULT_NOTE_HEIGHT;
         self.note
-            .setFrame(rect(INSET, NOTE_Y + limits, BODY, note_height));
+            .setFrame(rect(INSET, NOTE_Y + extra, BODY, note_height));
         if self
             .panel
             .contentView()

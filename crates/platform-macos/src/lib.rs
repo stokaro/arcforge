@@ -850,6 +850,7 @@ pub struct FilenameReviewForm<'a> {
 /// Selector values are interpreted by the host that supplied the form.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ExtractionFormAction {
+    Options(bool),
     ScopeAll(bool),
     NewFolder(bool),
     FolderName(String),
@@ -869,6 +870,7 @@ pub struct ExtractionPolicyControl<'a> {
 }
 
 pub struct ExtractionForm<'a> {
+    pub expanded: bool,
     pub serial: u64,
     pub title: &'a str,
     pub parent: &'a str,

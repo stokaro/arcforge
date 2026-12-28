@@ -595,7 +595,12 @@ fn assistant_window(
             _ => {}
         }
     }
-    let leaves = |event: &FormEvent| matches!(event, FormEvent::Page(_) | FormEvent::Finish);
+    let leaves = |event: &FormEvent| {
+        matches!(
+            event,
+            FormEvent::Page(_) | FormEvent::Detail(_) | FormEvent::Finish
+        )
+    };
     if pressed || outcome.events.iter().any(leaves) {
         end_edits(&context, window, form, outcome);
     }
@@ -611,10 +616,32 @@ fn shown_page_id(viewport: egui::ViewportId, window: FormWindow) -> egui::Id {
 fn start_on_the_page(ui: &egui::Ui, window: FormWindow, form: &Form, outcome: &mut Outcome) {
     let shown = shown_page_id(ui.ctx().viewport_id(), window);
     let before: Option<usize> = ui.data(|data| data.get_temp(shown));
-    if before == Some(form.page) {
+    let place = if form.brief().is_some() {
+        usize::MAX
+    } else {
+        form.page
+    };
+    if before == Some(place) {
         return;
     }
-    ui.data_mut(|data| data.insert_temp(shown, form.page));
+    ui.data_mut(|data| data.insert_temp(shown, place));
+    if let Some(brief) = form.brief()
+        && let Some(Row {
+            control: Control::Text { value, .. },
+            ..
+        }) = form.row(brief.focus)
+    {
+        use egui::text::{CCursor, CCursorRange};
+        let id = text_id(window, brief.focus);
+        let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+        state.cursor.set_char_range(Some(CCursorRange::two(
+            CCursor::new(0),
+            CCursor::new(value.chars().count()),
+        )));
+        egui::TextEdit::store_state(ui.ctx(), id, state);
+        ui.memory_mut(|memory| memory.request_focus(id));
+        return;
+    }
     let steps = egui::Id::unique(("form-page-list", window));
     let rows = form.current().map_or(&[][..], |page| &page.rows);
     let silent = |row: &&Row| {
@@ -675,6 +702,9 @@ fn assistant_panels(
         .show(ui, |ui| {
             assistant_buttons(ui, window, form, assistant, outcome)
         });
+    if form.brief().is_some() {
+        return egui::vec2(0.0, buttons.response.rect.height());
+    }
     let steps = egui::Panel::left(egui::Id::unique(("form-pages", window)))
         .exact_size(STEPS_WIDTH)
         .resizable(false)
@@ -722,22 +752,34 @@ fn assistant_buttons(
                 ui.ctx().accesskit_node_builder(status.id, |node| {
                     node.set_role(Role::Status);
                     node.set_live(Live::Polite);
-                    node.set_label(assistant.status.as_str());
+                    node.set_label(form.spoken_status());
                 });
             },
         );
         let left = ui.cursor().left();
-        let back = egui::Button::new(&assistant.back);
-        let back = ui.add_enabled(form.page > 0 && !assistant.locked, back);
+        let detail = form.detail_button();
+        let back = egui::Button::new(detail.map_or(assistant.back.as_str(), |(text, _)| text));
+        let back = ui.add_enabled(
+            (form.page > 0 || detail.is_some()) && !assistant.locked,
+            back,
+        );
         if back.clicked() {
-            outcome.events.push(FormEvent::Page(form.page - 1));
+            if let Some((_, steps)) = detail {
+                outcome.events.push(FormEvent::Detail(steps));
+            } else {
+                outcome.events.push(FormEvent::Page(form.page - 1));
+            }
         }
-        let forward = default_button(ui, &assistant.forward, next.is_some());
-        let forward = ui.add_enabled(next.is_some() && !assistant.locked, forward);
-        if forward.clicked()
-            && let Some(next) = next
-        {
-            outcome.events.push(FormEvent::Page(next));
+        outcome.buttons.extend([cancel.id, back.id]);
+        if form.brief().is_none() {
+            let forward = default_button(ui, &assistant.forward, next.is_some());
+            let forward = ui.add_enabled(next.is_some() && !assistant.locked, forward);
+            if forward.clicked()
+                && let Some(next) = next
+            {
+                outcome.events.push(FormEvent::Page(next));
+            }
+            outcome.buttons.push(forward.id);
         }
         let finish = default_button(ui, &assistant.finish, next.is_none());
         let finish = ui.add_enabled(assistant.can_finish, finish);
@@ -749,8 +791,7 @@ fn assistant_buttons(
             ui.data_mut(|data| data.insert_temp(wide, now));
             ui.ctx().request_discard("the buttons have their width now");
         }
-        let buttons = [cancel.id, back.id, forward.id, finish.id];
-        outcome.buttons.extend(buttons);
+        outcome.buttons.push(finish.id);
     });
     ui.add_space(4.0);
 }
