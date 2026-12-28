@@ -143,3 +143,14 @@ Microsoft::UI::Xaml::Input::IContextRequestedEventArgs::{TryGetPosition,put_Hand
 Microsoft::UI::Xaml::IRoutedEventArgs::get_OriginalSource
 Microsoft::UI::Xaml::Media::VisualTreeHelper::GetParent
 Microsoft::UI::Xaml::Controls::IListViewItem
+
+// Show the raster already decoded on the archive worker.
+Microsoft::UI::Xaml::Controls::IImage::put_Source
+Microsoft::UI::Xaml::Media::Imaging::SoftwareBitmapSource::CreateInstance
+Microsoft::UI::Xaml::Media::Imaging::ISoftwareBitmapSource::SetBitmapAsync
+Windows::Graphics::Imaging::SoftwareBitmap::CreateCopyWithAlphaFromBuffer
+Windows::Graphics::Imaging::BitmapPixelFormat::Bgra8
+Windows::Graphics::Imaging::BitmapAlphaMode::Premultiplied
+Windows::Storage::Streams::DataWriter::CreateInstance
+Windows::Storage::Streams::IDataWriter::{WriteBytes, DetachBuffer}
+Microsoft::UI::Xaml::IUIElement::add_PreviewKeyDown

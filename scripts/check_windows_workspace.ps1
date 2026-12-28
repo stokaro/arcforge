@@ -171,6 +171,18 @@ try {
     }
     Click-Control $window $entry
     $null = Wait-For 'the selected entry' { Test-Selected $window $entry }
+    Send-Chord $app.Id 'Space'
+    $preview = Wait-For 'a native preview of the selected entry' {
+        $handle = [ArcForgeDesktop]::GetForegroundWindow()
+        if ($handle -ne $window -and [ArcForgeDesktop]::ProcessOf($handle) -eq $app.Id -and
+            (Find-NamesContaining $handle 'Review the meeting notes and field observations.')) { $handle }
+    }
+    Save-Window $preview '05e-preview'
+    Send-Chord $app.Id 'Escape'
+    $null = Wait-For 'the selected entry after preview' {
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and (Test-Selected $window $entry)
+    }
+    $details['preview'] = $true
     # Opening another file must not replace the first document. Opening
     # another name for the first file must focus the original window.
     $other = Join-Path $Output 'Field maps.zip'

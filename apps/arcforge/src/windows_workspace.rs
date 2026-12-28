@@ -9,7 +9,7 @@ use arcforge_core::settings::Appearance;
 use arcforge_form::{Form, FormEvent};
 use arcforge_platform_windows::MenuAppearance;
 use arcforge_platform_windows::winui::desktop::{
-    self, Action, Command, Controller, Listing, Owner, Rename, Row, Update,
+    self, Action, Bitmap, Command, Controller, Listing, Owner, Preview, Rename, Row, Update,
 };
 use arcforge_ui_egui::{
     ArchiveWorkspace, Column, FormUpdate, FormWindow, MenuEntry, WorkspaceCommand as Work,
@@ -79,6 +79,7 @@ struct View {
     revision: Option<u64>,
     menu: Vec<MenuEntry>,
     closing: bool,
+    picture: Option<Picture>,
 }
 
 impl View {
@@ -89,6 +90,7 @@ impl View {
         context: &egui::Context,
     ) {
         match action {
+            Action::DismissPreview => workspace.dismiss_native_preview(),
             Action::Settings(event) => {
                 if event == FormEvent::Closed {
                     self.settings = None;
@@ -114,6 +116,7 @@ impl View {
                         Work::ExtractSelected
                     }
                     Command::Extract => Work::ExtractAll,
+                    Command::Preview => Work::OpenPreviewWindow,
                     Command::Test => Work::TestArchive,
                     Command::Add => Work::AddFiles(UpdateMode::AddReplace),
                     Command::Save => Work::Save,
@@ -215,6 +218,7 @@ impl View {
                 state.can_extract_all || state.can_extract_selected,
             ),
             (Command::Add, state.can_add),
+            (Command::Preview, state.can_open_preview_window),
             (Command::Test, state.can_test),
             (Command::Delete, state.can_delete),
             (Command::Save, state.can_save),
@@ -243,6 +247,7 @@ impl View {
             groups
         });
         Update {
+            preview: self.preview(workspace),
             rename: workspace.native_rename().map(|(name, select)| Rename {
                 revision: workspace.native_list_revision(),
                 name: name.to_owned(),
@@ -390,5 +395,81 @@ impl Drop for Document {
             router.children.remove(&self.id);
             router.closing.remove(&self.id);
         }
+    }
+}
+
+// Do the channel swap once, away from the dispatcher. Dropping the
+// receiver discards an old image even when a new entry has the same name.
+struct Picture {
+    source: Arc<egui::ColorImage>,
+    pending: std::sync::mpsc::Receiver<Arc<Bitmap>>,
+    ready: Option<Arc<Bitmap>>,
+}
+
+impl Picture {
+    fn prepare(source: Arc<egui::ColorImage>) -> Self {
+        let (sender, pending) = std::sync::mpsc::channel();
+        let image = Arc::clone(&source);
+        let _ = std::thread::Builder::new()
+            .name("preview pixels".into())
+            .spawn(move || {
+                let pixels = image
+                    .pixels()
+                    .iter()
+                    .flat_map(|pixel| {
+                        let [r, g, b, a] = pixel.to_array();
+                        [b, g, r, a]
+                    })
+                    .collect();
+                let _ = sender.send(Arc::new(Bitmap {
+                    size: image.resolution(),
+                    pixels,
+                }));
+            });
+        Self {
+            source,
+            pending,
+            ready: None,
+        }
+    }
+}
+
+impl View {
+    fn preview(&mut self, workspace: &ArchiveWorkspace) -> Option<Preview> {
+        let preview = workspace.native_preview();
+        let source = preview.as_ref().and_then(|state| state.image.as_ref());
+        if let Some(image) = source {
+            if self
+                .picture
+                .as_ref()
+                .is_none_or(|old| !Arc::ptr_eq(&old.source, image))
+            {
+                self.picture = Some(Picture::prepare(Arc::clone(image)));
+            }
+        } else {
+            self.picture = None;
+        }
+        let preview = preview?;
+        let mut status = preview.status;
+        let bitmap = self.picture.as_mut().and_then(|picture| {
+            if picture.ready.is_none() {
+                match picture.pending.try_recv() {
+                    Ok(bitmap) => picture.ready = Some(bitmap),
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        status.push_str(" · Could not prepare the image")
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                        status.push_str(" · Preparing image…")
+                    }
+                }
+            }
+            picture.ready.clone()
+        });
+        Some(Preview {
+            title: preview.title,
+            text: preview.text,
+            status,
+            bitmap,
+        })
     }
 }

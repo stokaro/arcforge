@@ -2,7 +2,9 @@
 //! tree. Events are queued during callbacks so changing a control, presenting
 //! a panel or closing a window never reenters the document controller.
 
+mod preview;
 pub(super) mod questions;
+pub use preview::{Bitmap, Preview};
 mod row_menu;
 mod rows;
 mod settings;
@@ -32,6 +34,7 @@ pub enum Command {
     Save,
     Delete,
     Rename,
+    Preview,
     Back,
     Settings,
     Activity,
@@ -43,6 +46,7 @@ pub enum Command {
 }
 
 pub enum Action {
+    DismissPreview,
     Settings(FormEvent),
     Invoke(Command),
     Menu(usize),
@@ -76,6 +80,7 @@ pub struct Rename {
 }
 
 pub struct Update {
+    pub preview: Option<Preview>,
     pub rename: Option<Rename>,
     pub appearance: MenuAppearance,
     pub settings: Option<std::sync::Arc<Form>>,
@@ -290,7 +295,7 @@ impl Input {
     }
 }
 
-const BUTTONS: [(&str, Command); 13] = [
+const BUTTONS: [(&str, Command); 14] = [
     ("Open", Command::Open),
     ("New", Command::New),
     ("HomeOpen", Command::Open),
@@ -298,6 +303,7 @@ const BUTTONS: [(&str, Command); 13] = [
     ("Extract", Command::Extract),
     ("AddFiles", Command::Add),
     ("Test", Command::Test),
+    ("Preview", Command::Preview),
     ("Save", Command::Save),
     ("Delete", Command::Delete),
     ("ByName", Command::SortName),
@@ -316,6 +322,7 @@ struct Session {
     questions: Option<Rc<questions::Questions>>,
     settings: settings::Settings,
     row_menu: row_menu::RowMenu,
+    preview: Option<preview::Viewer>,
     appearance: Option<MenuAppearance>,
     window: Window,
     shell: IFrameworkElement,
@@ -359,6 +366,7 @@ impl Session {
             shell,
             owner,
             questions: None,
+            preview: None,
             settings: settings::Settings::default(),
             row_menu: row_menu::RowMenu::default(),
             appearance: None,
@@ -516,13 +524,16 @@ impl Session {
         })?);
         let input = local();
         let source = Local::new(selector);
-        events.push(element.KeyDown(move |_, args| {
+        events.push(element.PreviewKeyDown(move |_, args| {
             if let Some(args) = args.as_ref()
                 && let (Some(input), Some(list)) = (input.get(), source.get())
             {
                 match args.Key() {
                     Ok(VirtualKey::Enter) => {
                         let _ = input.activate(list);
+                    }
+                    Ok(VirtualKey::Space) if preview::no_modifiers() => {
+                        input.send(Action::Invoke(Command::Preview))
                     }
                     Ok(VirtualKey::F2) => input.send(Action::Invoke(Command::Rename)),
                     Ok(VirtualKey::Delete) => input.send(Action::Invoke(Command::Delete)),
@@ -648,6 +659,7 @@ impl Session {
         };
         let state = questions.during(|| self.controller.update(&self.owner, actions));
         if state.close {
+            self.preview.take();
             self.input.closing.set(true);
             if let Err(error) = self.window.Close() {
                 self.input.closing.set(false);
@@ -657,6 +669,15 @@ impl Session {
             return self.timer.Stop();
         }
         self.update_appearance(state.appearance)?;
+        if let Some(preview) = state.preview {
+            let viewer = match &mut self.preview {
+                Some(viewer) => viewer,
+                None => self.preview.insert(preview::Viewer::new(&self.input)?),
+            };
+            viewer.update(preview, self.shell.RequestedTheme()?)?;
+        } else {
+            self.preview.take();
+        }
         if state.title != self.title {
             self.window.SetTitle(&state.title)?;
             part::<ITitleBar>(&self.shell, "WindowTitle")?.SetTitle(&state.title)?;

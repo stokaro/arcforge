@@ -74,7 +74,7 @@ pub use moving::outbound::{
     DropOutcome, WindowsArchiveDragRequest, WindowsArchiveDrop, WindowsVirtualFile,
 };
 mod native_list;
-pub use native_list::{NativeArchiveList, NativeArchiveRow};
+pub use native_list::{NativeArchiveList, NativeArchiveRow, NativePreview};
 mod native_path;
 mod native_stops;
 mod nested;

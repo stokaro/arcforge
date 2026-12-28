@@ -17005,3 +17005,66 @@ fn native_list_rename_keeps_the_extension_and_rejects_late_answers() {
     finish_job(&mut workspace);
     assert_eq!(workspace.native_list().row(0).unwrap().name, "alpha.txt");
 }
+
+#[test]
+fn the_native_preview_window_belongs_to_the_requested_file() {
+    let fixture = Fixture::new(b"unused.txt");
+    let original =
+        stored_zip_entries(&[(b"alpha.txt", b"first file"), (b"beta.txt", b"second file")]);
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let revision = workspace.native_list_revision();
+    workspace.select_native_rows(revision, std::slice::from_ref(&(0..1)));
+    assert!(workspace.native_preview().is_none());
+    workspace.dispatch_command(WorkspaceCommand::OpenPreviewWindow, &context);
+    finish_job(&mut workspace);
+    let preview = workspace.native_preview().unwrap();
+    assert!(preview.title.contains("alpha.txt"));
+    assert_eq!(preview.text.as_deref(), Some("first file"));
+    workspace.select_native_rows(revision, std::slice::from_ref(&(1..2)));
+    assert!(workspace.native_preview().is_none());
+    workspace.dispatch_command(WorkspaceCommand::OpenPreviewWindow, &context);
+    finish_job(&mut workspace);
+    let preview = workspace.native_preview().unwrap();
+    assert!(preview.title.contains("beta.txt"));
+    assert_eq!(preview.text.as_deref(), Some("second file"));
+    workspace.dismiss_native_preview();
+    assert!(workspace.native_preview().is_none());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+#[test]
+fn the_native_preview_window_bounds_text_and_hex_and_uses_the_decoded_image() {
+    fn open(name: &[u8], data: &[u8]) -> NativePreview {
+        let fixture = Fixture::new(b"unused.txt");
+        fs::write(&fixture.path, stored_zip_entries(&[(name, data)])).unwrap();
+        let context = egui::Context::default();
+        let mut workspace = opened_workspace(&fixture, &context);
+        workspace.select_native_rows(
+            workspace.native_list_revision(),
+            std::slice::from_ref(&(0..1)),
+        );
+        workspace.dispatch_command(WorkspaceCommand::OpenPreviewWindow, &context);
+        finish_job(&mut workspace);
+        workspace.native_preview().unwrap()
+    }
+    let long = "x".repeat(65535);
+    let sample = open(b"long.txt", format!("{long}€").as_bytes());
+    assert_eq!(sample.text.as_deref(), Some(long.as_str()));
+    assert!(sample.status.contains("64 KiB"));
+    let binary = open(b"raw.bin", &[0; 5000]);
+    let hex = binary.text.unwrap();
+    assert!(hex.starts_with("00000000  00 00"));
+    assert_eq!(hex.lines().count(), 256);
+    assert!(binary.status.contains("4 KiB"));
+    let mut buffer = Vec::new();
+    let mut encoder = png::Encoder::new(&mut buffer, 3, 2);
+    encoder.set_color(png::ColorType::Rgb);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&RANGED_RASTER_PIXELS).unwrap();
+    writer.finish().unwrap();
+    let image = open(b"scene.png", &buffer);
+    assert!(image.text.is_none());
+    assert_eq!(image.image.unwrap().resolution(), [3, 2]);
+}

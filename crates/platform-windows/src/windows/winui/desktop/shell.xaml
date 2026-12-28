@@ -61,6 +61,9 @@
                     <AppBarButton x:Name="AddFiles" Label="Add files" AccessKey="A">
                         <AppBarButton.Icon><FontIcon Glyph="&#xE8B5;"/></AppBarButton.Icon>
                     </AppBarButton>
+                    <AppBarButton x:Name="Preview" Label="Preview" AccessKey="P" ToolTipService.ToolTip="Preview (Space)">
+                        <AppBarButton.Icon><FontIcon Glyph="&#xE890;"/></AppBarButton.Icon>
+                    </AppBarButton>
                     <AppBarButton x:Name="Test" Label="Test" Icon="Accept" AccessKey="T">
                         <AppBarButton.KeyboardAccelerators>
                             <KeyboardAccelerator Key="T" Modifiers="Control"/>
