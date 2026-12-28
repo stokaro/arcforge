@@ -4776,6 +4776,46 @@ func captureAppStorePurchases() throws {
     var toolbars: [String: [String]] = [:]
     defer { report["toolbars"] = toolbars }
 
+    // A direct Ultimate purchase and a Pro upgrade use different products.
+    // Ask the Xcode store to count transactions before and after restoring.
+    // Use the initial test account before any simulated refunds or resets.
+    try store("only")
+    try restart()
+    _ = try awaitState("The direct Ultimate price did not appear", timeout: 30) { button("Buy ArcForge Ultimate") }
+    try require(button("Upgrade to ArcForge Ultimate") == nil, "A new account was offered the Pro upgrade")
+    try choose("Buy ArcForge Ultimate")
+    try shows("Thank you. You have ArcForge Ultimate.")
+    try store("only com.stokaro.arcforge.ultimate")
+    try restart()
+    try shows("Bought")
+    try choose("Restore Purchases")
+    // Query the independent XCTest host even if the packaged app lost the
+    // entitlement. A successful sync must not create another transaction.
+    _ = try awaitState("Restore Purchases did not finish", timeout: 45) {
+        said("Your purchases are restored.") || said("The App Store did not confirm")
+            || said("The App Store has no purchase") ? true : nil
+    }
+    try store("only com.stokaro.arcforge.ultimate")
+    try shows("Your purchases are restored.")
+    try shows("Bought")
+    try require(button("Buy ArcForge") == nil && button("Upgrade to ArcForge Ultimate") == nil
+                && button("Start 14-day Trial") == nil, "A purchase was offered to the Ultimate owner")
+    try shoot("04-ultimate-restored", window: levels()!)
+    report["restored_direct_ultimate"] = true
+
+    // Also cover Apple's no-purchases test with an empty transaction list.
+    quit()
+    try store("clear")
+    try restart()
+    _ = try awaitState("The trial was not offered on the empty account", timeout: 30) { button("Start 14-day Trial") }
+    try choose("Restore Purchases")
+    try shows("The App Store has no purchase of ArcForge for this Apple Account.", timeout: 45)
+    try require(!said("Bought") && button("Start 14-day Trial") != nil, "Restore changed an empty account")
+    try store("only")
+    report["restored_empty_account"] = true
+    quit()
+    try store("clear")
+
     // A RAR needs Pro. The alert names the format and the level, and leads to the
     // window with the prices. The file stays as it is.
     let fieldBytes = digest(field)
@@ -4887,26 +4927,6 @@ func captureAppStorePurchases() throws {
     try choose("Buy ArcForge Pro")
     try shows("Thank you. You have ArcForge Ultimate.")
     report["pro_refund_kept_upgrade"] = true
-
-    // A direct Ultimate purchase and a Pro upgrade use different products.
-    // Ask the Xcode store to count transactions before and after restoring.
-    quit()
-    try store("clear")
-    try restart()
-    _ = try awaitState("The direct Ultimate price did not appear", timeout: 30) { button("Buy ArcForge Ultimate") }
-    try require(button("Upgrade to ArcForge Ultimate") == nil, "A new account was offered the Pro upgrade")
-    try choose("Buy ArcForge Ultimate")
-    try shows("Thank you. You have ArcForge Ultimate.")
-    try store("only com.stokaro.arcforge.ultimate")
-    try restart()
-    try shows("Bought")
-    try choose("Restore Purchases")
-    try shows("Your purchases are restored.", timeout: 45)
-    try require(button("Buy ArcForge") == nil && button("Upgrade to ArcForge Ultimate") == nil
-                && button("Start 14-day Trial") == nil, "A purchase was offered to the Ultimate owner")
-    try store("only com.stokaro.arcforge.ultimate")
-    try shoot("04-ultimate-restored", window: levels()!)
-    report["restored_direct_ultimate"] = true
 
     // A purchase on another Mac arrives, and one that a parent has to allow.
     quit()

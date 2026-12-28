@@ -28,7 +28,7 @@ final class Session: XCTestCase {
                 continue
             }
             var answer = "done"
-            do { try await run(text, in: session) } catch { answer = "failed: \(error)" }
+            do { try await run(text, in: session) } catch { answer = "failed: \(error.localizedDescription)" }
             try Data(answer.utf8).write(to: folder.appendingPathComponent("\(number).answer"), options: .atomic)
             if text == "end" { return }
             number += 1
@@ -53,9 +53,10 @@ final class Session: XCTestCase {
             try await session.buyProduct(identifier: words[1], options: [.purchaseDate(date)])
         case "only":
             let products = session.allTransactions().map { $0.productIdentifier }
-            guard products == [words[1]] else {
+            let expected = Array(words.dropFirst())
+            guard products == expected else {
                 throw NSError(domain: "StoreSession", code: 1, userInfo: [
-                    NSLocalizedDescriptionKey: "Expected only \(words[1]), found \(products)"
+                    NSLocalizedDescriptionKey: "Expected \(expected), found \(products)"
                 ])
             }
         case "refund":

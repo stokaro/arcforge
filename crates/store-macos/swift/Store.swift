@@ -248,16 +248,23 @@ final class Store: ObservableObject {
     /// Account, so this happens only for the button.
     func restore() async {
         guard working == nil else { return }
+        let hadPurchase = owned > .free || trialEnds != nil
         working = ""
         notice = nil
         defer { working = nil }
         do {
             try await AppStore.sync()
             await loadPrices()
-            let found = owned > .free || trialEnds != nil
-            notice = Notice(text: found
-                ? "Your purchases are restored."
-                : "The App Store has no purchase of ArcForge for this Apple Account.")
+            if owned > .free || trialEnds != nil {
+                notice = Notice(text: "Your purchases are restored.")
+            } else if hadPurchase {
+                // A different Apple Account or a revocation can remove a
+                // previous entitlement. Never turn its old value into a grant.
+                notice = Notice(text: "The App Store did not confirm your previous purchase. "
+                    + "Check the Apple Account signed in to the App Store and try again.", isProblem: true)
+            } else {
+                notice = Notice(text: "The App Store has no purchase of ArcForge for this Apple Account.")
+            }
         } catch StoreKitError.userCancelled {
         } catch {
             notice = Notice(text: explanation(of: error), isProblem: true)

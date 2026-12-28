@@ -344,8 +344,10 @@ container for TextEdit, Open Recent, and Quick Look. The purchase replay runs
 on macOS 15 and 27 against the [Xcode test store](../crates/store-macos/test-store).
 It checks the trial deadline, both refund orders, Ask to Buy, a purchase
 on another device and offline startup with and without a purchase. It
-also requires one direct Ultimate transaction both before and after
-Restore Purchases. The [account checks](../appstore/review-notes.md)
+checks Restore Purchases on a fresh direct Ultimate purchase and on an
+[empty account](https://developer.apple.com/documentation/storekit/testing-restoring-purchases-in-xcode).
+The independent test host checks that the transaction count remains one
+and zero respectively. The [account checks](../appstore/review-notes.md)
 cover the separate sandbox and TestFlight requirements. Store distribution
 signing, packaging, and upload are tracked in #636.
 
