@@ -18,6 +18,12 @@ on:
       - release/app-store/**
       - scripts/test_mas_listing.py
       - appstore/*listing.json
+      - appstore/privacy-policy.md
+      - appstore/support.md
+      - crates/store-macos/src/lib.rs
+      - crates/store-macos/test-store/HostTests/Store.storekit
+      - crates/ui-egui/src/arcforge_page.rs
+      - crates/ui-egui/src/help.rs
       - appstore/review-notes.md
       - scripts/release_assets.py
       - scripts/test_release_assets.py
@@ -39,6 +45,12 @@ on:
       - release/app-store/**
       - scripts/test_mas_listing.py
       - appstore/*listing.json
+      - appstore/privacy-policy.md
+      - appstore/support.md
+      - crates/store-macos/src/lib.rs
+      - crates/store-macos/test-store/HostTests/Store.storekit
+      - crates/ui-egui/src/arcforge_page.rs
+      - crates/ui-egui/src/help.rs
       - appstore/review-notes.md
       - scripts/release_assets.py
       - scripts/test_release_assets.py

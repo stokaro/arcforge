@@ -197,8 +197,11 @@ All are **Non-Consumable**, which means bought once and kept.
   `14-day Trial` ([guideline 3.1.1](https://developer.apple.com/app-store/review/guidelines/#3.1.1)).
 - **Family Sharing** gives a purchase to up to five other members of a family.
   It can be turned on for each product, and never off again.
-- Each product needs a description of at most 45 characters and one screenshot
-  for the reviewer. You get both from us.
+- Use the names and descriptions in [the listing](../appstore/listing.json).
+  For each product capture the signed build showing its purchase button.
+  The upgrade needs a tester who already owns Pro. The prices in the
+  [local rehearsal](../screenshots/p1-desktop/README.md#arcforge-purchases-on-macos-27)
+  are examples. Keep those images out of the store submission.
 - The first purchases are reviewed together with the first version of the app
   ([Apple](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-an-in-app-purchase)).
 
@@ -223,16 +226,16 @@ Nobody else decides these. Write the answers down before the first upload.
 | Release | The version page, **App Store Version Release** | We propose **Manually release this version**, so nothing goes public without you |
 | Contact for the reviewer | The version page, **App Review Information** | Name, phone and email. Only Apple sees them |
 
-### 14. The website
+### 14. Support and privacy
 
-Two pages must be public before the review, without a sign-in:
-
-- Support, with a real way to reach the company. The text is in
-  [support.md](../appstore/support.md).
-- Privacy policy. The text is in
-  [privacy-policy.md](../appstore/privacy-policy.md).
-
-Send us the addresses. We put them into the listing.
+Both records use the [same public pages](../appstore/README.md#support-and-privacy-links).
+Enter the [support URL](https://github.com/stokaro/arcforge/blob/main/appstore/support.md)
+and [privacy policy URL](https://github.com/stokaro/arcforge/blob/main/appstore/privacy-policy.md)
+in App Store Connect. Check both without signing in. The support address is
+[ask@stokaro.com](mailto:ask@stokaro.com). Before review, verify the policy
+against the signed release, approve it and replace the draft notice with
+its effective date. Release ArcForge first so the link in ArcForge Unpacker
+can open the public product page.
 
 ### 15. Upload
 

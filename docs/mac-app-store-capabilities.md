@@ -193,10 +193,12 @@ The trial, Pro, Ultimate and the upgrade are bought inside of the application
 ([how it works](../crates/store-macos/README.md)). The CI scene `purchases` uses the
 packaged application against the local test store of Apple, which needs no account
 and moves no money. It opens a RAR without a purchase and follows the alert to the
-prices, starts the trial and lets it end while the application runs, buys Pro and
-the upgrade, takes the money for the upgrade back, removes the network, and lets a
-purchase and an approval arrive from elsewhere. The toolbar of an open window has
-to follow each change.
+prices and starts the trial. A second trial expires while the application
+runs. The replay buys Pro and its upgrade, then checks each refund order.
+After refunding Pro first, it relaunches the app and buys Pro again to complete
+the pair. A purchase and an approval arrive from elsewhere. Finally, the
+local store simulates a network failure so the app must keep Pro without
+offering stale prices. The toolbar follows the trial without a restart.
 
 A small Xcode project opens the test store with the bundle ID of ArcForge. StoreKit
 then serves it to the packaged application as well. The products of App Store

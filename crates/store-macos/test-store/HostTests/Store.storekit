@@ -10,7 +10,7 @@
       "internalID" : "7C1E5A21",
       "localizations" : [
         {
-          "description" : "Everything in ArcForge for 14 days",
+          "description" : "Everything in Ultimate, for 14 days",
           "displayName" : "14-day Trial",
           "locale" : "en_US"
         }
@@ -25,7 +25,7 @@
       "internalID" : "7C1E5A22",
       "localizations" : [
         {
-          "description" : "Every ordinary archive",
+          "description" : "Everything about ordinary archives",
           "displayName" : "ArcForge Pro",
           "locale" : "en_US"
         }
@@ -40,7 +40,7 @@
       "internalID" : "7C1E5A23",
       "localizations" : [
         {
-          "description" : "Also disks, installers, mail and games",
+          "description" : "Pro, and disks, installers, mail and games",
           "displayName" : "ArcForge Ultimate",
           "locale" : "en_US"
         }
@@ -55,7 +55,7 @@
       "internalID" : "7C1E5A24",
       "localizations" : [
         {
-          "description" : "From ArcForge Pro to Ultimate",
+          "description" : "From Pro to Ultimate, for the difference",
           "displayName" : "Upgrade to Ultimate",
           "locale" : "en_US"
         }

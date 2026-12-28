@@ -51,6 +51,40 @@ class ListingTests(unittest.TestCase):
                         self.assertGreaterEqual(size, minimum)
                         self.assertLessEqual(size, maximum)
 
+    def test_the_local_store_uses_the_products_and_copy_of_arcforge(self):
+        crate = LISTINGS.parent / "crates/store-macos"
+        source = (crate / "src/lib.rs").read_text(encoding="utf-8")
+        ids = dict(re.findall(r'pub const (TRIAL|PRO|ULTIMATE|UPGRADE): &str = "([^"]+)"', source))
+        self.assertEqual(set(ids), {"TRIAL", "PRO", "ULTIMATE", "UPGRADE"})
+        days = re.search(r"pub const TRIAL_DAYS: u16 = ([0-9]+);", source).group(1)
+        listing = self.read_listing("listing.json")
+        self.assertFalse(self.read_listing("free-listing.json").get("in_app_purchases"))
+        products = listing["in_app_purchases"]
+        fixture = json.loads((crate / "test-store/HostTests/Store.storekit").read_text(encoding="utf-8"))
+        self.assertCountEqual([row["product_id"] for row in products], ids.values())
+        self.assertCountEqual([row["productID"] for row in fixture["products"]], ids.values())
+        for product in products:
+            key = product["product_id"]
+            with self.subTest(product=key):
+                local = next(row for row in fixture["products"] if row["productID"] == key)
+                self.assertEqual(product["type"], "non_consumable")
+                self.assertEqual(local["type"], "NonConsumable")
+                trial = key == ids["TRIAL"]
+                self.assertEqual(product["price"] == "free", trial)
+                self.assertEqual(float(local["displayPrice"]) == 0, trial)
+                if trial:
+                    self.assertEqual(product["display_name"]["en-US"], f"{days}-day Trial")
+                for locale in listing["localizations"]:
+                    for field, limit in (("display_name", 30), ("description", 45)):
+                        value = product[field][locale].strip()
+                        self.assertTrue(value)
+                        self.assertLessEqual(len(value), limit)
+                        if trial:
+                            self.assertIn(days, value)
+                english = next(row for row in local["localizations"] if row["locale"] == "en_US")
+                self.assertEqual(english["displayName"], product["display_name"]["en-US"])
+                self.assertEqual(english["description"], product["description"]["en-US"])
+
     def test_the_apps_open_the_privacy_policy_of_their_listing(self):
         source = (LISTINGS.parent / "crates/ui-egui/src/help.rs").read_text(encoding="utf-8")
         address = re.search(r'const PRIVACY_POLICY: &str =\s*"([^"]+)"', source).group(1)

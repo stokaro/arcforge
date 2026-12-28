@@ -96,6 +96,30 @@ class DeliveryTests(unittest.TestCase):
             self.assertEqual(points[1:], [point for point in points if "apple_id" in point])
             self.assertEqual(len(points), {"paid": 1, "free": 2}[edition])
 
+    def test_review_summary_distinguishes_test_prices_and_a_published_draft(self):
+        policy = "https://example.org/policy"
+        listings = {"support_url": "https://example.org/help", "privacy_policy_url": policy,
+                    "app_store_apple_id": "123", "in_app_purchases": [
+                        {"product_id": "example.trial", "price": "free"},
+                        {"product_id": "example.pro", "price": None}]}
+        with tempfile.TemporaryDirectory() as directory:
+            pages = Path(directory) / "appstore"
+            pages.mkdir()
+            for name in ("listing.json", "free-listing.json"):
+                (pages / name).write_text(json.dumps(listings), encoding="utf-8")
+            notice = pages / "privacy-policy.md"
+            with patch.object(mas_package, "ROOT", Path(directory)):
+                notice.write_text("**Draft for review.**", encoding="utf-8")
+                paid = " ".join(mas_package.before_the_review("paid"))
+                free = " ".join(mas_package.before_the_review("free"))
+                self.assertIn("draft", paid)
+                self.assertIn("draft", free)
+                self.assertIn("example.pro", paid)
+                self.assertNotIn("example.trial", paid)
+                self.assertNotIn("example.pro", free)
+                notice.write_text("Effective today", encoding="utf-8")
+                self.assertEqual(mas_package.before_the_review("free"), [])
+
     def test_the_key_is_in_a_private_file_that_does_not_stay(self):
         _, seen = self.connect("validate", answer())
         self.assertIn("private-key-text", seen["key"])

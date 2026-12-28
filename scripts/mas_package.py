@@ -625,6 +625,15 @@ def before_the_review(edition):
         "privacy_policy_url": "the address of the privacy policy, which Help > Privacy Policy opens",
     }
     missing = [f"{text} (`{field}` in `appstore/{name}`)" for field, text in fields.items() if not listing.get(field)]
+    if listing.get("privacy_policy_url"):
+        policy = (ROOT / "appstore/privacy-policy.md").read_text(encoding="utf-8")
+        if "**Draft for review.**" in policy:
+            missing.append("the effective date and approval of the draft privacy policy for the signed build")
+    if edition == "paid":
+        for product in listing.get("in_app_purchases", []):
+            if product.get("price") is None:
+                missing.append(f"confirm pricing for `{product['product_id']}` in App Store Connect. "
+                               "The local test store uses sample prices.")
     if edition == "free":
         # ArcForge Unpacker leads to the page of ArcForge in the App Store.
         arcforge = json.loads((ROOT / "appstore/listing.json").read_text(encoding="utf-8"))
@@ -648,7 +657,7 @@ def summary_text(record):
                   "separate decisions in App Store Connect. Nothing was submitted or released."]
     missing = before_the_review(record["edition"])
     if missing:
-        lines += ["Before the review Apple needs:", "", *(f"- {point}" for point in missing)]
+        lines += ["## Remaining review preparation", "", *(f"- {point}" for point in missing)]
     return "\n".join(lines) + "\n"
 
 
