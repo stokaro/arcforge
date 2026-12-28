@@ -1867,14 +1867,22 @@ func captureUnpackerExtraction() throws {
         let walk = FileManager.default.enumerator(atPath: destination.path)
         return (walk?.allObjects as? [String] ?? []).filter { $0.hasSuffix(".txt") }.sorted()
     }
-    let deadline = Date().addingTimeInterval(60)
-    while extracted().count < 4 {
-        try require(Date() < deadline, "The extraction did not end: \(extracted())")
-        pause(0.7)
-        if !sheets(archiveWindow()).isEmpty { try press(Key.enter) }
+    // Return can be handled by the folder name editor or by a transient
+    // pop-up. Wait for the short sheet and invoke its named action once.
+    let form = try awaitState("Extract All did not show the short sheet") {
+        currentPicker("More Options")
     }
-    pause(1)
-    for _ in 0..<3 where !sheets(archiveWindow()).isEmpty { try press(Key.enter); pause(0.7) }
+    try require(texts(form).contains { $0.contains(destination.lastPathComponent) }
+                && buttons(form).contains("Extract") && extracted().isEmpty,
+                "The short form did not show the selected destination before extraction")
+    try pressButton("Extract", in: form)
+    let completion = try awaitState("Extract All did not show completion", timeout: 60) {
+        currentPicker("Done").flatMap { panel in
+            texts(panel).contains { $0.contains("Extraction complete") } ? panel : nil
+        }
+    }
+    try require(extracted().count == 4, "Expected four extracted files, got \(extracted())")
+    try pressButton("Done", in: completion)
     let archiveFolder = "Trip Photos-extracted"
     let root = destination.appendingPathComponent(archiveFolder, isDirectory: true)
     let expected = ["Captions.txt": 900, "Lisbon/Alfama at dusk.txt": 4_200,
@@ -1889,7 +1897,7 @@ func captureUnpackerExtraction() throws {
         try require(Data(contentsOf: root.appendingPathComponent(name)) == bytes,
                     "Extract All wrote the wrong bytes for \(name)")
     }
-    record("verified all four ZIP files", keys: "Return", ["files": expected.keys.sorted()])
+    record("verified all four ZIP files", keys: "", ["files": expected.keys.sorted()])
 }
 
 func captureUnpackerAbout() throws {

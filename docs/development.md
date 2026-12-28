@@ -647,6 +647,17 @@ has the `ci-screenshots` label. Without it the native legs skip `gui-capture`,
 (with its archive pointer and outline scroll checks) does not run. Pushes to
 main, runs started by hand, the release workflow and tags always capture.
 
+The pull request also runs two VoiceOver checks on disposable macOS 26
+desktops. The jobs verify the packaged apps, use Guidepup setup 0.30.0 and
+read the phrase VoiceOver reports after VO-Shift-F5 moves its cursor to
+the Unpacker link or More Options in New Archive. The link stays unopened.
+The [Windows replay](../.github/workflows/windows-workspace.yml) checks
+Narrator's speech recap. On Ubuntu x64 the [Orca driver](../scripts/check_x11_form_speech.py)
+tabs to More Options and Fewer Options, presses Space and checks which
+phrases Speech Dispatcher accepted. The audio output uses a temporary
+PulseAudio sink. These records establish which text reached the speech
+systems. Actual pronunciation and completion still need a listener.
+
 Adding the label to an open pull request starts a run with the captures; later
 pushes capture while the label stays. Any other label starts a run that skips
 every job and cancels nothing. Its skipped jobs have the same names as the real

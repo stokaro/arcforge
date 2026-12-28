@@ -288,6 +288,21 @@ if [[ $session != x11 ]]; then
         --method org.freedesktop.DBus.Properties.Get org.freedesktop.portal.FileChooser version \
         > "$output/filechooser-version.txt" || true
 fi
+if [[ $session == x11 && $driver == check_x11_form_speech.py ]]; then
+    [[ ${RUNNER_ENVIRONMENT:-} == github-hosted && ${GITHUB_ACTIONS:-} == true ]]
+    packages+=(orca speech-dispatcher speech-dispatcher-espeak-ng pulseaudio)
+    gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
+        --method org.freedesktop.DBus.Properties.Set org.a11y.Status ScreenReaderEnabled '<true>'
+    socket="$XDG_RUNTIME_DIR/pulse-socket"
+    pulseaudio -n --daemonize=no --exit-idle-time=-1 --log-target=stderr \
+        -L "module-native-protocol-unix socket=$socket" \
+        -L "module-null-sink sink_name=arcforge_orca" > "$output/pulseaudio.log" 2>&1 &
+    processes+=("$!")
+    export PULSE_SERVER="unix:$socket"
+    timeout 15 bash -c 'until pactl info >/dev/null 2>&1; do sleep .1; done'
+    pactl set-default-sink arcforge_orca
+    timeout 10 /usr/bin/python3 -c 'import speechd; client = speechd.SSIPClient("arcforge-orca-preflight"); client.speak("Ready"); client.cancel(); client.close()'
+fi
 dpkg-query -W -f='${binary:Package}\t${Version}\n' "${packages[@]}" >> "$output/versions.txt" 2>/dev/null || true
 
 /usr/bin/python3 -B "$root/scripts/$driver" "$app" "$output/flow" "$source"

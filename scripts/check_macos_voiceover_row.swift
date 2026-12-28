@@ -16,7 +16,7 @@
 // the report records every failure as it happened. The tool never performs
 // an AX action and stops VoiceOver before it exits.
 //
-// Usage: check_macos_voiceover_row ARCFORGE ARCHIVE OUTPUT.json
+// Usage: check_macos_voiceover_row ARCFORGE ARCHIVE|--unpacker-link|--new-archive OUTPUT.json
 
 import AppKit
 import ApplicationServices
@@ -387,7 +387,8 @@ func note(_ what: String, _ detail: Any) {
 let application = Process()
 application.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
 let bundlePath = URL(fileURLWithPath: CommandLine.arguments[1]).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path
-application.arguments = [CommandLine.arguments[2]]
+let productCheck = ["--unpacker-link", "--new-archive"].contains(CommandLine.arguments[2])
+application.arguments = productCheck ? [] : [CommandLine.arguments[2]]
 let settings = output.deletingLastPathComponent().appendingPathComponent("voiceover-settings", isDirectory: true)
 try? FileManager.default.createDirectory(at: settings, withIntermediateDirectories: true)
 application.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": settings.path]) { _, new in new }
@@ -428,10 +429,73 @@ func send(_ code: CGKeyCode, _ flags: CGEventFlags, extra: CGEventFlags = []) {
     }
     pause(0.1)
 }
+
+// Observe a single control from the same package as the screenshot job.
+// VO-Shift-F5 moves VoiceOver to the pointer without activating the link.
+func readPackagedControl(_ app: AXUIElement, link: Bool) {
+    report["source_commit"] = environment["GITHUB_SHA"]
+    let target = link ? "ArcForge creates ZIP files. Pro opens RAR and 7z. View in App Store" : "More Options"
+    let role = link ? "AXLink" : "AXButton"
+    let starter = "/System/Library/CoreServices/VoiceOver.app/Contents/MacOS/VoiceOverStarter"
+    let started = run(starter, [], timeout: 15)
+    note("VoiceOverStarter", ["status": started.0, "output": started.1])
+    pause(4)
+    guard lastPhrase().0 == 0 else {
+        problems.append("VoiceOver did not make its last phrase available.")
+        return
+    }
+    _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+    pause(1.5)
+    func foreground() -> Bool {
+        NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier
+    }
+    guard foreground() else {
+        problems.append("The packaged app was not frontmost.")
+        return
+    }
+    if !link { send(45, .maskCommand) } // Command-N
+    let deadline = Date().addingTimeInterval(15)
+    var matches: [AXUIElement] = []
+    while Date() < deadline {
+        matches = mainWindow(app).map { tree($0).filter { node in
+            string(node, "AXRole") == role && (name(node) ?? string(node, "AXValue")) == target
+        } } ?? []
+        if !matches.isEmpty { break }
+        pause(0.25)
+    }
+    report["role"] = role
+    report["count"] = matches.count
+    guard matches.count == 1, let box = frame(matches[0]), !box.isEmpty, foreground() else {
+        problems.append("Expected one visible \(role) named \(target).")
+        return
+    }
+    spoken.start()
+    pause(1)
+    CGWarpMouseCursorPosition(CGPoint(x: box.midX, y: box.midY))
+    pause(0.5)
+    _ = spoken.take()
+    send(96, [.maskControl, .maskAlternate, .maskShift], extra: .maskSecondaryFn)
+    pause(link ? 9 : 4)
+    phrases = spoken.take().map { $0.phrase }
+    report["cursor"] = voiceOverCursor()
+    let speech = phrases.joined(separator: " ").lowercased()
+    let words = link ? ["arcforge creates zip files", "pro opens rar", "7z", "view in app store", "link"] : ["more options", "button"]
+    let missing = words.filter { !speech.contains($0) }
+    if !missing.isEmpty { problems.append("Missing from speech: \(missing)") }
+    if speech.components(separatedBy: words[0]).count > 2 {
+        problems.append("The reader repeated the control name.")
+    }
+    spokeRow = problems.isEmpty
+}
+
 main: do {
     try application.run()
     let app = AXUIElementCreateApplication(application.processIdentifier)
     AXUIElementSetMessagingTimeout(app, 0.8)
+    if productCheck {
+        readPackagedControl(app, link: CommandLine.arguments[2] == "--unpacker-link")
+        break main
+    }
     let deadline = Date().addingTimeInterval(20)
     while Date() < deadline && rowLabels(app).count < 2 { pause(0.2) }
     note("archive rows", rowLabels(app))
@@ -1560,7 +1624,7 @@ report["status"] = spokeRow ? "spoken" : "unverified"
 report["problems"] = problems
 let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
 try data.write(to: output)
-print("VoiceOver row speech: \(report["status"]!)")
+print("VoiceOver speech: \(report["status"]!)")
 if !problems.isEmpty {
     fputs(problems.joined(separator: "\n") + "\n", stderr)
     exit(1)
