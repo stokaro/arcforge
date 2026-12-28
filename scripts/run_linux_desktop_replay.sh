@@ -39,13 +39,24 @@ export ARCFORGE_REPLAY_SESSION=$session
 if [[ ${6:-} != inner ]]; then
     mkdir "$output"
     export DISPLAY=:86 LC_ALL=C.UTF-8 LIBGL_ALWAYS_SOFTWARE=1
-    export XDG_RUNTIME_DIR="$output/runtime" XDG_CONFIG_HOME="$output/config"
+    # Speech Dispatcher and PulseAudio add their own socket names. The
+    # artifact directory can already exceed the Unix socket path limit.
+    speech_runtime=
+    if [[ $session == x11 && $driver == check_x11_form_speech.py ]]; then
+        speech_runtime=$(mktemp -d /tmp/af-speech.XXXXXXXX)
+    fi
+    cleanup_display() {
+        if [[ -n ${xvfb:-} ]]; then kill "$xvfb" 2>/dev/null || true; fi
+        if [[ -n $speech_runtime ]]; then rm -rf -- "$speech_runtime"; fi
+    }
+    xvfb=
+    trap cleanup_display EXIT
+    export XDG_RUNTIME_DIR="${speech_runtime:-$output/runtime}" XDG_CONFIG_HOME="$output/config"
     export XDG_DATA_HOME="$output/data" XDG_CACHE_HOME="$output/cache"
     install -d -m 700 "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
     # Keep the XKB layout set below when its client disconnects (-noreset).
     Xvfb "$DISPLAY" -screen 0 "${screen}x24" -dpi 96 -nolisten tcp -noreset > "$output/xvfb.log" 2>&1 &
     xvfb=$!
-    trap 'kill "$xvfb" 2>/dev/null || true' EXIT
     timeout 15 bash -c 'until xdotool getdisplaygeometry >/dev/null 2>&1; do sleep .15; done'
     if [[ -n ${ARCFORGE_REPLAY_KEYMAP:-} ]]; then
         read -r layout variant <<< "$ARCFORGE_REPLAY_KEYMAP"
