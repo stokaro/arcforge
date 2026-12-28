@@ -127,6 +127,10 @@ impl View {
                     Command::Test => Work::TestArchive,
                     Command::Add => Work::AddFiles(UpdateMode::AddReplace),
                     Command::Save => Work::Save,
+                    Command::SaveAs => Work::SaveAs,
+                    Command::Undo => Work::Undo,
+                    Command::Redo => Work::Redo,
+                    Command::Forward => Work::GoForward,
                     Command::Delete => Work::DeleteSelected,
                     Command::Rename => Work::RenameSelected,
                     Command::Settings => Work::OpenSettings,
@@ -391,6 +395,10 @@ impl Controller for Document {
     }
 
     fn report_error(&mut self, message: &str) {
+        // A failed control update can interrupt the frame before WinUI
+        // takes the new list or menu. Deliver both again on the next tick.
+        self.state.revision = None;
+        self.state.menu.clear();
         if let Some(workspace) = self.router.borrow_mut().workspace_mut(self.id) {
             workspace.report_window_open_failure(message);
         }

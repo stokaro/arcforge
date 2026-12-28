@@ -18,6 +18,7 @@ use arcforge_form::{Form, FormEvent};
 use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, Win32WindowHandle, WindowHandle,
 };
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
 use xaml_core::{EventRevoker, IInspectable, Interface, Result};
 
 use super::bindings::*;
@@ -36,6 +37,10 @@ pub enum Command {
     Rename,
     Preview,
     Inspector,
+    Undo,
+    Redo,
+    SaveAs,
+    Forward,
     Back,
     Settings,
     Activity,
@@ -203,7 +208,10 @@ pub(super) fn launch() -> Result<()> {
 }
 
 fn part<T: Interface>(root: &IFrameworkElement, name: &str) -> Result<T> {
-    root.FindName(name)?.cast()
+    let control = root.FindName(name).inspect_err(|_| {
+        eprintln!("arcforge: WinUI: could not find {name}");
+    })?;
+    control.cast()
 }
 
 #[derive(Default)]
@@ -324,7 +332,49 @@ const BUTTONS: [(&str, Command); 17] = [
     ("ByDate", Command::SortModified),
 ];
 
+// Keep a single More button. The same commands are always in its menus,
+// even if there is only room for a few primary icons beside Extract.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Strip {
+    labels: bool,
+    icons: usize,
+}
+
+impl Strip {
+    fn at(width: f64) -> Self {
+        Self {
+            labels: width >= 820.,
+            icons: ((width - 32.).max(0.) / 52.) as usize,
+        }
+    }
+
+    fn shows(self, action: Command) -> bool {
+        let rank = match action {
+            Command::Open => 1,
+            Command::New => 2,
+            Command::Add => 3,
+            Command::Inspector => 4,
+            Command::Preview => 5,
+            Command::Test => 6,
+            Command::Save => 7,
+            Command::Delete => 8,
+            _ => return true,
+        };
+        self.icons >= rank
+    }
+}
+
+fn modifiers() -> (bool, bool, bool) {
+    // SAFETY: These virtual key codes are valid. GetKeyState reads the
+    // current thread's keyboard state without borrowing any memory.
+    let [ctrl, alt, shift] =
+        [VK_CONTROL, VK_MENU, VK_SHIFT].map(|key| unsafe { GetKeyState(i32::from(key)) < 0 });
+    (ctrl, alt, shift)
+}
+
 struct Session {
+    buttons: Vec<(Command, IControl)>,
+    strip: Option<Strip>,
     events: Vec<EventRevoker>,
     menu_events: Vec<EventRevoker>,
     chosen: Rc<Cell<Option<usize>>>,
@@ -387,6 +437,8 @@ impl Session {
             row_menu: row_menu::RowMenu::default(),
             appearance: None,
             controller,
+            buttons: Vec::new(),
+            strip: None,
             timer,
             input: Rc::default(),
             events: Vec::new(),
@@ -452,7 +504,11 @@ impl Session {
         })?);
         for (name, action) in BUTTONS {
             let input = local();
-            events.push(part::<IButtonBase>(shell, name)?.Click(move |_, _| {
+            // FindName stops seeing controls after the bar moves them
+            // outside the window's name scope during arrangement.
+            let button: IButtonBase = part(shell, name)?;
+            self.buttons.push((action, button.cast()?));
+            events.push(button.Click(move |_, _| {
                 if let Some(input) = input.get() {
                     input.send(Action::Invoke(action));
                 }
@@ -460,6 +516,45 @@ impl Session {
         }
         let input = local();
         let search = part::<IAutoSuggestBox>(shell, "Search")?;
+        let keys = Local::new((Rc::clone(&self.input), search.cast::<IUIElement>()?));
+        events.push(shell.cast::<IUIElement>()?.PreviewKeyDown(move |_, args| {
+            if let Some(args) = args.as_ref()
+                && let Some((input, field)) = keys.get()
+                && !input.preferences.get()
+                && input.editing.get().is_none()
+            {
+                match (args.Key(), modifiers()) {
+                    (Ok(VirtualKey::F), (true, false, false)) => {
+                        let _ = field.Focus(FocusState::Keyboard);
+                    }
+                    (Ok(VirtualKey::S), (true, false, true)) => {
+                        input.send(Action::Invoke(Command::SaveAs))
+                    }
+                    (Ok(VirtualKey::Left), (false, true, false)) => {
+                        input.send(Action::Invoke(Command::Back))
+                    }
+                    (Ok(VirtualKey::Right), (false, true, false)) => {
+                        input.send(Action::Invoke(Command::Forward))
+                    }
+                    _ => return,
+                }
+                let _ = args.SetHandled(true);
+            }
+        })?);
+        let reset = Local::new((search.clone(), part::<IUIElement>(shell, "Entries")?));
+        events.push(
+            search
+                .cast::<IUIElement>()?
+                .PreviewKeyDown(move |_, args| {
+                    if let (Some(args), Some((field, list))) = (args.as_ref(), reset.get())
+                        && args.Key() == Ok(VirtualKey::Escape)
+                    {
+                        let _ = field.SetText("");
+                        let _ = list.Focus(FocusState::Keyboard);
+                        let _ = args.SetHandled(true);
+                    }
+                })?,
+        );
         events.push(search.TextChanged(move |sender, _| {
             if let Some(input) = input.get()
                 && let Some(sender) = sender.as_ref()
@@ -548,8 +643,14 @@ impl Session {
                     Ok(VirtualKey::Enter) => {
                         let _ = input.activate(list);
                     }
-                    Ok(VirtualKey::Space) if preview::no_modifiers() => {
+                    Ok(VirtualKey::Space) if modifiers() == (false, false, false) => {
                         input.send(Action::Invoke(Command::Preview))
+                    }
+                    Ok(VirtualKey::Z) if modifiers() == (true, false, false) => {
+                        input.send(Action::Invoke(Command::Undo))
+                    }
+                    Ok(VirtualKey::Y) if modifiers() == (true, false, false) => {
+                        input.send(Action::Invoke(Command::Redo))
                     }
                     Ok(VirtualKey::F2) => input.send(Action::Invoke(Command::Rename)),
                     Ok(VirtualKey::Delete) => input.send(Action::Invoke(Command::Delete)),
@@ -660,6 +761,36 @@ impl Session {
         Ok(())
     }
 
+    fn update_strip(&mut self) -> Result<()> {
+        let bar: IFrameworkElement = part(&self.shell, "Commands")?;
+        let width = bar.ActualWidth()?;
+        if width <= 0. {
+            return Ok(());
+        }
+        let strip = Strip::at(width);
+        if self.strip != Some(strip) {
+            bar.cast::<ICommandBar>()?
+                .SetDefaultLabelPosition(if strip.labels {
+                    CommandBarDefaultLabelPosition::Right
+                } else {
+                    CommandBarDefaultLabelPosition::Collapsed
+                })?;
+            for (action, control) in &self.buttons {
+                if control.cast::<IAppBarButton>().is_ok() {
+                    control
+                        .cast::<IUIElement>()?
+                        .SetVisibility(if strip.shows(*action) {
+                            Visibility::Visible
+                        } else {
+                            Visibility::Collapsed
+                        })?;
+                }
+            }
+            self.strip = Some(strip);
+        }
+        Ok(())
+    }
+
     fn update_inspector(&mut self, model: Option<Inspector>) -> Result<()> {
         let grid: IFrameworkElement = part(&self.shell, "DetailsPane")?;
         let width = grid.ActualWidth()?;
@@ -746,9 +877,8 @@ impl Session {
         let settings = state.settings.is_some();
         let switching = self.input.preferences.replace(settings) != settings;
         if self.enabled != state.enabled || self.show_document.is_none() || switching {
-            for (name, action) in BUTTONS {
-                part::<IControl>(&self.shell, name)?
-                    .SetIsEnabled(state.enabled.contains(&action))?;
+            for (action, control) in &self.buttons {
+                control.SetIsEnabled(state.enabled.contains(action))?;
             }
             part::<ITitleBar>(&self.shell, "WindowTitle")?
                 .SetIsBackButtonEnabled(settings || state.enabled.contains(&Command::Back))?;
@@ -821,8 +951,11 @@ impl Session {
             }
             self.show_document = Some(show);
         }
-        if show && !settings {
-            self.update_inspector(state.inspector)?;
+        if !settings {
+            self.update_strip()?;
+            if show {
+                self.update_inspector(state.inspector)?;
+            }
         }
         self.input.syncing.set(true);
         self.update_name(state.rename)?;
@@ -842,6 +975,22 @@ fn supports_runtime(build: Option<u32>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn primary_commands_fit_the_space_left_of_the_single_more_button() {
+        use super::{Command, Strip};
+        let usual = Strip::at(520.);
+        assert!(!usual.labels);
+        assert!(usual.shows(Command::Delete));
+        let short = Strip::at(190.);
+        assert!(short.shows(Command::Add));
+        assert!(!short.shows(Command::Preview));
+        assert!(Strip::at(920.).labels);
+        let shell = include_str!("desktop/shell.xaml");
+        assert!(shell.contains(r#"OverflowButtonVisibility="Collapsed""#));
+        assert!(shell.contains(r#"IsDynamicOverflowEnabled="False""#));
+        assert_eq!(shell.matches(r#"x:Name="More""#).count(), 1);
+    }
+
     #[test]
     fn only_known_builds_with_registration_free_activation_use_the_bundled_runtime() {
         for build in [None, Some(17763), Some(18361)] {

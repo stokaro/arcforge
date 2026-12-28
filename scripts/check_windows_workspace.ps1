@@ -87,7 +87,23 @@ try {
     if (-not (Find-Named $window 'More commands') -or (Find-Named $window 'File')) {
         throw 'Expected an overflow button and no title menu headings.'
     }
+    $more = @($details.names | Where-Object { $_ -in @('More commands', 'See more', 'More options') })
+    if ($more.Count -ne 1 -or $more[0] -ne 'More commands') { throw "Expected one overflow button, saw $more." }
     Save-Window $window '01-archive'
+    Send-Chord $app.Id 'Ctrl+F'
+    $null = Wait-For 'keyboard focus in the search box' {
+        $focus = Get-Focused $app.Id
+        $focus -and $focus.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit
+    }
+    [ArcForgeDesktop]::TypeText($app.Id, 'Survey')
+    $null = Wait-For 'only the matching row' {
+        (Find-NamesContaining $window 'Survey.csv,') -and -not (Find-NamesContaining $window 'Agenda.txt,')
+    }
+    Send-Chord $app.Id 'Escape'
+    $null = Wait-For 'the unfiltered list after Escape' {
+        (Find-NamesContaining $window 'Agenda.txt,') -and (Find-NamesContaining $window 'Survey.csv,')
+    }
+    $details['search'] = $true
     Click-Control $window 'More commands'
     $null = Wait-For 'the File submenu in More commands' { Find-Named $window 'File' }
     Save-Window $window '02-more'

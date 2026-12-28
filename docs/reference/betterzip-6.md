@@ -1053,13 +1053,23 @@ Narrator, contrast themes and live DPI changes remain separate checks.
 | --- | --- |
 | Open, New | Home, command bar, Ctrl+O and Ctrl+N |
 | Extract, Add, Test, Save, Delete | Command bar with availability from the active document |
-| Sort, browse and find | Column buttons, list activation, Back and title search |
+| Sort, browse and find | Column buttons, list activation, Alt+Left and Alt+Right for history, Ctrl+F for title search and Escape to clear it |
+| Inspector | Ctrl+I or the command bar. A right pane shares space with the list when at least 850 effective pixels are available. In a narrower window it opens over the list on request. |
+| Preview | Space or the Inspector opens a separate window. Escape returns to the list. The background worker prepares the image or text. The display caps a text run at 64 KiB of UTF-8 and a hex view at 4 KiB of input. |
+| Save As, Undo and Redo | Ctrl+Shift+S, Ctrl+Z and Ctrl+Y. Text fields keep their own undo history. |
 | Rename | F2 or the row menu. The native text field replaces the column headings while editing so the selected row stays visible. Enter or leaving the field stages the name. Escape cancels. |
 | Other File, Edit, View, Archive, Go and Help commands | More commands (F10), grouped by the shared command inventory |
 | Settings and Activity | Navigation pane |
 | Save or discard changes | ContentDialog in the archive window |
 | Choose files, folders and destinations | Windows Shell panels |
 | Detailed alerts and secondary forms | Win32 until their full controls and keyboard behavior have WinUI equivalents |
+
+Keep one More commands button. When the primary commands have less than
+820 effective pixels, hide their labels. At smaller sizes remove trailing
+icons in order, leaving the commands in the menu. This avoids two adjacent
+ellipsis buttons with different command sets. The application manifest
+requests Per-Monitor V2 before the first window opens so WinUI and secondary
+dialogs can use the scale of their own display.
 
 The [runtime manifest](../../release/windows/winui.json) pins SDK 2.7.2.
 The two portable staging runs each produced 27 runtime files and two notices,

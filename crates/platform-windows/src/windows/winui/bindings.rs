@@ -9591,7 +9591,13 @@ impl VirtualKey {
     pub const Enter: Self = Self(13);
     pub const Escape: Self = Self(27);
     pub const Space: Self = Self(32);
+    pub const Left: Self = Self(37);
+    pub const Right: Self = Self(39);
     pub const Delete: Self = Self(46);
+    pub const F: Self = Self(70);
+    pub const S: Self = Self(83);
+    pub const Y: Self = Self(89);
+    pub const Z: Self = Self(90);
     pub const F2: Self = Self(113);
     pub const F10: Self = Self(121);
 }

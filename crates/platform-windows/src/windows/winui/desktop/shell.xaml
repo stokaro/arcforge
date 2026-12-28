@@ -46,7 +46,7 @@
                     </StackPanel>
                 </Button>
                 <CommandBar x:Name="Commands" Grid.Column="1" HorizontalAlignment="Stretch" Background="Transparent"
-                            DefaultLabelPosition="Right" IsDynamicOverflowEnabled="True">
+                            DefaultLabelPosition="Collapsed" IsDynamicOverflowEnabled="False" OverflowButtonVisibility="Collapsed">
                     <AppBarButton x:Name="Open" Label="Open" Icon="OpenFile" AccessKey="O">
                         <AppBarButton.KeyboardAccelerators>
                             <KeyboardAccelerator Key="O" Modifiers="Control"/>

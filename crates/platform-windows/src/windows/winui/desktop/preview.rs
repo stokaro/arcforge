@@ -5,7 +5,6 @@ use super::{Action, Input, Local, part};
 use crate::winui::bindings::*;
 use std::rc::Rc;
 use std::sync::Arc;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
 use xaml_core::{EventRevoker, Interface, Result};
 
 pub struct Bitmap {
@@ -19,14 +18,6 @@ pub struct Preview {
     pub status: String,
     pub text: Option<String>,
     pub bitmap: Option<Arc<Bitmap>>,
-}
-
-pub(super) fn no_modifiers() -> bool {
-    [VK_CONTROL, VK_MENU, VK_SHIFT].into_iter().all(|key| {
-        // SAFETY: GetKeyState reads the current thread's keyboard state
-        // for a valid virtual key. It borrows no memory.
-        unsafe { GetKeyState(i32::from(key)) >= 0 }
-    })
 }
 
 pub(super) struct Viewer {

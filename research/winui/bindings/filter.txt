@@ -128,7 +128,7 @@ Microsoft::UI::Xaml::Controls::IExpander::{get_IsExpanded, put_IsExpanded, add_E
 Windows::Foundation::PropertyValue::CreateInt32
 Windows::Foundation::IPropertyValue::{GetInt32, GetString}
 Windows::Foundation::TimeSpan
-Windows::System::VirtualKey::{Enter, Space, Back, Escape, Delete, F2, F10}
+Windows::System::VirtualKey::{Enter, Space, Back, Escape, Delete, F2, F10, F, S, Z, Y, Left, Right}
 Windows::Graphics::SizeInt32
 
 // In-window Settings.

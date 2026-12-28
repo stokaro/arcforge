@@ -345,6 +345,12 @@ fn manifest(classes: &BTreeMap<String, Vec<String>>) -> String {
 <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
 </application>
 </compatibility>
+<asmv3:application>
+<asmv3:windowsSettings>
+<dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+<dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>
+</asmv3:windowsSettings>
+</asmv3:application>
 "#,
     );
     for (library, classes) in classes {
@@ -506,6 +512,17 @@ mod tests {
             ] {
                 assert!(!name.contains(part), "{name}");
             }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_windows_shell_opts_into_per_monitor_v2_before_creating_a_window() -> Result<()> {
+        let text = fs::read_to_string(root().join(MANIFEST))?;
+        for xml in [manifest(&BTreeMap::new()), text] {
+            assert!(xml.contains(
+                r#"<dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>"#
+            ));
         }
         Ok(())
     }

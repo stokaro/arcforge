@@ -9,6 +9,12 @@ on:
       - release/windows/winui.json
       - research/winui/bindings/**
       - scripts/check_windows_workspace.ps1
+      - scripts/check_windows_references.ps1
+      - scripts/check_windows_monitor_moves.ps1
+      - scripts/check_windows_narrator_reading.ps1
+      - scripts/windows_desktop_input.ps1
+      - scripts/add_windows_virtual_display.ps1
+      - scripts/set_windows_display_pair.ps1
       - xtask/src/winui.rs
       - .github/workflows/windows-workspace.yml
   workflow_dispatch:
@@ -48,6 +54,7 @@ jobs:
         with:
           key: workspace-${{ matrix.target }}
       - name: Build the desktop and stage the same runtime as the installer
+        id: build
         run: |
           cargo +1.100.1 build --locked -p arcforge --target $env:TARGET
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -57,6 +64,23 @@ jobs:
       - name: Exercise the application with UI Automation
         run: |
           ./scripts/check_windows_workspace.ps1 "$env:RUNNER_TEMP/package/arcforge.exe" "$env:RUNNER_TEMP/workspace"
+      - name: Compare blank Paint and Notepad windows on Windows 11
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.runner == 'windows-11-arm' }}
+        run: ./scripts/check_windows_references.ps1 "$env:RUNNER_TEMP/workspace/references"
+      - name: Listen to the selected row and short form with Narrator
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: ./scripts/check_windows_narrator_reading.ps1 "$env:RUNNER_TEMP/package/arcforge.exe" "$env:RUNNER_TEMP/workspace/narrator" -WinUI
+      - name: Arrange a second display on the disposable hosted desktop
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        id: displays
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ./scripts/add_windows_virtual_display.ps1 -Report "$env:RUNNER_TEMP/workspace/virtual-display.json"
+          ./scripts/set_windows_display_pair.ps1 -Report "$env:RUNNER_TEMP/workspace/monitors.json"
+      - name: Exercise More commands at 100%, 150% and back at 100%
+        if: ${{ !cancelled() && steps.displays.outcome == 'success' }}
+        run: ./scripts/check_windows_monitor_moves.ps1 "$env:RUNNER_TEMP/package/arcforge.exe" "$env:RUNNER_TEMP/workspace/monitor-moves" -WinUI
       - name: Keep the window captures and test diagnostics
         if: always() && !cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
@@ -66,4 +90,10 @@ jobs:
             ${{ runner.temp }}/workspace/*.png
             ${{ runner.temp }}/workspace/*.log
             ${{ runner.temp }}/workspace/*.json
+            ${{ runner.temp }}/workspace/references/*.png
+            ${{ runner.temp }}/workspace/references/*.json
+            ${{ runner.temp }}/workspace/narrator/*.png
+            ${{ runner.temp }}/workspace/narrator/narrator.json
+            ${{ runner.temp }}/workspace/monitor-moves/*.png
+            ${{ runner.temp }}/workspace/monitor-moves/replay.json
           retention-days: 7

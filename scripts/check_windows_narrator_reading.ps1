@@ -6,7 +6,8 @@
 # Automation as the record of what Narrator spoke.
 param(
     [Parameter(Mandatory)][string]$Application,
-    [Parameter(Mandatory)][string]$Output
+    [Parameter(Mandatory)][string]$Output,
+    [switch]$WinUI
 )
 
 . "$PSScriptRoot/windows_desktop_input.ps1"
@@ -164,6 +165,55 @@ try {
     # Narrator consumes Narrator+T. If it did not, T reaches ArcForge.
     $report.after_title_command = [ordered]@{ title = [ArcForgeDesktop]::Title($workspace)
         focused = Describe-Element (Get-Focused $app.Id) }
+
+    if ($WinUI) {
+        # The WinUI list is a ListView. Its first row takes focus on
+        # entry. Move down and back to select it with the keyboard.
+        $report.stage = 'read the WinUI row'
+        $report.entry = Move-FocusToList $app.Id 'archive' -BeforeKey { Clear-NarratorWindows }
+        Press 'End'
+        Start-Sleep -Milliseconds 800
+        Press 'Home'
+        $null = Wait-For 'the first archive row selected' { Test-Selected $workspace $rowName }
+        Press 'Insert+Tab'
+        Start-Sleep -Milliseconds 3500
+        [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output 'row.png'))
+        $report.stage = 'read the archive name in the short form'
+        Press 'Ctrl+N'
+        $form = Wait-For 'the short form under Narrator' {
+            $handle = [ArcForgeDesktop]::GetForegroundWindow()
+            if ($handle -ne $workspace -and [ArcForgeDesktop]::ProcessOf($handle) -eq $app.Id -and
+                (Find-Named $handle 'More options')) { $handle }
+        }
+        $script:target = $form
+        $name = Wait-For 'keyboard focus on the prefilled name' {
+            $value = Get-ElementValue (Get-Focused $app.Id)
+            if ($value -like '*.zip') { $value }
+        }
+        $report.expected.archive_name = $name
+        Press 'Insert+Tab'
+        Start-Sleep -Milliseconds 3000
+        [void][ArcForgeDesktop]::Capture($form, $app.Id, (Join-Path $Output 'short.png'))
+        $report.stage = 'read More options'
+        $report.options = Move-FocusTo $app.Id @('More options') -BeforeKey { Clear-NarratorWindows }
+        Press 'Insert+Tab'
+        Start-Sleep -Milliseconds 2000
+        Press 'Insert+Alt+X'
+        $report.recap = Read-Recap
+        $said = ($report.recap.text -join "`n")
+        $report.heard = [ordered]@{
+            entry = $said.Contains($rowName, [StringComparison]::OrdinalIgnoreCase)
+            name = $said.Contains($name, [StringComparison]::OrdinalIgnoreCase)
+            options = $said -match 'More options'
+        }
+        if (-not $report.recap.recap_window) { throw 'No Narrator Speech recap window appeared.' }
+        if (-not ($report.heard.entry -and $report.heard.name -and $report.heard.options)) {
+            throw 'The recap did not include the row, archive name and More options.'
+        }
+        if ((Get-FileHash -LiteralPath $fixture).Hash -cne $originalHash) { throw 'The source ZIP changed.' }
+        $report.status = 'passed'
+        return
+    }
 
     $report.stage = 'focus the archive row'
     Press 'Down'
