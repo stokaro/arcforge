@@ -886,6 +886,20 @@ public static class ArcForgeNativeFocus
         [MarshalAs(UnmanagedType.IDispatch)] out object accessible);
     [DllImport("oleacc.dll", CharSet = CharSet.Unicode)] static extern uint GetRoleTextW(uint role, StringBuilder text, uint size);
 
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+
+    public static string DescribeDrag(IntPtr window)
+    {
+        string state = "primary down=" + (GetAsyncKeyState(1) < 0);
+        uint thread = GetWindowThreadProcessId(window, out uint process);
+        var info = new GuiThreadInfo { Size = Marshal.SizeOf<GuiThreadInfo>() };
+        if (thread == 0 || !GetGUIThreadInfo(thread, ref info)) return state + ", thread unavailable";
+        if (info.Capture == IntPtr.Zero) return state + ", no capture";
+        if (GetWindowThreadProcessId(info.Capture, out uint owner) != thread || owner != process)
+            return state + ", capture on another thread";
+        return state + ", capture=" + ClassOf(info.Capture) + ", visible=" + IsWindowVisible(info.Capture);
+    }
+
     static object Read(object accessible, string property, params object[] child)
     {
         try { return accessible.GetType().InvokeMember(property, BindingFlags.GetProperty, null, accessible, child); }

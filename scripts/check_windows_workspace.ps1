@@ -51,6 +51,7 @@ $launch = @{
     PassThru = $true
 }
 if ($Scene -ne 'Start') { $launch.ArgumentList = '"' + $zip + '"' }
+$completed = $false
 $app = Start-Process @launch
 $window = [IntPtr]::Zero
 
@@ -138,6 +139,7 @@ try {
         }
         if (-not $forward.WaitForExit(5000) -or $forward.ExitCode -ne 0) { throw 'The second launch did not forward.' }
         if ((Get-FileHash $zip).Hash -ne $original) { throw 'The original ZIP changed.' }
+        $completed = $true
         return
     }
     if ($Scene -eq 'Start') {
@@ -236,6 +238,7 @@ try {
             $details['contrastAfter'] = [ArcForgeDesktop]::HighContrastOn()
             $details | ConvertTo-Json -Depth 4 | Set-Content "$Output/workspace.json"
         }
+        $completed = $true
         return
     }
     if ($Scene -eq 'Menu') {
@@ -506,10 +509,13 @@ try {
                 try {
                     Start-Sleep -Milliseconds 950
                     if (Test-Path -LiteralPath $file) { throw 'Hover wrote the entry to the destination.' }
+                    Write-Host "Before release (cancel=$cancel) $([ArcForgeNativeFocus]::DescribeDrag($window))"
                     if ($cancel) { Send-Chord $app.Id 'Escape' }
                 } finally { [ArcForgeDesktop]::Button(0x0004) }
+                Start-Sleep -Milliseconds 250
+                Write-Host "After release (cancel=$cancel) $([ArcForgeNativeFocus]::DescribeDrag($window))"
                 if ($cancel) {
-                    Start-Sleep -Milliseconds 650
+                    Start-Sleep -Milliseconds 400
                     if (Test-Path -LiteralPath $file) { throw 'Cancel published a file.' }
                 }
             }
@@ -718,12 +724,18 @@ try {
     $details['passed'] = $true
     $details['status'] = 'passed'
     $details | ConvertTo-Json -Depth 4 | Set-Content "$Output/workspace.json"
+    $completed = $true
 } finally {
     if (-not $app.HasExited) {
         try {
             [ArcForgeDesktop]::Describe($app.Id) | Set-Content "$Output/windows.log"
             $active = [ArcForgeDesktop]::GetForegroundWindow()
-            if ([ArcForgeDesktop]::ProcessOf($active) -eq $app.Id) { Save-Window $active 'last-window' }
+            # A completed form can close between the foreground check and
+            # capture. Keep the required scene captures above strict.
+            if (-not $completed -and [ArcForgeDesktop]::ProcessOf($active) -eq $app.Id) {
+                try { Save-Window $active 'last-window' }
+                catch { Write-Warning "Could not capture the failed scene: $_" }
+            }
         } finally {
             $null = $app.CloseMainWindow()
             if (-not $app.WaitForExit(5000)) { $app.Kill() }

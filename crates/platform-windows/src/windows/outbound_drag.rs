@@ -60,6 +60,7 @@ pub use virtual_files::{VirtualContent, VirtualFile};
 
 const START_DRAG: u32 = WM_APP + 29;
 const FINISH_DRAG: u32 = WM_APP + 30;
+const CHECK_DRAG: u32 = WM_APP + 31;
 const PENDING: HRESULT = HRESULT(0x8000000a_u32 as i32);
 
 type Prepare = Box<dyn FnOnce() -> Result<PreparedDrop, String> + Send>;
@@ -184,7 +185,7 @@ struct WindowState {
     live: Cell<bool>,
     active: Cell<bool>,
     took_release: Cell<bool>,
-    release: Cell<Option<crate::DragRelease>>,
+    release: Cell<Option<(usize, crate::DragRelease)>>,
     #[cfg(feature = "native-capture")]
     last_buttons: Cell<Option<(bool, bool, bool)>>,
     pending: RefCell<Option<Job>>,
@@ -377,8 +378,8 @@ unsafe extern "system" fn window_message(
             }
             return 0;
         }
-        windows_sys::Win32::UI::WindowsAndMessaging::WM_TIMER if wparam == reference => {
-            check_release(window, &state);
+        CHECK_DRAG => {
+            check_release(window, &state, wparam);
             return 0;
         }
         FINISH_DRAG => {
@@ -442,6 +443,8 @@ struct Source {
     released: Rc<Cell<Option<Receiver>>>,
     /// The window under the pointer takes a copy, as its last feedback said.
     accepted: Cell<bool>,
+    #[cfg(feature = "native-capture")]
+    last_query: Cell<Option<(bool, bool)>>,
     owner: HWND,
 }
 
@@ -450,6 +453,8 @@ impl Source {
         Self {
             released,
             accepted: Cell::new(false),
+            #[cfg(feature = "native-capture")]
+            last_query: Cell::new(None),
             owner,
         }
     }
@@ -464,6 +469,13 @@ impl IDropSource_Impl for Source_Impl {
     fn QueryContinueDrag(&self, escape: BOOL, keys: MODIFIERKEYS_FLAGS) -> HRESULT {
         use windows_api::Win32::System::SystemServices::MK_LBUTTON;
 
+        #[cfg(feature = "native-capture")]
+        {
+            let keys = (escape.as_bool(), keys.contains(MK_LBUTTON));
+            if self.last_query.replace(Some(keys)) != Some(keys) {
+                eprintln!("archive drop: OLE escape={}, button={}", keys.0, keys.1);
+            }
+        }
         // Once OLE has captured the drag, use the logical button state
         // from the event it is processing. A second asynchronous read can
         // belong to a later gesture and miss the only release callback.
@@ -992,10 +1004,65 @@ impl Transfer {
     }
 }
 
+/// A low-priority WM_TIMER on the WinUI window can go undelivered
+/// throughout DoDragDrop. Send a bounded request to sample the button on
+/// the UI thread instead. The worker has no access to the data object or
+/// the window state. Dropping the sender stops it, including on unwind.
+fn watch_release(owner: HWND, state: &WindowState) -> Option<std::sync::mpsc::Sender<()>> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc::{RecvTimeoutError, channel};
+    use std::time::Duration;
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+    use windows_sys::Win32::UI::Input::Pointer::IsMouseInPointerEnabled;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetWindowThreadProcessId, SMTO_ABORTIFHUNG, SMTO_BLOCK, SMTO_ERRORONEXIT,
+        SendMessageTimeoutW,
+    };
+
+    // SAFETY: Read the input mode and the ID of this window thread.
+    if unsafe { IsMouseInPointerEnabled() } == 0 {
+        return None;
+    }
+    let thread = unsafe { GetCurrentThreadId() };
+    let handle = owner as isize;
+    static NEXT: AtomicUsize = AtomicUsize::new(1);
+    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    let (stop, ended) = channel();
+    std::thread::Builder::new()
+        .name("drag-release".into())
+        .spawn(move || {
+            let owner = handle as HWND;
+            while ended.recv_timeout(Duration::from_millis(50)) == Err(RecvTimeoutError::Timeout) {
+                // SAFETY: A private notification with a sequence number,
+                // no pointers. Reject a destroyed or reused window. The
+                // subclass ignores late calls from a previous gesture.
+                unsafe {
+                    if GetWindowThreadProcessId(owner, null_mut()) != thread {
+                        break;
+                    }
+                    SendMessageTimeoutW(
+                        owner,
+                        CHECK_DRAG,
+                        id,
+                        0,
+                        SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT,
+                        150,
+                        null_mut(),
+                    );
+                }
+            }
+        })
+        .ok()?;
+    state.release.set(Some((id, crate::DragRelease::default())));
+    #[cfg(feature = "native-capture")]
+    state.last_buttons.set(None);
+    Some(stop)
+}
+
 /// WinUI can consume WM_POINTERUP without forwarding WM_LBUTTONUP to
 /// OLE's private tracking window. Only relay the observed release to the
 /// hidden capture on this same UI thread, never to the drop target.
-fn check_release(owner: HWND, state: &WindowState) {
+fn check_release(owner: HWND, state: &WindowState, gesture: usize) {
     use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
     use windows_sys::Win32::System::Threading::GetCurrentThreadId;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetCapture, GetKeyState};
@@ -1003,9 +1070,12 @@ fn check_release(owner: HWND, state: &WindowState) {
         GetWindowThreadProcessId, IsWindowVisible, WM_LBUTTONUP,
     };
 
-    let Some(mut release) = state.release.get() else {
+    let Some((id, mut release)) = state.release.get() else {
         return;
     };
+    if gesture != id || !state.live.get() {
+        return;
+    }
     // SAFETY: GetCapture returns a handle for this thread's input queue.
     // Reject visible windows and any other thread sharing the queue.
     let window = unsafe { GetCapture() };
@@ -1032,7 +1102,7 @@ fn check_release(owner: HWND, state: &WindowState) {
             window.is_null()
         );
     }
-    state.release.set(Some(release));
+    state.release.set(Some((id, release)));
     if relay {
         let mut point = POINT::default();
         // SAFETY: Local storage for both coordinates. Keep the release
@@ -1135,23 +1205,13 @@ fn perform_drag(owner: HWND, job: Job, state: &WindowState) -> Option<Transfer> 
     }
     let source: IDropSource = Source::new(released, owner).into();
     let mut effect = DROPEFFECT_NONE;
-    use windows_sys::Win32::UI::Input::Pointer::IsMouseInPointerEnabled;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
-    let timer_id = std::ptr::from_ref(state) as usize;
-    // SAFETY: The owner and subclass are on this thread. The state lives
-    // through the nested loop. No pointer is dereferenced from WM_TIMER.
-    let timer =
-        unsafe { IsMouseInPointerEnabled() != 0 && SetTimer(owner, timer_id, 50, None) != 0 };
-    if timer {
-        state.release.set(Some(crate::DragRelease::default()));
-    }
+    let watcher = watch_release(owner, state);
+    #[cfg(feature = "native-capture")]
+    eprintln!("archive drop: watching release={}", watcher.is_some());
     // SAFETY: The interfaces live through the modal loop, and effect is writable.
     let outcome = unsafe { DoDragDrop(&data, &source, DROPEFFECT_COPY, &raw mut effect) };
     state.release.set(None);
-    if timer && state.live.get() {
-        // SAFETY: This is the timer installed above on this live window.
-        unsafe { KillTimer(owner, timer_id) };
-    }
+    drop(watcher);
     #[cfg(feature = "native-capture")]
     eprintln!(
         "archive drop: OLE drag returned {outcome:?}, effect {}",
