@@ -251,14 +251,14 @@ impl ArchiveWorkspace {
             end_edits(&context, window, &form, &mut outcome);
             outcome.events.push(FormEvent::Closed);
         }
-        self.finish_drawn(window, outcome, context.viewport_id(), &context);
+        let viewport = context.viewport_id();
+        self.finish_drawn(window, outcome, viewport, &context);
         if !self.form_window_open(window) {
             if let Some(id) = self.forms.settings_return.take() {
                 context.memory_mut(|memory| memory.request_focus(id));
             }
-            context.data_mut(|data| {
-                data.remove::<usize>(shown_page_id(context.viewport_id(), window))
-            });
+            let page = shown_page_id(viewport, window);
+            context.data_mut(|data| data.remove::<usize>(page));
         }
         self.show_drawn_menu(&context);
     }

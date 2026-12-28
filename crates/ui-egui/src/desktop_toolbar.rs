@@ -383,6 +383,24 @@ impl ArchiveWorkspace {
             ToolbarItem::Extract => {
                 let mut entries = desktop_menu::extract(state);
                 if self.windows_workspace {
+                    if self.has_result_scope() {
+                        entries.insert(
+                            1,
+                            super::row_menu::item(
+                                "Extract Results…",
+                                self.can_review_results(),
+                                None,
+                                MenuCommand::ExtractResults,
+                            ),
+                        );
+                    }
+                    if !self.favorite_places.is_empty() {
+                        entries.push(MenuEntry::Submenu {
+                            title: "Extract to".into(),
+                            enabled: self.primary_extraction().enabled || self.inline_extraction(),
+                            entries: self.extraction_places(),
+                        });
+                    }
                     entries.push(desktop_menu::preset_menu(
                         "Extract with Preset",
                         &state.extract_presets,

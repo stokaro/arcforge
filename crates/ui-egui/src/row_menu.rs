@@ -173,6 +173,9 @@ pub(super) fn encoding_entries(
 pub enum MenuCommand {
     Workspace(WorkspaceCommand),
     RecentArchive(super::RecentArchiveChange),
+    /// Start a review at a Files destination, or retarget an existing draft.
+    ExtractTo(PathBuf),
+    ExtractResults,
     OpenFolder(String),
     OpenItem(EntryId),
     OpenInDefaultApp(EntryId),
@@ -962,6 +965,8 @@ impl ArchiveWorkspace {
         }
         match command {
             MenuCommand::Workspace(command) => self.dispatch_command(command, context),
+            MenuCommand::ExtractTo(path) => self.review_at_place(path),
+            MenuCommand::ExtractResults => self.review_filtered_results(),
             MenuCommand::OpenFolder(path) => self.navigate(Some(path), context),
             MenuCommand::OpenItem(entry) => self.open_file_in(
                 entry,
@@ -1112,6 +1117,14 @@ impl ArchiveWorkspace {
                         Action::RefreshFolder(path.clone()),
                     ),
                 ]);
+                if self.windows_workspace {
+                    entries.push(item(
+                        "Extract to This Folder…",
+                        self.inline_extraction() || self.primary_extraction().enabled,
+                        None,
+                        MenuCommand::ExtractTo(path.clone()),
+                    ));
+                }
                 let saved = self.favorite_places.iter().any(|place| place.path == path);
                 let root = self
                     .filesystem

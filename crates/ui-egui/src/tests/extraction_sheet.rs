@@ -3526,3 +3526,75 @@ fn windows_pane_rechecks_the_plan_when_the_source_or_selection_changes() {
     workspace.close_extraction_sheet();
     assert_eq!(fs::read_dir(parent).unwrap().count(), 0);
 }
+
+#[test]
+fn windows_pane_changing_a_pin_rechecks_the_plan_and_cancel_keeps_both_destinations_empty() {
+    let fixture = archive(&[(b"one.txt", b"one"), (b"two.txt", b"two")]);
+    let first = folder(&fixture);
+    let next = fixture.directory.join("旅行");
+    fs::create_dir(&next).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    workspace.selected_entries.insert(0);
+    workspace.run_menu_command(MenuCommand::ExtractTo(first.clone()), &context);
+    assert_eq!(workspace.extraction.scope, ExtractionScope::Selected);
+    assert!(windows_plan(&mut workspace).contains(&native_path::display(&first.join("one.txt"))));
+    workspace.extraction.expanded = true;
+    workspace.run_menu_command(MenuCommand::ExtractTo(next.clone()), &context);
+    assert!(workspace.extraction.expanded);
+    assert!(workspace.confirmed_selection().is_none());
+    assert!(windows_plan(&mut workspace).contains(&native_path::display(&next.join("one.txt"))));
+    workspace.close_extraction_sheet();
+    assert_eq!(workspace.selected_entries, BTreeSet::from([0]));
+    for root in [&first, &next] {
+        assert_eq!(fs::read_dir(root).unwrap().count(), 0);
+    }
+}
+
+#[test]
+fn windows_pane_review_never_writes_if_the_last_collision_disappears() {
+    let fixture = archive(&[(b"one.txt", b"new")]);
+    let parent = folder(&fixture);
+    let path = parent.join("one.txt");
+    fs::write(&path, "original").unwrap();
+    let mut workspace = open(&fixture);
+    workspace.windows_workspace = true;
+    workspace.present_extraction(ExtractionScope::All, parent, false);
+    let screen = windows_plan(&mut workspace);
+    assert!(screen.contains("Review conflicts"), "{screen}");
+    fs::rename(&path, fixture.directory.join("saved.txt")).unwrap();
+    workspace.submit_extraction_form(&egui::Context::default());
+    finish_job(&mut workspace);
+    assert!(!path.exists());
+    assert!(conflicts(&mut workspace).rows.is_empty());
+    workspace.close_extraction_sheet();
+    assert!(!path.exists());
+}
+
+#[test]
+fn windows_pane_pending_delete_is_reviewable_until_undo() {
+    let fixture = archive(&[(b"keep.txt", b"a"), (b"gone.txt", b"b")]);
+    let before = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    workspace.edit(
+        EditAction::Delete {
+            ids: BTreeSet::from([1]),
+            folders: BTreeSet::new(),
+            staged: BTreeSet::new(),
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+    let screen = frame(&mut workspace);
+    assert!(
+        screen.contains("1 pending change") && screen.contains("Review deletions (1)"),
+        "{screen}"
+    );
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+    assert!(!frame(&mut workspace).contains("Review deletions"));
+    assert_eq!(fs::read(&fixture.path).unwrap(), before);
+}

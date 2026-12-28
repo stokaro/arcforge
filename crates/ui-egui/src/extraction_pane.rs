@@ -117,6 +117,7 @@ struct Plan {
     selection: ExtractionSelection,
     paths: Vec<String>,
     files: usize,
+    folders: usize,
     bytes: u64,
     conflicts: u64,
     warnings: Vec<String>,
@@ -143,6 +144,7 @@ fn calculate(
     let mut existing = HashMap::new();
     let mut paths = Vec::with_capacity(entries.len());
     let mut files = 0;
+    let mut folders = 0;
     for item in &preview.items {
         if let Some(id) = item.entry_id {
             existing.insert(id, item);
@@ -153,9 +155,12 @@ fn calculate(
     for entry in entries {
         jobs::check_cancel(cancel)?;
         let action = existing.remove(&entry.entry_id).map(|row| &row.action);
-        if entry.kind != EntryKind::Directory && !matches!(action, Some(OutputAction::Skip { .. }))
-        {
-            files += 1;
+        if !matches!(action, Some(OutputAction::Skip { .. })) {
+            if entry.kind == EntryKind::Directory {
+                folders += 1;
+            } else {
+                files += 1;
+            }
         }
         paths.push(describe(&target.path, &entry.path, action));
     }
@@ -174,6 +179,7 @@ fn calculate(
         selection: filtered,
         paths,
         files,
+        folders,
         bytes: preview.total_bytes,
         conflicts: preview.blocked,
         warnings,
@@ -306,6 +312,72 @@ impl ArchiveWorkspace {
             && !self.extraction.background_review
     }
 
+    pub(super) fn has_result_scope(&self) -> bool {
+        !self.query.is_empty()
+            || !self.applied_query.is_empty()
+            || self.folder.is_some()
+            || self.applied_folder.is_some()
+            || self.show_changes
+            || self.applied_show_changes
+    }
+
+    pub(super) fn can_review_results(&self) -> bool {
+        self.has_result_scope()
+            && self.toolbar_state().can_extract_all
+            && !self.rows.is_empty()
+            && self.query == self.applied_query
+            && self.folder == self.applied_folder
+            && self.show_changes == self.applied_show_changes
+    }
+
+    pub(super) fn review_filtered_results(&mut self) {
+        if self.windows_workspace && self.can_review_results() {
+            self.open_extraction(ExtractionScope::Results);
+        }
+    }
+
+    pub(super) fn extraction_places(&self) -> Vec<super::MenuEntry> {
+        self.favorite_places
+            .iter()
+            .map(|place| {
+                let path = native_path::display(&place.path);
+                let name = if place.label.is_empty() {
+                    path
+                } else {
+                    format!("{} · {path}", place.label)
+                };
+                super::row_menu::named_item(
+                    &name,
+                    true,
+                    None,
+                    super::MenuCommand::ExtractTo(place.path.clone()),
+                )
+            })
+            .collect()
+    }
+
+    pub(super) fn review_at_place(&mut self, path: PathBuf) {
+        if !self.windows_workspace || self.native_picker_pending() || self.password_pending() {
+            return;
+        }
+        if self.inline_extraction() {
+            if self.extraction.metadata_review.is_none() {
+                self.present_extraction(self.extraction.scope, path, true);
+            }
+            return;
+        }
+        let primary = self.primary_extraction();
+        if !primary.enabled || !self.can_open_extraction(primary.choice) || self.extraction.open {
+            return;
+        }
+        let Ok(preset) = self.extraction_preset(None) else {
+            return;
+        };
+        self.preset_left_out = None;
+        self.next_extraction_preset = preset;
+        self.present_extraction(primary.choice, path, false);
+    }
+
     pub(super) fn primary_extraction(&self) -> Primary {
         let state = self.toolbar_state();
         let count = self.archive_selection_count();
@@ -330,21 +402,11 @@ impl ArchiveWorkspace {
                     && count != 0
                     && self.query == self.applied_query,
             }
-        } else if !self.query.is_empty()
-            || !self.applied_query.is_empty()
-            || self.folder.is_some()
-            || self.applied_folder.is_some()
-            || self.show_changes
-            || self.applied_show_changes
-        {
+        } else if self.has_result_scope() {
             Primary {
                 label: "Extract results".into(),
                 choice: ExtractionScope::Results,
-                enabled: state.can_extract_all
-                    && !self.rows.is_empty()
-                    && self.query == self.applied_query
-                    && self.folder == self.applied_folder
-                    && self.show_changes == self.applied_show_changes,
+                enabled: self.can_review_results(),
             }
         } else {
             Primary {
@@ -481,6 +543,12 @@ impl ArchiveWorkspace {
                         .on_hover_text(&full);
                     ui.horizontal_wrapped(|ui| {
                         browse = ui.button("Browse…").clicked();
+                        if !self.favorite_places.is_empty() {
+                            let places = ui.button("Pinned…");
+                            if places.clicked() {
+                                self.open_choice_menu(self.extraction_places(), &places);
+                            }
+                        }
                         if ui.button("Copy path").clicked() {
                             ui.ctx().copy_text(full);
                         }
@@ -610,6 +678,12 @@ impl ArchiveWorkspace {
                                 counted(plan.files as u64, "file", "files"),
                                 format_bytes(plan.bytes)
                             ));
+                            if plan.folders != 0 {
+                                ui.label(counted(plan.folders as u64, "folder", "folders"));
+                            }
+                            if plan.paths.is_empty() {
+                                ui.label("The current layout and filters produce no output.");
+                            }
                             if plan.conflicts != 0 {
                                 ui.label(counted(plan.conflicts, "conflict", "conflicts"));
                                 action = "Review conflicts…";

@@ -29,7 +29,11 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
         $bounds = $control.Current.BoundingRectangle
         [ArcForgeDesktop]::ClickAt($window, ($bounds.Left + $bounds.Width / 2), ($bounds.Top + $bounds.Height / 2))
     }
-    foreach ($theme in @('light', 'dark')) {
+    foreach ($theme in @('dark', 'light')) {
+        # The dark run writes real files. Give each run its own empty parent.
+        $scene = (New-Item -ItemType Directory -Path (Join-Path $fixture "$theme-input")).FullName
+        $archive = Join-Path $scene 'Field notes.zip'
+        Copy-Item -LiteralPath (Join-Path $fixture 'Field notes.zip') -Destination $archive
         $portable = (New-Item -ItemType Directory -Path (Join-Path $fixture $theme)).FullName
         @{ appearance = $theme; window = @{ width = 1100; height = 700 } } |
             ConvertTo-Json | Set-Content -LiteralPath (Join-Path $portable 'settings.json')
@@ -81,8 +85,8 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
             $null = Wait-For 'return to the same selection' {
                 -not (Find-Named $window 'Fewer options') -and (Test-Selected $window 'First light.png')
             }
-            if ((Test-Path (Join-Path $fixture 'Illustrations')) -or
-                (Test-Path (Join-Path $fixture 'Field notes-extracted')) -or
+            if ((Test-Path (Join-Path $scene 'Illustrations')) -or
+                (Test-Path (Join-Path $scene 'Field notes-extracted')) -or
                 (Get-FileHash -LiteralPath $archive).Hash -cne $hash) { throw 'Review changed the fixture.' }
             $manifest["$theme-cancel"] = 'unchanged'
             Save-Scene "$theme-cancel"
@@ -127,7 +131,7 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
                         (Find-Named $dialog 'Done')) { $dialog }
                 } 60
                 Save-Scene "$theme-complete"
-                $written = Join-Path $fixture 'Illustrations'
+                $written = Join-Path $scene 'Illustrations'
                 if (@(Get-ChildItem -LiteralPath $written -Recurse -File).Count -ne 3) {
                     throw 'Wrong output count.'
                 }
@@ -147,7 +151,7 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
             }
         } catch {
             $manifest.error = $_.Exception.Message
-            if ($window -ne [IntPtr]::Zero) {
+            if ($window -ne [IntPtr]::Zero -and -not $process.HasExited) {
                 Save-Scene "$theme-failure"
                 $manifest.visible = @(Find-NamesContaining $window '')
             }

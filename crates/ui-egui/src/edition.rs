@@ -183,6 +183,8 @@ impl MenuCommand {
             | Self::ChooseExtractionConflict { .. }
             | Self::ChooseInForm { .. }
             | Self::Files(_)
+            | Self::ExtractTo(_)
+            | Self::ExtractResults
             | Self::RecentArchive(_)
             | Self::AppleDouble(_) => true,
         }

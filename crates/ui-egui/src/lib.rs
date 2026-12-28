@@ -10206,6 +10206,15 @@ impl ArchiveWorkspace {
                     )
                     .truncate(),
                 );
+                if self.windows_workspace && !self.recent_archives.is_empty() {
+                    let button = ui.add_enabled(
+                        self.can_open_archive(),
+                        egui::Button::new("Recent archives…").frame(false),
+                    );
+                    if button.clicked() {
+                        self.open_choice_menu(self.recent_menu(&self.toolbar_state()), &button);
+                    }
+                }
                 ui.add_space(8.0);
                 if let Some(error) = self.filesystem_error.as_deref().or_else(|| {
                     self.filesystem
@@ -10231,6 +10240,7 @@ impl ArchiveWorkspace {
                     });
                 }
                 let heading_end = native_titlebar.then(|| side_pane::next_paint_shape(ui));
+                let mut extract_here = None;
                 let mut row_menu = None;
                 let mut toggle = None;
                 let mut open = None;
@@ -10783,6 +10793,29 @@ impl ArchiveWorkspace {
                                     _ => native_path::display(&row.path),
                                 }
                             };
+                            if self.windows_workspace
+                                && !self.extraction.open
+                                && matches!(row.kind, FavoritesRowKind::Directory { .. })
+                                && let Some(payload) =
+                                    response.dnd_hover_payload::<moving::MovePayload>()
+                                && payload.matches_selection(self)
+                                && self.primary_extraction().enabled
+                                && response.contains_pointer()
+                            {
+                                ui.painter().rect_stroke(
+                                    input_bounds,
+                                    4.,
+                                    ui.visuals().selection.stroke,
+                                    egui::StrokeKind::Inside,
+                                );
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::Copy);
+                                if response
+                                    .dnd_release_payload::<moving::MovePayload>()
+                                    .is_some()
+                                {
+                                    extract_here = Some(row.path.clone());
+                                }
+                            }
                             let (context_click, control_release) =
                                 row_menu::row_context_click(&response);
                             if matches!(
@@ -10841,6 +10874,9 @@ impl ArchiveWorkspace {
                         }
                     },
                 );
+                if let Some(path) = extract_here {
+                    self.review_at_place(path);
+                }
                 if let Some((start, end)) = heading_start.zip(heading_end) {
                     side_pane::raise_files_heading(ui, start, end);
                 }

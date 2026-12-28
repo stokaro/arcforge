@@ -1479,7 +1479,7 @@ impl ArchiveWorkspace {
         submenu(title, enabled, entries)
     }
 
-    fn file_menu(&self, state: &ToolbarState, settings: SettingsMenu) -> Vec<MenuEntry> {
+    pub(super) fn recent_menu(&self, state: &ToolbarState) -> Vec<MenuEntry> {
         let mut recent: Vec<_> = self
             .recent_archives
             .iter()
@@ -1518,6 +1518,11 @@ impl ArchiveWorkspace {
                 ),
             ]);
         }
+        recent
+    }
+
+    fn file_menu(&self, state: &ToolbarState, settings: SettingsMenu) -> Vec<MenuEntry> {
+        let recent = self.recent_menu(state);
         let mut menu = vec![
             action("New Archive…", state.can_open, Command::NewArchive),
             preset_menu(

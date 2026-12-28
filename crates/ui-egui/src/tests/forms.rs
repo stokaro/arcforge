@@ -1462,7 +1462,21 @@ fn windows_pane_settings_uses_the_same_form_and_keeps_the_archive() {
         "{screen}"
     );
     assert!(!screen.contains("kept.txt"));
-    workspace.apply_form_event(SETTINGS, FormEvent::Closed, &context);
+    let escape = egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        egui::vec2(1100., 700.),
+        4,
+        vec![escape],
+    );
+    assert!(!workspace.form_window_open(SETTINGS));
     assert!(workspace.selected_entries.contains(&0));
     assert!(frame(&mut workspace).contains("kept.txt"));
 }
