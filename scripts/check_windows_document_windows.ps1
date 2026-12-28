@@ -273,24 +273,29 @@ try {
     Wait-Dismissed
     $report.steps.Add($report.stage)
 
-    $report.stage = 'Use the title menus with access keys, arrows, Escape, Alt and F10'
+    $report.stage = 'Open File with Alt+F'
     [ArcForgeDesktop]::MovePointer($file[0], $file[1] + 240)
     Send-Chord $app.Id 'Alt+F'
     Wait-Menu 'New window'
+    $report.steps.Add($report.stage)
+    $report.stage = 'Move from File to Edit and back with arrows'
     Send-Chord $app.Id 'Right'
     Wait-Menu 'Undo'
     Send-Chord $app.Id 'Left'
     Wait-Menu 'New window'
     Send-Chord $app.Id 'Escape'
     Wait-Dismissed
-    foreach ($key in @('F10', 'Alt')) {
+    $report.steps.Add($report.stage)
+    foreach ($key in @('F10', 'Alt', 'F10')) {
+        $report.stage = "Use $key then Down to reopen File"
         Send-Chord $app.Id $key
+        $null = Wait-For "$key to focus File" { (Get-Focused $app.Id).Current.Name -eq 'File' } 5
         Send-Chord $app.Id 'Down'
         Wait-Menu 'New window'
         Send-Chord $app.Id 'Escape'
         Wait-Dismissed
+        $report.steps.Add($report.stage)
     }
-    $report.steps.Add($report.stage)
 
     $report.stage = 'Close the last archive and exit cleanly'
     [ArcForgeDesktop]::Close($second)
@@ -305,6 +310,7 @@ try {
 } catch {
     $report.error = $_.Exception.Message
     $report.popups = [ArcForgeDesktop]::Popups($app.Id)
+    $report.failed_at = $_.InvocationInfo.ScriptLineNumber
     $report.windows = [ArcForgeDesktop]::Describe($app.Id)
     $foreground = [ArcForgeDesktop]::GetForegroundWindow()
     if ($foreground -ne [IntPtr]::Zero -and [ArcForgeDesktop]::ProcessOf($foreground) -eq $app.Id) {

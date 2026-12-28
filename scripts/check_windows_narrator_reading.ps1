@@ -132,6 +132,54 @@ try {
         ForEach-Object { [ArcForgeDesktop]::Describe($_.Id) })
     Clear-NarratorWindows
 
+    if ($env:ARCFORGE_NARRATOR_NEW_ARCHIVE -eq '1') {
+        # Start from an Explorer selection. Use the actual focused edit and
+        # Narrator's recap, rather than accepting a control name from UIA.
+        $report.stage = 'open the short form with selected files'
+        $sample = Join-Path $work 'Field notes.txt'
+        Set-Content -LiteralPath $sample -Value 'Public archive fixture'
+        $app = Start-Process -FilePath $Application -ArgumentList ('--compress -- "' + $sample + '"') -PassThru `
+            -RedirectStandardError (Join-Path $Output 'application-stderr.log')
+        $form = Wait-For 'the New archive window with More options' {
+            Clear-NarratorWindows
+            $window = [ArcForgeDesktop]::Find($app.Id, 'New archive', $true)
+            if ($window -ne [IntPtr]::Zero -and (Find-Named $window 'More options')) { $window }
+        } 30
+        $script:target = $form
+        $report.stage = 'read the prefilled name and More options'
+        $name = Wait-For 'focus on the prefilled ZIP name' {
+            Clear-NarratorWindows
+            $value = Get-ElementValue (Get-Focused $app.Id)
+            if ($value -like '*.zip') { $value }
+        }
+        $report.expected = @{ archive_name = $name; button = 'More options' }
+        Press 'Insert+Tab'
+        Start-Sleep -Seconds 3
+        [void][ArcForgeDesktop]::Capture($form, $app.Id, (Join-Path $Output 'short.png'))
+        $report.options = Move-FocusTo $app.Id @('More options') -BeforeKey { Clear-NarratorWindows }
+        Press 'Insert+Tab'
+        Start-Sleep -Seconds 2
+        Press 'Space'
+        $null = Wait-For 'the full New archive form' { Find-Named $form 'Fewer options' }
+        [void][ArcForgeDesktop]::Capture($form, $app.Id, (Join-Path $Output 'full.png'))
+        $report.stage = 'check Narrator speech for the form'
+        Press 'Insert+Alt+X'
+        $report.recap = Read-Recap
+        $said = @($report.recap.text | ForEach-Object { $_ -split '[\r\n]+' })
+        $report.heard = @{
+            name = [bool]@($said | Where-Object {
+                $_.Contains($name, [StringComparison]::OrdinalIgnoreCase) -and $_ -match '\bName, edit\b'
+            }).Count
+            options = [bool]($said -match '\bMore options, button\b')
+        }
+        if (-not ($report.recap.recap_window -and $report.heard.name -and $report.heard.options)) {
+            throw 'Narrator did not read both the archive name edit and More options button.'
+        }
+        if (Test-Path -LiteralPath (Join-Path $work $name)) { throw 'Changing forms created a ZIP.' }
+        $report.status = 'passed'
+        return
+    }
+
     $report.stage = 'open the archive'
     $app = Start-Process -FilePath $Application -ArgumentList ('"' + $fixture + '"') -PassThru `
         -RedirectStandardError (Join-Path $Output 'application-stderr.log')

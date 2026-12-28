@@ -631,16 +631,26 @@ impl ArchiveWorkspace {
                         ui.spacing_mut().item_spacing.x = 2.0 * scale;
                         ui.add_space(6.0 * scale);
                         let selection = ui.visuals().selection;
+                        let inactive = ui.visuals().widgets.inactive.fg_stroke.color;
+                        let tracking = self.caption.active.is_some();
                         let button = |label: &str, active: bool| {
                             let mut text = RichText::new(label).font(font.clone());
                             if active {
                                 text = text.color(selection.stroke.color);
+                            } else if tracking {
+                                text = text.color(inactive);
                             }
                             let button = Button::new(text)
                                 .min_size(vec2(38.0 * scale, height - 8.0 * scale))
                                 .frame_when_inactive(active);
                             if active {
                                 button.fill(selection.bg_fill)
+                            } else if tracking {
+                                // The native menu has the pointer. The last
+                                // egui hover can still be on the old heading.
+                                button
+                                    .fill(egui::Color32::TRANSPARENT)
+                                    .stroke(egui::Stroke::NONE)
                             } else {
                                 button
                             }

@@ -582,11 +582,15 @@ impl ArchiveWorkspace {
         let Some(pending) = self.context_menu.take() else {
             return;
         };
-        if pending.generation != self.generation {
-            return;
-        }
         #[cfg(any(windows, test))]
         if pending.desktop_target.is_some() {
+            // TrackPopupMenuEx can consume the release of the key which
+            // opened it. Otherwise the next Down looks like auto-repeat.
+            context.input_mut(|input| {
+                for key in [egui::Key::ArrowDown, egui::Key::Enter, egui::Key::Space] {
+                    input.keys_down.remove(&key);
+                }
+            });
             context.memory_mut(|memory| {
                 if let Some(id) = memory.focused()
                     && self.menu_headings.contains(&id)
@@ -594,6 +598,12 @@ impl ArchiveWorkspace {
                     memory.surrender_focus(id);
                 }
             });
+        }
+        if pending.generation != self.generation {
+            return;
+        }
+        #[cfg(any(windows, test))]
+        if pending.desktop_target.is_some() {
             pending.restore_keyboard_focus(context);
         }
         if let Some(MenuEntry::Item {

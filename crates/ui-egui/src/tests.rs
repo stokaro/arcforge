@@ -8772,17 +8772,8 @@ fn windows_title_band_keeps_the_menu_title_and_caption_area_separate() {
         .expect("Edit menu from F10 and arrows");
     assert!(edit.anchor.x > request.anchor.x);
     workspace.answer_context_menu(None, &context);
-    render(
-        &mut workspace,
-        980.0,
-        vec![egui::Event::Key {
-            key: egui::Key::ArrowDown,
-            physical_key: None,
-            pressed: false,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-    );
+    // The modal menu took the key-up for Down. A new Down after Alt
+    // must work without the renderer having seen that release.
     render(
         &mut workspace,
         980.0,
