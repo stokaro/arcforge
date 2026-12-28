@@ -198,9 +198,11 @@ impl Controller for Document {
         // The shared command layer uses the context for focus, picker
         // callbacks and close requests. WinUI owns every visible pixel.
         let mut pending = Some(actions);
-        let output = self.context.clone().run_ui(egui::RawInput::default(), |_| {
+        let mut output = self.context.clone().run_ui(egui::RawInput::default(), |_| {
             self.step(owner, pending.take().unwrap_or_default());
         });
+        // There is no egui renderer to consume the font atlas on the first frame.
+        output.textures_delta.clear();
         self.closing |= output.viewport_output.values().any(|out| {
             out.commands
                 .iter()

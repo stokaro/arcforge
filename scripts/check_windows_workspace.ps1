@@ -32,6 +32,7 @@ function Click-Control([IntPtr]$Handle, [string]$Name) {
 }
 try {
     $window = Wait-For 'a WinUI window with the fixture name' {
+        if ($app.HasExited) { throw "ArcForge exited during startup with code $($app.ExitCode)." }
         $handle = [ArcForgeDesktop]::Find($app.Id, 'Field notes.zip - ArcForge', $true)
         if ($handle -ne [IntPtr]::Zero) { $handle }
     } 40
@@ -77,6 +78,7 @@ try {
 } finally {
     if (-not $app.HasExited) {
         try {
+            [ArcForgeDesktop]::Describe($app.Id) | Set-Content "$Output/windows.log"
             $active = [ArcForgeDesktop]::GetForegroundWindow()
             if ([ArcForgeDesktop]::ProcessOf($active) -eq $app.Id) { Save-Window $active 'last-window' }
         } finally {
