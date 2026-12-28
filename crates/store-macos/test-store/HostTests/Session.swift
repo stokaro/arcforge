@@ -54,11 +54,15 @@ final class Session: XCTestCase {
             let date = Date(timeIntervalSinceNow: -(try XCTUnwrap(Double(words[2]))))
             try await session.buyProduct(identifier: words[1], options: [.purchaseDate(date)])
         case "only":
-            let products = session.allTransactions().map { $0.productIdentifier }
-            let expected = Array(words.dropFirst())
-            guard products == expected else {
+            let records = session.allTransactions()
+            let products = records.map { $0.productIdentifier }.sorted()
+            let expected = words.dropFirst().sorted()
+            guard products == expected, records.allSatisfy({
+                $0.state == .purchased && !$0.pendingAskToBuyConfirmation && $0.cancelDate == nil
+            }) else {
+                let states = records.map { "\($0.productIdentifier) state=\($0.state.rawValue) pending=\($0.pendingAskToBuyConfirmation) refunded=\($0.cancelDate != nil)" }
                 throw NSError(domain: "StoreSession", code: 1, userInfo: [
-                    NSLocalizedDescriptionKey: "Expected \(expected), found \(products)"
+                    NSLocalizedDescriptionKey: "Expected purchases \(expected), found \(states)"
                 ])
             }
         case "current":
@@ -108,17 +112,26 @@ final class Session: XCTestCase {
                 try session.approveAskToBuyTransaction(identifier: request.identifier)
             } else {
                 try session.declineAskToBuyTransaction(identifier: request.identifier)
-                // Xcode 27.2 can expose a failed request as a verified,
-                // unrevoked entitlement. The app is closed for this step.
-                // Remove only that failed fixture from the local receipt.
-                if let declined = session.allTransactions().first(where: { $0.identifier == request.identifier }) {
-                    guard declined.state == .failed && declined.productIdentifier == words[1] else {
-                        throw NSError(domain: "StoreSession", code: 4, userInfo: [
-                            NSLocalizedDescriptionKey: "The test store did not decline \(words[1])"
-                        ])
+                // A successful call can precede the change to the test ledger.
+                // Only act on the same product and request. Never remove a
+                // still-pending or purchased transaction to make this pass.
+                var observed = "unknown"
+                for _ in 0..<100 {
+                    guard let record = session.allTransactions().first(where: {
+                        $0.identifier == request.identifier && $0.productIdentifier == words[1]
+                    }) else { return }
+                    if record.state == .failed && !record.pendingAskToBuyConfirmation {
+                        // Xcode 27.2 can expose a failed request as a verified,
+                        // unrevoked entitlement. The app is closed for this step.
+                        try session.deleteTransaction(identifier: record.identifier)
+                        return
                     }
-                    try session.deleteTransaction(identifier: declined.identifier)
+                    observed = "state=\(record.state.rawValue), pending=\(record.pendingAskToBuyConfirmation)"
+                    try await Task.sleep(nanoseconds: 100_000_000)
                 }
+                throw NSError(domain: "StoreSession", code: 4, userInfo: [
+                    NSLocalizedDescriptionKey: "The test store did not decline \(words[1]) (\(observed))"
+                ])
             }
         case "cancel-purchase":
             try await session.setSimulatedError(.generic(.userCancelled), forAPI: .purchase)

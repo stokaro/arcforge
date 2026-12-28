@@ -191,6 +191,27 @@ approval and a simulated purchase on another device. The trial date
 appears once. Prices are local fixtures. The [account checks](../../appstore/review-notes.md)
 still require a signed build.
 
+## Listing examples on macOS 26
+
+The [ArcForge](https://github.com/stokaro/arcforge/actions/runs/52397914820/job/162091684807)
+and [Unpacker](https://github.com/stokaro/arcforge/actions/runs/52397914820/job/162091684709)
+listing jobs ran on macOS 26.7.3 (25G342) ARM64. Both used the development
+packages from `13310e362bcfc0ff6477f87d71bc8b8ba34ff70b` (head
+`49ac94700`). These light window captures include the native toolbar,
+1440 × 900 points at 2×.
+
+| ArcForge with Design Assets.zip | Unpacker with Trip Photos.zip |
+| --- | --- |
+| ![New Archive with both files summarized and the ZIP and password controls visible](retina/03-create-zip-light.png) | ![Unpacker showing Color-study.png from Photos in the Inspector](retina/01-unpacker-browse-zip-light.png) |
+
+Run the two listing jobs in the [candidate workflow](../../.github/workflows/mac-app-store-candidate.yml).
+The ArcForge driver checks the two input names, collapses Files and
+selects the proposed output name. The summary, folder, ZIP choice,
+password switch and both action buttons fit without scrolling.
+In Unpacker the highlighted row, path and image agree. Both sample ZIPs
+passed an independent CRC check and contain no file from the unknown
+type test. All eleven listing scenes measured 2880 × 1800 pixels.
+
 ## Short and full forms on Linux ARM64
 
 The [native Linux job](https://github.com/stokaro/arcforge/actions/runs/52298443566/job/161739728923)

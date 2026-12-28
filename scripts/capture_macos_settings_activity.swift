@@ -4968,11 +4968,20 @@ func captureAppStorePurchases() throws {
     try store("decline \(upgrade)")
     try store("approval off")
     try store("only \(pro)")
-    try store("current \(pro)")
+    // Test the relaunch with the packaged app's StoreKit client. As in
+    // Restore Purchases, query the separate host client for diagnostics
+    // only if the app disagrees with the test store's transaction ledger.
     try restart()
-    try ready(upgradeButton)
+    do {
+        try ready(upgradeButton)
+    } catch {
+        try store("current \(pro)")
+        throw error
+    }
     try require(!said("waits for an approval") && !said("Thank you") && said("Bought")
-                && button("Buy ArcForge Pro") == nil, "The declined upgrade did not retain Pro on relaunch")
+                && button("Buy ArcForge Pro") == nil && button("Start 14-day Trial") != nil,
+                "The declined upgrade did not retain Pro on relaunch")
+    try store("only \(pro)")
     try shoot("06-declined-upgrade", window: levels()!)
     report["declined_upgrade_kept_pro"] = true
 
@@ -4988,13 +4997,18 @@ func captureAppStorePurchases() throws {
     try ready(upgradeButton)
     try require(!said("waits for an approval"), "Waiting for a parent must not leave a pending status")
     try store("approve \(upgrade)")
-    try store("current \(upgrade)")
-    _ = try awaitState("The approval did not arrive", timeout: 30) {
-        // The Pro and Ultimate cards must both be owned. Missing prices can
-        // also hide the upgrade button without granting Ultimate.
-        let bought = levels().map(texts)?.filter { $0.contains("Bought") }.count
-        return bought == 2 && button(upgradeButton) == nil && button("Start 14-day Trial") == nil ? true : nil
+    do {
+        _ = try awaitState("The approval did not arrive", timeout: 30) {
+            // The Pro and Ultimate cards must both be owned. Missing prices can
+            // also hide the upgrade button without granting Ultimate.
+            let bought = levels().map(texts)?.filter { $0.contains("Bought") }.count
+            return bought == 2 && button(upgradeButton) == nil && button("Start 14-day Trial") == nil ? true : nil
+        }
+    } catch {
+        try store("current \(upgrade)")
+        throw error
     }
+    try store("only \(pro) \(upgrade)")
     try store("approval off")
     try require(!said("waits for an approval"), "The window still asks for approval after it arrived")
     report["purchase_and_approval_from_elsewhere"] = true

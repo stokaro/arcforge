@@ -199,8 +199,9 @@ After refunding Pro first, it relaunches the app and buys Pro again to complete
 the pair. The XCTest host checks a pending Ask to Buy request while the
 window stays at Pro. The app quits before the host declines the upgrade.
 Xcode 27.2 can report the same request as failed in StoreKitTest and as
-an active, verified purchase in StoreKit 2. The host checks for the failed
-request and removes only that test record, then verifies that Pro is the
+an active, verified purchase in StoreKit 2. The host waits up to ten
+seconds for the exact request to disappear or fail. It removes only a
+failed test record that is no longer pending, then verifies that Pro is the
 sole remaining purchase. ArcForge must reopen at Pro. A live decline still
 needs an Apple sandbox account. A separate
 request is approved while the window is open. The local store also
