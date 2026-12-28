@@ -1,5 +1,5 @@
-# Run the production save observer with a real sharing violation while a
-# synthetic workspace is replacing its archive. No native desktop required.
+# Test the save and Explorer paste observers under exclusive access.
+# No native desktop required.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 # The real driver imports this exception type for Wait-For. The standalone
@@ -64,10 +64,38 @@ function Import-Observer([string]$ScriptName, [string[]]$Names) {
     foreach ($f in $functions) { . ([scriptblock]::Create($f.Extent.Text)) }
 }
 . Import-Observer 'check_windows_archive_pointer.ps1' @('Wait-For', 'Save-ArchiveDrop', 'Wait-DragLabel')
+. Import-Observer 'check_windows_file_transfer.ps1' @('Test-ExplorerPaste')
 . Import-Observer 'run_windows_native_desktop.ps1' @('Complete-CaptureDirectory')
 $root = Join-Path ([IO.Path]::GetTempPath()) "archive-observer-$([guid]::NewGuid().ToString('N'))"
 $null = New-Item -ItemType Directory -Path $root
 try {
+    $folder = Join-Path $root 'Docs'
+    if (Test-ExplorerPaste $folder) { throw 'The paste has not started.' }
+    $null = [IO.Directory]::CreateDirectory((Join-Path $folder 'Images'))
+    $logo = Join-Path $folder 'Images/logo.png'
+    $guide = Join-Path $folder 'guide.txt'
+    [IO.File]::WriteAllText($logo, "logo`n")
+    if (Test-ExplorerPaste $folder) { throw 'Explorer has not pasted the guide yet.' }
+    [IO.File]::WriteAllText($guide, "guide`n")
+    foreach ($path in @($logo, $guide)) {
+        $contents = [IO.File]::ReadAllBytes($path)
+        [IO.File]::WriteAllText($path, 'incomplete')
+        if (Test-ExplorerPaste $folder) { throw "Accepted an incomplete file at $path." }
+        [IO.File]::WriteAllBytes($path, $contents)
+        if ($IsWindows) {
+            $held = [IO.File]::Open($path, 'Open', 'ReadWrite', 'None')
+            try {
+                if (Test-ExplorerPaste $folder) { throw "Accepted a locked file at $path." }
+            } finally { $held.Dispose() }
+        }
+        if (-not (Test-ExplorerPaste $folder)) { throw 'The completed paste was not recognized.' }
+    }
+    [IO.File]::Delete($guide)
+    $null = [IO.Directory]::CreateDirectory($guide)
+    $rejected = $false
+    try { $null = Test-ExplorerPaste $folder } catch [UnauthorizedAccessException] { $rejected = $true }
+    if (-not $rejected) { throw 'Access errors must fail the probe immediately.' }
+    'Verified that both pasted files must be readable and complete.'
     $status = Join-Path $root 'drag.log'
     [ArchiveMenuDesktop]::DragStatus = $status
     [IO.File]::WriteAllText($status, "shown`n")

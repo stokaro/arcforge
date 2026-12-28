@@ -328,6 +328,23 @@ function Copy-InExplorer([string]$Folder, [string]$File) {
     } 30
 }
 
+function Test-ExplorerPaste([string]$Folder) {
+    # Explorer can create either file first and keep it open while copying.
+    try {
+        $logo = [IO.File]::ReadAllBytes((Join-Path $Folder 'Images/logo.png'))
+        $guide = [IO.File]::ReadAllBytes((Join-Path $Folder 'guide.txt'))
+    } catch {
+        $cause = $_.Exception.GetBaseException()
+        if ($cause -is [IO.FileNotFoundException] -or $cause -is [IO.DirectoryNotFoundException] -or
+            ($cause -is [IO.IOException] -and ($cause.HResult -band 0xffff) -eq 32)) {
+            return $false
+        }
+        throw
+    }
+    [Linq.Enumerable]::SequenceEqual[byte]($logo, [Text.Encoding]::UTF8.GetBytes("logo`n")) -and
+        [Linq.Enumerable]::SequenceEqual[byte]($guide, [Text.Encoding]::UTF8.GetBytes("guide`n"))
+}
+
 function Get-Entries([string]$Archive) { @((Read-ZipEntries $Archive).entries | ForEach-Object { $_[0] } | Sort-Object) }
 
 $failures = 0
@@ -422,11 +439,7 @@ try {
             if ($offered.Count -ne 1 -or [IO.Path]::GetFileName($offered[0]) -ne 'Docs') { throw "The clipboard holds $($offered -join ', ')." }
             Send-Chord 0 'Ctrl+V'
             $pasted = Join-Path $inbox 'Docs'
-            Wait-For 'Explorer to paste the folder' {
-                $logo = Join-Path $pasted 'Images/logo.png'
-                (Test-Path -LiteralPath $logo) -and ([IO.File]::ReadAllText($logo) -eq "logo`n")
-            } 30 | Out-Null
-            if ([IO.File]::ReadAllText((Join-Path $pasted 'guide.txt')) -ne "guide`n") { throw 'guide.txt differs.' }
+            Wait-For 'Explorer to paste the folder' { Test-ExplorerPaste $pasted } 30 | Out-Null
             Start-Sleep -Milliseconds 800
             Save-Frame $inboxWindow 'pasted-in-explorer'
             [ordered]@{ clipboard = $offered; history_excluded = [ArcForgeClipboardFiles]::ExcludedFromHistory() }
