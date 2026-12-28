@@ -208,6 +208,34 @@ trial frame showed a duplicate end date, addressed in the follow-up.
 The macOS 15 run stopped at the final repurchase after a refund. Neither
 run used a live store account.
 
+### Restore Purchases on two macOS versions
+
+Both [macOS 15.8.3 (24H241)](https://github.com/stokaro/arcforge/actions/runs/52345982888/job/161917159632)
+and [macOS 27.0.1 (26A434)](https://github.com/stokaro/arcforge/actions/runs/52345982888/job/161917159697)
+passed 50 steps each on head `3877bc029` in merge
+`b6ba5358a837f4d09b4af04de177b39ae06fb80b`. Both ran the packaged ARM64
+application with the fixtures above at 1024 × 768, light appearance and
+1× scale. Each capture includes the system title bar.
+
+| Restored on macOS 15 (720 × 475) | Restored on macOS 27 (720 × 483) |
+| --- | --- |
+| ![Restored Ultimate after restarting ArcForge](store-15/04-ultimate-restored-light.png) | ![The same verified purchase on macOS 27](store-27/04-ultimate-restored-light.png) |
+| Trial on macOS 15 (720 × 480) | First launch offline on macOS 27 (720 × 501) |
+| ![One trial deadline below the three columns](store-15/02-trial-runs-light.png) | ![Unavailable prices, Try Again and no trial offer](store-27/05-first-use-offline-light.png) |
+
+Buy Ultimate directly, quit, reopen and choose Restore Purchases. The
+test host counted one Ultimate purchase before and after the restore.
+Both paid columns show the included features as bought. No upgrade or
+trial button remains. Clear the test account and restore again. No
+transaction appears and the app stays at Free.
+
+With the test store offline at first launch, the two-line explanation
+leaves room for Try Again. After an earlier Pro purchase, Pro stays
+available offline. Both runs also checked expiration, refunds, parental
+approval and a simulated purchase on another device. The trial date
+appears once. Prices are local fixtures. The [account checks](../../appstore/review-notes.md)
+still require a signed build.
+
 ## Short and full forms on Linux ARM64
 
 The [native Linux job](https://github.com/stokaro/arcforge/actions/runs/52298443566/job/161739728923)
