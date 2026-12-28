@@ -75,7 +75,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("32-move-drag", None),
     ("33-moved-entries", None),
     ("34-new-folder", None),
-    // On Windows the workspace replay drives the real picker, toggles
+    // On Windows the document replay drives the real picker, toggles
     // both ways and verifies the empty destination after Cancel.
     #[cfg(not(windows))]
     ("193-extract-simple", None),

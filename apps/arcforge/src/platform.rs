@@ -1491,6 +1491,9 @@ impl NativeShell {
             if band.finish_startup_geometry(|| context.request_repaint()) {
                 let size = band.metrics();
                 let scale = context.pixels_per_point();
+                if band.take_alt_tap() {
+                    workspace.toggle_windows_menu_focus();
+                }
                 workspace.set_windows_title_bar(Some([
                     size.height_px as f32 / scale,
                     size.caption_buttons_px as f32 / scale,

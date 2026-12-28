@@ -232,3 +232,47 @@ at `90f1cd42e`, all 12 window steps and nine New Archive steps passed.
 button” and “Fewer Options push button” to Speech Dispatcher. Speech
 Dispatcher accepted both messages. This checks words and roles up to
 the speech service. It does not measure audio quality.
+
+## Windows title menus
+
+Open South archive.zip from the
+[document replay](../../scripts/check_windows_document_windows.ps1),
+click File, then move the pointer to Edit. The driver locates the
+two headings through UI Automation and reads the native popup's item
+labels. These light, 1024 × 720 window captures include the system
+caption buttons on a 1024 × 768 Windows 11 ARM64 desktop (25H2,
+build 26200.10251, 100%). Both use a debug build of the Win32 desktop.
+
+| Before, head `89dd31882` | After, head `bfb190909` |
+| --- | --- |
+| ![New archive and New window remain after hovering over Edit](menus-windows/01-stale-file.png) | ![Edit stays highlighted above Undo and Redo](menus-windows/02-edit.png) |
+
+[Before the change](https://github.com/stokaro/arcforge/actions/runs/52368914067/job/161979747651),
+File remained open after five seconds with the pointer at (66, 16).
+[Afterward](https://github.com/stokaro/arcforge/actions/runs/52372153889/job/161990867557),
+both slow and fast moves switched menus, as did a click after keyboard
+navigation. Edit lines up with its popup. File loses its hover fill,
+the archive rows stay in place and the centered title and toolbar keep
+their previous spacing. This replay subsequently failed on standalone
+Alt. The pictures establish the pointer behavior only.
+
+### Two displays
+
+[The display check](https://github.com/stokaro/arcforge/actions/runs/52372142218/job/161990817074)
+used merge `23d2a8a37` of `bfb190909` on Windows Server 2025 x64
+(24H2, build 26100.34034). Run the
+[monitor replay](../../scripts/check_windows_monitor_moves.ps1) with
+`-CaptionMenus` on the two hosted 1920 × 1080 displays. The second is
+a virtual display to the right of the primary. With a requested width of
+640, the app kept its minimum 900-pixel client width at 96 DPI. Both
+light captures include the frame, native popup and empty workspace.
+
+| 100%, 902 × 521 | 150%, 1356 × 783 |
+| --- | --- |
+| ![Edit on the primary display](menus-windows/03-edit-100.png) | ![Edit after dragging to the second display](menus-windows/04-edit-150.png) |
+
+The popup followed the heading at 96, 144 and 96 DPI. Its shortcuts
+stay in a separate right column. It opened above the heading near the
+bottom edge at 144 DPI, entirely inside the working area. The four
+monitor steps passed. The separate Narrator step in this job could
+not read the edit value through UI Automation.

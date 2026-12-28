@@ -651,8 +651,13 @@ The pull request also runs two VoiceOver checks on disposable macOS 26
 desktops. The jobs verify the packaged apps, use Guidepup setup 0.30.0 and
 read the phrase VoiceOver reports after VO-Shift-F5 moves its cursor to
 the Unpacker link or More Options in New Archive. The link stays unopened.
-The [Windows replay](../.github/workflows/windows-workspace.yml) checks
-Narrator's speech recap. On Ubuntu x64 the [Orca driver](../scripts/check_x11_form_speech.py)
+The [Windows replay](../.github/workflows/windows-caption.yml) checks
+Narrator's speech recap for the prefilled name and More options. It also
+switches native menus across monitors at 100% and 150%. The
+[document replay](../scripts/check_windows_document_windows.ps1) checks
+pointer and keyboard switching, chooses Extract all after crossing the
+end of the title bar and cancels after visiting both forms.
+On Ubuntu x64 the [Orca driver](../scripts/check_x11_form_speech.py)
 tabs to More Options and Fewer Options, presses Space and checks which
 phrases Speech Dispatcher accepted. The audio output uses a temporary
 PulseAudio sink. These records establish which text reached the speech

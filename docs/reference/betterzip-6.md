@@ -850,12 +850,18 @@ retain their original colors. [GTK icon lookup flags](https://docs.gtk.org/gtk4/
 
 ### Windows and Linux desktop controls — 2026-12-02
 
-ArcForge exposes File, Edit, View, Go, and Help at the top of the window. On Windows
+ArcForge exposes File, Edit, View, Go, Archive, and Help at the top of the window. On Windows
 11 the headings and centered title share the caption row with the system window
 buttons. The owner’s Fork example showed how to reclaim the separate menu row.
 The headings use the workspace layout so they can collapse into a Menu button
-at small widths. They open native Win32 popup menus. F10 focuses the headings,
-arrow keys move between them, and Alt plus the heading's initial opens its menu.
+at small widths. They open native Win32 popup menus. Alt or F10 focuses the
+headings. Down opens the focused menu. Alt plus the heading's initial opens
+it directly. While a menu is open, its heading stays highlighted. Moving to
+another heading or clicking it once switches menus. Clicking the active
+heading closes it. Left and Right cycle through the headings at the root.
+Windows still handles opening and closing nested submenus. The native
+command ID indexes the whole tree captured at opening, so switching from
+File to Edit keeps Undo tied to the same selection and editor.
 A caption access key consumes its press and the text it generates. A focused
 editor keeps its contents and receives subsequent ordinary typing.
 [Native caption focus captures](../../screenshots/windows-caption-mnemonic/README.md)

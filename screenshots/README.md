@@ -4,7 +4,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 
 | Topic | Evidence |
 | --- | --- |
-| [Archive windows and short forms](p1-desktop/README.md) | Short forms on macOS and Linux, the Xcode store and the ArcForge Unpacker link with Increase Contrast. |
+| [Archive windows and short forms](p1-desktop/README.md) | Windows title menus across two displays, short forms on macOS and Linux, the Xcode store and the ArcForge Unpacker link with Increase Contrast. |
 | [Application and archive icons](icons/README.md) | Finder, Dock, switchers, Launchpad, Explorer, Start, GNOME, Plasma and three browser tabs. Includes two Mac editions, four icon appearances and opt-in Linux themes. |
 | [One archive on three desktops](workspace-acceptance/README.md) | Compare a selection, filtering, compact layout, dark mode and canceled and approved extractions with the same files on Mac, Windows and Linux. |
 | [Desktop controls in an archive workflow](desktop-control-review/README.md) | Compare menus, focus, extraction dialogs, conflict choices, high contrast, volume sizes and recovery across four desktops. |

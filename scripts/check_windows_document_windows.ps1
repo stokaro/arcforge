@@ -297,6 +297,53 @@ try {
         $report.steps.Add($report.stage)
     }
 
+    # Exercising a command after crossing the end of the bar catches a
+    # local popup index being interpreted as a different File command.
+    $report.stage = 'Wrap through Help to Archive and choose Extract all'
+    Send-Chord $app.Id 'Alt+F'
+    Wait-Menu 'New window'
+    Send-Chord $app.Id 'Left'
+    Wait-Menu 'Find a command'
+    Send-Chord $app.Id 'Left'
+    Wait-Menu 'Extract all'
+    Move-MenuTo $app.Id 'Extract all'
+    Send-Chord $app.Id 'Enter'
+    $folder = (New-Item -ItemType Directory -Path (Join-Path $Output 'Extract here')).FullName
+    $picker = Wait-For 'the extraction folder picker' {
+        $handle = [ArcForgeDesktop]::Find($app.Id, 'Choose a folder for extraction', $true)
+        if ($handle -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $handle) { $handle }
+    }
+    $null = Enter-DialogPath $app.Id $folder
+    Send-Chord $app.Id 'Enter'
+    Start-Sleep -Milliseconds 1200
+    if ([ArcForgeDesktop]::GetForegroundWindow() -eq $picker) {
+        $null = Move-FocusTo $app.Id @('Select Folder')
+        Send-Chord $app.Id 'Enter'
+    }
+    $form = Wait-For 'the short Win32 extraction form' {
+        $handle = [ArcForgeDesktop]::GetForegroundWindow()
+        if ([ArcForgeDesktop]::Owner($handle) -eq $second -and
+            [ArcForgeDesktop]::ClassOf($handle) -eq '#32770' -and
+            (Find-Named $handle 'More options') -and (Find-Named $handle 'Extract')) { $handle }
+    }
+    Save-Frame $form '06-extract'
+    $report.steps.Add($report.stage)
+    $report.stage = 'Expand and collapse the extraction form and cancel without writing'
+    foreach ($button in @('More options', 'Fewer options')) {
+        $null = Move-FocusTo $app.Id @($button)
+        Send-Chord $app.Id 'Space'
+        if ($button -eq 'More options') {
+            $null = Wait-For 'the full form' { (Find-Named $form 'Fewer options') -and (Find-Named $form 'Continue…') }
+            Save-Frame $form '07-extract-options'
+        } else {
+            $null = Wait-For 'the short form again' { (Find-Named $form 'More options') -and (Find-Named $form 'Extract') }
+        }
+    }
+    Send-Chord $app.Id 'Escape'
+    $null = Wait-For 'return to the South archive' { [ArcForgeDesktop]::GetForegroundWindow() -eq $second }
+    if (Get-ChildItem -LiteralPath $folder -Force) { throw 'Cancel wrote to the extraction destination.' }
+    $report.steps.Add($report.stage)
+
     $report.stage = 'Close the last archive and exit cleanly'
     [ArcForgeDesktop]::Close($second)
     if (-not $app.WaitForExit(15000) -or $app.ExitCode -ne 0) { throw 'ArcForge did not exit cleanly.' }

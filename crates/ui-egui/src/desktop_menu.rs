@@ -57,35 +57,7 @@ pub(super) enum DesktopMenuTarget {
 pub(super) struct Caption {
     pub(super) headings: Vec<egui::Rect>,
     pub(super) active: Option<usize>,
-    alt_down: bool,
-}
-
-#[cfg(any(windows, test))]
-impl Caption {
-    /// Alt alone enters the bar on release. Alt+letter, AltGr, task
-    /// switching and pointer gestures must never focus it afterward.
-    fn alt_released(&mut self, ui: &egui::Ui, available: bool) -> bool {
-        if !available {
-            self.alt_down = false;
-            return false;
-        }
-        let mut activate = false;
-        ui.input(|input| {
-            for event in &input.events {
-                match event {
-                    egui::Event::ModifiersChanged(modifiers) => {
-                        activate |= self.alt_down && modifiers.is_none();
-                        self.alt_down = *modifiers == egui::Modifiers::ALT;
-                    }
-                    egui::Event::Key { pressed: true, .. }
-                    | egui::Event::PointerButton { .. }
-                    | egui::Event::WindowFocused(false) => self.alt_down = false,
-                    _ => {}
-                }
-            }
-        });
-        activate
-    }
+    toggle: bool,
 }
 
 #[cfg(any(windows, test))]
@@ -574,6 +546,12 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Win32 observed a press and release of Alt without a chord.
+    #[cfg(any(windows, test))]
+    pub fn toggle_windows_menu_focus(&mut self) {
+        self.caption.toggle = true;
+    }
+
     #[cfg(any(windows, test))]
     pub(super) fn show_windows_title_bar(
         &mut self,
@@ -589,9 +567,8 @@ impl ArchiveWorkspace {
         let font = super::typography::regular(12.0 * scale);
         let enabled = !self.inline_filename_review();
         let focused = ui.input(|input| input.focused);
-        let alt = self
-            .caption
-            .alt_released(ui, enabled && focused && self.caption.active.is_none());
+        let alt =
+            std::mem::take(&mut self.caption.toggle) && focused && self.caption.active.is_none();
         if !focused || ui.input(|input| input.key_pressed(Key::Escape)) {
             self.dismiss_pending_desktop_menu();
         }

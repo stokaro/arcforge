@@ -8774,16 +8774,8 @@ fn windows_title_band_keeps_the_menu_title_and_caption_area_separate() {
     workspace.answer_context_menu(None, &context);
     // The modal menu took the key-up for Down. A new Down after Alt
     // must work without the renderer having seen that release.
-    render(
-        &mut workspace,
-        980.0,
-        vec![egui::Event::ModifiersChanged(egui::Modifiers::ALT)],
-    );
-    render(
-        &mut workspace,
-        980.0,
-        vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)],
-    );
+    workspace.toggle_windows_menu_focus();
+    render(&mut workspace, 980.0, vec![]);
     assert_eq!(
         context.memory(|memory| memory.focused()),
         Some(workspace.menu_headings[0])

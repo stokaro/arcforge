@@ -16,16 +16,21 @@ use windows_sys::Win32::UI::Controls::MARGINS;
 use windows_sys::Win32::UI::HiDpi::{
     AdjustWindowRectExForDpi, GetDpiForWindow, GetSystemMetricsForDpi,
 };
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GUI_INMOVESIZE, GUITHREADINFO, GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetGUIThreadInfo,
     GetMenu, GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId,
     HTCAPTION, HTCLIENT, HTTOP, IsWindowVisible, IsZoomed, NCCALCSIZE_PARAMS, SM_CXPADDEDBORDER,
     SM_CXSIZE, SM_CYSIZEFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SetWindowPlacement, SetWindowPos, WINDOWPLACEMENT, WM_ENTERSIZEMOVE,
-    WM_EXITSIZEMOVE, WM_INITMENUPOPUP, WM_MENUSELECT, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST,
-    WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_SETTINGCHANGE,
-    WM_SYSCOLORCHANGE, WM_THEMECHANGED, WM_UNINITMENUPOPUP, WS_MAXIMIZE,
+    SWP_NOZORDER, SetWindowPlacement, SetWindowPos, WINDOWPLACEMENT, WM_ENTERMENULOOP,
+    WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_INITMENUPOPUP, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS,
+    WM_LBUTTONDOWN, WM_MENUSELECT, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDOWN,
+    WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_RBUTTONDOWN, WM_SETTINGCHANGE,
+    WM_SYSCOLORCHANGE, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_THEMECHANGED, WM_UNINITMENUPOPUP,
+    WS_MAXIMIZE,
 };
 
 use crate::OwnerWindow;
@@ -40,6 +45,8 @@ struct State {
     live: Cell<bool>,
     height: Cell<i32>,
     menu_right: Cell<i32>,
+    bare_alt: Cell<bool>,
+    alt_tap: Cell<bool>,
     buttons: Cell<i32>,
     /// Inside the system's move or size loop on the frame.
     moving: Cell<bool>,
@@ -170,6 +177,8 @@ impl TitleBar {
             live: Cell::new(true),
             height: Cell::new(size.height_px),
             menu_right: Cell::new(i32::MAX),
+            bare_alt: Cell::new(false),
+            alt_tap: Cell::new(false),
             buttons: Cell::new(size.caption_buttons_px),
             moving: Cell::new(false),
             repaint: Box::new(repaint),
@@ -238,6 +247,11 @@ impl TitleBar {
     /// Whether the user is moving or resizing the window by its frame.
     pub fn moving(&self) -> bool {
         self.state.moving.get()
+    }
+
+    /// Only a standalone Alt release toggles keyboard focus on the bar.
+    pub fn take_alt_tap(&self) -> bool {
+        self.state.alt_tap.take()
     }
 
     pub fn set_menu_right(&self, pixels: i32) {
@@ -421,6 +435,28 @@ unsafe extern "system" fn window_message(
         }
     }
     match message {
+        // The native menu can consume a modifier transition. Observe
+        // physical Alt up/down here, without swallowing winit's events.
+        WM_KEYDOWN | WM_SYSKEYDOWN if wparam == usize::from(VK_MENU) => {
+            if lparam & (1 << 30) == 0 {
+                // SAFETY: Query only the local queue's modifier state.
+                let modified = [VK_CONTROL, VK_SHIFT, VK_LWIN, VK_RWIN]
+                    .into_iter()
+                    .any(|key| unsafe { GetKeyState(i32::from(key)) } < 0);
+                state.bare_alt.set(!modified);
+            }
+        }
+        WM_KEYUP | WM_SYSKEYUP if wparam == usize::from(VK_MENU) => {
+            if state.bare_alt.take() {
+                state.alt_tap.set(true);
+                (state.repaint)();
+            }
+        }
+        WM_KILLFOCUS | WM_ENTERMENULOOP | WM_KEYDOWN | WM_SYSKEYDOWN | WM_LBUTTONDOWN
+        | WM_RBUTTONDOWN | WM_NCLBUTTONDOWN => {
+            state.bare_alt.set(false);
+            state.alt_tap.set(false);
+        }
         WM_INITMENUPOPUP | WM_UNINITMENUPOPUP | WM_MENUSELECT => {
             super::caption_menu::notify(window, message, wparam);
         }

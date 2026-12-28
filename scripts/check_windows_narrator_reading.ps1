@@ -146,12 +146,24 @@ try {
             if ($window -ne [IntPtr]::Zero -and (Find-Named $window 'More options')) { $window }
         } 30
         $script:target = $form
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while ($clock.Elapsed.TotalSeconds -lt 30 -and $script:dismissed.Count -eq 0) {
+            Clear-NarratorWindows
+            Start-Sleep -Milliseconds 500
+        }
         $report.stage = 'read the prefilled name and More options'
         $name = Wait-For 'focus on the prefilled ZIP name' {
             Clear-NarratorWindows
-            $value = Get-ElementValue (Get-Focused $app.Id)
-            if ($value -like '*.zip') { $value }
+            # On the isolated desktop UIA may see this Win32 Edit as a
+            # Pane. Require the focused, visible Edit of the form's own
+            # process and read the actual text before asking Narrator.
+            $edit = [ArcForgeNativeFocus]::FocusedEdit($form)
+            if ($edit -ne [IntPtr]::Zero) {
+                $value = [ArcForgeNativeFocus]::EditText($edit)
+                if ($value -eq 'Field notes.txt.zip') { $value }
+            }
         }
+        $report.name_focus = Get-NativeFocus $form
         $report.expected = @{ archive_name = $name; button = 'More options' }
         Press 'Insert+Tab'
         Start-Sleep -Seconds 3
