@@ -91,6 +91,34 @@ try {
     $null = Wait-For 'the main window after closing the assistant' {
         [ArcForgeDesktop]::GetForegroundWindow() -eq $window
     }
+    # Use the actual Shell picker and cancel without writing a file.
+    $destination = (New-Item -ItemType Directory -Path "$Output/empty").FullName
+    Click-Control $window 'Extract'
+    $picker = Wait-For 'the extraction folder picker' {
+        $handle = [ArcForgeDesktop]::Find($app.Id, 'Choose a folder for extraction', $true)
+        if ($handle -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $handle) { $handle }
+    }
+    $null = Enter-DialogPath $app.Id $destination
+    Send-Chord $app.Id 'Enter'
+    Start-Sleep -Milliseconds 1200
+    if ([ArcForgeDesktop]::GetForegroundWindow() -eq $picker) {
+        $null = Move-FocusTo $app.Id @('Select Folder')
+        Send-Chord $app.Id 'Enter'
+    }
+    $extract = Wait-For 'the short extraction form' {
+        $handle = [ArcForgeDesktop]::GetForegroundWindow()
+        if ([ArcForgeDesktop]::Owner($handle) -eq $window -and (Find-Named $handle 'More options') -and
+            (Find-Named $handle 'Extract')) { $handle }
+    }
+    Save-Window $extract '05b-extract-simple'
+    Click-Control $extract 'More options'
+    $null = Wait-For 'the full extraction form' { Find-Named $extract 'Continue…' }
+    Save-Window $extract '05c-extract-options'
+    Click-Control $extract 'Fewer options'
+    $null = Wait-For 'Extract after hiding the options' { Find-Named $extract 'Extract' }
+    Send-Chord $app.Id 'Escape'
+    $null = Wait-For 'the canceled extraction' { [ArcForgeDesktop]::GetForegroundWindow() -eq $window }
+    if (Get-ChildItem -Force -LiteralPath $destination) { throw 'Cancel wrote to the extraction folder.' }
     $entry = Wait-For 'the Agenda row' {
         Find-NamesContaining $window 'Agenda.txt,' | Select-Object -First 1
     }
