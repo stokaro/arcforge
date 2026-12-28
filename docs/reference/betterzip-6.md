@@ -1342,10 +1342,9 @@ shortcut field. The system menus on macOS and Windows draw their own marks.
 [KDE interaction guidelines](https://develop.kde.org/hig/getting_input/) ·
 [View menu state-mark replays](../../screenshots/desktop-menu-marks/README.md)
 
-When a native Windows file dialog returns focus, the integrated caption menu
-waits for the picker response before reading the current command states.
-Alt+F can reopen File immediately after Escape cancels an export.
-[Windows Save cancellation replay](../../screenshots/windows-file-menu-after-picker/README.md)
+The earlier [Windows Save cancellation replay](../../screenshots/windows-file-menu-after-picker/README.md)
+recorded the caption menu state after a picker closed. In the compatibility
+shell Windows now tracks File and the other headings as one menu.
 
 When a portable application menu or submenu exceeds the available height,
 it scrolls inside the window. Moving keyboard focus reveals the focused

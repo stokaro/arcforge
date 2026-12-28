@@ -110,10 +110,17 @@ verifies selection highlighting and unchanged ZIP bytes.
 
 ## Windows application menu placement
 
-The Windows 11 integrated ArcForge title bar exposes Win32 menus below
-its workspace-rendered menu headings. The standard menu adapter attaches
-an `HMENU` to the archive window. Windows displays its menu items on a
-separate row below the title and caption buttons. [ArcForge comparison](https://github.com/stokaro/arcforge/actions/runs/47830363469)
+The [WinUI workspace](../reference/betterzip-6.md#windows-workspace)
+uses one More commands button. [Run the monitor check](../../scripts/check_windows_monitor_moves.ps1)
+with `-WinUI` to place the window by the edge of each screen. F10 opens
+the groups, Right and Left enter and leave File, and Escape closes the
+flyout. The [compatibility shell replay](../../scripts/check_windows_document_windows.ps1)
+moves the pointer between File and Edit, clicks the active heading,
+and uses Alt+F, arrows, F10 and Escape on a single native menu bar.
+
+The earlier Windows 11 window opened a separate popup for each heading
+in its title bar. The [comparison](https://github.com/stokaro/arcforge/actions/runs/47830363469)
+shows that design next to an attached `HMENU` on its own row.
 
 A small Win32 window probe compared the standard frame with two DWM frame
 variations. The baseline preserved the system menu hit target and all
@@ -122,6 +129,34 @@ bounds. Shortening the non-client area preserved the buttons and left the
 custom client covering the menu at its original position. Both variations
 failed to produce an operable menu alongside the caption buttons.
 [Geometry report and original frames](https://github.com/stokaro/arcforge/actions/runs/47836941062)
+
+### Windows 10 package check
+
+The hosted x64 and ARM64 desktops use newer Windows builds. For #843
+and #1164, record the PR commit, tested merge, run and Windows build
+from `winver`. Use the matching `arcforge-x86_64-pc-windows-msvc` or
+`arcforge-aarch64-pc-windows-msvc` artifact of that CI run. Extract the
+whole portable ZIP into a new folder. Close other ArcForge windows and
+leave `ARCFORGE_WINUI` unset for the first run.
+
+1. In a temporary folder, make a ZIP containing Agenda.txt and Survey.csv.
+   Open it with the extracted executable. On version 1809 expect the
+   compatibility menu bar. On 1903 or later expect the command bar and
+   More commands. Record any unexpected fallback and the startup message.
+2. On the command bar, press F10, Home, Right, Left and Escape. File opens
+   and closes inside the flyout. Reopen with the pointer at a narrow width.
+   Check the labels and selected row at 100% and 150% display scale, then
+   move the window to the right edge of the second display, if available.
+3. On the compatibility menu bar, open File, move to Edit and back slowly
+   and quickly. The highlight and menu should follow the pointer. Click
+   Edit twice to open it and close it. Repeat with Alt+F, Right, Left
+   and Escape. To check this path on a newer build, close the app and
+   relaunch from a fresh PowerShell session with
+   `$env:ARCFORGE_WINUI = '0'`. Close the session afterward.
+4. Rename Agenda.txt with F2. Close the document, cancel, then close it
+   again and choose Don't Save. Reopen the ZIP and verify both original
+   files. Record the active menu and prompt with the native window frame.
+   Omit private paths and unrelated windows from the evidence.
 
 ## Archive context menus on macOS
 

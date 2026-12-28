@@ -318,12 +318,11 @@ fn theme() -> ElementTheme {
     }
 }
 
-/// The client area below the title row, which keeps the caption buttons.
+/// The standard caption and menu are outside the client area.
 fn below_title(owner: HWND) -> RECT {
     let mut area = RECT::default();
     // SAFETY: Writes the client size of a window on this thread.
     unsafe { GetClientRect(owner, &raw mut area) };
-    area.top = super::title_bar::extended_height(owner).min(area.bottom);
     area
 }
 

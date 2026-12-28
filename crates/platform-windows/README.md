@@ -39,13 +39,12 @@ icon before returning a bounded RGBA bitmap. The worker releases the native icon
 and COM interfaces on the same thread.
 [Shell icon lookup](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shgetfileinfow) · [Windows Imaging Component](https://learn.microsoft.com/en-us/windows/win32/api/wincodec/nn-wincodec-iwicimagingfactory)
 
-- On composited Windows 11 windows, a UI-thread subclass extends the top frame
-  into the client so the menu headings and title can share one row. DWM receives
-  caption hit tests first. The subclass preserves the DPI-scaled resize grip and
-  reports the blank part of the row as the title bar for system window gestures.
-  The client menu buttons open the same native popup adapter as context menus.
-  Windows 10 and windows where frame extension is unavailable use the standard
-  title bar and attached Win32 menu. [Microsoft custom frame guidance](https://learn.microsoft.com/en-us/windows/win32/dwm/customframe)
+- WinUI owns the application window and its command bar. The compatibility
+  shell uses a standard title bar and an attached Win32 menu. Both leave
+  caption hit testing to Windows. The frame helper reads DWM bounds,
+  monitor work area and move state for fitting each document. The
+  [menu replays](../../docs/verification/native-controls.md#windows-application-menu-placement)
+  cover the two interfaces.
 - The native menu adapter keeps menu command IDs in order on the owner thread.
   The desktop host retains the corresponding command tree until it has applied
   the queued actions. Windows destroys an attached menu with its window.
