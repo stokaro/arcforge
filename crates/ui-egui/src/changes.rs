@@ -327,7 +327,17 @@ impl super::ArchiveWorkspace {
             );
         let state = self.toolbar_state();
         let mut action = None;
+        // Reserve a full button row on the first frame. The default panel
+        // height uses interact_size alone and grows after measuring the text.
+        let button = (ui.text_style_height(&egui::TextStyle::Button)
+            + 2.0 * ui.spacing().button_padding.y)
+            .max(ui.spacing().interact_size.y);
+        let margin = egui::Frame::side_top_panel(ui.style())
+            .total_margin()
+            .sum()
+            .y;
         egui::Panel::bottom("windows-pending")
+            .min_size(button + margin + 1.0)
             .resizable(false)
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
