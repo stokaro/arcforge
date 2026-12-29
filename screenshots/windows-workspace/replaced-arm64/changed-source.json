@@ -1,0 +1,15 @@
+{
+  "status": "passed",
+  "original": "E522377522F3F2A16AC7FEC9429E2602E39B258646E7BA419606B1196E7262D0",
+  "replacement": "24233939B73F3B46EF3C805E776B878DA4C3C68C12719DF5BD4F5BE710215634",
+  "notice": [
+    "archive source changed; reopen it before continuing",
+    "One or more dropped items could not be extracted"
+  ],
+  "destination_items": [],
+  "shell_dialogs": [
+    "0x100d6 #32770 System Properties"
+  ],
+  "staging_present": false,
+  "observed_paths": []
+}
