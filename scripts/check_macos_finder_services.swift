@@ -314,10 +314,12 @@ func checkSpotlight(_ result: URL) throws {
     try key(53) // Escape
     _ = try wait("Escape did not restore the original rows", unfiltered)
     try key(13, .maskCommand) // Command-W
-    _ = try wait("The archive did not close") { () -> Bool? in
-        if process.isTerminated { return true }
-        guard let windows = attribute(owner, "AXWindows") as? [AXUIElement] else { return nil }
-        return windows.contains { CFEqual(document, $0) || title($0) == result.lastPathComponent } ? nil : true
+    // Close Archive leaves the same window ready for a new document.
+    _ = try wait("The archive did not return to Untitled") { () -> Bool? in
+        guard let window = attribute(owner, "AXFocusedWindow") as! AXUIElement?,
+              CFEqual(document, window), title(window) == "Untitled",
+              button("Open Archive…", in: window) != nil else { return nil }
+        return true
     }
     guard try Data(contentsOf: result) == original else { throw Failure("Search changed the Spotlight result") }
 }

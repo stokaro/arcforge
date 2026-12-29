@@ -389,15 +389,20 @@ the native windows, motion preference and keyboard in both appearances.
     `./services /Applications/ArcForge.app out --share`. The driver
     enables the local extension, uses Finder's Share button with four
     TIFFs and opens one populated draft, first with Existing.zip open
-    and then after quitting. Expand each draft, check all four names,
-    cancel and compare the files and Existing.zip byte for byte.
+    and then after quitting. Require ArcForge to be frontmost and the
+    draft to be its focused window. Expand each draft, check all four
+    names, cancel and compare the files and Existing.zip byte for byte.
+    To capture a synthetic path, run this once per guest with
+    `/Users/Shared/TestShare` as the output directory.
   - I19 starts with indexing enabled on the data volume, the app
     opened once and no user importer. Run
     `python3 -B scripts/macos_spotlight_check.py --open-result ./services /Applications/ArcForge.app`.
     For Free add `--creator /path/to/full/afc` to prepare 7z and RAR.
     Find the TAR.XZ by Itinerary.txt with `mdfind`, open it, use
     Command-F to find the nested row and Escape to restore the list.
-    Compare the archive bytes after closing. Check a temporary copy
+    Require the same TAR.XZ window throughout and wait for its Untitled
+    state after Command-W. Compare the archive bytes after closing.
+    Check temporary copies and a similarly named ordinary folder
     directly with `mdimport -t`. Wait for changes, deletion and
     importer removal to reach the index. K09 tests the menu itself.
 - I20–I22 use the [packaged Shortcuts check](../development.md#shortcuts-actions-in-a-test-vm)

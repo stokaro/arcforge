@@ -54,8 +54,14 @@ The extension calls the Compress service
   On macOS 27.3 this also happened with a document already open. Releasing
   the pasteboard at that point lost all four test file URLs. Leave an
   accepted pasteboard to the pasteboard server. It holds only file URLs.
-  Release it immediately on failure. If the start fails, the extension stops waiting. The
-  sandbox lets the extension start its own app without an exception.
+  Release it immediately on failure. If the start fails, the extension
+  stops waiting. The sandbox lets the extension start its own app
+  without an exception.
+- **Bring the draft forward.** On macOS 27.3 the running app received the
+  four URLs but the draft could remain behind Finder after sharing.
+  Request activation of the single running ArcForge only once AppKit
+  has accepted the service. Skip the request if ArcForge is active or
+  multiple copies are running. Never repeat the service to regain focus.
 - **Editions.** The free and paid direct downloads have it. The App Store
   editions leave it out until their signing is checked with the extension
   (#640).

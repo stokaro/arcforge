@@ -20,8 +20,9 @@ use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
-    NSPasteboard, NSPasteboardWriting, NSPerformService, NSResponder, NSRunningApplication, NSView,
-    NSViewController, NSWorkspace, NSWorkspaceOpenConfiguration,
+    NSApplicationActivationOptions, NSPasteboard, NSPasteboardWriting, NSPerformService,
+    NSResponder, NSRunningApplication, NSView, NSViewController, NSWorkspace,
+    NSWorkspaceOpenConfiguration,
 };
 use objc2_foundation::{
     NSArray, NSBundle, NSCoder, NSData, NSDate, NSDictionary, NSError, NSExtensionContext,
@@ -280,7 +281,25 @@ fn pass_on(paths: &[PathBuf], mtm: MainThreadMarker) -> bool {
     // Both a launching app (macOS 26.6) and an already running app (27.3)
     // can read after NSPerformService returns. Leave accepted URL-only
     // pasteboards to the pasteboard server. Release a failed handoff here.
-    if !performed {
+    if performed {
+        // The Share picker can return focus to Finder, leaving a warm
+        // draft behind the source window. Only request activation after
+        // delivery. Never open another copy or send the files again.
+        let identifier = NSString::from_str(crate::APPLICATION_ID);
+        let running = NSRunningApplication::runningApplicationsWithBundleIdentifier(&identifier);
+        if running.count() == 1
+            && let Some(app) = running.firstObject()
+            && !app.isActive()
+        {
+            log(
+                if app.activateWithOptions(NSApplicationActivationOptions::empty()) {
+                    "requested activation"
+                } else {
+                    "activation was declined"
+                },
+            );
+        }
+    } else {
         // SAFETY: `-[NSPasteboard releaseGlobally]` takes no arguments and
         // returns nothing.
         let () = unsafe { msg_send![&*pasteboard, releaseGlobally] };
