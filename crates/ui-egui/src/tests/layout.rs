@@ -32,6 +32,70 @@ fn windows_zoomed_workspace_settles_with_files_folded_then_restores_it() {
     }
 }
 
+#[cfg(feature = "native-capture")]
+#[test]
+fn windows_inspector_at_high_zoom_returns_to_the_filtered_selection() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    workspace.query = "guide".to_owned();
+    workspace.filter(&context);
+    finish_job(&mut workspace);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    let selected = workspace.selected.expect("guide selected");
+    let small = egui::vec2(450., 400.);
+    let wide = egui::vec2(1100., 700.);
+    let frame = |workspace: &mut ArchiveWorkspace, size, tick| {
+        native_workspace_frame(&context, workspace, size, tick, vec![])
+    };
+    frame(&mut workspace, wide, 0);
+    let split = workspace.capture_pane_widths();
+    frame(&mut workspace, small, 1);
+    workspace.focus_pane_from_row(pane_focus::Pane::Archive, &context);
+    for (tick, tab) in [(2, 1), (3, 2), (4, 0)] {
+        workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(tab), &context);
+        let output = frame(&mut workspace, small, tick);
+        assert!(painted_text_rect(&output, "Back").is_some());
+        assert_eq!(workspace.capture_pane_widths(), [0., 0., small.x]);
+        assert_eq!(workspace.selected, Some(selected));
+        assert_eq!(workspace.inspector_tab, tab);
+    }
+    let output = frame(&mut workspace, small, 5);
+    let (label, _) = painted_text_rect(&output, "Back").unwrap();
+    click_workspace(
+        &context,
+        &mut workspace,
+        small,
+        label.center(),
+        egui::PointerButton::Primary,
+        6,
+    );
+    assert_eq!(workspace.selected, Some(selected));
+    assert_eq!(workspace.applied_query, "guide");
+    assert!(workspace.capture_pane_widths()[1] >= 280.);
+    assert!(workspace.focus_archive_pane_anchor(&context));
+    workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(1), &context);
+    frame(&mut workspace, small, 9);
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        small,
+        10,
+        archive_key(egui::Key::Escape, egui::Modifiers::NONE),
+    );
+    assert!(workspace.capture_pane_widths()[1] >= 280.);
+    workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(2), &context);
+    frame(&mut workspace, small, 11);
+    frame(&mut workspace, wide, 12);
+    assert_eq!(workspace.capture_pane_widths(), split);
+    assert_eq!(workspace.selected, Some(selected));
+    assert_eq!(workspace.inspector_tab, 2);
+    frame(&mut workspace, small, 13);
+    assert!(workspace.capture_pane_widths()[1] >= 280.);
+}
+
 static NEXT_FOLDER: AtomicU64 = AtomicU64::new(0);
 
 struct Folder(PathBuf);
