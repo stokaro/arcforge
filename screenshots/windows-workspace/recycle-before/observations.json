@@ -1,0 +1,74 @@
+{
+  "product": {
+    "application_sha256": "79dcdc66d0d0b25497574df0619dc24a688c3657cb573c2e25c372108f7221c7",
+    "driver_commit": "0d419a9155bd53108c755d2ba1ed17b252fd2802",
+    "product_commit": "0d419a9155bd53108c755d2ba1ed17b252fd2802"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "frames": {
+    "original": {
+      "title": "Lake photographs.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "command": {
+      "title": "Lake photographs.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "system": {
+      "title": "Delete File",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "decline": {
+      "title": "Lake photographs.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    }
+  },
+  "status": "observed",
+  "stage": "no permanent action",
+  "volumes": [
+    {
+      "DriveLetter": "E",
+      "FileSystemLabel": "TINY",
+      "FileSystemType": "FAT",
+      "Size": 67022848,
+      "SizeRemaining": 67014656
+    },
+    {
+      "DriveLetter": "F",
+      "FileSystemLabel": "PROJECTS",
+      "FileSystemType": "FAT",
+      "Size": 402432000,
+      "SizeRemaining": 402415616
+    }
+  ],
+  "original": "2ABBA04B4C9009C93DCDCCFA3D1E474B2E58F6689E8359CECB9A8D4F4B456C48",
+  "default": "Yes",
+  "kept": true
+}
