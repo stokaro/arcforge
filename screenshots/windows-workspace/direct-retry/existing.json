@@ -1,0 +1,95 @@
+{
+  "product": {
+    "application_sha256": "e936754a23606bb998b76326d49b21a8b9543785ff1ffc8937315a65bdb7534e",
+    "driver_commit": "1bb7b888267d14f2fcb5d8c48f251835f15bb6bb",
+    "product_commit": "1bb7b888267d14f2fcb5d8c48f251835f15bb6bb"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "45156DEBC7AAF29C05264BD65FF8049438E41DB3E04D4FAF6D40388A32E90313",
+  "frames": {
+    "existing-start": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "existing-menu": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "remove-question": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "remove-response": {
+      "title": "*Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "remove-back": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "remove protection",
+  "response": [
+    "Search archive",
+    "Add files",
+    "Extract all",
+    "Extract options",
+    "Save changes",
+    "More commands",
+    "7 visible rows · 7 archive entries",
+    "ArcForge 0.4.0-dev",
+    "1 pending change",
+    "Only staged changes",
+    "Search Files",
+    "Refresh folder",
+    "Pin Folder to Sidebar",
+    "Unpin Folder",
+    "Rename Pinned Folder",
+    "Move Location Up",
+    "Move Location Down",
+    "No archives",
+    "Recent archives…",
+    "Resize panel",
+    "Archive info",
+    "4.5 KiB (4,641 bytes)",
+    "1.8 KiB (1,868 bytes)",
+    "Select an item to see its properties and preview.",
+    "Archive metadata",
+    "Resize panel",
+    "Field notes.zip",
+    "Field notes.zip",
+    "Archive contents"
+  ]
+}
