@@ -136,15 +136,34 @@ check_dividers() (
 check_workspace() (
   set -e
   local run="$output/workspace-$1"
+  local contrast transparency
+  contrast=$("$work/motion" read --contrast)
+  transparency=$("$work/motion" read --transparency)
+  restore_display() {
+    local failed=0
+    "$work/motion" "$contrast" --contrast || failed=1
+    "$work/motion" "$transparency" --transparency || failed=1
+    test "$("$work/motion" read --contrast)" = "$contrast" || failed=1
+    test "$("$work/motion" read --transparency)" = "$transparency" || failed=1
+    return "$failed"
+  }
+  trap restore_display EXIT
+  "$work/motion" false --contrast
+  "$work/motion" false --transparency
   isolate_recovery
   mkdir "$run"
   python3 -B scripts/macos_workspace.py prepare "$run/Archive fixtures"
   REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" "--workspace-$1" "$run"
+  restore_display
+  trap - EXIT
   jq -e --arg sha "$PACKAGE_COMMIT" --arg appearance "$1" --argjson reduced "$2" '
     .source_commit == $sha and .appearance == $appearance and .untouched
     and .sidebar_reversal.reduce_motion == $reduced and .inspector_reversal.reduce_motion == $reduced
     and .status == "passed" and .failures == []
-    and (["C20", "B02", "B04", "B05", "B06", "B07", "B02-return", "M04", "M06-search", "C10", "C11", "D01-selection", "I25", "B12"] - .frames == [])
+    and (["C20", "B02", "B04", "B05", "B06", "B07", "B02-return", "M04", "M06-search", "M14", "C10", "C11", "D01-selection", "I25", "B12"] - .frames == [])
+    and ([.steps[] | select(.ok and (.name | startswith("M14 "))) | .detail] | length == 1
+      and .[0].keyboard == "archive list" and .[0].mode == "Outline" and .[0].inspector == "image"
+      and .[0].increase_contrast == true and .[0].reduce_transparency == true and .[0].restored == true)
     and ([.steps[] | select(.ok and (.name | startswith("I25 "))) | .detail] == [{
       selected: ["Alpine lake.png", "Blue hour.png", "First light.png"],
       inspector: "Overview", system_services: true, dismissed: true

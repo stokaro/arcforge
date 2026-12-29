@@ -29,6 +29,38 @@ let study = [
     (173, 92, 72), (217, 156, 83), (232, 205, 145),
 ]
 
+// M14 has a single selected 20-point row between Files and the Inspector.
+// The foreground stroke is one point inside both long edges. Look for
+// matching strips of the selection fill on either side of each stroke.
+// This also rejects an ordinary solid selection with a light row above it.
+func hasFocusOutline(_ rgba: [UInt8], width: Int, height: Int) -> Bool {
+    let columns = Array(stride(from: width / 4, to: width * 3 / 5, by: 4))
+    for scale in [1, 2] where height >= 20 * scale {
+        let line = width * 4 * scale
+        for top in 0...(height - 20 * scale) {
+            var matches = 0
+            for x in columns {
+                let edge = (top * width + x) * 4
+                // Use the strongest channel, including with a graphite accent.
+                for channel in 0..<3 {
+                    let start = edge + channel
+                    let fill = Int(rgba[start])
+                    let ink = Int(rgba[start + line])
+                    guard abs(fill - ink) >= 100,
+                          abs(Int(rgba[start + 2 * line]) - fill) < 24,
+                          abs(Int(rgba[start + 17 * line]) - fill) < 24,
+                          abs(Int(rgba[start + 18 * line]) - ink) < 24,
+                          abs(Int(rgba[start + 19 * line]) - fill) < 24 else { continue }
+                    matches += 1
+                    break
+                }
+            }
+            if matches > 30 && matches * 4 >= columns.count * 3 { return true }
+        }
+    }
+    return false
+}
+
 func check(_ url: URL, inspector: Bool, blue: Bool, folder: Bool = false) throws -> [Int] {
     guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
           let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
@@ -49,6 +81,9 @@ func check(_ url: URL, inspector: Bool, blue: Bool, folder: Bool = false) throws
     }
     // A thumbnail in Icons belongs to the archive list. Only a picture in
     // the Inspector can satisfy the right-side check in the document views.
+    if url.lastPathComponent == "M14.png", !hasFocusOutline(rgba, width: width, height: height) {
+        throw Failure("M14.png lacks the inset keyboard outline across the selected row")
+    }
     let start = inspector ? width * 2 / 3 : 0
     for y in stride(from: 0, to: height, by: 2) {
         for x in stride(from: start, to: width, by: 2) {
@@ -94,9 +129,9 @@ do {
     let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
     var results = [String: [Int]]()
     results["C20"] = try check(root.appendingPathComponent("C20.png"),inspector: true, blue: false, folder: true)
-    for scene in ["B02", "B04", "B05", "B06", "B07", "B02-return", "B12", "B26", "C10", "C11"] {
+    for scene in ["B02", "B04", "B05", "B06", "B07", "B02-return", "B12", "B26", "C10", "C11", "M14"] {
         results[scene] = try check(root.appendingPathComponent(scene + ".png"),
-                                   inspector: scene.hasPrefix("B"), blue: scene == "C11")
+                                   inspector: scene.hasPrefix("B") || scene == "M14", blue: scene == "C11")
     }
     let report = try JSONSerialization.data(withJSONObject: results, options: [.prettyPrinted, .sortedKeys])
     try report.write(to: root.appendingPathComponent("preview-pixels.json"))

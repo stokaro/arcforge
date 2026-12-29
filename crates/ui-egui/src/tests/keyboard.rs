@@ -523,6 +523,50 @@ fn the_empty_folder_hint_is_for_the_pointer_only() {
     assert!(!notice.supports_action(Action::Click));
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn increase_contrast_outlines_only_the_keyboard_row_in_the_selected_range() {
+    let mut window = Window::new();
+    let update = nodes(window.draw(vec![]));
+    window.reader_click(named(&update, "first.txt").0);
+    window.press(Key::ArrowDown, Modifiers::SHIFT);
+    for (contrast, editing) in [
+        (false, false),
+        (true, false),
+        (true, true),
+        (true, false),
+        (false, false),
+    ] {
+        window.workspace.set_native_text_editing(editing);
+        window.workspace.set_increased_contrast(contrast);
+        let frame = window.draw(vec![]);
+        for name in ["first.txt", "second.txt"] {
+            let (label, _) = painted_row_rect(&frame, name).unwrap();
+            let outlined = frame.shapes.iter().any(|shape| {
+                matches!(
+                    &shape.shape, egui::Shape::Rect(row)
+                        if row.stroke.width >= 1.0 && row.stroke.color.a() > 0
+                            && row.rect.contains(label.center())
+                            // Keep a pixel of the fill outside the light stroke.
+                            && (row.rect.height() - (METRICS.list_row - 2.0)).abs() < 0.1
+                )
+            });
+            assert_eq!(
+                outlined,
+                contrast && !editing && name == "second.txt",
+                "{name}, contrast={contrast}, editing={editing}"
+            );
+        }
+        let update = nodes(frame);
+        for name in ["first.txt", "second.txt"] {
+            assert_eq!(named(&update, name).1.is_selected(), Some(true));
+        }
+        if !editing {
+            assert_eq!(reader_place(&update).label(), Some("second.txt"));
+        }
+    }
+}
+
 /// The row gets the keyboard also from an AppKit field, which the host has to
 /// end first (#733).
 #[test]

@@ -53,7 +53,23 @@ replacement, including the canceled permission and confirmation steps.
 The separate Stop attempt on macOS 26 did not report cancellation in
 this run. The Keep Both image covers only the successful collision case.
 
+The [next packaged replay](https://github.com/stokaro/arcforge/actions/runs/52595048321)
+at `f27c17f07ca5cf1a4652f197b9ad40d644a61d72` repeated both drops on
+the same systems at the same scale. The observer read the Stop button
+and progress in one pass. [Stop on macOS 26](finder/04-stop-macos-26.png)
+shows both status lines and the selected 4 GiB folder. Two parts were
+complete and Part 3 contained 403,339,840 bytes. On macOS 15 the first
+part was complete and Part 2 contained 970,470,688 bytes. Each subsequent
+drop delivered Guide.txt and preserved the original ZIP and partial files.
+
 ## N09 and G14 on Apple silicon
+
+The [repeat on both systems](https://github.com/stokaro/arcforge/actions/runs/52597721630)
+at `0ac0384c86763bffdb65ff8bf8ac0a694e6e456f` preserved the final write
+from the editor and both ZIP entries. The optional Finder application
+icon check still failed. The ordinary file opened. Finder delivered the
+promised Notes.txt beside the receiver app. The [Dock and receiver
+window](../archive-app-drop/README.md) opened the recorded copies.
 
 The [editor handoff replay](https://github.com/stokaro/arcforge/actions/runs/52559621042)
 used `21248eec2987a9199ebaf91bb0a39ae944f946f2`. Both disposable Macs

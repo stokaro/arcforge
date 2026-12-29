@@ -12344,6 +12344,27 @@ impl ArchiveWorkspace {
                                     } else {
                                         self.list_text_color(ui)
                                     };
+                                    // M14. The lead of a range has the same fill as every
+                                    // other selected row. Outline just the keyboard target
+                                    // in the system foreground for that fill.
+                                    #[cfg(target_os = "macos")]
+                                    if self.increased_contrast
+                                        && active_row
+                                            .as_ref()
+                                            .is_some_and(|(_, active)| *active == key)
+                                        && ui.input(|input| input.focused)
+                                        && fill_rect.height() > 4.0
+                                        && fill_rect.width() > 4.0
+                                    {
+                                        // Leave a strip of fill around the stroke so a
+                                        // white focus ring also reads on a white page.
+                                        ui.painter().rect_stroke(
+                                            fill_rect.shrink(1.0),
+                                            3,
+                                            egui::Stroke::new(1.0, color),
+                                            egui::StrokeKind::Inside,
+                                        );
+                                    }
                                     #[cfg(target_os = "macos")]
                                     let color = if hidden
                                         && !selected

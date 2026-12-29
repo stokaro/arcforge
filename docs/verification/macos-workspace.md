@@ -678,6 +678,27 @@ the native windows, motion preference and keyboard in both appearances.
   Archive > Test with the arrow keys. Require the exact highlighted
   command, the integrity alert for Overflow.zip and unchanged ZIP bytes.
   The manual workflow restores the prior keyboard navigation setting.
+- M14 starts with the archive list active in both appearances. With
+  Alpine lake.png selected, the [hosted replay](../../scripts/check_macos_keyboard_workflow.swift)
+  turns on Increase Contrast and Reduce Transparency in System Settings.
+  Wait for both effective AppKit values. Check the same path, size,
+  active list, selected image and actual preview colors before turning
+  the options off again. Down and Up must visit Blue hour.png and
+  return to Alpine lake.png. The shell restores both original settings
+  on exit. For a range, the [keyboard test](../../crates/ui-egui/src/tests/keyboard.rs)
+  checks the foreground outline on the lead alone. Entering a native
+  text field removes the outline while leaving both rows selected.
+- M15 extends the [two-display test](../../screenshots/display-moves/README.md)
+  in an isolated Mac VM. Compile `set_hosted_macos_reduce_motion.swift`
+  as `./motion` in the guest and pass `--workspace` after the output
+  folder with `ARCFORGE_DISPOSABLE_MAC=1`. The two-display driver also
+  requires a virtual Mac. Check the selected report on the 1× screen
+  through the M14 changes. Choose Large List Icons, click the lower part
+  of the second row, then return to the first report with Up. Move to
+  the 2× screen and repeat. Compare row pitch, toolbar and pane widths
+  in points and inspect the captured text and icons at native resolution.
+  Restore normal icons on return. A virtual display does not measure
+  the cadence of a physical Retina or ProMotion panel.
 
 
 ## A · Launch and open archives

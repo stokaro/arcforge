@@ -629,15 +629,19 @@ func marks(_ items: [AXUIElement]) -> [String: String] {
 
 /// Press a key until the highlighted item has the title. Returns how many
 /// presses it took.
-func moveHighlight(to title: String, key code: CGKeyCode, name: String, maximum: Int = 24,
+func moveHighlight(to title: String, key code: CGKeyCode, name: String, maximum: Int? = nil,
                    allowEdited: Bool = false,
                    _ items: () -> [AXUIElement]) throws -> Int {
-    for presses in 0...maximum {
+    // VoiceOver can visit disabled commands. On a fully populated View
+    // menu Appearance is the 25th stop. Allow a complete pass, retaining
+    // the previous allowance while a submenu is still being populated.
+    let limit = maximum ?? max(24, items().count)
+    for presses in 0...limit {
         let current = highlighted(items())
         if current == title || (allowEdited && (current == title + " (Edited)" || current == title + " – Edited")) {
             return presses
         }
-        if presses == maximum { break }
+        if presses == limit { break }
         try key(code, name: name)
         pause(0.15)
     }
@@ -4887,6 +4891,49 @@ func checkWorkspace(_ appearance: String) throws {
             return true
         }
         detail["pitch_points"] = [normal, large, pitch() ?? 0]
+        return detail
+    }
+    try step("M14 retain keyboard focus and the selected preview through Accessibility changes") {
+        let workspace = NSWorkspace.shared
+        let helper = URL(fileURLWithPath: CommandLine.arguments[0])
+            .deletingLastPathComponent().appendingPathComponent("motion")
+        func matches(_ value: Bool) -> Bool {
+            workspace.accessibilityDisplayShouldIncreaseContrast == value
+                && workspace.accessibilityDisplayShouldReduceTransparency == value
+        }
+        func change(_ value: Bool) throws {
+            // Increase Contrast can also enable Reduce Transparency and
+            // disable its switch. Set contrast first and read both values.
+            for option in ["--contrast", "--transparency"] {
+                let command = Process()
+                command.executableURL = helper
+                command.arguments = [String(value), option]
+                try command.run()
+                command.waitUntilExit()
+                try require(command.terminationStatus == 0, "Could not set \(option) to \(value)")
+            }
+            _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+            _ = try awaitState("The display options, file selection or list focus did not settle at \(value)") {
+                guard matches(value), foreground(), focusPlace() == "archive list",
+                      observation("Outline", 1, hidden: false) != nil,
+                      summary(1) == initial else { return nil as Bool? }
+                return true
+            }
+        }
+        try require(matches(false) && focusPlace() == "archive list", "M14 requires the default display and list focus")
+        try change(true)
+        var detail = try scene("M14", "Outline")
+        detail["increase_contrast"] = workspace.accessibilityDisplayShouldIncreaseContrast
+        detail["reduce_transparency"] = workspace.accessibilityDisplayShouldReduceTransparency
+        try change(false)
+        // A highlight alone cannot prove the table kept its keyboard target.
+        try key(Key.down, name: "Down")
+        _ = try awaitState("Down did not reach Blue hour") { isSelected("Blue hour.png") ? true : nil }
+        try key(Key.up, name: "Up")
+        _ = try awaitState("Up did not restore Alpine lake") {
+            observation("Outline", 1, hidden: false) != nil && summary(1) == initial ? true : nil
+        }
+        detail["restored"] = matches(false) && focusPlace() == "archive list"
         return detail
     }
     try step("M06 use toolbar search and return to the archive") {

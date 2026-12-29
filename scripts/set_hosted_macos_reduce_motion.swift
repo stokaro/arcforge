@@ -46,7 +46,7 @@ func toggle(in root: AXUIElement) -> AXUIElement? {
         let names = labels(element) + [attribute(element, "AXValue") as? String ?? ""]
         return names.contains { value in
             let normalized = value.lowercased().filter(\.isLetter)
-            return normalized.hasSuffix(contrast ? "increasecontrast" : "reducemotion")
+            return normalized.hasSuffix(setting.lowercased().filter(\.isLetter))
         }
     }
     if let named = nodes.first(where: { isToggle($0) && describesToggle($0) }) {
@@ -95,17 +95,32 @@ func click(_ control: AXUIElement, in application: NSRunningApplication) -> Bool
 }
 
 let environment = ProcessInfo.processInfo.environment
-guard environment["GITHUB_ACTIONS"] == "true",
-      environment["RUNNER_ENVIRONMENT"] == "github-hosted",
-      CommandLine.arguments.count == 2 || (CommandLine.arguments.count == 3 && CommandLine.arguments[2] == "--contrast") else {
-    throw MotionError(description: "Run only in an isolated GitHub-hosted desktop session.")
+// The display-move replay runs inside a fresh Tart clone. Require both
+// the explicit opt-in and the same hardware checks as the display probe.
+func disposableDisplayGuest() -> Bool {
+    guard environment["ARCFORGE_DISPOSABLE_MAC"] == "1" else { return false }
+    var virtual: Int32 = 0
+    var size = MemoryLayout<Int32>.size
+    guard sysctlbyname("kern.hv_vmm_present", &virtual, &size, nil, 0) == 0, virtual == 1 else { return false }
+    var model = [CChar](repeating: 0, count: 128)
+    size = model.count
+    return sysctlbyname("hw.model", &model, &size, nil, 0) == 0 && model.starts(with: "VirtualMac".utf8CString.dropLast())
+}
+let hosted = environment["GITHUB_ACTIONS"] == "true" && environment["RUNNER_ENVIRONMENT"] == "github-hosted"
+guard hosted || disposableDisplayGuest(),
+      CommandLine.arguments.count == 2 || (CommandLine.arguments.count == 3
+          && ["--contrast", "--transparency"].contains(CommandLine.arguments[2])) else {
+    throw MotionError(description: "Run only in an isolated GitHub-hosted session or disposable Mac test VM.")
 }
 let workspace = NSWorkspace.shared
 // Keep the original one-argument form for the Reduce Motion replay.
-let contrast = CommandLine.arguments.count == 3
-let setting = contrast ? "Increase Contrast" : "Reduce Motion"
+let contrast = CommandLine.arguments.last == "--contrast"
+let transparency = CommandLine.arguments.last == "--transparency"
+let setting = contrast ? "Increase Contrast" : (transparency ? "Reduce Transparency" : "Reduce Motion")
 func currentValue() -> Bool {
-    contrast ? workspace.accessibilityDisplayShouldIncreaseContrast : workspace.accessibilityDisplayShouldReduceMotion
+    if contrast { return workspace.accessibilityDisplayShouldIncreaseContrast }
+    if transparency { return workspace.accessibilityDisplayShouldReduceTransparency }
+    return workspace.accessibilityDisplayShouldReduceMotion
 }
 let argument = CommandLine.arguments[1]
 if argument == "read" {
@@ -123,7 +138,7 @@ if currentValue() == requested {
 let settingsBundle = "com.apple.systempreferences"
 // Display contains this setting on older releases. Newer releases also expose
 // a distinct Motion pane under Accessibility.
-for anchor in (contrast ? ["Display"] : ["Display", "Motion"]) {
+for anchor in (contrast || transparency ? ["Display"] : ["Display", "Motion"]) {
     let url = URL(string: "x-apple.systempreferences:com.apple.Accessibility-Settings.extension?\(anchor)")!
     guard workspace.open(url) else { continue }
     let result: (AXUIElement, NSRunningApplication)? = poll(for: 9) {

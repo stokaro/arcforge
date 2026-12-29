@@ -1663,6 +1663,18 @@ change, the footer must still leave room for the entire row afterward.
 The [B26 layout test](../../crates/ui-egui/src/tests/layout.rs) also
 checks the case where the user has scrolled away from the selection.
 
+### Find the active row with Increase Contrast
+
+The [M14 reference](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/M.md#m14)
+distinguishes the keyboard target by shape. In the packaged Mac list
+the selection fill alone could not show which end of a range would
+move with Shift. Keep the system selection colors. Draw an inset
+outline in the corresponding text color on the active row in the
+custom archive table. The outer point of fill keeps a light stroke
+visible against light rows. Moving focus to Search or another window
+removes the outline without changing the selection. AppKit continues
+to draw the native sidebar material, toolbar and controls.
+
 ### Partition names
 
 In the [first disk captures](https://github.com/stokaro/arcforge/actions/runs/49919187240),
