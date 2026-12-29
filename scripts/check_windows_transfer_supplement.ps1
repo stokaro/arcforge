@@ -43,6 +43,23 @@ function Import-File([string]$Path,[string]$Label) {
     Press 'Enter'
     $null = Wait-For 'archive window after the picker' { [ArcForgeDesktop]::GetForegroundWindow() -eq $window }
     Start-Sleep -Milliseconds 1500
+    if ($Label -ne 'rejected') {
+        $null = Wait-For 'review before writing' { Find-Named $window 'Import 2 presets' }
+        $report.pages[$Label] = @(Find-NamesContaining $window '')
+        if ($Label -in 'cancel','again') {
+            foreach ($target in 'Release 2','Review copies 2') {
+                if ($report.pages[$Label] -notcontains $target) { throw "Missing $target" }
+            }
+        }
+        Shot "$Label-review"
+        switch ($Label) {
+            'escape' { Press 'Escape' }
+            'cancel' { Click-Control $window 'Cancel' }
+            default { Click-Control $window 'Import 2 presets' }
+        }
+        $null = Wait-For 'Presets after answering' { Find-Named $window 'Import…' }
+        Start-Sleep -Milliseconds 900
+    }
     Shot "$Label-result"
     $report.messages[$Label] = @(Find-NamesContaining $window 'import')
 }
@@ -57,7 +74,26 @@ function Open-Editor([string]$Name,[string]$Label) {
     $editor = [ArcForgeDesktop]::GetForegroundWindow()
     Shot "$Label-general"
     $report.pages[$Label] = @(Find-NamesContaining $editor ' ')
-    Press 'Escape'
+    if ($Label -in 'creation','confirm') {
+        $null = Wait-For 'computed example' { Find-NamesContaining $editor 'Release-Field notes.zip' }
+        $edits = @((Get-Root $editor).FindAll([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit)) | Where-Object {Test-Shown $_} | Sort-Object {$_.Current.BoundingRectangle.Top})
+        $r = $edits[-1].Current.BoundingRectangle
+        [ArcForgeDesktop]::ClickAt($editor,($r.Left + 20),($r.Top + $r.Height/2),$true)
+        Press 'Ctrl+A'
+        [ArcForgeDesktop]::TypeText($app.Id,'../{name}')
+        Start-Sleep -Milliseconds 950
+        Shot "$Label-invalid"
+        $save = Find-NamesContaining $editor 'Save pattern' | Where-Object {$_ -ieq 'Save pattern'} | Select-Object -First 1
+        if (!$save -or (Find-Named $editor $save).Current.IsEnabled) {throw 'Invalid pattern was not blocked.'}
+        Press 'Ctrl+A'
+        [ArcForgeDesktop]::TypeText($app.Id,'Published-{name}')
+        $null = Wait-For 'updated example while typing' {Find-NamesContaining $editor 'Published-Field notes.zip'}
+        Start-Sleep -Milliseconds 450
+        Shot "$Label-preview"
+        if ((Get-Content -LiteralPath $settings -Raw).Contains('Published-{name}')) {throw 'Preview changed profile.'}
+        if ($Label -eq 'confirm') {Click-Control $editor $save} else {Press 'Escape'}
+    } else { Press 'Escape' }
     Start-Sleep -Milliseconds 650
     Shot "$Label-back"
 }
@@ -112,6 +148,8 @@ try {
     Import-File $invalidFile 'rejected'
     $current = Get-Content -LiteralPath $settings -Raw
     if ($current.Contains('Release-{name}')) { throw 'Partial import.' }
+    Import-File $inputFile 'escape'
+    if ((Get-Content -LiteralPath $settings -Raw).Contains('Release-{name}')) {throw 'Esc wrote presets.'}
     Import-File $inputFile 'first'
     $null = Wait-For 'both items in the profile' {
         $current = Get-Content -LiteralPath $settings -Raw
@@ -121,10 +159,18 @@ try {
     Click-Control $window 'For extracting'
     Shot 'extracting'
     Open-Editor 'Review copies' 'extraction'
+    $before = (Get-Content -LiteralPath $settings -Raw | ConvertFrom-Json).presets | ConvertTo-Json -Depth 20
+    Import-File $inputFile 'cancel'
+    $after = (Get-Content -LiteralPath $settings -Raw | ConvertFrom-Json).presets | ConvertTo-Json -Depth 20
+    if (!$before -or $before -cne $after) {throw 'Cancel changed the profile.'}
+    $report.cancelPreserved = $true
     Import-File $inputFile 'again'
     $report.names = @(Find-NamesContaining $window ' ')
     $current = Get-Content -LiteralPath $settings -Raw
     if ([regex]::Matches($current,'Release-\{name\}').Count -ne 2) { throw 'Unexpected preset count.' }
+    if (!$current.Contains('Review copies 2') -or !$current.Contains('Release 2')) {throw 'Resolved names did not match profile.'}
+    Open-Editor 'Release 2' 'confirm'
+    $null = Wait-For 'saved pattern' { (Get-Content -LiteralPath $settings -Raw).Contains('Published-{name}') }
     if ((Get-FileHash -LiteralPath $archive).Hash -cne $report.original) { throw 'ZIP changed.' }
     $report.status = 'passed'
 } catch {
