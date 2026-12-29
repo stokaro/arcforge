@@ -61,9 +61,11 @@ Run `python3 scripts/check_windows_workspace_inventory.py` after regenerating th
 | Screen reader and contrast | VoiceOver | Narrator, Tab, Ctrl+1, Ctrl+2 and Ctrl+Comma | Hear file, position, state, level in Outline, checksum algorithm and General tab | V · [x64 Speech recap](../../screenshots/windows-workspace/README.md#narrator-in-a-windows-contrast-theme) |
 | Focus after a native context menu | Platform keyboard navigation | Shift+F10, Escape, F10 twice | File heading, then the original selected tree item | V · [x64 focus trail](../../screenshots/windows-workspace/README.md#immediate-f10-after-shiftf10) |
 | Extract with a screen reader | Platform accessibility services | Narrator in a Windows contrast theme | Hear scope, action, result and Done. After dismissal the selection remains and Inspector has focus | V · [x64 speech and bytes](../../screenshots/windows-workspace/README.md#narrator-through-extraction-and-the-first-late-arrival-observation) |
-| Late conflict after two decisions | Shared planner | Preflight, revalidate before extraction | Another file appears at a planned path. Do not start the write | V · [Linux CLI](../../screenshots/windows-workspace/linux/outputs.json), U · desktop replay |
+| Late conflict after two decisions | Shared planner | Preflight, revalidate before extraction | Another file appears at a planned path. Do not start the write | V · [Linux CLI](../../screenshots/windows-workspace/linux/outputs.json), [x64 desktop and six files](../../screenshots/windows-workspace/README.md#late-collision-and-verified-folder-choice) |
 
 ## Code and CLI checks
+
+See also the [100,000-entry Windows comparison](../../screenshots/windows-workspace/README.md#large-archive-comparison) for first row, wheel, End, Home and working set on the same display.
 
 The application code and Rust tests below are at 5d8d16dfbe1fd8cb5fa8fbbe3a6a334572e40e32. Later evidence commits and desktop observers are tracked by the [capture notes](../../screenshots/windows-workspace/README.md). These checks ran on Debian 13 x86-64 with Rust 1.100.1.
 
@@ -79,4 +81,4 @@ The application code and Rust tests below are at 5d8d16dfbe1fd8cb5fa8fbbe3a6a334
 
 Create a new fixture directory with `python3 scripts/windows_workspace_fixtures.py /tmp/field-notes --large`. Keep the existing workspace-demo.zip control. The new scene includes four 2400 × 1800 PNGs, a PDF, text and two already occupied names under Projects. Nested.zip contains an editable child. Collisions.zip puts two basenames in distinct folders. Duplicates.zip repeats the same name with different bytes. Names.zip and Protected.7z use the repository's name evidence and AES header fixtures. Large.zip has 100,000 numbered entries.
 
-The PR author tracks U items on [#1200](https://github.com/stokaro/arcforge/issues/1200). Record Windows 10 and Windows 11 x64 client runs, large text, packaged scaling, source replacement during a drag, full keyboard and Narrator archive work, late desktop conflicts, comparative memory and time, and the same Mac inputs before closing. A prior client screenshot does not establish a result for a changed route.
+The PR author tracks U items on [#1200](https://github.com/stokaro/arcforge/issues/1200). Record Windows 10 and Windows 11 x64 client runs, large text, packaged scaling, source replacement during a drag, full keyboard and Narrator archive work, and the same Mac inputs before closing. A prior client screenshot does not establish a result for a changed route.

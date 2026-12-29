@@ -192,3 +192,24 @@ Both jobs passed the marked folder, unmarked folder and unmarked virtual file se
 [Run 52490229644](https://github.com/stokaro/arcforge/actions/runs/52490229644/job/162393075383) at fc7b17a7d1c2b4a5b2bbc0210a3764ca3c6bd9b3. Debug with native capture, Windows Server 2025 x64 24H2 (26100.34034), light, 1920 × 1080 at 100%, 1002 × 641 native window. Use live workspace and keyboard only, Command catalog.zip, expanded extraction options enabled in the portable profile. [Frame sizes, fixture, executable and output hashes](results/routes.json).
 
 Use Ctrl+F and type missing. [Zero matches](results/results-empty.png) disables Extract results. Ctrl+A and Guide gives [one match without selection](results/results-one.png). Tab to Extract results and press Enter. The [full pane](results/results-review.png) shows Guide.txt directly in the destination and leaves it untouched. Fewer options keeps the same [single path](results/results-short.png). Enter on Extract gives [a completed review](results/results-complete.png). Only Guide.txt appeared alongside the source ZIP. The 24 bytes matched and the archive hash stayed unchanged. Both toolbar cases and the separate 23-step keyboard replay passed in the same run.
+
+## Late collision and verified folder choice
+
+[Run 52493047237](https://github.com/stokaro/arcforge/actions/runs/52493047237/job/162395765783) at f0e87bc938eb4e5dcd3ef3a8f1a99c3238ce3d66. Windows Server 2025 x64 24H2 (26100.34034), 1920 × 1080 at 96 DPI, native debug build with capture. Use the accessibility input. All four scenarios passed, including the two-document and Narrator checks.
+
+**Field notes.zip, dark, 1102 × 701 before owned windows.** Cancel after one decision. On retry [two names are settled](late/conflicts-ready-2.png). An independent writer restores First light.png just before confirmation. [The new conflict](late/conflicts-late.png) keeps both previous decisions. Extract is disabled. The driver checks the summary and the three original hashes before proceeding. Choose [Keep both for the third](late/conflicts-ready-1.png), then confirm. [The report](late/conflicts-complete.png) and [disk checks](late/field-notes.json) cover six files. All three original hashes and the ZIP are unchanged. Each new name ends in (2).png and matches its corresponding entry.
+
+**Accessibility audit.zip, light, 1042 × 681 before owned windows.** [Rename editor](audit/01-rename-editor.png) · [Info](audit/02-inspector-info.png) · [Hex](audit/02-inspector-hex.png) · [Settings](audit/03-settings.png) · [Destination after Browse](audit/04-extraction-pane.png) · [Expanded review](audit/05-extract-window.png) · [Unsaved changes](audit/08-alert-unsaved-changes.png).
+
+[UI Automation summary](audit/accessibility.json) records twelve scenes. The script now reads the path back from the native picker and checks the requested folder and the preview against Guide.txt and Docs/Notes.txt inside Accessibility audit-extracted. Both contents match and the ZIP is unchanged. The audit has an empty problems list and 13 application findings across repeated scenes. The bottom breadcrumb duplicates a navigation stop, and the disclosure arrows have Left and Right on the tree row. Neither pointer control adds another Tab stop.
+
+## Large archive comparison
+
+[Run 52493052198](https://github.com/stokaro/arcforge/actions/runs/52493052198/job/162395782149). Windows Server 2025 x64 24H2 (26100.34034), 1024 × 768 at 96 DPI, light, 942 × 661 native frames. Select the large-only workflow input. Both binaries are debug builds with native capture, Rust 1.100.1, separate Cargo target directories and distinct SHA-256 digests. Both read the same unchanged Large.zip with 100,000 numbered files. [Raw observations](large/large.json).
+
+| Build | First row | Wheel down | Wheel up | Working set at open | Peak |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| main 1106d2c | [5,247 ms](large/baseline-open.png) | [254 ms](large/baseline-down.png) | [412 ms](large/baseline-up.png) | 239.7 MiB | 240.3 MiB |
+| f0e87bc | [4,940 ms](large/candidate-open.png) | [164 ms](large/candidate-down.png) | [236 ms](large/candidate-up.png) | 238.7 MiB | 246.4 MiB |
+
+[End](large/candidate-End.png) selected Note 099999.txt in 377 ms. [Home](large/candidate-Home.png) returned to Note 000000.txt in 348 ms. The candidate peak includes those extra actions. One observation per build, baseline first, including startup, drawing and UI Automation polling. The 6.1 MiB higher peak merits repeat measurement under comparable workloads. An earlier run reused the same executable for both builds and is excluded. The driver now rejects matching binaries.
