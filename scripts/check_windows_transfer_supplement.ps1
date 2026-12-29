@@ -76,10 +76,7 @@ function Open-Editor([string]$Name,[string]$Label) {
     $report.pages[$Label] = @(Find-NamesContaining $editor ' ')
     if ($Label -in 'creation','confirm') {
         $null = Wait-For 'computed example' { Find-NamesContaining $editor 'Release-Field notes.zip' }
-        $edits = @((Get-Root $editor).FindAll([System.Windows.Automation.TreeScope]::Descendants,
-            [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit)) | Where-Object {Test-Shown $_} | Sort-Object {$_.Current.BoundingRectangle.Top})
-        $r = $edits[-1].Current.BoundingRectangle
-        [ArcForgeDesktop]::ClickAt($editor,($r.Left + 20),($r.Top + $r.Height/2),$true)
+        Click-Control $editor 'Release-{name}'
         Press 'Ctrl+A'
         [ArcForgeDesktop]::TypeText($app.Id,'../{name}')
         Start-Sleep -Milliseconds 950
