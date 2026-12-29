@@ -157,3 +157,11 @@ The speech check and two-document test passed. The separate UI Automation audit 
 [Files selection](pins/13-files-moved-on.png) · [Unavailable command](pins/13-unpin-reason.png) · [Pin a folder](pins/13-pin-folder.png) · [Pinned folders](pins/13-pinned-folders.png) · [Opened ZIP](pins/13-archive-with-pins.png) · [Ctrl+W](pins/14-closed.png)
 
 Escape from Search Files returned focus to the selected Files pane.zip tree item at level three. Enter, Alt+Up, Alt+Left and Alt+Right navigated between Folder and its parent. After close, both the original and the saved copy were unchanged. This run predates the additional immediate F10 assertion after Shift+F10.
+
+## Immediate F10 after Shift+F10
+
+[Run 52485798341](https://github.com/stokaro/arcforge/actions/runs/52485798341/job/162371345431) at a15105010387c983b707c36187902dd577a280c1 repeated the keyboard workflow and both toolbar configurations. Windows Server 2025 x64 24H2 (26100.34034), light, 1920 × 1080 at 96 DPI, 922 × 611 native frame, debug with native capture. Same fixture and input method as the preceding run. [All 23 steps passed](focus/replay.json).
+
+[Multi-selection](focus/12-several-selected.png) · [Inspector menu](focus/12-inspector-tab-menu.png) · [Shift+F10](focus/13-files-item-menu.png) · [First F10 after Escape](focus/13-heading-after-context.png)
+
+The native menu can consume the release of Shift+F10. With the fix the next F10 focused File. The following F10 returned keyboard focus to the selected Files pane.zip tree item at level three. The two focus observations in the Files tree step are recorded as after_context and restored_item.
