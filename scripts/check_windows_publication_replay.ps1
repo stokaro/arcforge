@@ -126,6 +126,44 @@ try {
     Record-Publication 'result'
     $report.partsOnDisk=@($paths | ForEach-Object {[ordered]@{name=[IO.Path]::GetFileName($_);length=(Get-Item -LiteralPath $_).Length;sha256=(Get-FileHash -LiteralPath $_).Hash}})
     if ((Get-FileHash -LiteralPath (Join-Path $source 'Frames.bin')).Hash -cne $report.original) {throw 'Original changed.'}
+    if (($report.result -join ' ') -notmatch 'not opened.*canceled') {throw 'Did not catch the opening phase.'}
+    $report.stage='show the published set in Explorer'
+    $resultDialog=[ArcForgeDesktop]::GetForegroundWindow()
+    Click-Control $resultDialog 'Open file location'
+    $shell=New-Object -ComObject Shell.Application
+    $report.selected = Wait-For 'selected final ZIP in the isolated destination' {
+        foreach ($w in @($shell.Windows())) {
+            try {
+                if ($w.Document.Folder.Self.Path -eq $work) {
+                    $names=@($w.Document.SelectedItems() | ForEach-Object {$_.Path} | Where-Object {$_ -in $paths} | ForEach-Object {[IO.Path]::GetFileName($_)})
+                    if ($names.Count -ge 1) {return $names[0]}
+                }
+            } catch {}
+        }
+    } 14
+    $report.stage='independent verification'
+    $last = Join-Path $work 'Field notes.zip'
+    $report.verified = python -I -c @'
+import subprocess,pathlib,sys,hashlib
+a=pathlib.Path(sys.argv[1])
+subprocess.run(['7z','t',str(a)],check=True,stdout=subprocess.DEVNULL)
+d=pathlib.Path(sys.argv[2])
+expected=hashlib.sha256((d/'Frames.bin').read_bytes()).digest()
+assert hashlib.sha256(subprocess.check_output(['7z','x','-so',str(a),'Field notes/Frames.bin'])).digest()==expected
+print('Full set passed 7z t, Frames.bin digest matched')
+'@ $last $source
+    if ($LASTEXITCODE) {throw 'Independent set verification failed.'}
+    $report.stage='activity'
+    $main=[ArcForgeDesktop]::Find($app.Id,'ArcForge',$false)
+    if ($main -ne [IntPtr]::Zero) {
+        [void][ArcForgeDesktop]::SetForegroundWindow($main)
+        Start-Sleep -Milliseconds 500
+        if ([ArcForgeDesktop]::GetForegroundWindow() -eq $main) {
+            Press 'Ctrl+J'
+            Start-Sleep -Milliseconds 800
+            Record-Publication 'activity'
+        }
+    }
     $report.status='observed'
 } catch {
     $report.error = $_.Exception.Message
