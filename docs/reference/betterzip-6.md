@@ -158,6 +158,10 @@ Normal archive opening must use the native platform file picker. Manual path ent
 
 ### Selection across Mac views
 
+[Mac archive windows](../../screenshots/macos-workspace/README.md) show
+the path and count at two widths, an edited document in Dark appearance
+and the first keyboard selection in the direct package.
+
 The [Mac review](../verification/macos-workspace.md) starts with a disclosure
 in Outline. The folder is expanded, but the document still shows the root.
 When the user switches to Columns with a file selected, show its containing

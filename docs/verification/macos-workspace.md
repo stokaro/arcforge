@@ -19,6 +19,10 @@ owning document and job, terminal result, package, revision and measured
 display conditions with each replay. Follow the [capture conventions](../../screenshots/README.md).
 Keep account information and private paths out of shared artifacts.
 
+[Mac archive windows](../../screenshots/macos-workspace/README.md)
+records the first captured results for A09, B02, G04, G07, H02 and M05
+and the limits of the keyboard run.
+
 ## Commands
 
 The [design matrix](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/Commands.md)
@@ -197,8 +201,10 @@ the native windows, motion preference and keyboard in both appearances.
   [decline case](../mac-app-store-capabilities.md) has different requirements.
 - M01–M04 and M10–M11 run on a disposable hosted Mac with the verified
   direct package. The [integration script](../../scripts/check_macos_full_integration.sh)
-  tests a wide light window with Reduce Motion off and a compact dark
-  window with Reduce Motion on. It restores the runner's original preference.
+  requests a 1092 × 666 light window with Reduce Motion off and a 900 × 580
+  dark window with Reduce Motion on. AppKit saves window frames outside
+  portable settings. Confirm both dimensions through Accessibility.
+  The script restores the runner's original motion preference.
   In each mode the pointer replays use Light appearance, the 200-row
   long Outline fixture and a separate Field notes window with saved
   widths of 230 and 300 points. The run records the drag through collapse
