@@ -279,3 +279,16 @@ Each linked JSON is a subset of capture-run.json with original window ownership,
 At 2× application zoom Files occupied zero points, the list 343.75 and the Inspector 106.25. At 1× the original widths of 172.81, 499.19 and 288 returned. Documents/Guide.txt stayed selected with its verified 170 bytes. Display DPI stayed constant throughout.
 
 The run subsequently stopped in scene 79 because the 376-point Files viewport could not display all fourteen 28-point rows from the XZ stream through the locked RAR. The next capture configuration uses a 680-point window height on Windows. The production window defaults and the requirement to see all six named archive rows are unchanged.
+
+## Packaged outputs across operating systems
+
+[Run 52489899252](https://github.com/stokaro/arcforge/actions/runs/52489899252) used merge commit 4728f4c73fc0aa10a43303e922a55895c3831710. [Recorded package digests, reader versions and member hashes](packaged.json) cover the portable CLI. Each platform created eight TAR variants, seven compressed streams, RAR, CAB and WIM. Each packaged afc listed, tested and extracted the raw data from all 18 of its outputs. The later gallery and desktop checks are separate.
+
+| Package | Successful round trips | Independent reads | Source artifact |
+| --- | --- | --- | --- |
+| Windows 11 ARM64 full | 18 | 18 | [Windows](https://github.com/stokaro/arcforge/actions/runs/52489899252/artifacts/18137515979) |
+| macOS 15.8.3 ARM64 free | 18 | 18 | [macOS](https://github.com/stokaro/arcforge/actions/runs/52489899252/artifacts/18135647901) |
+| Linux ARM64 full | 18 | 17 | [Linux ARM64](https://github.com/stokaro/arcforge/actions/runs/52489899252/artifacts/18137645538) |
+| Linux x64 full | 18 | 18 | [Linux x64](https://github.com/stokaro/arcforge/actions/runs/52489899252/artifacts/18135119926) |
+
+I verified each downloaded archive against created_sha256 in its bundle-evidence.json. For each of the 71 available independent reads I compared the members array from readers.json, sorted by path, with the corresponding Windows array. Paths, entry kinds, sizes and file hashes agreed. The Linux ARM64 runner lacked an independent RAR reader. The Windows ZIP checks also covered ZIP64 rewrites, late names, portable cleanup and unchanged sources. 7-Zip read the Unicode member ArcForge Привет.txt. These checks cover earlier packaged command-line operations. Launching the installed GUI and testing it at each requested DPI still need separate evidence.
