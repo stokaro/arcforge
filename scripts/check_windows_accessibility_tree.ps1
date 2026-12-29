@@ -252,7 +252,7 @@ try {
         Audit-Window "02-inspector-$($tab.ToLowerInvariant())" $workspace "Inspector $tab tab reached with Tab and chosen with Space"
         $report.scenes[$report.scenes.Count - 1].focus_trail = $trail
     }
-    $trail = Move-FocusTo $app.Id @('File') -Maximum 10 -Chord 'Shift+Tab'
+    $trail = Move-FocusTo $app.Id @('Preview') -Maximum 10 -Chord 'Shift+Tab'
     Press 'Space'
     Start-Sleep -Milliseconds 400
 
@@ -365,12 +365,11 @@ try {
 
     $report.stage = 'settings'
     Press 'Ctrl+Comma'
-    $settingsWindow = Wait-Workspace 'ArcForge Settings'
-    Start-Sleep -Milliseconds 600
-    Audit-Window '03-settings' $settingsWindow 'Settings opened with Ctrl+Comma'
-    Press 'Alt+F4'
+    $null = Wait-For 'Settings in the workspace' { Find-Named $workspace 'Find a setting' }
+    Audit-Window '03-settings' $workspace 'Settings opened with Ctrl+Comma'
+    Press 'Escape'
     $null = Wait-For 'Settings closed and the workspace focused' {
-        [ArcForgeDesktop]::Find($app.Id, 'ArcForge Settings', $true) -eq [IntPtr]::Zero -and
+        (Find-Row $workspace 'Guide.txt') -and -not (Find-Named $workspace 'Find a setting') -and
             [ArcForgeDesktop]::GetForegroundWindow() -eq $workspace
     }
 
@@ -379,6 +378,10 @@ try {
     $null = Wait-For 'the native Archive menu' { [ArcForgeDesktop]::PopupContains($app.Id, 'Extract all') }
     Move-MenuTo $app.Id 'Extract all'
     Press 'Enter'
+    $null = Wait-For 'the extraction pane' { Find-Named $workspace 'Browse…' }
+    Audit-Window '04-extraction-pane' $workspace 'Current scope and destination beside the list'
+    $null = Move-FocusTo $app.Id @('Browse') -Maximum 80
+    Press 'Space'
     $picker = Wait-For 'the extraction folder picker' {
         $dialog = [ArcForgeDesktop]::Find($app.Id, 'Choose a folder for extraction', $true)
         if ($dialog -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $dialog) { $dialog }
@@ -399,26 +402,15 @@ try {
         $null = Move-FocusTo $app.Id @('Select Folder')
         Press 'Enter'
     }
-    # Newer products show the options in a native Win32 dialog owned by the
-    # workspace; older ones draw an Extract window inside it.
-    $null = Wait-For 'simple extraction sheet' {
-        $foreground = [ArcForgeDesktop]::GetForegroundWindow()
-        [ArcForgeDesktop]::Owner($foreground) -eq $workspace -and (Find-Named $foreground 'More options')
+    $null = Wait-For 'simple extraction pane' {
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $workspace -and (Find-Named $workspace 'More options')
     } 20
-    $null = Move-FocusTo $app.Id @('More options') -Maximum 30
+    $null = Move-FocusTo $app.Id @('More options') -Maximum 80
     Press 'Space'
-    $options = Wait-For 'the Extract window' {
-        $foreground = [ArcForgeDesktop]::GetForegroundWindow()
-        if ($foreground -ne $workspace -and [ArcForgeDesktop]::ProcessOf($foreground) -eq $app.Id -and
-            [ArcForgeDesktop]::Owner($foreground) -eq $workspace -and (Find-Named $foreground 'Continue…')) {
-            $foreground
-        } elseif ($foreground -eq $workspace -and (Find-Named $workspace 'Continue…')) {
-            $workspace
-        }
+    $null = Wait-For 'the advanced extraction pane' {
+        (Find-Named $workspace 'Fewer options') -and (Find-Named $workspace 'Continue…')
     } 20
-    Start-Sleep -Milliseconds 500
-    $kind = if ($options -eq $workspace) { 'drawn Extract window' } else { 'native Extract archive dialog' }
-    Audit-Window '05-extract-window' $options "Extract options for the whole archive ($kind)"
+    Audit-Window '05-extract-window' $workspace 'Advanced options for the whole archive'
 
     $report.stage = 'extraction alerts'
     $null = Move-FocusTo $app.Id @('Continue') -Maximum 80

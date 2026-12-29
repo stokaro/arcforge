@@ -15,6 +15,11 @@ on:
         type: boolean
         default: false
 
+      accessibility:
+        description: Run UI Automation, multi-window navigation and Narrator in contrast mode
+        type: boolean
+        default: false
+
 permissions:
   contents: read
 
@@ -32,7 +37,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install FreeRDP
-        if: ${{ !inputs.live_workspace }}
+        if: ${{ !inputs.live_workspace && !inputs.accessibility }}
         run: |
           C:\msys64\usr\bin\bash.exe -lc 'pacman -Sy --noconfirm >/dev/null && pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-freerdp | tail -5 && pacman -Q mingw-w64-ucrt-x86_64-freerdp'
           "RDP_CLIENT=$((Get-Item C:\msys64\ucrt64\bin\wfreerdp.exe).FullName)" >> $env:GITHUB_ENV
@@ -46,13 +51,13 @@ jobs:
       - name: Prepare the pinned software OpenGL driver
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - name: Compare the list text at 200%
-        if: ${{ !inputs.live_workspace }}
+        if: ${{ !inputs.live_workspace && !inputs.accessibility }}
         run: |
           # A row tooltip can cast its shadow on the next row's first letter.
           # Park the pointer away from the table in the measured session.
           ./scripts/run_scaled_windows_session.ps1 -Scale 200 -Client $env:RDP_CLIENT -Output "$env:RUNNER_TEMP/evidence/session" -Command ". ./scripts/windows_desktop_input.ps1; [ArcForgeDesktop]::MovePointer(5, 5); cargo xtask type-capture --target $env:TARGET --directory '$env:RUNNER_TEMP/evidence/type-capture'"
       - name: Select a display mode large enough for the scaled workspace
-        if: inputs.live_workspace
+        if: inputs.live_workspace || inputs.accessibility
         shell: powershell
         run: |
           New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/evidence" | Out-Null
@@ -63,18 +68,29 @@ jobs:
             throw 'The Windows desktop cannot display the minimum ArcForge window at the test scale.'
           }
       - name: Check the archive window across a live scale change
-        if: inputs.live_workspace && !inputs.keyboard_only
+        if: inputs.live_workspace && !inputs.keyboard_only && !inputs.accessibility
         env:
           ARCFORGE_PRODUCT_COMMIT: ${{ github.sha }}
         run: |
           ./scripts/check_windows_workspace_scale.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/live-workspace"
       - name: Replay the archive workflow from the keyboard
-        if: always() && !cancelled() && inputs.live_workspace
+        if: always() && !cancelled() && inputs.live_workspace && !inputs.accessibility
         env:
           ARCFORGE_PRODUCT_COMMIT: ${{ github.sha }}
         run: ./scripts/run_windows_native_desktop.ps1 -Check KeyboardWorkflow -Output "$env:RUNNER_TEMP/evidence/keyboard"
+      - name: Exercise title menus and cancel extraction with two documents
+        if: inputs.accessibility
+        run: ./scripts/run_windows_native_desktop.ps1 -Check DocumentWindows -Output "$env:RUNNER_TEMP/evidence/documents"
+      - name: Audit UI Automation including the inline destination and Settings
+        if: always() && !cancelled() && inputs.accessibility
+        run: ./scripts/run_windows_native_desktop.ps1 -Check AccessibilityTree -Output "$env:RUNNER_TEMP/evidence/audit"
+      - name: Record actual Narrator speech in high contrast
+        if: always() && !cancelled() && inputs.accessibility
+        env:
+          ARCFORGE_NARRATOR_CONTRAST: "1"
+        run: ./scripts/run_windows_native_desktop.ps1 -Check NarratorReading -Output "$env:RUNNER_TEMP/evidence/narrator"
       - name: Restore the original Windows display mode
-        if: always() && inputs.live_workspace
+        if: always() && (inputs.live_workspace || inputs.accessibility)
         shell: powershell
         run: |
           $report = "$env:RUNNER_TEMP/evidence/display-mode.json"
@@ -84,12 +100,12 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
-          name: ${{ inputs.live_workspace && 'windows-live-workspace-scale' || 'windows-192-dpi' }}
+          name: ${{ inputs.accessibility && 'windows-workspace-accessibility' || inputs.live_workspace && 'windows-live-workspace-scale' || 'windows-192-dpi' }}
           path: ${{ runner.temp }}/evidence
           retention-days: 14
 
   field-notes-arm:
-    if: inputs.live_workspace && !inputs.keyboard_only
+    if: inputs.live_workspace && !inputs.keyboard_only && !inputs.accessibility
     name: Field notes on Windows 11 ARM64
     runs-on: windows-11-arm
     timeout-minutes: 45
@@ -123,7 +139,7 @@ jobs:
         run: cargo test --locked --target $env:TARGET -p arcforge-ui-egui --all-features --lib
 
   large-archive:
-    if: inputs.live_workspace && !inputs.keyboard_only
+    if: inputs.live_workspace && !inputs.keyboard_only && !inputs.accessibility
     name: Compare 100,000 rows with the default branch
     runs-on: windows-2025
     timeout-minutes: 45

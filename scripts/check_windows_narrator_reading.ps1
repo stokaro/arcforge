@@ -121,7 +121,14 @@ function Read-Recap {
     return $result
 }
 
+$restoreContrast = $null
 try {
+    if ($env:ARCFORGE_NARRATOR_CONTRAST -eq '1') {
+        . "$PSScriptRoot/windows_workspace_display.ps1"
+        $restoreContrast = [WorkspaceDisplay]::Enabled()
+        [WorkspaceDisplay]::Enable($true)
+        $report.contrast = Wait-For 'Windows contrast theme' { [WorkspaceDisplay]::Enabled() }
+    }
     if (Get-Process -Name Narrator -ErrorAction SilentlyContinue) { throw 'Narrator was already running on the disposable desktop.' }
     $narratorPath = Join-Path $env:WINDIR 'System32/Narrator.exe'
     $report.narrator_version = (Get-Item -LiteralPath $narratorPath).VersionInfo.FileVersion
@@ -350,7 +357,7 @@ try {
 
     # After the Ctrl+1 and Ctrl+2 round trip the Inspector keeps the selected
     # file and its tab (#701): Narrator reads the row again, Tab reaches the
-    # checksum pop-up button, and the File tab shows the file, not "Select an
+    # checksum pop-up button, and the Preview tab shows the file, not "Select an
     # item…".
     $report.stage = 'return to the Outline'
     $trip = [ordered]@{}
@@ -364,7 +371,7 @@ try {
         $trip.info_checksum = @(Find-NamesContaining $workspace 'Checksum algorithm')
         $trip.checksum_trail = Move-FocusTo $app.Id @('Checksum algorithm') -Maximum 120 -BeforeKey { Clear-NarratorWindows }
         $trip.checksum_focus = Describe-Element (Get-Focused $app.Id)
-        $trip.file_trail = Move-FocusTo $app.Id @('File') -Chord 'Shift+Tab' -Maximum 20 -BeforeKey { Clear-NarratorWindows }
+        $trip.file_trail = Move-FocusTo $app.Id @('Preview') -Chord 'Shift+Tab' -Maximum 20 -BeforeKey { Clear-NarratorWindows }
         Press 'Space'
         Start-Sleep -Milliseconds 800
         $trip.file_tab_placeholder = @(Find-NamesContaining $workspace 'Select an item')
@@ -377,19 +384,16 @@ try {
 
     $report.stage = 'focus a Settings control'
     Press 'Ctrl+Comma'
-    $settingsWindow = Wait-For 'the Settings window in the foreground' {
-        $handle = [ArcForgeDesktop]::Find($app.Id, 'ArcForge Settings', $true)
-        if ($handle -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $handle) { $handle }
+    $settingsWindow = $workspace
+    $null = Wait-For 'the searchable Settings page in the workspace' {
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $workspace -and (Find-Named $workspace 'Find a setting')
     }
-    $script:target = $settingsWindow
     Start-Sleep -Milliseconds 1500
-    # The list of pages has the focus first. Tab goes to the first control
-    # of the page, which Narrator names after the label before it.
-    $report.settings_first_focus = Get-NativeFocus $settingsWindow
+    $report.settings_first_focus = Describe-Element (Get-Focused $app.Id)
     Press 'Tab'
     $control = Wait-For 'a focused Settings control with a name' {
-        $focused = Get-NativeFocus $settingsWindow
-        if ($focused -and $focused.Contains('name') -and $focused.name -cne $report.settings_first_focus.name -and
+        $focused = Describe-Element (Get-Focused $app.Id)
+        if ($focused -and $focused.name -and $focused.name -cne $report.settings_first_focus.name -and
             [ArcForgeDesktop]::GetForegroundWindow() -eq $settingsWindow) { $focused }
     }
     $report.settings_focus = $control
@@ -482,7 +486,7 @@ try {
     }
     if ($trip.Contains('error')) { throw "The round trip through the List view failed: $($trip.error)" }
     if (-not $trip.info_checksum.Count) { throw 'After the round trip the Info tab has no checksum pop-up button.' }
-    if ($trip.file_tab_placeholder.Count) { throw 'After the round trip the File tab asks to select an item.' }
+    if ($trip.file_tab_placeholder.Count) { throw 'After the round trip the Preview tab asks to select an item.' }
     $last = [string]$report.heard.round_trip_row
     if (-not ($last -match $selectedWord -and $last -match $position)) {
         throw "After the round trip Narrator read the row as '$last', not as $($report.expected.row_position) and selected."
@@ -503,6 +507,7 @@ try {
     }
     throw
 } finally {
+    if ($null -ne $restoreContrast) { [WorkspaceDisplay]::Enable($restoreContrast) }
     $report.dismissed_narrator_windows = $script:dismissed.ToArray()
     $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $Output 'narrator.json') -Encoding utf8
     if ($app -and -not $app.HasExited) { Stop-Process -Id $app.Id }
