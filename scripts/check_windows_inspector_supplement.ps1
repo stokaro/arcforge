@@ -62,13 +62,13 @@ function Test-Hash {
         Click-Named "Expand $side"
         Select-Row 'Alpine lake.png'
         $null = Wait-For "the image in $side" { Find-NamesContaining $window 'Data verified' } 30
-        if ($side -eq 'North') { Focus-Command 'Info' }
+        if (-not (Find-Named $window 'Checksum algorithm')) { Focus-Command 'Info' }
         $report.stage = "Info in $side"
         $null = Wait-For 'checksum in Info' { Find-Named $window 'Checksum algorithm' }
         Start-Sleep -Milliseconds 500
         Shot "$side-info"
         $report["info-$side"] = @((Find-NamesContaining $window 'Alpine lake.png') + @(Find-NamesContaining $window 'Field notes.zip'))
-        if ($side -eq 'North') {
+        if (-not (Find-Named $window 'Compute')) {
             $report.stage = 'checksum menu'
             Focus-Command 'Checksum algorithm'
             $null = Wait-For 'Win32 checksum menu' { [ArcForgeDesktop]::PopupContains($app.Id, 'SHA-256') }
