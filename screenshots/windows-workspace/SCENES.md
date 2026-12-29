@@ -2,7 +2,7 @@
 
 [Task #1200](https://github.com/stokaro/arcforge/issues/1200) · [Design source](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/README.md) · [Builds and reproduction steps](README.md) · [Regression scenarios](../../docs/verification/windows-workspace.md#regression-scenarios)
 
-Each ID opens the design and its transitions at the original design commit. 116 rows link to related application images. 2 more link to keyboard traces. 73 have no evidence linked here. The last column describes the observed part of the task. A related image does not establish that the layout, every action or the platform matrix passes. The [175 automated scenes](README.md#complete-windows-gallery-replay) use different IDs.
+Each ID opens the design and its transitions at the original design commit. 117 rows link to related application images. 2 more link to keyboard traces. 72 have no evidence linked here. The last column describes the observed part of the task. A related image does not establish that the layout, every action or the platform matrix passes. The [175 automated scenes](README.md#complete-windows-gallery-replay) use different IDs.
 
 ## A · Opening
 
@@ -34,8 +34,8 @@ Each ID opens the design and its transitions at the original design commit. 116 
 | [B02](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b02-outline-and-keyboard-focus) | Outline and keyboard focus | [Focused Outline row](narrator/01-row-focus.png) |
 | [B03](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b03-view-and-layout) | View and layout | [View menu](views/views-menu.png) |
 | [B04](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b04-full-paths) | Full paths | [List view with focus](narrator/03-list-row-focus.png) |
-| [B05](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b05-columns) | Columns | [Columns view](views/views-columns.png) |
-| [B06](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b06-icons-and-real-thumbnails) | Icons and real thumbnails | [Icons view](views/views-icons.png) |
+| [B05](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b05-columns) | Columns | [Selected image in the second column](inside/views-inside.png) |
+| [B06](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b06-icons-and-real-thumbnails) | Icons and real thumbnails | [Icons and thumbnails in Illustrations](inside/views-thumbnails.png) |
 | [B07](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b07-flat-list-with-folder-context) | Flat list with folder context | [Flat list](views/views-flat.png) |
 | [B08](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b08-header-menu) | Header menu | [Visible columns in View](views/views-visible-columns.png) |
 | [B09](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b09-collapse-a-selected-descendant) | Collapse a selected descendant | [Delete after collapse](edits-arm64/collapsed-delete.png) |
@@ -68,7 +68,7 @@ Each ID opens the design and its transitions at the original design commit. 116 
 | [C07](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/C.md#c07-rendered-document-and-source) | Rendered document and source | [Rendered Markdown](operations/150-rendered-markdown-native-window.png) |
 | [C08](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/C.md#c08-an-entry-above-the-automatic-budget) | An entry above the automatic budget | Open |
 | [C09](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/C.md#c09-full-read-in-progress) | Full read in progress | Open |
-| [C10](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/C.md#c10-detached-preview) | Detached preview | Open |
+| [C10](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/C.md#c10-detached-preview) | Detached preview | [Space and Escape on Alpine lake.png](inside/views-detached.png) |
 | [C11](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/C.md#c11-browse-images-in-full-screen) | Browse images in full screen | Open |
 | [C12](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/C.md#c12-direct-paged-preview) | Direct paged preview | Open |
 | [C13](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/C.md#c13-read-a-range-without-claiming-verification) | Read a range without claiming verification | Open |
