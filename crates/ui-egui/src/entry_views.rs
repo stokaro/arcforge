@@ -74,6 +74,8 @@ impl ArchiveWorkspace {
         let reveal = self.spatial_reveal_index();
         let lane = reveal.and_then(|index| self.rows.get(index)?.column);
         let location_id = ui.scope_id().with("column_location");
+        #[cfg(target_os = "macos")]
+        let location_id = location_id.with(self.levels.depth());
         let changed_folder = ui.data_mut(|data| {
             let previous = data.get_temp::<Option<String>>(location_id);
             let changed = previous.as_ref() != Some(&folder);

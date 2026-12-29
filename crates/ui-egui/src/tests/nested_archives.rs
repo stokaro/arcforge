@@ -1907,6 +1907,93 @@ fn saving_a_child_stages_only_its_parent_entry_until_the_parent_is_saved() {
     stream.finish().unwrap();
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn a_nested_save_restores_the_parent_row_at_its_scrolled_position() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let inner = stored_zip_entries(&[(b"first.txt", b"alpha")]);
+    let names: Vec<_> = (0..96).map(|i| format!("Docs/Survey {i:02}.zip")).collect();
+    let entries: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_bytes(), inner.as_slice()))
+        .collect();
+    let fixture = outer_fixture(&entries);
+    let original = fs::read(&fixture.path).unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.toggle_folder("Docs/".into(), &context);
+    finish_job(&mut workspace);
+    let id = entry_id(&workspace, &names[61]);
+    select(&mut workspace, id, &context);
+    let mut tick = 0;
+    let mut draw = |workspace: &mut ArchiveWorkspace| {
+        tick += 1;
+        native_workspace_frame(&context, workspace, egui::vec2(1280.0, 480.0), tick, vec![])
+    };
+    // Reveal a different neighboring row so that simply scrolling the
+    // selection into view would leave it at the wrong vertical position.
+    workspace.reveal_keyboard_row = Some(57);
+    for _ in 0..4 {
+        draw(&mut workspace);
+    }
+    let before = workspace.visible_rows.clone();
+    assert!(before.start > 0 && before.contains(&62), "{before:?}");
+    let y = painted_text_rect(&draw(&mut workspace), "Survey 61.zip")
+        .unwrap()
+        .0
+        .center()
+        .y;
+    workspace.open_file(id, &context);
+    finish_job(&mut workspace);
+    for _ in 0..4 {
+        draw(&mut workspace);
+    }
+    assert_eq!(workspace.visible_rows, 0..1);
+    workspace.edit(
+        EditAction::Rename {
+            key: RowKey::Entry(entry_id(&workspace, "first.txt")),
+            name: "revised.txt".into(),
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+    let copy = fixture.directory.join("Revised.zip");
+    workspace.start_save_as(copy.clone(), &context);
+    finish_nested_test_save(&mut workspace, &context);
+    assert_eq!(workspace.levels.depth(), 0, "{:?}", workspace.error);
+    for _ in 0..4 {
+        draw(&mut workspace);
+    }
+    assert!(workspace.expanded_folders.contains("Docs/"));
+    assert_eq!(workspace.selected, Some(id));
+    // The staged document can show fewer rows at the bottom. The first
+    // visible row and the selected member's offset must stay put.
+    assert_eq!(workspace.visible_rows.start, before.start);
+    assert!(workspace.visible_rows.contains(&62));
+    let restored = painted_text_rect(&draw(&mut workspace), "Survey 61.zip")
+        .unwrap()
+        .0
+        .center()
+        .y;
+    assert_eq!(restored, y);
+    assert!(
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .edits
+            .files()
+            .replaced
+            .contains_key(&id)
+    );
+    let saved = fs::read(&copy).unwrap();
+    go(&mut workspace, WorkspaceCommand::Undo, &context);
+    assert!(!workspace.has_staged_edits());
+    assert_eq!(fs::read(copy).unwrap(), saved);
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
 #[test]
 fn saving_a_deep_edit_requires_a_separate_save_at_every_enclosing_level() {
     let context = egui::Context::default();

@@ -5873,10 +5873,11 @@ impl ArchiveWorkspace {
         scroll: egui::ScrollArea,
         widget_key: &'static str,
     ) -> egui::ScrollArea {
-        // A short review can clamp both offsets to zero. Show All must
-        // return to the original document's scroll position.
+        // A short review or a child ZIP can clamp both offsets to zero.
+        // Keep separate positions for each open level and its review.
+        // Reusing a depth for a new child still resets its generation.
         #[cfg(target_os = "macos")]
-        let widget_key = (widget_key, self.applied_show_changes);
+        let widget_key = (widget_key, self.applied_show_changes, self.levels.depth());
         // Use the same ID as ScrollArea to reset this widget's state.
         let id = ui.make_persistent_id(egui::IdSalt::new(widget_key));
         let generation_id = id.with("document_generation");

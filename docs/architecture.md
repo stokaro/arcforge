@@ -173,6 +173,12 @@ flowchart TD
 
 ### Sources, detection and nesting
 
+On macOS, each open archive level keeps a separate scroll position
+for the main view and the staged changes view. The window restores
+the parent's view generation when returning from a child. If the
+selected record was already visible, it stays at the previous offset.
+Opening a different child at the same depth resets that level's view.
+
 [Provider workflow checks](verification/provider-workflows.md) follow a file through different views, an image partition and two levels of edits.
 
 `archive::source` (#53) owns the bytes a document chain reads, how they are recognized, and what one chain may use.

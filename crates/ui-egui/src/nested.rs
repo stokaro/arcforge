@@ -35,6 +35,10 @@ const CHAIN: &str = " › ";
 /// again as it was.
 pub(super) struct KeptLevel {
     document: Arc<PreparedDocument>,
+    #[cfg(target_os = "macos")]
+    scroll_generation: u64,
+    #[cfg(target_os = "macos")]
+    visible_rows: std::ops::Range<usize>,
     rows: Vec<ViewRow>,
     selected: Option<EntryId>,
     selected_entries: BTreeSet<EntryId>,
@@ -546,6 +550,10 @@ impl ArchiveWorkspace {
         self.end_direct_mode();
         let kept = KeptLevel {
             document: parent,
+            #[cfg(target_os = "macos")]
+            scroll_generation: self.contents_view_generation,
+            #[cfg(target_os = "macos")]
+            visible_rows: self.visible_rows.clone(),
             rows: std::mem::take(&mut self.rows),
             selected: self.selected,
             selected_entries: std::mem::take(&mut self.selected_entries),
@@ -680,6 +688,10 @@ impl ArchiveWorkspace {
         let kept = outer.kept;
         self.clear_level_state();
         self.document_token = kept.document_token;
+        #[cfg(target_os = "macos")]
+        {
+            self.contents_view_generation = kept.scroll_generation;
+        }
         self.policy = kept.policy;
         self.source_changed = kept.source_changed || changed;
         self.show_search = kept.show_search;
@@ -724,6 +736,16 @@ impl ArchiveWorkspace {
             .rows
             .iter()
             .position(|row| row_key(&document, *row) == RowKey::Entry(entry));
+        #[cfg(target_os = "macos")]
+        if self
+            .reveal_keyboard_row
+            .is_some_and(|index| kept.visible_rows.contains(&index))
+            || (kept.view_mode == ViewMode::Columns && kept.selected == Some(entry))
+        {
+            // The parent already showed this row. Let its own scroll
+            // areas restore their offsets without a second reveal.
+            self.reveal_keyboard_row = None;
+        }
         // Its preview shows again as it was; one never read is read as for
         // a selection.
         let preview = kept
