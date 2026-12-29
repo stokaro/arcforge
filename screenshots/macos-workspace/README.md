@@ -282,3 +282,24 @@ shows all 11 items after the hidden folders appear. Nine rows are visible
 because those two folders are collapsed. This run exercises AppKit's
 recursive expansion and header action logic. It does not simulate mouse
 tracking in Finder or provider election.
+
+## Recovering a verified save on relaunch
+
+The [packaged Apple silicon replay](https://github.com/stokaro/arcforge/actions/runs/52501036807/job/162422952660)
+used merge `08abb36a289fa93cd69075433c38d199d38f70c0` of `cec8c1460` into
+`7a612e568`. The hosted Mac ran macOS 15.8.3 (24H241) in Light on a
+1024 × 768 point display at 1×. [G28](G28.png) shows the whole 944 × 628
+point window, including the native toolbar and confirmation sheet.
+
+Run `scripts/check_macos_full_integration.sh` with the full package on
+a disposable hosted Mac. The `--workspace-recovery` route uses the
+synthetic Field notes.zip. Interrupt a save after verification. Relaunch
+with the same document. Its title and 89-entry inspector remain visible
+behind the question, which names Revised.zip and keeps the existing file
+in place. All three actions fit. Recover has the blue accent and
+Discard is marked in red.
+
+Cancel deferred the offer. Recover produced Revised (recovered 2).zip
+with all 89 expected entries while preserving both existing files.
+Discard removed only the next unpublished save. The replay checked the
+source bytes and required one document on relaunch.
