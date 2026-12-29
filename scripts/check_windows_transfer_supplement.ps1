@@ -48,7 +48,10 @@ function Import-File([string]$Path,[string]$Label) {
 }
 function Open-Editor([string]$Name,[string]$Label) {
     $report.stage = "edit $Name"
-    Click-Control $window $Name
+    $row = Wait-For 'named preset row with summary' {
+        Find-NamesContaining $window $Name | Where-Object { $_.StartsWith("$Name,") -or $_ -eq $Name } | Select-Object -First 1
+    }
+    Click-Control $window $row
     Click-Control $window 'Edit…'
     Start-Sleep -Milliseconds 1200
     $editor = [ArcForgeDesktop]::GetForegroundWindow()
