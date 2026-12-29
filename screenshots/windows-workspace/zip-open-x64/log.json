@@ -1,0 +1,89 @@
+{
+  "product": {
+    "application_sha256": "92914ee4c08befed7997b432c044b0c0c60f8b7d2d1b37e64ec05312c66c6924",
+    "driver_commit": "cd1e322223503d33096e9465136d533e62c9b12c",
+    "product_commit": "cd1e322223503d33096e9465136d533e62c9b12c",
+    "source_dirty": false,
+    "target": "x86_64-pc-windows-msvc"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "0BFA09E60D26C5B05D6A3601A469641319BB6F8128002768396027614ACE6263",
+  "sources": {
+    "Incomplete.zip": "4AE74EFC226D78165EDDFC819DDE49D2D9B26C454793351D401BC7553CCB37C1",
+    "North\\Field notes.zip": "0FA0A5EDF2A61A38B0473A36B8408778D34A96CBE8E014B75C5534FBC79A280D",
+    "Unknown.dat": "016771E9CE66A68D766A29F59813172A978ADDF3138C7B48D7B5AF30EF93AC40",
+    "South\\Field notes.zip": "958502B55299D5B240F0385A989169E324725531F6CC09BFCA4CDFFC072BDA14"
+  },
+  "frames": {
+    "log-start": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "log-result": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "log-before": {
+      "title": "Activity",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "log-cancel": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "log-after-cancel": {
+      "title": "Activity",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "log-confirm": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "log-after-confirm": {
+      "title": "Activity",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "clear log and confirm",
+  "extracted": "C240F7F1A507202AB218F4297C271CC992161B8EFE182F24FFC78B99F0E9E08F"
+}
