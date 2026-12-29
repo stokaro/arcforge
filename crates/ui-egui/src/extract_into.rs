@@ -412,7 +412,7 @@ pub(super) const BULK_CHOICES: [ConflictChoice; 3] = [
     ConflictChoice::Skip,
 ];
 
-fn conflict_summary(preview: &ExtractionPreview) -> String {
+pub(super) fn conflict_summary(preview: &ExtractionPreview) -> String {
     let mut merged = 0u64;
     let mut replaced = 0u64;
     let mut kept = 0u64;

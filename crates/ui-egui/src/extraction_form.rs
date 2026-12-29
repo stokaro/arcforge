@@ -24,6 +24,8 @@ pub enum ExtractionFormAction {
         choice: usize,
     },
     ChooseParent,
+    #[cfg(target_os = "macos")]
+    ShowAll,
     Continue,
     Cancel,
 }
@@ -267,6 +269,12 @@ impl ArchiveWorkspace {
                 policy.set(&mut self.extraction_defaults, choice);
             }
             Action::ChooseParent => self.request_extraction_parent(self.extraction.scope, true),
+            #[cfg(target_os = "macos")]
+            Action::ShowAll => {
+                self.extraction.show_all = true;
+                self.extraction.use_defaults = !self.extraction.expanded;
+                self.start_extraction(context);
+            }
             Action::Continue => self.submit_extraction_form(context),
             Action::Cancel => self.close_extraction_sheet(),
             _ => return,
@@ -276,6 +284,10 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn submit_extraction_form(&mut self, context: &egui::Context) {
+        #[cfg(target_os = "macos")]
+        {
+            self.extraction.show_all = false;
+        }
         self.extraction.use_defaults = !self.extraction.expanded;
         self.start_extraction(context);
     }

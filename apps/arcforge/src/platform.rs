@@ -2665,6 +2665,7 @@ fn extraction_form_action(
             choice,
         },
         Native::ChooseParent => Workspace::ChooseParent,
+        Native::ShowAll => Workspace::ShowAll,
         Native::Continue => Workspace::Continue,
         Native::Cancel => Workspace::Cancel,
     })

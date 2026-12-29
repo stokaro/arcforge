@@ -501,6 +501,9 @@ pub enum OutputAccess {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ExtractionOptions {
     pub placement: Placement,
+    /// Retain the individual new paths for a detailed preview. This has no
+    /// effect on extraction, or on the machine-readable preview format.
+    pub list_outputs: bool,
     /// Restore the exact permissions, whatever the umask is, and check and
     /// count them and the times on every output. Incompatible with
     /// [`OutputAccess::Private`] and [`Self::new_times`].
@@ -554,6 +557,7 @@ impl Default for ExtractionOptions {
     fn default() -> Self {
         Self {
             placement: Placement::NewDirectory,
+            list_outputs: false,
             preserve_metadata: false,
             access: OutputAccess::Usual,
             new_times: false,
@@ -668,6 +672,15 @@ pub struct PreviewItem {
     pub action: OutputAction,
 }
 
+/// A new output under the selected root, including implicit parent folders.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PlannedCreation {
+    pub entry_id: Option<EntryId>,
+    /// The proposed path with any Keep Both choice on an ancestor applied.
+    pub path: String,
+    pub directory: bool,
+}
+
 /// What an extraction would do, checked against the destination as it is now.
 /// The extraction checks every path again as it writes.
 #[derive(Clone, Debug, Serialize)]
@@ -678,6 +691,10 @@ pub struct ExtractionPreview {
     pub placement: Placement,
     /// Files and folders that do not exist yet and will be created.
     pub created: u64,
+    /// Individual paths counted by `created` when requested by
+    /// [`ExtractionOptions::list_outputs`]. Other actions stay in `items`.
+    #[serde(skip)]
+    pub creations: Vec<PlannedCreation>,
     /// Every other output: existing paths, outputs under a skipped folder,
     /// and outputs the layout leaves out.
     pub items: Vec<PreviewItem>,
@@ -708,6 +725,42 @@ pub struct ExtractionPreview {
     /// checked against the destination as it is now.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub apple_double: Vec<AppleDoubleItem>,
+}
+
+/// Preflight visits parents first. After the layout skips, every action in
+/// the walk consumes one output in that same order. Move the remaining
+/// names into the preview on the worker, without a second filesystem walk.
+fn proposed_creations(
+    outputs: Vec<OutputNode>,
+    actions: &[PreviewItem],
+    mut check: impl FnMut() -> Result<(), ArchiveError>,
+) -> Result<Vec<PlannedCreation>, ArchiveError> {
+    let mut renamed = HashMap::new();
+    let mut actions = actions.iter().peekable();
+    let mut creations = Vec::with_capacity(outputs.len().saturating_sub(actions.len()));
+    for node in outputs {
+        check()?;
+        if let Some(item) = actions.next_if(|item| item.path == node.path) {
+            if item.directory
+                && let OutputAction::KeepBoth { written } = &item.action
+            {
+                renamed.insert(item.path.as_str(), written.as_str());
+            }
+            continue;
+        }
+        let path = if renamed.is_empty() {
+            node.path
+        } else {
+            written_path(&node.path, &renamed)
+        };
+        creations.push(PlannedCreation {
+            entry_id: node.entry,
+            path,
+            directory: node.directory,
+        });
+    }
+    debug_assert!(actions.next().is_none());
+    Ok(creations)
 }
 
 impl ExtractionPreview {
@@ -3985,6 +4038,13 @@ fn preview_selected(
         destination: destination_path.to_string_lossy().into_owned(),
         placement: options.placement,
         created: walk.created,
+        creations: if options.list_outputs {
+            proposed_creations(plan.outputs, &walk.items[plan.skipped.len()..], || {
+                check_job(started, limits, cancel)
+            })?
+        } else {
+            Vec::new()
+        },
         items: walk.items,
         blocked: walk.blocked,
         changed_names: plan.changed_names,

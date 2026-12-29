@@ -6,7 +6,7 @@ use arcforge_platform_macos::{
 };
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSAccessibility, NSAppearanceNameAqua, NSPopUpButton, NSView};
+use objc2_app_kit::{NSAccessibility, NSAppearanceNameAqua, NSButton, NSPopUpButton, NSView};
 use raw_window_handle::WindowHandle;
 
 use super::{Test, drive, pictures};
@@ -126,6 +126,24 @@ fn extraction(mtm: MainThreadMarker) {
         |shell, root| {
             validated(root, "Scope", &[false, true]);
             validated(root, "Placement", &[true, true]);
+            let button = |title: &str| {
+                root.subviews()
+                    .into_iter()
+                    .filter_map(|view| view.downcast::<NSButton>().ok())
+                    .find(|button| button.title().to_string() == title && !button.isHidden())
+                    .unwrap_or_else(|| panic!("missing {title}"))
+            };
+            let all = button("Show All…");
+            let left = button("Fewer Options").frame();
+            let right = button("Cancel").frame();
+            assert!(all.isEnabled());
+            assert!(left.origin.x + left.size.width <= all.frame().origin.x);
+            assert!(all.frame().origin.x + all.frame().size.width <= right.origin.x);
+            drive::send(&all);
+            assert!(shell.drain_commands().contains(&Command::ExtractionForm {
+                serial: 12,
+                action: ExtractionFormAction::ShowAll,
+            }));
             let policy = validated(root, "Files", &[true, true]);
             policy.selectItemAtIndex(1);
             drive::send(&policy);

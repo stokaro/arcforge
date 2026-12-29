@@ -139,6 +139,22 @@ check_workspace() (
   python3 -B scripts/macos_workspace.py before "$run/Archive fixtures"
 )
 
+check_extraction() (
+  set -e
+  local run="$output/workspace-$1"
+  mkdir "$run"
+  python3 -B scripts/macos_workspace.py prepare "$run/Archive fixtures"
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" "--workspace-$1" "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" --argjson canceled "$2" '
+    .source_commit == $sha and .untouched and .canceled == $canceled
+    and .status == "passed" and .failures == []
+    and (["D02", "D03", "D06", "D07", "D08", "D09"] - .frames == [])
+    and (if $canceled then (.frames | index("D09-canceled") != null)
+         else (["D09-resolved", "extraction-complete"] - .frames == []) end)
+  ' "$run/replay.json"
+  python3 -B scripts/macos_workspace.py "$3" "$run/Archive fixtures"
+)
+
 # Preserve each failing status and still gather independent evidence.
 failed=0
 check_result() {
@@ -163,4 +179,11 @@ for appearance in light dark; do
 done
 restore_motion
 trap - EXIT
+appearance=light
+set +e
+check_extraction cancel true canceled
+check_result "$?" "Cancel at the late conflict"
+check_extraction extract false completed
+check_result "$?" "Extract the reviewed files"
+set -e
 exit "$failed"

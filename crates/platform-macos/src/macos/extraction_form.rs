@@ -42,6 +42,7 @@ const LIMITS: isize = 3;
 const CONTINUE: isize = 4;
 const CANCEL: isize = 5;
 const OPTIONS: isize = 6;
+const SHOW_ALL: isize = 7;
 
 pub(super) struct ExtractionSheet {
     panel: Retained<NSPanel>,
@@ -49,6 +50,7 @@ pub(super) struct ExtractionSheet {
     visible_policies: Cell<usize>,
     expanded: Cell<bool>,
     options: Retained<NSButton>,
+    show_all: Retained<NSButton>,
     scope_label: Retained<NSTextField>,
     title: Retained<NSTextField>,
     scope: Retained<NSPopUpButton>,
@@ -173,6 +175,14 @@ impl ExtractionSheet {
             sel!(runExtractionFormButton:),
         );
         options.setTag(OPTIONS);
+        let show_all = button(
+            &content,
+            target,
+            "Show All…",
+            rect(174.0, 14.0, 105.0, 28.0),
+            sel!(runExtractionFormButton:),
+        );
+        show_all.setTag(SHOW_ALL);
         let cancel = button(
             &content,
             target,
@@ -204,6 +214,7 @@ impl ExtractionSheet {
             visible_policies: Cell::new(0),
             expanded: Cell::new(false),
             options,
+            show_all,
             scope_label,
             title,
             scope,
@@ -289,6 +300,7 @@ impl ExtractionSheet {
         self.resize();
         self.accept.setTitle(&NSString::from_str(form.action));
         self.accept.setEnabled(form.can_continue);
+        self.show_all.setEnabled(form.can_continue);
         if self.panel.sheetParent().is_none() && parent.attachedSheet().is_none() {
             // AppKit applies the initial first responder only the first time a
             // window appears. Start from it on every later use too.
@@ -396,6 +408,7 @@ impl ExtractionSheet {
         let checked = sender.state() == NSControlStateValueOn;
         self.command(match sender.tag() {
             OPTIONS => Action::Options(!self.expanded.get()),
+            SHOW_ALL => Action::ShowAll,
             CHOOSE => Action::ChooseParent,
             FLATTEN => Action::Flatten(checked),
             SKIP_EMPTY => Action::SkipEmptyFolders(checked),

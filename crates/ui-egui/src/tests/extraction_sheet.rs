@@ -2229,6 +2229,7 @@ fn reviewed(
         destination: destination.to_string_lossy().into_owned(),
         placement: Placement::ExistingDirectory,
         created: 1,
+        creations: Vec::new(),
         items,
         blocked,
         changed_names: Vec::new(),

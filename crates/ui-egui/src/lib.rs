@@ -671,6 +671,9 @@ struct ExtractionDialog {
     /// The short form uses the destination's metadata defaults. Keep the
     /// intent across an asynchronous permission or password prompt.
     use_defaults: bool,
+    /// Keep the request to inspect all paths through permission and password prompts.
+    #[cfg(target_os = "macos")]
+    show_all: bool,
     open: bool,
     /// Activity is showing a question from the pinned background request.
     background_review: bool,
@@ -732,6 +735,9 @@ impl ExtractionDialog {
 
 #[derive(Clone)]
 struct ExtractionRequest {
+    /// Ask only once, even if this job is resumed from Activity or a late conflict.
+    #[cfg(target_os = "macos")]
+    choose_metadata: bool,
     /// The document the selection belongs to. An edit, Undo or another
     /// interpretation replaces it, and the outputs may then differ.
     document: Arc<PreparedDocument>,
@@ -7867,6 +7873,8 @@ impl ArchiveWorkspace {
         let choices = preset.map(|preset| &preset.used.values);
         let preserve = choices.and_then(|values| values.preserve_metadata);
         let options = ExtractionOptions {
+            #[cfg(target_os = "macos")]
+            list_outputs: self.extraction.show_all,
             leave_out_download_mark: choices
                 .and_then(|values| values.leave_out_download_mark)
                 .unwrap_or(self.leave_out_download_mark),
@@ -7896,6 +7904,11 @@ impl ArchiveWorkspace {
             .has_apple_double()
             .then(|| preferences::mac_metadata_line(apple_double));
         self.extraction.request = Some(ExtractionRequest {
+            #[cfg(target_os = "macos")]
+            choose_metadata: self.extraction.show_all
+                && !self.extraction.use_defaults
+                && !self.extraction.metadata_review_unavailable
+                && preserve.is_none(),
             document,
             selection,
             folders: self.selected_folders.clone(),
@@ -7905,6 +7918,11 @@ impl ArchiveWorkspace {
             filter,
             after,
         });
+        #[cfg(target_os = "macos")]
+        if self.extraction.show_all {
+            self.run_extraction(true, context);
+            return;
+        }
         if self.extraction.metadata_review_unavailable {
             self.run_extraction(false, context);
         } else if let Some(preserve) = preserve {
@@ -8089,7 +8107,7 @@ impl ArchiveWorkspace {
         };
         let kept = request.options.choices.clone();
         request.options.choices.extend(choices);
-        let check = request.options.preserve_metadata;
+        let check = request.options.preserve_metadata || request.options.list_outputs;
         let state = std::mem::take(&mut self.extraction.state);
         if self.run_extraction(check, context) {
             return;

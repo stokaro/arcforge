@@ -260,6 +260,15 @@ On Windows, attaching the integrated caption compensates for the newly extended 
 
 ## Document generations and background results
 
+The Mac extraction form's Show All command pins the full output review and
+the outstanding metadata question to the queued extraction request. The
+worker optionally retains the new paths from the same preflight as the
+conflict rows. The list includes implicit parents and resolved ancestor
+names. These paths are display data. The writer plans again against the
+open destination and the selected source. Back from Activity parks the
+preview and any waiting decoder with the same job. Cancel drops the
+question and stops the job. A fresh destination form starts a new request.
+
 On macOS a change of view can interrupt the automatic preview on the same
 worker. The layout request keeps the entry ID and the new filter ticket.
 Only a successful reply for that ticket can visit the parent lane in Columns

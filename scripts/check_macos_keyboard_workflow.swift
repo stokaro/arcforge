@@ -16,6 +16,7 @@
 //
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel OUTPUT_DIR
 // Run it only on a disposable hosted runner: it drives the real desktop.
 
 import AppKit
@@ -1257,6 +1258,176 @@ func checkPaneReversal(_ window: AXUIElement, path: AXUIElement, count: AXUIElem
 
 // A shorter packaged replay for #1203. Keep the 4 GiB conflict fixture and
 // Full Keyboard Access changes of the longer audit out of this route.
+// Use a fresh archive and portable home for each operation. A failed view
+// or motion check must not suppress the extraction and save replays.
+func startFieldNotes(range: Bool) throws -> URL {
+    let source = fixtures.appendingPathComponent("Field notes.zip")
+    try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: false)
+    try Data(#"{"appearance":"light"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    report["input"] = "Quartz keyboard and AppKit accessibility actions"
+    report["appearance"] = "light"
+    report["fixture"] = source.lastPathComponent
+    try start(source, showing: ["README.txt"])
+    for _ in 0..<8 where !isSelected("Illustrations") {
+        try key(Key.down, name: "Down")
+    }
+    try require(isSelected("Illustrations"), "Could not select Illustrations")
+    try key(Key.right, name: "Right")
+    _ = try awaitState("Illustrations did not open") { shown("Alpine lake.png") ? true : nil }
+    try key(Key.down, name: "Down")
+    _ = try awaitState("Could not select Alpine lake.png") { isSelected("Alpine lake.png") ? true : nil }
+    if range {
+        try key(Key.down, .maskShift, name: "Shift-Down")
+        try key(Key.down, .maskShift, name: "Shift-Down")
+        _ = try awaitState("Expected precisely the three selected images") {
+            guard let window = archiveWindow(),
+                  children(window).contains(where: { label($0)?.hasPrefix("3 selected · ") == true }),
+                  ["Alpine lake.png", "Blue hour.png", "First light.png"].allSatisfy(isSelected)
+            else { return nil as Bool? }
+            return true
+        }
+    }
+    return source
+}
+
+func formText(_ root: AXUIElement) -> [String] {
+    descendants(root).flatMap { item in [label(item), text(item, "AXValue")].compactMap { $0 } }
+}
+
+func pressFormButton(_ title: String, on form: AXUIElement) throws {
+    let button = try awaitState("Could not find enabled \(title)") {
+        descendants(form).first { text($0, "AXRole") == "AXButton" && label($0) == title
+            && ["true", "1"].contains(text($0, "AXEnabled") ?? "") }
+    }
+    keyLog.append("AXPress (\(title))")
+    try require(AXUIElementPerformAction(button, "AXPress" as CFString) == .success, "Could not press \(title)")
+    pause(0.35)
+}
+
+func showExtractionPaths(_ expected: [String], button: String, scene: String) throws -> AXUIElement {
+    let form = try awaitState("Missing proposed paths at \(scene)") {
+        guard let form = sheet(withButton: [button]), buttons(form).contains("Back") else { return nil as AXUIElement? }
+        let values = formText(form)
+        guard values.contains("Review Extraction Paths"),
+              let rows = values.first(where: { $0.hasPrefix("Destination\n") }),
+              rows.contains("/Projects\n"), expected.allSatisfy(rows.contains) else { return nil }
+        return form
+    }
+    capture(scene)
+    return form
+}
+
+func pickConflict(_ path: String, _ choice: String, count: String) throws {
+    let form = try awaitState("Missing the choices for \(path)") { sheet(withButton: ["Review Outputs…"]) }
+    guard let table = descendants(form).first(where: { text($0, "AXRole") == "AXTable" }),
+          let row = children(table, "AXRows").first(where: { formText($0).contains(path) })
+    else { throw Failure("No conflict row for \(path)") }
+    if !children(table, "AXSelectedRows").contains(where: { CFEqual($0, row) }) {
+        try require(AXUIElementSetAttributeValue(table, "AXSelectedRows" as CFString, [row] as CFArray) == .success,
+                    "Could not select the conflict for \(path)")
+    }
+    let popup = try awaitState("The selected conflict did not offer an action") {
+        guard children(table, "AXSelectedRows").contains(where: { formText($0).contains(path) }) else {
+            return nil as AXUIElement?
+        }
+        return descendants(form).first { text($0, "AXRole") == "AXPopUpButton" && label($0) == "Action for selection" }
+    }
+    AXUIElementSetMessagingTimeout(popup, 1)
+    _ = AXUIElementPerformAction(popup, "AXPress" as CFString)
+    let item = try awaitState("The menu did not offer \(choice)") {
+        descendants(popup).first { text($0, "AXRole") == "AXMenuItem" && label($0) == choice
+            && ["true", "1"].contains(text($0, "AXEnabled") ?? "") }
+    }
+    keyLog.append("AXPress (\(path), \(choice))")
+    _ = AXUIElementPerformAction(item, "AXPress" as CFString)
+    _ = try awaitState("The decision for \(path) was not applied") {
+        guard formText(form).contains(count), children(table, "AXRows").contains(where: {
+            let fields = formText($0)
+            return fields.contains(path) && fields.contains(choice)
+        }) else { return nil as Bool? }
+        return true
+    }
+}
+
+func checkWorkspaceExtraction(cancel: Bool) throws {
+    let source = try startFieldNotes(range: true)
+    let original = try Data(contentsOf: source)
+    let folder = fixtures.appendingPathComponent("Projects", isDirectory: true)
+    let a = "Illustrations/Alpine lake.png"
+    let b = "Illustrations/Blue hour.png"
+    let c = "Illustrations/First light.png"
+    let kept = "Keep both · Illustrations/Alpine lake 2.png"
+    let replaced = "Replace · \(b)"
+    try step("D02–D03 choose Projects and inspect the short form") {
+        try key(Key.r, [.maskCommand, .maskShift], name: "Shift-Command-R")
+        _ = try awaitState("Missing the destination panel") { sheet(withButton: ["Choose", "Open"]) }
+        pause(0.4)
+        let navigation = try goTo(folder.path, name: "Projects", then: "open Projects")
+        let picker = try awaitState("The folder panel did not navigate to Projects") {
+            guard let panel = sheet(withButton: ["Choose", "Open"]), descendants(panel).contains(where: {
+                text($0, "AXRole") == "AXPopUpButton" && [label($0), text($0, "AXValue")].contains("Projects")
+            }) else { return nil as AXUIElement? }
+            return panel
+        }
+        capture("D02")
+        try pressFormButton(buttons(picker).contains("Choose") ? "Choose" : "Open", on: picker)
+        let short = try awaitState("Missing the short extraction form") { sheet(withButton: ["More Options"]) }
+        let values = formText(short)
+        try require(values.contains("Extract 3 Selected Items") && values.contains("Directly in “Projects”")
+                    && buttons(short).contains("Extract"), "Wrong extraction scope or placement")
+        capture("D03")
+        try pressFormButton("Show All…", on: short)
+        return navigation
+    }
+    try step("D06–D08 resolve the two existing files and show the final names") {
+        let all = try showExtractionPaths(["Decide · \(a)", "Decide · \(b)", "Create · \(c)"],
+                                            button: "Review Conflicts…", scene: "D06")
+        try pressFormButton("Review Conflicts…", on: all)
+        try pickConflict(a, "Keep both", count: "1 of 2 chosen")
+        capture("D07")
+        try pickConflict(b, "Replace if newer", count: "2 of 2 chosen")
+        let choices = try awaitState("Conflicts closed prematurely") { sheet(withButton: ["Review Outputs…"]) }
+        try pressFormButton("Review Outputs…", on: choices)
+        let resolved = try showExtractionPaths([kept, replaced, "Create · \(c)"], button: "Extract", scene: "D08")
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent(c), withIntermediateDirectories: false)
+        try pressFormButton("Extract", on: resolved)
+        return ["decisions": [kept, replaced]]
+    }
+    try step("D09 check only the new conflict and preserve both earlier decisions") {
+        let changed = try showExtractionPaths([kept, replaced, "Decide · \(c)"],
+                                               button: "Review Conflicts…", scene: "D09")
+        try pressFormButton("Review Conflicts…", on: changed)
+        let final = try awaitState("Expected only the new folder as a conflict") {
+            guard let form = sheet(withButton: ["Review Outputs…"]), formText(form).contains("0 of 1 chosen"),
+                  let table = descendants(form).first(where: { text($0, "AXRole") == "AXTable" }),
+                  children(table, "AXRows").count == 1, formText(table).contains(c) else { return nil as AXUIElement? }
+            return form
+        }
+        try require(!buttons(final).contains("Replace"), "The folder can be replaced by a file")
+        if cancel {
+            try pressFormButton("Cancel", on: final)
+            _ = try awaitState("Cancel did not return to the selection") {
+                sheets().isEmpty && ["Alpine lake.png", "Blue hour.png", "First light.png"].allSatisfy(isSelected) ? true : nil
+            }
+            capture("D09-canceled")
+        } else {
+            try pickConflict(c, "Keep both", count: "1 of 1 chosen")
+            try pressFormButton("Review Outputs…", on: final)
+            let ready = try showExtractionPaths([kept, replaced, "Keep both · Illustrations/First light 2.png"],
+                                                button: "Extract", scene: "D09-resolved")
+            try pressFormButton("Extract", on: ready)
+            let result = try awaitState("Expected the extraction report") { sheet(withButton: ["Done"]) }
+            try require(formText(result).contains("Extraction complete"), "Extraction was incomplete")
+            capture("extraction-complete")
+            try pressFormButton("Done", on: result)
+        }
+        return ["late_conflicts": 1, "canceled": cancel]
+    }
+    try require(try Data(contentsOf: source) == original, "The original archive changed")
+    report["untouched"] = true
+    report["canceled"] = cancel
+}
+
 func checkWorkspace(_ appearance: String) throws {
     let source = fixtures.appendingPathComponent("Field notes.zip")
     let original = try Data(contentsOf: source)
@@ -1501,9 +1672,13 @@ func checkWorkspace(_ appearance: String) throws {
     report["untouched"] = true
 }
 
-if auditTool == "--workspace-light" || auditTool == "--workspace-dark" {
+if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel"].contains(auditTool) {
     do {
-        try checkWorkspace(auditTool == "--workspace-dark" ? "dark" : "light")
+        if auditTool == "--workspace-extract" || auditTool == "--workspace-cancel" {
+            try checkWorkspaceExtraction(cancel: auditTool == "--workspace-cancel")
+        } else {
+            try checkWorkspace(auditTool == "--workspace-dark" ? "dark" : "light")
+        }
         report["status"] = "passed"
     } catch {
         failures.append(String(describing: error))

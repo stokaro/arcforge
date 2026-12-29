@@ -2095,6 +2095,59 @@ fn rejected_darwin_replacement_discards_a_staged_deny_delete_file() {
 }
 
 #[test]
+fn detailed_preview_lists_new_descendants_inside_the_renamed_parent() {
+    let fixture = Fixture::new(&[
+        Entry::file("docs/sub/one.txt", b"new"),
+        Entry::file("docs/two.txt", b"second"),
+        Entry::file("top.txt", b"top"),
+        Entry::file("leave.txt", b"unused"),
+    ]);
+    fixture.existing("docs/other.txt", b"untouched");
+    fixture.existing("leave.txt", b"existing");
+    let mut both = options(ConflictChoice::Skip, ConflictChoice::KeepBoth);
+    let ordinary = fixture.preview(&both);
+    assert!(ordinary.creations.is_empty());
+    both.list_outputs = true;
+    let review = fixture.preview(&both);
+    let renamed = keep_both_name("docs", 2, true);
+    let mut paths: Vec<_> = review
+        .creations
+        .iter()
+        .map(|row| (row.path.clone(), row.directory, row.entry_id))
+        .collect();
+    paths.sort();
+    assert_eq!(review.created, 4);
+    assert_eq!(
+        paths,
+        [
+            (format!("{renamed}/sub"), true, None),
+            (format!("{renamed}/sub/one.txt"), false, Some(0)),
+            (format!("{renamed}/two.txt"), false, Some(1)),
+            ("top.txt".into(), false, Some(2)),
+        ]
+    );
+    assert_eq!(review.items, ordinary.items);
+    // Each open gets a different snapshot ID.
+    let public = |preview: &ExtractionPreview| {
+        let mut fields = serde_json::to_value(preview).unwrap();
+        fields.as_object_mut().unwrap().remove("snapshot_id");
+        fields
+    };
+    assert_eq!(public(&review), public(&ordinary));
+    assert!(!fixture.existing_root().join(&renamed).exists());
+    completed(fixture.extract_with(&both).unwrap());
+    for (path, directory, _) in paths {
+        let target = fixture.existing_root().join(path);
+        assert!(target.exists());
+        assert_eq!(target.is_dir(), directory);
+    }
+    assert_eq!(
+        fs::read(fixture.existing_root().join("leave.txt")).unwrap(),
+        b"existing"
+    );
+}
+
+#[test]
 fn keep_both_writes_the_next_free_name_like_the_file_manager() {
     let fixture = Fixture::new(&[
         Entry::file("a.txt", b"new"),

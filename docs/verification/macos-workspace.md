@@ -51,7 +51,9 @@ python3 -B scripts/macos_workspace.py before "$run"
    Command-5 and Command-2. Check the preview and the last component of the
    path. Browse the three images in full screen and return to the same row.
 2. Select through First light.png. Use Shift-Command-R, choose Projects
-   directly and preserve the directory hierarchy. Choose Keep Both for
+   directly and preserve the directory hierarchy. Choose Show All and
+   verify that First light.png is new, the two existing images need a
+   decision and Illustrations will merge. Open Review Conflicts. Choose Keep Both for
    Alpine lake.png and Replace if Newer for Blue hour.png. After review,
    run `mkdir "$run/Projects/Illustrations/First light.png"`. Only this new
    conflict should need a decision. Cancel and run
@@ -179,6 +181,14 @@ the native windows, motion preference and keyboard in both appearances.
   frame. A rejected Quick Look presentation keeps the same window and
   checked bytes. The [binary preview test](../../crates/ui-egui/src/tests.rs)
   clicks View in Hex without starting a second read.
+- D03 and D06 use the worker's [proposed paths](../../crates/core/src/archive/extraction.rs)
+  in an [AppKit review](../../crates/ui-egui/src/extraction_metadata/outputs.rs).
+  Check that Back from Activity retains the question, returning to the
+  foreground draft discards choices and page two lists the last file
+  before a new wrapper exists. The hosted keyboard driver runs separate
+  cancel and complete passes in fresh folders. It checks the short form,
+  both decisions, the late directory and the final paths. The shell
+  compares all output bytes and directories independently.
 - D09 exercises two different policies followed by a late directory. The
   [extraction regression](../../crates/ui-egui/src/tests/extraction_sheet.rs)
   inspects the actual conflict list, output bytes and untouched source.

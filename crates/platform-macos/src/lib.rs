@@ -858,6 +858,7 @@ pub enum ExtractionFormAction {
     SkipEmptyFolders(bool),
     ConflictChoice { slot: usize, choice: usize },
     ChooseParent,
+    ShowAll,
     Continue,
     Cancel,
 }

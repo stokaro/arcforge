@@ -5,6 +5,214 @@
 use super::*;
 use std::process::Command;
 
+fn proposals(workspace: &ArchiveWorkspace) -> NativeAlert {
+    let form = &workspace.extraction;
+    form.metadata_review
+        .as_ref()
+        .expect("the output list")
+        .native_alert(
+            &form.request.as_ref().unwrap().destination,
+            workspace.appearance,
+            true,
+        )
+}
+
+#[test]
+fn macos_show_all_back_parks_the_background_plan_until_cancel_or_extract() {
+    use arcforge_core::jobs::JobState;
+    for cancel in [false, true] {
+        let context = egui::Context::default();
+        let fixture = archive(&[(b"one.txt", b"new")]);
+        let out = folder(&fixture);
+        let mut workspace = open(&fixture);
+        workspace.set_native_extraction_form_attached(true);
+        workspace.set_native_extraction_progress_attached(true);
+        workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
+        let serial = workspace.native_extraction_form().unwrap().serial;
+        workspace.answer_native_extraction_form(serial, ExtractionFormAction::ShowAll, &context);
+        finish_job(&mut workspace);
+        let tasks = hold_jobs(&mut workspace);
+        workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+        let write = tasks.try_recv().unwrap();
+        let id = tasks.job(write.ticket);
+        let serial = workspace.native_extraction_progress().unwrap().serial;
+        workspace.background_native_extraction_progress(serial, &context);
+        fs::write(out.join("one.txt"), b"other").unwrap();
+        tasks.run(&write, &context);
+        workspace.poll();
+        workspace.review_background_extraction(id, &context);
+        let check = tasks.try_recv().unwrap();
+        tasks.run(&check, &context);
+        workspace.poll();
+        let first = proposals(&workspace);
+        workspace.answer_extraction_metadata(NativeAlertAnswer::Action(1), &context);
+        assert_eq!(
+            workspace.operations.state(id),
+            Some(JobState::WaitingForInput)
+        );
+        assert!(!workspace.extraction.open);
+        workspace.review_background_extraction(id, &context);
+        assert_eq!(proposals(&workspace).details, first.details);
+        workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+        conflicts(&mut workspace).set(0, ConflictChoice::KeepBoth);
+        workspace.apply_conflict_step(ConflictStep::Extract, &context);
+        let recheck = tasks.try_recv().unwrap();
+        tasks.run(&recheck, &context);
+        workspace.poll();
+        assert_eq!(proposals(&workspace).actions[0].label, "Extract");
+        workspace.answer_extraction_metadata(
+            if cancel {
+                NativeAlertAnswer::Cancel
+            } else {
+                NativeAlertAnswer::Action(0)
+            },
+            &context,
+        );
+        if !cancel {
+            let last = tasks.try_recv().unwrap();
+            assert_eq!(tasks.job(last.ticket), id);
+            tasks.run(&last, &context);
+        }
+        workspace.poll();
+        assert_eq!(fs::read(out.join("one.txt")).unwrap(), b"other");
+        assert_eq!(out.join("one 2.txt").exists(), !cancel);
+        assert!(workspace.operations.is_idle());
+    }
+}
+
+#[test]
+fn macos_show_all_after_a_metadata_choice_keeps_reviewing_late_conflicts() {
+    let context = egui::Context::default();
+    let fixture = archive(&[(b"one.txt", b"new")]);
+    let out = folder(&fixture);
+    let mut workspace = open(&fixture);
+    workspace.set_native_extraction_form_attached(true);
+    workspace.set_native_extraction_conflicts_attached(true);
+    workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
+    let serial = workspace.native_extraction_form().unwrap().serial;
+    workspace.answer_native_extraction_form(serial, ExtractionFormAction::Options(true), &context);
+    workspace.answer_native_extraction_form(serial, ExtractionFormAction::ShowAll, &context);
+    finish_job(&mut workspace);
+    assert_eq!(proposals(&workspace).actions[0].label, "Continue…");
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+    assert_eq!(proposals(&workspace).actions[1].label, "Review Metadata…");
+    fs::write(out.join("one.txt"), b"later").unwrap();
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    frame(&mut workspace);
+    finish_job(&mut workspace);
+    assert_eq!(proposals(&workspace).actions[0].label, "Review Conflicts…");
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+    conflicts(&mut workspace).set(0, ConflictChoice::KeepBoth);
+    workspace.apply_conflict_step(ConflictStep::Extract, &context);
+    finish_job(&mut workspace);
+    let last = proposals(&workspace);
+    assert_eq!(last.actions[0].label, "Extract");
+    assert!(last.details.unwrap().contains("one 2.txt"));
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Cancel, &context);
+    assert_eq!(fs::read(out.join("one.txt")).unwrap(), b"later");
+    assert!(!out.join("one 2.txt").exists());
+}
+
+#[test]
+fn macos_show_all_previews_the_resolved_choices_and_returns_without_writing() {
+    let context = egui::Context::default();
+    let (_fixture, root, mut workspace) = field_notes(&context);
+    workspace.select_row_key(&RowKey::Entry(2), egui::Modifiers::SHIFT, &context);
+    finish_job(&mut workspace);
+    let out = root.join("Projects");
+    workspace.set_native_extraction_form_attached(true);
+    workspace.set_native_extraction_conflicts_attached(true);
+    workspace.review_extraction_parent(ExtractionScope::Selected, out, false);
+    let serial = workspace.native_extraction_form().unwrap().serial;
+    workspace.answer_native_extraction_form(serial, ExtractionFormAction::ShowAll, &context);
+    assert!(workspace.extraction.checking);
+    finish_job(&mut workspace);
+    let first = proposals(&workspace);
+    assert_eq!(first.actions[0].label, "Review Conflicts…");
+    let list = first.details.unwrap();
+    for row in [
+        "Merge folder · Illustrations",
+        "Decide · Illustrations/Alpine lake.png",
+        "Decide · Illustrations/Blue hour.png",
+        "Create · Illustrations/First light.png",
+    ] {
+        assert!(list.contains(row), "{list}");
+    }
+    check(&root, "before");
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+    let list = conflicts(&mut workspace);
+    for row in 0..list.rows.len() {
+        let choice = if list.item(row).path.ends_with("Alpine lake.png") {
+            ConflictChoice::KeepBoth
+        } else {
+            ConflictChoice::KeepNewer
+        };
+        list.set(row, choice);
+    }
+    assert_eq!(
+        workspace.native_extraction_conflicts().unwrap().action,
+        "Review Outputs…"
+    );
+    workspace.apply_conflict_step(ConflictStep::Extract, &context);
+    finish_job(&mut workspace);
+    let ready = proposals(&workspace);
+    assert_eq!(ready.actions[0].label, "Extract");
+    let rows = ready.details.unwrap();
+    assert!(
+        rows.contains("Keep both · Illustrations/Alpine lake 2.png"),
+        "{rows}"
+    );
+    assert!(
+        rows.contains("Replace · Illustrations/Blue hour.png"),
+        "{rows}"
+    );
+    assert_eq!(ready.actions[1].label, "Back");
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(1), &context);
+    check(&root, "before");
+    assert!(workspace.extraction.request.is_none());
+    assert_eq!(workspace.selected_entries, BTreeSet::from([0, 1, 2]));
+    let serial = workspace.native_extraction_form().unwrap().serial;
+    workspace.answer_native_extraction_form(serial, ExtractionFormAction::ShowAll, &context);
+    finish_job(&mut workspace);
+    assert_eq!(proposals(&workspace).actions[0].label, "Review Conflicts…");
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Cancel, &context);
+    check(&root, "before");
+}
+
+#[test]
+fn macos_show_all_pages_through_the_whole_wrapper_without_writing() {
+    let context = egui::Context::default();
+    let names = (0..137)
+        .map(|i| format!("name{i:03}.txt"))
+        .collect::<Vec<_>>();
+    let fixture = archive(
+        &names
+            .iter()
+            .map(|name| (name.as_bytes(), b"text".as_slice()))
+            .collect::<Vec<_>>(),
+    );
+    let mut workspace = open(&fixture);
+    workspace.set_native_extraction_form_attached(true);
+    workspace.review_extraction_parent(ExtractionScope::All, folder(&fixture), false);
+    let target = workspace.extraction.target();
+    let serial = workspace.native_extraction_form().unwrap().serial;
+    workspace.answer_native_extraction_form(serial, ExtractionFormAction::ShowAll, &context);
+    finish_job(&mut workspace);
+    let first = proposals(&workspace);
+    assert_eq!(first.actions[2].label, "Next Page");
+    let rows = first.details.as_deref().unwrap();
+    assert!(rows.contains("Create · name000.txt"));
+    assert!(!rows.contains("name136.txt"));
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(2), &context);
+    let last = proposals(&workspace);
+    assert!(last.details.unwrap().contains("Create · name136.txt"));
+    assert!(!target.exists());
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    assert_eq!(fs::read_dir(&target).unwrap().count(), 137);
+}
+
 fn check(root: &std::path::Path, state: &str) {
     let output = Command::new("python3")
         .args([

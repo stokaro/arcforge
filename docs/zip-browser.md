@@ -3188,6 +3188,20 @@ One product decision (#494, #553) concerns the AppleDouble files that macOS writ
 
 ### Existing folders and conflicts
 
+On macOS, **Show All…** in either extraction form checks the selected
+destination without writing the files. **Review Extraction Paths** lists
+the root, each relative path, the proposed action and the archive entry
+number where there is one. It includes implicit folders, names under a
+renamed folder, skipped entries and macOS metadata. Long lists have 128
+rows per page. **Review Conflicts…** opens the undecided items. After
+choosing their actions, use **Review Outputs…** to see the revised names
+before extracting. A later collision can bring this review back.
+
+**Back** returns to the destination form and discards the preview. In a
+review opened from Activity, **Back** leaves the job waiting there and
+**Cancel** stops it. The extractor checks the destination again when it
+writes. A proposed name does not reserve a place in the folder.
+
 `extract --into DIR` writes into an existing folder (`Placement::ExistingDirectory` in the core). The folder must exist; a link to it is accepted because the user chose it, but nothing below it is followed. `--output` keeps the new-directory contract above.
 
 Each output path that already exists gets one action. Files take `--if-exists`: `stop` (the default), `skip`, `replace`, `keep-both` or `keep-newer`. Folders take `--folders`: `merge` (the default), `skip`, `keep-both` or `stop`. `--choice PATH=ACTION` sets the action for one output path, as `--dry-run` lists it, and overrides both; a path that is not an output of this extraction, or an action that does not fit a file or folder, is an error. Before writing anything, the extraction checks every output against the folder. If any output is blocked, it stops with `output_conflicts`, which names the first ten paths, and writes nothing. `--dry-run` (`preview_extraction` in the core) shows the same check without writing: each existing path, what is there and the action it gets, the number of new files and folders, and the blocked count. A blocked path names its reason: `exists` when the choice is Stop and the item could be merged or replaced, `folder_in_the_way` for a folder where a file goes, `not_a_folder` for a file, link or special file where a folder goes, and `source_archive` for the archive being extracted. The reason is the same whether the choice was Stop or one that cannot resolve the item.

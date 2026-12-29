@@ -26,6 +26,11 @@ enum ExtractionQuestion {
     Recheck,
     Held(Box<super::held_extraction::Request>),
     Preview(Box<ExtractionPreview>),
+    #[cfg(target_os = "macos")]
+    Paths {
+        plan: Box<ExtractionPreview>,
+        held: Option<super::held_extraction::Held>,
+    },
     Password {
         entry: Option<EntryId>,
         retry: Option<Retry>,
@@ -455,6 +460,11 @@ impl ArchiveWorkspace {
                 self.receive_extraction_review(ticket, *request);
             }
             ExtractionQuestion::Preview(preview) => self.apply_extraction_preview(*preview),
+            #[cfg(target_os = "macos")]
+            ExtractionQuestion::Paths { plan, held } => {
+                self.extraction.held = held;
+                self.apply_extraction_preview(*plan);
+            }
             ExtractionQuestion::Review { conflicts, held } => {
                 self.extraction_conflict_serial = self.extraction_conflict_serial.wrapping_add(1);
                 self.extraction.state = ExtractionState::Conflicts(conflicts);
@@ -558,6 +568,22 @@ impl ArchiveWorkspace {
         self.error = None;
         context.request_repaint();
         true
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn return_background_paths_to_activity(&mut self, plan: ExtractionPreview) {
+        let Some((id, _)) = self.extraction.job else {
+            return;
+        };
+        self.operations.extraction_questions.insert(
+            id,
+            ExtractionQuestion::Paths {
+                plan: Box::new(plan),
+                held: self.extraction.held.take(),
+            },
+        );
+        self.extraction = ExtractionDialog::default();
+        self.status = "The extraction is waiting for review in Activity.".into();
     }
 
     pub(super) fn return_background_conflicts_to_activity(&mut self) {

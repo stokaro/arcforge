@@ -95,7 +95,14 @@ impl ArchiveWorkspace {
             notice,
             chosen: conflicts.chosen(),
             can_continue: self.can_run_extraction() && conflicts.complete(),
-            action: if conflicts.preview.metadata.is_some() {
+            action: if self
+                .extraction
+                .request
+                .as_ref()
+                .is_some_and(|request| request.options.list_outputs)
+            {
+                "Review Outputs…"
+            } else if conflicts.preview.metadata.is_some() {
                 "Review Metadata…"
             } else {
                 "Extract"
