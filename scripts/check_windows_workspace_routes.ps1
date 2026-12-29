@@ -18,11 +18,85 @@ $report = [ordered]@{
     desktop = Get-DesktopIdentity
     original = (Get-FileHash -LiteralPath $fixture).Hash
     frames = [ordered]@{}
+    text = [ordered]@{ percent = 175 }
     status = 'failed'
 }
 function Save-Scene([string]$Step) {
     Start-Sleep -Milliseconds 400
     $report.frames["$mode-$Step"] = [ArcForgeDesktop]::Capture($window, $app.Id, (Join-Path $Output "$mode-$Step.png"))
+}
+function Measure-TextLayout {
+    $row = Wait-For 'archive row bounds' {
+        $element = Find-Row $window 'Guide.txt'
+        if ($element -and (Test-Shown $element)) { $element.Current.BoundingRectangle }
+    }
+    $button = Wait-For 'visible Extract all' {
+        $item = Find-Typed $window 'Extract all' ([System.Windows.Automation.ControlType]::Button)
+        if ($item -and (Test-Shown $item)) { $item.Current.BoundingRectangle }
+    }
+    Send-Chord $app.Id 'Ctrl+F'
+    $field = Wait-For 'focused Search archive' {
+        $edit = Get-Focused $app.Id
+        if ($edit -and $edit.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and
+            (Test-Shown $edit)) { $edit.Current.BoundingRectangle }
+    }
+    $report.text[$mode] = [ordered]@{
+        dpi = [ArcForgeDesktop]::GetDpiForWindow($window)
+        row_height = $row.Height
+        field_height = $field.Height
+        field_top = $field.Top
+        command_bottom = $button.Bottom
+    }
+    Save-Scene 'text'
+    if ($mode -eq 'large') {
+        if ($button.Bottom -gt $field.Top -or $field.Bottom -gt $row.Top) {
+            throw 'Enlarged Search overlaps the strip or the first archive row.'
+        }
+        [ArcForgeDesktop]::TypeText($app.Id, 'Guide')
+        $null = Wait-For 'an enlarged, usable Search field' {
+            (Get-ElementValue (Get-Focused $app.Id)) -ceq 'Guide' -and (Find-Row $window 'Guide.txt') -and
+                -not (Find-Row $window 'Notes.txt') -and (Find-Named $window 'Extract results')
+        }
+        Save-Scene 'filtered'
+    } else {
+        if ($report.text.large.dpi -ne $report.text.results.dpi -or
+            $report.text.large.row_height -le $row.Height -or $report.text.large.field_height -le $field.Height) {
+            throw 'Larger text did not enlarge the field and the row at unchanged DPI.'
+        }
+        Send-Chord $app.Id 'Escape'
+    }
+}
+# This script only runs on a disposable hosted desktop. Set the current
+# user's text preference for one process launch, then restore its exact value
+# before continuing with the ordinary search/extraction replay.
+function Start-WithLargeText([Diagnostics.ProcessStartInfo]$StartInfo) {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\Microsoft\Accessibility')
+    $name = 'TextScaleFactor'
+    $previous = $key.GetValue($name)
+    try {
+        if ($null -ne $previous -and $key.GetValueKind($name) -ne [Microsoft.Win32.RegistryValueKind]::DWord) {
+            throw 'Unexpected Windows text preference type.'
+        }
+        try {
+            $key.SetValue($name, 175, [Microsoft.Win32.RegistryValueKind]::DWord)
+            $child = [Diagnostics.Process]::Start($StartInfo)
+            try {
+                $null = Wait-For 'initial launch with 175 percent text' {
+                    [ArcForgeDesktop]::Find($child.Id, 'Command catalog.zip', $false) -ne [IntPtr]::Zero
+                } 30
+            } catch {
+                if (-not $child.HasExited) { $child.Kill() }
+                $child.Dispose()
+                throw
+            }
+            return $child
+        } finally {
+            if ($null -eq $previous) { $key.DeleteValue($name, $false) }
+            else { $key.SetValue($name, $previous, [Microsoft.Win32.RegistryValueKind]::DWord) }
+            if ($key.GetValue($name) -ne $previous) { throw 'Windows text preference was not restored.' }
+            $report.text.restored = $true
+        }
+    } finally { $key.Dispose() }
 }
 function Test-FilteredExtraction {
     Send-Chord $app.Id 'Ctrl+F'
@@ -74,7 +148,7 @@ function Test-FilteredExtraction {
     $report.extracted = @{ name = 'Guide.txt'; sha256 = (Get-FileHash -LiteralPath $expected).Hash }
 }
 try {
-    foreach ($mode in 'hidden', 'custom', 'results') {
+    foreach ($mode in 'hidden', 'custom', 'large', 'results') {
         $profileDir = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString()))).FullName
         $items = foreach ($name in 'inspector', 'search', 'delete', 'open', 'view', 'files', 'save', 'add', 'undo', 'test', 'extract') {
             @{ id = $name; visible = $name -in @('inspector', 'search', 'delete', 'open', 'view') }
@@ -83,7 +157,7 @@ try {
             appearance = 'light'
             window = @{ width = 1000; height = 640 }
         }
-        if ($mode -eq 'results') {
+        if ($mode -in 'large', 'results') {
             $settings.extraction_options = $true
         } else {
             $settings.desktop_toolbar_visible = $mode -eq 'custom'
@@ -94,7 +168,8 @@ try {
         $start.UseShellExecute = $false
         $start.Environment['ARCFORGE_PORTABLE_HOME'] = $profileDir
         $start.ArgumentList.Add($fixture)
-        $app = [Diagnostics.Process]::Start($start)
+        $app = if ($mode -eq 'large') { Start-WithLargeText $start }
+            else { [Diagnostics.Process]::Start($start) }
         $window = [IntPtr]::Zero
         try {
             $window = Wait-For 'archive list in the foreground' {
@@ -106,7 +181,9 @@ try {
             } 30
             [ArcForgeDesktop]::MoveIntoView($window)
             [ArcForgeDesktop]::MovePointer(4, 4)
-            if ($mode -eq 'results') {
+            if ($mode -in 'large', 'results') {
+                Measure-TextLayout
+                if ($mode -eq 'large') { continue }
                 Test-FilteredExtraction
                 continue
             }
