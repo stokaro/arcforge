@@ -242,9 +242,25 @@ fn activity_notices_fit(_: MainThreadMarker) {
         assert!(bounds.origin.y >= search.frame().origin.y + search.frame().size.height);
         assert!(bounds.origin.y + bounds.size.height <= list.frame().origin.y);
     }
+    // Let AppKit lay out the list at a different width before removing the notice.
+    let size = parent.bounds().size;
+    driven
+        .window
+        .setContentSize(NSSize::new(size.width + 80.0, size.height));
     driven.update(forms::activity(5));
     driven.window.layoutIfNeeded();
-    assert_eq!(list.frame(), previous);
+    // The width also depends on whether the outer scroll view reserves a
+    // gutter. Removing the notice restores the vertical space, and the
+    // list and search field must still share the right edge.
+    let restored = list.frame();
+    assert_eq!(restored.origin, previous.origin);
+    assert_eq!(restored.size.height, previous.size.height);
+    assert!(restored.size.width > previous.size.width);
+    let field = search.frame();
+    assert_eq!(
+        restored.origin.x + restored.size.width,
+        field.origin.x + field.size.width
+    );
 }
 
 fn the_text_comes_with_the_update(_: MainThreadMarker) {
