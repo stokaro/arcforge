@@ -119,6 +119,14 @@ Rust buffer. The macOS calls of the core and the command-line program are in
 - Standard Edit actions first use AppKit's responder chain, preserving native
   search-field and sheet editing. Only an unhandled action enters the Rust queue
   for egui's clipboard/selection commands.
+- Help prepares a plain string on an owned pasteboard item on the main thread.
+  The imported `NSPasteboardTypeString` constant lives for the process. The
+  item stays retained through the write. Only a successful write can replace
+  the selection label with a temporary copy confirmation.
+- The Spotlight installer reads a bounded, local property list through Foundation.
+  Its file URL is retained for the synchronous dictionary read. The keys are
+  strings and the values stay untyped until checked. Both the top-level bundle
+  identifier and executable must match before a copy can be replaced or removed.
 - An expiring Save confirmation uses a main-run-loop timer with one retained
   target. The target checks the specific retained sheet against the document
   window's sheets before calling `endSheet:returnCode:` with Cancel. The

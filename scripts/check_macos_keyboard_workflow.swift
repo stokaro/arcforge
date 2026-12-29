@@ -17,6 +17,7 @@
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-settings OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-help OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-documents|--workspace-opening|--workspace-transfer|--workspace-nested OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-mail|--workspace-listing|--workspace-names|--workspace-tools|--workspace-recovery|--workspace-repair|--workspace-folders OUTPUT_DIR
@@ -1185,7 +1186,7 @@ func step(_ name: String, recover: (() throws -> Void)? = nil, _ body: () throws
     entry["sheets"] = sheets().map { buttons($0) }
     steps.append(entry)
     if entry["ok"] as? Bool == false {
-        if auditTool != "--workspace-folders" && !name.hasPrefix("J21 ") {
+        if auditTool != "--workspace-folders" && !name.hasPrefix("J21 ") && !name.hasPrefix("K05 ") {
             capture("failure-\(steps.count)", frame: display)
         }
         guard let recover else { throw Failure("Stopped at \(name)") }
@@ -2011,6 +2012,135 @@ func replaceField(_ value: String) throws {
 }
 
 // J01, J12, J13, J18 and J21. Use a private portable profile throughout.
+func checkWorkspaceHelp() throws {
+    let source = try startFieldNotes(range: false)
+    let before = try Data(contentsOf: source)
+    let selected = "Alpine lake.png"
+    guard let owner = archiveWindow(), let sha = environment["REPLAY_SOURCE"], sha.count == 40 else {
+        throw Failure("Expected a packaged workspace for the Help checks")
+    }
+    func unchanged() -> Bool {
+        guard let current = archiveWindow() else { return false }
+        return CFEqual(current, owner) && archiveHasKeyboard() && isSelected(selected)
+    }
+    func helpItems() -> [AXUIElement] { menuItems(of: menuBarItem("Help")) }
+    func choose(_ title: String) throws {
+        _ = try moveHighlight(to: title, key: Key.down, name: "Down in Help", helpItems)
+        try key(Key.returnKey, name: "Return (\(title))")
+    }
+    func readCopy(_ fields: [String], notice: String) throws {
+        _ = try awaitState("The clipboard did not receive the report") {
+            guard let value = NSPasteboard.general.string(forType: .string), !value.isEmpty else { return nil as Bool? }
+            let forbidden = [source.lastPathComponent, selected, "Illustrations", "settings.json",
+                             fixtures.path, output.path, "/Users/", "/private/", "/var/", NSHomeDirectory()]
+            guard !forbidden.contains(where: value.contains) else { return nil }
+            guard children(owner).contains(where: { label($0) == notice }) else { return nil }
+            return fields.allSatisfy(value.contains) && unchanged() ? true : nil
+        }
+    }
+    try step("K01 inspect Help without sending a report") {
+        try operation("Help")
+        let commands = ["ArcForge Help", "Release Notes", "License and Notices", "Report an Issue…",
+                        "Copy Diagnostics", "Desktop Setup…", "Show Settings File in Finder"]
+        let items = helpItems()
+        try require(commands.allSatisfy { title in
+            items.contains { text($0, "AXTitle") == title && ["1", "true"].contains(text($0, "AXEnabled") ?? "") }
+        }, "A Help command was missing or disabled")
+        guard let root = menuBarItem("Help"), let menu = children(root).first, let area = bounds(menu) else {
+            throw Failure("Could not locate the native Help menu")
+        }
+        capture("K01", frame: area)
+        return ["commands": commands]
+    }
+    try step("K02 copy diagnostics for the packaged build") {
+        NSPasteboard.general.clearContents()
+        try choose("Copy Diagnostics")
+        try readCopy(["Build: source " + sha, "Renderer: eframe wgpu (Metal)", "pixels per point",
+                      "Menus: native", "Providers:", "Format records:", "Edition: Direct download · Ultimate",
+                      "Selected settings changed from the defaults: appearance light"], notice: "Diagnostics copied")
+        capture("K02")
+        return ["build": sha, "renderer": "Metal", "copied": true, "selected": selected]
+    }
+    try step("K03 copy the local setup report") {
+        NSPasteboard.general.clearContents()
+        try operation("Help")
+        try choose("Desktop Setup…")
+        let setup = try awaitState("Desktop Setup is not attached to the archive") { sheet(withButton: ["Copy Report"]) }
+        let fields = ["ZIP Open With", "Finder Services", "Quick Look", "Completion notifications"]
+        let summary = formText(setup).joined(separator: " ")
+        try require(fields.allSatisfy(summary.contains), "Incomplete Desktop Setup report")
+        capture("K03")
+        try pressFormButton("Copy Report", on: setup) { sheets().isEmpty }
+        try readCopy(fields, notice: "Report copied")
+        return ["copied": true, "checks": fields, "selected": selected]
+    }
+    try step("K04 show this build in About and return to the archive") {
+        let open = children(appElement, "AXWindows")
+        try operation("ArcForge")
+        _ = try moveHighlight(to: "About ArcForge", key: Key.down, name: "Down to About") {
+            menuItems(of: menuBarItem("ArcForge"))
+        }
+        try key(Key.returnKey, name: "Return (About)")
+        let panel = try awaitState("The About panel did not open") {
+            children(appElement, "AXWindows").first { node in !open.contains { CFEqual(node, $0) } }
+        }
+        let info = URL(fileURLWithPath: CommandLine.arguments[1]).deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Info.plist")
+        let bytes = try Data(contentsOf: info)
+        let dictionary = try PropertyListSerialization.propertyList(from: bytes, format: nil) as? [String: Any]
+        guard let version = dictionary?["CFBundleShortVersionString"] as? String, !version.isEmpty else {
+            throw Failure("No short version in the application bundle")
+        }
+        let edition = "Direct download · Ultimate"
+        _ = try awaitState("About does not match the installed edition and version") {
+            let value = formText(panel).joined(separator: " ")
+            return value.contains("ArcForge") && value.contains(version) && value.contains(edition) ? true : nil
+        }
+        capture("K04", frame: bounds(panel))
+        try key(Key.w, .maskCommand, name: "Command-W in About")
+        _ = try awaitState("Closing About did not return to the same selection") { unchanged() ? true : nil }
+        return ["bundle_version_matches": true, "edition": edition, "selected": selected]
+    }
+    try step("K05 find Extract Selected with system Help search") {
+        func queries() -> [String] {
+            descendants(owner).filter {
+                text($0, "AXSubrole") == "AXSearchField" ||
+                    ["AXTextField", "AXSearchField"].contains(text($0, "AXRole") ?? "")
+            }.map { (label($0) ?? "") + "=" + (text($0, "AXValue") ?? "") }.sorted()
+        }
+        let previous = queries()
+        func findExtract() throws -> CGRect {
+            try operation("Help")
+            try key(0, .maskCommand, name: "Select previous Help search")
+            try type("extract selected", name: "Extract Selected in Help")
+            return try awaitState("Help did not find Extract Selected") {
+                guard let help = menuBarItem("Help"), let menu = children(help).first,
+                      formText(menu).contains(where: { $0.contains("Extract Selected") }) else { return nil as CGRect? }
+                return bounds(menu)
+            }
+        }
+        let area = try findExtract()
+        capture("K05", frame: area)
+        try closeMenus()
+        try require(unchanged() && queries() == previous, "Escape changed a query or the selection")
+        _ = try findExtract()
+        try key(Key.down, name: "Down to the matching command")
+        try key(Key.returnKey, name: "Return (Extract Selected)")
+        _ = try awaitState("The search result did not ask for a destination") {
+            sheet(withButton: ["Choose", "Open"])
+        }
+        try key(Key.escape, name: "Escape (cancel destination)")
+        _ = try awaitState("Help search did not return to the same selection and queries") {
+            sheets().isEmpty && unchanged() && queries() == previous ? true : nil
+        }
+        return ["found": "Extract Selected", "destination_canceled": true, "queries_unchanged": true, "selected": selected]
+    }
+    let after = try Data(contentsOf: source)
+    try require(before == after && unchanged(), "Help changed the archive or selection")
+    report["untouched"] = true
+}
+
+
 func checkWorkspaceSettings() throws {
     let source = try startFieldNotes(range: false)
     let before = try Data(contentsOf: source)
@@ -4131,13 +4261,15 @@ func checkWorkspace(_ appearance: String) throws {
     report["untouched"] = true
 }
 
-if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings",
+if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
     "--workspace-names", "--workspace-tools", "--workspace-recovery", "--workspace-repair", "--workspace-folders"].contains(auditTool) {
     do {
         if auditTool == "--workspace-recovery" {
             try checkWorkspaceRecovery()
+        } else if auditTool == "--workspace-help" {
+            try checkWorkspaceHelp()
         } else if auditTool == "--workspace-settings" {
             try checkWorkspaceSettings()
         } else if auditTool == "--workspace-folders" {
@@ -4181,7 +4313,7 @@ if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace
                     text($0, "AXSelected") == "true" || label($0) == "Alpine lake.png"
                 }.prefix(10).map { describe($0) }
             }
-            if auditTool != "--workspace-folders" && !stage.hasPrefix("J21 ") { capture("workspace-failure") }
+            if auditTool != "--workspace-folders" && !stage.hasPrefix("J21 ") && !stage.hasPrefix("K05 ") { capture("workspace-failure") }
         }
     }
     if application.isRunning {

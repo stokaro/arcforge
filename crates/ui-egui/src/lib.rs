@@ -10221,7 +10221,9 @@ impl ArchiveWorkspace {
 
     fn status_bar_visible(&self) -> bool {
         #[cfg(target_os = "macos")]
-        if self.has_folder_rows() {
+        if self.has_folder_rows()
+            || (self.copy_notice().is_some() && self.native_copy_notice().is_none())
+        {
             return true;
         }
         self.archive_drag_writing()

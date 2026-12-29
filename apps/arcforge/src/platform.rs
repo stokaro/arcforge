@@ -1254,7 +1254,7 @@ impl NativeShell {
                     Err(arcforge_platform_macos::AttachError::WindowNotFound)
                 } else {
                     let edition = arcforge_platform_macos::Edition {
-                        name: workspace.edition().variant.edition(),
+                        name: Some(workspace.about_edition()),
                         application: workspace.edition().variant.application_name(),
                         command_line_tool: workspace.edition().variant.installs_command_line_tool()
                             && arcforge_platform_macos::own_bundle().is_some(),
@@ -1791,9 +1791,10 @@ impl NativeShell {
                         Some(bounds),
                         parts,
                         workspace.native_archive_selection(),
+                        workspace.native_copy_notice(),
                     );
                 } else {
-                    shell.update_archive_path(None, Vec::new(), None);
+                    shell.update_archive_path(None, Vec::new(), None, None);
                 }
                 let zoom = context.zoom_factor().max(0.01);
                 let files_controls =
@@ -3199,6 +3200,7 @@ fn native_state(
 ) -> arcforge_platform_macos::State {
     arcforge_platform_macos::State {
         title: state.title,
+        about_edition: Some(workspace.about_edition()),
         subtitle: state.subtitle,
         dirty: state.dirty,
         can_delete: state.can_delete,
@@ -3464,6 +3466,15 @@ impl crate::open_requests::OpenRequestSource for MacOpenRequests {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn macos_renderer() -> eframe::Renderer {
+    if arcforge_platform_macos::supports_native_shell() {
+        eframe::Renderer::Wgpu
+    } else {
+        eframe::Renderer::Glow
+    }
+}
+
 /// The window ArcForge opens, at `restored` size when one was saved
 /// (Windows and Linux; AppKit restores the frame on macOS).
 pub(crate) fn native_options(
@@ -3504,11 +3515,7 @@ pub(crate) fn native_options(
         // text (#55).
         clipboard_shortcuts: !cfg!(any(windows, target_os = "linux", target_os = "freebsd")),
         #[cfg(target_os = "macos")]
-        renderer: if arcforge_platform_macos::supports_native_shell() {
-            eframe::Renderer::Wgpu
-        } else {
-            eframe::Renderer::Glow
-        },
+        renderer: macos_renderer(),
         ..Default::default()
     }
 }

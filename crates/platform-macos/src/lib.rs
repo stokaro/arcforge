@@ -27,6 +27,8 @@ const DIRECT_DOWNLOAD: bool = cfg!(not(any(
 #[cfg(all(target_os = "macos", feature = "native-capture"))]
 pub use macos::PaneCaptureInput;
 #[cfg(target_os = "macos")]
+pub use macos::copy_support_report;
+#[cfg(target_os = "macos")]
 pub use macos::{
     ArchiveDrag, ArchivePathItem, EmbeddedQuickLook, FilePromise, FormWindow, NativeShell,
     PathIcon, PromiseDelivery, discard_marked_text, disclosure_icons, file_path_icon,
@@ -701,7 +703,8 @@ fn bundle_of(program: &std::path::Path) -> Option<&std::path::Path> {
         .find(|folder| folder.extension().is_some_and(|name| name == "app"))
 }
 
-/// Read ZIP Open With and the Finder Services declaration without changing them.
+/// Check ZIP Open With, Finder Services and the included Quick Look files
+/// without registering an application or running an extension.
 #[cfg(target_os = "macos")]
 pub fn desktop_setup() -> Vec<&'static str> {
     macos::desktop_setup()
@@ -1227,7 +1230,7 @@ impl Command {
 /// a command that is left out, and `NativeShell::update_offers` follows a change.
 #[derive(Clone, Copy)]
 pub struct Edition<'a> {
-    /// What About ArcForge calls it; `None` for the full one.
+    /// Initial label for About ArcForge. Omit for the plain system panel.
     pub name: Option<&'a str>,
     /// The application's name, which the menus use: About, Hide, Quit and
     /// Help.
@@ -1351,6 +1354,8 @@ pub enum ArchiveView {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct State {
     pub title: String,
+    /// The current distribution and level, including changes while editing.
+    pub about_edition: Option<&'static str>,
     /// Where an archive inside another is, such as "in outer.zip › docs";
     /// empty for a file (#54).
     pub subtitle: String,
@@ -1491,6 +1496,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             title: "ArcForge".into(),
+            about_edition: None,
             subtitle: String::new(),
             dirty: false,
             can_delete: false,

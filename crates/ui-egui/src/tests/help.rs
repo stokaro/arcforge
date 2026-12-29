@@ -11,6 +11,10 @@ use crate::{Desktop, HelpItem};
 #[derive(Default)]
 struct FakeDesktop {
     revealed: Mutex<Vec<PathBuf>>,
+    #[cfg(target_os = "macos")]
+    copies: Mutex<Vec<String>>,
+    #[cfg(target_os = "macos")]
+    reject: std::sync::atomic::AtomicBool,
     setup_probe: Option<fn() -> Vec<String>>,
 }
 
@@ -22,6 +26,20 @@ impl Desktop for FakeDesktop {
 
     fn system(&self) -> String {
         "TestOS 1.2".into()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn copy_support_report(&self, report: &str) -> bool {
+        if self.reject.load(std::sync::atomic::Ordering::Relaxed) {
+            return false;
+        }
+        self.copies.lock().unwrap().push(report.to_owned());
+        true
+    }
+
+    #[cfg(target_os = "macos")]
+    fn renderer_name(&self) -> &'static str {
+        "eframe wgpu (Metal)"
     }
 
     fn desktop_setup_probe(&self) -> Option<fn() -> Vec<String>> {
@@ -81,7 +99,7 @@ fn diagnostics_name_versions_and_changed_settings_but_no_paths_or_names() {
         "the support records are summarized: {report}"
     );
     assert!(
-        report.contains("Settings changed from the defaults: appearance dark"),
+        report.contains("changed from the defaults: appearance dark"),
         "{report}"
     );
 
@@ -101,10 +119,11 @@ fn desktop_setup_checks_the_platform_off_the_event_loop() {
 
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
-    workspace.set_desktop(std::sync::Arc::new(FakeDesktop {
+    let desktop = std::sync::Arc::new(FakeDesktop {
         setup_probe: Some(setup),
         ..Default::default()
-    }));
+    });
+    workspace.set_desktop(desktop.clone());
     workspace.dispatch_command(WorkspaceCommand::Help(HelpItem::DesktopSetup), &context);
     assert!(workspace.status.contains("Checking desktop setup"));
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -126,10 +145,107 @@ fn desktop_setup_checks_the_platform_off_the_event_loop() {
         workspace.service_desktop_setup(&NoNativeParent, ui.ctx());
     });
     output.textures_delta.clear();
+    #[cfg(target_os = "macos")]
+    {
+        assert_eq!(
+            *desktop.copies.lock().unwrap(),
+            ["ZIP Open With is unavailable. Reinstall the desktop package."]
+        );
+        assert!(
+            !output
+                .platform_output
+                .commands
+                .iter()
+                .any(|command| matches!(command, egui::OutputCommand::CopyText(_)))
+        );
+        assert!(workspace.status.contains("report copied"));
+    }
+    #[cfg(not(target_os = "macos"))]
     assert!(output.platform_output.commands.iter().any(|command| {
         matches!(command, egui::OutputCommand::CopyText(report)
             if report == "ZIP Open With is unavailable. Reinstall the desktop package.")
     }));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_diagnostics_wait_for_a_pasteboard_write_without_changing_the_selection() {
+    let fixture = Fixture::new(b"private-invoice.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    select_entry(&mut workspace, "private-invoice.txt");
+    let selection = workspace.selected.unwrap();
+    workspace.relative_dates = true;
+    let copy = WorkspaceCommand::Help(HelpItem::CopyDiagnostics);
+    let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+        workspace.dispatch_command(copy.clone(), ui.ctx());
+    });
+    output.textures_delta.clear();
+    assert!(!workspace.status.contains("copied"), "{}", workspace.status);
+    assert!(
+        workspace.status_bar_visible(),
+        "No failure notice on an idle archive"
+    );
+    assert!(workspace.status.contains("clipboard") && workspace.status.contains("again"));
+    assert!(
+        !output
+            .platform_output
+            .commands
+            .iter()
+            .any(|c| matches!(c, egui::OutputCommand::CopyText(_)))
+    );
+    assert_eq!(workspace.selected, Some(selection));
+    let desktop = Arc::new(FakeDesktop::default());
+    workspace.set_desktop(desktop.clone());
+    desktop
+        .reject
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    workspace.dispatch_command(copy.clone(), &context);
+    assert!(!workspace.status.contains("copied"));
+    assert!(desktop.copies.lock().unwrap().is_empty());
+    desktop
+        .reject
+        .store(false, std::sync::atomic::Ordering::Relaxed);
+    let report = workspace.diagnostics(&context);
+    assert!(report.contains("Renderer: eframe wgpu (Metal)"));
+    assert!(
+        !report.contains("private-invoice")
+            && !report.contains(&*fixture.directory.to_string_lossy())
+    );
+    assert!(
+        report.contains("relative dates") && report.contains("pixels per point"),
+        "{report}"
+    );
+    workspace.dispatch_command(copy, &context);
+    assert!(workspace.status.contains("copied"));
+    assert!(
+        workspace.status_bar_visible(),
+        "No visible copy confirmation"
+    );
+    workspace.native_toolbar_attached = true;
+    workspace.native_archive_path_bounds = Some(egui::Rect::from_min_size(
+        egui::Pos2::ZERO,
+        egui::vec2(480.0, 27.0),
+    ));
+    assert_eq!(workspace.native_copy_notice(), Some("Diagnostics copied"));
+    assert!(!workspace.status_bar_visible());
+    workspace.status = "Ready".into();
+    assert_eq!(workspace.native_copy_notice(), None);
+    assert_eq!(*desktop.copies.lock().unwrap(), [report]);
+    assert_eq!(workspace.selected, Some(selection));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_diagnostics_include_the_live_preview_and_finder_switches() {
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.use_system_viewer.choose(false);
+    workspace.stored.set_opens_archives_as_folders(true);
+    let report = workspace.diagnostics(&egui::Context::default());
+    assert!(
+        report.contains("built-in viewer") && report.contains("archives as folders in Finder"),
+        "{report}"
+    );
 }
 
 #[test]

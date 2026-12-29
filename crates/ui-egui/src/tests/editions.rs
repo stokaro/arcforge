@@ -624,6 +624,13 @@ fn an_open_archive_keeps_its_commands_when_the_level_goes_down() {
     workspace.edition = sold(Level::Free);
     workspace.poll_background(&context);
     assert_eq!(workspace.edition().level, Level::Ultimate);
+    #[cfg(target_os = "macos")]
+    assert!(
+        workspace
+            .diagnostics(&context)
+            .contains("Edition: Mac App Store · Free"),
+        "support must describe the current purchase even while this archive retains Ultimate"
+    );
     run(&mut workspace, C::Undo, &context);
     run(&mut workspace, C::Redo, &context);
     run(&mut workspace, C::NewFolder, &context);

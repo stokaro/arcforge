@@ -739,6 +739,20 @@ the native windows, motion preference and keyboard in both appearances.
 
 ## K · Help, diagnostics and installation
 
+Run `--workspace-help` in the [packaged direct replay](../../scripts/check_macos_full_integration.sh)
+on a disposable account. It clears that account's pasteboard. Require K01–K05
+frames, the actual build revision in copied diagnostics, visible copy receipts,
+the Desktop Setup checks, a matching version and distribution in About, and an
+unchanged selection and archive after Help search and cancellation. The replay
+does not submit issues or open external links.
+
+The [link tests](../../crates/platform-macos/src/macos/cli_tool/link/tests.rs)
+and [importer tests](../../crates/platform-macos/src/macos/spotlight/files.rs)
+use temporary folders. Replacing a managed importer requires a matching manifest
+and an unchanged tree. Removal checks the copy shown for confirmation again
+before deleting it. Keep live installation, repair and removal on a disposable
+Mac separate from these file tests.
+
 | States | At baseline | What to check | Related checks | Earlier evidence |
 | --- | --- | --- | --- | --- |
 | [K01](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/K.md#k01 "Help menu and support") [K02](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/K.md#k02 "Copy diagnostics locally") [K03](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/K.md#k03 "Desktop setup report") [K04](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/K.md#k04 "About ArcForge") [K05](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/K.md#k05 "Find a command in Help") | Existing | Help, local diagnostics and setup | [help](../../crates/ui-egui/src/tests/help.rs) | [desktop help](../../screenshots/desktop-help/) |

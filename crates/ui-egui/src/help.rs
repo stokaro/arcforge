@@ -122,6 +122,16 @@ pub trait Desktop: Send + Sync {
     /// The operating system's name and version, such as "macOS 26.1",
     /// without the computer's or the user's name.
     fn system(&self) -> String;
+    /// Ask AppKit to write a prepared local report on the main thread.
+    #[cfg(target_os = "macos")]
+    fn copy_support_report(&self, _text: &str) -> bool {
+        false
+    }
+    /// The renderer selected by the desktop at startup.
+    #[cfg(target_os = "macos")]
+    fn renderer_name(&self) -> &'static str {
+        "unavailable"
+    }
     /// Obtain the read-only installation check to run off the event loop.
     /// Its report must omit machine names, user names, and paths.
     fn desktop_setup_probe(&self) -> Option<fn() -> Vec<String>> {
@@ -148,6 +158,15 @@ pub(super) struct Help {
     pub(super) sender: mpsc::Sender<String>,
     results: mpsc::Receiver<String>,
     setup: Option<Setup>,
+    #[cfg(target_os = "macos")]
+    notice: Option<CopyNotice>,
+}
+
+#[cfg(target_os = "macos")]
+struct CopyNotice {
+    detail: &'static str,
+    short: &'static str,
+    until: std::time::Instant,
 }
 
 enum Setup {
@@ -168,6 +187,8 @@ impl Default for Help {
             sender,
             results,
             setup: None,
+            #[cfg(target_os = "macos")]
+            notice: None,
         }
     }
 }
@@ -224,10 +245,12 @@ impl ArchiveWorkspace {
                 self.open_location(Location::Url(url));
             }
             HelpItem::CopyDiagnostics => {
-                context.copy_text(self.diagnostics(context));
-                self.status =
-                    "Diagnostics copied to the clipboard. Review them before you share them."
-                        .into();
+                self.copy_support_report(
+                    context,
+                    self.diagnostics(context),
+                    "Diagnostics copied to the clipboard. Review them before you share them.",
+                    "Diagnostics copied",
+                );
             }
             HelpItem::DesktopSetup => self.check_desktop_setup(context),
             HelpItem::RevealSettings => self.reveal_settings(context),
@@ -316,13 +339,71 @@ impl ArchiveWorkspace {
         if let Some(Setup::Showing { report, .. }) = self.help.setup.take() {
             match answer {
                 NativeAlertAnswer::Action(0) => {
-                    context.copy_text(report);
-                    self.status = "Desktop setup report copied to the clipboard.".into();
+                    self.copy_support_report(
+                        context,
+                        report,
+                        "Desktop setup report copied to the clipboard.",
+                        "Report copied",
+                    );
                 }
                 NativeAlertAnswer::Unavailable(_) => self.error = Some(report),
                 _ => {}
             }
         }
+    }
+
+    fn copy_support_report(
+        &mut self,
+        context: &egui::Context,
+        report: String,
+        success: &'static str,
+        _short: &'static str,
+    ) {
+        #[cfg(target_os = "macos")]
+        {
+            let copied = self
+                .help
+                .desktop
+                .as_ref()
+                .is_some_and(|desktop| desktop.copy_support_report(&report));
+            let (detail, short) = if copied {
+                (success, _short)
+            } else {
+                (
+                    "The clipboard did not accept the report. Try again from Help.",
+                    "Copy failed. Retry in Help.",
+                )
+            };
+            let duration = std::time::Duration::from_secs(6);
+            self.status = detail.into();
+            self.help.notice = Some(CopyNotice {
+                detail,
+                short,
+                until: std::time::Instant::now() + duration,
+            });
+            context.request_repaint_after(duration);
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            context.copy_text(report);
+            self.status = success.into();
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn copy_notice(&self) -> Option<&'static str> {
+        let notice = self.help.notice.as_ref()?;
+        (self.status == notice.detail && std::time::Instant::now() < notice.until)
+            .then_some(notice.short)
+    }
+
+    /// Use the existing path label while there is room for the message.
+    /// The status strip handles narrow windows and the empty workspace.
+    #[cfg(target_os = "macos")]
+    pub fn native_copy_notice(&self) -> Option<&'static str> {
+        let message = self.copy_notice()?;
+        (self.shows_native_archive_path() && self.native_archive_path_bounds?.width() >= 300.0)
+            .then_some(message)
     }
 
     pub(super) fn poll_desktop_setup(&mut self) {
@@ -424,11 +505,37 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// About and Diagnostics name the live purchase. An open archive
+    /// can retain a higher level until the user finishes editing it.
+    #[cfg(target_os = "macos")]
+    pub fn about_edition(&self) -> &'static str {
+        use arcforge_core::Level;
+        let edition = self.edition_now();
+        match (edition.variant, edition.level) {
+            (BuildVariant::UnpackerFree, _) => "Mac App Store · Unpacker",
+            (BuildVariant::AppStore, Level::Free) => "Mac App Store · Free",
+            (BuildVariant::AppStore, Level::Pro) => "Mac App Store · Pro",
+            (BuildVariant::AppStore, Level::Ultimate) => "Mac App Store · Ultimate",
+            (BuildVariant::Free, _) => "GitHub release · Free",
+            (BuildVariant::Full, Level::Free) => "Direct download · Free",
+            (_, Level::Pro) => "Direct download · Pro",
+            (_, Level::Ultimate) => "Direct download · Ultimate",
+        }
+    }
+
     /// Facts for a bug report: versions, the system, the renderer and the
     /// settings that differ from their defaults. No paths, no file or
     /// archive names, no user or computer names.
     pub fn diagnostics(&self, context: &egui::Context) -> String {
         let report = arcforge_core::diagnostics();
+        #[cfg(target_os = "macos")]
+        let renderer = self
+            .help
+            .desktop
+            .as_ref()
+            .map_or("unavailable", |desktop| desktop.renderer_name());
+        #[cfg(not(target_os = "macos"))]
+        let renderer = "eframe glow (OpenGL)";
         let mut lines = vec![
             format!(
                 "{} {} ({})",
@@ -442,7 +549,7 @@ impl ArchiveWorkspace {
             ),
             format!("System: {} ({})", self.system_name(), report.architecture),
             format!(
-                "Renderer: eframe glow (OpenGL), {} pixels per point",
+                "Renderer: {renderer}, {} pixels per point",
                 context.pixels_per_point()
             ),
             format!(
@@ -454,6 +561,9 @@ impl ArchiveWorkspace {
                 }
             ),
         ];
+        #[cfg(target_os = "macos")]
+        lines.push(format!("Edition: {}", self.about_edition()));
+        #[cfg(not(target_os = "macos"))]
         if let Some(edition) = BuildVariant::CURRENT.edition() {
             lines.push(format!("Edition: {edition}"));
         }
@@ -484,8 +594,42 @@ impl ArchiveWorkspace {
         if self.show_hidden_files {
             changed.push("hidden files shown".to_owned());
         }
+        #[cfg(target_os = "macos")]
+        {
+            // Report only known switches. Never serialize the profile, which
+            // can include bookmarks, editor names, paths and password IDs.
+            for (differs, description) in [
+                (self.relative_dates, "relative dates"),
+                (!self.use_system_viewer_for_previews(), "built-in viewer"),
+                (
+                    self.stored.opens_archives_as_folders(),
+                    "archives as folders in Finder",
+                ),
+                (self.size_units != Default::default(), "decimal file sizes"),
+                (self.large_list_icons, "large icons"),
+                (!self.show_desktop_toolbar, "toolbar hidden"),
+                (!self.show_sidebar, "sidebar hidden"),
+                (!self.show_inspector, "inspector hidden"),
+                (self.saved_folders_first, "folders first"),
+                (self.list_every_volume, "all volumes listed"),
+                (self.leave_out_download_mark, "download mark omitted"),
+                (
+                    self.activity.retention() != Default::default(),
+                    "custom activity retention",
+                ),
+            ] {
+                if differs {
+                    changed.push(description.to_owned());
+                }
+            }
+        }
+        let heading = if cfg!(target_os = "macos") {
+            "Selected settings changed from the defaults"
+        } else {
+            "Settings changed from the defaults"
+        };
         lines.push(format!(
-            "Settings changed from the defaults: {}",
+            "{heading}: {}",
             if changed.is_empty() {
                 "none".to_owned()
             } else {
@@ -566,6 +710,7 @@ fn issue_url(system: &str, variant: BuildVariant) -> String {
         info.version,
         variant
             .edition()
+            .or_else(|| cfg!(target_os = "macos").then_some("Full"))
             .map_or(String::new(), |edition| format!(", {edition}")),
         system,
         std::env::consts::ARCH
@@ -626,6 +771,8 @@ mod tests {
         assert!(url.starts_with(&format!("{REPOSITORY}/issues/new?body=")));
         assert!(url.contains("macOS%2026.1"));
         assert!(url.contains(arcforge_core::application_info().version));
+        #[cfg(target_os = "macos")]
+        assert!(url.contains("%2C%20Full%0A"));
         assert!(!url.contains(' ') && !url.contains('\n'));
         assert!(!url.contains("App%20Store"));
         assert!(

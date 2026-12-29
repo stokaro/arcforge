@@ -1556,7 +1556,7 @@ func captureAbout() throws {
     try shoot("14-about-arcforge", window: panel)
     try press(Key.w, .maskCommand)
     pause(0.8)
-    try require(said.contains { $0.contains("Free edition") }, "About does not name the edition: \(said)")
+    try require(said.contains { $0.contains("GitHub release · Free") }, "About does not name the edition: \(said)")
 }
 
 /// A RAR is named with the level that opens it. Nothing calls it damaged, and
@@ -1953,7 +1953,8 @@ func captureUnpackerAbout() throws {
     try shoot("13-about", window: panel)
     try press(Key.w, .maskCommand)
     pause(0.8)
-    try require(said.contains { $0.contains(unpackerName) }, "About does not name the application: \(said)")
+    try require(said.contains { $0.contains(unpackerName) } && said.contains { $0.contains("Mac App Store · Unpacker") },
+                "About does not name the application and edition: \(said)")
 }
 
 func captureUnpackerTar() throws {

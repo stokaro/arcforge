@@ -64,6 +64,8 @@ pub(crate) mod open_files;
 mod open_path;
 mod outbound_drag;
 mod password;
+mod report;
+pub use report::copy_support_report;
 mod spotlight;
 pub use image_io::decode_preview_thumbnail;
 mod quick_look;
@@ -1085,7 +1087,7 @@ struct TargetIvars {
     /// Items built for the customization sheet's palette are not: the sheet
     /// builds a fresh set each time it opens.
     register_items: Cell<bool>,
-    /// What About ArcForge calls the edition; `None` for the full one.
+    /// Initial About label before the first document update.
     edition: Option<String>,
     /// The application's name in its menus, ArcForge or ArcForge Unpacker.
     application: String,
@@ -1270,7 +1272,8 @@ define_class!(
         // SAFETY: Installed only on About ArcForge of an edition with a name.
         #[unsafe(method(showAboutPanel:))]
         fn show_about_panel(&self, _sender: Option<&AnyObject>) {
-            let edition = self.ivars().edition.as_deref().unwrap_or_default();
+            let current = self.ivars().state.borrow().about_edition;
+            let edition = current.or(self.ivars().edition.as_deref()).unwrap_or_default();
             show_about_panel(self.mtm(), edition);
         }
 
@@ -2559,7 +2562,7 @@ impl ShellTarget {
 /// The standard About panel with the edition below the version. AppKit reads
 /// the rest from the bundle.
 fn show_about_panel(mtm: MainThreadMarker, edition: &str) {
-    let text = NSString::from_str(&format!("{edition} edition"));
+    let text = NSString::from_str(edition);
     let style = NSMutableParagraphStyle::new();
     style.setAlignment(NSTextAlignment::Center);
     let font = NSFont::systemFontOfSize(NSFont::smallSystemFontSize());
@@ -2605,9 +2608,15 @@ fn selection_width(available: f64, full: f64, short: f64) -> f64 {
     }
 }
 
+#[derive(PartialEq)]
+enum PathSummary {
+    Selection(usize, Option<String>),
+    Notice(&'static str),
+}
+
 struct SelectionLabel {
     field: Retained<NSTextField>,
-    previous: RefCell<Option<(usize, Option<String>)>>,
+    previous: RefCell<Option<PathSummary>>,
     full_size: Cell<NSSize>,
     short_width: Cell<f64>,
     compact: Cell<bool>,
@@ -2630,15 +2639,20 @@ impl SelectionLabel {
         }
     }
 
-    fn fit(&self, selection: Option<(usize, Option<String>)>, available: f64) -> NSSize {
-        let Some((count, size)) = selection.as_ref() else {
+    fn fit(&self, selection: Option<PathSummary>, available: f64) -> NSSize {
+        let Some(summary) = selection.as_ref() else {
             self.field.setHidden(true);
             return NSSize::new(0.0, 0.0);
         };
-        let short = || NSString::from_str(&format!("{count} selected"));
-        let full = || match size {
-            Some(size) => NSString::from_str(&format!("{count} selected · {size}")),
-            None => short(),
+        let short = || match summary {
+            PathSummary::Notice(message) => NSString::from_str(message),
+            PathSummary::Selection(count, _) => NSString::from_str(&format!("{count} selected")),
+        };
+        let full = || match summary {
+            PathSummary::Selection(count, Some(size)) => {
+                NSString::from_str(&format!("{count} selected · {size}"))
+            }
+            _ => short(),
         };
         // Measure with the control's system font only when the text changes.
         // Keep the label out of the key loop and avoid repeated AX changes.
@@ -5111,6 +5125,7 @@ impl NativeShell {
         bounds: Option<[f64; 4]>,
         parts: Vec<ArchivePathItem>,
         selection: Option<(usize, Option<String>)>,
+        notice: Option<&'static str>,
     ) {
         self.archive_path.setHidden(bounds.is_none());
         let Some([x, y, width, height]) = bounds else {
@@ -5124,7 +5139,10 @@ impl NativeShell {
             rect.size.height - y - height
         };
         let available = (width - 12.0).max(0.0);
-        let size = self.path_selection.fit(selection, available);
+        let summary = notice
+            .map(PathSummary::Notice)
+            .or_else(|| selection.map(|(count, size)| PathSummary::Selection(count, size)));
+        let size = self.path_selection.fit(summary, available);
         let mut path_width = available;
         if size.width > 0.0 {
             self.place_over_workspace(
@@ -6618,7 +6636,27 @@ pub(crate) fn desktop_setup() -> Vec<&'static str> {
             "This bundle does not register Finder Services. Use Open With and the commands in ArcForge."
         }
     });
-    vec![open_with, finder]
+    let mut report = vec![open_with, finder];
+    if !cfg!(arcforge_variant = "unpacker-free") {
+        report.push(quick_look_setup(&path));
+    }
+    report
+}
+
+/// Check the installed files without invoking or enabling an extension.
+fn quick_look_setup(bundle: &std::path::Path) -> &'static str {
+    use std::os::unix::fs::PermissionsExt;
+    let contents = bundle.join("Contents/PlugIns/ArcForgeQuickLook.appex/Contents");
+    if contents.join("Info.plist").is_file()
+        && contents
+            .join("MacOS/arcforge-quicklook")
+            .metadata()
+            .is_ok_and(|file| file.is_file() && file.permissions().mode() & 0o111 != 0)
+    {
+        "Quick Look is included. If previews are missing, check Quick Look extensions in System Settings."
+    } else {
+        "The Quick Look extension is missing or incomplete. Reinstall ArcForge."
+    }
 }
 
 /// See [`crate::make_default`].
@@ -6742,6 +6780,29 @@ mod tests {
     use objc2_foundation::NSUnderlyingErrorKey;
 
     use super::*;
+
+    #[test]
+    fn quick_look_setup_checks_the_bundle_without_running_or_installing_anything() {
+        use std::{fs, os::unix::fs::PermissionsExt};
+        let bundle = tempfile::tempdir().unwrap();
+        let contents = bundle
+            .path()
+            .join("Contents/PlugIns/ArcForgeQuickLook.appex/Contents");
+        let program = contents.join("MacOS/arcforge-quicklook");
+        let status = || quick_look_setup(bundle.path());
+        assert!(status().contains("Reinstall"));
+        fs::create_dir_all(program.parent().unwrap()).unwrap();
+        fs::write(&program, b"fixture").unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o644)).unwrap();
+        fs::write(contents.join("Info.plist"), b"<plist/>").unwrap();
+        assert!(status().contains("Reinstall"));
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(status().contains("Quick Look is included"));
+        assert!(!status().contains(&*bundle.path().to_string_lossy()));
+        fs::remove_file(contents.join("Info.plist")).unwrap();
+        assert!(status().contains("Reinstall"));
+        assert_eq!(fs::read(program).unwrap(), b"fixture");
+    }
 
     #[test]
     fn a_late_resize_can_reach_the_launch_size_before_it_finishes() {

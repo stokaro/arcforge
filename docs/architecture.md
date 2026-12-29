@@ -94,6 +94,14 @@ Filesystem Favorites use a separate worker for actual platform Desktop, Document
 
 On Windows, Copy, Cut and Paste wait for a busy clipboard on the UI thread. This is a deliberate exception to the rule that blocking work stays off that thread ([#709](https://github.com/stokaro/arcforge/issues/709)). Only one process at a time can have the Windows clipboard open, and Microsoft Defender, the clipboard history and remote desktop open it after every copy: 10 to 34 ms each time on the GitHub-hosted runners. The window layer gives up after about 25 ms and drops the operation without a message. `crates/ui-egui/src/system_clipboard.rs` replaces it there and tries again every 5 ms. All copies and pastes of one egui pass share a limit of 500 ms; after that the status line says what did nothing and why, and a held shortcut key cannot add up waits within a pass. A worker thread does not remove the wait. Its paste would arrive behind the characters typed after it, or in another field or archive, unless the window held all input until then, and the user would see the same pause. macOS and Linux have no such lock and keep the window layer.
 
+On macOS, Help copies plain text through AppKit. Diagnostics report the live
+edition and renderer, scale, menu mode, provider and format information and
+selected nonidentifying settings. Desktop Setup reports which integrations
+ship with the bundle. Neither operation copies the document selection or its
+path. Only a successful pasteboard write reports success. The result appears
+for six seconds beside the native path or in the status bar when space is
+limited. A new status supersedes it and the selection remains intact.
+
 ## Shared operations
 
 Native preview adapters can consume the UI-independent, bounded
