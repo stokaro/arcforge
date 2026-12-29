@@ -253,10 +253,11 @@ function Test-ViewAndHelpRoutes {
     $report.views = [ordered]@{}
     foreach ($pair in @(@('Ctrl+1','list'), @('Ctrl+5','flat'), @('Ctrl+3','columns'), @('Ctrl+4','icons'), @('Ctrl+2','outline'))) {
         Send-Chord $app.Id $pair[0]
-        Start-Sleep -Milliseconds 1000
+        $label = if ($pair[1] -eq 'flat') { 'Flat List' } else { [cultureinfo]::InvariantCulture.TextInfo.ToTitleCase($pair[1]) }
         $null = Wait-For 'the original archive after changing views' {
             [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and
                 [ArcForgeDesktop]::Title($window) -ceq 'Field notes.zip - ArcForge' -and
+                (Find-Named $window $label) -and
                 ((Find-NamesContaining $window 'Alpine lake.png') -or (Find-NamesContaining $window 'Illustrations'))
         }
         $report.views[$pair[1]] = @{
@@ -265,6 +266,40 @@ function Test-ViewAndHelpRoutes {
             selected = Test-Selected $window 'Alpine lake.png'
         }
         Save-Scene $pair[1]
+        if ($pair[1] -eq 'columns') {
+            # The root hides the former selection. Open the folder in the
+            # adjacent lane and verify a new selection before switching to Icons.
+            foreach ($name in 'Illustrations', 'Alpine lake.png') {
+                $row = Wait-For "visible column item $name" {
+                    $item = Find-Row $window $name
+                    if ($item -and (Test-Shown $item)) { $item.Current.BoundingRectangle }
+                }
+                [ArcForgeDesktop]::ClickAt($window, ($row.Left + $row.Width / 2), ($row.Top + $row.Height / 2))
+            }
+            $null = Wait-For 'verified image in the second lane' {
+                (Find-NamesContaining $window 'Data verified') -and (Find-Named $window 'Extract 1 file')
+            } 30
+            Save-Scene 'inside'
+            Send-Chord $app.Id 'Space'
+            $preview = Wait-For 'detached image preview' {
+                $h = [ArcForgeDesktop]::GetForegroundWindow()
+                if ($h -ne $window -and [ArcForgeDesktop]::ProcessOf($h) -eq $app.Id -and
+                    [ArcForgeDesktop]::Title($h) -ceq 'Alpine lake.png — Preview') { $h }
+            }
+            Start-Sleep -Milliseconds 900
+            $report.frames['views-detached'] = [ArcForgeDesktop]::Capture($preview, $app.Id, (Join-Path $Output 'views-detached.png'))
+            Send-Chord $app.Id 'Escape'
+            $null = Wait-For 'back in the same folder' {
+                [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and (Find-Named $window 'Extract 1 file')
+            }
+        }
+        if ($pair[1] -eq 'icons') {
+            $null = Wait-For 'icon view of the same folder and selection' {
+                (Find-NamesContaining $window 'First light.png') -and (Find-Named $window 'Extract 1 file')
+            }
+            Start-Sleep -Seconds 2
+            Save-Scene 'thumbnails'
+        }
     }
     if ((Get-FileHash -LiteralPath $views).Hash -cne $report.views_input) { throw 'View commands changed the ZIP.' }
 }
