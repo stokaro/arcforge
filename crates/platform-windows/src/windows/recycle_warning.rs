@@ -67,3 +67,53 @@ unsafe extern "system" fn after_dialog_show(code: i32, w: usize, l: isize) -> is
     // SAFETY: forward the untouched parameters to the next procedure.
     unsafe { CallNextHookEx(null_mut(), code, w, l) }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::dialog_template::Template;
+    use super::*;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        BS_DEFPUSHBUTTON, CreateDialogIndirectParamW, DM_GETDEFID, DestroyWindow, IDOK, WS_TABSTOP,
+    };
+
+    // Exercise the real dialog manager and the thread-local registration,
+    // without touching the shell, showing a window or deleting any files.
+    fn default_button(accept: i32, decline: i32) -> i32 {
+        let mut template = Template::new("Test", [120, 35], 2);
+        template.item(
+            0x80,
+            accept as u16,
+            [5, 5, 50, 15],
+            WS_TABSTOP | BS_DEFPUSHBUTTON as u32,
+            0,
+            "A",
+        );
+        template.item(0x80, decline as u16, [60, 5, 50, 15], WS_TABSTOP, 0, "B");
+        // SAFETY: The aligned template is live during creation. We own
+        // this hidden modeless dialog and destroy it on the same thread.
+        unsafe {
+            let window = CreateDialogIndirectParamW(
+                null_mut(),
+                template.words().as_ptr().cast(),
+                null_mut(),
+                None,
+                0,
+            );
+            assert!(!window.is_null());
+            SendMessageW(window, WM_SHOWWINDOW, 1, 0);
+            let default = SendMessageW(window, DM_GETDEFID, 0, 0);
+            DestroyWindow(window);
+            (default & 0xffff) as i32
+        }
+    }
+
+    #[test]
+    fn only_a_recycle_warning_defaults_to_decline() {
+        let guard = RecycleWarning::watch().unwrap();
+        assert_eq!(default_button(IDYES, IDCANCEL), IDCANCEL);
+        assert_eq!(default_button(IDYES, IDNO), IDNO);
+        assert_eq!(default_button(IDOK, IDCANCEL), IDOK);
+        drop(guard);
+        assert_eq!(default_button(IDYES, IDCANCEL), IDYES);
+    }
+}

@@ -11,9 +11,9 @@ use windows_api::Win32::System::Com::{
     CoTaskMemFree, CoUninitialize,
 };
 use windows_api::Win32::UI::Shell::{
-    FOF_NO_UI, FOFX_ADDUNDORECORD, FOFX_EARLYFAILURE, FOFX_RECYCLEONDELETE, FileOperation,
-    IFileOperation, IFileOperationProgressSink, IFileOperationProgressSink_Impl, IShellItem,
-    SHCreateItemFromParsingName, SIGDN_FILESYSPATH, TSF_DELETE_RECYCLE_IF_POSSIBLE,
+    FOF_NO_UI, FOF_WANTNUKEWARNING, FOFX_ADDUNDORECORD, FOFX_EARLYFAILURE, FOFX_RECYCLEONDELETE,
+    FileOperation, IFileOperation, IFileOperationProgressSink, IFileOperationProgressSink_Impl,
+    IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH, TSF_DELETE_RECYCLE_IF_POSSIBLE,
 };
 use windows_core::{HRESULT, PCWSTR, Ref, Result as ComResult, implement};
 
@@ -67,7 +67,7 @@ fn recycle_here(path: &Path) -> Result<Option<PathBuf>, String> {
             let operation: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
             operation.SetOperationFlags(
                 FOF_NO_UI
-                    | windows_api::Win32::UI::Shell::FOF_WANTNUKEWARNING
+                    | FOF_WANTNUKEWARNING
                     | FOFX_ADDUNDORECORD
                     | FOFX_RECYCLEONDELETE
                     | FOFX_EARLYFAILURE,
@@ -128,8 +128,7 @@ unsafe extern "system" fn decline(code: i32, w: usize, l: isize) -> isize {
         if record.message == WM_INITDIALOG {
             // SAFETY: EndDialog is valid during initialization, before
             // this worker's shell dialog is shown. Never accept a prompt.
-            let end = unsafe { EndDialog(record.hwnd, IDCANCEL as isize) };
-            eprintln!("declining shell request {end}");
+            unsafe { EndDialog(record.hwnd, IDCANCEL as isize) };
         }
     }
     // SAFETY: Pass the unmodified hook parameters along.
@@ -195,7 +194,8 @@ struct Sink(Rc<RefCell<Seen>>);
 #[allow(non_snake_case)]
 impl IFileOperationProgressSink_Impl for Sink_Impl {
     fn PreDeleteItem(&self, flags: u32, _: Ref<IShellItem>) -> ComResult<()> {
-        // Windows leaves the flag out for an item it would delete for good.
+        // Reject an explicit permanent delete. This flag indicates intent,
+        // not capacity. A late refusal is handled by DeclineWarning.
         // The error ends the operation before the item is touched.
         if flags & TSF_DELETE_RECYCLE_IF_POSSIBLE.0 as u32 == 0 {
             self.0.borrow_mut().refused = true;

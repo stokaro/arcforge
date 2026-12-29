@@ -47,7 +47,7 @@ $image = Join-Path $work 'fixtures.vhd'
 python -I "$PSScriptRoot/windows_volumes_fixture.py" $image
 if ($LASTEXITCODE) {throw 'Could not create volume fixtures.'}
 $report = [ordered]@{
-    product = Get-ProductIdentity $Application
+    product = @{driver_commit=$env:GITHUB_SHA}
     desktop = Get-DesktopIdentity
     frames = [ordered]@{}
     status = 'failed'
