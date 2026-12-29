@@ -102,6 +102,17 @@ jobs:
       - name: Verify the native dialog including both masked fields
         if: inputs.live_workspace && inputs.keyboard_only && !inputs.accessibility
         run: cargo test --locked --target $env:TARGET -p arcforge-platform-windows --lib -- short_form
+      - name: Move a ZIP on disk, keep the occupied file and check the new name
+        if: always() && !cancelled() && inputs.live_workspace && inputs.keyboard_only && !inputs.accessibility
+        run: ./scripts/capture_windows_settings_activity.ps1 -CheckArchiveMoves -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/move-archive"
+      - name: Keep the unreadable profile until an explicit reset
+        if: always() && !cancelled() && inputs.live_workspace && inputs.keyboard_only && !inputs.accessibility
+        run: ./scripts/capture_windows_settings_activity.ps1 -CheckSettingsRecovery -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/recovery"
+      - name: Leave a newer profile untouched in the workspace Settings page
+        if: always() && !cancelled() && inputs.live_workspace && inputs.keyboard_only && !inputs.accessibility
+        env:
+          ARCFORGE_CAPTURE_FUTURE_SETTINGS: "1"
+        run: ./scripts/capture_windows_settings_activity.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/newer"
       - name: Check two protected entries and cancel creation
         if: always() && !cancelled() && inputs.live_workspace && inputs.keyboard_only && !inputs.accessibility
         run: ./scripts/check_windows_creation_fields.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/new-form"
