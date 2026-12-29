@@ -229,7 +229,7 @@ jobs:
     # was slower still (run 48274774673). x86_64-apple-darwin now builds
     # with the Apple silicon toolchain on the Apple silicon runner and runs
     # its tests and packaged executables under Rosetta 2
-    # (release/targets.json); its limit stays until new timings exist.
+    # (release/targets.json).
     # Both Windows hosts hit the 105-minute limit during the MSI lifecycle
     # while installation and upgrade scenarios were still succeeding in run
     # 49347179933. Allow time for the rest of the installer scenarios and the
@@ -243,10 +243,13 @@ jobs:
     # 51994417042, once after all of its steps had passed. It takes 45 to 59
     # minutes, depending on the runner.
     # Unsigned Apple silicon reached 75 minutes partway through Quick Look
-    # in 52437021000, before the GUI scenes. Give it the same job budget
-    # as Intel. Each native observation still has its own deadline.
+    # in 52437021000, before the GUI scenes. Rosetta reached 135 minutes
+    # during the larger Quick Look corpus in 52454221695. Five recent
+    # successful Intel runs took 107 to 123 minutes. Leave room for the
+    # remaining scenes and uploads. Individual deadlines stay unchanged.
     timeout-minutes: >-
-      ${{ endsWith(matrix.target, '-apple-darwin') && 135
+      ${{ matrix.target == 'x86_64-apple-darwin' && 180
+      || endsWith(matrix.target, '-apple-darwin') && 135
       || matrix.target == 'x86_64-pc-windows-msvc' && 165
       || matrix.target == 'aarch64-pc-windows-msvc' && 135
       || 90 }}
