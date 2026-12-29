@@ -303,3 +303,26 @@ Cancel deferred the offer. Recover produced Revised (recovered 2).zip
 with all 89 expected entries while preserving both existing files.
 Discard removed only the next unpublished save. The replay checked the
 source bytes and required one document on relaunch.
+
+## Read-only archive folders
+
+The [packaged workspace job](https://github.com/stokaro/arcforge/actions/runs/52501035806/job/162422747308)
+ran on Apple silicon at [cec8c1460](https://github.com/stokaro/arcforge/commit/cec8c14603bfaefe1758bdc452701cf1c53cb16c)
+on macOS 26.7.3 (25G342), Light, 1024 × 768 points at 1×. On a disposable
+hosted Mac, run the packaged workflow with `workspace=true`. The
+[folder replay](../../scripts/check_macos_workspace_folders.sh) uses
+Photos.zip, Replacement.zip and Portfolio.zip. The 1024 × 677 frames
+include the document title bar and toolbar. The two Finder crops show
+only the 920 × 404 file area.
+
+| Action | Observation |
+| --- | --- |
+| I01, [I03](I03.png), [I04](I04.png) | Finder lists One.txt and Two.bin. Close the window and choose Show in Finder. The mounted image is the same. Both menu commands fit beside the archive name. |
+| [I07](I07.png) | A reader holds Two.bin. The sheet names the reader and explains forced ejection. Cancel leaves the files readable. Close the reader, then Try Again ejects the folder. |
+| [I08](I08.png) | Replace Photos.zip. The old handle rejects a read on the original image. The bottom bar offers Open New Version and Dismiss. Opening the new version gives a different image with the two expected members. |
+| [I09](I09.png) and [Finder](I09-folder.png) | The archive list shows Private.txt and Public.txt. Finder shows only Public.txt. The status identifies one omission and recommends Extract. |
+| [I05](I05.png) | Eject Photos.zip with Portfolio.zip still open. The latter remains readable. Ejecting it leaves no test mounts. The replay compares both source files with the expected bytes. |
+
+The same job verified [I12](I12.png) with the controller at 2× and
+reported nine visible rows for eleven items. That earlier frame predates
+this hosted run. The controller exercise does not cover Finder activation.
