@@ -334,8 +334,10 @@ on its registered preview. It records the document frame and display
 on entry and uses them on exit. For up to two seconds the observer
 can also correct one return to the exact launch frame on the same display
 after the Space switch, even when Space closed the viewer and made the
-document active. A user move, a resize or another viewer cancels that
-return. Closing the preview removes its observer registrations. A new
+document active. AppKit can first move the origin back to the launch
+position and then signal a resize while the document still has its
+chosen size. A move notification, a drag, another viewer or any other
+resize cancels that correction. Closing the preview removes its observer registrations. A new
 document that exceeds the display's usable area fits within that area.
 Only the first document restores the main window's saved frame.
 

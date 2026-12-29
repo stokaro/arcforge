@@ -159,9 +159,25 @@ fn full_screen_owner(mtm: MainThreadMarker) {
     assert_eq!(root.frame(), original);
     // Space unbinds the viewer before AppKit restores the launch frame
     // a second time. No preview registration follows that close.
+    // On macOS 15 the second resize starts at the launch origin with
+    // the restored size, even after the document is key again.
+    root.setFrameOrigin(launch.origin);
+    notify(resizing, &root);
     root.setFrame_display(launch, false);
     shell.clear_preview_window();
     assert_eq!(root.frame(), original);
+    // A real move to that origin is not permission to override a resize.
+    shell.preview_window_registration()(Owner(&preview).window_handle().unwrap());
+    notify(enter, &preview);
+    root.setFrame_display(launch, false);
+    shell.clear_preview_window();
+    root.setFrameOrigin(launch.origin);
+    notify(moving, &root);
+    notify(resizing, &root);
+    root.setFrame_display(launch, false);
+    shell.clear_preview_window();
+    assert_eq!(root.frame(), launch);
+    root.setFrame_display(original, false);
     // A real drag after the same exit takes precedence, even if it ends
     // exactly at the launch frame.
     shell.preview_window_registration()(Owner(&preview).window_handle().unwrap());

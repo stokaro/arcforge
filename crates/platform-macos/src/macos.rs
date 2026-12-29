@@ -3775,7 +3775,8 @@ struct DocumentMenus {
 }
 
 impl DocumentMenus {
-    fn geometry_will_change(&self, phase: &str) {
+    fn geometry_will_change(&self, resizing: bool) {
+        let phase = if resizing { "live resize" } else { "move" };
         // On a Space change AppKit can signal either a move or a live
         // resize with the inactive owner already at its launch origin
         // but still at its chosen size. Defer the decision until exit.
@@ -3790,6 +3791,24 @@ impl DocumentMenus {
         {
             self.possible_launch_reset.set(true);
             self.trace_preview(phase);
+            return;
+        }
+        // After Space closes the viewer, the owner can already be key
+        // when AppKit repeats this sequence. The origin changes first,
+        // without a move notification or a drag. Wait for the final
+        // frame rather than treating this as a user resize.
+        if resizing
+            && let Some((frame, display, _)) = self.late_return.get()
+            && frame.origin != self.launch_frame.origin
+            && let Some(window) = self.document.load()
+            && window.frame().origin == self.launch_frame.origin
+            && window.frame().size == frame.size
+            && window
+                .screen()
+                .is_some_and(|screen| screen.frame() == display)
+            && NSEvent::pressedMouseButtons() == 0
+        {
+            self.trace_preview("return resize");
             return;
         }
         if self.preview_return.get().is_some() || self.late_return.get().is_some() {
@@ -3854,7 +3873,7 @@ impl DocumentMenus {
     }
 
     fn check_late_return(&self) {
-        let Some((frame, display, since)) = self.late_return.get() else {
+        let Some((_, _, since)) = self.late_return.get() else {
             return;
         };
         let Some(window) = self.document.load() else {
@@ -3866,18 +3885,19 @@ impl DocumentMenus {
         if since.elapsed() >= std::time::Duration::from_secs(2) {
             self.trace_preview("return expired");
             self.late_return.set(None);
-        } else if window.frame() == self.launch_frame
-            && let Some(screen) = window.screen()
+        } else if let Some(screen) = window.screen()
+            && let Some((frame, display)) = take_return_frame(
+                &self.late_return,
+                self.launch_frame,
+                window.frame(),
+                window.inLiveResize(),
+            )
+            && screen.frame() == display
+            && !window.isMiniaturized()
+            && !window.styleMask().contains(NSWindowStyleMask::FullScreen)
         {
-            self.late_return.set(None);
-            if screen.frame() == display
-                && !window.isMiniaturized()
-                && !window.inLiveResize()
-                && !window.styleMask().contains(NSWindowStyleMask::FullScreen)
-            {
-                window.setFrame_display(fit_document_frame(frame, screen.visibleFrame()), true);
-                self.trace_preview("restored after Space change");
-            }
+            window.setFrame_display(fit_document_frame(frame, screen.visibleFrame()), true);
+            self.trace_preview("restored after Space change");
         }
     }
 
@@ -3938,13 +3958,13 @@ define_class!(
         // SAFETY: Only the owner's NSWindowWillMoveNotification.
         #[unsafe(method(documentWillMove:))]
         fn will_move(&self, _notification: &NSNotification) {
-            self.ivars().geometry_will_change("move");
+            self.ivars().geometry_will_change(false);
         }
 
         // SAFETY: Observes the document's live resize notification.
         #[unsafe(method(documentWillResize:))]
         fn will_resize(&self, _notification: &NSNotification) {
-            self.ivars().geometry_will_change("live resize");
+            self.ivars().geometry_will_change(true);
         }
     }
 );
@@ -4074,6 +4094,20 @@ impl ShellTarget {
             }
         }
     }
+}
+
+// A key window can already be at its launch frame while AppKit is
+// still resizing it. Consume the correction only once it settles.
+fn take_return_frame(
+    pending: &Cell<Option<(NSRect, NSRect, std::time::Instant)>>,
+    launch: NSRect,
+    current: NSRect,
+    resizing: bool,
+) -> Option<(NSRect, NSRect)> {
+    if resizing || current != launch {
+        return None;
+    }
+    pending.take().map(|(frame, display, _)| (frame, display))
 }
 
 /// AppKit uses bottom-left screen coordinates. A secondary display can
@@ -6664,6 +6698,22 @@ mod tests {
     use objc2_foundation::NSUnderlyingErrorKey;
 
     use super::*;
+
+    #[test]
+    fn a_late_resize_can_reach_the_launch_size_before_it_finishes() {
+        let frame = |x, y, w, h| NSRect::new(NSPoint::new(x, y), NSSize::new(w, h));
+        let display = frame(0.0, 0.0, 1280.0, 960.0);
+        let original = frame(94.0, 147.0, 1092.0, 666.0);
+        let launch = frame(128.0, 254.0, 1024.0, 681.0);
+        let pending = Cell::new(Some((original, display, std::time::Instant::now())));
+        assert_eq!(take_return_frame(&pending, launch, original, false), None);
+        assert_eq!(take_return_frame(&pending, launch, launch, true), None);
+        assert_eq!(
+            take_return_frame(&pending, launch, launch, false),
+            Some((original, display))
+        );
+        assert_eq!(take_return_frame(&pending, launch, launch, false), None);
+    }
 
     #[test]
     fn a_full_screen_image_cannot_leave_its_owning_document_beyond_the_display() {
