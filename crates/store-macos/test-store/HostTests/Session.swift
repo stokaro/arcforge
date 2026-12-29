@@ -6,6 +6,16 @@ import XCTest
 /// no network, and nothing is bought. scripts/check_macos_store_purchases.py
 /// starts it; the replay writes its commands into a folder, one after the other.
 final class Session: XCTestCase {
+    // Test StoreKit can reuse an identifier after clearTransactions().
+    // Preserve the purchase time as well while exercising a single restore.
+    private struct Delivery: Equatable {
+        let product: String
+        let id: UInt64
+        let date: Date
+    }
+
+    private var delivered: Delivery?
+
     func testStore() async throws {
         let folder = URL(fileURLWithPath: try XCTUnwrap(ProcessInfo.processInfo.environment["ARCFORGE_TEST_STORE"]))
         let file = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "Store", withExtension: "storekit"))
@@ -48,6 +58,7 @@ final class Session: XCTestCase {
         case "end":
             break
         case "clear":
+            delivered = nil
             session.resetToDefaultState()
             session.disableDialogs = true
             session.clearTransactions()
@@ -90,19 +101,25 @@ final class Session: XCTestCase {
             } else if await Transaction.currentEntitlement(for: product) != nil {
                 throw unexpected
             }
-        case "grants":
+        case "grants", "delivered":
             // A reset or deletion can reach the ledger before it reaches
             // StoreKit 2. Wait for the entire fixture, including the absence
             // of a previous upgrade. A duplicate Pro is also a stale result.
             let expected = words.dropFirst().sorted()
+            let requireDelivery = words[0] == "delivered"
+            if requireDelivery && expected.count != 1 {
+                throw NSError(domain: "StoreSession", code: 8, userInfo: [
+                    NSLocalizedDescriptionKey: "Expected exactly one delivered product"
+                ])
+            }
             let products = ["com.stokaro.arcforge.pro", "com.stokaro.arcforge.ultimate",
                             "com.stokaro.arcforge.ultimate.upgrade", "com.stokaro.arcforge.trial"]
             var observed: [String] = []
-            var lastMatch: [UInt64]?
+            var lastMatch: [Delivery]?
             let deadline = Date().addingTimeInterval(30)
             repeat {
                 observed.removeAll()
-                var ids: [UInt64] = []
+                var current: [Delivery] = []
                 for product in products {
                     func collect(_ result: VerificationResult<Transaction>) {
                         guard case .verified(let transaction) = result,
@@ -113,7 +130,7 @@ final class Session: XCTestCase {
                         }
                         if transaction.revocationDate == nil {
                             observed.append(product)
-                            ids.append(transaction.id)
+                            current.append(Delivery(product: product, id: transaction.id, date: transaction.purchaseDate))
                         }
                     }
                     if #available(macOS 15.4, *) {
@@ -122,16 +139,48 @@ final class Session: XCTestCase {
                         collect(result)
                     }
                 }
+                if requireDelivery {
+                    // A grant can be visible before the client calls finish().
+                    // Never finish a transaction on behalf of the application.
+                    for await _ in Transaction.unfinished {
+                        observed.append("unfinished transaction")
+                        break
+                    }
+                    let ledger = session.allTransactions()
+                    if let grant = current.first, ledger.count == 1, let record = ledger.first,
+                       record.state == .purchased, record.cancelDate == nil, !record.pendingAskToBuyConfirmation,
+                       record.productIdentifier == grant.product, UInt64(record.identifier) == grant.id,
+                       // The test ledger can report whole seconds while StoreKit reports milliseconds.
+                       abs(record.purchaseDate.timeIntervalSince(grant.date)) < 1 {
+                        if let delivered, delivered != grant {
+                            observed.append("different transaction after relaunch or restore")
+                        }
+                    } else {
+                        observed.append("no matching delivered purchase")
+                    }
+                }
                 // A previously cleared upgrade can reappear on a second
                 // read. Require two complete snapshots of the same grants.
                 if observed.sorted() == expected {
-                    if lastMatch == ids { return }
-                    lastMatch = ids
+                    if lastMatch == current {
+                        if requireDelivery { delivered = current.first }
+                        return
+                    }
+                    lastMatch = current
                 } else {
                     lastMatch = nil
                 }
                 try await Task.sleep(nanoseconds: 200_000_000)
             } while Date() < deadline
+            if requireDelivery, let product = expected.first {
+                // Diagnostics only. History cannot replace an active grant.
+                switch await Transaction.latest(for: product) {
+                case .verified(let latest):
+                    observed.append(latest.revocationDate == nil ? "verified history" : "revoked history")
+                case .unverified: observed.append("unverified history")
+                case nil: observed.append("no history")
+                }
+            }
             throw NSError(domain: "StoreSession", code: 7, userInfo: [
                 NSLocalizedDescriptionKey: "Expected current grants \(expected), found \(observed)"
             ])

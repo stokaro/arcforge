@@ -232,9 +232,18 @@ product, as observed on macOS 15. A live confirmation sheet still
 needs a sandbox tester. The toolbar follows the trial without a restart.
 
 The replay buys Ultimate directly on a fresh test account before any Pro
-attempt. On macOS 15 a restore after an earlier Pro attempt left the
-purchase in the ledger without a current grant. The replay checks both
-before and after one restore, then checks an empty account separately.
+attempt. The host checks that the app finished delivery, with exactly one
+unrefunded purchase and two matching verified snapshots. It checks again
+in the new process before Restore Purchases and after a single sync. All
+three checks require the same product, transaction ID and purchase time.
+The app must show both paid cards as bought on each side of the restore.
+The replay checks an empty account separately.
+
+On macOS 15 the local store has sometimes kept Ultimate in its ledger
+without a current grant after sync, even on a fresh account. This fails
+the replay. The host reports the verification state of the most recent
+transaction for diagnosis only. A transaction in history cannot satisfy
+the grant check. The test never repeats the purchase or sync.
 
 Other scenes that require Ultimate use the local store’s purchase date.
 The host checks the ledger and waits for two identical verified snapshots

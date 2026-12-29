@@ -1481,7 +1481,8 @@ jobs:
             and .declined_upgrade_kept_pro
             and ((.canceled_purchase_kept_free and .cancellation_control == "userCancelled")
               or ($os == "xcode-27" and .store_failure_kept_free and (.cancellation_control | endswith(" Unable to Complete Request"))))
-            and .restored_direct_ultimate and .restored_empty_account and .first_use_without_network and .failures == []' "$output/report.json"
+            and .direct_ultimate_finished_before_restore and .restored_direct_ultimate
+            and .restored_empty_account and .first_use_without_network and .failures == []' "$output/report.json"
       - name: Upload the transfer report and frames without the fixture directories
         if: always() && !cancelled() && matrix.scene == 'transfer'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
