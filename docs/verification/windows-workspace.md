@@ -132,6 +132,12 @@ Debian 13.7 x64, Rust 1.100.1, Rust sources at 3ecff64828866ea31992d4071dc6a3b5b
 - After the build, `python3 -B scripts/check_workspace_outputs.py --cli target/debug/afc` reproduced [the Linux record](../../screenshots/windows-workspace/linux/outputs.json) byte for byte. `python3 scripts/check_windows_workspace_inventory.py` accounted for 149 Mac and 132 Windows static routes. `git diff --check origin/main` passed against 1106d2c.
 - The [Windows 11 input report](../../screenshots/windows-workspace/README.md#windows-11-pane-transitions) and [full-screen and clipboard checks](../../screenshots/windows-workspace/README.md#image-order-full-screen-and-adjacent-tiles) are separate from compiled test counts. The [screen index](../../screenshots/windows-workspace/SCENES.md) distinguishes related captures from unverified steps.
 
+### Windows follow-up
+
+Both jobs in the [Windows 11 ARM64 run](https://github.com/stokaro/arcforge/actions/runs/52528030442) at 7aba603 passed the archive workflow, all 12 pane transitions and `cargo test --locked --target $env:TARGET -p arcforge-ui-egui --all-features --lib` with 1,509 passed and four ignored on each executable architecture. The x64 executable ran under emulation. [Native frames and observations](../../screenshots/windows-workspace/README.md#matching-pane-checks-with-the-x64-capture-driver-configured) record the actual timing and archive results.
+
+The [Server 2025 x64 recheck](../../screenshots/windows-workspace/README.md#server-recheck-after-fixing-the-picker-observation) at 29ccd93 passed all its steps including the speech and picker workflows. The [client speech record](../../screenshots/windows-workspace/README.md#repeating-the-speech-checks-on-the-client) separates program architecture, machine architecture and incomplete attempts.
+
 ## Reproduction and follow-up
 
 Create a new fixture directory with `python3 scripts/windows_workspace_fixtures.py /tmp/field-notes --large`. Keep the existing workspace-demo.zip control. The new scene includes four 2400 × 1800 PNGs, a PDF, text and two already occupied names under Projects. Nested.zip contains an editable child. Collisions.zip puts two basenames in distinct folders. Duplicates.zip repeats the same name with different bytes. Names.zip and Protected.7z use the repository's name evidence and AES header fixtures. Large.zip has 100,000 numbered entries.
