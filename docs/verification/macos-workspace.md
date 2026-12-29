@@ -102,10 +102,19 @@ per-entry checksums, so successful listing alone cannot verify payloads.
 
 ## Regression cases
 
+- A20 and N02 use two copies of Field notes.zip with different entries.
+  The [window test](../../apps/arcforge/src/document_windows.rs) checks
+  that adding parent names leaves staged edits with the right document.
+  The [packaged replay](../../scripts/check_macos_minimized_windows.py)
+  opens one copy while another is minimized, switches through Window,
+  closes one copy and relaunches. Check the main window's actual row after
+  opening from Recents and forgetting one path.
 - B02 uses a native static label alongside the path. On a narrow surface
   the size yields to the count and the count yields to navigation. For
   unknown sizes and ranges over 512 rows, the label shows just the count
   to bound layout work. The size of one directory includes all descendants.
+  When an edit adds a status line, only the path bar gives the count.
+  Without the native path bar the status line retains that information.
 - B05 lost the selected record after a disclosure followed by List and
   Columns. The Mac now opens the containing lane. Selection, Inspector tab
   and preview stay with the same record even if another has the same path.
@@ -129,6 +138,11 @@ per-entry checksums, so successful listing alone cannot verify payloads.
   inspects the actual conflict list, output bytes and untouched source.
   [Independent fixture tests](../../scripts/test_macos_workspace.py)
   reject extra files, swapped contents and a lost concurrent edit.
+- H22 starts with a preview of the intact second Report.txt. In the
+  [archive test](../../crates/ui-egui/src/tests/testing.rs), Select Damaged
+  Entries must reveal the first Report.txt and retire the other preview.
+  Check the hidden member too. If a folder has to open, reveal the row
+  only after the new list is ready. The damaged archive stays unchanged.
 - L05 uses the [local test store](../../crates/store-macos/test-store/HostTests/Session.swift).
   Two clicks on the same offer in one window must leave a single request.
   The second click explains how to retry. Verify that approval in the open

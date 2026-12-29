@@ -233,6 +233,63 @@ def check(arcforge, archives, step):
         arcforge.press("Don’t Save" if arcforge.shows("Don’t Save") else "Don't Save")
         arcforge.ends()
 
+    # #1203 A20 and N02. Both document windows have the same file name.
+    # Use distinct records to verify which window the menu actually targets.
+    name = "Field notes.zip"
+    coast, lake = [arcforge.directory / place / name for place in ("Coast", "Lake")]
+    for path in (coast, lake):
+        path.parent.mkdir()
+        with zipfile.ZipFile(path, "x") as archive:
+            archive.writestr("Field notes.txt", "Text")
+            archive.writestr(f"{path.parent.name}.txt", path.parent.name)
+    with step("Two documents with the same name"):
+        arcforge.open(coast)
+        arcforge.minimize(name)
+        arcforge.open(lake)
+        for place in ("Coast", "Lake"):
+            title = f"{name} — {place}"
+            eventually(f"Missing document title for {place}", lambda: arcforge.window(title))
+            eventually(f"Missing Window item for {place}",
+                       lambda: arcforge.use("available", "Window", title).returncode == 0)
+        arcforge.stays_in_the_dock(f"{name} — Coast")
+
+    with step("Window menu brings back the matching parent"):
+        for place in ("Coast", "Lake"):
+            title = f"{name} — {place}"
+            arcforge.menu("Window", title)
+            eventually(f"Wrong active document for {place}",
+                       lambda: arcforge.use("main-row", title, f"{place}.txt").returncode == 0)
+
+    with step("Closing one document restores the short title"):
+        arcforge.menu("File", "Close Archive")
+        eventually("the remaining archive lost its title", lambda: any(
+            title == name for title, _, _ in arcforge.windows()
+        ))
+        arcforge.menu("Window", name)
+        eventually("Wrong surviving document", lambda: arcforge.use("main-row", name, "Coast.txt").returncode == 0)
+    arcforge.menu("ArcForge", "Quit ArcForge")
+    arcforge.ends()
+
+    with step("Open the matching file from Recents after relaunch"):
+        arcforge.open(one)
+        recent = ("File", "Open Recent")
+        for path in (coast, lake):
+            eventually(f"Missing recent document in {path.parent.name}",
+                       lambda: arcforge.use("available", *recent, str(path)).returncode == 0)
+        arcforge.menu(*recent, str(lake))
+        eventually("Open Recent chose the wrong file",
+                   lambda: arcforge.use("main-row", name, "Lake.txt").returncode == 0)
+        arcforge.menu(*recent, "Remove from Recents", str(lake))
+        arcforge.menu(*recent, name)
+        eventually("Remove from Recents forgot the other file",
+                   lambda: arcforge.use("main-row", name, "Coast.txt").returncode == 0)
+        for path in (coast, lake):
+            with zipfile.ZipFile(path) as archive:
+                if archive.read(f"{path.parent.name}.txt") != path.parent.name.encode():
+                    raise Failed("Opening or forgetting a recent document changed the archive")
+    arcforge.menu("ArcForge", "Quit ArcForge")
+    arcforge.ends()
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])

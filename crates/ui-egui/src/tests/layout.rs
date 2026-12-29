@@ -885,6 +885,35 @@ fn macos_overview_summarizes_the_entire_selection() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn macos_selection_count_appears_only_once_above_the_status_strip() {
+    let fixture = Fixture::new(b"Notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace {
+        native_toolbar_attached: true,
+        document: Some(fixture.document()),
+        status: "Data verified".into(),
+        ..Default::default()
+    };
+    workspace.mark_row(&RowKey::Entry(0), true);
+    let render = |workspace: &mut ArchiveWorkspace| {
+        let mut output = context.run_ui(Default::default(), |ui| workspace.status_bar(ui));
+        output.textures_delta.clear();
+        painted_texts(&output)
+    };
+    let status = render(&mut workspace);
+    assert!(status.iter().any(|label| label == "Data verified"));
+    assert!(!status.iter().any(|label| label == "1 selected"));
+    assert_eq!(workspace.native_archive_selection().unwrap().0, 1);
+    workspace.native_toolbar_attached = false;
+    assert!(
+        render(&mut workspace)
+            .iter()
+            .any(|label| label == "1 selected")
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn macos_path_bar_counts_records_but_sums_overlapping_subtrees_only_once() {
     let fixture = Fixture::new(b"unused.txt");
     fs::write(

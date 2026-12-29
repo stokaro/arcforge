@@ -47,6 +47,9 @@ pub(super) struct TestState {
     /// The last test's report and the generation it tested.
     result: Option<(u64, Arc<TestReport>)>,
     alert: Option<AlertStage>,
+    /// Only the list requested by Select Damaged Entries may scroll to it.
+    #[cfg(target_os = "macos")]
+    pub reveal: Option<super::jobs::Ticket>,
 }
 
 type Answer = Pin<Box<dyn Future<Output = NativeAlertAnswer> + Send>>;
@@ -828,6 +831,10 @@ impl ArchiveWorkspace {
         let Some(document) = self.document.clone() else {
             return;
         };
+        // A report can replace the selection without rebuilding the list.
+        // Drop the previous preview and keyboard anchor even in that case.
+        #[cfg(target_os = "macos")]
+        self.clear_selection();
         self.selected_entries = finding.select.iter().copied().collect();
         self.selected_folders.clear();
         self.selected_staged.clear();
@@ -836,6 +843,13 @@ impl ArchiveWorkspace {
         // A changed search or folder cleared the inspected entry.
         self.selected = finding.select.first().copied();
         self.selection_anchor = self.selected.map(RowKey::Entry);
+        #[cfg(target_os = "macos")]
+        {
+            self.testing.reveal = self.current;
+            if self.current.is_none() {
+                self.reveal_keyboard_row = self.keyboard_row_index(&document);
+            }
+        }
         let count = finding.select.len();
         self.status = if count == 1 {
             "Selected 1 entry from the test.".into()

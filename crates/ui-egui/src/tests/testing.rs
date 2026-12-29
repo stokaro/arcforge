@@ -133,10 +133,76 @@ fn damaged_entries_are_reported_in_an_error_alert_that_can_select_them() {
     assert_eq!(workspace.selected, Some(damaged));
     assert!(workspace.expanded_folders.contains("docs/"));
     finish_job(&mut workspace);
+    #[cfg(target_os = "macos")]
+    {
+        let index = workspace
+            .reveal_keyboard_row
+            .expect("Reveal after opening docs");
+        let document = workspace.document.as_ref().unwrap();
+        assert_eq!(
+            row_key(document, workspace.rows[index]),
+            RowKey::Entry(damaged)
+        );
+    }
     assert!(
         crate::testing::verdict_text(workspace.test_verdict(damaged).unwrap())
             .starts_with("Damaged: ")
     );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_test_selects_the_damaged_record_even_if_its_twin_is_in_preview() {
+    let fixture = Fixture::new(b"unused.txt");
+    let intact = b"Intact twin\n";
+    let damaged = b"Damaged twin\n";
+    let mut bytes = stored_zip_entries(&[
+        (b"Report.txt", damaged),
+        (b"Report.txt", intact),
+        (b".hidden.txt", b"Also covered\n"),
+    ]);
+    let offset = bytes
+        .windows(damaged.len())
+        .position(|slice| slice == damaged)
+        .unwrap();
+    bytes[offset] ^= 0x20;
+    fs::write(&fixture.path, &bytes).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.preview.as_ref().unwrap().preview.entry_id, 1);
+    let asked = recorded_alerts(&mut workspace, NativeAlertAnswer::Action(0));
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    finish_job(&mut workspace);
+    assert!(
+        workspace.test_verdict(2).is_some(),
+        "hidden member was skipped"
+    );
+    workspace.service_native_picker(&NoNativeParent, &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        asked.lock().unwrap()[0].actions[0].label,
+        "Select Damaged Entries"
+    );
+    assert_eq!(workspace.selected, Some(0));
+    assert_eq!(
+        workspace.selected_entries,
+        std::collections::BTreeSet::from([0])
+    );
+    assert!(
+        workspace
+            .preview
+            .as_ref()
+            .is_none_or(|view| view.preview.entry_id == 0),
+        "The Inspector retained the intact record after selecting the damaged twin"
+    );
+    let document = workspace.document.as_ref().unwrap();
+    let index = workspace
+        .reveal_keyboard_row
+        .expect("Bring the damaged row into view");
+    assert_eq!(row_key(document, workspace.rows[index]), RowKey::Entry(0));
+    assert_eq!(fs::read(&fixture.path).unwrap(), bytes);
 }
 
 /// The report of a test of three entries, two of them intact.

@@ -5,6 +5,7 @@
 //   use_macos_app PID available File "Archive Folders" Photos.zip Eject
 //   use_macos_app PID press "Try Again"
 //   use_macos_app PID find "is still in use"     (prints the whole text)
+//   use_macos_app PID main-row "Field notes.zip" "Coast.txt"
 //   use_macos_app PID texts
 //   use_macos_app PID move 40 60                 (the first window)
 
@@ -51,6 +52,14 @@ func windows() -> [AXUIElement] {
 }
 
 switch arguments[1] {
+case "main-row":
+    guard arguments.count == 4,
+          let window = attribute(app, "AXMainWindow") as! AXUIElement?,
+          attribute(window, "AXTitle") as? String == arguments[2],
+          tree([window]).contains(where: { node in
+              attribute(node, "AXRole") as? String == "AXRow"
+                  && texts(node).contains { $0.hasPrefix(arguments[3]) }
+          }) else { fail("The main window or its archive row did not match") }
 case "menu", "available":
     guard var here = attribute(app, "AXMenuBar") as! AXUIElement? else { fail("No menu bar") }
     for name in arguments.dropFirst(2) {

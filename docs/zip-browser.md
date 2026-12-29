@@ -548,6 +548,13 @@ The window says the mode is on: the list fills the window under the title "Colle
 
 ### Recent archives
 
+On macOS, the **Window** menu distinguishes open archives with matching
+names by adding the shortest useful part of the parent path to each title.
+For example, two windows can show **Field notes.zip — Coast** and
+**Field notes.zip — Lake**. Close one and the other returns to **Field notes.zip**.
+The menu follows open documents, including windows in the Dock. An
+unsuccessful open leaves the current document's name in place.
+
 **File > Open Recent** keeps the last 12 successfully opened archive paths across launches. When two archives have the same filename, the menu shows their paths. Use **Remove from Recents** to forget a single archive or **Clear Recent Archives** to forget the whole list. Archives with encrypted names and archives opened from a managed temporary copy, including through a link, stay out of the list.
 
 The sandboxed macOS editions can keep a security-scoped bookmark for each

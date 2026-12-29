@@ -895,6 +895,8 @@ pub struct ArchiveWorkspace {
     seen_level: u64,
     initial_path: Option<PathBuf>,
     managed_windows: bool,
+    #[cfg(target_os = "macos")]
+    macos_title_depth: usize,
     new_window_requested: bool,
     quit_requested: bool,
     window_open_request: Option<WindowOpenRequest>,
@@ -1536,6 +1538,8 @@ impl ArchiveWorkspace {
         Self {
             initial_path,
             managed_windows: false,
+            #[cfg(target_os = "macos")]
+            macos_title_depth: 0,
             new_window_requested: false,
             quit_requested: false,
             window_open_request: None,
@@ -2035,7 +2039,22 @@ impl ArchiveWorkspace {
         ToolbarState {
             title: self.document.as_ref().map_or_else(
                 || "Untitled".into(),
-                |document| level_label(&document.snapshot),
+                |document| {
+                    let name = level_label(&document.snapshot);
+                    #[cfg(target_os = "macos")]
+                    if self.macos_title_depth != 0
+                        && let Some(parent) = self.macos_title_source().and_then(Path::parent)
+                        && !parent.as_os_str().is_empty()
+                    {
+                        let context = parent
+                            .ancestors()
+                            .nth(self.macos_title_depth)
+                            .and_then(|prefix| parent.strip_prefix(prefix).ok())
+                            .unwrap_or(parent);
+                        return format!("{name} — {}", native_path::display(context));
+                    }
+                    name
+                },
             ),
             subtitle: if self.direct_mode {
                 direct_mode::ACTIVE.into()
@@ -2952,6 +2971,22 @@ impl ArchiveWorkspace {
     /// Hand New Window and application Quit to the desktop window host.
     pub fn set_managed_windows(&mut self) {
         self.managed_windows = true;
+    }
+
+    /// Only the committed file can name a document window. A pending
+    /// replacement may fail and a nested level has a private working path.
+    #[cfg(target_os = "macos")]
+    pub fn macos_title_source(&self) -> Option<&Path> {
+        if self.levels.is_nested() {
+            return None;
+        }
+        Some(self.document.as_ref()?.source.path())
+    }
+
+    /// AppKit derives the Window menu item from the document title.
+    #[cfg(target_os = "macos")]
+    pub fn set_macos_title_depth(&mut self, depth: usize) -> bool {
+        std::mem::replace(&mut self.macos_title_depth, depth) != depth
     }
 
     pub fn take_new_window_request(&mut self) -> bool {
@@ -4983,7 +5018,8 @@ impl ArchiveWorkspace {
                 );
                 self.replace_rows(rows, mode);
                 #[cfg(target_os = "macos")]
-                if mode != self.applied_view_mode
+                if (self.testing.reveal.take() == Some(reply.ticket)
+                    || mode != self.applied_view_mode)
                     && let Some(document) = &self.document
                 {
                     self.reveal_keyboard_row = self.keyboard_row_index(document);
@@ -9784,7 +9820,7 @@ impl ArchiveWorkspace {
             self.dispatch_command(WorkspaceCommand::ToggleStagedChanges, ui.ctx());
         }
         let selection = self.selection_count();
-        if selection > 0 {
+        if selection > 0 && !self.shows_native_archive_path() {
             separate(ui);
             ui.small(format!("{selection} selected"));
         }
@@ -11277,13 +11313,17 @@ impl ArchiveWorkspace {
             });
     }
 
-    fn entries(&mut self, ui: &mut egui::Ui) {
-        self.marquee_lanes.clear();
-        if cfg!(target_os = "macos")
+    fn shows_native_archive_path(&self) -> bool {
+        cfg!(target_os = "macos")
             && self.native_toolbar_attached
             && self.document.is_some()
             && !self.extraction.open
-        {
+            && !self.inline_filename_review()
+    }
+
+    fn entries(&mut self, ui: &mut egui::Ui) {
+        self.marquee_lanes.clear();
+        if self.shows_native_archive_path() {
             let height = 27.0 / ui.ctx().zoom_factor().max(0.01);
             egui::Panel::bottom("native_archive_path")
                 .exact_size(height)

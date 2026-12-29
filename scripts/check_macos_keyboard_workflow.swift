@@ -2313,15 +2313,15 @@ do {
         capture("23-new-archive-simple")
         _ = try tabTo(["More Options"], maximum: 40)
         try key(Key.space, name: "Space (More Options)")
-        let sheet = try awaitState("More Options did not open the steps") { sheet(withButton: ["Continue"]) }
+        let form = try awaitState("More Options did not open the steps") { sheet(withButton: ["Continue"]) }
         var pages: [String: Any] = [:]
         for page in ["Files", "Purpose", "Compression", "Protection", "Parts", "Save"] {
             pause(0.5)
             audit("new-archive-\(page.lowercased())")
             capture("23-new-archive-\(page.lowercased())")
-            let popUps = popUpButtons(sheet)
+            let popUps = popUpButtons(form)
             try requireNames(popUps, in: "The page \(page) of New Archive")
-            let order = try tabOrder(in: sheet, maximum: 40)
+            let order = try tabOrder(in: form, maximum: 40)
             try require(order.missed.isEmpty,
                         "Tab does not reach \(order.missed) on \(page) of New Archive; it visits \(order.visited)")
             pages[page] = ["tab_order": order.visited, "pop_up_buttons": popUps]
@@ -2335,7 +2335,7 @@ do {
 
     // The fields for a new password. Nothing is written.
     try step("Tab through the password fields of New Archive", recover: escapeSheets) {
-        let sheet = try awaitState("New Archive closed") { sheet(withButton: ["Continue"]) }
+        let form = try awaitState("New Archive closed") { sheet(withButton: ["Continue"]) }
         for _ in 0..<2 {
             _ = try tabTo(["Back"], maximum: 40)
             try key(Key.space, name: "Space (Back)")
@@ -2344,11 +2344,11 @@ do {
         _ = try tabTo(["No password"], maximum: 40)
         try key(Key.down, name: "Down (A password for the files)")
         _ = try awaitState("The page has no password fields") {
-            descendants(sheet, limit: 1500).first { text($0, "AXSubrole") == "AXSecureTextField" }
+            descendants(form, limit: 1500).first { text($0, "AXSubrole") == "AXSecureTextField" }
         }
         capture("25-new-archive-password")
         audit("new-archive-password")
-        let order = try tabOrder(in: sheet, maximum: 40)
+        let order = try tabOrder(in: form, maximum: 40)
         try key(Key.escape, name: "Escape (leave New Archive)")
         _ = try awaitState("Escape did not leave New Archive") { sheets().isEmpty && archiveHasKeyboard() ? true : nil }
         try require(order.missed.isEmpty,
