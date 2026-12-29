@@ -1314,6 +1314,8 @@ pub struct ArchiveWorkspace {
     /// prompt is canceled.
     #[cfg(feature = "native-capture")]
     capture_password_scene: Option<native_capture::Scene>,
+    #[cfg(all(feature = "native-capture", target_os = "macos"))]
+    capture_password_owner: Option<String>,
     #[cfg(feature = "native-capture")]
     capture_unlock_prompt_request: Option<password_prompt::PasswordRequest>,
     /// Scene 83 or 84 has asked its alert about temporary copies; the next
@@ -1841,6 +1843,8 @@ impl ArchiveWorkspace {
             capture_rar_open_requested: false,
             #[cfg(feature = "native-capture")]
             capture_password_scene: None,
+            #[cfg(all(feature = "native-capture", target_os = "macos"))]
+            capture_password_owner: None,
             #[cfg(feature = "native-capture")]
             capture_unlock_prompt_request: None,
             #[cfg(feature = "native-capture")]
