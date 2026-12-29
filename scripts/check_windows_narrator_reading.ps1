@@ -113,9 +113,18 @@ function Read-Recap {
                         $lines.Add($pattern.Current.Value)
                     }
                 }
-            } catch [System.Windows.Automation.ElementNotAvailableException] { }
+            } catch {
+                # The Speech recap HWND can be in front before UIA serves
+                # its root. Retry only the read, never the key or the job.
+                $cause = $_.Exception.GetBaseException()
+                if ($cause -is [System.TimeoutException] -or
+                    $cause -is [System.Windows.Automation.ElementNotAvailableException]) {
+                    continue
+                }
+                throw
+            }
             $result.text = @($lines | Where-Object { $_ } | Select-Object -Unique)
-            return $result
+            if ($result.text.Count) { return $result }
         }
         Start-Sleep -Milliseconds 150
     }
