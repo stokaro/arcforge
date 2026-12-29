@@ -30,6 +30,11 @@ const READERS: &[(&str, usize, &str)] = &[
     ("archive/network_flush.rs", 1, "the root folder of a volume"),
     ("archive/network_times.rs", 3, "right after it was opened"),
     (
+        "archive/placement.rs",
+        1,
+        "macOS only, a changed number invalidates consent to replace",
+    ),
+    (
         "archive/provider/rewrite/metadata/binding.rs",
         1,
         "left out where it does not last",
