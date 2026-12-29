@@ -1,0 +1,7 @@
+# Caption and New archive on the PR merge
+
+[Original job](https://github.com/stokaro/arcforge/actions/runs/52536906181/job/162544401281) at e0bcbcf5fcb2f1eeeeae1b0efdb64be6f10132b6, testing PR #1202 head f076dc3 on Windows Server 2025 x64 24H2 (26100.34034). Both reports identify executable SHA-256 `810b372443f2c33f73300a359a48c84b5255b8b65b6ede54435a630f5410991b`. This is the CI binary. The five PNGs are original desktop captures. The reports carry the original observations.
+
+[Monitor replay](replay.json) used the empty workspace on two 1920 × 1080 virtual displays. File → Edit → File → Edit used pointer input on the [primary](edit-primary.png), the [second display](edit-second.png) and the [return trip](edit-back.png). The popup and window agreed at 96 → 144 → 96 DPI. There was another menu switch near the work area edge at 144 DPI. That step has bounds in the report only. The first switch at 144 DPI sampled the exposed toolbar once. The other eight sampled switches counted zero. The test passed the placement and command checks. It does not establish flicker-free animation.
+
+[Speech recap](narrator.json) on a 1024 × 768 desktop records the 24-byte Field notes.txt input, focus in [Name](short.png), Tab through the choices and Space to [expand options](full.png). Narrator spoke “Field notes.txt.zip”, “More options, button” and “Fewer options, button”. This check covers the creation form. The longer contrast-theme extraction and editing scenario has a separate report.

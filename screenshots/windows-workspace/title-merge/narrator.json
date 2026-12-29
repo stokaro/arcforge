@@ -1,0 +1,61 @@
+{
+  "status": "passed",
+  "stage": "check Narrator speech for the form",
+  "product": {
+    "application_sha256": "810b372443f2c33f73300a359a48c84b5255b8b65b6ede54435a630f5410991b",
+    "driver_commit": "e0bcbcf5fcb2f1eeeeae1b0efdb64be6f10132b6",
+    "product_commit": null
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "expected": {
+    "button": "More options",
+    "archive_name": "Field notes.txt.zip"
+  },
+  "narrator_version": "10.0.26100.34029 (WinBuild.160101.0800)",
+  "narrator_windows": [],
+  "name_focus": {
+    "class": "Edit",
+    "role": "editable text",
+    "name": "Name",
+    "value": "Field notes.txt.zip"
+  },
+  "short_size": [
+    632,
+    366
+  ],
+  "options": [
+    "Field notes.txt.zip",
+    "files",
+    "Send it to anyone",
+    "Password",
+    "More options"
+  ],
+  "full_size": [
+    842,
+    613
+  ],
+  "recap": {
+    "recap_window": "Speech recap",
+    "text": [
+      "\rStarting Narrator\rNew archive dialog, Name, edit, Field notes.txt.zip, Alt+ a, \rName, edit, Field notes.txt.zip, Alt+ a, \rFolder, files, combo box, collapsed, Alt+ f, \rWhat is the archive for?, Send it to anyone, combo box, collapsed, Alt+ w, \rPassword check box unchecked, Alt+ p, \rMore options, button, Alt+ m, \rMore options, button, Alt+ m, \rSpace\rFewer options, button, Alt+ f, "
+    ]
+  },
+  "heard": {
+    "name": true,
+    "options": true
+  },
+  "dismissed_narrator_windows": [
+    "ShellUXFrameWindowClass | Narrator updates"
+  ]
+}
