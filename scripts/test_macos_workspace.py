@@ -16,6 +16,38 @@ class WorkspaceTest(unittest.TestCase):
         self.root = Path(directory.name) / "run"
         workspace.prepare(self.root)
 
+    def test_move_requires_a_saved_destination_before_the_source_changes(self):
+        source = self.root / "Delivery.zip"
+        original = source.read_bytes()
+        workspace.prepare_move(self.root)
+        destination = self.root / workspace.SOURCE
+        outgoing = source.read_bytes()
+        with self.assertRaises(ValueError):
+            workspace.check_move(self.root, final=False)
+        with ZipFile(destination, "a") as archive:
+            archive.writestr("Documents/Instructions.txt", b"Keep the original until Save.\n")
+        workspace.check_move(self.root, final=False)
+        with self.assertRaises(ValueError):
+            workspace.check_move(self.root, final=True)
+        source.write_bytes(original)
+        with self.assertRaises(ValueError):
+            workspace.check_move(self.root, final=False)
+        workspace.check_move(self.root, final=True)
+        with ZipFile(source, "w") as archive:
+            archive.writestr("Field notes.zip", outgoing)
+        with self.assertRaises(ValueError):
+            workspace.check_move(self.root, final=True)
+        source.write_bytes(original)
+        destination.write_bytes(workspace.notes())
+        with ZipFile(destination, "a") as archive:
+            archive.writestr("Documents/Instructions.txt", b"New contents.\n")
+        with self.assertRaises(ValueError):
+            workspace.check_move(self.root, final=True)
+        with ZipFile(destination, "w") as archive:
+            archive.writestr("Documents/Instructions.txt", b"Keep the original until Save.\n")
+        with self.assertRaises(ValueError):
+            workspace.check_move(self.root, final=True)
+
     def test_batch_checks_all_four_archives_and_the_two_taken_names(self):
         directory = self.root / "Field exports"
         readings = self.root / "Field readings"

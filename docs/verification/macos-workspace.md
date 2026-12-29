@@ -212,6 +212,18 @@ the native windows, motion preference and keyboard in both appearances.
   Cancel and reopen a reviewed replacement. Test Archive must verify
   all 89 entries. Python checks the revised ZIP and the other writer's
   original independently.
+- G24 uses `--workspace-transfer`. In two windows of the same packaged
+  app, cut Instructions.txt from Delivery.zip. Switch with the Window
+  menu and paste into Documents in Field notes.zip. Check that the source
+  still lists both items and both files remain unchanged. After the first
+  Save, compare the 90 destination members with Python's ZIP reader.
+  Undo and redo the pending source removal. Only the second Save may
+  change Delivery.zip. Check the remaining nested ZIP byte for byte.
+  The [transfer tests](../../crates/core/src/archive/temporary/transfer_tests.rs)
+  also substitute the clipboard folder, edit a file while preserving its
+  size and modification time, mix two pastes and replay an unrelated
+  receipt. The [window tests](../../crates/ui-egui/src/tests/file_transfer.rs)
+  check Save As, one-step Undo and a changed private copy.
 - C21–C26 run the [document replay](../../scripts/check_macos_workspace_documents.sh).
   Compare the red PDF page, formatted Note.rtf and a Stored PDF with a
   120 MiB middle page. Each original is separate from the ZIP. Inspect

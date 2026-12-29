@@ -740,6 +740,15 @@ impl ArchiveWorkspace {
         let keys = transfer.keys.clone();
         let ready = transfer.ready_files().map(<[PathBuf]>::to_vec);
         let ids = moved_entries(&document, &keys, &moved.paths, &transfer.names);
+        #[cfg(target_os = "macos")]
+        if moved.paths.is_empty() {
+            self.status = format!(
+                "Saved a copy in “{}”. ArcForge couldn’t verify the clipboard files, so the originals stay here.",
+                moved.archive,
+            );
+            self.clipboard = None;
+            return;
+        }
         // The cut is done: another paste of it would copy the rows again,
         // so its files leave the clipboard, as a file manager's cut does.
         self.clipboard = None;
@@ -954,7 +963,10 @@ impl ArchiveWorkspace {
     /// The document is about to be saved: tell the sources of pasted cuts
     /// what the save wrote of their items, once it succeeded. Returns a
     /// sentence for the status line, if a cut moves.
-    pub(super) fn report_saved_transfers(&mut self) -> Option<String> {
+    pub(super) fn report_saved_transfers(
+        &mut self,
+        #[cfg(target_os = "macos")] destination: &std::path::Path,
+    ) -> Option<String> {
         let document = self.document.clone()?;
         let (mine, others): (Vec<Incoming>, Vec<Incoming>) =
             std::mem::take(&mut self.transfers.incoming)
@@ -976,7 +988,9 @@ impl ArchiveWorkspace {
             .chain(files.replaced.values())
             .map(|input| (input.source.clone(), input.directory))
             .collect();
-        let archive = archive_label(document.snapshot.path());
+        #[cfg(not(target_os = "macos"))]
+        let destination = document.snapshot.path();
+        let archive = archive_label(destination);
         // Two pastes of one cut, saved together, report once with both:
         // the source reads its report once.
         let mut reports: Vec<(Ticket, BTreeSet<String>)> = Vec::new();
@@ -999,7 +1013,11 @@ impl ArchiveWorkspace {
                     .iter_mut()
                     .find(|(known, _)| known.folder() == ticket.ticket.folder())
                 {
-                    Some((_, known)) => known.extend(paths),
+                    Some((_first, known)) => {
+                        #[cfg(target_os = "macos")]
+                        _first.include_paste(&ticket.ticket, &paths);
+                        known.extend(paths);
+                    }
                     None => reports.push((ticket.ticket, paths)),
                 }
             }
@@ -1015,6 +1033,17 @@ impl ArchiveWorkspace {
                     let _ = ticket.report_moved(&archive, &paths);
                 }
             });
+        #[cfg(target_os = "macos")]
+        {
+            Some(match sources.len() {
+                1 => format!(
+                    "Check “{}” before saving it to remove the originals.",
+                    sources.first().map_or("", String::as_str)
+                ),
+                _ => "Check the source archives before saving them to remove the originals.".into(),
+            })
+        }
+        #[cfg(not(target_os = "macos"))]
         Some(match sources.len() {
             1 => format!(
                 "“{}” removes the moved items when it is saved.",

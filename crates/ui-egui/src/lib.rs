@@ -5132,7 +5132,10 @@ impl ArchiveWorkspace {
                 view,
                 nested: false,
             }) => {
-                let moved = self.report_saved_transfers();
+                let moved = self.report_saved_transfers(
+                    #[cfg(target_os = "macos")]
+                    &path,
+                );
                 let before = self.document.clone();
                 self.apply_save(report, &path, view);
                 self.reselect_after_direct_save();

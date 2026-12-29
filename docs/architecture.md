@@ -755,6 +755,23 @@ The transfer watcher schedules work for the viewport that owns the cut or
 copy. It wakes that viewport when the transfer folder is created, another
 window requests the extracted files, or a target reports a completed move.
 
+On macOS, the source worker records the filesystem identity, size and
+change time of the clipboard items before publishing them. The destination
+records the same observations while copying. It checks its own private
+copies against the Add review. For a regular file, Save also checks the
+bytes it reads against the SHA-256 digest of the bytes Paste copied from
+the source. Save As reports the name actually written. For each cut the worker
+reports its random transfer ID and a digest over the ordered paths and
+observations for the committed subset. This binds a move to one transfer
+and lets the source detect substitutions even when the clipboard folder
+has since been restored. These observations detect stale files. They do
+not authenticate another process running as the same user.
+
+Each inventory limits path and record data to 64 MiB. If a stamp cannot
+be verified, the source keeps the group. Withdrawing the cut releases its
+inventory even when Finder still needs the files. A separate source Save
+is always required to write a staged removal.
+
 ## Remembered passwords
 
 `arcforge_core::archive::credentials` keeps archive passwords the user chose to remember (#49) in the operating system's credential store; ArcForge has no password file, vault or master password of its own, and the store's own lock, unlock and biometric prompts protect what it holds. The core defines `SecretStore`, bytes in and out, and `RememberedPasswords`, which turns them into `ArchivePassword`s, so a password's bytes stay in the core and the adapter. The adapters live in the platform crates and are compiled into `arcforge-platform-fs`, the native layer below the core that needs no window system: the login keychain on macOS (`kSecClassGenericPassword`), Credential Manager on Windows (`CRED_TYPE_GENERIC`, `CRED_PERSIST_LOCAL_MACHINE`, so an item does not roam), and the default collection of a freedesktop Secret Service on Linux, over the session bus with `zbus` in a `plain` session, which the specification allows for a bus local to the user's session. The adapters are part of the feature `password-store` of both crates. The desktop application and `afc` turn it on. It is off by default, so that a program that uses the core or the SDK gets no D-Bus client, and `system_store` then answers as on a system without a store. `cargo xtask layers` looks at the dependencies of the libraries for that, each built alone. `MemoryStore` stands in for the user's store in tests and the native capture scenes. A store call may block on a disk, the bus or the store's unlock prompt, so the desktop makes each one on a thread of its own and polls the answer on the next frame.

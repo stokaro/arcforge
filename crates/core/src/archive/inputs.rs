@@ -86,6 +86,9 @@ pub struct StagedInput {
     // Ordinary adds and replacements do not need a binding. Share it
     // among the staged change, worker snapshots, and undo history.
     saved_child_parent: Option<Arc<SavedChildParent>>,
+    /// Bytes read from a cut item before the private copy was closed.
+    #[cfg(target_os = "macos")]
+    pub(super) pasted_sha256: Option<Box<[u8; 32]>>,
     /// An input of a new archive may change until it is read. The log is
     /// shared by all inputs of the archive.
     pub(super) live: Option<Live>,
@@ -343,6 +346,8 @@ impl StagedInput {
             private_folder: None,
             recovery_save: None,
             saved_child_parent: None,
+            #[cfg(target_os = "macos")]
+            pasted_sha256: None,
             live: None,
             raw_path: None,
             hard_link: None,
@@ -475,11 +480,21 @@ impl StagedInput {
         self.saved_child_parent.is_some()
     }
 
-    pub(super) fn saved_child_sha256(&self) -> Option<&[u8; 32]> {
+    pub(super) fn expected_sha256(&self) -> Option<&[u8; 32]> {
+        #[cfg(target_os = "macos")]
+        if let Some(digest) = &self.pasted_sha256 {
+            return Some(digest);
+        }
         self.saved_child_parent.as_ref().map(|proof| &proof.sha256)
     }
 
     pub(super) fn matches_reviewed_file(&self, stamp: InputStamp) -> bool {
+        // A private Mac snapshot (including a pasted file) must still be
+        // the copy that was reviewed even if its mtime was restored.
+        #[cfg(target_os = "macos")]
+        if self.private_folder.is_some() {
+            return stamp.unwritten_since(&self.stamp);
+        }
         self.stamp == stamp && (!self.is_saved_child() || stamp.unwritten_since(&self.stamp))
     }
 
@@ -1030,6 +1045,11 @@ impl PlannedInput {
     /// The version of the disk item the plan writes, if it writes one.
     pub(super) fn staged(&self) -> Option<&StagedInput> {
         self.staged.as_ref()
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn pasted_input(&mut self) -> Option<&mut StagedInput> {
+        self.staged.as_mut()
     }
 
     pub fn metadata(&self) -> Option<ZipInputMetadata> {

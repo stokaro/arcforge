@@ -17,7 +17,7 @@
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-documents|--workspace-opening OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-documents|--workspace-opening|--workspace-transfer OUTPUT_DIR
 // Run it only on a disposable hosted runner: it drives the real desktop.
 
 import AppKit
@@ -1643,6 +1643,143 @@ func checkWorkspaceOpening() throws {
 
 // A01, A14, A20, M13 and N02–N03. Use two different ZIPs with
 // identical names. Neither window can be identified by its name alone.
+func active(_ window: AXUIElement) -> Bool {
+    guard let focused = element(appElement, "AXFocusedWindow"), CFEqual(window, focused), foreground() else {
+        return false
+    }
+    knownArchiveWindow = window
+    return true
+}
+
+func operation(_ menu: String) throws {
+    guard let heading = menuBarItem(menu) else { throw Failure("No \(menu) menu") }
+    keyLog.append("AXPress (\(menu))")
+    _ = AXUIElementPerformAction(heading, "AXPress" as CFString)
+    _ = try awaitState("The \(menu) menu is not active") {
+        highlighted(menuBarItems()) == menu ? true : nil
+    }
+}
+
+func checkWorkspaceTransfer() throws {
+    let source = fixtures.appendingPathComponent("Delivery.zip")
+    let target = fixtures.appendingPathComponent("Field notes.zip")
+    let sent = "Instructions.txt", retained = target.lastPathComponent
+    let original = try Data(contentsOf: source), unchanged = try Data(contentsOf: target)
+    let outgoing = try zipEntries(source)
+    guard let payload = outgoing[sent], let nested = outgoing[retained], outgoing.count == 2 else {
+        throw Failure("Expected one text file and one nested ZIP")
+    }
+    var expected = try zipEntries(target)
+    expected["Documents/" + sent] = payload
+
+    try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: false)
+    try Data(#"{"appearance":"light"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    report["input"] = "Quartz keyboard and AppKit accessibility actions"
+    report["appearance"] = "light"
+    report["fixture"] = [source.lastPathComponent, retained]
+    try start(target, showing: ["Documents", "README.txt"])
+    guard let first = archiveWindow() else { throw Failure("Missing destination window") }
+    for _ in 0..<8 where !isSelected("Documents") { try key(Key.down, name: "Down") }
+    try require(isSelected("Documents"), "Could not select the destination folder")
+    try key(Key.right, name: "Right")
+    _ = try awaitState("The Documents folder did not open") {
+        shown("Guide.txt") && isSelected("Documents") ? true : nil
+    }
+
+    func switchTo(_ window: AXUIElement, _ name: String) throws {
+        try operation("Window")
+        _ = try moveHighlight(to: name, key: Key.down, name: "Down") { menuItems(of: menuBarItem("Window")) }
+        try key(Key.returnKey, name: "Return (\(name))")
+        _ = try awaitState("Window menu did not activate \(name)") {
+            active(window) && windowTitle() == name && focusPlace() == "archive list" ? true : nil
+        }
+    }
+
+    var second: AXUIElement?
+    try step("G24 cut one file and review the receiving folder") {
+        try key(45, [.maskCommand, .maskAlternate], name: "Option-Command-N")
+        let empty = try awaitState("Missing second document") {
+            guard let front = element(appElement, "AXFocusedWindow"), !CFEqual(front, first),
+                  active(front), buttons(front).contains("Open Archive…") else { return nil as AXUIElement? }
+            return front
+        }
+        second = empty
+        try key(Key.o, .maskCommand, name: "Command-O")
+        _ = try awaitState("The second document did not own Open") { sheet(withButton: ["Open"]) }
+        pause(0.5)
+        _ = try goTo(source.path, name: "Delivery archive", then: "go to the file")
+        try key(Key.returnKey, name: "Return (Open)")
+        _ = try awaitState("The source document never became active") {
+            active(empty) && sheets().isEmpty && shown(sent) && shown(retained)
+                && focusPlace() == "archive list" ? true : nil
+        }
+        for _ in 0..<3 where !isSelected(sent) { try key(Key.down, name: "Down") }
+        try require(isSelected(sent) && !isSelected(retained), "Expected only Instructions.txt")
+        try key(7, .maskCommand, name: "Command-X")
+        try switchTo(first, retained)
+        try require(isSelected("Documents"), "The receiving window lost its destination")
+        try key(Key.v, .maskCommand, name: "Command-V")
+        let review = try awaitState("Paste did not offer to stage a copy") {
+            let dialogs = children(appElement, "AXWindows").filter { text($0, "AXSubrole") == "AXDialog" }
+            return (sheets() + dialogs).first { buttons($0).contains("Stage Changes") }
+        }
+        let details = formText(review).joined(separator: "\n")
+        try require(details.contains("Documents/" + sent) && details.contains("1 added, 0 replaced"),
+                    "Paste chose the wrong item or folder")
+        capture("G24", frame: display)
+        try pressFormButton("Stage Changes", on: review)
+        _ = try awaitState("The target did not stage Instructions.txt") {
+            active(first) && sheets().isEmpty && shown(sent) && shown("Guide.txt") ? true : nil
+        }
+        try require(try Data(contentsOf: target) == unchanged, "Paste saved the destination early")
+        try switchTo(empty, source.lastPathComponent)
+        try require(shown(sent) && shown(retained), "The source staged a deletion before the copy was saved")
+        try require(try Data(contentsOf: source) == original, "Paste changed the source on disk")
+        capture("G24-source", frame: display)
+        return ["staged": "Documents/" + sent, "source_kept": true, "unchanged": true]
+    }
+    guard let second else { throw Failure("The source window disappeared") }
+    try step("G24 commit the copy, then undo and redo the source removal") {
+        try switchTo(first, retained)
+        try key(Key.s, .maskCommand, name: "Command-S (destination)")
+        _ = try awaitState("Save did not commit the destination") {
+            guard active(first), sheets().isEmpty, let data = try? Data(contentsOf: target),
+                  data != unchanged else { return nil as Bool? }
+            return true
+        }
+        let committed = try zipEntries(target)
+        try require(committed == expected && committed.count == 90, "The committed copy is incomplete")
+        try switchTo(second, source.lastPathComponent)
+        _ = try awaitState("The receipt did not stage just the saved file for deletion") {
+            !shown(sent) && shown(retained) ? true : nil
+        }
+        try require(try Data(contentsOf: source) == original, "The receipt wrote the source ZIP")
+        capture("G24-staged", frame: display)
+        try key(6, .maskCommand, name: "Command-Z")
+        _ = try awaitState("One Undo did not restore both entries") { shown(sent) && shown(retained) ? true : nil }
+        try require(try Data(contentsOf: source) == original, "Undo overwrote the source")
+        try require(try zipEntries(target) == expected, "Undo changed the destination")
+        capture("G24-undo", frame: display)
+        try key(6, [.maskCommand, .maskShift], name: "Shift-Command-Z")
+        _ = try awaitState("Redo did not restore the pending removal") { !shown(sent) && shown(retained) ? true : nil }
+        try require(try Data(contentsOf: source) == original, "Redo overwrote the source")
+        return ["committed": committed.count, "undo_restored": true, "source_unchanged": true]
+    }
+    try step("G24 publish the removal only by saving Delivery.zip") {
+        try key(Key.s, .maskCommand, name: "Command-S (source)")
+        _ = try awaitState("The source did not save its staged removal") {
+            guard active(second), sheets().isEmpty, shown(retained), !shown(sent),
+                  let data = try? Data(contentsOf: source), data != original else { return nil as Bool? }
+            return true
+        }
+        let left = try zipEntries(source)
+        try require(left == [retained: nested], "The nested ZIP changed or the wrong item was removed")
+        try require(try zipEntries(target) == expected, "The source save changed the destination")
+        capture("G24-saved", frame: display)
+        return ["remaining": Array(left.keys), "verified_destination": true]
+    }
+}
+
 func checkWorkspaceDocuments() throws {
     let source = try startFieldNotes(range: false)
     let name = source.lastPathComponent
@@ -1655,23 +1792,8 @@ func checkWorkspaceDocuments() throws {
     try otherBytes.write(to: other, options: .withoutOverwriting)
     guard let first = archiveWindow() else { throw Failure("Field notes has no window") }
 
-    func active(_ window: AXUIElement) -> Bool {
-        guard let focused = element(appElement, "AXFocusedWindow"), CFEqual(window, focused), foreground() else {
-            return false
-        }
-        knownArchiveWindow = window
-        return true
-    }
     func documents() -> [AXUIElement] {
         children(appElement, "AXWindows").filter { text($0, "AXTitle")?.hasPrefix(name) == true }
-    }
-    func operation(_ menu: String) throws {
-        guard let heading = menuBarItem(menu) else { throw Failure("No \(menu) menu") }
-        keyLog.append("AXPress (\(menu))")
-        _ = AXUIElementPerformAction(heading, "AXPress" as CFString)
-        _ = try awaitState("The \(menu) menu is not active") {
-            highlighted(menuBarItems()) == menu ? true : nil
-        }
     }
     func recents() throws -> [AXUIElement] {
         try operation("File")
@@ -2520,9 +2642,12 @@ func checkWorkspace(_ appearance: String) throws {
 }
 
 if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel",
-    "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening"].contains(auditTool) {
+    "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening",
+    "--workspace-transfer"].contains(auditTool) {
     do {
-        if auditTool == "--workspace-opening" {
+        if auditTool == "--workspace-transfer" {
+            try checkWorkspaceTransfer()
+        } else if auditTool == "--workspace-opening" {
             try checkWorkspaceOpening()
         } else if auditTool == "--workspace-documents" {
             try checkWorkspaceDocuments()

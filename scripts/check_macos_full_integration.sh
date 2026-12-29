@@ -214,6 +214,27 @@ check_documents() (
   ' "$run/replay.json"
 )
 
+check_transfer() (
+  set -e
+  local run="$output/workspace-transfer"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  python3 -B scripts/macos_workspace.py prepare-move "$REPLAY_FIXTURES"
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-transfer "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == []
+    and .steps[0].detail.staged == "Documents/Instructions.txt"
+    and .steps[0].detail.source_kept and .steps[0].detail.unchanged
+    and .steps[1].detail.committed == 90 and .steps[1].detail.undo_restored
+    and .steps[1].detail.source_unchanged and .steps[2].detail.verified_destination
+    and .steps[2].detail.remaining == ["Field notes.zip"]
+    and (.frames | type == "array")
+    and (["G24", "G24-source", "G24-staged", "G24-undo", "G24-saved"] - .frames == [])
+  ' "$run/replay.json"
+  python3 -B scripts/macos_workspace.py moved "$REPLAY_FIXTURES"
+)
+
 check_save() (
   set -e
   local run="$output/workspace-save"
@@ -284,6 +305,8 @@ check_batch
 check_result "$?" "New Archive batch and Finder selection"
 check_documents
 check_result "$?" "Matching archive names and a moved recent"
+check_transfer
+check_result "$?" "Cut between documents and undo the source removal"
 check_opening
 check_result "$?" "Canceling a protected open and scanning an incomplete ZIP"
 set -e

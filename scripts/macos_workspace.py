@@ -173,6 +173,29 @@ def check_save(root):
         raise ValueError("Save As did not preserve the reviewed members and rename")
 
 
+INSTRUCTIONS = b"Keep the original until Save.\n"
+
+
+def prepare_move(root):
+    with ZipFile(root / "Delivery.zip", "a") as archive:
+        archive.writestr(entry("Instructions.txt"), INSTRUCTIONS)
+
+
+def check_move(root, final):
+    source, destination = root / "Delivery.zip", root / SOURCE
+    if source.is_symlink() or destination.is_symlink():
+        raise ValueError("A document was replaced with a link")
+    expected = members(io.BytesIO(notes()))
+    expected["Documents/Instructions.txt"] = INSTRUCTIONS
+    if members(destination) != expected:
+        raise ValueError("The destination did not commit the reviewed copy")
+    retained = {SOURCE: notes()}
+    if not final:
+        retained["Instructions.txt"] = INSTRUCTIONS
+    if members(source) != retained:
+        raise ValueError("The source changed at the wrong step or lost its nested ZIP")
+
+
 def check_batch(root):
     directory = root / "Field exports"
     readings = root / "Field readings"
@@ -199,7 +222,10 @@ def check_batch(root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("step", choices=("prepare", "documents", "before", "canceled", "completed", "written", "saved", "batch"))
+    parser.add_argument("step", choices=(
+        "prepare", "documents", "before", "canceled", "completed", "written", "saved", "batch",
+        "prepare-move", "moved",
+    ))
     parser.add_argument("root", type=Path)
     args = parser.parse_args()
     if args.step == "prepare":
@@ -208,6 +234,10 @@ def main():
         documents(args.root)
     elif args.step == "saved":
         check_save(args.root)
+    elif args.step == "prepare-move":
+        prepare_move(args.root)
+    elif args.step == "moved":
+        check_move(args.root, final=True)
     elif args.step == "batch":
         check_batch(args.root)
     else:

@@ -3384,6 +3384,8 @@ pub(super) fn execute(
                 error => error,
             })?;
             if let Some(imported) = &imported {
+                #[cfg(target_os = "macos")]
+                imported.bind_plan(&mut plan)?;
                 plan.keep_folder(&imported.folder);
             }
             let sync_source = plan.scope.as_ref().and_then(|_| sources.first()).cloned();
