@@ -667,20 +667,44 @@ func readWorkspaceRange(_ app: AXUIElement) {
                                     : "VoiceOver did not make its last phrase available.")
         return
     }
-    guard selection(app) == names, let list = outline(app, "Archive contents"),
-          let row = tree(list).first(where: { string($0, "AXRole") == "AXRow" && rowName($0) == names[1] }),
-          let box = frame(row), let area = frame(list), !area.intersection(box).isEmpty else {
-        problems.append("The selected middle image was not visible after starting the reader.")
+    // VoiceOver can announce the archive before AX has the final frames.
+    // Reacquire the row by name. Never use a previous frame after a focus
+    // change or move the pointer to an offscreen part of the selection.
+    var target: CGRect?
+    var missing = "window"
+    let located = waitFor {
+        missing = "window"
+        guard active(), let current = mainWindow(app), CFEqual(current, window) else { return false }
+        missing = "archive focus"
+        guard focusIsIn(app, "Archive contents") else { return false }
+        missing = "three selected images"
+        guard selection(app) == names else { return false }
+        missing = "outline bounds"
+        guard let list = outline(app, "Archive contents"), let area = frame(list) else { return false }
+        missing = "middle row bounds"
+        guard let row = tree(list).first(where: { string($0, "AXRole") == "AXRow" && rowName($0) == names[1] }),
+              let box = frame(row) else { return false }
+        missing = "visible part of middle row"
+        let clipped = area.intersection(box)
+        guard !clipped.isEmpty else { return false }
+        target = clipped
+        return true
+    }
+    guard located, let visible = target else {
+        problems.append("Missing \(missing) after starting the reader.")
         return
     }
-    let visible = area.intersection(box)
     let point = CGPoint(x: visible.midX, y: visible.midY)
     CGWarpMouseCursorPosition(point)
     CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?
         .post(tap: .cghidEventTap)
     pause(1)
     _ = spoken.take()
-    guard active() else { problems.append("The archive lost focus before VO-Shift-F5."); return }
+    guard active(), let current = mainWindow(app), CFEqual(current, window),
+          focusIsIn(app, "Archive contents"), selection(app) == names else {
+        problems.append("The archive lost focus or selection before VO-Shift-F5.")
+        return
+    }
     send(96, [.maskControl, .maskAlternate, .maskShift], extra: .maskSecondaryFn)
     pause(6)
     phrases = spoken.take().map { $0.phrase }
