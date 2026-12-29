@@ -4376,6 +4376,29 @@ func captureAppStoreSplitZip() throws {
 
 // MARK: App Store creation and every format
 
+/// Returning from Go to Folder can precede the selection in the Open
+/// panel. In that interval Return does nothing. Confirm once the panel
+/// accepts a file, then check the new input count on the owning sheet.
+func chooseCreationInput(_ file: URL) throws {
+    let panel = try? awaitState("New Archive's file picker", timeout: 3, sandboxOpenPicker)
+    if panel != nil { pause(0.4) }
+    try chooseSandboxPath(file) {
+        if panel != nil || sandboxOpenPicker() != nil {
+            _ = try awaitState("The file panel did not enable Open for \(file.lastPathComponent)") {
+                guard let picker = sandboxOpenPicker() else { return nil as AXUIElement? }
+                return descendants(picker).first { node in
+                    role(node) == "AXButton" && ["Open", "Choose"].contains(label(node) ?? "")
+                        && text(node, "AXEnabled") == "1"
+                }
+            }
+        } else {
+            // Some remote panels never enter this process's AX tree.
+            pause(0.6)
+        }
+        try press(Key.enter)
+    }
+}
+
 /// The sheet that asks for access to `folder`, saying what for.
 func folderAccessQuestion(_ folder: URL, _ purpose: String) -> AXUIElement? {
     // New Archive is a sheet itself, and the question is a sheet on it.
@@ -4424,8 +4447,7 @@ func captureAppStoreCreation() throws {
         for (index, name) in chosen.enumerated() {
             let sheet = try awaitState("New Archive did not offer to add files") { currentPicker("Add Files…") }
             try pressButton("Add Files…", in: sheet)
-            _ = try? awaitState("New Archive's file picker", timeout: 3, sandboxOpenPicker)
-            try chooseSandboxPath(input.appendingPathComponent(name))
+            try chooseCreationInput(input.appendingPathComponent(name))
             let expected = index == 0 ? "1 file, " : "\(index + 1) files, "
             _ = try awaitState("New Archive did not accept \(name)") {
                 currentPicker("Create").flatMap { sheet in hasFileSummary(sheet, expected) ? sheet : nil }
@@ -5444,8 +5466,7 @@ func captureListingCreation(
     for (index, name) in names.enumerated() {
         let sources = try awaitState("New Archive did not offer to add files") { currentPicker("Add Files…") }
         try pressButton("Add Files…", in: sources)
-        _ = try? awaitState("New Archive's file picker", timeout: 3, sandboxOpenPicker)
-        try chooseSandboxPath(input.appendingPathComponent(name))
+        try chooseCreationInput(input.appendingPathComponent(name))
         let expected = index == 0 ? "1 file, " : "\(index + 1) files, "
         _ = try awaitState("New Archive did not accept \(name)") {
             currentPicker("Create").flatMap { sheet in
