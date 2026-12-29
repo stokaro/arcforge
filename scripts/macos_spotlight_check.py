@@ -2,10 +2,14 @@
 """Check ArcForge's Spotlight importer with real Spotlight searches (#104).
 
 Run it on a Mac with Spotlight indexing the home folder, with a packaged
-ArcForge.app of a direct-download variant. A fresh virtual machine may have
+ArcForge.app of a direct-download variant. Launch it once from Applications
+so macOS knows the archive types it declares. A fresh virtual machine may have
 indexing off (`sudo mdutil -i on /System/Volumes/Data` turns it on):
 
     python3 -B scripts/macos_spotlight_check.py path/to/ArcForge.app
+
+For the Free download, pass --creator path/to/full/afc to make the 7z
+and RAR fixtures. The importer always comes from the app under test.
 
 It installs the importer the way Install Spotlight Importer… does: it copies
 the app's Contents/PlugIns/ArcForgeSpotlight.mdimporter to ~/Library/Spotlight
@@ -26,12 +30,14 @@ everything it created, the importer included, even when a check fails.
 """
 
 import argparse
+import json
 from pathlib import Path
 import platform
 import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 NAME = "ArcForgeSpotlight.mdimporter"
@@ -74,9 +80,9 @@ def state(folder, text):
     lines = []
     for path in sorted(Path(folder).iterdir()):
         dates = run("mdls", "-name", "kMDItemFSContentChangeDate", "-name", "kMDItemContentType", path, check=False).stdout
-        _, imported = test_import(path)
+        plugin, imported = test_import(path)
         has = text in (imported or "")
-        lines.append(f"  {path.name}: {' '.join(dates.split())}; imported text has it: {has}")
+        lines.append(f"  {path.name}: {' '.join(dates.split())}; imported text has it: {has}; {plugin}")
     by_query = run("mdfind", "-onlyin", folder, f'kMDItemTextContent == "*{text}*"cd', check=False).stdout.split()
     lines.append(f"  kMDItemTextContent query: {sorted(Path(line).name for line in by_query)}")
     return "\n".join(lines)
@@ -101,6 +107,9 @@ def registered(bundle):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("app", type=Path, help="a packaged ArcForge.app with the importer")
+    parser.add_argument("--creator", type=Path, help="Full afc used only to create fixtures for the Free package")
+    parser.add_argument("--open-result", type=Path, metavar="DRIVER",
+                        help="also open a search match with the compiled Finder driver in a disposable Mac VM")
     parser.add_argument("--wait", type=int, default=600, help="seconds to wait for each index change (default 600)")
     args = parser.parse_args()
     global WAIT
@@ -109,9 +118,15 @@ def main():
         parser.error("Spotlight runs on macOS")
     app = args.app.resolve()
     bundled = app / "Contents/PlugIns" / NAME
-    cli = app / "Contents/MacOS/afc"
+    cli = args.creator.resolve() if args.creator else app / "Contents/MacOS/afc"
     if not bundled.is_dir() or not cli.is_file():
         parser.error(f"{app} has no Spotlight importer or no afc")
+    variant = json.loads((app / "Contents/Resources/BUILD-INFO.json").read_text())["variant"]
+    if variant not in ("free", "full"):
+        parser.error("Use a packaged Free or Full direct download")
+    full = variant == "full"
+    if not full and not args.creator:
+        parser.error("Free requires --creator with a Full afc to prepare the fixtures")
     # The home folder is on the data volume; mdutil reports volumes only.
     volume = run("df", Path.home()).stdout.splitlines()[-1].split()[-1]
     status = run("mdutil", "-s", volume, check=False).stdout
@@ -124,12 +139,14 @@ def main():
     work = Path.home() / f"arcforge-spotlight-check-{secrets.token_hex(4)}"
     token = f"zq{secrets.token_hex(4)}"
     changed = f"zr{secrets.token_hex(4)}"
+    body = f"zb{secrets.token_hex(4)}"
     report = []
     try:
         source = work / "source"
         (source / "Reports").mkdir(parents=True)
         (source / "Reports" / f"{token}-invoice.pdf").write_bytes(b"%PDF-1.4\n")
-        (source / "notes.txt").write_text("notes\n")
+        (source / "Reports" / "Itinerary.txt").write_text(f"route {body}\n")
+        (source / "notes.txt").write_text(f"notes {body}\n")
         many = source / "Many"
         many.mkdir()
         for index in range(20_000):
@@ -146,6 +163,8 @@ def main():
 
         make("plain.7z", ["Reports", "notes.txt"], "--format", "7z")
         make("plain.tar.xz", ["Reports", "notes.txt"], "--format", "tar.xz")
+        if not full:
+            make("second.tar.xz", ["Reports"], "--format", "tar.xz")
         make("plain.rar", ["Reports", "notes.txt"], "--format", "rar")
         make("plain.zip", ["Reports", "notes.txt"])
         make("large.7z", ["Many"], "--format", "7z")
@@ -171,12 +190,33 @@ def main():
                 raise AssertionError("Spotlight did not list the installed importer")
             time.sleep(2)
         run("mdimport", "-r", installed)
-        found = wait_for(archives, token, ["large.7z", "plain.7z", "plain.rar", "plain.tar.xz", "plain.zip"])
+        extra = ["large.7z", "plain.7z", "plain.rar"] if full else ["second.tar.xz"]
+        found = wait_for(archives, token, ["plain.tar.xz", "plain.zip", *extra])
+        results = wait_for(archives, "Itinerary.txt", [name for name in found if name != "large.7z"])
         report.append(f"after install: {', '.join(found)}")
+        if args.open_result:
+            match = next(name for name in results if name == "plain.tar.xz")
+            run(args.open_result.resolve(), app, Path.cwd() / "out", "--spotlight", archives / match)
+            report.append("opened plain.tar.xz, found Reports/Itinerary.txt and restored the list with Escape")
+
+        # Inspect a byte-identical copy through the real importer. Spotlight
+        # normally skips indexing the system temporary directory altogether.
+        with tempfile.TemporaryDirectory() as folder:
+            copy = Path(folder) / "copy.tar.xz"
+            shutil.copyfile(archives / "plain.tar.xz", copy)
+            plugin, text = test_import(copy)
+            if NAME not in plugin or text:
+                raise AssertionError(f"temporary TAR.XZ: expected ArcForge and no names, got {plugin} {text!r}")
+        report.append("temporary copy: no names")
+        leaked = set(search(archives, body)) - {"plain.zip"}
+        if leaked:
+            raise AssertionError(f"Spotlight found a file body in {sorted(leaked)}")
 
         for name, expected in [
-            ("plain.7z", True),
-            ("large.7z", True),
+            ("plain.tar.xz", True),
+            ("plain.7z", full),
+            ("large.7z", full),
+            ("plain.rar", full),
             ("names-encrypted.7z", False),
             ("content-encrypted.7z", False),
             ("damaged.7z", False),
@@ -186,17 +226,20 @@ def main():
                 raise AssertionError(f"{name}: not imported with ArcForge's importer: {plugin}")
             if bool(text) != expected:
                 raise AssertionError(f"{name}: text {text!r}")
+            if expected and name.startswith("plain.") and (token not in text or "Itinerary.txt" not in text or body in text):
+                raise AssertionError(f"{name} must expose the member names and omit file contents")
             report.append(f"{name}: {'names' if expected else 'no names'}")
 
         # A changed archive is indexed again; a deleted one leaves the index.
         (source / "Reports" / f"{token}-invoice.pdf").rename(source / "Reports" / f"{changed}-invoice.pdf")
-        (archives / "plain.7z").unlink()
-        make("plain.7z", ["Reports", "notes.txt"], "--format", "7z")
+        replacement, kind = ("plain.7z", "7z") if full else ("second.tar.xz", "tar.xz")
+        (archives / replacement).unlink()
+        make(replacement, ["Reports", "notes.txt"], "--format", kind)
         (archives / "plain.tar.xz").unlink()
         run("mdimport", "-i", archives)
-        wait_for(archives, changed, ["plain.7z"], again=[archives / "plain.7z"])
-        wait_for(archives, token, ["large.7z", "plain.rar", "plain.zip"])
-        report.append("changed plain.7z found by its new name only; deleted plain.tar.xz gone")
+        wait_for(archives, changed, [replacement], again=[archives / replacement])
+        wait_for(archives, token, ["large.7z", "plain.rar", "plain.zip"] if full else ["plain.zip"])
+        report.append(f"changed {replacement} found by its new name only, deleted plain.tar.xz gone")
 
         # As Remove Spotlight Importer does: Spotlight keeps the removed
         # importer for a while, and an archive indexed meanwhile is read by
@@ -217,7 +260,7 @@ def main():
             run("mdimport", "-r", bundled, check=False)
         shutil.rmtree(work, ignore_errors=True)
     product = run("sw_vers", "-productVersion").stdout.strip()
-    print(f"Spotlight importer checked on macOS {product} {platform.machine()}:")
+    print(f"Spotlight importer ({variant}) checked on macOS {product} {platform.machine()}:")
     for line in report:
         print(f"  {line}")
 

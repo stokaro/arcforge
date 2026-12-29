@@ -22,8 +22,9 @@ items, or none that is a file on this Mac, end the share with a message.
 If ArcForge is not running, the extension starts it in the background and
 waits until it has finished launching before it calls the service; a
 service call that has to start ArcForge itself starts it without the files.
-That pasteboard is then left to the pasteboard server, since ArcForge reads
-it after the call returns.
+Even an already running ArcForge can read the file URLs after the service
+call returns. The extension releases the private pasteboard on failure
+and leaves accepted requests to the pasteboard server.
 
 The extension is sandboxed, as macOS requires: its only entitlement is the App
 Sandbox ([`ArcForgeShare.entitlements`](ArcForgeShare.entitlements)). It

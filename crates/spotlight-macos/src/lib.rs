@@ -45,8 +45,7 @@ pub enum Skipped {
     Empty,
     /// An entry needs a password, or the list of names is encrypted.
     Protected,
-    /// A file in the system's temporary folders, where ArcForge keeps its
-    /// temporary and recovery copies.
+    /// A file in the system's temporary folders or an ArcForge session copy.
     Temporary,
     /// The archive could not be listed: damaged, unsupported, too large for
     /// the bounds, or unreadable.
@@ -106,19 +105,58 @@ fn names(outcome: &PreviewOutcome) -> Indexed {
     }
 }
 
-/// Whether `path` is in the per-user temporary folders of macOS. ArcForge
-/// keeps its temporary copies and recovery files there, and decrypted
-/// copies among them; Spotlight does not index those folders by default,
-/// and the importer never does.
+/// Skip the per-user temporary folders of macOS as well as ArcForge's
+/// temporary and recovery copies, which may contain decrypted files.
 fn in_temporary_folder(path: &Path) -> bool {
-    [
-        "/private/var/folders",
-        "/var/folders",
-        "/private/tmp",
-        "/tmp",
-    ]
-    .iter()
-    .any(|folder| path.starts_with(folder))
+    if in_session_copy(path) {
+        return true;
+    }
+    // macOS 27 hands the importer /.resolve/<number>/private/... paths.
+    // Classify the components without opening the file or changing the
+    // original path that the reader receives.
+    let Ok(relative) = path.strip_prefix("/") else {
+        return false;
+    };
+    let relative = if let Ok(resolved) = relative.strip_prefix(".resolve") {
+        let mut parts = resolved.iter();
+        if !parts
+            .next()
+            .is_some_and(|id| id.as_encoded_bytes().iter().all(u8::is_ascii_digit))
+        {
+            return false;
+        }
+        parts.as_path()
+    } else {
+        relative.strip_prefix(".nofollow").unwrap_or(relative)
+    };
+    let relative = relative
+        .strip_prefix("System/Volumes/Data")
+        .unwrap_or(relative);
+    let relative = relative.strip_prefix("private").unwrap_or(relative);
+    relative.starts_with("tmp") || relative.starts_with("var/folders")
+}
+
+/// A custom TMPDIR need not match mdworker's. Recognize the complete
+/// recovery directory sequence without opening a session or its marker.
+fn in_session_copy(path: &Path) -> bool {
+    let numbered = |name: &str, prefix: &str| {
+        name.strip_prefix(prefix)
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    };
+    let mut root = false;
+    let mut session = false;
+    for part in path.iter() {
+        let name = part.to_str().unwrap_or_default();
+        if session && numbered(name, "copy-") {
+            return true;
+        }
+        session = root
+            && name
+                .strip_prefix("session-")
+                .is_some_and(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()));
+        root = numbered(name, "arcforge-");
+    }
+    false
 }
 
 #[cfg(test)]
@@ -220,6 +258,61 @@ mod tests {
             before,
             "the archive is only read"
         );
+    }
+
+    #[test]
+    fn temporary_copies_stay_private_with_macos_path_prefixes() {
+        for root in [
+            "/tmp",
+            "/private/tmp",
+            "/var/folders",
+            "/private/var/folders",
+        ] {
+            for prefix in [
+                "",
+                "/.nofollow",
+                "/.resolve/2345678",
+                "/.resolve/1/System/Volumes/Data",
+                "/System/Volumes/Data",
+                "/.nofollow/System/Volumes/Data",
+            ] {
+                let path = format!("{prefix}{root}/xy/T/arcforge-501/copy/a.tar.xz");
+                assert_eq!(
+                    index(Path::new(&path)),
+                    Indexed::Nothing(Skipped::Temporary),
+                    "{path}"
+                );
+            }
+        }
+        for normal in [
+            "/.nofollow/Users/Example/tmp/data.tar.xz",
+            "/.nofollow-other/private/tmp/data.tar.xz",
+            "/.resolve/private/tmp/data.tar.xz",
+            "/.resolve/book/private/tmp/data.tar.xz",
+            "/.resolve/17/Users/Example/private/tmp/data.tar.xz",
+            "/System/Volumes/Data/Users/Example/private/tmp/data.tar.xz",
+            "/.nofollow/private/var/folders-old/data.tar.xz",
+        ] {
+            assert!(!in_temporary_folder(Path::new(normal)), "{normal}");
+        }
+    }
+
+    #[test]
+    fn sessions_under_a_custom_temporary_root_are_skipped_even_by_a_different_worker() {
+        let session = "session-0123456789abcdef0123456789abcdef";
+        let copy = format!("Projects/Scratch/arcforge-501/{session}/copy-1/entry/Itinerary.zip");
+        let (_folder, original) = archive(&zip(&[("Itinerary.txt", b"private")], false), ".zip");
+        let path = original.parent().unwrap().join(copy);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::copy(&original, &path).unwrap();
+        assert_eq!(index(&path), Indexed::Nothing(Skipped::Temporary));
+        for ordinary in [
+            format!("/Users/Example/arcforge-shared/{session}/copy-1/notes.zip"),
+            "/Users/Example/arcforge-501/session-notes/copy-1/notes.zip".to_owned(),
+            format!("/Users/Example/arcforge-501/{session}/copy-of-a-letter.zip"),
+        ] {
+            assert!(!in_temporary_folder(Path::new(&ordinary)), "{ordinary}");
+        }
     }
 
     #[test]

@@ -66,9 +66,12 @@ preview listing ([crate README](../../crates/spotlight-macos/README.md)).
   and an index is a copy that outlives the archive's own access rules; leaving
   them out is the narrower choice. No password is asked for or read.
 - **Temporary copies give nothing.** ArcForge keeps temporary and recovery
-  copies, decrypted ones among them, in the system's temporary folders. The
-  importer skips any path there, and Spotlight does not index those folders by
-  default either.
+  copies, decrypted ones among them, in temporary folders. macOS 27.3
+  passed `/.resolve/<number>/private/var/folders/…` to the importer.
+  Recognize the system folder behind this prefix before opening anything.
+  Leave the reader's original path intact. A custom `TMPDIR` can differ
+  between ArcForge and the importer. Skip the complete ArcForge session
+  directory sequence there as well, including its numbered copy folder.
 - **Bounds.** 100,000 entries, 5 seconds and the preview's work limits per
   archive; at most 1 MiB of names. A damaged or unsupported archive, a panic or
   a timeout gives no names and does not stop `mdworker`.

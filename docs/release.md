@@ -565,7 +565,10 @@ contract and checks the library's architectures, deployment target and the
 factory it exports; the deep signature check of the application covers it. The App Store variants
 have no importer, and signing them refuses a bundle that has one.
 `scripts/macos_spotlight_check.py` checks a packaged app against real
-Spotlight searches.
+Spotlight searches. Read the variant from the bundle. Free uses TAR.XZ
+as the positive control and requires `--creator` with a Full CLI to
+prepare the additional formats. Only Full should return entry names
+from the 7z and RAR fixtures. Both skip protected and temporary copies.
 
 ### Share extension
 
@@ -584,7 +587,9 @@ with the contract and checks the executable's architectures and deployment
 target; the signature check compares its entitlements with the committed
 file. The App Store variants have no Share extension, and signing them
 refuses a bundle that has one
-([decision](decisions/share-extension.md)).
+([decision](decisions/share-extension.md)). For a direct package run
+the [I17 replay](verification/macos-workspace.md#regression-cases)
+with an open document and with the app closed.
 
 ### Shortcuts actions
 

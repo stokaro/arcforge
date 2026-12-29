@@ -256,9 +256,10 @@ fn file_path(item: &AnyObject) -> Option<PathBuf> {
 }
 
 /// Call ArcForge's New Archive service with the files, after starting
-/// ArcForge if it is not running. Returns once ArcForge took them.
+/// ArcForge if it is not running. AppKit can accept the request before
+/// ArcForge reads the pasteboard.
 fn pass_on(paths: &[PathBuf], mtm: MainThreadMarker) -> bool {
-    let launching = start_arcforge(mtm);
+    start_arcforge(mtm);
     let pasteboard = NSPasteboard::pasteboardWithUniqueName();
     pasteboard.clearContents();
     let urls: Vec<Retained<ProtocolObject<dyn NSPasteboardWriting>>> = paths
@@ -272,15 +273,14 @@ fn pass_on(paths: &[PathBuf], mtm: MainThreadMarker) -> bool {
     let performed =
         written && NSPerformService(&NSString::from_str(crate::SERVICE), Some(&pasteboard));
     log(if performed {
-        "ArcForge took the files"
+        "AppKit accepted the service request"
     } else {
         "the service did not run"
     });
-    // A running ArcForge has read the pasteboard when NSPerformService
-    // returns. One that was launching may read it later (macOS 26.6), and
-    // would find a released pasteboard empty, so that one is left to the
-    // pasteboard server; it holds only the file URLs.
-    if !launching {
+    // Both a launching app (macOS 26.6) and an already running app (27.3)
+    // can read after NSPerformService returns. Leave accepted URL-only
+    // pasteboards to the pasteboard server. Release a failed handoff here.
+    if !performed {
         // SAFETY: `-[NSPasteboard releaseGlobally]` takes no arguments and
         // returns nothing.
         let () = unsafe { msg_send![&*pasteboard, releaseGlobally] };
@@ -293,14 +293,12 @@ fn pass_on(paths: &[PathBuf], mtm: MainThreadMarker) -> bool {
 /// ArcForge itself starts it, but the files do not arrive (macOS 26.6), so
 /// the extension starts it first. An ArcForge that is still launching, just
 /// opened by the user, is waited for in the same way. It runs on the main
-/// thread, whose run loop it turns while it waits. Returns whether ArcForge
-/// was launching, so that it may read the files after the service call
-/// returns; also when the wait runs out, since it may still finish.
-fn start_arcforge(_main_thread: MainThreadMarker) -> bool {
+/// thread, whose run loop it turns while it waits.
+fn start_arcforge(_main_thread: MainThreadMarker) {
     let identifier = NSString::from_str(crate::APPLICATION_ID);
     let running = || NSRunningApplication::runningApplicationsWithBundleIdentifier(&identifier);
     if running().iter().any(|app| app.isFinishedLaunching()) {
-        return false;
+        return;
     }
     let failed = Arc::new(AtomicBool::new(false));
     if running().count() == 0 {
@@ -312,7 +310,7 @@ fn start_arcforge(_main_thread: MainThreadMarker) -> bool {
             .and_then(|contents| contents.URLByDeletingLastPathComponent());
         let Some(app) = app else {
             log("ArcForge's bundle not found");
-            return false;
+            return;
         };
         log("starting ArcForge");
         // In the background: an active ArcForge would take the focus from
@@ -343,14 +341,13 @@ fn start_arcforge(_main_thread: MainThreadMarker) -> bool {
         NSRunLoop::currentRunLoop().runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.1));
         if failed.load(Ordering::Acquire) {
             log("ArcForge did not start");
-            return false;
+            return;
         }
         if running().iter().any(|app| app.isFinishedLaunching()) {
-            return true;
+            return;
         }
     }
     log("ArcForge did not finish launching in time");
-    true
 }
 
 fn cancel(context: &NSExtensionContext, message: &str) {

@@ -49,10 +49,12 @@ The extension calls the Compress service
   in the background, and calls the service once ArcForge has finished
   launching. Started in front, ArcForge took the focus from Finder, which
   ended the extension before the call. An ArcForge that the user has just
-  opened and that is still launching is waited for the same way. For an
-  ArcForge that was launching, `NSPerformService` returns before ArcForge
-  reads the pasteboard, so that pasteboard is not released; it holds only
-  the file URLs. If the start fails, the extension stops waiting. The
+  opened and that is still launching is waited for the same way.
+  `NSPerformService` can return before ArcForge reads the pasteboard.
+  On macOS 27.3 this also happened with a document already open. Releasing
+  the pasteboard at that point lost all four test file URLs. Leave an
+  accepted pasteboard to the pasteboard server. It holds only file URLs.
+  Release it immediately on failure. If the start fails, the extension stops waiting. The
   sandbox lets the extension start its own app without an exception.
 - **Editions.** The free and paid direct downloads have it. The App Store
   editions leave it out until their signing is checked with the extension

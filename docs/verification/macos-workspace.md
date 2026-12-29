@@ -379,6 +379,27 @@ the native windows, motion preference and keyboard in both appearances.
   The [view tests](../../crates/ui-egui/src/tests/views.rs) interrupt an
   automatic read, hide a selected child and cancel a change of lane with a
   different folder waiting in Forward history.
+- I17 and I19 use fresh disposable Apple silicon Mac guests. Install
+  the direct package at `/Applications/ArcForge.app`. Compile
+  `scripts/check_macos_finder_services.swift` with `xcrun swiftc -warnings-as-errors`
+  and `-o services` in the guest. The two desktop modes require
+  `ARCFORGE_DISPOSABLE_MAC=1`, a virtual Mac, Accessibility, input
+  and screen capture access. Keep the default hosted Services test separate.
+  - I17 starts with ArcForge closed. Run
+    `./services /Applications/ArcForge.app out --share`. The driver
+    enables the local extension, uses Finder's Share button with four
+    TIFFs and opens one populated draft, first with Existing.zip open
+    and then after quitting. Expand each draft, check all four names,
+    cancel and compare the files and Existing.zip byte for byte.
+  - I19 starts with indexing enabled on the data volume, the app
+    opened once and no user importer. Run
+    `python3 -B scripts/macos_spotlight_check.py --open-result ./services /Applications/ArcForge.app`.
+    For Free add `--creator /path/to/full/afc` to prepare 7z and RAR.
+    Find the TAR.XZ by Itinerary.txt with `mdfind`, open it, use
+    Command-F to find the nested row and Escape to restore the list.
+    Compare the archive bytes after closing. Check a temporary copy
+    directly with `mdimport -t`. Wait for changes, deletion and
+    importer removal to reach the index. K09 tests the menu itself.
 - I20–I22 use the [packaged Shortcuts check](../development.md#shortcuts-actions-in-a-test-vm)
   on a disposable Mac. Require Create → Test, the damage result with
   Stop If Damaged on and off, and a conflict followed by a byte check
