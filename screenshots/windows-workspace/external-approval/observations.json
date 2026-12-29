@@ -1,0 +1,78 @@
+{
+  "product": {
+    "application_sha256": "3b15a010e195408db466da15e61efe01cd2319badf49fca4ca4f17362655ecf9",
+    "driver_commit": "ea71cb44949d5faf8832cd1657ec9237a26aff78",
+    "product_commit": "ea71cb44949d5faf8832cd1657ec9237a26aff78"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "A92BB66033C831C82492FC52F2BD029AB5AD1A95583F3990FAAFB8B183B0C1BE",
+  "child": "A2B12177DCC3CF909DF3CE39CD06FD86261B094B64FACB7A0904342B3DB7A196",
+  "frames": {
+    "encrypted-entry": {
+      "title": "Delivery.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "unlock": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "verified-entry": {
+      "title": "Delivery.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "consent": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "declined": {
+      "title": "Delivery.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "retry": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "explicit handoff",
+  "title": "ArcForge",
+  "first": "confirmation",
+  "afterDecline": 0,
+  "afterOpen": 1,
+  "sameBytes": true
+}
