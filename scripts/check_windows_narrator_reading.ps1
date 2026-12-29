@@ -166,7 +166,13 @@ try {
             $owner = [ArcForgeDesktop]::GetForegroundWindow()
             if ([ArcForgeDesktop]::ProcessOf($owner) -ne $AppId) { throw "Lost the active document at $SceneName." }
             $report.stage = "speech at $SceneName"
-            Start-Sleep -Milliseconds 1800
+            # Repeating focus too soon interrupts the live region after
+            # "Extraction complete" and before the count and byte total.
+            if ($SceneName -in @('dark-complete', 'conflicts-complete')) {
+                Start-Sleep -Milliseconds 6500
+            } else {
+                Start-Sleep -Milliseconds 1800
+            }
             Send-Chord $AppId 'Insert+Tab'
             Start-Sleep -Milliseconds 2200
             Send-Chord $AppId 'Insert+Alt+X'

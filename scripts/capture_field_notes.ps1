@@ -686,7 +686,14 @@ print(json.dumps(expected, ensure_ascii=True))
                     } else {
                         foreach ($remaining in @(2, 1)) {
                             Focus-ConflictChoice 'Alt+A' '108'
-                            Send-Chord $process.Id 'K'
+                            # Narrator scan mode can consume a single letter as
+                            # navigation. Use the same End route as the first
+                            # review and check both labels before applying.
+                            Send-Chord $process.Id 'End'
+                            $null = Wait-For 'Skip at the end of the bulk choices' {
+                                [ArcForgeNativeFocus]::FocusedCombo($review, 108) -and (Find-Named $review 'Skip')
+                            }
+                            Send-Chord $process.Id 'Up'
                             $null = Wait-For 'Keep both as the bulk action' { Find-NamesContaining $review 'Keep both' }
                             Send-Chord $process.Id 'Alt+Y'
                             $null = Wait-For 'all visible choices made and extraction enabled' {
