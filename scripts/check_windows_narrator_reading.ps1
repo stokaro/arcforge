@@ -98,8 +98,10 @@ function Read-Recap {
             $result.recap_window = [ArcForgeDesktop]::Title($foreground)
             Start-Sleep -Milliseconds 800
             $lines = [Collections.Generic.List[string]]::new()
+            $root = $null
             try {
-                $all = (Get-Root $foreground).FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                $root = Get-Root $foreground
+                $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
                     [System.Windows.Automation.Condition]::TrueCondition)
                 foreach ($node in $all) {
                     if ($node.Current.ProcessId -ne $NarratorId) { continue }
@@ -117,8 +119,9 @@ function Read-Recap {
                 # The Speech recap HWND can be in front before UIA serves
                 # its root. Retry only the read, never the key or the job.
                 $cause = $_.Exception.GetBaseException()
-                if ($cause -is [System.TimeoutException] -or
+                if (-not $root -or $cause -is [System.TimeoutException] -or
                     $cause -is [System.Windows.Automation.ElementNotAvailableException]) {
+                    $result.last_read_error = $cause.GetType().FullName
                     continue
                 }
                 throw
