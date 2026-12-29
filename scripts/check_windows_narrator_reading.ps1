@@ -126,13 +126,16 @@ try {
                 Start-Sleep -Milliseconds 6500
                 # Ask Narrator to read the owned report as well as the
                 # focused button. Its text carries the same output facts.
-                Send-Chord $AppId 'Insert+W'
-                Start-Sleep -Milliseconds 5000
+                Send-Chord $AppId 'Insert+B'
+                Start-Sleep -Milliseconds 8500
             } else {
                 Start-Sleep -Milliseconds 1800
             }
             Send-Chord $AppId 'Insert+Tab'
             Start-Sleep -Milliseconds 2200
+            # Read at the end of each distinct operation. Avoid changing
+            # windows while selecting, reviewing or editing a document.
+            if ($SceneName -notin @('dark-complete', 'conflicts-complete', 'keys-sorted', 'keys-reopened')) { return }
             # A recap window can exist but fail to serve any text through
             # UI Automation. Reopen just that window once in this case.
             # Never repeat an archive action or replace nonempty speech.
@@ -171,16 +174,26 @@ try {
             'keys-redo' = 'Braies\.png, Renamed from Alpine lake\.png, 4 of 5 level 2, selected'
             'keys-reopened' = 'Saved Braies\.zip'
         }
-        # The recap is cumulative. In particular, speech about the first
-        # extraction or rename cannot count for the second one.
+        # Match in order, and require a new interval for each operation.
+        # The original extraction and sort cannot count for the retry and redo.
+        $intervals = [ordered]@{
+            'dark-complete' = @('dark-three','dark-options','dark-complete')
+            'conflicts-complete' = @('conflicts-partial','conflicts-late','conflicts-complete')
+            'keys-sorted' = @('keys-sorted')
+            'keys-reopened' = @('keys-redo','keys-reopened')
+        }
         $previous = ''
-        foreach ($name in $expected.Keys) {
-            $lines = $report.speech[$name].text | Sort-Object Length -Descending | Select-Object -First 1
-            $lines = $lines.Trim()
+        foreach ($scene in $intervals.Keys) {
+            $lines = ($report.speech[$scene].text | Sort-Object Length -Descending | Select-Object -First 1).Trim()
             if (-not $lines.StartsWith($previous, [StringComparison]::Ordinal)) {
-                throw "Speech recap history changed at $name."
+                throw "Speech recap history changed at $scene."
             }
-            $report.heard[$name] = $lines.Substring($previous.Length) -match $expected[$name]
+            $new = $lines.Substring($previous.Length)
+            foreach ($name in $intervals[$scene]) {
+                $m = [regex]::Match($new, $expected[$name])
+                $report.heard[$name] = $m.Success
+                if ($m.Success) { $new = $new.Substring($m.Index + $m.Length) }
+            }
             $previous = $lines
         }
         $missing = @($expected.Keys | Where-Object { -not $report.heard[$_] })
