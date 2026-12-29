@@ -6,6 +6,26 @@ checkout used merge `47685b2c53dffc35e6be4fd9f749c3bfb7879711` of
 `943324448` with `2b22194e6`. Use the [state index](../../docs/verification/macos-workspace.md)
 to find the corresponding interaction and the separate outcome tests.
 
+## B20 and M09 on Apple silicon
+
+The [Inspector replay](../../docs/verification/macos-workspace.md#repeat-on-a-packaged-intel-or-apple-silicon-mac)
+at `f7d3336fc` ran against the clean Full direct package from
+`33860f24ee7aae1b4e596552594e83332d8717f1`. Run the keyboard driver
+with `--workspace-inspector` in a disposable macOS 27.3 (26C62) guest.
+Both frames show the entire 1280 × 800 window including native chrome
+at 1× on a 1920 × 1080 display in Light appearance.
+
+- [B20, Information](inspector/01-information-macos-27.png). Select
+  Guide.txt in Desktop smoke.zip and hide the Inspector. Choose View →
+  Inspector → Information using the keyboard. The selected segment and
+  checksum sit below the toolbar. Hiding and showing the pane again kept
+  this page and the same blue selection.
+- [M09, return from Preview](inspector/02-return-macos-27.png). On
+  Overview, move from the list to the Inspector with Option-Command-Right.
+  Tab twice and press Space. Escape closed the separate Guide.txt preview
+  and returned the focus ring to the small button beside the title.
+  The selected row, its path and the ZIP bytes stayed unchanged.
+
 ## B12 and B26 on Apple silicon
 
 These Full direct builds opened the generated Field notes.zip in Outline.

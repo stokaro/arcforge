@@ -1196,7 +1196,10 @@ archive contents, and the Inspector in visual order. A hidden pane is
 skipped. A menu command starts from the pane active before the menu opened.
 Files focuses its search field. Archive contents keeps the selected rows
 and accepts the archive's navigation keys. In the Inspector, Tab moves
-into its controls.
+into its controls. On the Mac, [choosing Information with the pane
+hidden](../../screenshots/macos-workspace/README.md#b20-and-m09-on-apple-silicon)
+reveals it directly. On Overview, closing a separate Preview window
+with Escape returns focus to the button that opened it.
 
 On macOS, use **Option+Command+Right Arrow** and **Option+Command+Left
 Arrow**, which follow the BetterZip shortcuts recorded in [#146](https://github.com/stokaro/arcforge/issues/146).
