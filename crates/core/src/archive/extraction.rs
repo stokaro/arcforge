@@ -340,6 +340,10 @@ pub struct ExtractionReport {
     /// outputs that differ from the archive.
     #[serde(skip)]
     pub outputs: Vec<String>,
+    /// Optional Finder selection observed by the Mac worker before it returns.
+    #[cfg(target_os = "macos")]
+    #[serde(skip)]
+    pub retained: Option<super::RetainedOutputs>,
     /// Outputs that were not written, and why.
     pub skipped: Vec<SkippedOutput>,
     /// What is wrong with the first entry that was left out while it was
@@ -506,6 +510,10 @@ pub struct ExtractionOptions {
     /// Retain the individual new paths for a detailed preview. This has no
     /// effect on extraction, or on the machine-readable preview format.
     pub list_outputs: bool,
+    /// Bind the first 500 file names to their open handles for Activity.
+    /// A larger result falls back to the destination folder as a whole.
+    #[cfg(target_os = "macos")]
+    pub remember_files: bool,
     /// Restore the exact permissions, whatever the umask is, and check and
     /// count them and the times on every output. Incompatible with
     /// [`OutputAccess::Private`] and [`Self::new_times`].
@@ -568,6 +576,8 @@ impl Default for ExtractionOptions {
         Self {
             placement: Placement::NewDirectory,
             list_outputs: false,
+            #[cfg(target_os = "macos")]
+            remember_files: false,
             preserve_metadata: false,
             access: OutputAccess::Usual,
             new_times: false,
@@ -5099,6 +5109,8 @@ fn extract_selected<'s>(
         guessed_names: Vec::new(),
         relative_links: 0,
         outputs: Vec::new(),
+        #[cfg(target_os = "macos")]
+        retained: options.remember_files.then(super::RetainedOutputs::default),
         skipped: plan.skipped.clone(),
         damage: None,
         archive_damage: None,
@@ -5315,6 +5327,8 @@ fn extract_selected<'s>(
         };
         report.error = Some(error);
     }
+    #[cfg(target_os = "macos")]
+    report.finish_selection();
     Ok(report)
 }
 
@@ -5579,6 +5593,10 @@ impl<'p> Output<'_, 'p> {
         let on_disk = how.marked_path(&parent_actual, &written);
         #[cfg_attr(not(any(unix, windows)), allow(unused_mut))]
         let mut output_path = join(&parent_actual, &written);
+        #[cfg(target_os = "macos")]
+        let direct = matches!(how, WriteKind::New | WriteKind::KeepBoth);
+        #[cfg(target_os = "macos")]
+        let remembered = direct && self.report.remember_file(&output_path, &file);
         self.report.incomplete = Some(IncompleteExtractionEntry {
             entry_id: entry.entry_id,
             path: output_path.clone(),
@@ -5715,6 +5733,10 @@ impl<'p> Output<'_, 'p> {
             Err(error) if self.goes_on_after(stream, &error) => {
                 let place = (&*directory, &*written, output_path);
                 self.leave_out_file(stream, entry, place, (file, how), before, error)?;
+                #[cfg(target_os = "macos")]
+                if remembered {
+                    self.report.forget_unfinished_file();
+                }
                 return Ok(false);
             }
             copied => copied,
@@ -5843,6 +5865,10 @@ impl<'p> Output<'_, 'p> {
             }
             WriteKind::New => copied?,
         };
+        #[cfg(target_os = "macos")]
+        if !direct {
+            self.report.remember_file(&output_path, &file);
+        }
         self.crc32_verified &= verified;
         if let Some(applied) = applied_metadata {
             restored = applied.restored();
@@ -5983,6 +6009,8 @@ impl Output<'_, '_> {
         // The stream does not count a file that is moved.
         self.local_bytes = self.local_bytes.saturating_add(staged.size);
         self.report.bytes_written = self.report.bytes_written.saturating_add(staged.size);
+        #[cfg(target_os = "macos")]
+        self.report.remember_file(&output_path, &staged.file);
         self.report.files_written += 1;
         self.report.outputs.push(output_path);
         self.report.completed_entries.push(entry.entry_id);

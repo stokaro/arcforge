@@ -139,6 +139,41 @@ fn macos_only_the_changed_file_loses_its_replace_decision() {
 }
 
 #[test]
+fn macos_the_held_solid_review_logs_only_written_names() {
+    let mut fixture = Fixture::new(b"unused.txt");
+    let (big, out) = solid_rar_with_member(&mut fixture);
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.apple_double_policy = AppleDoublePolicy::Always(AppleDoubleChoice::Skip);
+    workspace.set_native_extraction_form_attached(true);
+    workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
+    workspace.extraction.placement = Placement::ExistingDirectory;
+    workspace.extraction.placement_chosen = true;
+    workspace.extraction_defaults.files = ConflictChoice::KeepBoth;
+    let serial = workspace.native_extraction_form().unwrap().serial;
+    workspace.answer_native_extraction_form(serial, ExtractionFormAction::ShowAll, &context);
+    until_held(&mut workspace);
+    assert!(workspace.activity.entries().is_empty());
+    assert_eq!(proposals(&workspace).actions[0].label, "Extract");
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    let new_file = out.join("Notes/a 2.txt");
+    assert_eq!(fs::read(&new_file).unwrap(), big);
+    assert_eq!(fs::read(out.join("Notes/a.txt")).unwrap(), b"old");
+    let entries = workspace.activity.entries();
+    assert_eq!(entries.len(), 1);
+    let entry = &entries[0].1;
+    assert!(!entry.report.lines().any(|text| text == "Extracted Notes"));
+    let retained = entry.retained.as_ref().unwrap();
+    // Despite its name, this member holds ordinary bytes, not AppleDouble.
+    let other = out.join("__MACOSX/Notes/._a.txt");
+    assert_eq!(fs::read(&other).unwrap(), b"just a file");
+    let selected = retained.files(&out).unwrap();
+    assert_eq!(selected.len(), 2);
+    assert!(selected.contains(&new_file) && selected.contains(&other));
+}
+
+#[test]
 fn macos_show_all_back_parks_the_background_plan_until_cancel_or_extract() {
     use arcforge_core::jobs::JobState;
     for cancel in [false, true] {
@@ -705,6 +740,20 @@ fn macos_field_notes_background_decision_preserves_the_foreground_document() {
             jobs.run(&resumed, &context);
             workspace.poll();
             check(&root, "completed");
+            let entries = workspace.activity.entries();
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].1.destination.as_deref(), Some(out.as_path()));
+            let retained = entries[0].1.retained.as_ref().unwrap();
+            let names = ["Alpine lake 2.png", "Blue hour.png", "First light 2.png"];
+            assert_eq!(
+                retained.files(&out).unwrap(),
+                names.map(|name| out.join("Illustrations").join(name))
+            );
+            assert!(
+                entries[0].1.report.contains("First light 2.png"),
+                "{}",
+                entries[0].1.report
+            );
         }
         assert!(workspace.operations.is_idle());
         assert!(Arc::ptr_eq(

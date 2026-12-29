@@ -389,6 +389,8 @@ impl ArchiveWorkspace {
         self.record_activity(Finished::new(
             ActivityEntry {
                 kind: ActivityKind::PostActions,
+                #[cfg(target_os = "macos")]
+                retained: None,
                 outcome,
                 source: match actions.operation() {
                     PostActionOperation::Extract => actions.archives().first().cloned(),

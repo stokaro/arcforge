@@ -119,6 +119,10 @@ pub mod rar;
 mod recovery;
 mod registry;
 mod relocation;
+#[cfg(target_os = "macos")]
+mod retained;
+#[cfg(target_os = "macos")]
+pub use retained::RetainedOutputs;
 mod rewrite_metadata;
 #[cfg_attr(arcforge_variant = "unpacker-free", path = "self_extracting/absent.rs")]
 mod self_extracting;

@@ -1434,6 +1434,25 @@ func checkWorkspaceHistory() throws {
         let before = try copyReport()
         let saved = try Data(contentsOf: history)
         capture("E11-report", frame: bounds(log))
+        let names = ["Alpine lake 2.png", "Blue hour.png", "First light 2.png"]
+        let directory = fixtures.appendingPathComponent("Projects/Illustrations", isDirectory: true)
+        let outputs = names.map { directory.appendingPathComponent($0) }
+        let lines = before.components(separatedBy: "\n")
+        let paths = lines.filter { $0.hasPrefix("Extracted Illustrations/") }
+            .map { String($0.dropFirst("Extracted Illustrations/".count)) }.sorted()
+        try require(paths == names, "The selected report omitted or changed an output name")
+        try pressFormButton("Show in Finder", on: log)
+        let (rect, observed) = try awaitState("Finder did not select the three written images") {
+            finderBatchSelection(directory, outputs: outputs)
+        }
+        capture("E08-finder", frame: rect)
+        _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+        _ = try awaitState("Activity did not return after Finder") {
+            guard let focused = element(appElement, "AXFocusedWindow"),
+                  CFEqual(log, focused), foreground() else { return nil as Bool? }
+            return true
+        }
+        try require(try copyReport() == before, "Finder changed the selected report")
         try pressFormButton("Clear Log…", on: log) { confirmation() != nil }
         capture("E11", frame: display)
         try key(Key.escape, name: "Escape (keep history)")
@@ -1454,7 +1473,8 @@ func checkWorkspaceHistory() throws {
             activity() == nil && archiveHasKeyboard() &&
                 ["Alpine lake.png", "Blue hour.png", "First light.png"].allSatisfy(isSelected) ? true : nil
         }
-        return ["cancel_preserved_report": true, "cleared_portable_history": true]
+        return ["cancel_preserved_report": true, "cleared_portable_history": true,
+                "reported": paths, "finder_selected": observed]
     }
 }
 

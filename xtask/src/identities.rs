@@ -39,6 +39,11 @@ const READERS: &[(&str, usize, &str)] = &[
         1,
         "left out where it does not last",
     ),
+    (
+        "archive/retained.rs",
+        2,
+        "macOS only, a new file number prevents selection",
+    ),
     ("archive/source/named.rs", 1, "a name and the open file"),
     ("archive/source/sidecar.rs", 2, "stamp::FileKey"),
     (

@@ -93,6 +93,19 @@ pub(super) fn counts_lines(report: &ExtractionReport) -> Vec<String> {
 pub(super) fn failure_lines(report: &ExtractionReport) -> Vec<String> {
     let mut lines = Vec::new();
     if let Some(incomplete) = &report.incomplete {
+        #[cfg(target_os = "macos")]
+        if incomplete.replacing {
+            lines.push(format!(
+                "Replacement stopped for {}. ArcForge left the existing file in place.",
+                escape_display(&incomplete.path)
+            ));
+            lines.push(format!(
+                "{} bytes written to a temporary copy",
+                incomplete.bytes_written
+            ));
+            lines.extend(report.error.as_ref().map(native_path::archive_error));
+            return lines;
+        }
         lines.push(format!(
             "Incomplete file: {}",
             escape_display(&incomplete.path)

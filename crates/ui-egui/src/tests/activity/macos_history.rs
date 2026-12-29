@@ -5,6 +5,318 @@ use crate::forms::FormWindow;
 use crate::tests::temporary_copies::script_alerts;
 use arcforge_form::{Control, FormEvent};
 
+struct Finder(std::sync::mpsc::Sender<Vec<PathBuf>>);
+
+impl crate::Desktop for Finder {
+    fn reveal(&self, path: &std::path::Path) -> Result<(), String> {
+        self.reveal_files(&[path.to_owned()])
+    }
+
+    fn reveal_files(&self, paths: &[PathBuf]) -> Result<(), String> {
+        self.0.send(paths.to_vec()).unwrap();
+        Ok(())
+    }
+
+    fn system(&self) -> String {
+        "Test".into()
+    }
+
+    fn trash(&self, _: Option<raw_window_handle::RawWindowHandle>) -> crate::TrashFile {
+        Box::new(|_| panic!("the report cannot move files"))
+    }
+}
+
+fn finder_selection(workspace: &mut ArchiveWorkspace, context: &egui::Context) -> Vec<PathBuf> {
+    let (send, receive) = std::sync::mpsc::channel();
+    workspace.set_desktop(Arc::new(Finder(send)));
+    workspace.open_activity(None);
+    let event = button(workspace, context, "Show in Finder");
+    workspace.apply_form_event(FormWindow::Activity, event, context);
+    receive
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap()
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum LastWrite {
+    Complete,
+    Partial,
+    Replace,
+}
+
+fn check_extracted_files(last: LastWrite) {
+    use arcforge_core::archive::ConflictChoice;
+    let fixture = Fixture::new(b"unused.txt");
+    let settings = fixture.directory.join("settings.json");
+    let third = vec![b'x'; 1024 * 1024];
+    let source = stored_zip_entries(&[
+        (b"Lake.txt", b"first"),
+        (b"Blue.txt", b"second"),
+        (b"Light.txt", &third),
+    ]);
+    fs::write(&fixture.path, &source).unwrap();
+    let folder = fixture.directory.join("Projects");
+    fs::create_dir(&folder).unwrap();
+    let light = folder.join("Light.txt");
+    if last == LastWrite::Replace {
+        fs::write(&light, b"prior").unwrap();
+    } else {
+        fs::write(folder.join("Lake.txt"), b"prior").unwrap();
+    }
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.load_settings(settings.clone(), &context);
+    let jobs = hold_jobs(&mut workspace);
+    workspace.review_extraction_parent(ExtractionScope::All, folder.clone(), false);
+    workspace.extraction.placement = Placement::ExistingDirectory;
+    workspace.extraction_defaults.files = if last == LastWrite::Replace {
+        ConflictChoice::Replace
+    } else {
+        ConflictChoice::KeepBoth
+    };
+    start_default_extraction(&mut workspace, &context);
+    let request = jobs.try_recv().expect("the extraction was submitted");
+    let stop = request.cancel.clone();
+    let progress: crate::jobs::ReportProgress = Arc::new(move |step| {
+        if last != LastWrite::Complete
+            && matches!(step, crate::jobs::JobProgress::Extraction(step)
+                if step.completed_entries == 2 && step.bytes_written > 11)
+        {
+            stop.cancel();
+        }
+    });
+    let result = crate::jobs::execute(&request, &progress);
+    let Ok(Completed::Extraction(report)) = &result else {
+        panic!("no report");
+    };
+    let mut expected = vec![folder.join("Lake.txt"), folder.join("Blue.txt")];
+    if last != LastWrite::Replace {
+        assert_eq!(fs::read(&expected[0]).unwrap(), b"prior");
+        expected[0] = folder.join("Lake 2.txt");
+        expected.push(light.clone());
+    }
+    assert_eq!(fs::read(&expected[0]).unwrap(), b"first");
+    assert_eq!(fs::read(&expected[1]).unwrap(), b"second");
+    if last == LastWrite::Complete {
+        assert_eq!(report.status, ExtractionStatus::Completed);
+        assert_eq!(fs::read(&light).unwrap(), third);
+    } else {
+        assert_eq!(report.status, ExtractionStatus::Cancelled);
+        let incomplete = report.incomplete.as_ref().unwrap();
+        assert!(incomplete.bytes_written > 0 && incomplete.bytes_written < third.len() as u64);
+        assert_eq!(incomplete.replacing, last == LastWrite::Replace);
+        if incomplete.replacing {
+            assert_eq!(fs::read(&light).unwrap(), b"prior");
+            assert_eq!(fs::read_dir(&folder).unwrap().count(), 3);
+        } else {
+            assert_eq!(
+                fs::metadata(&light).unwrap().len(),
+                incomplete.bytes_written
+            );
+        }
+    }
+    jobs.send(Reply {
+        ticket: request.ticket,
+        result,
+    });
+    finish_job(&mut workspace);
+    workspace.poll();
+    let entries = logged(&workspace);
+    let entry = &entries[0];
+    if last == LastWrite::Replace {
+        assert!(
+            entry.report.contains("Replacement stopped"),
+            "{}",
+            entry.report
+        );
+        assert!(!entry.report.contains("Incomplete file: Light.txt"));
+    } else if last == LastWrite::Partial {
+        assert!(entry.report.contains("Incomplete file: Light.txt"));
+    }
+    assert_eq!(finder_selection(&mut workspace, &context), expected);
+    assert!(entry.report.contains("Blue.txt"));
+    drop(workspace);
+    let mut again = ArchiveWorkspace::default();
+    again.load_settings(settings, &context);
+    poll_log(&mut again, 1);
+    assert_eq!(finder_selection(&mut again, &context), expected);
+    // Neither a link to the same directory nor a new owner at one name
+    // authorizes Finder to show a different set, even after a restart.
+    let moved = folder.with_file_name("Moved");
+    fs::rename(&folder, &moved).unwrap();
+    std::os::unix::fs::symlink(&moved, &folder).unwrap();
+    let selection = logged(&again)[0].retained.clone().unwrap();
+    assert!(selection.files(&folder).is_none());
+    fs::remove_file(&folder).unwrap();
+    fs::rename(&moved, &folder).unwrap();
+    fs::rename(&expected[1], folder.join("Earlier.txt")).unwrap();
+    fs::write(&expected[1], b"second").unwrap();
+    let (send, receive) = std::sync::mpsc::channel();
+    again.set_desktop(Arc::new(Finder(send)));
+    let event = button(&mut again, &context, "Show in Finder");
+    again.apply_form_event(FormWindow::Activity, event, &context);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !again.status.contains("extracted files have changed") {
+        assert!(receive.try_recv().is_err(), "showed a different file");
+        assert!(std::time::Instant::now() < until, "{}", again.status);
+        again.poll_help();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert_eq!(fs::read(&fixture.path).unwrap(), source);
+}
+
+#[test]
+fn finder_selects_completed_outputs_and_the_partial_new_file() {
+    check_extracted_files(LastWrite::Partial);
+}
+
+#[test]
+fn a_removed_bad_member_does_not_cost_an_entire_finder_selection() {
+    let fixture = Fixture::new(b"unused.txt");
+    let names = (0..500)
+        .map(|i| format!("entry-{i:03}.txt"))
+        .collect::<Vec<_>>();
+    let mut files = names
+        .iter()
+        .map(|name| (name.as_bytes(), b"ok".as_slice()))
+        .collect::<Vec<_>>();
+    files.push((b"last.txt", b"damaged"));
+    let mut source = stored_zip_entries(&files);
+    let start = source
+        .windows(7)
+        .position(|bytes| bytes == b"damaged")
+        .unwrap();
+    source[start] ^= 1;
+    fs::write(&fixture.path, source).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.review_extraction_parent(ExtractionScope::All, fixture.directory.clone(), false);
+    workspace.extraction.placement = Placement::NewDirectory;
+    start_default_extraction(&mut workspace, &context);
+    finish_job(&mut workspace);
+    let ExtractionState::Finished(Ok(report)) = &workspace.extraction.state else {
+        panic!("no result: {}", workspace.status);
+    };
+    assert_eq!(report.files_written, 500);
+    assert_eq!(report.unread(), 1);
+    assert!(report.incomplete.is_none());
+    let selected = finder_selection(&mut workspace, &context);
+    assert_eq!(selected.len(), 500);
+    for (path, name) in selected.iter().zip(names) {
+        assert_eq!(path.file_name().unwrap(), name.as_str());
+    }
+}
+
+#[test]
+fn a_bad_checksum_and_a_deliberate_skip_leave_different_records() {
+    use arcforge_core::archive::ConflictChoice;
+    let fixture = Fixture::new(b"unused.txt");
+    let mut source = stored_zip_entries(&[
+        (b"Lake.txt", b"first"),
+        (b"Skip.txt", b"second"),
+        (b"Light.txt", b"damaged"),
+        (b"Blue.txt", b"fourth"),
+    ]);
+    let start = source
+        .windows(7)
+        .position(|bytes| bytes == b"damaged")
+        .unwrap();
+    source[start] ^= 1;
+    fs::write(&fixture.path, &source).unwrap();
+    let folder = fixture.directory.join("Projects");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("Skip.txt"), b"previous").unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.review_extraction_parent(ExtractionScope::All, folder.clone(), false);
+    workspace.extraction.placement = Placement::ExistingDirectory;
+    workspace.extraction_defaults.files = ConflictChoice::Skip;
+    start_default_extraction(&mut workspace, &context);
+    finish_job(&mut workspace);
+    let ExtractionState::Finished(Ok(report)) = &workspace.extraction.state else {
+        panic!("no result: {}", workspace.status);
+    };
+    assert_eq!(
+        crate::extraction_report::heading(report),
+        "Some files were not extracted"
+    );
+    assert_eq!(report.unread(), 1);
+    assert_eq!(report.left_out(), 1);
+    let entries = logged(&workspace);
+    assert_eq!(entries.len(), 1);
+    let entry = &entries[0];
+    assert_eq!(entry.outcome, ActivityOutcome::Warnings);
+    assert!(
+        entry.report.contains("Skip.txt (chosen)"),
+        "{}",
+        entry.report
+    );
+    assert!(
+        entry.report.contains("Light.txt (the data is damaged)"),
+        "{}",
+        entry.report
+    );
+    assert!(
+        entry.warnings.iter().any(|line| line.contains("Light.txt")),
+        "{:?}",
+        entry.warnings
+    );
+    let kept = [folder.join("Lake.txt"), folder.join("Blue.txt")];
+    assert_eq!(finder_selection(&mut workspace, &context), kept);
+    assert_eq!(fs::read(&fixture.path).unwrap(), source);
+    assert_eq!(fs::read(&kept[0]).unwrap(), b"first");
+    assert_eq!(fs::read(&kept[1]).unwrap(), b"fourth");
+    assert_eq!(fs::read(folder.join("Skip.txt")).unwrap(), b"previous");
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 3);
+}
+
+#[test]
+fn finder_selects_the_written_names_after_keep_both() {
+    check_extracted_files(LastWrite::Complete);
+}
+
+#[test]
+fn finder_does_not_adopt_a_substitute_during_the_next_write() {
+    let fixture = Fixture::new(b"unused.txt");
+    let second = vec![b'x'; 256 * 1024];
+    let source = stored_zip_entries(&[(b"a.txt", b"mine"), (b"b.txt", &second)]);
+    fs::write(&fixture.path, &source).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let jobs = hold_jobs(&mut workspace);
+    workspace.review_extraction_parent(ExtractionScope::All, fixture.directory.clone(), false);
+    workspace.extraction.placement = Placement::NewDirectory;
+    workspace.extraction.name_input = "out".into();
+    workspace.extraction.destination = fixture.directory.join("out");
+    start_default_extraction(&mut workspace, &context);
+    let request = jobs.try_recv().unwrap();
+    let folder = fixture.directory.join("out");
+    let first = folder.join("a.txt");
+    let saved = folder.join("mine.txt");
+    let progress: crate::jobs::ReportProgress = Arc::new(move |step| {
+        if matches!(step, crate::jobs::JobProgress::Extraction(step) if step.completed_entries == 1)
+            && first.is_file()
+            && !saved.exists()
+        {
+            fs::rename(&first, &saved).unwrap();
+            fs::write(&first, b"else").unwrap();
+        }
+    });
+    let result = crate::jobs::execute(&request, &progress);
+    let Ok(Completed::Extraction(report)) = &result else {
+        panic!("no result");
+    };
+    assert_eq!(fs::read(folder.join("mine.txt")).unwrap(), b"mine");
+    assert_eq!(fs::read(folder.join("a.txt")).unwrap(), b"else");
+    assert_eq!(fs::read(folder.join("b.txt")).unwrap(), second);
+    assert!(report.retained.as_ref().unwrap().files(&folder).is_none());
+}
+
+#[test]
+fn finder_omits_the_original_after_an_interrupted_replacement() {
+    check_extracted_files(LastWrite::Replace);
+}
+
 fn button(workspace: &mut ArchiveWorkspace, context: &egui::Context, name: &str) -> FormEvent {
     let form = workspace.form(FormWindow::Activity, context).unwrap();
     let row = &form.pages[0].rows[0];
@@ -131,6 +443,7 @@ fn previous(path: &std::path::Path, summary: &str, kind: ActivityKind) -> Activi
         outcome: ActivityOutcome::Completed,
         source: Some(path.to_owned()),
         destination: None,
+        retained: None,
         started: 1,
         finished: 2,
         summary: summary.into(),

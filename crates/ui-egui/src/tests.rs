@@ -6460,6 +6460,8 @@ pub(crate) fn extraction_report(status: ExtractionStatus) -> ExtractionReport {
         relative_paths: 0,
         relative_links: 0,
         outputs: Vec::new(),
+        #[cfg(target_os = "macos")]
+        retained: None,
         skipped: Vec::new(),
         damage: None,
         archive_damage: None,

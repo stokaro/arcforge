@@ -118,6 +118,18 @@ keeps them secret. A thread of its own appends it to `activity.jsonl` beside
 is bounded by the number of entries the user keeps; a damaged file is renamed
 and its readable entries are kept.
 
+On Mac the extraction worker records each regular file's relative name,
+volume and file number from the open handle. A new file counts even if
+the transfer stops halfway. A staged copy counts only after publication.
+The optional `extracted` list in the local log uses the same limit of
+500 names as the report, with at most 64 KiB of name bytes in total.
+When a limit is exceeded the whole selection is omitted. Encrypted names
+and archives inside encrypted parents never supply this list. File numbers
+stay out of copied text and CLI reports. The Finder worker checks each
+relative component and every file identity before requesting a selection.
+This is a best-effort check at the time of the request. The filesystem
+can change again before Finder displays the files.
+
 A change of the settings reads `settings.json`, changes it and replaces it
 under a lock of its own (`settings.lock`), so changes that two processes make
 at the same moment are both kept.

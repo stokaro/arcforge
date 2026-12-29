@@ -281,10 +281,14 @@ impl ArchiveWorkspace {
         }
         // Only what is there now can be shown: a failed or stopped
         // operation may have produced nothing.
+        #[cfg(not(target_os = "macos"))]
         let reveals = self.help.desktop.is_some()
             && entry
                 .and_then(|entry| revealed(entry))
                 .is_some_and(|path| path.symlink_metadata().is_ok());
+        #[cfg(target_os = "macos")]
+        let reveals = self.help.desktop.is_some()
+            && entry.is_some_and(|entry| entry.destination.is_some() || entry.source.is_some());
         let stops = selected_job
             .is_some_and(|job| !matches!(job.state, JobState::Cancelling | JobState::Finished(_)));
         let any = !self.activity.entries().is_empty();
@@ -401,9 +405,16 @@ impl ArchiveWorkspace {
                         context.copy_text(log.join("\n"));
                     }
                     button::REVEAL => {
-                        let path = entry.as_deref().and_then(revealed).map(Path::to_owned);
-                        if let Some(path) = path {
-                            self.reveal_path(path, "The output", context);
+                        #[cfg(target_os = "macos")]
+                        if let Some(entry) = entry {
+                            self.show_activity_output(entry, context);
+                        }
+                        #[cfg(not(target_os = "macos"))]
+                        {
+                            let path = entry.as_deref().and_then(revealed).map(Path::to_owned);
+                            if let Some(path) = path {
+                                self.reveal_path(path, "The output", context);
+                            }
                         }
                     }
                     button::CLEAR if self.clear_log.is_none() => {
@@ -417,6 +428,48 @@ impl ArchiveWorkspace {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Resolve the selected report on the worker, including on slow or
+    /// disconnected volumes. Never switch to the archive for a stale selection.
+    #[cfg(target_os = "macos")]
+    fn show_activity_output(
+        &mut self,
+        entry: std::sync::Arc<ActivityEntry>,
+        context: &egui::Context,
+    ) {
+        let Some(desktop) = self.help.desktop.clone() else {
+            return;
+        };
+        let sender = self.help.sender.clone();
+        let context = context.clone();
+        let spawned = std::thread::Builder::new()
+            .name("arcforge-show-activity".into())
+            .spawn(move || {
+                let result = if entry.kind == ActivityKind::Extract
+                    && let Some(outputs) = &entry.retained
+                {
+                    entry
+                        .destination
+                        .as_deref()
+                        .and_then(|folder| outputs.files(folder))
+                        .ok_or_else(|| {
+                            "The extracted files have changed or are unavailable.".to_owned()
+                        })
+                        .and_then(|files| desktop.reveal_files(&files))
+                } else {
+                    revealed(&entry)
+                        .ok_or_else(|| "The file is unavailable.".to_owned())
+                        .and_then(|path| desktop.reveal(path))
+                };
+                if let Err(error) = result {
+                    let _ = sender.send(format!("The output could not be shown: {error}"));
+                    context.request_repaint();
+                }
+            });
+        if let Err(error) = spawned {
+            self.status = format!("The output could not be shown: {error}");
         }
     }
 

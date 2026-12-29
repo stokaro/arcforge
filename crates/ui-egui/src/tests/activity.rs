@@ -145,6 +145,8 @@ fn the_log_names_the_operations_as_the_menus_of_the_platform_do() {
         let entry = ActivityEntry {
             kind,
             outcome: ActivityOutcome::Completed,
+            #[cfg(target_os = "macos")]
+            retained: None,
             source: None,
             destination: None,
             started: 1,
@@ -386,6 +388,8 @@ fn the_log_has_no_password_and_no_secret_file_name() {
     finish_job(&mut workspace);
     let entries = logged(&workspace);
     assert_eq!(entries.len(), 2);
+    #[cfg(target_os = "macos")]
+    assert!(entries.iter().all(|entry| entry.retained.is_none()));
     let mut text: Vec<String> = entries
         .iter()
         .map(|entry| entry.text("now", native_path::display))
@@ -530,6 +534,8 @@ fn a_log_for_the_session_only_is_not_read_and_a_kept_one_gets_its_entries() {
         started: 1,
         finished: 2,
         summary: "From another window".into(),
+        #[cfg(target_os = "macos")]
+        retained: None,
         warnings: Vec::new(),
         report: String::new(),
     };
@@ -590,6 +596,8 @@ fn the_log_keeps_only_as_much_as_settings_say_and_clearing_keeps_the_files() {
         started: number,
         finished: number,
         summary: format!("Extraction {number}"),
+        #[cfg(target_os = "macos")]
+        retained: None,
         warnings: Vec::new(),
         report: String::new(),
     };

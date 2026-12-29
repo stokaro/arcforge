@@ -114,6 +114,15 @@ class WorkspaceTest(unittest.TestCase):
                                  ("First light", "First light 2")]:
                 (target / f"{result}.png").write_bytes(archive.read(f"Illustrations/{name}.png"))
         workspace.check_projects(self.root, "completed")
+        # A Finder window may write its own view preferences.
+        metadata = target / ".DS_Store"
+        metadata.write_bytes(b"view settings")
+        workspace.check_projects(self.root, "completed")
+        metadata.unlink()
+        metadata.symlink_to(target / "Blue hour.png")
+        with self.assertRaises(ValueError):
+            workspace.check_projects(self.root, "completed")
+        metadata.unlink()
         extra = target / "unexpected.txt"
         extra.touch()
         with self.assertRaises(ValueError):

@@ -43,6 +43,8 @@ pub(super) struct Running {
     /// archive itself, an entry of another, is hidden too.
     secret_names: bool,
     secret_title: bool,
+    #[cfg(target_os = "macos")]
+    preview_only: bool,
 }
 
 /// An entry that still lacks its sentence, which is the status line the
@@ -67,6 +69,19 @@ impl Running {
     pub(super) fn new(ticket: Ticket, task: &Task) -> Option<Self> {
         let (kind, document, source, destination) = match task {
             Task::Extract {
+                document,
+                destination,
+                ..
+            } => (
+                ActivityKind::Extract,
+                Some(document),
+                None,
+                Some(destination.clone()),
+            ),
+            // A solid decoder can continue directly from Show All to
+            // extraction without starting another job.
+            #[cfg(target_os = "macos")]
+            Task::PreviewExtraction {
                 document,
                 destination,
                 ..
@@ -161,6 +176,8 @@ impl Running {
             started: activity::now(),
             secret_names: secret_title || hides_names,
             secret_title,
+            #[cfg(target_os = "macos")]
+            preview_only: matches!(task, Task::PreviewExtraction { .. }),
             document: document.cloned(),
         })
     }
@@ -168,6 +185,10 @@ impl Running {
     /// What the job's result says. `None` when the operation is not over:
     /// the window asks for something and starts it again.
     fn finish(self, result: &Result<Completed, ArchiveError>) -> Option<Finished> {
+        #[cfg(target_os = "macos")]
+        if self.preview_only && !matches!(result, Ok(Completed::Extraction(_))) {
+            return None;
+        }
         let mut warnings = Vec::new();
         let mut written = None;
         let (mut outcome, mut report) = match result {
@@ -339,6 +360,13 @@ impl Running {
         Some(Finished {
             entry: ActivityEntry {
                 kind: self.kind,
+                #[cfg(target_os = "macos")]
+                retained: match result {
+                    Ok(Completed::Extraction(report)) if !self.secret_names => {
+                        report.retained.clone()
+                    }
+                    _ => None,
+                },
                 outcome,
                 source: self.source,
                 destination: if self.kind == ActivityKind::Convert {
@@ -432,6 +460,15 @@ fn extraction_lines(report: &ExtractionReport, secret_names: bool) -> Vec<String
         return lines;
     }
     lines.extend(extraction_report::failure_lines(report));
+    #[cfg(target_os = "macos")]
+    if let Some(files) = &report.retained {
+        for path in files
+            .names()
+            .take(usize::try_from(report.files_written).unwrap_or(MAX_PATHS))
+        {
+            lines.push(format!("Extracted {}", escape_display(path)));
+        }
+    }
     bounded(&mut lines, report.replaced.iter(), |output| {
         format!("Replaced: {}", escape_display(&output.path))
     });
@@ -677,6 +714,8 @@ impl ActivityLog {
             secret_status: running.secret_title,
             entry: ActivityEntry {
                 kind: running.kind,
+                #[cfg(target_os = "macos")]
+                retained: None,
                 outcome: ActivityOutcome::Failed,
                 source: running.source,
                 destination: running.destination,

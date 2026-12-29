@@ -148,6 +148,9 @@ def check_projects(root, state):
     actual = set()
     for path in projects.rglob("*"):
         name = path.relative_to(projects).as_posix()
+        if (state == "completed" and name in (".DS_Store", "Illustrations/.DS_Store")
+                and not path.is_symlink() and path.is_file()):
+            continue
         actual.add(name)
         if path.is_symlink() or name not in expected:
             raise ValueError(f"Unexpected output {name}")

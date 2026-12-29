@@ -8143,6 +8143,10 @@ impl ArchiveWorkspace {
         let options = ExtractionOptions {
             #[cfg(target_os = "macos")]
             list_outputs: self.extraction.show_all,
+            // A held decoder resumes with these same options after the
+            // review, including when another document is in front.
+            #[cfg(target_os = "macos")]
+            remember_files: !document.hide_progress_names,
             leave_out_download_mark: choices
                 .and_then(|values| values.leave_out_download_mark)
                 .unwrap_or(self.leave_out_download_mark),

@@ -1113,6 +1113,16 @@ the problem and lets you try again.
 If ArcForge could not read Settings, clearing affects only this session.
 The confirmation says that saved history will stay on disk.
 
+On Mac, **Show in Finder** for an extraction selects the files ArcForge
+wrote, including a partial new file. If you stopped a replacement, the
+original stays out of that selection. Activity reports the bytes written
+to the temporary copy and any problem removing it. If files are missing
+or have been replaced, ArcForge warns you instead of showing the new
+owners of their names. Older reports, private names, folders without
+regular files and large selections fall back to the destination when
+available. Activity keeps up to 500 regular filenames per extraction
+with a combined limit of 64 KiB.
+
 **Advanced > Keep the activity log** chooses how much stays for the next start: nothing, the last 100 operations or the last 1,000. The log is `activity.jsonl` beside `settings.json`. A damaged file is renamed to `activity.damaged-1.jsonl`, and a new log starts with the operations that can still be read. **Clear Log…** asks first and removes the log with the damaged files that were set aside, never archives or output. The choice to keep nothing removes them too. ArcForge keeps no log on disk while it cannot read `settings.json`.
 
 ### Find a command

@@ -147,6 +147,9 @@ pub struct ActivityEntry {
     pub source: Option<PathBuf>,
     /// What was written: a folder, an archive or a listing.
     pub destination: Option<PathBuf>,
+    /// Physical names of a bounded extraction selection, for Finder only.
+    #[cfg(target_os = "macos")]
+    pub retained: Option<crate::archive::RetainedOutputs>,
     /// Milliseconds since 1970, in UTC.
     pub started: u64,
     pub finished: u64,
@@ -239,6 +242,12 @@ impl ActivityEntry {
         values.insert("started".into(), self.started.into());
         values.insert("finished".into(), self.finished.into());
         values.insert("summary".into(), self.summary.as_str().into());
+        #[cfg(target_os = "macos")]
+        if self.kind == ActivityKind::Extract
+            && let Some(outputs) = self.retained.as_ref().and_then(|set| set.saved())
+        {
+            values.insert("extracted".into(), outputs);
+        }
         if !self.warnings.is_empty() {
             values.insert("warnings".into(), self.warnings.clone().into());
         }
@@ -265,6 +274,10 @@ impl ActivityEntry {
             },
             source: values.get("source").and_then(decode_native_path),
             destination: values.get("destination").and_then(decode_native_path),
+            #[cfg(target_os = "macos")]
+            retained: values
+                .get("extracted")
+                .and_then(crate::archive::RetainedOutputs::from_log),
             started: values.get("started")?.as_u64()?,
             finished: values.get("finished")?.as_u64()?,
             summary: text("summary")?.to_owned(),
@@ -663,6 +676,8 @@ mod tests {
             outcome: ActivityOutcome::Completed,
             source: Some(PathBuf::from("/archives/Trip Photos.zip")),
             destination: Some(PathBuf::from("/out")),
+            #[cfg(target_os = "macos")]
+            retained: None,
             started: number,
             finished: number + 1500,
             summary: format!("Extracted {number} files"),

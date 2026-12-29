@@ -287,6 +287,18 @@ the native windows, motion preference and keyboard in both appearances.
   outcomes leave the old files intact. For E06 and E08 they request
   Stop after the last write but before the UI receives the reply. The
   result must say Completed and match all three files byte for byte.
+- E07–E09 use [Activity on Mac](../../crates/ui-egui/src/tests/activity/macos_history.rs)
+  to stop during the third file, both for a new file and for a replacement.
+  Compare the retained bytes, the names requested from Finder and the
+  report after restarting. Change an earlier output while the next file
+  is being written and change its identity again after restart. A checksum
+  failure and a deliberate skip must have different reasons. The
+  [post-action cases](../../crates/core/src/archive/post_action/tests/extraction.rs)
+  check that an incomplete extraction cannot move the source. A solid
+  RAR that resumes inside the review job must leave one report, without
+  claiming an existing folder as a new file. The packaged E08 replay
+  compares the copied report with Finder's actual selection of three
+  images, then returns to Activity and verifies the report again.
 - E01–E05 use the [job meter](../../crates/ui-egui/src/extraction_progress.rs)
   and [Activity tests](../../crates/ui-egui/src/tests/activity.rs). Sample
   a steady transfer every half second with known, unknown and solid totals.
