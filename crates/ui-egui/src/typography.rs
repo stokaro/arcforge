@@ -63,14 +63,34 @@ struct SystemFace {
 /// Read the bounded platform candidates once, before starting the UI event loop.
 /// Missing or unusable system fonts leave the licensed embedded pair in place.
 pub fn prepare() {
+    prepare_with_text_size(100);
+}
+
+/// Load the user's text preference once at desktop startup. Monitor DPI
+/// and the application's zoom remain independent inputs to egui.
+pub fn prepare_with_text_size(percent: u32) {
     PREPARED.get_or_init(|| {
         let pair = system_pair();
         let monospace = system_monospace();
+        let selection = describe_selection(pair.as_ref(), monospace.as_ref());
+        let mut definitions = definitions(pair, monospace);
+        scale_text(&mut definitions, percent);
         PreparedFonts {
-            selection: describe_selection(pair.as_ref(), monospace.as_ref()),
-            definitions: definitions(pair, monospace),
+            selection,
+            definitions,
         }
     });
+}
+
+fn scale_text(fonts: &mut FontDefinitions, percent: u32) {
+    // Windows offers 100–225 percent. Ignore a corrupt value. FontTweak
+    // changes advances and line metrics as well as glyphs, including those
+    // of fallback and monospace faces used outside the standard text styles.
+    if (101..=225).contains(&percent) {
+        for face in fonts.font_data.values_mut() {
+            Arc::make_mut(face).tweak.scale *= percent as f32 / 100.0;
+        }
+    }
 }
 
 /// Apply the prepared fonts without doing filesystem I/O inside a UI frame.
@@ -631,6 +651,28 @@ mod tests {
                 .iter()
                 .any(|(tag, value)| tag == b"wght" && *value == 590.0)
         );
+    }
+
+    #[test]
+    fn windows_text_size_scales_every_face_including_fallbacks() {
+        let baseline = definitions(None, None);
+        for (setting, expected) in [
+            (0, 1.0),
+            (100, 1.0),
+            (150, 1.5),
+            (225, 2.25),
+            (u32::MAX, 1.0),
+        ] {
+            let mut scaled = baseline.clone();
+            scale_text(&mut scaled, setting);
+            for (name, face) in &scaled.font_data {
+                assert_eq!(
+                    face.tweak.scale,
+                    baseline.font_data[name].tweak.scale * expected,
+                    "font {name} at {setting}%"
+                );
+            }
+        }
     }
 
     #[test]

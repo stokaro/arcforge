@@ -245,6 +245,10 @@ and COM interfaces on the same thread.
   a selection notification. Escape restores the committed choice. Keep the requested
   samples visible while the worker is writing. No sample represents a mixed
   or unavailable installation.
+- At startup, before the event loop, `windows/contrast.rs` reads the current
+  user's Accessibility TextScaleFactor with `RegGetValueW`. Only a DWORD is
+  accepted. Missing and out-of-range values leave text at its default size.
+  The font settings apply to a new process. Monitor changes do not compound them.
 - File Explorer icon styles run on a worker. The private
   `windows/archive_icons.rs` adapter uses `RegOpenKeyExW`, `RegGetValueW`
   and `RegSetValueExW` on existing current-user ArcForge classes. Each

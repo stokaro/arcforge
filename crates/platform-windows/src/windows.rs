@@ -37,7 +37,7 @@ mod title_bar;
 #[cfg(feature = "winui")]
 pub mod winui;
 
-pub use contrast::system_contrast_colors;
+pub use contrast::{system_contrast_colors, system_text_size_percent};
 pub use extraction_conflicts::{
     ExtractionConflictChange, ExtractionConflictChoice, ExtractionConflictEvent,
     ExtractionConflictExit, ExtractionConflictForm, ExtractionConflictRow,

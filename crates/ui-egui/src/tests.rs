@@ -8813,6 +8813,36 @@ fn windows_f10_after_a_native_row_menu_does_not_depend_on_receiving_its_key_up()
 }
 
 #[test]
+fn windows_text_size_moves_a_tall_search_field_below_the_caption() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace::new(None);
+    workspace.windows_workspace = true;
+    workspace.set_native_context_menus(true);
+    let draw = |workspace: &mut ArchiveWorkspace| {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1024., 720.),
+            )),
+            ..Default::default()
+        };
+        let mut output = context.run_ui(input, |ui| {
+            workspace.show_windows_title_bar(ui, 32., 144.);
+        });
+        output.textures_delta.clear();
+        workspace.caption_search
+    };
+    assert!(draw(&mut workspace).is_some());
+    context.all_styles_mut(|s| {
+        s.text_styles
+            .insert(egui::TextStyle::Body, typography::regular(30.));
+    });
+    assert!(draw(&mut workspace).is_none());
+    assert_eq!(context.zoom_factor(), 1.);
+}
+
+#[test]
 fn windows_title_band_keeps_the_menu_title_and_caption_area_separate() {
     let new_archive = crate::new_archive::platform_case("New Archive…");
     let context = egui::Context::default();

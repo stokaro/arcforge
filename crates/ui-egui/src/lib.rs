@@ -10299,10 +10299,17 @@ impl ArchiveWorkspace {
                         tree.max_rect().intersect(tree.clip_rect()),
                     );
                 }
+                let sidebar_row = if self.windows_workspace {
+                    METRICS
+                        .sidebar_row
+                        .max(tree.text_style_height(&egui::TextStyle::Body) + 6.0)
+                } else {
+                    METRICS.sidebar_row
+                };
                 side_pane::show_files_rows(
                     scroll,
                     &mut tree,
-                    METRICS.sidebar_row,
+                    sidebar_row,
                     self.favorites_rows.len(),
                     native_titlebar,
                     |ui, range, input_clip, scroll_edge| {
@@ -10337,11 +10344,11 @@ impl ArchiveWorkspace {
                             // Rows are virtualized, so the keyboard's item may
                             // not be laid out; its place follows from its index.
                             let top = ui.cursor().top()
-                                + (cursor as f32 - range.start as f32) * METRICS.sidebar_row;
+                                + (cursor as f32 - range.start as f32) * sidebar_row;
                             ui.scroll_to_rect(
                                 egui::Rect::from_min_size(
                                     egui::pos2(ui.cursor().left(), top),
-                                    egui::vec2(1.0, METRICS.sidebar_row),
+                                    egui::vec2(1.0, sidebar_row),
                                 ),
                                 None,
                             );
@@ -10353,8 +10360,8 @@ impl ArchiveWorkspace {
                         for index in range {
                             let row = &self.favorites_rows[index];
                             if matches!(row.kind, FavoritesRowKind::LoadMore) {
-                                let (_, rect) = ui
-                                    .allocate_space(egui::vec2(content_width, METRICS.sidebar_row));
+                                let (_, rect) =
+                                    ui.allocate_space(egui::vec2(content_width, sidebar_row));
                                 if (scroll_edge.is_none() || rect.bottom() > input_clip.top())
                                     && load_more.is_none()
                                     && self
@@ -10367,7 +10374,7 @@ impl ArchiveWorkspace {
                                 continue;
                             }
                             let (_, rect) =
-                                ui.allocate_space(egui::vec2(content_width, METRICS.sidebar_row));
+                                ui.allocate_space(egui::vec2(content_width, sidebar_row));
                             let edge = scroll_edge
                                 .as_ref()
                                 .filter(|edge| rect.top() < edge.end && rect.bottom() > edge.start);
@@ -10990,9 +10997,17 @@ impl ArchiveWorkspace {
         }
     }
 
+    fn archive_line_height(&self, ui: &egui::Ui) -> f32 {
+        if self.windows_workspace {
+            (ui.text_style_height(&egui::TextStyle::Body) + 6.0).max(27.0)
+        } else {
+            27.0
+        }
+    }
+
     fn navigation_bar(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
         const ACTION_DIVIDER_WIDTH: f32 = 6.0;
-        const ROW_HEIGHT: f32 = 27.0;
+        let row_height = self.archive_line_height(ui);
         // Two history buttons, the root and folder ellipses, and their gaps.
         const MINIMUM_BREADCRUMB_WIDTH: f32 = 122.0;
         let view = entry_views::caption(self.view_mode);
@@ -11013,17 +11028,17 @@ impl ArchiveWorkspace {
             // Both panes can leave very little width at the smallest window
             // size. Keep the root target usable by giving it its own line.
             ui.horizontal(|ui| {
-                ui.set_height(ROW_HEIGHT);
+                ui.set_height(row_height);
                 self.navigation_breadcrumbs(ui, document);
             });
         }
         let show_all = ui
             .horizontal(|ui| {
                 if !separate_rows {
-                    ui.set_height(ROW_HEIGHT);
+                    ui.set_height(row_height);
                     // Reserve the trailing controls' width while laying out
                     // the navigation first for left-to-right Tab order.
-                    let (_, bounds) = ui.allocate_space(egui::vec2(breadcrumb_width, ROW_HEIGHT));
+                    let (_, bounds) = ui.allocate_space(egui::vec2(breadcrumb_width, row_height));
                     let mut breadcrumbs = ui.new_child(egui::UiBuilder::new().max_rect(bounds));
                     breadcrumbs.set_clip_rect(ui.clip_rect().intersect(bounds));
                     self.navigation_breadcrumbs(&mut breadcrumbs, document);
@@ -11353,7 +11368,7 @@ impl ArchiveWorkspace {
             && let Some(document) = &document
         {
             egui::Panel::bottom("archive_path")
-                .exact_size(27.0)
+                .exact_size(self.archive_line_height(ui))
                 .show_separator_line(false)
                 .frame(egui::Frame::NONE.fill(content_color(ui)))
                 .show(ui, |ui| {
@@ -11378,7 +11393,7 @@ impl ArchiveWorkspace {
                     return;
                 };
                 let (row_height, icon_size) = if self.large_list_icons {
-                    (36.0, 32.0)
+                    (self.archive_line_height(ui).max(36.0), 32.0)
                 } else if self.windows_workspace {
                     let body = ui.text_style_height(&egui::TextStyle::Body);
                     (
@@ -11493,8 +11508,10 @@ impl ArchiveWorkspace {
                         .max(viewport_width);
                     ui.set_min_width(width);
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    let (header, _) =
-                        ui.allocate_exact_size(egui::vec2(width, 27.0), egui::Sense::hover());
+                    let (header, _) = ui.allocate_exact_size(
+                        egui::vec2(width, self.archive_line_height(ui)),
+                        egui::Sense::hover(),
+                    );
                     ui.painter().rect_filled(header, 0, chrome_color(ui));
                     let mut x = header.left();
                     const RESIZE_HANDLE: f32 = 4.0;

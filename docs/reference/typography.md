@@ -69,7 +69,15 @@ box. [System font provider source](https://github.com/emilk/egui/blob/3c6eb8261c
 ## Sizes and list metrics
 
 egui font sizes are em sizes, as AppKit, Win32 and GTK sizes are, so
-`typography::METRICS` uses each platform's own values unchanged. Native capture
+`typography::METRICS` provides the platform defaults. On Windows, the application
+reads the current user’s Accessibility text percentage at process startup.
+At 101–225% the font definitions multiply the existing scale of each primary,
+monospace and fallback face. The same setting affects measurement and rendering.
+The row metrics, list headers and strip allow room for taller lines. When Search
+outgrows the system caption it moves into the client. The caption label stays
+within the physical height of the Windows buttons. Changing the system text
+setting requires restarting ArcForge. Application zoom and monitor DPI continue
+to be applied independently. Native capture
 metadata records them under `type_metrics`.
 
 | | macOS | Windows | Linux (GNOME) |

@@ -565,7 +565,15 @@ impl ArchiveWorkspace {
         self.caption_search = None;
         let title = self.portable_window_title();
         let scale = height / 32.0;
-        let font = super::typography::regular(12.0 * scale);
+        // The native caption buttons set a fixed physical height. Keep the
+        // title and menu inside it and move a taller search to the client.
+        let mut font = super::typography::regular(12.0 * scale);
+        let line = ui.fonts_mut(|fonts| fonts.row_height(&font));
+        let room = height - 8.0 * scale;
+        if line > room {
+            font.size *= room / line;
+        }
+        let search_fits = ui.text_style_height(&egui::TextStyle::Body) + 10.0 <= height;
         let settings = self.windows_workspace && self.form_window_open(super::FormWindow::Settings);
         let enabled = !settings && !self.inline_filename_review();
         let focused = ui.input(|input| input.focused);
@@ -763,7 +771,11 @@ impl ArchiveWorkspace {
                     );
                     left += side + 8.0 * scale;
                 }
-                if self.windows_workspace && !settings && right - left >= 350.0 * scale {
+                if self.windows_workspace
+                    && !settings
+                    && search_fits
+                    && right - left >= 350.0 * scale
+                {
                     let width = (band.width() * 0.34)
                         .clamp(170.0 * scale, 420.0 * scale)
                         .min(right - left - 140.0 * scale);

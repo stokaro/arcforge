@@ -44,7 +44,7 @@ pub use windows::{
     TitleBar, TitleBarMetrics, VirtualContent, VirtualFile, WindowSpace,
     attach_command_line_console, file_type_icon, open_path, reduce_motion,
     show_extraction_conflicts, show_extraction_form, show_extraction_progress,
-    system_contrast_colors, system_frame_moving, window_space,
+    system_contrast_colors, system_frame_moving, system_text_size_percent, window_space,
 };
 
 /// Text in the path entry when the native dialog closes.

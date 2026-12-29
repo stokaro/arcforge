@@ -30,10 +30,18 @@ impl ArchiveWorkspace {
             return;
         }
         let commands_enabled = !self.inline_filename_review() && !self.drawn_menu_open();
-        let height = if controls { 44.0 } else { 0.0 }
+        let control_height = button_height(ui, 34.0);
+        let height = if controls { control_height + 10.0 } else { 0.0 }
             + side_pane::hairline_width(ui.ctx().pixels_per_point());
         egui::Panel::top("desktop_command_strip")
-            .exact_size(height + if search { 36.0 } else { 0.0 })
+            .exact_size(
+                height
+                    + if search {
+                        button_height(ui, 28.0) + 8.0
+                    } else {
+                        0.0
+                    },
+            )
             .frame(Frame::NONE.fill(chrome_color(ui)))
             .show(ui, |ui| {
                 if self.modal_archive_alert_pending() {
@@ -592,7 +600,10 @@ impl Tool {
                     ui.visuals_mut().selection.stroke = egui::Stroke::NONE;
                 }
                 let button = Button::new("")
-                    .min_size(vec2((content_width + 16.0).ceil().max(34.0), 34.0))
+                    .min_size(vec2(
+                        (content_width + 16.0).ceil().max(34.0),
+                        button_height(ui, 34.0),
+                    ))
                     .corner_radius(5)
                     .frame_when_inactive(selected);
                 // A selected state, even false, makes a screen reader announce
@@ -692,6 +703,10 @@ fn command_divider(ui: &mut Ui) {
     side_pane::paint_vertical_hairline(ui, space.center().x, space.y_range(), false);
 }
 
+fn button_height(ui: &Ui, minimum: f32) -> f32 {
+    minimum.max(ui.text_style_height(&egui::TextStyle::Button) + 8.0)
+}
+
 fn split_width(ui: &Ui, label: &str) -> f32 {
     let font = egui::TextStyle::Button.resolve(ui.style());
     let width = ui
@@ -729,7 +744,7 @@ fn split_extract(
             }
         };
         let button = Button::new("")
-            .min_size(vec2(w, 32.0))
+            .min_size(vec2(w, button_height(ui, 32.0)))
             .corner_radius(corner)
             .fill(fill);
         let response = ui.add_enabled(enabled, button);
