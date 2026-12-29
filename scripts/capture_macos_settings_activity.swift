@@ -4843,10 +4843,15 @@ func captureAppStorePurchases() throws {
     }
     // A pending request also returns to an enabled button. Prove that
     // retrying this exact offer in the same window reaches the store.
-    // Remove the injected error without resetting the account or client.
-    try store("network on")
+    // macOS 15 can return a service error on the next purchase even
+    // after setSimulatedError(nil). The ledger and grants above have
+    // already ruled out a pending request and any purchase. Reset the
+    // fixture now, keeping the same client, window and offer.
+    try store("clear")
+    try store("only")
     try choose("Buy ArcForge Pro")
     try shows("Thank you. You have ArcForge Pro.")
+    try store("only \(pro)")
     try store("current \(pro)")
     try require(!said("You already requested this purchase.") && said("Bought")
                 && button(upgradeButton) != nil && button("Buy ArcForge Pro") == nil,

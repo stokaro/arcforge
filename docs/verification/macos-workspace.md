@@ -141,6 +141,15 @@ the native windows, motion preference and keyboard in both appearances.
   repeats it with a live resize. Only the automatic change should revert.
   Inspect the owner frame before, during and immediately after full
   screen in the keyboard report.
+- F13 and F20–F24 exercise the [creation report](../../crates/ui-egui/src/new_archive/tests/macos_results.rs).
+  Check both parts of a split ZIP after canceling the open, every
+  numbered file in a batch and the outstanding inputs of a stopped
+  batch. Paging must never change the request to Finder. The packaged
+  [batch replay](../../scripts/check_macos_full_integration.sh) uses
+  `--workspace-batch` to create two archives beside two occupied names.
+  Check that Finder selects exactly Rain.txt (1).zip and Route.csv (1).zip
+  and that the original document retains all three selected rows on return.
+  Python verifies the original bytes, ZIP members, checksums and output set.
 - G03–G07, G15 and H01 use a separate temporary directory. The packaged
   app must reject the concurrent change, preserve the staged rename on
   Cancel and reopen a reviewed replacement. Test Archive must verify
@@ -231,8 +240,11 @@ the native windows, motion preference and keyboard in both appearances.
   Two clicks on the same offer in one window must leave a single request.
   The second click explains how to retry. Verify that approval in the open
   window replaces that message and grants the new level. After a canceled
-  purchase, remove only the injected store error and buy Pro again in the
-  same window. Require both the confirmation and the verified grant.
+  purchase, first rule out any grant or pending request in the host.
+  Reset the test store and check its empty ledger. On macOS 15, clearing
+  only the injected error can leave the test store unable to respond.
+  Retry Pro in the same window and process. Require confirmation,
+  exactly one purchase and the verified grant.
   An enabled button alone cannot distinguish a cancellation from a pending
   request. The
   [decline case](../mac-app-store-capabilities.md) has different requirements.
