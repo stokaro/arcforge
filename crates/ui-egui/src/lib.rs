@@ -4282,6 +4282,23 @@ impl ArchiveWorkspace {
             self.desktop_pane_focus_shortcut(ui);
         }
         let archive_receives_navigation = self.archive_receives_navigation(ui.ctx());
+        #[cfg(target_os = "macos")]
+        if self.managed_windows
+            && self.rows.len() == 1
+            && ui.input(|input| input.key_pressed(egui::Key::ArrowDown))
+            && std::env::var_os("ARCFORGE_TRACE_WORKSPACE_KEYS").is_some()
+        {
+            eprintln!(
+                "Single-row Down, focused {}, archive {}, idle {}, native editor {}, editor {}, blocked {}, modifiers {:?}",
+                ui.input(|input| input.focused),
+                archive_receives_navigation,
+                self.workspace_idle(),
+                self.native_text_editing,
+                ui.ctx().text_edit_focused(),
+                self.blocks_selection,
+                ui.input(|input| input.modifiers),
+            );
+        }
         if ui.input(|input| input.pointer.button_released(egui::PointerButton::Extra1)) {
             self.navigate_with_pointer_history(true, ui.ctx());
         } else if ui.input(|input| input.pointer.button_released(egui::PointerButton::Extra2)) {
@@ -5004,6 +5021,18 @@ impl ArchiveWorkspace {
                         self.reset_document_view();
                         self.sidecar_files = self.incoming_sidecars.take();
                         self.path_input = document.snapshot.path().as_os_str().to_owned();
+                    }
+                    #[cfg(target_os = "macos")]
+                    if self.managed_windows
+                        && self.native_toolbar_attached
+                        && !replacing
+                        && !self.native_text_editing
+                        && self.last_workspace_pane.is_none()
+                    {
+                        // The Open panel can return the first responder to a
+                        // startup control that disappears with the empty page.
+                        // Ask the owning shell for the renderer exactly once.
+                        self.render_view_requested = true;
                     }
                     self.install_document(document, rows, query, mode);
                     if let Some(status) = self.relocated_status.take() {

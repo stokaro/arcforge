@@ -3212,6 +3212,7 @@ func start(_ archive: URL, showing names: [String]) throws {
     application.arguments = [archive.path]
     application.environment = environment.merging([
         "ARCFORGE_PORTABLE_HOME": preferences.path, "ARCFORGE_TRACE_PREVIEW_FRAMES": "1",
+        "ARCFORGE_TRACE_WORKSPACE_KEYS": "1",
     ]) { _, new in new }
     application.standardOutput = FileHandle(forWritingAtPath: "/dev/null")
     try application.run()

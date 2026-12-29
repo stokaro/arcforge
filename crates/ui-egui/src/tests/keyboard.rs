@@ -341,6 +341,53 @@ fn escape_in_search_files_gives_the_keyboard_to_the_tree() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+fn an_empty_document_claims_the_renderer_after_the_open_panel() {
+    let fixture = Fixture::new(b"Field notes.zip");
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_managed_windows();
+    let mut window = Window {
+        workspace,
+        context,
+        frame: 0,
+        _fixture: fixture,
+    };
+    window.draw(vec![]);
+    let context = window.context.clone();
+    for cancel in [true, false] {
+        let workspace = &mut window.workspace;
+        let (picker, answer) = controlled_picker(workspace.generation, &context);
+        workspace.native_picker = Some(picker);
+        answer
+            .send((!cancel).then(|| window._fixture.path.clone()))
+            .unwrap();
+        workspace.poll_native_picker(&context);
+        assert!(!workspace.take_render_view_request());
+    }
+    let path = window.workspace.take_window_open_request().unwrap();
+    window.workspace.open_window_request(path, &context);
+    finish_job(&mut window.workspace);
+    assert!(window.workspace.document.is_some());
+    assert!(
+        window.workspace.take_render_view_request(),
+        "AppKit must route keys to the new list"
+    );
+    assert!(
+        !window.workspace.take_render_view_request(),
+        "do not reclaim focus every frame"
+    );
+    window.draw(vec![]);
+    assert_eq!(window.workspace.selection_count(), 0);
+    let update = nodes(window.press(Key::ArrowDown, Modifiers::NONE));
+    assert_eq!(window.workspace.selection_count(), 1);
+    assert_eq!(reader_place(&update).label(), Some("Field notes.zip"));
+}
+
+#[test]
 fn readers_are_on_the_list_after_an_archive_opens() {
     let mut window = Window::new();
     for mode in [ViewMode::Outline, ViewMode::List, ViewMode::Icons] {

@@ -136,7 +136,10 @@ the native windows, motion preference and keyboard in both appearances.
   second, compact window and verify both native actions. Open a different
   Field notes.zip there. Check that Archive enables Test Archive, close
   the menu and select its only entry with one Down press. Switch by the
-  Window menu and by Open Recent.
+  Window menu and by Open Recent. A [keyboard test](../../crates/ui-egui/src/tests/keyboard.rs)
+  checks the one-time focus request after opening an archive in an empty
+  window. Canceling the picker must leave focus alone. The hosted replay
+  checks that the actual key press reaches the list.
   Check each selection, keyboard focus and the checkmark. Command-W must
   leave the second window empty. Close it with the title bar button and
   verify the first window's selection. Hide the toolbar and find with Command-F. Move
