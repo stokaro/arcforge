@@ -9,7 +9,7 @@ use windows_sys::Win32::UI::Controls::{
     BST_CHECKED, EM_GETPASSWORDCHAR, TBM_GETRANGEMAX, TBM_SETPOS,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    VK_CONTROL, VK_DELETE, VK_DOWN, VK_ESCAPE, VK_RETURN, VK_UP,
+    VK_CONTROL, VK_DELETE, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BM_CLICK, BM_GETCHECK, DM_GETDEFID, WM_HSCROLL, WM_NEXTDLGCTL, WM_SETTEXT, WM_USER,
@@ -452,7 +452,13 @@ fn form_arrows_enter_the_next_enabled_radio_choice_and_report_it_once() {
     let first = shown.named("Send it to anyone");
     let small = shown.named("As small as possible");
     shown.focus(first);
-    for (key, button, option) in [(VK_DOWN, small, 1), (VK_UP, first, 0)] {
+    for (key, button, option) in [
+        (VK_DOWN, small, 1),
+        (VK_UP, first, 0),
+        // Wrap past the disabled third choice in each direction.
+        (VK_LEFT, small, 1),
+        (VK_RIGHT, first, 0),
+    ] {
         shown.key(key);
         assert_eq!(shown.focused(), button);
         assert_eq!(send(button, BM_GETCHECK, 0, 0), BST_CHECKED as isize);

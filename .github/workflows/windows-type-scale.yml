@@ -99,9 +99,12 @@ jobs:
         if: inputs.live_workspace && !inputs.keyboard_only && !inputs.accessibility
         run: |
           ./scripts/check_windows_workspace_scale.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/live-workspace"
-      - name: Verify the original four rows, their keyboard focus and the return to a split
+      - name: Move between split choices with a single Down key
         if: inputs.live_workspace && inputs.keyboard_only && !inputs.accessibility
-        run: ./scripts/check_windows_zoom_supplement.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/zoom"
+        run: ./scripts/check_windows_preset_supplement.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/arrow"
+      - name: Exercise radio groups through the native dialog loop
+        if: always() && inputs.live_workspace && inputs.keyboard_only && !inputs.accessibility
+        run: cargo test --locked --target $env:TARGET -p arcforge-platform-windows --lib -- windows::form::tests --test-threads=1
       - name: Restore the original Windows display mode
         if: always() && (inputs.live_workspace || inputs.accessibility)
         shell: powershell
