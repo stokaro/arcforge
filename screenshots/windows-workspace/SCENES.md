@@ -2,7 +2,7 @@
 
 [Task #1200](https://github.com/stokaro/arcforge/issues/1200) · [Design source](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/README.md) · [Builds and reproduction steps](README.md) · [Regression scenarios](../../docs/verification/windows-workspace.md#regression-scenarios)
 
-Each ID opens the design and its transitions at the original design commit. 177 rows link to related application images. 2 more link to keyboard traces. 12 have no evidence linked here. The last column describes the observed part of the task. A related image does not establish that the layout, every action or the platform matrix passes. The [175 automated scenes](README.md#complete-windows-gallery-replay) use different IDs.
+Each ID opens the design and its transitions at the original design commit. 181 rows link to related application images. 2 more link to keyboard traces. 8 have no evidence linked here. The last column describes the observed part of the task. A related image does not establish that the layout, every action or the platform matrix passes. The [175 automated scenes](README.md#complete-windows-gallery-replay) use different IDs.
 
 ## A · Opening
 
@@ -76,7 +76,7 @@ Each ID opens the design and its transitions at the original design commit. 177 
 | [C15](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/C.md#c15-partial-image) | Partial image | [Damaged image](reports/188-damaged-picture-native-window.png) |
 | [C16](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/C.md#c16-the-source-changed) | The source changed | [Replaced ZIP during a drag](replaced-arm64/explorer-after-source-change.png) |
 | [C17](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/C.md#c17-open-with) | Open With | [Application choice](secondary/167-open-choice-native-window.png) |
-| [C18](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/C.md#c18-confirm-an-external-working-copy) | Confirm an external working copy | Open |
+| [C18](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/C.md#c18-confirm-an-external-working-copy) | Confirm an external working copy | [Confirmation](external-approval/consent.png) and [Cancel](external-approval/declined.png) |
 | [C19](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/C.md#c19-additional-properties) | Additional properties | [Entry information and CRC32](edits-arm64/image-Info.png) |
 | [C20](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/C.md#c20-folder-summary) | Folder summary | [Large Payload folder after Stop](explorer-arm64/explorer-after-stop.png) |
 
@@ -156,7 +156,7 @@ Each ID opens the design and its transitions at the original design commit. 177 
 | [G08](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/G.md#g08-direct-mode-confirmation) | Direct Mode confirmation | [Direct Mode prompt](secondary/151-direct-mode-alert-native-window.png) |
 | [G09](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/G.md#g09-direct-mode-interrupted) | Direct Mode interrupted | [Ctrl+S retains the renamed entry after releasing the handle](direct-retry/direct-retried.png) |
 | [G10](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/G.md#g10-a-change-from-another-app) | A change from another app | [Changed working copy](secondary/83-changed-copy-question-native-window.png) |
-| [G11](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/G.md#g11-keep-the-edit-separately) | Keep the edit separately | Open |
+| [G11](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/G.md#g11-keep-the-edit-separately) | Keep the edit separately | [Keep a separate copy after the ZIP changes](keep-edited/keep.png) |
 | [G12](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/G.md#g12-save-a-nested-zip) | Save a nested ZIP | [Separate child copy staged in parent](nested/nested-parent.png) |
 | [G13](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/G.md#g13-publish-the-enclosing-zip) | Publish the enclosing ZIP | [Saved parent](secondary/131-nested-parent-saved-native-window.png) |
 | [G14](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/G.md#g14-recover-an-interrupted-session) | Recover an interrupted session | [Recovery prompt](secondary/84-recovery-alert-native-window.png) |
@@ -167,7 +167,7 @@ Each ID opens the design and its transitions at the original design commit. 177 
 | [G19](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/G.md#g19-stage-a-deletion-and-restore-it) | Stage a deletion and restore it | [Staged deletion](changes/05-staged-delete-native-window.png) |
 | [G20](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/G.md#g20-create-and-name-a-folder) | Create and name a folder | [Newly created folder](changes/34-new-folder-native-window.png) |
 | [G21](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/G.md#g21-direct-mode-after-a-verified-save) | Direct Mode after a verified save | [Direct Mode rename](changes/152-direct-mode-rename-native-window.png) |
-| [G22](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/G.md#g22-read-only-child-archive) | Read-only child archive | Open |
+| [G22](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/G.md#g22-read-only-child-archive) | Read-only child archive | [Read-only explanation in Info](nested-protected/child-info.png) |
 | [G23](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/G.md#g23-move-entries-within-an-archive) | Move entries within an archive | [Moved entries](changes/33-moved-entries-native-window.png) |
 | [G24](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/G.md#g24-cut-and-paste-between-two-archive-windows) | Cut and paste between two archive windows | [Removal staged after target save](clipboard/cut-removal-staged.png) |
 
@@ -195,7 +195,7 @@ Each ID opens the design and its transitions at the original design commit. 177 
 | [H18](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/H.md#h18-recycle-bin-unavailable) | Recycle Bin unavailable | Open |
 | [H19](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/H.md#h19-a-move-would-overwrite-a-member) | A move would overwrite a member | [Both rows retained after a refused move](archive-actions/move-refused.png) |
 | [H20](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/H.md#h20-update-and-freshen-from-disk) | Update and freshen from disk | [Freshen skips the incoming file](archive-actions/freshen-review.png) |
-| [H21](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/H.md#h21-forget-one-stored-credential) | Forget one stored credential | Open |
+| [H21](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/H.md#h21-forget-one-stored-credential) | Forget one stored credential | [Single-archive command](forget-one/Delivery-selected.png) and [reopen](forget-one/Delivery-recheck-prompt.png) |
 
 ## I · Windows integration
 

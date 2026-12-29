@@ -643,3 +643,13 @@ At high zoom, compare [Info before](inspector-before/zoom-info.png), [Info after
 - [Before](program-review-before/README.md) · [return to Passwords](program-review/README.md). The private profile records no approval for the fictitious program. The observer presses Escape on the password confirmation and verifies the restored controls. It never asks Windows to remove passwords.
 
 These captures are from the native x64 debug application on Server 2025 at 96 DPI. Each directory includes unmodified PNGs, a replay link, an observation file with product identity and a SHA-256 manifest. The program and transfer checks cover UI decisions. They do not prove execution of an imported program or changes to credentials.
+
+## External opens and protected members
+
+For C18, the [first run](external-before/README.md) detected an immediate Notepad handoff. The [repeat with confirmation](external-approval/README.md) verified that Escape preserves selection, releases the private copy and allows a second attempt. Only Open released the file to Notepad. See the [confirmation](external-approval/consent.png) and [status after Cancel](external-approval/declined.png). Each run used a new encrypted fixture with synthetic text.
+
+Two independent tests cover the [G11 separate save after an editor change](keep-edited/README.md) and [G22 read-only ZIP inside an encrypted entry](nested-protected/README.md). Each linked report gives the precise source and test driver, archive checks, limits, original captures and checksums.
+
+## One saved password at a time
+
+[H21 on Server 2025 x64](forget-one/README.md) used different generated passwords for two encrypted ZIPs and five app processes. The [first archive stayed readable](forget-one/Delivery-forgotten.png) after the saved item was removed and [required a password on the next launch](forget-one/Delivery-recheck-prompt.png). The [second archive still opened](forget-one/Postcards-forget-preview.png) with its own item. Both ZIP hashes remained unchanged.

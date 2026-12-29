@@ -1,0 +1,132 @@
+{
+  "product": {
+    "application_sha256": "5a4c0e754dab3e48cdb218a12b5ab266e2c5cb33df35d728be478e9c475ce087",
+    "driver_commit": "6da4f1fff82c33f15d2b34f5c3aa33356ea6a788",
+    "product_commit": "6da4f1fff82c33f15d2b34f5c3aa33356ea6a788"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "00A2D13E4C708DC6F05B72EEC6790DBE94B8083374FAB443F9E0D98C603DB024",
+  "child": "F0C6011D5BDC02B8C98F88E6BC6D95BE534745E14C81A4996B5C7C0E48AE6EB9",
+  "frames": {
+    "encrypted-entry": {
+      "title": "Delivery.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "unlock": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "verified-entry": {
+      "title": "Delivery.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "child": {
+      "title": "Field notes.zip - Delivery.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "child-info": {
+      "title": "Field notes.zip - Delivery.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "child-menu": {
+      "title": "Field notes.zip - Delivery.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "child-preview": {
+      "title": "Field notes.zip - Delivery.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "back": {
+      "title": "Delivery.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "forward": {
+      "title": "Field notes.zip - Delivery.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "forward",
+  "title": "ArcForge",
+  "info": [
+    "Search archive",
+    "Add files",
+    "Extract all",
+    "Extract options",
+    "Save changes",
+    "More commands",
+    "1 visible row · 1 archive entry · Read-only",
+    "ArcForge 0.4.0-dev",
+    "Search Files",
+    "Refresh folder",
+    "Pin Folder to Sidebar",
+    "Unpin Folder",
+    "Rename Pinned Folder",
+    "Move Location Up",
+    "Move Location Down",
+    "No archives",
+    "Recent archives…",
+    "Resize panel",
+    "Archive metadata",
+    "zip-rs 9.10.1",
+    "Encrypted entries",
+    "Save copy",
+    "Delivery.zip › Field notes.zip",
+    "Native Rust, bundled",
+    "This archive is inside “Delivery.zip”. This kind of nested archive is read-only.",
+    "Payload integrity has not been verified for the entire archive.",
+    "Read-only metadata snapshot with retained local and central filename evidence. Selected entry structure is rechecked before placement.",
+    "Listing does not verify payloads. CRC is verified only for successful complete entry reads.",
+    "Resize panel",
+    "Field notes.zip",
+    "Field notes.zip",
+    "Archive contents"
+  ]
+}

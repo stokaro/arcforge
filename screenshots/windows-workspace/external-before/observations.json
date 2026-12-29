@@ -1,0 +1,52 @@
+{
+  "product": {
+    "application_sha256": "1b3d07d2196b56f85b0bcb82e57d17e22103adcd1b861d418c8e72b4ae2d90d3",
+    "driver_commit": "bc6140d56595166424cea32b22b96a9452d1ebe4",
+    "product_commit": "bc6140d56595166424cea32b22b96a9452d1ebe4"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "3C66C8B4F5B2014F967F49880B5A1228CB1A134F697C78C1C0DD5AE62AD7D50F",
+  "child": "C3A502534050E3DA6C214B561C2606E8CB64AECCB17B6D89701756BFEBC275E7",
+  "frames": {
+    "encrypted-entry": {
+      "title": "Delivery.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "unlock": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "verified-entry": {
+      "title": "Delivery.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    }
+  },
+  "status": "failed",
+  "stage": "ask before sharing",
+  "title": "ArcForge",
+  "first": "external",
+  "error": "The test document reached Notepad before the confirmation."
+}
