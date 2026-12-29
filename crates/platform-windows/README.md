@@ -47,6 +47,13 @@ and COM interfaces on the same thread.
   Context menus use the ordinary popup path without this filter.
   Windows 10 and windows where frame extension is unavailable use the standard
   title bar and attached Win32 menu. [Microsoft custom frame guidance](https://learn.microsoft.com/en-us/windows/win32/dwm/customframe)
+- Move to Recycle Bin uses the Windows shell with Undo and a warning before
+  permanent deletion. The shell can select Yes again after `WM_INITDIALOG`.
+  A thread-local `WH_CALLWNDPROCRET` callback sets the default and focus to
+  the negative button when the dialog is shown. Windows can use either
+  `IDCANCEL` or `IDNO` for that button. The callback never approves an action.
+  The guard spans only `SHFileOperationW`. If registration fails the archive
+  stays put. [Unattended actions](../platform-fs/README.md) always decline.
 - The native menu adapter keeps menu command IDs in order on the owner thread.
   The desktop host retains the corresponding command tree until it has applied
   the queued actions. Windows destroys an attached menu with its window.
