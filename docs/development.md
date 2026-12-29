@@ -754,7 +754,10 @@ desktop run does not.
 ### macOS toolbar overflow check
 
 `scripts/check_macos_toolbar_overflow.swift` compares the toolbar's overflow
-menu with the buttons that are not in the toolbar, at 1050 and 900 points. It
+menu with the buttons that are not in the toolbar, at 1050 and 900 points.
+This replay sets preferred pane widths of 230 and 422 points to exercise
+both overflow groups. The workspace keyboard replay separately checks
+the automatic pane proportions at full and compact widths. The toolbar replay
 also follows Tab and Shift-Tab between the search field, the overflow button
 and the archive list, with **Keyboard navigation** on and off. It sends real
 clicks and keys and changes that setting, so it refuses to run anywhere except

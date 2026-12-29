@@ -151,7 +151,11 @@ the native windows, motion preference and keyboard in both appearances.
   The test also applies the launch frame after the exit notification and
   repeats it with a live resize. Only the automatic change should revert.
   Inspect the owner frame before, during and immediately after full
-  screen in the keyboard report.
+  screen in the keyboard report. When the window is absent from the
+  accessibility tree in another Space, compare the `Preview frame`
+  measurements on standard error in the hosted keyboard job. These use
+  AppKit's bottom-left origin. The driver logs no path or window title
+  with these coordinates.
 - F13 and F20–F24 exercise the [creation report](../../crates/ui-egui/src/new_archive/tests/macos_results.rs).
   Check both parts of a split ZIP after canceling the open, every
   numbered file in a batch and the outstanding inputs of a stopped

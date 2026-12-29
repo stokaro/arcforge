@@ -97,7 +97,9 @@ var steps: [[String: Any]] = []
 var failures: [String] = []
 
 try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-let settings = #"{"appearance":"light","window":{"width":1180,"height":700}}"#
+// Reserve the same space as the two panes on a 1280-point display at
+// every width. With automatic panes the search field shrinks too.
+let settings = #"{"appearance":"light","window":{"width":1180,"height":700},"pane_sizes":{"favorites":230,"inspector":422}}"#
 try Data(settings.utf8).write(to: home.appendingPathComponent("settings.json"))
 let source = output.appendingPathComponent("Report.txt")
 try Data("overflow\n".utf8).write(to: source)
@@ -314,6 +316,7 @@ func checkMenu() throws {
         try resize(width)
         let visible = buttons()
         let hidden = groups.filter { $0.1.allSatisfy { visible[$0] == nil } }
+        steps.append(["measured_width": width, "visible_buttons": visible, "overflow": overflowButton() != nil])
         try require(hidden.map(\.0) == wanted, "at \(width) points \(hidden.map(\.0)) left the toolbar, not \(wanted)")
         try click(awaitState("the toolbar has no overflow button") { overflowButton() })
         let menu = try awaitState("the overflow menu did not open", timeout: 5) { overflowMenu() }
@@ -404,6 +407,7 @@ for navigation in [true, false] {
 }
 let report: [String: Any] = [
     "source_commit": environment["GITHUB_SHA"] ?? "unknown",
+    "preferred_pane_widths": [230, 422],
     "check": "The toolbar's overflow menu, the buttons that are not in the toolbar, and Tab through the toolbar's end",
     "macos": ProcessInfo.processInfo.operatingSystemVersionString,
     "steps": steps,

@@ -1309,14 +1309,15 @@ func formText(_ root: AXUIElement) -> [String] {
     descendants(root).flatMap { item in [label(item), text(item, "AXValue")].compactMap { $0 } }
 }
 
-func pressFormButton(_ title: String, on form: AXUIElement) throws {
+func pressFormButton(_ title: String, on form: AXUIElement, transition: (() -> Bool)? = nil) throws {
     let button = try awaitState("Could not find enabled \(title)") {
         descendants(form).first { text($0, "AXRole") == "AXButton" && label($0) == title
             && ["true", "1"].contains(text($0, "AXEnabled") ?? "") }
     }
     keyLog.append("AXPress (\(title))")
     let response = AXUIElementPerformAction(button, "AXPress" as CFString)
-    if ["Show All…", "Review Outputs…"].contains(title) && (response == .cannotComplete || response == .invalidUIElement) {
+    let lostReply = response == .failure || response == .cannotComplete || response == .invalidUIElement
+    if lostReply && ["Show All…", "Review Outputs…"].contains(title) {
         // The native conflict sheet can disappear before AXPress replies.
         // Never repeat the press. Prove the transition, then the caller
         // checks every choice and its resulting path in that sheet.
@@ -1328,9 +1329,14 @@ func pressFormButton(_ title: String, on form: AXUIElement) throws {
                   formText(review).contains("Review Extraction Paths") else { return nil as Bool? }
             return true
         }
-    } else if title == "Locate…" && (response == .cannotComplete || response == .invalidUIElement) {
+    } else if lostReply && title == "Locate…" {
         _ = try awaitState("Locate did not replace the alert with Open (\(response.rawValue))") {
             sheet(withButton: [title]) == nil && sheet(withButton: ["Open"]) != nil ? true : nil
+        }
+    } else if let transition, lostReply || response == .success {
+        keyLog.append("AXPress reply \(response.rawValue), verifying transition")
+        _ = try awaitState("The expected screen did not follow \(title) (\(response.rawValue))") {
+            transition() ? true : nil
         }
     } else {
         try require(response == .success, "Could not press \(title) (\(response.rawValue))")
@@ -1914,11 +1920,15 @@ func checkWorkspaceBatch() throws {
         }
         let short = try awaitState("Missing New Archive") { panel(["More Options"]) }
         capture("F01", frame: bounds(short))
-        try pressFormButton("More Options", on: short)
-        for _ in 0..<5 {
+        func onPage(_ question: String) -> Bool {
+            guard let form = panel(["Fewer Options"]), !buttons(form).contains("More Options") else { return false }
+            return formText(form).contains(question)
+        }
+        try pressFormButton("More Options", on: short) { onPage("What goes into the archive?") }
+        for question in ["What is the archive for?", "Fast or small?", "Does it need a password?",
+                         "One file, or several parts?", "Where does it go?"] {
             let form = try awaitState("Missing the next assistant page") { panel(["Continue"]) }
-            try pressFormButton("Continue", on: form)
-            pause(0.35)
+            try pressFormButton("Continue", on: form) { onPage(question) }
         }
         let box = try awaitState("Missing One archive for each item") { panel(["Create"]).flatMap(each) }
         try require(AXUIElementPerformAction(box, "AXPress" as CFString) == .success, "Could not choose separate outputs")
@@ -1928,7 +1938,7 @@ func checkWorkspaceBatch() throws {
             return form
         }
         capture("F20", frame: bounds(ready))
-        try pressFormButton("Create", on: ready)
+        try pressFormButton("Create", on: ready) { panel(["Use Free Names"]) != nil }
         return ["inputs": names]
     }
     try step("F21 use both free names without replacing the existing files") {
@@ -2963,7 +2973,9 @@ func start(_ archive: URL, showing names: [String]) throws {
     application = Process()
     application.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
     application.arguments = [archive.path]
-    application.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": preferences.path]) { _, new in new }
+    application.environment = environment.merging([
+        "ARCFORGE_PORTABLE_HOME": preferences.path, "ARCFORGE_TRACE_PREVIEW_FRAMES": "1",
+    ]) { _, new in new }
     application.standardOutput = FileHandle(forWritingAtPath: "/dev/null")
     try application.run()
     appElement = AXUIElementCreateApplication(application.processIdentifier)

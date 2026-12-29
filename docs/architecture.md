@@ -296,8 +296,10 @@ generation. Removing the recent record invalidates a late reply.
 
 The document's AppKit observer listens for full-screen transitions only
 on its registered preview. It records the document frame and display
-on entry and consumes them on exit. A user move or resize cancels that
-return. Closing the preview removes its observer registrations. A new
+on entry and uses them on exit. For two seconds while the preview is
+still in front, a return to the exact launch frame on the same display
+can also be corrected once after the Space switch. A user move or resize
+cancels that return. Closing the preview removes its observer registrations. A new
 document that exceeds the display's usable area fits within that area.
 Only the first document restores the main window's saved frame.
 

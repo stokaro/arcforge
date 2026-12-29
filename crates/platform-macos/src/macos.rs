@@ -3763,31 +3763,50 @@ struct DocumentMenus {
 }
 
 impl DocumentMenus {
+    // The disposable keyboard run compares these AppKit measurements with
+    // the external AX frames. The owner is absent from AX in another Space.
+    fn trace_preview(&self, phase: &str) {
+        if std::env::var_os("ARCFORGE_TRACE_PREVIEW_FRAMES").is_some()
+            && let Some(window) = self.document.load()
+        {
+            eprintln!(
+                "Preview frame {phase} owner {:?} key {} launch {:?} saved {:?} screen {:?}",
+                window.frame(),
+                window.isKeyWindow(),
+                self.launch_frame,
+                self.preview_return.get().map(|(frame, _)| frame),
+                window.screen().map(|screen| screen.frame())
+            );
+        }
+    }
+
     fn restore_document(&self) {
+        self.trace_preview("return");
         let Some((frame, display)) = self.preview_return.take() else {
             return;
         };
         let Some(window) = self.document.load() else {
             return;
         };
-        let Some(screen) = window.screen() else {
-            return;
-        };
         if window.inLiveResize()
             || window.isMiniaturized()
             || window.styleMask().contains(NSWindowStyleMask::FullScreen)
-            || screen.frame() != display
         {
             return;
         }
-        if window.frame() != frame {
-            window.setFrame_display(fit_document_frame(frame, screen.visibleFrame()), true);
-        } else if frame != self.launch_frame {
-            // The preview and its owner are in different Spaces. On macOS
-            // 26 the owner can receive its old launch frame *after* the
-            // preview's exit notification, while the preview is still key.
+        // The animation and the subsequent Space change can both resize
+        // the owner. Watch for its launch frame even if we had to correct
+        // it once already or AppKit has not yet returned it to a screen.
+        if frame != self.launch_frame {
             self.late_return
                 .set(Some((frame, display, std::time::Instant::now())));
+        }
+        if let Some(screen) = window.screen()
+            && screen.frame() == display
+            && window.frame() != frame
+        {
+            window.setFrame_display(fit_document_frame(frame, screen.visibleFrame()), true);
+            self.trace_preview("restored");
         }
     }
 
@@ -3800,11 +3819,17 @@ impl DocumentMenus {
         };
         if since.elapsed() >= std::time::Duration::from_secs(2) || window.isKeyWindow() {
             self.late_return.set(None);
-        } else if window.frame() != frame {
+        } else if window.frame() == self.launch_frame
+            && let Some(screen) = window.screen()
+        {
             self.late_return.set(None);
-            if window.frame() == self.launch_frame {
-                self.preview_return.set(Some((frame, display)));
-                self.restore_document();
+            if screen.frame() == display
+                && !window.isMiniaturized()
+                && !window.inLiveResize()
+                && !window.styleMask().contains(NSWindowStyleMask::FullScreen)
+            {
+                window.setFrame_display(fit_document_frame(frame, screen.visibleFrame()), true);
+                self.trace_preview("restored after Space change");
             }
         }
     }
@@ -3853,6 +3878,7 @@ define_class!(
                 Some((window.frame(), window.screen()?.frame()))
             });
             self.ivars().preview_return.set(frame);
+            self.ivars().trace_preview("enter");
         }
 
         // SAFETY: Only the registered preview's main-thread NSWindow notification.
@@ -3864,6 +3890,9 @@ define_class!(
         // SAFETY: Observes AppKit's move and resize notifications on the document.
         #[unsafe(method(documentWillMoveOrResize:))]
         fn forget_frame(&self, _notification: &NSNotification) {
+            if self.ivars().preview_return.get().is_some() || self.ivars().late_return.get().is_some() {
+                self.ivars().trace_preview("move or live resize");
+            }
             self.ivars().preview_return.set(None);
             self.ivars().late_return.set(None);
         }
@@ -3981,6 +4010,7 @@ impl ShellTarget {
         *self.ivars().preview_window.borrow_mut() = window.map(Weak::new);
         if let Some(window) = window {
             menu.observe_preview(window);
+            menu.ivars().trace_preview("bound");
             if window.isKeyWindow() {
                 menu.ivars().activate(self.mtm());
             }

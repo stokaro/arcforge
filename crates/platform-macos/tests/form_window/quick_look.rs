@@ -68,6 +68,11 @@ fn full_screen_owner(mtm: MainThreadMarker) {
     assert_eq!(root.frame(), changed);
     notify(leave, &preview);
     assert_eq!(root.frame(), original);
+    // The animation and the return to the original Space can each
+    // set the owner's frame. The first correction doesn't end the latter.
+    root.setFrame_display(launch, false);
+    shell.preview_window_registration()(Owner(&preview).window_handle().unwrap());
+    assert_eq!(root.frame(), original);
     // On the hosted Mac the owner's launch frame can be applied after
     // the preview has already returned to its original Space.
     notify(enter, &preview);
