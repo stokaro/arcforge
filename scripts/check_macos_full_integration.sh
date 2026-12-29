@@ -255,6 +255,23 @@ check_nested() (
   python3 -B scripts/macos_workspace.py nested "$REPLAY_FIXTURES"
 )
 
+check_recovery() (
+  set -e
+  local run="$output/workspace-recovery"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-recovery "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and .steps[0].detail == {"deferred":true, "entries":89}
+    and .steps[1].detail == {"recovered":"Revised (recovered 2).zip", "entries":89}
+    and .steps[2].detail == {"discarded":true, "preserved":true}
+    and (.frames | index("G28") != null)
+  ' "$run/replay.json"
+  python3 -B scripts/macos_workspace.py recovered "$REPLAY_FIXTURES"
+)
+
 check_tools() (
   set -e
   local run="$output/workspace-tools"
@@ -301,7 +318,8 @@ check_listing() (
   jq -e --arg sha "$PACKAGE_COMMIT" '
     .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
     and .steps[0].detail.collapsed == true and .steps[0].detail.staged == "Plums"
-    and .steps[0].detail.after_up == "Current View"
+    and (.steps[0].detail.after_escape == "document" or .steps[0].detail.after_escape == "scope")
+    and .steps[0].detail.after_left == "Selection" and .steps[0].detail.after_up == "Current View"
     and [.steps[1:][].detail.file] == [
       "Field list selection listing.csv", "Field list current view listing.txt",
       "Field list full archive listing.csv"
@@ -400,6 +418,8 @@ check_extraction extract false completed
 check_result "$?" "Extract the reviewed files"
 check_save
 check_result "$?" "Save As after revalidating the staged rename"
+check_recovery
+check_result "$?" "Recover or discard an interrupted verified replacement"
 check_batch
 check_result "$?" "New Archive batch and Finder selection"
 check_documents

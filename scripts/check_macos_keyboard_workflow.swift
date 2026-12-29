@@ -18,7 +18,7 @@
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-documents|--workspace-opening|--workspace-transfer|--workspace-nested OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-mail|--workspace-listing|--workspace-names|--workspace-tools OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-mail|--workspace-listing|--workspace-names|--workspace-tools|--workspace-recovery OUTPUT_DIR
 // Run it only on a disposable hosted runner: it drives the real desktop.
 
 import AppKit
@@ -628,7 +628,9 @@ func moveHighlight(to title: String, key code: CGKeyCode, name: String, maximum:
                    _ items: () -> [AXUIElement]) throws -> Int {
     for presses in 0...maximum {
         let current = highlighted(items())
-        if current == title || (allowEdited && current == title + " (Edited)") { return presses }
+        if current == title || (allowEdited && (current == title + " (Edited)" || current == title + " – Edited")) {
+            return presses
+        }
         if presses == maximum { break }
         try key(code, name: name)
         pause(0.15)
@@ -1286,8 +1288,10 @@ func checkPaneReversal(_ window: AXUIElement, path: AXUIElement, count: AXUIElem
 // or motion check must not suppress the extraction and save replays.
 func startFieldNotes(range: Bool) throws -> URL {
     let source = fixtures.appendingPathComponent("Field notes.zip")
-    try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: false)
-    try Data(#"{"appearance":"light"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    if auditTool != "--workspace-recovery" || !FileManager.default.fileExists(atPath: preferences.path) {
+        try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: false)
+        try Data(#"{"appearance":"light"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    }
     report["input"] = "Quartz keyboard and AppKit accessibility actions"
     report["appearance"] = "light"
     report["fixture"] = source.lastPathComponent
@@ -1698,9 +1702,10 @@ func checkWorkspaceTransfer() throws {
         }
         try key(Key.returnKey, name: "Return (\(name))")
         _ = try awaitState("Window menu did not activate \(name)") {
-            let title = windowTitle()
-            let matches = title == name || (allowEdited && title == name + " (Edited)")
-            return active(window) && matches && focusPlace() == "archive list" ? true : nil
+            // The menu and the window can spell the edited suffix differently.
+            guard active(window), let title = text(window, "AXTitle") else { return nil as Bool? }
+            let matches = title == name || (allowEdited && (title == name + " (Edited)" || title == name + " – Edited"))
+            return matches && focusPlace() == "archive list" ? true : nil
         }
     }
 
@@ -2026,7 +2031,8 @@ func checkWorkspaceNames() throws {
     func option(_ title: String, _ value: String, in panel: AXUIElement) throws {
         let popup = try awaitState("Missing \(title) popup") {
             descendants(panel).first { text($0, "AXRole") == "AXPopUpButton" &&
-                [label($0), text($0, "AXDescription")].contains(title) }
+                [label($0), text($0, "AXDescription")].contains(title) &&
+                ["1", "true"].contains(text($0, "AXEnabled") ?? "") }
         }
         AXUIElementSetMessagingTimeout(popup, 1)
         _ = AXUIElementPerformAction(popup, "AXPress" as CFString)
@@ -2084,8 +2090,16 @@ func checkWorkspaceNames() throws {
         try select("Troms¢.txt")
         let panel = try review()
         try option("Scope", "Only Troms¢.txt", in: panel)
-        try option("Encoding", "CP850 (DOS Latin-1)", in: panel)
         let bytes = "54 72 6F 6D 73 9B 2E 74 78 74"
+        // Changing scope rebuilds the choices asynchronously. Wait for
+        // the one-entry review before opening its Encoding popup.
+        _ = try awaitState("Scope did not load the single unresolved legacy name") {
+            let fields = formText(panel).joined(separator: "\n")
+            return fields.contains("1 path reviewed") && fields.contains("1 unresolved")
+                && fields.contains("Central directory bytes: " + bytes)
+                && fields.contains("Local header bytes: " + bytes) ? true : nil
+        }
+        try option("Encoding", "CP850 (DOS Latin-1)", in: panel)
         _ = try awaitState("The sheet did not expose both raw names and the proposed reading") {
             let fields = formText(panel).joined(separator: "\n")
             return fields.contains("Central directory bytes: " + bytes) && fields.contains("Local header bytes: " + bytes)
@@ -2363,7 +2377,7 @@ func checkWorkspaceListing() throws {
         _ = try moveHighlight(to: format + "…", key: Key.down, name: "Down", formats)
     }
 
-    try step("H14 stage a folder rename and back out of just the format menu") {
+    try step("H14 preserve the staged folder on Escape and return from formats to scopes with Left") {
         for _ in 0..<4 where !isSelected("Pairs") { try key(Key.down, name: "Down") }
         try require(isSelected("Pairs"), "Could not select the collapsed folder")
         try key(Key.returnKey, name: "Return (rename folder)")
@@ -2375,20 +2389,34 @@ func checkWorkspaceListing() throws {
         }
         try listingMenu("Selection", "CSV")
         capture("H14", frame: display)
-        try key(Key.escape, name: "Escape (close formats)")
-        let menu = menuItems(of: menuBarItem("Archive")).first { text($0, "AXTitle") == "Export Listing" }
-        _ = try awaitState("Escape did not leave Selection highlighted") {
-            highlighted(menuItems(of: menu)) == "Selection" && sheets().isEmpty ? true : nil
+        let scopes = {
+            menuItems(of: menuItems(of: menuBarItem("Archive")).first { text($0, "AXTitle") == "Export Listing" })
+        }
+        try key(Key.escape, name: "Escape (dismiss)")
+        let afterEscape = try awaitState("Escape left the format menu active or started an export") {
+            guard sheets().isEmpty, isSelected("Plums") else { return nil as String? }
+            if highlighted(menuBarItems()) == nil && archiveHasKeyboard() { return "document" }
+            if highlighted(scopes()) == "Selection",
+               let scope = scopes().first(where: { text($0, "AXTitle") == "Selection" }),
+               highlighted(menuItems(of: scope)) == nil { return "scope" }
+            return nil
+        }
+        try closeMenus()
+        try listingMenu("Selection", "CSV")
+        try key(Key.left, name: "Left (return to Selection)")
+        _ = try awaitState("Left did not leave Selection highlighted") {
+            highlighted(scopes()) == "Selection" && sheets().isEmpty ? true : nil
         }
         // A parent item can remain highlighted while its submenu is open.
         // A single Up must now change the scope, not the format.
         try key(Key.up, name: "Up (Current View)")
         _ = try awaitState("The listing scopes did not regain keyboard input") {
-            highlighted(menuItems(of: menu)) == "Current View" ? true : nil
+            highlighted(scopes()) == "Current View" ? true : nil
         }
         try closeMenus()
         try require(isSelected("Plums"), "The menu changed the selected folder")
-        return ["collapsed": true, "staged": "Plums", "after_up": "Current View"]
+        return ["collapsed": true, "staged": "Plums", "after_escape": afterEscape,
+                "after_left": "Selection", "after_up": "Current View"]
     }
     for (scope, format, explanation, tag) in [
         ("Selection", "CSV", "2 records. Includes selected folder contents once.", "selection"),
@@ -2606,6 +2634,155 @@ func checkWorkspaceNested() throws {
 }
 
 // A changed archive cannot serve as the source for publishing an edit.
+func reviewReplacement(_ revised: URL) throws -> AXUIElement {
+    try key(Key.s, [.maskCommand, .maskShift], name: "Shift-Command-S")
+    let panel = try awaitState("Save As did not show the owned panel") { sheet(withButton: ["Save"]) }
+    pause(0.5)
+    let directory = fixtures.lastPathComponent
+    func inFixtures() -> Bool {
+        descendants(panel).contains { node in
+            text(node, "AXRole") == "AXPopUpButton" && [label(node), text(node, "AXValue")].contains(directory)
+        }
+    }
+    if !inFixtures() {
+        _ = try goTo(fixtures.path, name: directory, then: "open Archive fixtures")
+    }
+    try require(inFixtures(), "The save destination was not the disposable fixture directory")
+    try replaceField(revised.lastPathComponent)
+    try key(Key.returnKey, name: "Return (Save)")
+    let confirmation = try awaitState("macOS did not ask about replacing Revised.zip") {
+        sheet(withButton: ["Replace"])
+    }
+    try require(formText(confirmation).contains { $0.contains(revised.lastPathComponent) },
+                "The replacement question did not name the intended file")
+    try pressFormButton("Replace", on: confirmation)
+    let review = try awaitState("The replacement review did not appear") { sheet(withButton: ["Replace File"]) }
+    try require(formText(review).contains { $0.contains(revised.lastPathComponent) },
+                "The app did not identify the destination")
+    return review
+}
+
+/// Stop only our child while ArcForge owns a verified replacement. The
+/// shell gives this case its own TMPDIR and its own archive directory.
+func checkWorkspaceRecovery() throws {
+    guard environment["RUNNER_ENVIRONMENT"] == "github-hosted",
+          let scratch = environment["TMPDIR"], URL(fileURLWithPath: scratch).lastPathComponent.hasPrefix("recovery."),
+          environment["REPLAY_FIXTURES"] != nil else { throw Failure("Expected an isolated hosted recovery run") }
+    let source = fixtures.appendingPathComponent("Field notes.zip")
+    let target = fixtures.appendingPathComponent("Revised.zip")
+    let occupied = fixtures.appendingPathComponent("Revised (recovered).zip")
+    let result = fixtures.appendingPathComponent("Revised (recovered 2).zip")
+    let original = try Data(contentsOf: source)
+    let previous = Data("Already here.\n".utf8)
+    try original.write(to: target, options: .withoutOverwriting)
+    try previous.write(to: occupied, options: .withoutOverwriting)
+    var expected = try zipEntries(source)
+    guard let image = expected.removeValue(forKey: "Illustrations/Alpine lake.png") else {
+        throw Failure("Missing the image to rename")
+    }
+    expected["Illustrations/Braies.png"] = image
+    func originals() throws {
+        try require(try Data(contentsOf: source) == original && Data(contentsOf: target) == original
+                    && Data(contentsOf: occupied) == previous, "Recovery changed an existing file")
+    }
+    func interrupt() throws -> URL {
+        _ = try startFieldNotes(range: false)
+        try key(Key.returnKey, name: "Return (rename)")
+        _ = try awaitState("Rename did not select the image") {
+            textFromFocus() == "Alpine lake.png" ? true : nil
+        }
+        try type("Braies", name: "Braies")
+        try key(Key.returnKey, name: "Return (stage)")
+        _ = try awaitState("The stem edit was not staged") { shown("Braies.png") ? true : nil }
+        _ = try reviewReplacement(target)
+        let path = try python("""
+        import json, os, sys
+        from pathlib import Path
+        root = Path(sys.argv[1]) / ("arcforge-" + str(os.geteuid()))
+        record, = root.glob("session-*/save-*.json")
+        saved = json.loads(record.read_text())
+        def decode(value):
+            assert value["encoding"] == "unix-bytes-hex"
+            return Path(os.fsdecode(bytes.fromhex(value["value"])))
+        assert saved["state"] == "verified"
+        assert decode(saved["target"]).samefile(sys.argv[2])
+        home = decode(saved["stage_folder"]) if "stage_folder" in saved else Path(sys.argv[2]).parent
+        member, = saved["files"]
+        assert decode(member["published"]).name == Path(sys.argv[2]).name
+        print(home / saved["stage"] / decode(member["staged"]))
+        """, [scratch, target.path])
+        let staged = URL(fileURLWithPath: path)
+        try require(try zipEntries(staged) == expected, "The interrupted ZIP did not match the reviewed edit")
+        try originals()
+        try require(application.isRunning && sheet(withButton: ["Replace File"]) != nil,
+                    "Lost the unpublished review before interruption")
+        application.terminate()
+        _ = try awaitState("ArcForge did not exit during review") { application.isRunning ? nil : true }
+        try require(try zipEntries(staged) == expected, "Termination lost the verified replacement")
+        return staged
+    }
+    func offer() throws -> AXUIElement {
+        try start(source, showing: [], recovery: true)
+        return try awaitState("No recovery offer for the verified replacement", timeout: 30) {
+            guard let alert = sheet(withButton: ["Recover…"]),
+                  Set(["Discard", "Cancel"]).isSubset(of: buttons(alert)),
+                  formText(alert).contains(where: { $0.contains(target.lastPathComponent) && $0.contains("stays in place") })
+            else { return nil as AXUIElement? }
+            return alert
+        }
+    }
+    let stage = try interrupt()
+    try step("G28 defer the verified replacement until the next launch") {
+        let question = try offer()
+        capture("G28")
+        try pressFormButton("Cancel", on: question)
+        _ = try awaitState("Cancel did not return to the original") {
+            sheets().isEmpty && shown("README.txt") && archiveHasKeyboard() ? true : nil
+        }
+        try originals()
+        try require(try zipEntries(stage) == expected && !FileManager.default.fileExists(atPath: result.path),
+                    "Cancel published or lost the replacement")
+        return ["deferred": true, "entries": expected.count]
+    }
+    try step("G28 recover into two occupied names") {
+        let question = try offer()
+        try pressFormButton("Recover…", on: question)
+        let picker = try awaitState("Recover did not open the folder panel") { sheet(withButton: ["Open", "Choose"]) }
+        func inFixtures() -> Bool {
+            descendants(picker).contains { node in
+                text(node, "AXRole") == "AXPopUpButton"
+                    && [label(node), text(node, "AXValue")].contains(fixtures.lastPathComponent)
+            }
+        }
+        if !inFixtures() {
+            _ = try goTo(fixtures.path, name: "Archive fixtures", then: "open Archive fixtures")
+        }
+        _ = try awaitState("Recovery did not navigate to the fixture folder") { inFixtures() ? true : nil }
+        try pressFormButton(buttons(picker).contains("Choose") ? "Choose" : "Open", on: picker)
+        _ = try awaitState("The verified archive was not moved to the first free name") {
+            FileManager.default.fileExists(atPath: result.path)
+                && !FileManager.default.fileExists(atPath: stage.path) && sheets().isEmpty ? true : nil
+        }
+        try originals()
+        try require(try zipEntries(result) == expected, "The recovered archive has different payloads")
+        return ["recovered": result.lastPathComponent, "entries": expected.count]
+    }
+    let recovered = try Data(contentsOf: result)
+    let second = try interrupt()
+    try step("G28 discard only the next unpublished save") {
+        let question = try offer()
+        try pressFormButton("Discard", on: question)
+        _ = try awaitState("Discard left the offered stage behind") {
+            !FileManager.default.fileExists(atPath: second.deletingLastPathComponent().path)
+                && sheets().isEmpty && shown("README.txt") ? true : nil
+        }
+        try originals()
+        try require(try Data(contentsOf: result) == recovered, "Discard touched the previously recovered copy")
+        return ["discarded": true, "preserved": true]
+    }
+    report["untouched"] = true
+}
+
 func checkWorkspaceSave() throws {
     let source = try startFieldNotes(range: false)
     let original = try Data(contentsOf: source)
@@ -2741,30 +2918,7 @@ func checkWorkspaceSave() throws {
         _ = try awaitState("Reopening the original did not preserve the staged rename") {
             sheets().isEmpty && shown(renamed) && !formText(window).contains { $0.contains(warning) } ? true : nil
         }
-        try key(Key.s, [.maskCommand, .maskShift], name: "Shift-Command-S")
-        let panel = try awaitState("Save As did not show the owned panel") { sheet(withButton: ["Save"]) }
-        pause(0.5)
-        let directory = fixtures.lastPathComponent
-        func inFixtures() -> Bool {
-            descendants(panel).contains { node in
-                text(node, "AXRole") == "AXPopUpButton" && [label(node), text(node, "AXValue")].contains(directory)
-            }
-        }
-        if !inFixtures() {
-            _ = try goTo(fixtures.path, name: directory, then: "open Archive fixtures")
-        }
-        try require(inFixtures(), "The save destination was not the disposable fixture directory")
-        try replaceField(revised.lastPathComponent)
-        try key(Key.returnKey, name: "Return (Save)")
-        let confirmation = try awaitState("macOS did not ask about replacing Revised.zip") {
-            sheet(withButton: ["Replace"])
-        }
-        try require(formText(confirmation).contains { $0.contains(revised.lastPathComponent) },
-                    "The replacement question did not name the intended file")
-        try pressFormButton("Replace", on: confirmation)
-        let review = try awaitState("The replacement review did not appear") { sheet(withButton: ["Replace File"]) }
-        try require(formText(review).contains { $0.contains(revised.lastPathComponent) },
-                    "The app did not identify the destination")
+        let review = try reviewReplacement(revised)
         try require(try Data(contentsOf: revised) == previous, "The review changed the destination")
         capture("G15")
         try pressFormButton("Replace File", on: review)
@@ -2912,14 +3066,18 @@ func checkWorkspaceBatch() throws {
             try pressFormButton("Add Files…", on: form)
             _ = try awaitState("Missing the system file panel") { panel(["Choose", "Open"]) }
             pause(0.4)
-            _ = try goTo(input(name).path, name: name, then: "select \(name)")
-            try key(Key.returnKey, name: "Return (add \(name))")
+            let path = try goTo(input(name).path, name: name, then: "select \(name)")
+            try require(path["path_shown"] as? Bool == true && path["field_closed"] as? Bool == true,
+                        "The system picker did not resolve \(name)")
+            // Return can be consumed by the path field while the selected
+            // row opens its preview. Use the actual enabled panel button.
+            let picker = try awaitState("Missing the Open button for \(name)") { panel(["Open", "Choose"]) }
             let expected = index == 0 ? "1 file, " : "\(index + 1) files, "
-            _ = try awaitState("New Archive did not accept \(name)") {
-                guard let form = panel(["Create"]), descendants(form).contains(where: { item in
+            try pressFormButton(buttons(picker).contains("Open") ? "Open" : "Choose", on: picker) {
+                guard panel(["Open", "Choose"]) == nil, let form = panel(["Create"]) else { return false }
+                return descendants(form).contains { item in
                     ["AXDescription", "AXTitle", "AXValue"].contains { text(item, $0)?.contains(expected) == true }
-                }) else { return nil as Bool? }
-                return true
+                }
             }
         }
         let short = try awaitState("Missing New Archive") { panel(["More Options"]) }
@@ -3298,9 +3456,11 @@ func checkWorkspace(_ appearance: String) throws {
 if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
-    "--workspace-names", "--workspace-tools"].contains(auditTool) {
+    "--workspace-names", "--workspace-tools", "--workspace-recovery"].contains(auditTool) {
     do {
-        if auditTool == "--workspace-tools" {
+        if auditTool == "--workspace-recovery" {
+            try checkWorkspaceRecovery()
+        } else if auditTool == "--workspace-tools" {
             try checkWorkspaceTools()
         } else if auditTool == "--workspace-names" {
             try checkWorkspaceNames()
@@ -4012,7 +4172,7 @@ func defaults(_ arguments: [String]) -> (Int32, String) {
 }
 
 /// Start ArcForge anew with an archive and wait until it has the keyboard.
-func start(_ archive: URL, showing names: [String]) throws {
+func start(_ archive: URL, showing names: [String], recovery: Bool = false) throws {
     if application.isRunning {
         application.terminate()
         application.waitUntilExit()
@@ -4032,6 +4192,7 @@ func start(_ archive: URL, showing names: [String]) throws {
     // activation. Wait for the toolbar before asking for the document.
     _ = try awaitState("ArcForge did not create its archive window", timeout: 30) { archiveWindow() }
     _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+    if recovery { return }
     _ = try awaitState("ArcForge did not list \(archive.lastPathComponent)", timeout: 30) {
         names.allSatisfy(shown) ? true : nil
     }

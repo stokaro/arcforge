@@ -184,6 +184,20 @@ def check_nested(root):
         raise ValueError("The unrelated ZIP with the same name was replaced")
 
 
+def check_recovery(root):
+    original = notes()
+    if (root / SOURCE).read_bytes() != original or (root / "Revised.zip").read_bytes() != original:
+        raise ValueError("An interrupted save or recovery changed an existing archive")
+    if (root / "Revised (recovered).zip").read_bytes() != b"Already here.\n":
+        raise ValueError("Recovery replaced the file under the first alternate name")
+    expected = members(io.BytesIO(original))
+    expected["Illustrations/Braies.png"] = expected.pop(FIRST)
+    if members(root / "Revised (recovered 2).zip") != expected:
+        raise ValueError("The recovered ZIP does not contain exactly the reviewed rename")
+    if list(root.glob(".arcforge-save-*")) or (root / "Revised (recovered 3).zip").exists():
+        raise ValueError("Discard left a stage or another recovered archive behind")
+
+
 def check_save(root):
     expected = members(io.BytesIO(notes()))
     if members(root / SOURCE) != {**expected, "Concurrent.txt": b"Keep my work.\n"}:
@@ -475,7 +489,7 @@ def check_mail(root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("step", choices=(
-        "prepare", "documents", "before", "canceled", "completed", "written", "saved", "batch",
+        "prepare", "documents", "before", "canceled", "completed", "written", "saved", "batch", "recovered",
         "prepare-move", "moved", "nested", "prepare-mail", "mail", "prepare-listing", "listing",
         "prepare-names", "names", "prepare-tools", "tools",
     ))
@@ -487,6 +501,8 @@ def main():
         documents(args.root)
     elif args.step == "saved":
         check_save(args.root)
+    elif args.step == "recovered":
+        check_recovery(args.root)
     elif args.step == "prepare-move":
         prepare_move(args.root)
     elif args.step == "prepare-mail":

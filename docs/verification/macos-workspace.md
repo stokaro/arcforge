@@ -246,8 +246,15 @@ the native windows, motion preference and keyboard in both appearances.
   An [AppKit test](../../crates/platform-macos/tests/form_window/menus.rs)
   sets both document titles before attaching the shells. Each title must
   appear once across menu changes and disappear when its shell closes.
-  The replay accepts AppKit's “(Edited)” suffix for a staged document
+  The replay accepts AppKit's “(Edited)” and “– Edited” suffixes for a staged document
   and verifies the identity of the focused window after each switch.
+- G28 uses `--workspace-recovery` on an isolated hosted Mac. Interrupt
+  the test app at Replace File after verifying its journal and all 89 ZIP
+  payloads. On relaunch Cancel must keep the original and the checked copy.
+  Recover must skip two occupied names. Interrupt a second save and
+  Discard it. Compare both originals, the first alternate name and the
+  earlier recovered ZIP. The [core tests](../../crates/core/src/archive/provider_tests/interrupted_saves.rs)
+  also disconnect a drive and return a missing volume after the offer.
 - C21–C26 run the [document replay](../../scripts/check_macos_workspace_documents.sh).
   Compare the red PDF page, formatted Note.rtf and a Stored PDF with a
   120 MiB middle page. Each original is separate from the ZIP. Inspect
@@ -383,9 +390,12 @@ the native windows, motion preference and keyboard in both appearances.
   checks the local and central names, both UTF-8 flags, the comment, both
   payloads and both original files. The [Mac tests](../../crates/ui-egui/src/tests.rs)
   also check the fields to remove, the choice on reopening and Reset.
-- H14 uses `--workspace-listing` to rename a collapsed folder, open the
-  three menu levels by keyboard, and dismiss the format submenu with Escape.
-  Up must now move from Selection to Current View in the scope menu.
+- H14 uses `--workspace-listing` to rename a collapsed folder and open the
+  three menu levels by keyboard. Record whether Escape returns to the
+  document or the scope menu. Neither may change the selection or start
+  an export. On macOS 15 and 26 the native menu closed completely, leaving
+  the design's single-level Escape behavior unverified. Test Left separately.
+  It must return to Selection. Up must then move to Current View.
   The Save panel must describe the scope, count and staged names for each
   export. Read back the selection and archive CSV files and the current
   view text file independently. The selected folder contributes two records
@@ -581,7 +591,7 @@ the native windows, motion preference and keyboard in both appearances.
 | [G24](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/G.md#g24 "Transfer between two windows") | Existing | Transfer across document owners | [check macos file transfer](../../scripts/check_macos_file_transfer.swift) | [file transfer](../../screenshots/file-transfer/) |
 | [G25](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/G.md#g25 "Recover a duplicate name") | Existing | Return to the proposed name on conflict | [inline rename](../../crates/ui-egui/src/tests/inline_rename.rs) | [zip rename](../../screenshots/zip-rename/) |
 | [G26](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/G.md#g26 "Resolve editor changes before closing") [G27](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/G.md#g27 "Opt in to confirmed editor saves") | Existing | Watch only after explicit approval | [temporary copies](../../crates/ui-egui/src/tests/temporary_copies.rs) | [external editor save back](../../screenshots/external-editor-save-back/) |
-| [G28](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/G.md#g28 "Recover an unpublished verified archive") | Existing | Preserve a verified unpublished copy | [tests](../../crates/ui-egui/src/tests.rs) | [zip save transaction](../../screenshots/zip-save-transaction/) |
+| [G28](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/G.md#g28 "Recover an unpublished verified archive") | Existing | Preserve a verified unpublished copy | [recovery](../../crates/ui-egui/src/tests/temporary_copies.rs) | [zip save transaction](../../screenshots/zip-save-transaction/) |
 
 ## H · Tools, format decisions and file operations
 

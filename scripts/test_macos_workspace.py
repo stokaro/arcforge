@@ -327,6 +327,28 @@ class WorkspaceTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             workspace.check_projects(self.root, "completed")
 
+    def test_recovery_keeps_both_originals_and_uses_the_next_free_name(self):
+        source = self.root / workspace.SOURCE
+        edited = self.root / "Revised (recovered 2).zip"
+        target = self.root / "Revised.zip"
+        taken = self.root / "Revised (recovered).zip"
+        target.write_bytes(source.read_bytes())
+        taken.write_bytes(b"Already here.\n")
+        with ZipFile(source) as original, ZipFile(edited, "x") as recovered:
+            for item in original.infolist():
+                recovered.writestr(item.filename.replace("Alpine lake", "Braies"), original.read(item))
+        workspace.check_recovery(self.root)
+        for path in (source, target, taken):
+            previous = path.read_bytes()
+            path.write_bytes(b"changed")
+            with self.assertRaises(ValueError):
+                workspace.check_recovery(self.root)
+            path.write_bytes(previous)
+        with ZipFile(edited, "a") as changed:
+            changed.writestr("not offered", b"unrelated")
+        with self.assertRaises(ValueError):
+            workspace.check_recovery(self.root)
+
     def test_save_as_reopens_and_compares_every_member(self):
         with ZipFile(self.root / "Delivery.zip") as delivery:
             original = delivery.read("Field notes.zip")
