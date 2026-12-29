@@ -16,6 +16,25 @@ class WorkspaceTest(unittest.TestCase):
         self.root = Path(directory.name) / "run"
         workspace.prepare(self.root)
 
+    def test_preview_documents_match_the_complete_stored_members(self):
+        path = self.root / "documents"
+        workspace.documents(path)
+        with self.assertRaises(FileExistsError):
+            workspace.documents(path)
+        for mode in ("pdf", "relaunch", "rtf", "large"):
+            member = path / mode / ("Note.rtf" if mode == "rtf" else "Pages.pdf")
+            with ZipFile(member.with_suffix(".zip")) as archive:
+                self.assertEqual(archive.namelist(), [member.name])
+                record = archive.getinfo(member.name)
+                self.assertEqual(record.compress_type, 0)
+                if mode == "large":
+                    self.assertTrue(120 << 20 < record.file_size < 121 << 20)
+                with archive.open(record) as saved, member.open("rb") as source:
+                    while chunk := source.read(1 << 20):
+                        self.assertEqual(saved.read(len(chunk)), chunk)
+                    self.assertEqual(saved.read(1), b"")
+        self.assertEqual((path / "pdf/Pages.pdf").read_bytes(), (path / "relaunch/Pages.pdf").read_bytes())
+
     def test_baseline_and_alternate_inputs(self):
         original = self.root / "Field notes.zip"
         with ZipFile(original) as archive:

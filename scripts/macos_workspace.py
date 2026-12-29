@@ -45,6 +45,27 @@ def notes():
     return result.getvalue()
 
 
+def documents(root):
+    """Offer the packaged Mac viewer complete, independent source files."""
+    from probe_macos_pdf_ranges import write_pdf
+
+    root.mkdir()
+    pdf = bytes.fromhex((FIXTURES / "embedded-preview-page.hex").read_text())
+    for mode in ("pdf", "relaunch", "rtf", "large"):
+        folder = root / mode
+        folder.mkdir()
+        member = folder / ("Note.rtf" if mode == "rtf" else "Pages.pdf")
+        if mode == "large":
+            # 8,192 x 5,120 RGB pixels make the middle page 120 MiB.
+            write_pdf(member, scan_height=5120)
+        elif mode == "rtf":
+            member.write_bytes((FIXTURES / "embedded-preview-note.rtf").read_bytes())
+        else:
+            member.write_bytes(pdf)
+        with ZipFile(member.with_suffix(".zip"), "x", compression=ZIP_STORED) as archive:
+            archive.write(member, member.name)
+
+
 def prepare(root):
     root.mkdir()
     original = notes()
@@ -96,11 +117,11 @@ def check_projects(root, state):
     expected = {"Illustrations": None, **OLD}
     if state in ("canceled", "completed"):
         expected[THIRD] = None  # The late directory must survive.
-    if state == "completed":
+    if state in ("completed", "written"):
         inputs = members(io.BytesIO(notes()))
         expected["Illustrations/Alpine lake 2.png"] = inputs[FIRST]
         expected[SECOND] = inputs[SECOND]
-        expected["Illustrations/First light 2.png"] = inputs[THIRD]
+        expected["Illustrations/First light 2.png" if state == "completed" else THIRD] = inputs[THIRD]
     projects = root / "Projects"
     if projects.is_symlink() or not projects.is_dir():
         raise ValueError("Missing or redirected Projects directory")
@@ -131,11 +152,13 @@ def check_save(root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("step", choices=("prepare", "before", "canceled", "completed", "saved"))
+    parser.add_argument("step", choices=("prepare", "documents", "before", "canceled", "completed", "written", "saved"))
     parser.add_argument("root", type=Path)
     args = parser.parse_args()
     if args.step == "prepare":
         prepare(args.root)
+    elif args.step == "documents":
+        documents(args.root)
     elif args.step == "saved":
         check_save(args.root)
     else:

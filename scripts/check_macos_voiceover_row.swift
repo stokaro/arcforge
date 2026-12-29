@@ -542,10 +542,107 @@ func readPackagedControl(_ app: AXUIElement, link: Bool) {
     spokeRow = problems.isEmpty
 }
 
+/// M08 and M16. Start with a keyboard range, then move only the
+/// VoiceOver cursor to its middle row. A spoken name cannot prove the
+/// selection survived, so read all physical rows again after the move.
+func readWorkspaceRange(_ app: AXUIElement) {
+    let names = ["Alpine lake.png", "Blue hour.png", "First light.png"]
+    report["source_commit"] = environment["GITHUB_SHA"]
+    func active() -> Bool {
+        application.isRunning && NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier
+    }
+    func waitFor(_ predicate: () -> Bool) -> Bool {
+        let until = Date().addingTimeInterval(15)
+        while Date() < until && application.isRunning {
+            if predicate() { return true }
+            pause(0.2)
+        }
+        return false
+    }
+    guard waitFor({
+        if !active() { NSRunningApplication(processIdentifier: application.processIdentifier)?.activate() }
+        return active() && rowLabels(app).contains("Illustrations")
+    }), let window = mainWindow(app) else {
+        problems.append("The workspace did not list Illustrations.")
+        return
+    }
+    let groups = tree(window).filter { string($0, "AXRole") == "AXGroup" }.compactMap { name($0) }
+    for pane in ["Files sidebar", "Archive", "Inspector"] where groups.filter({ $0 == pane }).count != 1 {
+        problems.append("Expected one group named \(pane).")
+    }
+    for _ in 0..<8 where active() && !selection(app).contains("Illustrations") {
+        send(125, [])
+        pause(0.25)
+    }
+    guard active(), selection(app) == ["Illustrations"] else {
+        problems.append("Down did not select Illustrations.")
+        return
+    }
+    if !rowLabels(app).contains(names[0]) { send(124, []) }
+    guard waitFor({ active() && rowLabels(app).contains(names[0]) }) else {
+        problems.append("Right did not disclose the images.")
+        return
+    }
+    for i in names.indices {
+        guard active() else { problems.append("The archive lost focus."); return }
+        send(125, i == 0 ? [] : .maskShift)
+        guard waitFor({ selection(app) == Array(names[...i]) }) else {
+            problems.append("The keyboard range ended at \(selection(app)).")
+            return
+        }
+    }
+    report["range_before"] = selection(app)
+    let starter = "/System/Library/CoreServices/VoiceOver.app/Contents/MacOS/VoiceOverStarter"
+    let started = run(starter, [], timeout: 15)
+    note("VoiceOverStarter", ["status": started.0])
+    pause(4)
+    guard lastPhrase().0 == 0, waitFor({
+        if !active() { NSRunningApplication(processIdentifier: application.processIdentifier)?.activate() }
+        return active() && focusIsIn(app, "Archive contents")
+    }) else {
+        problems.append("The reader or archive keyboard focus was unavailable.")
+        return
+    }
+    guard selection(app) == names, let list = outline(app, "Archive contents"),
+          let row = tree(list).first(where: { string($0, "AXRole") == "AXRow" && rowName($0) == names[1] }),
+          let box = frame(row), let area = frame(list), !area.intersection(box).isEmpty else {
+        problems.append("The selected middle image was not visible after starting the reader.")
+        return
+    }
+    let visible = area.intersection(box)
+    let point = CGPoint(x: visible.midX, y: visible.midY)
+    spoken.start()
+    CGWarpMouseCursorPosition(point)
+    CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?
+        .post(tap: .cghidEventTap)
+    pause(1)
+    _ = spoken.take()
+    guard active() else { problems.append("The archive lost focus before VO-Shift-F5."); return }
+    send(96, [.maskControl, .maskAlternate, .maskShift], extra: .maskSecondaryFn)
+    pause(6)
+    phrases = spoken.take().map { $0.phrase }
+    let speech = phrases.joined(separator: " ").lowercased()
+    if !speech.contains("blue hour") || !speech.contains("selected") || speech.contains("not selected") {
+        problems.append("VoiceOver did not identify Blue hour as selected.")
+    }
+    let after = selection(app)
+    report["range_after"] = after
+    report["archive_focus"] = focusIsIn(app, "Archive contents")
+    if !active() || !focusIsIn(app, "Archive contents") || after != names {
+        problems.append("The reader changed the archive range or left the list.")
+    }
+    spokeRow = problems.isEmpty
+}
+
+
 main: do {
     try application.run()
     let app = AXUIElementCreateApplication(application.processIdentifier)
     AXUIElementSetMessagingTimeout(app, 0.8)
+    if environment["ARCFORGE_VOICEOVER_SCENE"] == "workspace" {
+        readWorkspaceRange(app)
+        break main
+    }
     if productCheck {
         readPackagedControl(app, link: CommandLine.arguments[2] == "--unpacker-link")
         break main

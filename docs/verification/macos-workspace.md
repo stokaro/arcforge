@@ -100,6 +100,41 @@ Read nested.eml, mailbox.mbox and broken.eml with the
 [mail manifest](../../tests/fixtures/mail/manifest.txt). MIME lacks
 per-entry checksums, so successful listing alone cannot verify payloads.
 
+## Repeat on a packaged Intel or Apple silicon Mac
+
+The [Mac workflow](../../.github/workflows/probe-p1-outbound-finder.yml)
+has a manual `workspace` input. It runs both architectures on native
+hardware and leaves the scheduled Finder check unchanged. To test a
+branch from the repository root, run
+
+```sh
+gh workflow run probe-p1-outbound-finder.yml --ref "$(git branch --show-current)" -f workspace=true
+```
+
+Check the branch commit in each package report before comparing frames.
+The full direct package stays on its hosted Mac. The two
+`macos-workspace-*` artifacts contain only synthetic frames and reports.
+For the separate sandboxed Finder route, also set `app_store=true`.
+The [direct replay](../../scripts/check_macos_full_integration.sh) checks
+the native windows, motion preference and keyboard in both appearances.
+
+- C21–C26 run the [document replay](../../scripts/check_macos_workspace_documents.sh).
+  Compare the red PDF page, formatted Note.rtf and a Stored PDF with a
+  120 MiB middle page. Each original is separate from the ZIP. Inspect
+  the read-only verified copy, the three Hex round trips, resize, release
+  and focus on return. Only the next-launch test reuses preferences.
+  Confirm the built-in renderer in that process without a temporary
+  document. Each directory has a separate exit code.
+- M08 and M16 run [VoiceOver](../../scripts/check_macos_voiceover_row.swift)
+  on the same package in a fresh process. Expand Illustrations, extend
+  the selection through First light.png and move the VoiceOver cursor to
+  Blue hour.png. Require the selected name in speech, all three accessible
+  identities and keyboard focus in Archive contents afterward. This
+  test does not establish that the entire extraction route is spoken.
+- Keep the input, accessibility and display changes on the disposable
+  desktop. Record missing permissions, skipped steps and missing phrases
+  separately from a successful capture.
+
 ## Regression cases
 
 - A20 and N02 use two copies of Field notes.zip with different entries.
@@ -133,11 +168,23 @@ per-entry checksums, so successful listing alone cannot verify payloads.
   A frame alone does not establish which renderer ran. When a selection
   has macOS metadata, the [AppleDouble test](../../crates/ui-egui/src/tests/apple_double.rs)
   requires both the item count and the single-item hint with either row active.
+- C16 and C27 distinguish a changed source from a failed renderer. The
+  [Mac preview tests](../../crates/ui-egui/src/tests/macos_preview.rs)
+  replace a ZIP under a hidden viewer. A background poll must release the
+  old raster, remove the digest and retire the icon cache before another
+  frame. A rejected Quick Look presentation keeps the same window and
+  checked bytes. The [binary preview test](../../crates/ui-egui/src/tests.rs)
+  clicks View in Hex without starting a second read.
 - D09 exercises two different policies followed by a late directory. The
   [extraction regression](../../crates/ui-egui/src/tests/extraction_sheet.rs)
   inspects the actual conflict list, output bytes and untouched source.
   [Independent fixture tests](../../scripts/test_macos_workspace.py)
   reject extra files, swapped contents and a lost concurrent edit.
+  The [workspace tests](../../crates/ui-egui/src/tests/extraction_sheet/macos_workspace.rs)
+  move the destination or remove its permissions before writing. Both
+  outcomes leave the old files intact. For E06 and E08 they request
+  Stop after the last write but before the UI receives the reply. The
+  result must say Completed and match all three files byte for byte.
 - H22 starts with a preview of the intact second Report.txt. In the
   [archive test](../../crates/ui-egui/src/tests/testing.rs), Select Damaged
   Entries must reveal the first Report.txt and retire the other preview.

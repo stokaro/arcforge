@@ -58,6 +58,12 @@ jq --arg archive "$(shasum -a 256 "$archive" | cut -d ' ' -f1)" '
    app_sandbox: false, store_receipt: false, embedded_profile: false, mc_other_panel_verified: true}' \
   "$info" > "$output/package.json"
 
+# Additional hosted steps reuse the verified executable on this runner.
+program="$app/Contents/MacOS/arcforge"
+test -x "$program"
+if [[ -n ${GITHUB_OUTPUT:-} ]]; then
+  printf 'program=%s\n' "$program" >> "$GITHUB_OUTPUT"
+fi
 export ARCFORGE_TEXTEDIT_REPLAY="$work/replay"
 xcrun swiftc scripts/replay_macos_textedit_save.swift -o "$ARCFORGE_TEXTEDIT_REPLAY"
 xcrun swift scripts/capture_macos_settings_activity.swift "$app" "$output" full-editor
@@ -86,7 +92,6 @@ restore_motion() {
 trap restore_motion EXIT
 export PRODUCT_SOURCE="$PACKAGE_COMMIT"
 export ARCFORGE_PROBE_ROWS=200
-program="$app/Contents/MacOS/arcforge"
 
 check_pointer() (
   set -e
