@@ -8,7 +8,7 @@ import io
 from pathlib import Path
 import tempfile
 import unittest
-from zipfile import BadZipFile, ZipFile
+from zipfile import BadZipFile, ZIP_STORED, ZipFile
 
 import macos_workspace as workspace
 
@@ -55,6 +55,29 @@ class WorkspaceTest(unittest.TestCase):
         write("selection", [1, 3])
         with self.assertRaises(ValueError):
             workspace.check_listing(self.root)
+
+    def test_names_require_both_headers_utf8_comment_and_unchanged_sources(self):
+        workspace.prepare_names(self.root)
+        path = self.root / "Routes.zip"
+        with ZipFile(path, "x") as archive:
+            row = workspace.entry("Tromsø.txt", ZIP_STORED)
+            row.comment = "Café".encode()
+            archive.writestr(row, b"A walk in Norway.\n")
+            archive.writestr(workspace.entry("Weather.txt", ZIP_STORED), b"Light snow.\n")
+        workspace.check_names(self.root)
+        good = path.read_bytes()
+        for bad in (good[:7] + b"\x00" + good[8:],
+                    good.replace("Tromsø".encode(), "Tromsá".encode(), 1),
+                    good.replace("Café".encode(), b"Caffe"),
+                    good.replace(b"Light snow.", b"Heavy rain.")):
+            path.write_bytes(bad)
+            with self.assertRaises((ValueError, BadZipFile)):
+                workspace.check_names(self.root)
+        path.write_bytes(good)
+        source = self.root / "Headings.zip"
+        source.write_bytes(source.read_bytes().replace(b"North.txt", b"South.txt"))
+        with self.assertRaises(ValueError):
+            workspace.check_names(self.root)
 
     def test_mail_omission_belongs_to_the_rebuilt_page_only(self):
         workspace.prepare_mail(self.root)

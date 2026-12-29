@@ -239,8 +239,8 @@ and test host both saw Ultimate before sync and neither saw it afterward,
 even though the ledger still showed the purchase. Two consistent reads
 before sync did not prevent this failure. The replay now tests Ultimate
 and the empty account first, then cancels and retries Pro in the same
-window. It checks all four products twice at each account boundary,
-before and after the Ultimate restore and after the Pro retry.
+window. It checks all four products twice before and after the Ultimate
+restore, before the empty restore and after the Pro retry.
 The host also checks the purchase ledger separately. An unexpected first
 launch or restore still fails the replay. It never repeats a purchase or
 restore to get a passing result.

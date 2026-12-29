@@ -18,7 +18,7 @@
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-documents|--workspace-opening|--workspace-transfer|--workspace-nested OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-mail|--workspace-listing OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-mail|--workspace-listing|--workspace-names OUTPUT_DIR
 // Run it only on a disposable hosted runner: it drives the real desktop.
 
 import AppKit
@@ -345,7 +345,8 @@ func archiveWindow() -> AXUIElement? {
         guard let toolbar = children(window).first(where: { text($0, "AXRole") == "AXToolbar" }) else { return false }
         // Extract can be in AppKit's overflow menu at the compact width.
         if auditTool.hasPrefix("--workspace-") &&
-            ["Field notes.zip", "Field mail.pst", "Field list.zip"].contains(text(window, "AXTitle") ?? "") { return true }
+            ["Field notes.zip", "Field mail.pst", "Field list.zip", "Headings.zip", "Postcards.zip",
+                "Routes.zip", "Delivery.zip"].contains(text(window, "AXTitle") ?? "") { return true }
         return descendants(toolbar).contains { label($0) == "Extract" }
     }
     return knownArchiveWindow
@@ -1993,6 +1994,182 @@ func replaceField(_ value: String) throws {
     }
 }
 
+// H07, H08 and H24. The path's spelling and its on-disk representation
+// change separately. The saved ZIP is decoded independently in Python.
+func checkWorkspaceNames() throws {
+    let source = fixtures.appendingPathComponent("Postcards.zip")
+    let conflict = fixtures.appendingPathComponent("Headings.zip")
+    let copy = fixtures.appendingPathComponent("Routes.zip")
+    let original = try Data(contentsOf: source), headings = try Data(contentsOf: conflict)
+    try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: false)
+    try Data(#"{"appearance":"light"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    report["input"] = "Quartz keyboard and AppKit accessibility actions"
+    report["appearance"] = "light"
+    report["fixture"] = [source.lastPathComponent, conflict.lastPathComponent]
+    let stage = "Stage Conversion"
+    func action(_ panel: AXUIElement, _ name: String, enabled: Bool) -> Bool {
+        descendants(panel).contains { node in
+            text(node, "AXRole") == "AXButton" && label(node) == name &&
+                (enabled ? ["1", "true"] : ["0", "false"]).contains(text(node, "AXEnabled") ?? "")
+        }
+    }
+    func select(_ name: String) throws {
+        for _ in 0..<8 where !isSelected(name) { try key(Key.down, name: "Down") }
+        try require(isSelected(name), "Could not select \(name)")
+    }
+    func option(_ title: String, _ value: String, in panel: AXUIElement) throws {
+        let popup = try awaitState("Missing \(title) popup") {
+            descendants(panel).first { text($0, "AXRole") == "AXPopUpButton" &&
+                [label($0), text($0, "AXDescription")].contains(title) }
+        }
+        AXUIElementSetMessagingTimeout(popup, 1)
+        _ = AXUIElementPerformAction(popup, "AXPress" as CFString)
+        let item = try awaitState("No \(value) choice in \(title)") {
+            descendants(popup).first { text($0, "AXRole") == "AXMenuItem" && label($0) == value
+                && ["1", "true"].contains(text($0, "AXEnabled") ?? "") }
+        }
+        keyLog.append("AXPress (\(title), \(value))")
+        _ = AXUIElementPerformAction(item, "AXPress" as CFString)
+        _ = try awaitState("The \(title) control did not switch to \(value)") {
+            text(popup, "AXValue") == value ? true : nil
+        }
+    }
+    func review() throws -> AXUIElement {
+        try key(14, [.maskCommand, .maskShift], name: "Shift-Command-E")
+        return try awaitState("Missing the Filename Encoding sheet") { sheet(withButton: ["Apply"]) }
+    }
+    try start(conflict, showing: ["North.txt", "Route 6.txt"])
+    try step("H24 resolve entry 7 by header after canceling the first proposal") {
+        try select("North.txt")
+        for cancel in [true, false] {
+            let panel = try review()
+            try option("Scope", "Only North.txt", in: panel)
+            _ = try awaitState("The unresolved headers did not block Apply") {
+                let fields = formText(panel).joined(separator: "\n")
+                return fields.contains("Central directory Unicode name: North.txt")
+                    && fields.contains("Local header Unicode name: South.txt")
+                    && action(panel, "Apply", enabled: false) ? true : nil
+            }
+            if cancel { capture("H24") }
+            try option("Encoding", "Local header Unicode name: South.txt", in: panel)
+            _ = try awaitState("The chosen name was not ready for Apply") {
+                formText(panel).contains { $0.contains("Proposed: South.txt") }
+                    && action(panel, "Apply", enabled: true) ? true : nil
+            }
+            if !cancel { capture("H24-local") }
+            try key(cancel ? Key.escape : Key.returnKey, name: cancel ? "Escape" : "Return (apply)")
+            let chosen = cancel ? "North.txt" : "South.txt"
+            _ = try awaitState("The original row was not retained as \(chosen)") {
+                sheets().isEmpty && isSelected(chosen) && !shown(cancel ? "South.txt" : "North.txt")
+                    && (0..<7).allSatisfy { shown("Route \($0).txt") } ? true : nil
+            }
+            try require(try Data(contentsOf: conflict) == headings, "Review wrote a change through to Headings.zip")
+        }
+        return ["entry": 7, "selected": "South.txt", "canceled_first": true]
+    }
+
+    try start(source, showing: ["Troms¢.txt", "Weather.txt"])
+    guard let window = archiveWindow() else { throw Failure("Missing the Postcards document") }
+    func saveEnabled(_ expected: Bool) -> Bool {
+        let states = expected ? ["1", "true"] : ["0", "false"]
+        return descendants(window).contains { label($0) == "Save" && states.contains(text($0, "AXEnabled") ?? "") }
+    }
+    try step("H07 read one legacy path as CP850 and cancel a reset") {
+        try select("Troms¢.txt")
+        let panel = try review()
+        try option("Scope", "Only Troms¢.txt", in: panel)
+        try option("Encoding", "CP850 (DOS Latin-1)", in: panel)
+        let bytes = "54 72 6F 6D 73 9B 2E 74 78 74"
+        _ = try awaitState("The sheet did not expose both raw names and the proposed reading") {
+            let fields = formText(panel).joined(separator: "\n")
+            return fields.contains("Central directory bytes: " + bytes) && fields.contains("Local header bytes: " + bytes)
+                && fields.contains("Proposed: Tromsø.txt") && action(panel, "Apply", enabled: true) ? true : nil
+        }
+        capture("H07")
+        try key(Key.returnKey, name: "Return (apply CP850)")
+        _ = try awaitState("The chosen row was lost or the document became dirty") {
+            sheets().isEmpty && isSelected("Tromsø.txt") && saveEnabled(false) ? true : nil
+        }
+        let reset = try review()
+        try option("Scope", "Only Tromsø.txt", in: reset)
+        _ = try awaitState("The entry did not retain CP850") {
+            formText(reset).contains("CP850 (DOS Latin-1)") ? true : nil
+        }
+        try pressFormButton("Reset", on: reset)
+        _ = try awaitState("Reset did not propose the original reading") {
+            formText(reset).contains { $0.contains("Proposed: Troms¢.txt") } ? true : nil
+        }
+        try key(Key.escape, name: "Escape (keep CP850)")
+        _ = try awaitState("Cancel lost the chosen reading") {
+            sheets().isEmpty && isSelected("Tromsø.txt") && saveEnabled(false) ? true : nil
+        }
+        try require(try Data(contentsOf: source) == original, "Reading wrote the filename bytes")
+        return ["selected": "Tromsø.txt", "canceled_reset": true, "dirty": false]
+    }
+    try step("H08 stage one filename and comment conversion, undo it and save a separate copy") {
+        try operation("Archive")
+        _ = try moveHighlight(to: "Convert Filenames to UTF-8…", key: Key.down, name: "Down", maximum: 48) {
+            menuItems(of: menuBarItem("Archive"))
+        }
+        try key(Key.returnKey, name: "Return (Convert Filenames to UTF-8)")
+        let panel = try awaitState("The legacy comment did not require a separate encoding") {
+            guard let form = sheet(withButton: [stage]), action(form, stage, enabled: false),
+                  formText(form).contains(where: { $0.contains("explicit comment encoding") }) else {
+                return nil as AXUIElement?
+            }
+            return form
+        }
+        capture("H08-comment")
+        try option("Entry Comments", "Windows-1252 (Western European)", in: panel)
+        _ = try awaitState("Expected both flag changes, UTF-8 bytes and the decoded comment") {
+            let values = formText(panel).joined(separator: "\n")
+            return ["Central directory UTF-8 flag: off → on", "Local header UTF-8 flag: off → on",
+                    "UTF-8 name bytes: 54 72 6F 6D 73 C3 B8 2E 74 78 74", "UTF-8 comment bytes: 43 61 66 C3 A9",
+                    "Proposed comment: Café"].allSatisfy { values.contains($0) }
+                && action(panel, stage, enabled: true) ? true : nil
+        }
+        capture("H08")
+        try key(Key.returnKey, name: "Return (stage conversion)")
+        _ = try awaitState("No conversion to save") { saveEnabled(true) && sheets().isEmpty ? true : nil }
+        try key(6, .maskCommand, name: "Command-Z")
+        _ = try awaitState("Undo did not remove the whole conversion") { saveEnabled(false) && shown("Tromsø.txt") ? true : nil }
+        try key(6, [.maskCommand, .maskShift], name: "Shift-Command-Z")
+        _ = try awaitState("Redo did not restore the conversion") { saveEnabled(true) && shown("Tromsø.txt") ? true : nil }
+        try require(try Data(contentsOf: source) == original, "Staging rewrote Postcards.zip")
+        try key(Key.s, [.maskCommand, .maskShift], name: "Shift-Command-S")
+        let save = try awaitState("Missing Save As for the UTF-8 copy") { sheet(withButton: ["Save"]) }
+        pause(0.5)
+        func inFixtures() -> Bool {
+            descendants(save).contains { node in
+                text(node, "AXRole") == "AXPopUpButton" &&
+                    [label(node), text(node, "AXValue")].contains(fixtures.lastPathComponent)
+            }
+        }
+        if !inFixtures() { _ = try goTo(fixtures.path, name: "Archive fixtures", then: "open Archive fixtures") }
+        _ = try awaitState("Save As did not reach Archive fixtures") { inFixtures() ? true : nil }
+        try require(!FileManager.default.fileExists(atPath: copy.path), "Routes.zip already exists")
+        try replaceField(copy.lastPathComponent)
+        try key(Key.returnKey, name: "Return (Save Routes.zip)")
+        let review = try awaitState("Missing the metadata review for the converted comment") {
+            sheet(withButton: ["Save Copy"])
+        }
+        try require(formText(review).contains { $0.contains(copy.lastPathComponent) },
+                    "The review does not name the intended ZIP")
+        try require(!FileManager.default.fileExists(atPath: copy.path), "The copy was visible before approval")
+        capture("H08-review")
+        try pressFormButton("Save Copy", on: review)
+        _ = try awaitState("ArcForge did not reopen the clean UTF-8 copy") {
+            windowTitle().contains("Routes.zip") && saveEnabled(false) && sheets().isEmpty &&
+                shown("Tromsø.txt") && shown("Weather.txt") ? true : nil
+        }
+        capture("H08-saved")
+        return ["copy": copy.lastPathComponent, "undo_redo": true]
+    }
+    try require(try Data(contentsOf: source) == original, "Conversion overwrote Postcards.zip")
+    try require(try Data(contentsOf: conflict) == headings, "Conversion overwrote Headings.zip")
+    report["untouched"] = true
+}
+
 // H14. The archive order interleaves root files and folder descendants.
 // Keep the renamed folder collapsed so each export scope differs.
 func checkWorkspaceListing() throws {
@@ -2954,9 +3131,12 @@ func checkWorkspace(_ appearance: String) throws {
 
 if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening",
-    "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing"].contains(auditTool) {
+    "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
+    "--workspace-names"].contains(auditTool) {
     do {
-        if auditTool == "--workspace-listing" {
+        if auditTool == "--workspace-names" {
+            try checkWorkspaceNames()
+        } else if auditTool == "--workspace-listing" {
             try checkWorkspaceListing()
         } else if auditTool == "--workspace-mail" {
             try checkWorkspaceMail()

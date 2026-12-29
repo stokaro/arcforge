@@ -5837,6 +5837,248 @@ fn clearing_the_selection_removes_the_preview_from_the_status() {
     assert_eq!(workspace.status, "Copied 1 item");
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_filename_review_requires_a_header_and_reopens_with_the_chosen_one() {
+    use FilenameReviewAction as Action;
+    let fixture = Fixture::name_evidence();
+    let before = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_filename_review_attached(true);
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    workspace.dispatch_command(WorkspaceCommand::FilenameEncoding, &context);
+    finish_job(&mut workspace);
+    let review = workspace.native_filename_review().unwrap();
+    assert!(
+        !review.can_apply,
+        "Automatic has no answer to conflicting headers"
+    );
+    assert!(review.summary.contains("header"), "{}", review.summary);
+    workspace.answer_native_filename_review(Action::Apply, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.filename_review.open);
+    workspace.answer_native_filename_review(Action::Scope(2), &context);
+    finish_job(&mut workspace);
+    let form = workspace.native_filename_review().unwrap();
+    let value = "Local header Unicode name: Local name.txt";
+    let choice = form
+        .encodings
+        .iter()
+        .position(|label| label == value)
+        .unwrap();
+    workspace.answer_native_filename_review(Action::Encoding(choice), &context);
+    assert!(!workspace.native_filename_review().unwrap().can_apply);
+    finish_job(&mut workspace);
+    assert!(workspace.native_filename_review().unwrap().can_apply);
+    workspace.answer_native_filename_review(Action::Apply, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.selected, Some(0));
+    assert!(!workspace.has_staged_edits());
+    workspace.dispatch_command(WorkspaceCommand::FilenameEncoding, &context);
+    finish_job(&mut workspace);
+    workspace.answer_native_filename_review(Action::Scope(2), &context);
+    finish_job(&mut workspace);
+    let form = workspace.native_filename_review().unwrap();
+    assert_eq!(
+        form.encodings[form.encoding], value,
+        "Show the actual entry policy"
+    );
+    workspace.answer_native_filename_review(Action::Reset, &context);
+    finish_job(&mut workspace);
+    let form = workspace.native_filename_review().unwrap();
+    assert_eq!(form.encodings[form.encoding], "Automatic");
+    assert!(
+        form.can_apply,
+        "An explicit reset may restore the original unresolved reading"
+    );
+    workspace.answer_native_filename_review(Action::Cancel, &context);
+    assert_eq!(
+        workspace.policy.choice_for(0).representation,
+        Some(NameCandidateId::LocalUnicode(0))
+    );
+    assert_eq!(fs::read(&fixture.path).unwrap(), before);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_filename_review_switching_scope_does_not_replace_other_entries_decisions() {
+    use super::filename_review::ReviewScope;
+    use FilenameReviewAction as Action;
+    let fixture = Fixture::new(b"A.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"A\x9b.txt", b"first"), (b"B\x9b.txt", b"second")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_filename_review_attached(true);
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    for id in 0..2 {
+        workspace.preview_filename_choice(
+            ReviewScope::Entry(id),
+            FilenameChoice {
+                encoding: Some(FilenameEncoding::Cp850),
+                ..Default::default()
+            },
+            &context,
+        );
+        accept_filename_review(&mut workspace, &context);
+    }
+    let initial = workspace.policy.clone();
+    assert_eq!(initial.entries.len(), 2);
+    workspace.dispatch_command(WorkspaceCommand::FilenameEncoding, &context);
+    finish_job(&mut workspace);
+    for action in [
+        Action::Scope(2),
+        Action::Reset,
+        Action::Scope(0),
+        Action::Scope(2),
+    ] {
+        workspace.answer_native_filename_review(action, &context);
+        finish_job(&mut workspace);
+    }
+    let form = workspace.native_filename_review().unwrap();
+    assert_eq!(form.encodings[form.encoding], "CP850 (DOS Latin-1)");
+    workspace.answer_native_filename_review(Action::Reset, &context);
+    finish_job(&mut workspace);
+    workspace.answer_native_filename_review(Action::Scope(0), &context);
+    accept_filename_review(&mut workspace, &context);
+    assert_eq!(
+        workspace.policy, initial,
+        "Reset on a single entry must not clear the whole archive"
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_filename_review_requires_a_separate_comment_codec_before_staging() {
+    use FilenameReviewAction as Action;
+    let fixture = Fixture::new(b"Troms\x9b.txt");
+    // Give the single stored record a legacy Windows-1252 comment.
+    let mut before = fs::read(&fixture.path).unwrap();
+    let end = before.len() - 22;
+    let size = u32::from_le_bytes(before[end + 12..end + 16].try_into().unwrap());
+    let start = end - usize::try_from(size).unwrap();
+    before[start + 32..start + 34].copy_from_slice(&4u16.to_le_bytes());
+    before[end + 12..end + 16].copy_from_slice(&(size + 4).to_le_bytes());
+    before.splice(end..end, *b"Caf\xe9");
+    fs::write(&fixture.path, &before).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_filename_review_attached(true);
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    workspace.dispatch_command(WorkspaceCommand::FilenameEncoding, &context);
+    finish_job(&mut workspace);
+    workspace.answer_native_filename_review(Action::Scope(2), &context);
+    finish_job(&mut workspace);
+    let form = workspace.native_filename_review().unwrap();
+    assert_eq!(form.scopes[2], "Only Troms¢.txt");
+    let index = form
+        .encodings
+        .iter()
+        .position(|v| v == "CP850 (DOS Latin-1)")
+        .unwrap();
+    workspace.answer_native_filename_review(Action::Encoding(index), &context);
+    accept_filename_review(&mut workspace, &context);
+    workspace.dispatch_command(WorkspaceCommand::ConvertFilenamesToUtf8, &context);
+    finish_job(&mut workspace);
+    let form = workspace.native_filename_review().unwrap();
+    assert!(!form.can_apply);
+    assert!(
+        form.summary.contains("explicit comment encoding"),
+        "{}",
+        form.summary
+    );
+    let index = form
+        .encodings
+        .iter()
+        .position(|v| v == "Windows-1252 (Western European)")
+        .unwrap();
+    workspace.answer_native_filename_review(Action::Encoding(index), &context);
+    finish_job(&mut workspace);
+    let form = workspace.native_filename_review().unwrap();
+    assert!(form.can_apply, "{}", form.summary);
+    let details = form.preview.unwrap().detail(0).unwrap();
+    assert!(details.contains("Proposed comment: Café"), "{details}");
+    assert!(details.contains("UTF-8 comment bytes: 43 61 66 C3 A9"));
+    assert!(details.contains("UTF-8 name bytes: 54 72 6F 6D 73 C3 B8 2E 74 78 74"));
+    accept_filename_review(&mut workspace, &context);
+    assert!(workspace.has_staged_edits());
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+    assert!(!workspace.has_staged_edits());
+    workspace.dispatch_command(WorkspaceCommand::Redo, &context);
+    finish_job(&mut workspace);
+    let output = fixture.directory.join("Routes.zip");
+    workspace.start_save_as(output, &context);
+    wait_for_save_review(&mut workspace);
+    assert_eq!(fs::read(&fixture.path).unwrap(), before);
+    assert!(!fixture.directory.join("Routes.zip").exists());
+    workspace.answer_save_review(NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    let converted = workspace.document.as_ref().unwrap().entry(0).unwrap();
+    assert_eq!(converted.name.display, "Tromsø.txt");
+    assert_eq!(converted.raw_comment_hex.to_ascii_lowercase(), "436166c3a9");
+    assert_eq!(fs::read(&fixture.path).unwrap(), before);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_filename_review_compares_the_two_zip_headers_and_converted_bytes() {
+    use FilenameReviewAction as Action;
+    let fixture = Fixture::name_evidence();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_filename_review_attached(true);
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    workspace.dispatch_command(WorkspaceCommand::FilenameEncoding, &context);
+    finish_job(&mut workspace);
+    let details = workspace
+        .native_filename_review()
+        .unwrap()
+        .preview
+        .unwrap()
+        .detail(0)
+        .unwrap();
+    assert!(
+        details.contains("Central directory bytes: 6C 65 67 61 63 79 2E 74 78 74"),
+        "{details}"
+    );
+    assert!(
+        details.contains("Local header bytes: 6C 65 67 61 63 79 2E 74 78 74"),
+        "{details}"
+    );
+    assert!(details.contains("Central directory Unicode name: Central name.txt"));
+    assert!(details.contains("Local header Unicode name: Local name.txt"));
+    workspace.answer_native_filename_review(Action::Cancel, &context);
+    workspace.choose_name_candidate(0, NameCandidateId::LocalUnicode(0), &context);
+    accept_filename_review(&mut workspace, &context);
+    workspace.dispatch_command(WorkspaceCommand::ConvertFilenamesToUtf8, &context);
+    finish_job(&mut workspace);
+    let form = workspace.native_filename_review().unwrap();
+    assert!(form.can_apply, "{}", form.summary);
+    let details = form.preview.unwrap().detail(0).unwrap();
+    assert!(
+        details.contains("UTF-8 name bytes: 4C 6F 63 61 6C 20 6E 61 6D 65 2E 74 78 74"),
+        "{details}"
+    );
+    assert!(details.contains("Central directory UTF-8 flag: off → on"));
+    assert!(details.contains("Local header UTF-8 flag: off → on"));
+    assert!(details.contains("Central directory fields removed: 0x7075"));
+    assert!(details.contains("Local header fields removed: 0x7075"));
+    assert!(!workspace.has_staged_edits());
+}
+
 #[test]
 fn choosing_name_evidence_preserves_selection_staged_edits_and_original_bytes() {
     let fixture = Fixture::name_evidence();

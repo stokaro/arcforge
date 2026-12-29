@@ -358,6 +358,15 @@ the native windows, motion preference and keyboard in both appearances.
   the empty window and returns to the three images. The separate Python
   comparison checks the retained files. The [AppKit test](../../crates/platform-macos/tests/form_window/tables.rs)
   measures both notices between the search field and the list.
+- H07, H08 and H24 use `--workspace-names`. Entry 7 has two valid Unicode
+  path fields that disagree. Apply must wait for a choice. Cancel preserves
+  North.txt, then the local header gives South.txt on the same row. Check
+  that all seven other names remain in the list. In a separate ZIP read
+  Tromsø.txt using CP850, cancel a reset and choose Windows-1252 for its
+  Café comment. Undo and redo the conversion before Save As. Python
+  checks the local and central names, both UTF-8 flags, the comment, both
+  payloads and both original files. The [Mac tests](../../crates/ui-egui/src/tests.rs)
+  also check the fields to remove, the choice on reopening and Reset.
 - H14 uses `--workspace-listing` to rename a collapsed folder, open the
   three menu levels by keyboard, and dismiss the format submenu with Escape.
   Up must now move from Selection to Current View in the scope menu.

@@ -2,7 +2,7 @@
 //! Sending the control action alone bypasses disabled menu items.
 use arcforge_platform_macos::{
     Command, Edition, ExtractionForm, ExtractionFormAction, ExtractionPolicyControl,
-    FilenameReviewAction, FilenameReviewForm, NativeShell,
+    FilenameReviewAction, FilenameReviewForm, FilenameReviewRows, NativeShell,
 };
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
@@ -58,6 +58,7 @@ fn validated(root: &NSView, title: &str, enabled: &[bool]) -> Retained<NSPopUpBu
 }
 
 fn filenames(mtm: MainThreadMarker) {
+    use objc2_app_kit::{NSScrollView, NSTableView, NSTextView};
     with_sheet(
         mtm,
         |shell| {
@@ -75,12 +76,39 @@ fn filenames(mtm: MainThreadMarker) {
                 applying: false,
                 can_apply: true,
                 summary: "",
-                rows: None,
+                rows: Some(FilenameReviewRows {
+                    identity: 1,
+                    count: 1,
+                    path: Box::new(|_, _| Some("Route.txt".into())),
+                    detail: Box::new(|row| {
+                        (row == 0).then(|| "Original bytes for Route.txt".into())
+                    }),
+                }),
             }));
         },
         |shell, root| {
             let encoding = validated(root, "Encoding", &[true, true]);
             validated(root, "Scope", &[true, true]);
+            let documents: Vec<_> = root
+                .subviews()
+                .into_iter()
+                .filter_map(|view| view.downcast::<NSScrollView>().ok()?.documentView())
+                .collect();
+            let paths = documents
+                .iter()
+                .find_map(|view| view.downcast_ref::<NSTableView>())
+                .unwrap();
+            let detail = documents
+                .iter()
+                .find_map(|view| view.downcast_ref::<NSTextView>())
+                .unwrap();
+            assert_eq!(
+                paths.selectedRow(),
+                0,
+                "Show the first path's evidence when the sheet opens"
+            );
+            assert_eq!(detail.string().to_string(), "Original bytes for Route.txt");
+            assert!(detail.enclosingScrollView().unwrap().contentSize().height >= 90.0);
             encoding.selectItemAtIndex(1);
             drive::send(&encoding);
             assert!(

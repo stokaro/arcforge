@@ -255,6 +255,24 @@ check_nested() (
   python3 -B scripts/macos_workspace.py nested "$REPLAY_FIXTURES"
 )
 
+check_names() (
+  set -e
+  local run="$output/workspace-names"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  python3 -B scripts/macos_workspace.py prepare-names "$REPLAY_FIXTURES"
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-names "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and .steps[0].detail == {"entry":7, "selected":"South.txt", "canceled_first":true}
+    and .steps[1].detail == {"selected":"Tromsø.txt", "canceled_reset":true, "dirty":false}
+    and .steps[2].detail == {"copy":"Routes.zip", "undo_redo":true}
+    and (["H24", "H24-local", "H07", "H08-comment", "H08", "H08-review", "H08-saved"] - .frames == [])
+  ' "$run/replay.json"
+  python3 -B scripts/macos_workspace.py names "$REPLAY_FIXTURES"
+)
+
 check_listing() (
   set -e
   local run="$output/workspace-listing"
@@ -373,6 +391,8 @@ check_transfer
 check_result "$?" "Cut between documents and undo the source removal"
 check_nested
 check_result "$?" "Save a separate child copy and publish its parent"
+check_names
+check_result "$?" "Resolve header conflicts and convert one filename and comment"
 check_listing
 check_result "$?" "Export a renamed folder, the visible rows and the entire archive"
 check_mail

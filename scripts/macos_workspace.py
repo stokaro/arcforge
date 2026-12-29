@@ -10,6 +10,7 @@ import io
 import os
 from pathlib import Path
 import re
+import struct
 import unicodedata
 import warnings
 from zipfile import ZIP_STORED, ZipFile
@@ -238,6 +239,60 @@ def check_batch(root):
             raise ValueError(f"The new ZIP has the wrong contents for {name}")
 
 
+def name_sources():
+    # One inferred CP437 reading, and a different codec for the comment.
+    raw = io.BytesIO()
+    with ZipFile(raw, "w") as archive:
+        item = entry("Tromso.txt", ZIP_STORED)
+        item.comment = b"Caf\xe9"
+        archive.writestr(item, b"A walk in Norway.\n")
+        archive.writestr(entry("Weather.txt", ZIP_STORED), b"Light snow.\n")
+    legacy = raw.getvalue().replace(b"Tromso.txt", b"Troms\x9b.txt")
+
+    # Record 7 has two valid Unicode path fields for the same legacy
+    # bytes. The local and central paths have the same encoded length.
+    raw = io.BytesIO()
+    with ZipFile(raw, "w") as archive:
+        for n in range(7):
+            archive.writestr(entry(f"Route {n}.txt", ZIP_STORED), bytes([n]))
+        item = entry("Legacy.txt", ZIP_STORED)
+        path = b"North.txt"
+        item.extra = struct.pack("<HHBI", 0x7075, 5 + len(path), 1, zlib.crc32(b"Legacy.txt")) + path
+        archive.writestr(item, b"Header conflict.\n")
+    conflict = raw.getvalue().replace(b"North.txt", b"South.txt", 1)
+    return {"Postcards.zip": legacy, "Headings.zip": conflict}
+
+
+def prepare_names(root):
+    for name, body in name_sources().items():
+        (root / name).write_bytes(body)
+
+
+def check_names(root):
+    for name, body in name_sources().items():
+        path = root / name
+        if path.is_symlink() or path.read_bytes() != body:
+            raise ValueError(f"Filename review rewrote {name}")
+    path = root / "Routes.zip"
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Missing UTF-8 copy")
+    data = path.read_bytes()
+    with ZipFile(io.BytesIO(data)) as archive:
+        if archive.namelist() != ["Tromsø.txt", "Weather.txt"]:
+            raise ValueError("Wrong paths or entry order after conversion")
+        for item, flags, name, comment, payload in (
+            (archive.infolist()[0], 0x0800, "Tromsø.txt", "Café", b"A walk in Norway.\n"),
+            (archive.infolist()[1], 0, "Weather.txt", "", b"Light snow.\n"),
+        ):
+            offset = item.header_offset
+            local_flags = struct.unpack_from("<H", data, offset + 6)[0]
+            length = struct.unpack_from("<H", data, offset + 26)[0]
+            local_name = data[offset + 30:offset + 30 + length]
+            if not (item.flag_bits == local_flags == flags and local_name == name.encode()
+                    and item.comment == comment.encode() and archive.read(item) == payload):
+                raise ValueError(f"Unexpected header, comment or payload for {name}")
+
+
 def listing_source():
     # Interleave two descendants of an inferred folder with two root
     # files in reverse display order. Each original index is the ZIP ID.
@@ -367,6 +422,7 @@ def main():
     parser.add_argument("step", choices=(
         "prepare", "documents", "before", "canceled", "completed", "written", "saved", "batch",
         "prepare-move", "moved", "nested", "prepare-mail", "mail", "prepare-listing", "listing",
+        "prepare-names", "names",
     ))
     parser.add_argument("root", type=Path)
     args = parser.parse_args()
@@ -382,6 +438,10 @@ def main():
         prepare_mail(args.root)
     elif args.step == "prepare-listing":
         prepare_listing(args.root)
+    elif args.step == "prepare-names":
+        prepare_names(args.root)
+    elif args.step == "names":
+        check_names(args.root)
     elif args.step == "listing":
         check_listing(args.root)
     elif args.step == "mail":
