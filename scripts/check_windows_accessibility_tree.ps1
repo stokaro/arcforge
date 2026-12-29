@@ -226,7 +226,7 @@ try {
     }
     Press 'Escape'
     Start-Sleep -Milliseconds 500
-    Audit-Window '01-main-window' $workspace 'Archive open, Guide.txt selected, Search shown, Inspector File tab'
+    Audit-Window '01-main-window' $workspace 'Archive open, Guide.txt selected, Search shown, Inspector Preview tab'
     Add-HitTests 'Outline' @(@('TreeItem', 'Guide.txt'), @('TreeItem', 'Docs'), @('Button', 'Expand Docs'))
 
     $report.stage = 'rename editor'
@@ -267,7 +267,7 @@ try {
     Press 'Ctrl+2'
     $null = Wait-For 'the Outline again' { (Get-ContentsType $workspace) -eq 'Tree' }
     Start-Sleep -Milliseconds 600
-    # The round trip keeps the Inspector on Guide.txt (#701): the File tab
+    # The round trip keeps the Inspector on Guide.txt (#701): the Preview tab
     # does not ask for a selection, and Tab reaches the Info tab's checksum
     # pop-up button.
     $trip = [ordered]@{ file_tab_placeholder = @(Find-NamesContaining $workspace 'Select an item') }
@@ -280,12 +280,12 @@ try {
     $trip.tab_problems = @(Test-TabCycle $trip.tab_cycle 'Accessibility audit.zip')
     $trip.info_checksum = @(Find-NamesContaining $workspace 'Checksum algorithm')
     $trip.checksum_trail = Move-FocusTo $app.Id @('Checksum algorithm') -Maximum 40
-    $trip.file_trail = Move-FocusTo $app.Id @('File') -Maximum 20 -Chord 'Shift+Tab'
+    $trip.file_trail = Move-FocusTo $app.Id @('Preview') -Maximum 20 -Chord 'Shift+Tab'
     Press 'Space'
     Start-Sleep -Milliseconds 400
     $report.round_trip = $trip
     foreach ($problem in $trip.tab_problems) { $report.problems.Add("Tab cycle: $problem") }
-    if ($trip.file_tab_placeholder.Count) { throw 'After the view round trip the File tab asks to select an item.' }
+    if ($trip.file_tab_placeholder.Count) { throw 'After the view round trip the Preview tab asks to select an item.' }
     if (-not $trip.info_checksum.Count) { throw 'After the view round trip the Info tab has no checksum pop-up button.' }
 
     # After a click on a row no control has the focus, yet Tab and Shift+Tab

@@ -63,7 +63,9 @@ function Clear-NarratorWindows {
     }
     $foreground = [ArcForgeDesktop]::GetForegroundWindow()
     $caption = [ArcForgeDesktop]::Title($foreground)
-    if ($foreground -ne [IntPtr]::Zero -and [ArcForgeDesktop]::ProcessOf($foreground) -ne $app.Id -and
+    # The initial cleanup runs before the archive process exists. A contrast
+    # change may already have put a window in the foreground on that desktop.
+    if ($app -and $foreground -ne [IntPtr]::Zero -and [ArcForgeDesktop]::ProcessOf($foreground) -ne $app.Id -and
         $caption -match 'Narrator' -and $caption -notmatch 'Speech recap') {
         $script:dismissed.Add("$([ArcForgeDesktop]::ClassOf($foreground)) | $caption")
         [ArcForgeDesktop]::Close($foreground)
@@ -496,6 +498,7 @@ try {
     $report.status = 'passed'
 } catch {
     $report.reason = $_.Exception.GetBaseException().Message
+    $report.line = $_.InvocationInfo.ScriptLineNumber
     $report.narrator_processes = @(Get-Process -Name Narrator -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
     if ($app -and -not $app.HasExited) {
         $report.visible_windows = [ArcForgeDesktop]::Describe($app.Id)

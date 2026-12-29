@@ -32,6 +32,7 @@ jobs:
         shell: pwsh
     env:
       TARGET: x86_64-pc-windows-msvc
+      ARCFORGE_PRODUCT_COMMIT: ${{ github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,19 +70,13 @@ jobs:
           }
       - name: Check the archive window across a live scale change
         if: inputs.live_workspace && !inputs.keyboard_only && !inputs.accessibility
-        env:
-          ARCFORGE_PRODUCT_COMMIT: ${{ github.sha }}
         run: |
           ./scripts/check_windows_workspace_scale.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/live-workspace"
       - name: Search for commands with a hidden or reordered toolbar
         if: always() && !cancelled() && inputs.live_workspace && !inputs.accessibility
-        env:
-          ARCFORGE_PRODUCT_COMMIT: ${{ github.sha }}
         run: ./scripts/check_windows_workspace_routes.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/routes"
       - name: Replay the archive workflow from the keyboard
         if: always() && !cancelled() && inputs.live_workspace && !inputs.accessibility
-        env:
-          ARCFORGE_PRODUCT_COMMIT: ${{ github.sha }}
         run: ./scripts/run_windows_native_desktop.ps1 -Check KeyboardWorkflow -Output "$env:RUNNER_TEMP/evidence/keyboard"
       - name: Exercise title menus and cancel extraction with two documents
         if: inputs.accessibility
