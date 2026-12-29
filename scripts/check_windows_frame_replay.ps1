@@ -87,6 +87,7 @@ try {
     }
     [ArcForgeDesktop]::TypeText($app.Id, 'North')
     $null = Wait-For 'filtered listing' { (Get-ElementValue (Get-Focused $app.Id)) -ceq 'North' -and (Find-Row $window 'North.txt') -and !(Find-Row $window 'West.txt') }
+    Start-Sleep -Seconds 1
     Shot 'search'
     $report.stage='system menu'
     Press 'Alt+Space'
@@ -98,7 +99,12 @@ try {
     Press 'Escape'
     Start-Sleep -Milliseconds 550
     Shot 'return'
-    $report.retained = (Get-ElementValue (Get-Focused $app.Id)) -ceq 'North'
+    $report.before=Get-ElementValue (Get-Focused $app.Id)
+    $report.highlight=Describe-Element (Get-Focused $app.Id)
+    Start-Sleep -Seconds 2
+    $report.after=Get-ElementValue (Get-Focused $app.Id)
+    $report.retained = $report.after -ceq 'North'
+    Shot 'settled'
     if (!$report.retained) { throw 'Focus lost after closing system menu.' }
     [ArcForgeDesktop]::TypeText($app.Id,'.txt')
     $null=Wait-For 'typed into the restored field' { (Get-ElementValue (Get-Focused $app.Id)) -ceq 'North.txt' }
