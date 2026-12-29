@@ -634,3 +634,12 @@ At high zoom, compare [Info before](inspector-before/zoom-info.png), [Info after
 - [Seven archive decisions](archive-actions/README.md) and [three changes in one selected folder](sync-selected/README.md). The latter covers Undo, Redo and a saved copy with a byte check of each file.
 - [Windows 11 client replay](https://github.com/stokaro/arcforge/pull/1202#issuecomment-8195453386). The x64 build ran under emulation on an ARM64 client. The registry product string on build 26200.10251 is stale.
 - [Release ZIPs and 100,000-entry ZIP64 comparison](https://github.com/stokaro/arcforge/pull/1202#issuecomment-8195150822). Two independently decoded outputs on Linux matched the renamed input and each other.
+
+## Presets, extraction actions and retrying an edit
+
+- [Earlier transfer](preset-transfer/README.md) · [review and cancellation](preset-review/README.md) · [native redraw](preset-repaint/README.md). The editor uses a Field notes example and the resolved extension. Only the name pattern waits for Save pattern. The other native editor controls still apply immediately.
+- [Before retry recovery](direct-retry-before/README.md) · [after the fix](direct-retry/README.md). The same Windows share mode denied replacement in both tests. The original SHA-256 stayed unchanged until the observer closed its handle. A separate reader compared the renamed file and its contents after Ctrl+S. The encrypted fixture exercise stages a change and undoes it.
+- [Actions after extraction](preset-repaint/actions-enabled.png) and [the summary after folding](preset-repaint/actions-folded.png). The Windows observer cancels this draft. The Rust test extracts a member and checks the directory delivered to its simulated desktop.
+- [Before](program-review-before/README.md) · [return to Passwords](program-review/README.md). The private profile records no approval for the fictitious program. The observer presses Escape on the password confirmation and verifies the restored controls. It never asks Windows to remove passwords.
+
+These captures are from the native x64 debug application on Server 2025 at 96 DPI. Each directory includes unmodified PNGs, a replay link, an observation file with product identity and a SHA-256 manifest. The program and transfer checks cover UI decisions. They do not prove execution of an imported program or changes to credentials.

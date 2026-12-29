@@ -1,0 +1,180 @@
+{
+  "product": {
+    "application_sha256": "5f4be53925ef53b02a5d9751f26f73816a8353c5de7d09083ff97cc5395250fa",
+    "driver_commit": "420c7bb2b0a2c05e0d8c988bdb6df2df1d95ed0b",
+    "product_commit": "420c7bb2b0a2c05e0d8c988bdb6df2df1d95ed0b"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "F0C6011D5BDC02B8C98F88E6BC6D95BE534745E14C81A4996B5C7C0E48AE6EB9",
+  "messages": {
+    "rejected": [
+      "Nothing was imported from “Rejected.json”: preset 2 (“Later”): unknown field `format`, expected one of `version`, `kind`, `destination`, `placement`, `existing_files`, `existing_folders`, `flat`, `skip_empty_folders`, `preserve_metadata`, `apple_double`, `leave_out_download_mark`, `filter`, `password`, `after`.",
+      "Import…"
+    ],
+    "first": [
+      "Imported “Release”, “Review copies” from “Studio presets.json”.",
+      "Import…"
+    ],
+    "again": [
+      "Imported “Release 2”, “Review copies 2” from “Studio presets.json”.",
+      "Import…"
+    ]
+  },
+  "pages": {
+    "creation": [
+      "Start new archives with this preset",
+      "New archive proposes these settings. You can still change each of them there.",
+      "Show in the Drop Bar",
+      "Files and folders dropped on it in a window without an archive go into a new archive with this preset.",
+      "Not set",
+      "Without a folder here ArcForge asks, as it does without the preset.",
+      "Not set",
+      "One for each is for ZIP and for single compressed files.",
+      "Name pattern",
+      "Use {name} once. ArcForge adds the extension. Leave blank for the usual name."
+    ],
+    "extraction": [
+      "Review copies",
+      "Start extractions with this preset",
+      "Extract proposes these settings. You can still change each of them there.",
+      "Show in the Drop Bar",
+      "An archive dropped on it in a window without an archive opens and is extracted with this preset.",
+      "Not set",
+      "Without a folder here ArcForge asks, as it does without the preset.",
+      "Extract into",
+      "Not set",
+      "A new folder gets the archive’s name.",
+      "If a file exists",
+      "Keep both",
+      "For files that are in the destination already.",
+      "If a folder exists",
+      "Not set",
+      "For folders that are in the destination already."
+    ]
+  },
+  "frames": {
+    "empty": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1222,
+        923
+      ]
+    },
+    "rejected-picker": {
+      "title": "Import presets",
+      "dpi": 96,
+      "pixels": [
+        1222,
+        923
+      ]
+    },
+    "rejected-result": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1222,
+        923
+      ]
+    },
+    "first-picker": {
+      "title": "Import presets",
+      "dpi": 96,
+      "pixels": [
+        1222,
+        923
+      ]
+    },
+    "first-result": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1222,
+        923
+      ]
+    },
+    "creation-general": {
+      "title": "Preset “Release”",
+      "dpi": 96,
+      "pixels": [
+        1222,
+        923
+      ]
+    },
+    "creation-back": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1222,
+        923
+      ]
+    },
+    "extracting": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1222,
+        923
+      ]
+    },
+    "extraction-general": {
+      "title": "Preset “Review copies”",
+      "dpi": 96,
+      "pixels": [
+        1222,
+        923
+      ]
+    },
+    "extraction-back": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1222,
+        923
+      ]
+    },
+    "again-picker": {
+      "title": "Import presets",
+      "dpi": 96,
+      "pixels": [
+        1222,
+        923
+      ]
+    },
+    "again-result": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1222,
+        923
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "again",
+  "names": [
+    "Back to archive",
+    "Find a setting",
+    "Creating and saving",
+    "Opening files",
+    "Imported “Release 2”, “Review copies 2” from “Studio presets.json”.",
+    "For new archives",
+    "For extracting",
+    "Release, ZIP, Release-{name}",
+    "Release 2, ZIP, Release-{name}",
+    "Presets from a file",
+    "Adds the presets of an exported file. Their programs do not run until you allow them.",
+    "Vertical scroll bar"
+  ]
+}
