@@ -9,7 +9,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -38,6 +38,24 @@ def fake_release() -> bytes:
 
 
 class ImageTests(unittest.TestCase):
+    def test_expanding_the_disk_only_sets_the_clone_and_cleans_up_on_failure(self):
+        with tempfile.TemporaryDirectory() as output:
+            argv = ["macos_test_vm.py", "--host", "test-host", "run", "27",
+                    "--results", output, "--disk-size", "60", "--", "true"]
+            with patch.object(sys, "argv", argv), patch.object(vm, "Host") as make_host, \
+                    patch.object(vm, "log"):
+                host = make_host.return_value
+                host.name = "test-host"
+                host.start.side_effect = vm.Failure("simulated boot failure")
+                self.assertEqual(vm.main(), 2)
+            name = host.start.call_args.args[0]
+            self.assertTrue(vm.is_clone(name))
+            self.assertEqual(host.tart.call_args_list, [
+                call("clone", vm.golden_name("27"), name),
+                call("set", name, "--disk-size", "60"),
+            ])
+            host.stop_and_delete.assert_called_once_with(name)
+
     def test_every_version_has_a_cirrus_labs_base_image(self):
         self.assertEqual(sorted(vm.IMAGES), ["12", "13", "14", "15", "26", "27"])
         self.assertEqual(vm.IMAGES["12"], "ghcr.io/cirruslabs/macos-monterey-base:latest")

@@ -379,6 +379,15 @@ the native windows, motion preference and keyboard in both appearances.
   The [view tests](../../crates/ui-egui/src/tests/views.rs) interrupt an
   automatic read, hide a selected child and cancel a change of lane with a
   different folder waiting in Forward history.
+- I20–I22 use the [packaged Shortcuts check](../development.md#shortcuts-actions-in-a-test-vm)
+  on a disposable Mac. Require Create → Test, the damage result with
+  Stop If Damaged on and off, and a conflict followed by a byte check
+  of the original extraction. With Keep Both, route the returned folder
+  to Create Archive, then pass Report.zip to Test Archive. Repeat with
+  an encrypted input. Only the first action may run. Check its
+  `password_unavailable` result, the unchanged destination and that
+  ArcForge stayed closed. Record the package and OS separately from
+  any signed distribution or editor inspection.
 - I25 uses the selection from D01. Press the Share segment beside
   Inspector, require two recognizable system services in the new picker
   and reject any attached sheet. Dismiss with Escape without selecting

@@ -210,6 +210,29 @@ fn a_new_archive_counts_its_links_and_warns_about_one_that_leads_out() {
     );
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn shortcut_errors_show_the_selected_folder_without_the_system_prefix() {
+    for (input, shown) in [
+        (
+            "/.nofollow/Users/Example/No such folder",
+            "/Users/Example/No such folder",
+        ),
+        ("/.nofollow-other/Test", "/.nofollow-other/Test"),
+        (
+            "/Users/Example/.nofollow/Test",
+            "/Users/Example/.nofollow/Test",
+        ),
+    ] {
+        let failure = crate::create::folder(Path::new(input)).unwrap_err();
+        assert!(
+            failure.message.contains(&format!("“{shown}”")),
+            "{}",
+            failure.message
+        );
+    }
+}
+
 #[test]
 fn an_existing_destination_stops_before_anything_is_written() {
     let root = tempfile::tempdir().unwrap();
@@ -343,7 +366,9 @@ fn a_damaged_archive_fails_the_test_and_the_extraction_leaves_nothing() {
     let failed = run(&Request::Extract(extract(&archive, &target)), &Job::new());
     assert_eq!(failed.status, Status::Failed, "{failed:?}");
     assert!(
-        failed.message.contains("Nothing was kept"),
+        failed
+            .message
+            .ends_with("Nothing was kept. 1 item was not extracted."),
         "{}",
         failed.message
     );

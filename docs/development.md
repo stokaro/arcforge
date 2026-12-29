@@ -940,9 +940,12 @@ the comparison with the CLI and the install and removal checks after it:
 
 ```sh
 cargo xtask package --target aarch64-apple-darwin --variant free --release
-python3 scripts/check_shortcuts_vm.py --host HOST vm 26 15 --package dist-free
+python3 scripts/check_shortcuts_vm.py --host HOST vm 27 --package dist-free
 ```
 
+Pass any available versions after `vm`, for example `27 26 15`.
+The macOS 27 check gives its disposable clone a 60 GB virtual disk to
+leave room for staging the stored ZIP. The golden image stays unchanged.
 `--package` takes the app ZIP or the folder that holds it. For each
 version, `vm` clones the golden image with `macos_test_vm.py run`, copies
 the package, the script and `check_shortcuts_vm_ui.swift` into the clone,
@@ -965,13 +968,16 @@ the clone (`--keep` leaves it running). The guest part:
    with SIGINT where the case says so, and checks the exit status, the
    message, the files written or left alone, hidden files left in `out`
    and `ex`, the extension's log lines and that the ArcForge app did not
-   start. The canceled extraction must log the cancel within 3 seconds
-   of the job's start; the runs measure 1.9 to 2.3 seconds, of which 0.5
-   is the wait before the interrupt. A shortcut that runs past its time
+   start. Check the interrupt, the extension's cancellation request
+   and the canceled result with zero outputs in the same job. The
+   extraction must log that request within 3 seconds of starting,
+   including the 0.5 second wait before the interrupt. A shortcut that runs past its time
    limit is stopped, with a screenshot in the report;
 6. compares the archives with the CLI's (SHA-256 of `Photos.zip` and
    `Photos.tar.gz`, of every extracted file, `test` and `extract` of the
-   damaged ZIP) and the `com.apple.quarantine` attribute;
+   damaged ZIP) and the `com.apple.quarantine` attribute. The CLI
+   must skip only the damaged member (exit 11). The action leaves
+   nothing unless Keep Partial Result was on;
 7. removes the app, runs a shortcut that must fail because ArcForge is
    not installed, copies the app back and runs it again. Shortcuts can
    need some seconds more than `pluginkit` to see the action again, so
@@ -1002,12 +1008,20 @@ depending on the host's load. Results land in `target/shortcuts-vm/macos-VERSION
 full `report.json`, `extension.log` (the extension's log during the run)
 and `prompts.json` (each consent window and the button pressed).
 
+In the chained extraction the next action uses Extracted Folder as its
+destination. It must create Report.zip there and Test Archive must
+read it. An encrypted input must stop the chain before creation.
+
 The cases are rows of `CASES` in the script: the shortcut's name, the
 README row it reproduces, its actions with their parameters, and the
 expected exit status, message, files and log lines. A new action or
-behavior adds a row there and in the README table. Two kinds of case
-have no row in that table: the install and removal checks, which the
-README describes after it, and `af-format-empty`, a Create Archive
+behavior adds a row there. The table records the original run. The
+current Free edition uses `af-long-zip` (ZIP level 9 on three 1,500 MiB
+files) for the long job. Before cleanup the check reads all three ZIP
+members and compares every byte with the sources. Full still uses
+TAR with bzip2. Both jobs must run for at least 65 seconds and finish.
+Other cases outside the table include the install and removal checks
+described below it, and `af-format-empty`, a Create Archive
 action with Format left empty on the shortcut's first run, which must
 make a ZIP. Before Format had its empty default, Shortcuts on macOS 26
 started that action and then waited without asking for any access until

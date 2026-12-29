@@ -596,12 +596,14 @@ def run(host: Host, options) -> int:
     host.tart("clone", golden, name)
     keep = options.keep
     try:
-        if options.cpus or options.memory:
+        if options.cpus or options.memory or options.disk_size:
             arguments = ["set", name]
             if options.cpus:
                 arguments += ["--cpu", str(options.cpus)]
             if options.memory:
                 arguments += ["--memory", str(options.memory * 1024)]
+            if options.disk_size:
+                arguments += ["--disk-size", str(options.disk_size)]
             host.tart(*arguments)
         lap("clone")
         host.start(name)
@@ -702,6 +704,8 @@ def main() -> int:
     execute.add_argument("--keep", action="store_true", help="leave the clone running")
     execute.add_argument("--cpus", type=bounded(*CPUS, "CPUs"))
     execute.add_argument("--memory", type=bounded(*MEMORY_GB, "GB"), help="GB")
+    execute.add_argument("--disk-size", type=bounded(50, 64, "GB"),
+                         help="increase only the disposable clone's virtual disk to this size in GB")
     execute.add_argument("command", nargs="*", help="after --: the command, run in a login zsh")
 
     shell = commands.add_parser("ssh", help="open a shell in a running VM")

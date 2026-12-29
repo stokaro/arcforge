@@ -32,6 +32,11 @@ macOS 15.7.7 (24G720), the same package.
 
 ## Runs from the `shortcuts` command
 
+These are historical results. The [current VM check](../../docs/development.md#shortcuts-actions-in-a-test-vm)
+also passes the extracted folder to another action, verifies a large
+ZIP in Free and expects the CLI to skip only the damaged entry (exit
+11). The table retains the messages from the packages pictured here.
+
 Every shortcut below also ran with `shortcuts run NAME` over SSH, with ArcForge not running, on both systems. The results were the same on macOS 15 and 26; the messages are quoted from macOS 26.
 
 `scripts/check_shortcuts_vm.py` reproduces this table, the comparison with the CLI and the install and removal checks below in fresh macOS 15 and 26 VMs; see [Shortcuts actions in a test VM](../../docs/development.md#shortcuts-actions-in-a-test-vm). The results below are from the runs for #73 on 2026-12-18; where the check's runs on 2026-12-19 differed, the text says so. The check also runs a Create Archive action with Format left empty on its first run. On macOS 26 that action waited without asking for any access until it was stopped, until Format got an empty default ([decision](../../docs/decisions/shortcuts.md#actions)).
