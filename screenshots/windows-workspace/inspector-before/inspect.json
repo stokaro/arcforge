@@ -1,0 +1,147 @@
+{
+  "product": {
+    "application_sha256": "44d8c2ac87ffde545e2f534ee376aba6033eb4ad8f92d5bd70de7a1ba26e3198",
+    "driver_commit": "dd9f08efce20b68950a1a93e74830f03893aebcc",
+    "product_commit": "dd9f08efce20b68950a1a93e74830f03893aebcc"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+  "frames": {
+    "inspect-start": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        902,
+        981
+      ]
+    },
+    "zoom-selected": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        902,
+        981
+      ]
+    },
+    "zoom-narrow": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        902,
+        981
+      ]
+    },
+    "zoom-info": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        902,
+        981
+      ]
+    },
+    "inspect-failed": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        902,
+        981
+      ]
+    }
+  },
+  "status": "failed",
+  "stage": "open Inspector on a small window",
+  "widths": [
+    578.0,
+    549.0,
+    549.0,
+    565.0,
+    582.0,
+    598.0,
+    614.0,
+    630.0,
+    647.0,
+    663.0
+  ],
+  "back": true,
+  "error": "List remains exposed.",
+  "trace": "at Inspect-Zoom, D:\\a\\arcforge\\arcforge\\scripts\\check_windows_zoom_supplement.ps1: line 63\r\nat <ScriptBlock>, D:\\a\\arcforge\\arcforge\\scripts\\check_windows_zoom_supplement.ps1: line 122\r\nat <ScriptBlock>, D:\\a\\_temp\\15f02248-b355-41f4-a105-fecf301bbe89.ps1: line 2\r\nat <ScriptBlock>, <No file>: line 1",
+  "focus": {
+    "name": "Alpine lake.png",
+    "control_type": "TreeItem",
+    "automation_id": "",
+    "value": null,
+    "selected": true,
+    "keyboard_focus": true
+  },
+  "names": [
+    "Files",
+    "Open",
+    "Add files",
+    "Extract 1 file",
+    "Extract options",
+    "Test",
+    "View",
+    "Inspector",
+    "More commands",
+    "Close search",
+    "Search archive",
+    "Previewed 2667590 bytes · Data verified",
+    "ArcForge 0.4.0-dev",
+    "1 selected",
+    "Inspector",
+    "Preview",
+    "Info",
+    "Hex",
+    "Archive metadata",
+    "Provider",
+    "zip-rs 9.10.1",
+    "Volumes",
+    "1",
+    "Encrypted entries",
+    "0",
+    "Save copy",
+    "Supported",
+    "Checksum algorithm",
+    "Read the complete preview and verify its data",
+    "Copy CRC32",
+    "03da0222",
+    "Verified",
+    "Implementation",
+    "Native Rust, bundled",
+    "Payload integrity has not been verified for the entire archive.",
+    "Read-only metadata snapshot with retained local and central filename evidence. Selected entry structure is rechecked before placement.",
+    "Listing does not verify payloads. CRC is verified only for successful complete entry reads.",
+    "Vertical scroll bar",
+    "Resize panel",
+    "Field notes.zip",
+    "›",
+    "Illustrations",
+    "›",
+    "Alpine lake.png",
+    "Back",
+    "Forward",
+    "Field notes.zip",
+    "Outline",
+    "Archive contents",
+    "Name",
+    "Size",
+    "Packed",
+    "Illustrations",
+    "Alpine lake.png",
+    "Blue hour.png",
+    "First light.png",
+    "Pine valley.png"
+  ],
+  "popup": []
+}

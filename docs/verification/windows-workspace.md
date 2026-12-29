@@ -174,3 +174,11 @@ On Debian 13.7 x64 with Rust 1.100.1, four tests failed before the document and 
 ```sh
 cargo clippy --locked --tests --target x86_64-pc-windows-msvc -p arcforge-ui-egui -p arcforge-platform-windows -p arcforge --features arcforge/native-capture --target-dir ../scratch/target-win -j 2 -- -D warnings
 ```
+
+### Explicit Inspector actions at high zoom and Win32 radio groups
+
+The Windows workspace keeps the archive available as the window shrinks. Below 600 logical points an explicit Inspector tab command, opening a hidden Inspector, or Expand in the pane opens a separate view. It uses the current document and selection. Back and Escape return to the invoking control. Widening the window restores the split. The full view does not change the stored divider widths or expose a second list to assistive technology.
+
+- [I10 before and after](../../screenshots/windows-workspace/README.md#selection-at-high-zoom-and-keyboard-control-of-zip-parts). The new test failed on the missing Back button and passed with the Rust sources at c523a83. The live replay on Server 2025 x64 checked the selected row position and keyboard focus, a retained query, tab changes and the split after resetting zoom. The local run of `cargo test --locked -p arcforge-ui-egui --all-features --lib windows_` passed all 52 matching tests.
+- [F07 before](../../screenshots/windows-workspace/parts-before/README.md) and [after](../../screenshots/windows-workspace/parts-after/README.md). With the Rust sources at 42deec3, the Windows desktop run and `cargo test --locked --target x86_64-pc-windows-msvc -p arcforge-platform-windows --lib -- windows::form::tests --test-threads=1` passed. The form suite reported 40 passed and one ignored picture exporter. The x64 MSVC target Clippy command above passed on these sources.
+- [Additional archive commands and client runs](../../screenshots/windows-workspace/README.md#further-checks-on-the-desktop). The packaged ZIP64 checks and the ten-case Windows 11 regression were on the Rust sources at bb6cfe2, before the two interaction fixes above. The ARM64 client and Server x64 results leave Windows 10 and a native Windows 11 x64 client unverified.

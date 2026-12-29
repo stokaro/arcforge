@@ -1,0 +1,70 @@
+{
+  "product": {
+    "application_sha256": "1ed9d901a24f449ed5ccc80fcacd06e4ebf2cd215709bb17d2d88a972ca2be83",
+    "driver_commit": "04eff7a74bb5e362064c906f044aa412717b5a93",
+    "product_commit": "04eff7a74bb5e362064c906f044aa412717b5a93"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "0840CD4D6E01EE8DA18ADADD84C15279C0F113B380E1090D0EC319818B50C9DA",
+  "frames": {
+    "update-start": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "update-menu": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "update-picker": {
+      "title": "Choose Folder to Update From",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "update-review": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "update-return": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "Update folder",
+  "picker": "Choose Folder to Update From",
+  "review": [
+    "Update from Disk",
+    "Archive folder · Archive root\n1 added, 1 replaced, 1 kept, 0 removed, 0 skipped.\nZIP write limits · No Limits\nSave writes the staged changes to the archive.\n\nNew and replaced entries use reviewed disk times and basic permissions. Disk extended attributes and resource forks stay on disk.\n\nKeep folder · Records/\nAdd · Records/Incoming.txt · Modification time 2026-12-29 18:10:40 UTC · Disk read-only flag is clear · ZIP mode 0644\nReplace · Records/Updated.txt · Modification time 2026-12-29 18:10:40 UTC · Disk read-only flag is clear · Clears the read-only flag",
+    "Stage Changes"
+  ]
+}

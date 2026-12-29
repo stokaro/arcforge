@@ -615,3 +615,22 @@ The [same run](https://github.com/stokaro/arcforge/actions/runs/52563519666/job/
 | Skip the only empty folder | [Continue enabled](empty-before/empty-failed.png) | [Disabled with an explanation](plan-after/empty-excluded.png) and [ready after restoring it](plan-after/empty-restored.png) |
 
 These hosted Server checks cover the indicated windows and controls. Windows 10 and a native Windows 11 x64 desktop remain outstanding.
+
+## Selection at high zoom and keyboard control of ZIP parts
+
+These unedited Windows Server 2025 x64 captures include the window frame. Each linked directory has the exact input driver, commit, OS build, hashes, desktop dimensions and frame sequence. The two zoom runs used 96 DPI, a 900-point client area, light mode and 200% application zoom.
+
+| Check | Initial observation | After the change |
+| --- | --- | --- |
+| I10, View › Inspector tab › Info | [A narrow split retained the list](inspector-before/README.md) | [The Inspector has the document area](inspector-after/README.md). Back restored all four filtered names and focus on Alpine lake.png at the original 409 px. Escape and Ctrl+0 were checked separately. |
+| F07, Down on One file | [The focused radio button did not change](parts-before/README.md) | [Several parts got the focus and its options appeared](parts-after/README.md). The native form test also verified both directions and wraparound across a disabled choice. |
+| F09 and F10, return to a draft | [Earlier pointer run](create-preset/README.md) | [Keyboard replay](parts-after/again.png). The same four files, 100 MB parts, folder and name survived changing forms. The two protected fields were empty and Create was disabled. |
+
+At high zoom, compare [Info before](inspector-before/zoom-info.png), [Info after](inspector-after/zoom-info.png), [Hex](inspector-after/zoom-hex.png), [Preview](inspector-after/zoom-preview.png) and [the returned list](inspector-after/zoom-back.png). In the dedicated view the member path and Back precede the tabs, the metadata labels and values have separate columns, and the footer stays below the scroll area. The ordinary split remains available while browsing. At 200% zoom the tabs in that small split wrap and long names shorten. Expand opens the full view without needing to change tabs.
+
+## Further checks on the desktop
+
+- [Two ZIPs on the Drop Bar and three responses to a dropped archive](drop-extra/README.md). The separate drag source was a WinForms process.
+- [Seven archive decisions](archive-actions/README.md) and [three changes in one selected folder](sync-selected/README.md). The latter covers Undo, Redo and a saved copy with a byte check of each file.
+- [Windows 11 client replay](https://github.com/stokaro/arcforge/pull/1202#issuecomment-8195453386). The x64 build ran under emulation on an ARM64 client. The registry product string on build 26200.10251 is stale.
+- [Release ZIPs and 100,000-entry ZIP64 comparison](https://github.com/stokaro/arcforge/pull/1202#issuecomment-8195150822). Two independently decoded outputs on Linux matched the renamed input and each other.

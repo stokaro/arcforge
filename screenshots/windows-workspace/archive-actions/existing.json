@@ -1,0 +1,63 @@
+{
+  "product": {
+    "application_sha256": "1ed9d901a24f449ed5ccc80fcacd06e4ebf2cd215709bb17d2d88a972ca2be83",
+    "driver_commit": "04eff7a74bb5e362064c906f044aa412717b5a93",
+    "product_commit": "04eff7a74bb5e362064c906f044aa412717b5a93"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "45156DEBC7AAF29C05264BD65FF8049438E41DB3E04D4FAF6D40388A32E90313",
+  "frames": {
+    "existing-start": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "existing-menu": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "existing-choice": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "existing-return": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "Set password",
+  "title": "ArcForge",
+  "labels": [
+    "Change the password of “Field notes.zip”, or remove it?",
+    "A new password encrypts every file again with AES-256 when you save. Without one, every file is saved decrypted. Names, sizes and dates stay readable either way, because a ZIP archive cannot hide them.",
+    "Change password…",
+    "Remove password"
+  ]
+}
