@@ -18,7 +18,7 @@
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-documents|--workspace-opening|--workspace-transfer|--workspace-nested OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-mail OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-mail|--workspace-listing OUTPUT_DIR
 // Run it only on a disposable hosted runner: it drives the real desktop.
 
 import AppKit
@@ -345,7 +345,7 @@ func archiveWindow() -> AXUIElement? {
         guard let toolbar = children(window).first(where: { text($0, "AXRole") == "AXToolbar" }) else { return false }
         // Extract can be in AppKit's overflow menu at the compact width.
         if auditTool.hasPrefix("--workspace-") &&
-            ["Field notes.zip", "Field mail.pst"].contains(text(window, "AXTitle") ?? "") { return true }
+            ["Field notes.zip", "Field mail.pst", "Field list.zip"].contains(text(window, "AXTitle") ?? "") { return true }
         return descendants(toolbar).contains { label($0) == "Extract" }
     }
     return knownArchiveWindow
@@ -1993,6 +1993,104 @@ func replaceField(_ value: String) throws {
     }
 }
 
+// H14. The archive order interleaves root files and folder descendants.
+// Keep the renamed folder collapsed so each export scope differs.
+func checkWorkspaceListing() throws {
+    let source = fixtures.appendingPathComponent("Field list.zip")
+    let folder = fixtures.appendingPathComponent("Listings")
+    let original = try Data(contentsOf: source)
+    try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: false)
+    try Data(#"{"appearance":"light"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    report["input"] = "Quartz keyboard and AppKit accessibility actions"
+    report["appearance"] = "light"
+    report["fixture"] = source.lastPathComponent
+    try start(source, showing: ["Pairs", "Cherry.txt", "Apple.txt"])
+
+    func listingMenu(_ scope: String, _ format: String) throws {
+        try operation("Archive")
+        let archive = { menuItems(of: menuBarItem("Archive")) }
+        let scopes = { menuItems(of: archive().first { text($0, "AXTitle") == "Export Listing" }) }
+        let formats = { menuItems(of: scopes().first { text($0, "AXTitle") == scope }) }
+        _ = try moveHighlight(to: "Export Listing", key: Key.down, name: "Down", archive)
+        try key(Key.right, name: "Right (listing scopes)")
+        _ = try awaitState("The scope menu did not open") { highlighted(scopes()) }
+        _ = try moveHighlight(to: scope, key: Key.down, name: "Down", scopes)
+        try key(Key.right, name: "Right (formats)")
+        _ = try awaitState("Missing the format menu") { highlighted(formats()) }
+        _ = try moveHighlight(to: format + "…", key: Key.down, name: "Down", formats)
+    }
+
+    try step("H14 stage a folder rename and back out of just the format menu") {
+        for _ in 0..<4 where !isSelected("Pairs") { try key(Key.down, name: "Down") }
+        try require(isSelected("Pairs"), "Could not select the collapsed folder")
+        try key(Key.returnKey, name: "Return (rename folder)")
+        _ = try awaitState("Missing the inline name field") { textFromFocus() == "Pairs" ? true : nil }
+        try type("Plums", name: "Plums")
+        try key(Key.returnKey, name: "Return (stage folder rename)")
+        _ = try awaitState("The renamed folder did not stay selected and collapsed") {
+            isSelected("Plums") && !shown("Grapes.txt") && !shown("Berry.txt") ? true : nil
+        }
+        try listingMenu("Selection", "CSV")
+        capture("H14", frame: display)
+        try key(Key.escape, name: "Escape (close formats)")
+        let menu = menuItems(of: menuBarItem("Archive")).first { text($0, "AXTitle") == "Export Listing" }
+        _ = try awaitState("Escape did not leave Selection highlighted") {
+            highlighted(menuItems(of: menu)) == "Selection" && sheets().isEmpty ? true : nil
+        }
+        // A parent item can remain highlighted while its submenu is open.
+        // A single Up must now change the scope, not the format.
+        try key(Key.up, name: "Up (Current View)")
+        _ = try awaitState("The listing scopes did not regain keyboard input") {
+            highlighted(menuItems(of: menu)) == "Current View" ? true : nil
+        }
+        try closeMenus()
+        try require(isSelected("Plums"), "The menu changed the selected folder")
+        return ["collapsed": true, "staged": "Plums", "after_up": "Current View"]
+    }
+    for (scope, format, explanation, tag) in [
+        ("Selection", "CSV", "2 records. Includes selected folder contents once.", "selection"),
+        ("Current View", "Text", "2 records in display order.", "view"),
+        ("Full Archive", "CSV", "4 records in archive order.", "all"),
+    ] {
+        try step("H14 export \(scope) to \(format)") {
+            try listingMenu(scope, format)
+            try key(Key.returnKey, name: "Return (export \(scope))")
+            let ext = format == "CSV" ? "csv" : "txt"
+            let stem = "Field list \(scope.lowercased()) listing"
+            let name = stem + "." + ext
+            let panel = try awaitState("Missing the proposed name or scope for \(scope)") {
+                guard let panel = sheet(withButton: ["Save"]) else { return nil as AXUIElement? }
+                let labels = formText(panel).joined(separator: "\n")
+                return labels.contains(explanation) && labels.contains("staged names") && labels.contains(stem)
+                    ? panel : nil
+            }
+            func inListings() -> Bool {
+                descendants(panel).contains { node in
+                    text(node, "AXRole") == "AXPopUpButton" &&
+                        [label(node), text(node, "AXValue")].contains(folder.lastPathComponent)
+                }
+            }
+            if !inListings() {
+                _ = try goTo(folder.path, name: "Listings", then: "open Listings")
+            }
+            _ = try awaitState("The Save panel did not navigate to Listings") { inListings() ? true : nil }
+            let out = folder.appendingPathComponent(name)
+            try require(!FileManager.default.fileExists(atPath: out.path), "The listing name is already in use")
+            capture("H14-" + tag)
+            try pressFormButton("Save", on: panel)
+            _ = try awaitState("Missing \(name) or the document lost its selection") {
+                sheets().isEmpty && isSelected("Plums") && FileManager.default.fileExists(atPath: out.path) ? true : nil
+            }
+            try require(try Data(contentsOf: source) == original, "Export saved the pending rename to the ZIP")
+            return ["file": name, "explanation": explanation]
+        }
+    }
+    try key(6, .maskCommand, name: "Command-Z (undo folder rename)")
+    _ = try awaitState("Listing export changed the undo history") { shown("Pairs") && !shown("Plums") ? true : nil }
+    try require(try Data(contentsOf: source) == original, "Listing export modified the archive")
+    report["untouched"] = true
+}
+
 // H15 and H27. A ten-message Inbox includes one unreadable attachment.
 // The report and MIME output must use the free name beside an older EML.
 func checkWorkspaceMail() throws {
@@ -2856,9 +2954,11 @@ func checkWorkspace(_ appearance: String) throws {
 
 if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening",
-    "--workspace-transfer", "--workspace-nested", "--workspace-mail"].contains(auditTool) {
+    "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing"].contains(auditTool) {
     do {
-        if auditTool == "--workspace-mail" {
+        if auditTool == "--workspace-listing" {
+            try checkWorkspaceListing()
+        } else if auditTool == "--workspace-mail" {
             try checkWorkspaceMail()
         } else if auditTool == "--workspace-nested" {
             try checkWorkspaceNested()

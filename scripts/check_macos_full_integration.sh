@@ -255,6 +255,31 @@ check_nested() (
   python3 -B scripts/macos_workspace.py nested "$REPLAY_FIXTURES"
 )
 
+check_listing() (
+  set -e
+  local run="$output/workspace-listing"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  python3 -B scripts/macos_workspace.py prepare-listing "$REPLAY_FIXTURES"
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-listing "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and .steps[0].detail.collapsed == true and .steps[0].detail.staged == "Plums"
+    and .steps[0].detail.after_up == "Current View"
+    and [.steps[1:][].detail.file] == [
+      "Field list selection listing.csv", "Field list current view listing.txt",
+      "Field list full archive listing.csv"
+    ]
+    and [.steps[1:][].detail.explanation] == [
+      "2 records. Includes selected folder contents once.", "2 records in display order.",
+      "4 records in archive order."
+    ]
+    and (["H14", "H14-selection", "H14-view", "H14-all"] - .frames == [])
+  ' "$run/replay.json"
+  python3 -B scripts/macos_workspace.py listing "$REPLAY_FIXTURES"
+)
+
 check_mail() (
   set -e
   local run="$output/workspace-mail"
@@ -348,6 +373,8 @@ check_transfer
 check_result "$?" "Cut between documents and undo the source removal"
 check_nested
 check_result "$?" "Save a separate child copy and publish its parent"
+check_listing
+check_result "$?" "Export a renamed folder, the visible rows and the entire archive"
 check_mail
 check_result "$?" "Export Outlook messages with an unreadable picture"
 check_opening

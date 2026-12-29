@@ -116,7 +116,7 @@ impl PreparedListing {
 
 impl ArchiveWorkspace {
     pub(super) fn listing_picker_title(&self) -> String {
-        format!(
+        let title = format!(
             "Export {} — {} ({})",
             self.document.as_ref().map_or_else(
                 || "archive".into(),
@@ -131,7 +131,29 @@ impl ArchiveWorkspace {
                 ListingFormat::Csv => "CSV",
                 ListingFormat::Text => "Text",
             },
-        )
+        );
+        // The native Mac Save panel shows this text above the filename.
+        // Use the frozen export, including the expanded selection, rather
+        // than counting visible rows or querying the document again.
+        #[cfg(target_os = "macos")]
+        if let Some(prepared) = &self.listing.prepared {
+            let count = prepared.record_count(self.listing.scope);
+            let records = super::counted(count, "record", "records");
+            let scope = match self.listing.scope {
+                ListingScope::Archive => format!("{records} in archive order."),
+                ListingScope::CurrentView => format!("{records} in display order."),
+                ListingScope::Selection => {
+                    format!("{records}. Includes selected folder contents once.")
+                }
+            };
+            let edits = if prepared.document.edits.is_dirty() {
+                " Includes staged names and omits staged deletions."
+            } else {
+                ""
+            };
+            return format!("{title}\n{scope}{edits}");
+        }
+        title
     }
 
     pub(super) fn open_listing(

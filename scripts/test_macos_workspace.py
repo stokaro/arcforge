@@ -1,6 +1,9 @@
 """Check the evidence inputs independently of the desktop being exercised."""
 
+import base64
+import csv
 from email.message import EmailMessage
+import hashlib
 import io
 from pathlib import Path
 import tempfile
@@ -17,6 +20,42 @@ class WorkspaceTest(unittest.TestCase):
         self.root = Path(directory.name) / "run"
         workspace.prepare(self.root)
 
+    def test_listing_uses_the_exported_id_order_and_staged_scope(self):
+        workspace.prepare_listing(self.root)
+        names = ["Cherry.txt", "Plums/Grapes.txt", "Apple.txt", "Plums/Berry.txt"]
+
+        def write(scope, order, staged=True):
+            ending = "txt" if scope == "current_view" else "csv"
+            path = self.root / "Listings" / f"Field list {scope.replace('_', ' ')} listing.{ending}"
+            if scope == "archive":
+                path = path.with_name("Field list full archive listing.csv")
+            with path.open("w", newline="") as stream:
+                writer = csv.writer(stream, delimiter="\t" if ending == "txt" else ",")
+                writer.writerow(["row_type", "schema_version", "snapshot_id", "metadata_revision",
+                                 "view_revision", "scope", "filter", "folder", "staged_changes",
+                                 "entry_id", "path"])
+                writer.writerow(["listing", "1", "snapshot", "revision", "view", scope, "", "",
+                                 str(staged).lower(), "", ""])
+                for index in order:
+                    writer.writerow(["entry", "", "", "", "", "", "", "", "", index, names[index]])
+
+        write("archive", [0, 1, 2, 3])
+        write("current_view", [2, 0])
+        write("selection", [1, 3])
+        workspace.check_listing(self.root)
+        for scope, order, staged in [
+            ("current_view", [0, 2], True), ("archive", [0, 1, 2, 3], False),
+            ("selection", [1, 1, 3], True), ("selection", [3], True),
+        ]:
+            write(scope, order, staged)
+            with self.assertRaises(ValueError):
+                workspace.check_listing(self.root)
+            write(scope, {"current_view": [2, 0], "archive": [0, 1, 2, 3], "selection": [1, 3]}[scope])
+        names[1] = "Pairs/Grapes.txt"
+        write("selection", [1, 3])
+        with self.assertRaises(ValueError):
+            workspace.check_listing(self.root)
+
     def test_mail_omission_belongs_to_the_rebuilt_page_only(self):
         workspace.prepare_mail(self.root)
         folder = self.root / "Mail"
@@ -32,7 +71,8 @@ class WorkspaceTest(unittest.TestCase):
             message.set_content("Test")
             if subject == "Page":
                 for number in [1, 3]:
-                    message.add_attachment(b"image", maintype="image", subtype="png", filename=f"image{number}.png")
+                    content = hashlib.shake_256(f"image {number}".encode()).digest(200)
+                    message.add_attachment(content, maintype="image", subtype="png", filename=f"image{number}.png")
                 message.add_attachment("image2.png: wrong checksum", filename="Not in this file.txt")
             path.write_bytes(message.as_bytes())
         workspace.check_mail(self.root)
@@ -42,6 +82,12 @@ class WorkspaceTest(unittest.TestCase):
         taken.write_bytes(original)
         page = folder / "Inbox/0003 Page 2.eml"
         data = page.read_bytes()
+        # Retain both filenames while substituting the other picture's payload.
+        first, third = (base64.encodebytes(hashlib.shake_256(f"image {n}".encode()).digest(200)) for n in (1, 3))
+        self.assertIn(first, data)
+        page.write_bytes(data.replace(first, third))
+        with self.assertRaises(ValueError):
+            workspace.check_mail(self.root)
         page.write_bytes(data.replace(b"image2.png", b"image1.png"))
         with self.assertRaises(ValueError):
             workspace.check_mail(self.root)

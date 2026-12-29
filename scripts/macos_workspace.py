@@ -1,9 +1,11 @@
 """Reproduce the Mac workspace review and check results with Python's ZIP reader."""
 
 import argparse
+import csv
 from email import policy
 from email.parser import BytesParser
 from functools import lru_cache
+import hashlib
 import io
 import os
 from pathlib import Path
@@ -236,6 +238,55 @@ def check_batch(root):
             raise ValueError(f"The new ZIP has the wrong contents for {name}")
 
 
+def listing_source():
+    # Interleave two descendants of an inferred folder with two root
+    # files in reverse display order. Each original index is the ZIP ID.
+    result = io.BytesIO()
+    with ZipFile(result, "w") as archive:
+        for name in ("Cherry.txt", "Pairs/Grapes.txt", "Apple.txt", "Pairs/Berry.txt"):
+            archive.writestr(entry(name), name.encode())
+    return result.getvalue()
+
+
+def prepare_listing(root):
+    (root / "Field list.zip").write_bytes(listing_source())
+    (root / "Listings").mkdir()
+
+
+def check_listing(root):
+    source = root / "Field list.zip"
+    if source.is_symlink() or source.read_bytes() != listing_source():
+        raise ValueError("Export wrote the staged folder rename through to the source")
+    outputs = root / "Listings"
+    scopes = {
+        "Field list full archive listing.csv": ("archive", [0, 1, 2, 3]),
+        "Field list current view listing.txt": ("current_view", [2, 0]),
+        "Field list selection listing.csv": ("selection", [1, 3]),
+    }
+    if outputs.is_symlink() or {p.name for p in outputs.iterdir() if p.name != ".DS_Store"} != scopes.keys():
+        raise ValueError("Expected one new file for each listing scope")
+    with ZipFile(source) as archive:
+        names = [name.replace("Pairs/", "Plums/") for name in archive.namelist()]
+    identities = set()
+    for filename, (scope, ids) in scopes.items():
+        path = outputs / filename
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("A listing is not a regular file")
+        with path.open(encoding="utf-8", newline="") as stream:
+            records = csv.DictReader(stream, delimiter="," if path.suffix == ".csv" else "\t", strict=True)
+            manifest = next(records, {})
+            if not (manifest.get("row_type") == "listing" and manifest.get("schema_version") == "1"
+                    and manifest.get("scope") == scope and manifest.get("staged_changes") == "true"
+                    and manifest.get("filter") == manifest.get("folder") == ""):
+                raise ValueError(f"Incorrect {scope} export metadata")
+            identities.add((manifest.get("snapshot_id"), manifest.get("metadata_revision")))
+            observed = [(row.get("row_type"), row.get("entry_id"), row.get("path")) for row in records]
+            if observed != [("entry", str(i), names[i]) for i in ids]:
+                raise ValueError(f"Wrong IDs, order or names in the {scope} listing")
+    if len(identities) != 1 or not all(next(iter(identities))):
+        raise ValueError("The listings do not identify the same source revision")
+
+
 MAIL_SUBJECTS = {
     "Inbox/0001 Bcc.eml": "Bcc",
     "Inbox/0002 Headers.eml": "Headers",
@@ -299,9 +350,13 @@ def check_mail(root):
             if missing:
                 raise ValueError(f"An omission belongs to a different message, not {name}")
             continue
-        images = [part.get_filename() for part in msg.walk() if part.get_content_type() == "image/png"]
-        if images != ["image1.png", "image3.png"] or len(missing) != 1:
-            raise ValueError("The rebuilt Page message lost a good picture or its omission notice")
+        # Match the deterministic attachment bytes in research/mailboxes/generate.py.
+        images = [(part.get_filename(), part.get_payload(decode=True))
+                  for part in msg.walk() if part.get_content_type() == "image/png"]
+        expected_images = [(f"image{n}.png", hashlib.shake_256(f"image {n}".encode()).digest(200))
+                           for n in (1, 3)]
+        if images != expected_images or len(missing) != 1:
+            raise ValueError("The rebuilt Page message changed a good picture or lost its omission notice")
         notice = missing[0].get_payload(decode=True) or b""
         if b"image2.png" not in notice or b"wrong checksum" not in notice:
             raise ValueError("The omission must identify image2.png and its checksum error")
@@ -311,7 +366,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("step", choices=(
         "prepare", "documents", "before", "canceled", "completed", "written", "saved", "batch",
-        "prepare-move", "moved", "nested", "prepare-mail", "mail",
+        "prepare-move", "moved", "nested", "prepare-mail", "mail", "prepare-listing", "listing",
     ))
     parser.add_argument("root", type=Path)
     args = parser.parse_args()
@@ -325,6 +380,10 @@ def main():
         prepare_move(args.root)
     elif args.step == "prepare-mail":
         prepare_mail(args.root)
+    elif args.step == "prepare-listing":
+        prepare_listing(args.root)
+    elif args.step == "listing":
+        check_listing(args.root)
     elif args.step == "mail":
         check_mail(args.root)
     elif args.step == "moved":

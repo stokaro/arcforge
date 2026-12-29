@@ -12339,6 +12339,61 @@ fn complete_listing_picker(
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+fn listing_mac_resolves_a_staged_folder_once_and_keeps_each_order() {
+    let fixture = Fixture::new(b"unused.txt");
+    let original = stored_zip_entries(&[
+        (b"Cherry.txt", b"one"),
+        (b"Pairs/Grapes.txt", b"two"),
+        (b"Apple.txt", b"three"),
+        (b"Pairs/Berry.txt", b"four"),
+    ]);
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let folder = workspace
+        .rows
+        .iter()
+        .position(|row| row.folder.is_some())
+        .unwrap();
+    workspace.select_row(folder, egui::Modifiers::NONE);
+    workspace.begin_inline_rename(&context);
+    workspace.inline_rename.as_mut().unwrap().text = "Plums".into();
+    workspace.finish_inline_rename(&context, true);
+    finish_job(&mut workspace);
+    assert!(workspace.selected_folders.contains("Plums/"));
+    // A selected child inside the selected parent still contributes once.
+    workspace.selected_entries.insert(1);
+    for (scope, format, ids) in [
+        (ListingScope::Selection, ListingFormat::Csv, &[1, 3][..]),
+        (ListingScope::CurrentView, ListingFormat::Text, &[2, 0]),
+        (ListingScope::Archive, ListingFormat::Csv, &[0, 1, 2, 3]),
+    ] {
+        workspace.dispatch_command(WorkspaceCommand::ExportListing { scope, format }, &context);
+        finish_job(&mut workspace);
+        let prepared = workspace.listing.prepared.as_ref().unwrap();
+        assert_eq!(prepared.request(scope).entry_ids, ids, "{scope:?}");
+        assert!(workspace.listing_picker_title().contains("staged names"));
+        let path = fixture
+            .directory
+            .join(format!("{}.{}", scope.as_str(), format.extension()));
+        complete_listing_picker(&mut workspace, &context, Some(path.clone()));
+        finish_job(&mut workspace);
+        let written = fs::read_to_string(path).unwrap();
+        assert!(!written.contains("Pairs/"));
+        assert_eq!(
+            written.contains("Plums/Berry.txt"),
+            scope != ListingScope::CurrentView
+        );
+        assert_eq!(
+            workspace.listing.report.as_ref().unwrap().records,
+            ids.len()
+        );
+        assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    }
+}
+
+#[test]
 fn listing_scopes_use_shared_properties_and_preserve_staged_names() {
     let fixture = Fixture::new(b"replaced.txt");
     let original = stored_zip_entries(&[
@@ -12371,6 +12426,13 @@ fn listing_scopes_use_shared_properties_and_preserve_staged_names() {
     assert_eq!(prepared.properties.archive.original_bytes, 10);
     assert_eq!(prepared.properties.selection.records, 2);
     assert_eq!(prepared.properties.selection.original_bytes, 5);
+    #[cfg(target_os = "macos")]
+    {
+        let message = workspace.listing_picker_title();
+        assert!(message.contains("selection (CSV)"), "{message}");
+        assert!(message.contains("2 records"), "{message}");
+        assert!(message.contains("folder contents once"), "{message}");
+    }
     let selected = prepared.request(arcforge_core::archive::ListingScope::Selection);
     assert_eq!(selected.entry_ids, [1, 2]);
     let current = prepared.request(arcforge_core::archive::ListingScope::CurrentView);
@@ -12434,6 +12496,16 @@ fn listing_scopes_use_shared_properties_and_preserve_staged_names() {
         .request(arcforge_core::archive::ListingScope::Archive);
     assert_eq!(request.entry_ids, [0, 1, 2]);
     assert!(request.staged_changes);
+    #[cfg(target_os = "macos")]
+    {
+        let message = workspace.listing_picker_title();
+        assert!(message.contains("full archive (Text)"), "{message}");
+        assert!(message.contains("3 records in archive order"), "{message}");
+        assert!(
+            message.contains("staged names") && message.contains("deletions"),
+            "{message}"
+        );
+    }
     let staged_output = fixture.directory.join("staged.txt");
     complete_listing_picker(&mut workspace, &context, Some(staged_output.clone()));
     finish_job(&mut workspace);
@@ -12542,6 +12614,12 @@ fn native_listing_commands_freeze_scope_format_and_discard_cancelled_or_stale_pi
             finish_job(&mut workspace);
             assert_eq!(workspace.listing.scope, scope);
             assert_eq!(workspace.listing.format, format);
+            #[cfg(target_os = "macos")]
+            if scope == ListingScope::CurrentView {
+                let message = workspace.listing_picker_title();
+                assert!(message.contains("1 record in display order"), "{message}");
+                assert!(!message.contains("staged names"), "{message}");
+            }
             assert_eq!(
                 workspace
                     .listing
