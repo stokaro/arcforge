@@ -1360,3 +1360,6 @@ pub(super) fn choose_application(
 }
 mod file_icons;
 pub use file_icons::file_type_icon;
+
+#[cfg(test)]
+mod recycle_probe;
