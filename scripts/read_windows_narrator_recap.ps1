@@ -49,7 +49,10 @@ function Read-Recap {
                 }
                 throw
             }
-            $result.text = @($lines | Where-Object { $_ } | Select-Object -Unique)
+            # A newly mounted XAML host can expose only its own name.
+            # That is window metadata, never a spoken phrase.
+            $result.text = @($lines | Where-Object { $_ -and $_ -ne 'DesktopWindowXamlSource' } |
+                Select-Object -Unique)
             if ($result.text.Count) { return $result }
         }
         Start-Sleep -Milliseconds 150
