@@ -12,6 +12,25 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output, [script
         input_sha256 = $hash
         frames = [ordered]@{}
     }
+    function Focus-ConflictChoice([string]$Chord, [string]$ControlId) {
+        # A visible summary can precede WM_INITDIALOG finishing. With Narrator
+        # running, wait for the intended Win32 combo before typing a choice.
+        # Retry only the focus mnemonic, never Apply or Extract.
+        for ($attemptIndex = 0; $attemptIndex -lt 2; $attemptIndex++) {
+            if ([ArcForgeDesktop]::GetForegroundWindow() -ne $review) { throw 'Conflict dialog lost focus.' }
+            Send-Chord $process.Id $Chord
+            for ($tick = 0; $tick -lt 15; $tick++) {
+                Start-Sleep -Milliseconds 100
+                $focused = Get-Focused $process.Id
+                if ($focused -and $focused.Current.AutomationId -eq $ControlId -and
+                    $focused.Current.ControlType -eq [System.Windows.Automation.ControlType]::ComboBox) {
+                    $manifest["focus-$attempt-$ControlId-$($manifest.frames.Count)"] = Describe-Element $focused
+                    return
+                }
+            }
+        }
+        throw "Expected conflict choice $ControlId after $Chord. Focus: $(Describe-Element $focused | ConvertTo-Json -Compress)"
+    }
     # The x64 build can run under Windows 11's emulation on an ARM host.
     # Record both identities. Confirm the compiled image matches the target.
     $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($Application))
@@ -654,7 +673,7 @@ print(json.dumps(expected, ensure_ascii=True))
                             (Find-NamesContaining $front "0 of $count chosen")) { $front }
                     } 30
                     if ($attempt -eq 'cancel') {
-                        Send-Chord $process.Id 'Alt+I'
+                        Focus-ConflictChoice 'Alt+I' '106'
                         Send-Chord $process.Id 'End'
                         $null = Wait-For 'one choice, extraction disabled' {
                             $action = Find-Named $review 'Extract'
@@ -671,7 +690,7 @@ print(json.dumps(expected, ensure_ascii=True))
                         }
                     } else {
                         foreach ($remaining in @(2, 1)) {
-                            Send-Chord $process.Id 'Alt+A'
+                            Focus-ConflictChoice 'Alt+A' '108'
                             Send-Chord $process.Id 'K'
                             $null = Wait-For 'Keep both as the bulk action' { Find-NamesContaining $review 'Keep both' }
                             Send-Chord $process.Id 'Alt+Y'
