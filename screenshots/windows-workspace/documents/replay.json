@@ -1,0 +1,59 @@
+{
+  "status": "passed",
+  "product": {
+    "application_sha256": "d6ea06ee6254bacdd3d4ae898784131163168c7fe93f1a9b75b504d96f912fd0",
+    "driver_commit": "d8aaf2c29e1afbed165055143a33ceafb1e7a039",
+    "product_commit": null
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "stage": "Close the last archive and exit cleanly",
+  "steps": [
+    "Send a relative hard link and a second archive from another launch",
+    "Stage a rename only in the North window",
+    "Filter the South archive independently",
+    "Reopening the hard link raises the existing dirty document",
+    "Cancel closing a dirty document",
+    "A minimized dirty document comes back to ask before it closes",
+    "Reopening the archive of a minimized second window restores it",
+    "Close a minimized clean window beside a minimized dirty one",
+    "Undo and close the first archive without clearing the second",
+    "Track the File and Edit headings in the Windows title bar",
+    "Change a menu by key, then click another heading once and again",
+    "Open File with Alt+F",
+    "Move from File to Edit and back with arrows",
+    "Use F10 then Down to reopen File",
+    "Use Alt then Down to reopen File",
+    "Use F10 then Down to reopen File",
+    "Wrap through Help to Archive and choose Extract all",
+    "Expand and collapse the extraction form and cancel without writing",
+    "Close the last archive and exit cleanly"
+  ],
+  "close_dialog": [
+    "Do you want to save the changes you made to “North archive.zip”?",
+    "Your changes will be lost if you don't save them.",
+    "Save",
+    "Don't Save",
+    "Cancel"
+  ],
+  "headings": {
+    "file": [
+      163,
+      146
+    ],
+    "edit": [
+      203,
+      146
+    ]
+  }
+}

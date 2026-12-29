@@ -120,3 +120,20 @@ Then use Ctrl+, for [Settings](win11-arm64/light-settings.png), Escape and Ctrl+
 [Startup](keyboard/00-empty-start.png) · [Ctrl+O](keyboard/01-system-open.png) · [Search](keyboard/03-search.png) · [Rename](keyboard/04-rename-staged.png) · [Save As](keyboard/05-system-save-as.png) · [Extract all](keyboard/07-extract-menu.png) · [Browse](keyboard/08-extraction-folder.png) · [Options](keyboard/09-extraction-options.png) · [Confirmation](keyboard/10-extract-confirmation.png) · [Completed](keyboard/11-extraction-complete.png) · [Sort](keyboard/11-sort-by-size-menu.png) · [F10](keyboard/12-menu-bar.png) · [Escape](keyboard/12-menu-closed.png) · [Files menu](keyboard/13-files-item-menu.png) · [Open from Files](keyboard/13-files-opened.png)
 
 The file operations completed, including an independent check of both extracted member bytes. Escape returned to Guide.txt where the old assertion expected the File heading. The later hover check looked for Help with the headings hidden. The replay failed before pinning. In the separate [first 100,000-entry comparison](https://github.com/stokaro/arcforge/actions/runs/52478936972/job/162348428393), the main build exposed the first row in 3,251 ms but did not select the last row on End. The comparison stopped there. Subsequent code adds Windows Home, End and paging, and compares wheel input common to both builds.
+
+## Hidden and customized toolbar
+
+[Native x64 run 52481516804](https://github.com/stokaro/arcforge/actions/runs/52481516804/job/162357001510) at 00ea285effc0777f0bc5c1dc4721bd2bb6d5c825 ran the [toolbar check](../../scripts/check_windows_workspace_routes.ps1). Debug with native capture, Windows Server 2025 x64 24H2 (26100.34034), light, 1920 × 1080 at 96 DPI, 1002 × 641 window including the native frame. [Results](routes/routes.json).
+
+| Scenario | Open Command catalog.zip | Ctrl+Shift+P, type unzip | Enter |
+| --- | --- | --- | --- |
+| Toolbar hidden | [Fallback headings](routes/hidden-open.png) | [Enabled result](routes/hidden-synonym.png) | [Two paths](routes/hidden-review.png) |
+| Custom text labels, five items and no Extract button | [Reordered strip](routes/custom-open.png) | [Same result](routes/custom-synonym.png) | [Same paths](routes/custom-review.png) |
+
+Both runs selected Extract all with no selection, left Extract selected disabled, and returned without writing on Escape. The toolbar check passed. The separate keyboard script reached Files but timed out on F10 following a native Shift+F10 context menu.
+
+## Two document windows
+
+[Native x64 run 52480113903](https://github.com/stokaro/arcforge/actions/runs/52480113903/job/162352316959) built d8aaf2c29e1afbed165055143a33ceafb1e7a039 and ran the two-document replay. [Steps and EXE hash](documents/replay.json). Debug with native capture, Windows Server 2025 x64 24H2, 1920 × 1080, 100%, light, native frames. The first window is 902 × 701, the second is 1282 × 801 and each owned confirmation is 352 × 170.
+
+Stage a [North rename](documents/01-first-document-staged.png), [filter South](documents/02-second-document-filtered.png), then [open North again](documents/02b-raised-by-second-launch.png) to raise the existing document. Close North from the [foreground](documents/03a-owned-close-question.png) and [while minimized](documents/03b-minimized-close-question.png), cancelling each time. After closing North, [South keeps its query](documents/03-second-document-after-closing-first.png). Switch from File to Edit [by pointer](documents/04-edit-hover.png) and [by keyboard](documents/05-edit-by-key.png), then wrap through Help to Archive. Choose Extract all and Browse. Review the [short](documents/06-extract.png) and [expanded](documents/07-extract-options.png) panes. Escape leaves the directory empty. The window test passed. The other steps in this run stopped at the former File tab label and at a Narrator startup timing error.
