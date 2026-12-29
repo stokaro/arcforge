@@ -213,6 +213,38 @@ try {
     if ((Get-FileHash -LiteralPath $archive).Hash -cne $originalHash) {
         throw 'The source ZIP changed during the scale replay.'
     }
+    # Make a different edit after Undo. Save a copy, then verify its directory
+    # and bytes with Python, independently of the product's ZIP reader.
+    Send-Chord $app.Id 'F2'
+    $null = Wait-For 'editing the restored name' { (Get-ElementValue (Get-Focused $app.Id)) -ceq 'Guide.txt' }
+    Send-Chord $app.Id 'Ctrl+A'
+    [ArcForgeDesktop]::TypeText($app.Id, 'Notes.txt')
+    $null = Wait-For 'replacement name' { (Get-ElementValue (Get-Focused $app.Id)) -ceq 'Notes.txt' }
+    Send-Chord $app.Id 'Enter'
+    $null = Wait-For 'new pending rename' { Test-Selected $workspace 'Notes.txt' }
+    $copy = Join-Path $Output 'Saved notes.zip'
+    Send-Chord $app.Id 'Ctrl+Shift+S'
+    $dialog = Wait-For 'the system Save ZIP As dialog' {
+        $front = [ArcForgeDesktop]::GetForegroundWindow()
+        if ([ArcForgeDesktop]::Owner($front) -eq $workspace -and
+            [ArcForgeDesktop]::Title($front) -eq 'Save ZIP As' -and (Find-Named $front 'Save')) { $front }
+    }
+    $null = Enter-DialogPath $app.Id $copy
+    $report.edit.picker = [ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '10-save-as.png'))
+    Send-Chord $app.Id 'Enter'
+    $null = Wait-For 'the saved copy open without the pending marker' {
+        (Test-Path -LiteralPath $copy -PathType Leaf) -and
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $workspace -and
+        [ArcForgeDesktop]::Title($workspace) -eq 'Saved notes.zip - ArcForge' -and
+        (Find-Row $workspace 'Notes.txt') -and -not (Find-NamesContaining $workspace '1 pending change')
+    } 30
+    $saved = Read-ZipEntries $copy
+    if ($saved.bad -or $saved.entries.Count -ne 1 -or $saved.entries[0][0] -cne 'Notes.txt' -or
+        [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($saved.entries[0][1])) -cne "Open while the Windows display scale changes.`n" -or
+        (Get-FileHash -LiteralPath $archive).Hash -cne $originalHash) { throw 'Save As verification failed.' }
+    $report.edit.saved_sha256 = (Get-FileHash -LiteralPath $copy).Hash
+    $report.edit.original_sha256 = $originalHash
+    $report.edit.saved = [ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '11-saved.png'))
     $report.status = 'passed'
 } catch {
     $report.reason = $_.Exception.Message

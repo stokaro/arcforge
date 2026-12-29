@@ -436,7 +436,7 @@ try {
     Save-Frame $workspace '07-extract-menu'
     Press 'Enter'
     $null = Wait-For 'destination review beside the list' { Find-Named $workspace 'Browse…' }
-    $null = Move-FocusTo $app.Id @('Browse…') -Maximum 80
+    $null = Move-FocusTo $app.Id @('Browse') -Maximum 80
     Press 'Space'
     $panel = Complete-FolderDialog 'Choose a folder for extraction' $destination '08-extraction-folder'
     Add-Step 'extract menu and folder' @('Alt+A', 'Down until Extract all', 'Enter', 'Tab until Browse', 'Space',

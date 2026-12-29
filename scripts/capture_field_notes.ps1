@@ -148,6 +148,78 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
                     }
                 } finally { $zip.Dispose() }
                 if ((Get-FileHash -LiteralPath $archive).Hash -cne $hash) { throw 'Input ZIP changed.' }
+                # Repeat the same selection over the three just-written outputs.
+                # Exercise a partial decision, cancel, then retry from scratch.
+                $null = Move-FocusTo $process.Id @('Done') -Maximum 10
+                Send-Chord $process.Id 'Enter'
+                foreach ($attempt in @('cancel', 'resolve')) {
+                    $null = Wait-For 'three photos still selected after review' {
+                        [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and
+                            (Test-Selected $window 'First light.png') -and (Find-Named $window 'Extract 3 files')
+                    }
+                    Press-Control 'Extract 3 files'
+                    $null = Wait-For 'three existing files in the plan' {
+                        Find-NamesContaining $window '3 conflicts'
+                    } 30
+                    Save-Scene "conflicts-$attempt-plan"
+                    Press-Control 'Review conflicts…'
+                    $review = Wait-For 'the owned conflict dialog with no decisions' {
+                        $front = [ArcForgeDesktop]::GetForegroundWindow()
+                        if ($front -ne $window -and [ArcForgeDesktop]::ProcessOf($front) -eq $process.Id -and
+                            (Find-NamesContaining $front '0 of 3 chosen')) { $front }
+                    } 30
+                    if ($attempt -eq 'cancel') {
+                        Send-Chord $process.Id 'Alt+I'
+                        Send-Chord $process.Id 'End'
+                        $null = Wait-For 'one choice, extraction disabled' {
+                            $action = Find-Named $review 'Extract'
+                            $action -and -not $action.Current.IsEnabled -and
+                                (Find-NamesContaining $review '1 of 3 chosen')
+                        }
+                        Save-Scene 'conflicts-partial'
+                        Send-Chord $process.Id 'Escape'
+                        $null = Wait-For 'dismissed conflict sheet' {
+                            [ArcForgeDesktop]::GetForegroundWindow() -eq $window
+                        }
+                        if (@(Get-ChildItem -LiteralPath $written -Recurse -File).Count -ne 3) {
+                            throw 'Cancel during review changed the output count.'
+                        }
+                    } else {
+                        Send-Chord $process.Id 'Alt+A'
+                        Send-Chord $process.Id 'K'
+                        $null = Wait-For 'Keep both as the bulk action' { Find-NamesContaining $review 'Keep both' }
+                        Send-Chord $process.Id 'Alt+Y'
+                        $null = Wait-For 'three choices and extraction enabled' {
+                            $action = Find-Named $review 'Extract'
+                            $action -and $action.Current.IsEnabled -and (Find-NamesContaining $review '3 of 3 chosen')
+                        }
+                        Save-Scene 'conflicts-ready'
+                        $null = Move-FocusTo $process.Id @('Extract') -Maximum 12
+                        Send-Chord $process.Id 'Enter'
+                        $null = Wait-For 'second extraction report' {
+                            $front = [ArcForgeDesktop]::GetForegroundWindow()
+                            [ArcForgeDesktop]::ProcessOf($front) -eq $process.Id -and (Find-Named $front 'Done')
+                        } 60
+                        Save-Scene 'conflicts-complete'
+                        if (@(Get-ChildItem -LiteralPath $written -Recurse -File).Count -ne 6) {
+                            throw 'Keep both did not produce exactly three more files.'
+                        }
+                    }
+                    foreach ($name in $manifest.written.Keys) {
+                        $path = Join-Path $written $name
+                        if ((Get-FileHash -LiteralPath $path).Hash -cne $manifest.written[$name]) {
+                            throw "Conflict review modified $name."
+                        }
+                        if ($attempt -eq 'resolve') {
+                            $copy = Join-Path $written ([IO.Path]::GetFileNameWithoutExtension($name) + ' (2).png')
+                            if ((Get-FileHash -LiteralPath $copy).Hash -cne $manifest.written[$name]) {
+                                throw "Wrong Keep both content for $name."
+                            }
+                        }
+                    }
+                    if ((Get-FileHash -LiteralPath $archive).Hash -cne $hash) { throw 'Input ZIP changed.' }
+                    $manifest["conflicts-$attempt"] = 'verified'
+                }
             }
         } catch {
             $manifest.error = $_.Exception.Message
