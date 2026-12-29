@@ -576,6 +576,13 @@ when it still names the published file.
 
 ### When a file does not open
 
+On macOS, when you open a different archive in the same window,
+ArcForge keeps the previous document until the new listing is ready.
+Canceling a password retry, a request for a missing volume, a permission
+request or a scan leaves the original selection, preview and unsaved
+changes in place. A successful **Scan for Entries** replaces the
+document with a read-only listing. The incomplete file stays untouched.
+
 When a file does not open, ArcForge reads its first and last bytes to say why, whatever its extension, and asks in the platform's own alert: an AppKit sheet on macOS, a task dialog on Windows and a GNOME message dialog on Linux. The question names the case:
 
 | Case | Example question | Offered |

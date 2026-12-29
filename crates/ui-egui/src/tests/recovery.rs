@@ -286,6 +286,14 @@ fn a_damaged_volume_is_rebuilt_into_another_folder_only() {
     let context = egui::Context::default();
     let (mut workspace, _) = workspace_with_desktop();
 
+    // On Mac, the previous document keeps its own inputs while the
+    // replacement waits for the rebuilt volume from the other folder.
+    #[cfg(target_os = "macos")]
+    {
+        workspace.open(fixture.path.clone(), &context);
+        finish_job(&mut workspace);
+        assert!(workspace.document.is_some());
+    }
     // From the recovery volume, which does not open.
     workspace.open(folder.join("rev5.part1.rev"), &context);
     finish_job(&mut workspace);

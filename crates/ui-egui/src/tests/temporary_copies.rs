@@ -832,6 +832,33 @@ fn a_decrypted_copy_from_an_archive_that_cannot_be_rewritten_offers_keep() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+fn macos_replacement_keeps_the_open_archives_decrypted_copy_until_success() {
+    let fixture = encrypted_fixture();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    script_alerts(&mut workspace, &[]);
+    let path = open_first_file(&mut workspace, &context);
+    let expected = fs::read(&path).unwrap();
+    let locked = super::passwords::rar_copy("rar50/header_encrypted.rar", "locked.rar");
+    let asked = super::passwords::prompt_answers(&mut workspace, &[None, Some("password")]);
+    workspace.open(locked.path.clone(), &context);
+    settle(&mut workspace, &context);
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert_eq!(fs::read(&path).unwrap(), expected);
+    assert_eq!(workspace.temporary.copies().len(), 1);
+    workspace.open(locked.path.clone(), &context);
+    settle(&mut workspace, &context);
+    assert_eq!(asked.lock().unwrap().len(), 2);
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        locked.path
+    );
+    assert!(!path.exists());
+    assert!(workspace.temporary.copies().is_empty());
+}
+
+#[test]
 fn opening_another_archive_releases_the_decrypted_copies_of_the_first() {
     let fixture = encrypted_fixture();
     let context = egui::Context::default();

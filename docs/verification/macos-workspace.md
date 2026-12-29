@@ -143,6 +143,21 @@ the native windows, motion preference and keyboard in both appearances.
   also exercise an unfinished preview, a filter, a superseded request
   and a canceled picker. The [name editor test](../../crates/ui-egui/src/tests/inline_rename.rs)
   checks the typed name before and after cancellation.
+- A08–A09, A11 and A17 use `--workspace-opening`. Select Alpine lake.png,
+  open Protected.7z and enter an incorrect password. Check the focused
+  secure field and the unchecked Keychain option on both attempts. Cancel
+  and check the owner and selected row. Open Partial.zip twice, first
+  canceling and then scanning for entries. Compare all three source files
+  byte for byte. The [replacement tests](../../crates/ui-egui/src/tests/system_open.rs)
+  also hold replies through Stop and Close, check for a downgrade, and
+  change the incoming file during recovery. The [input tests](../../crates/ui-egui/src/tests/open_failure.rs)
+  cover A10, A12 and A13 with a wrong RAR part, an embedded ZIP and a
+  deferred WIM base. The [rebuild test](../../crates/ui-egui/src/tests/recovery.rs)
+  verifies the rebuilt part from another folder with Test Archive.
+  For A19, a test runs in a child process limited to 96 file descriptors,
+  exhausts the available slots, checks the advice to close windows and
+  retries the same path after freeing them. The original edits remain
+  available for Save until the replacement succeeds.
 - C10–C11 compare the document frame before and after Space, after
   leaving full screen with the first Escape and again after closing the
   preview. A [native window test](../../crates/platform-macos/tests/form_window/quick_look.rs)

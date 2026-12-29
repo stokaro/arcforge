@@ -294,6 +294,17 @@ queued behind a list or preview belongs to that ticket. The routing
 request and the missing-file sheet both belong to the document
 generation. Removing the recent record invalidates a late reply.
 
+On macOS, reading a different archive into this window uses a new
+request number in the current document generation. The old document
+keeps its selection, reports, edits and temporary copies. The incoming
+file uses the current entitlement and its own set of companion files.
+The window claims both paths while reading or waiting for the matching
+password, access, recovery or file choice. An unrelated panel cannot
+claim a canceled path. A close request stops the replacement before
+asking about edits. Only the current worker's successful listing
+advances the generation, releases the old document and installs the new
+one. A changed input during recovery cannot invalidate the old source.
+
 The document's AppKit observer listens for full-screen transitions only
 on its registered preview. It records the document frame and display
 on entry and uses them on exit. For two seconds while the preview is

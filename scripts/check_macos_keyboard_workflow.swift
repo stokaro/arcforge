@@ -17,7 +17,7 @@
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-documents OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-documents|--workspace-opening OUTPUT_DIR
 // Run it only on a disposable hosted runner: it drives the real desktop.
 
 import AppKit
@@ -115,7 +115,9 @@ func describe(_ node: AXUIElement?) -> [String: Any] {
     var entry: [String: Any] = ["role": text(node, "AXRole") ?? "unknown"]
     if let subrole = text(node, "AXSubrole") { entry["subrole"] = subrole }
     if let name = label(node) { entry["label"] = String(name.prefix(120)) }
-    if let value = text(node, "AXValue") { entry["value"] = String(value.prefix(120)) }
+    if text(node, "AXSubrole") != "AXSecureTextField", let value = text(node, "AXValue") {
+        entry["value"] = String(value.prefix(120))
+    }
     return entry
 }
 
@@ -1468,6 +1470,89 @@ func checkWorkspaceExtraction(cancel: Bool) throws {
     report["canceled"] = cancel
 }
 
+// A08–A09, A11 and A17. Only the invalid fixture password is typed.
+func checkWorkspaceOpening() throws {
+    let source = try startFieldNotes(range: false)
+    let locked = fixtures.appendingPathComponent("Protected.7z")
+    let partial = fixtures.appendingPathComponent("Partial.zip")
+    let originals = try [source, locked, partial].map { try Data(contentsOf: $0) }
+    guard let owner = archiveWindow() else { throw Failure("Field notes has no document window") }
+
+    func selectFile(_ url: URL) throws {
+        try key(Key.o, .maskCommand, name: "Command-O")
+        _ = try awaitState("The document did not present Open") { sheet(withButton: ["Open"]) }
+        pause(0.5)
+        _ = try goTo(url.path, name: url.lastPathComponent, then: "go to the file")
+        try key(Key.returnKey, name: "Return (Open)")
+    }
+    func returned() throws {
+        _ = try awaitState("Cancel did not return to Alpine lake.png in the same window") {
+            guard let window = archiveWindow(), CFEqual(owner, window), sheets().isEmpty,
+                  archiveHasKeyboard(), windowTitle() == source.lastPathComponent,
+                  isSelected("Alpine lake.png") else { return nil as Bool? }
+            return true
+        }
+    }
+    func requirePassword(retry: Bool) throws {
+        _ = try awaitState("Expected a focused secure field for Protected.7z") {
+            guard let question = sheet(withButton: ["OK"]),
+                  buttons(question).contains("Cancel"),
+                  let field = focused(), text(field, "AXSubrole") == "AXSecureTextField"
+            else { return nil as Bool? }
+            let controls = descendants(question)
+            let words = controls.filter { text($0, "AXRole") == "AXStaticText" }.compactMap(label)
+            guard words.contains("Enter the password for “Protected.7z”."),
+                  words.contains(where: { $0.contains("Try again.") }) == retry,
+                  let remember = controls.first(where: { text($0, "AXRole") == "AXCheckBox"
+                      && label($0) == "Remember this password in my keychain" }),
+                  text(remember, "AXValue") == "0" else { return nil as Bool? }
+            return true
+        }
+    }
+    try step("A08–A09 reject an incorrect password and cancel the retry") {
+        try selectFile(locked)
+        try requirePassword(retry: false)
+        capture("A08")
+        try type("wrong", name: "invalid fixture password")
+        try key(Key.returnKey, name: "Return (verify)")
+        try requirePassword(retry: true)
+        capture("A09")
+        try key(Key.escape, name: "Escape (Cancel)")
+        try returned()
+        capture("A09-return")
+        return ["initial_opt_in": false, "retry_opt_in": false, "selection_retained": true]
+    }
+    for scan in [false, true] {
+        try step(scan ? "A17 scan the incomplete ZIP" : "A11 decline recovery") {
+            try selectFile(partial)
+            let question = try awaitState("Expected the incomplete ZIP question") {
+                sheet(withButton: ["Scan for Entries"])
+            }
+            try require(buttons(question).contains("Show in Finder") &&
+                formText(question).contains("“Partial.zip” is incomplete."), "Wrong ZIP diagnosis")
+            if scan {
+                try pressFormButton("Scan for Entries", on: question) {
+                    sheets().isEmpty && shown("README.txt")
+                }
+                _ = try awaitState("The recovered ZIP did not replace Field notes") {
+                    windowTitle().contains(partial.lastPathComponent) && archiveHasKeyboard() &&
+                        sheets().isEmpty && shown("README.txt") && !isSelected("Alpine lake.png") ? true : nil
+                }
+                capture("A17")
+            } else {
+                capture("A11")
+                try key(Key.escape, name: "Escape (Cancel)")
+                try returned()
+                capture("A11-return")
+            }
+            return ["scanned": scan, "selection_retained": !scan]
+        }
+    }
+    let after = try [source, locked, partial].map { try Data(contentsOf: $0) }
+    try require(originals == after, "Opening or scanning changed one of the source files")
+    report["untouched"] = true
+}
+
 // A01, A14, A20, M13 and N02–N03. Use two different ZIPs with
 // identical names. Neither window can be identified by its name alone.
 func checkWorkspaceDocuments() throws {
@@ -2265,9 +2350,11 @@ func checkWorkspace(_ appearance: String) throws {
 }
 
 if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel",
-    "--workspace-save", "--workspace-batch", "--workspace-documents"].contains(auditTool) {
+    "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening"].contains(auditTool) {
     do {
-        if auditTool == "--workspace-documents" {
+        if auditTool == "--workspace-opening" {
+            try checkWorkspaceOpening()
+        } else if auditTool == "--workspace-documents" {
             try checkWorkspaceDocuments()
         } else if auditTool == "--workspace-batch" {
             try checkWorkspaceBatch()

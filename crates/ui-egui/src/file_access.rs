@@ -125,6 +125,8 @@ type Then = Box<dyn FnOnce(&mut ArchiveWorkspace, bool, &egui::Context)>;
 /// A command that waits for access.
 pub(super) struct Waiting {
     generation: u64,
+    #[cfg(target_os = "macos")]
+    pub opening: Option<super::Ticket>,
     /// The one in question is first.
     needs: VecDeque<Need>,
     then: Then,
@@ -197,6 +199,8 @@ impl ArchiveWorkspace {
     ) {
         self.file_access = Some(Waiting {
             generation: self.generation,
+            #[cfg(target_os = "macos")]
+            opening: None,
             needs: needs.into_iter().collect(),
             then: Box::new(then),
             cancel,

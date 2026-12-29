@@ -885,6 +885,8 @@ enum WindowOpenRequest {
     Routing(PathBuf),
 }
 
+type SidecarFiles = (PathBuf, Vec<(OsString, PathBuf)>);
+
 /// Navigation distinguishes a nested archive from a folder, even when
 /// the folder has an archive extension.
 #[derive(Debug, Eq, PartialEq)]
@@ -1246,7 +1248,9 @@ pub struct ArchiveWorkspace {
     /// The files chosen so far for the parts of the archive at the path,
     /// kept for its next open, such as after a password prompt.
     /// Each name is as the file system has it, which need not be UTF-8.
-    sidecar_files: Option<(PathBuf, Vec<(std::ffi::OsString, PathBuf)>)>,
+    sidecar_files: Option<SidecarFiles>,
+    #[cfg(target_os = "macos")]
+    incoming_sidecars: Option<SidecarFiles>,
     /// The platform's password prompt, installed by the desktop shell.
     native_passwords: Option<password_prompt::PasswordPresenter>,
     password_prompt: Option<password_prompt::Pending>,
@@ -1804,6 +1808,8 @@ impl ArchiveWorkspace {
             store: None,
             sidecar_choice: None,
             sidecar_files: None,
+            #[cfg(target_os = "macos")]
+            incoming_sidecars: None,
             native_passwords: None,
             password_prompt: None,
             credentials: None,
@@ -4822,6 +4828,8 @@ impl ArchiveWorkspace {
             return false;
         }
         #[cfg(target_os = "macos")]
+        let replacing = self.reading_replacement();
+        #[cfg(target_os = "macos")]
         let layout = self
             .pending_layout
             .take()
@@ -4980,6 +4988,19 @@ impl ArchiveWorkspace {
                     self.install_with_source(document, rows, picked)
                 }
                 None => {
+                    #[cfg(target_os = "macos")]
+                    if replacing {
+                        if !self.advance_generation() {
+                            return false;
+                        }
+                        if let Some(attempt) = &mut self.password_open {
+                            attempt.generation = self.generation;
+                        }
+                        self.end_document();
+                        self.reset_document_view();
+                        self.sidecar_files = self.incoming_sidecars.take();
+                        self.path_input = document.snapshot.path().as_os_str().to_owned();
+                    }
                     self.install_document(document, rows, query, mode);
                     if let Some(status) = self.relocated_status.take() {
                         self.status = status;
@@ -5385,6 +5406,13 @@ impl ArchiveWorkspace {
             {
                 self.creation_planning_failed(&error);
             }
+            #[cfg(target_os = "macos")]
+            Err(error) if replacing => {
+                // A scan can detect changes to the incoming file. This
+                // says nothing about the document still in this window.
+                self.status = "The archive could not be opened.".into();
+                self.error = Some(native_path::archive_error(&error));
+            }
             Err(error) => {
                 if matches!(error, ArchiveError::SourceChanged) {
                     self.source_changed = true;
@@ -5478,6 +5506,10 @@ impl ArchiveWorkspace {
         }
         self.cancel_worker();
         let _ = self.take_inline_rename();
+        self.advance_generation()
+    }
+
+    fn advance_generation(&mut self) -> bool {
         let Some(next) = self.generation.checked_add(1) else {
             self.error = Some("Document generation limit reached; restart the application.".into());
             return false;
@@ -5526,9 +5558,24 @@ impl ArchiveWorkspace {
             }
         }
         let running = activity_log::Running::new(ticket, &task);
+        // A retained document keeps the level it earned. A different
+        // source can only be opened with today's entitlement.
+        let edition = if cfg!(target_os = "macos")
+            && self.document.is_some()
+            && matches!(
+                &task,
+                Task::Open {
+                    how: jobs::OpenAs::Document | jobs::OpenAs::Scan,
+                    ..
+                }
+            ) {
+            self.edition_now()
+        } else {
+            self.edition()
+        };
         let request = Request {
             ticket,
-            edition: self.edition(),
+            edition,
             cancel: CancellationToken::new(),
             order: self.list_order,
             zip_write_profile: self.new_archive.as_ref().map_or(
@@ -5600,6 +5647,39 @@ impl ArchiveWorkspace {
         self.open_document_with(path, None, None, context);
     }
 
+    // A replacement read has its own request number. The current document
+    // keeps its generation, including test and checksum reports, until
+    // the worker returns a usable replacement.
+    fn begin_open(&mut self, replacing: bool) -> bool {
+        if !replacing {
+            return self.next_generation();
+        }
+        if self.reject_during_file_job() {
+            return false;
+        }
+        self.cancel_and_restore_view();
+        true
+    }
+
+    #[cfg(target_os = "macos")]
+    fn reading_replacement(&self) -> bool {
+        self.document.is_some()
+            && self
+                .opening_document
+                .as_ref()
+                .is_some_and(|(ticket, _)| self.current == Some(*ticket))
+    }
+
+    #[cfg(target_os = "macos")]
+    fn stop_replacement(&mut self) {
+        if self.reading_replacement() {
+            self.cancel_worker();
+            self.opening_document = None;
+            self.incoming_sidecars = None;
+            self.status = "Open canceled.".into();
+        }
+    }
+
     /// Open `path`, with the password for a file whose list of entries is
     /// encrypted when one was asked for, and as the interpretation the user
     /// chose for a file that can be read in more than one way.
@@ -5641,36 +5721,40 @@ impl ArchiveWorkspace {
         memory: Option<u64>,
         context: &egui::Context,
     ) {
-        if !self.next_generation() {
+        let replacing = cfg!(target_os = "macos") && !again && self.document.is_some();
+        if !self.begin_open(replacing) {
             return;
         }
-        let kept_level = self.kept_level;
-        self.end_document();
-        if again {
-            self.kept_level = kept_level;
+        if !replacing {
+            let kept_level = self.kept_level;
+            self.end_document();
+            if again {
+                self.kept_level = kept_level;
+            }
+            self.document = None;
+            self.rows.clear();
+            self.reset_document_view();
+            self.path_input = path.as_os_str().to_owned();
         }
         self.forget_open_failure();
         self.forget_password_prompt();
         self.native_picker_request = None;
-        self.document = None;
-        self.rows.clear();
-        self.reset_document_view();
-        self.path_input = path.as_os_str().to_owned();
         // Files chosen for another archive's parts do not carry over.
-        let sidecars = match &self.sidecar_files {
+        let chosen = self.sidecars_for_open(&path);
+        let sidecars = match chosen {
             Some((chosen_for, files)) if *chosen_for == path => files.clone(),
             _ => {
-                self.sidecar_files = None;
+                *chosen = None;
                 Vec::new()
             }
         };
         self.submit(
             Task::Open {
                 path: path.clone(),
-                policy: self.policy.clone(),
+                policy: FilenamePolicy::default(),
                 preferences: self.filename_preferences_path.clone(),
                 how: jobs::OpenAs::Document,
-                mode: self.view_mode,
+                mode: self.preferred_view,
                 password,
                 open_as,
                 sidecars,
@@ -5681,6 +5765,40 @@ impl ArchiveWorkspace {
             context,
         );
         self.opening_document = self.current.map(|ticket| (ticket, path));
+    }
+
+    fn sidecars_for_open(&mut self, path: &Path) -> &mut Option<SidecarFiles> {
+        #[cfg(target_os = "macos")]
+        if self
+            .document
+            .as_ref()
+            .is_some_and(|doc| doc.snapshot.path() != path)
+        {
+            return &mut self.incoming_sidecars;
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = path;
+        &mut self.sidecar_files
+    }
+
+    /// Retry a password or a recovery choice in exactly the window
+    /// where this open failed. A newer job supersedes the attempt.
+    fn can_resume_open(&self, generation: u64, path: &Path) -> bool {
+        generation == self.generation
+            && (self.document.is_none()
+                || cfg!(target_os = "macos")
+                    && self
+                        .opening_document
+                        .as_ref()
+                        .is_some_and(|(ticket, incoming)| {
+                            ticket.generation == generation
+                                && ticket.request == self.request
+                                && incoming == path
+                                && self
+                                    .document
+                                    .as_ref()
+                                    .is_some_and(|doc| doc.snapshot.path() != path)
+                        }))
     }
 
     /// Reset selection, navigation, scrolling, filters and per-document dialogs for a
@@ -5858,6 +5976,11 @@ impl ArchiveWorkspace {
     }
 
     fn cancel(&mut self) {
+        #[cfg(target_os = "macos")]
+        if self.reading_replacement() {
+            self.stop_replacement();
+            return;
+        }
         #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
         if self.archive_folders.cancel() {
             return;
@@ -5923,12 +6046,18 @@ impl ArchiveWorkspace {
         if self.cancel_nested_open() {
             return;
         }
+        self.cancel_and_restore_view();
+        self.status = "Operation canceled; the archive was not changed.".into();
+    }
+
+    // The superseded worker may have been filtering the visible archive.
+    // Keep the controls consistent with the rows it actually installed.
+    fn cancel_and_restore_view(&mut self) {
         self.cancel_worker();
         if let Some(document) = &self.document {
             self.policy = document.snapshot.policy.clone();
         }
         self.restore_filter();
-        self.status = "Operation canceled; the archive was not changed.".into();
     }
 
     fn filter(&mut self, context: &egui::Context) {
@@ -7602,6 +7731,10 @@ impl ArchiveWorkspace {
     }
 
     fn workspace_idle(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.reading_replacement() {
+            return false;
+        }
         !self.file_job_active()
             && !self.modal_archive_alert_pending()
             && !self.edit_pending

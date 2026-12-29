@@ -1112,6 +1112,7 @@ impl ArchiveWorkspace {
     pub fn hold_window_close(&mut self) -> bool {
         #[cfg(target_os = "macos")]
         {
+            self.stop_replacement();
             if self.drag_file_urls.withdraw() {
                 if let Some(context) = &self.repaint {
                     context.request_repaint_after(std::time::Duration::from_millis(16));

@@ -1093,7 +1093,7 @@ impl ArchiveWorkspace {
             }
             Some(RecoveryAction::Open { path, sidecars }) => {
                 if !sidecars.is_empty() {
-                    self.sidecar_files = Some((path.clone(), sidecars));
+                    *self.sidecars_for_open(&path) = Some((path.clone(), sidecars));
                 }
                 // Open asks about unsaved changes first, as any open does.
                 self.open(path, context);

@@ -167,6 +167,22 @@ check_extraction() (
   python3 -B scripts/macos_workspace.py "$3" "$run/Archive fixtures"
 )
 
+check_opening() (
+  set -e
+  local run="$output/workspace-opening"
+  isolate_recovery
+  mkdir "$run"
+  python3 -B scripts/macos_workspace.py prepare "$run/Archive fixtures"
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-opening "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched
+    and .steps[0].detail.initial_opt_in == false and .steps[0].detail.retry_opt_in == false
+    and .steps[0].detail.selection_retained and .steps[1].detail.selection_retained
+    and .steps[2].detail.scanned
+    and (["A08", "A09", "A09-return", "A11", "A11-return", "A17"] - .frames == [])
+  ' "$run/replay.json"
+)
+
 check_documents() (
   set -e
   local run="$output/workspace-documents"
@@ -249,5 +265,7 @@ check_batch
 check_result "$?" "New Archive batch and Finder selection"
 check_documents
 check_result "$?" "Matching archive names and a moved recent"
+check_opening
+check_result "$?" "Canceling a protected open and scanning an incomplete ZIP"
 set -e
 exit "$failed"
