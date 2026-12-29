@@ -146,9 +146,14 @@ impl ArchiveWorkspace {
         if selecting.extract {
             // The user saw what is extracted. The default preset gives its
             // other choices: its filter would take some of it away again.
-            self.open_extraction_by(ExtractionScope::Selected, None, |preset| {
-                preset.filter = None;
-            });
+            self.open_extraction_by(
+                ExtractionScope::Selected,
+                None,
+                crate::CommandSource::Workspace,
+                |preset| {
+                    preset.filter = None;
+                },
+            );
         }
     }
 }
