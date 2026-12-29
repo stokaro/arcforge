@@ -179,7 +179,8 @@ try {
     $report.stage='retry'
     Answer 'invalid-test-answer'
     Start-Sleep -Milliseconds 1900
-    $null=Protected-Field
+    if (Get-ChildItem -LiteralPath $work -Recurse -Filter North.txt) {throw 'Write on invalid answer.'}
+    Review-First 'refused'
     Shot 'retry'
     $report.stage='verify job'
     Answer $fixtureKey
