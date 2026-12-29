@@ -162,6 +162,155 @@ impl PaneReplay {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_default_panes_follow_the_window_until_a_divider_moves() {
+    for scale in [1.0, 2.0] {
+        let replay = PaneReplay::new(scale);
+        let folder = Folder::new();
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.load_settings(folder.settings(), &replay.context);
+        workspace.set_native_toolbar_attached(true);
+        let mut layout = [0.0, 0.0];
+        for width in [1280.0, 1092.0, 900.0, 1174.0] {
+            layout = replay.frame(&mut workspace, width, vec![]);
+            let [files, inspector] = layout;
+            assert!((files - width * 0.18).abs() <= 1.0, "{width} {layout:?}");
+            assert!(
+                (inspector - width * 0.33).abs() <= 1.0,
+                "{width} {layout:?}"
+            );
+            assert!(width - files - inspector >= width * 0.49 - 1.0);
+        }
+        workspace.dispatch_command(WorkspaceCommand::ToggleInspector, &replay.context);
+        let [files, hidden] = replay.frame(&mut workspace, 1092.0, vec![]);
+        assert_eq!(hidden, 0.0);
+        assert!((files - 1092.0 * 0.18).abs() <= 1.0);
+        workspace.dispatch_command(WorkspaceCommand::ToggleInspector, &replay.context);
+        assert_eq!(replay.frame(&mut workspace, 1174.0, vec![]), layout);
+        replay.drag(&mut workspace, layout[0], &[(268.0, [268.0, layout[1]])]);
+        let manual = [268.0, layout[1]];
+        assert_eq!(replay.frame(&mut workspace, 1092.0, vec![]), manual);
+        workspace.save_layout(&replay.context);
+        drop(workspace);
+        let saved = Settings::load(&folder.settings())
+            .unwrap()
+            .pane_sizes()
+            .unwrap();
+        // Settings store whole points even on a Retina display.
+        let persisted = manual.map(f32::round);
+        assert_eq!([saved.favorites, saved.inspector], persisted);
+        assert_eq!(
+            PaneReplay::new(scale).frame(&mut restarted(&folder), 1280.0, vec![]),
+            persisted
+        );
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_default_panes_do_not_turn_into_manual_sizes_on_quit() {
+    let replay = PaneReplay::new(1.0);
+    let folder = Folder::new();
+    let mut workspace = ArchiveWorkspace::new(None);
+    workspace.load_settings(folder.settings(), &replay.context);
+    replay.frame(&mut workspace, 1280.0, vec![]);
+    workspace.dispatch_command(WorkspaceCommand::ToggleInspector, &replay.context);
+    replay.frame(&mut workspace, 1092.0, vec![]);
+    workspace.save_layout(&replay.context);
+    drop(workspace);
+    let saved = Settings::load(&folder.settings()).unwrap();
+    assert!(!saved.inspector_visible());
+    assert!(saved.pane_sizes().is_none());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_default_width_of_the_hidden_inspector_is_current_when_files_moves() {
+    let replay = PaneReplay::new(1.0);
+    let mut workspace = ArchiveWorkspace::new(None);
+    replay.frame(&mut workspace, 1280.0, vec![]);
+    workspace.dispatch_command(WorkspaceCommand::ToggleInspector, &replay.context);
+    let [left, hidden] = replay.frame(&mut workspace, 1174.0, vec![]);
+    assert_eq!(hidden, 0.0);
+    replay.drag(&mut workspace, left, &[(268.0, [268.0, 0.0])]);
+    workspace.dispatch_command(WorkspaceCommand::ToggleInspector, &replay.context);
+    let [left, right] = replay.frame(&mut workspace, 1174.0, vec![]);
+    assert_eq!(left, 268.0);
+    assert!((right - 1174.0 * 0.33).abs() <= 1.0, "{right}");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_reset_releases_the_manual_divider_without_restarting() {
+    let replay = PaneReplay::new(1.0);
+    let folder = Folder::new();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.load_settings(folder.settings(), &replay.context);
+    let default = replay.frame(&mut workspace, 1174.0, vec![]);
+    replay.drag(&mut workspace, default[0], &[(268.0, [268.0, default[1]])]);
+    workspace.set_native_alerts(Box::new(|_, _| {
+        Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
+    }));
+    workspace.reset_settings_dialog = Some(preferences::ResetSettingsDialog::default());
+    workspace.service_reset_settings(&NoNativeParent, &replay.context);
+    assert_eq!(replay.frame(&mut workspace, 1174.0, vec![]), default);
+    let [files, inspector] = replay.frame(&mut workspace, 1092.0, vec![]);
+    assert!((files - 1092.0 * 0.18).abs() <= 1.0);
+    assert!((inspector - 1092.0 * 0.33).abs() <= 1.0);
+    workspace.save_layout(&replay.context);
+    drop(workspace);
+    assert!(
+        Settings::load(&folder.settings())
+            .unwrap()
+            .pane_sizes()
+            .is_none()
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_default_outline_fits_past_the_metadata_sample() {
+    let fixture = Fixture::new(b"unused.txt");
+    let names: Vec<_> = (0..=columns::AUTO_SIZE_SAMPLE_ROWS)
+        .map(|number| format!("Lake {number:02}.png"))
+        .collect();
+    let entries: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_bytes(), b"payload".as_slice()))
+        .collect();
+    fs::write(&fixture.path, stored_zip_entries(&entries)).unwrap();
+    check_default_columns(&fixture, "Lake 00.png", 1050.0);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_default_outline_fits_the_measured_metadata_in_the_reference_window() {
+    let fixture = Fixture::new(b"Alpine lake.png");
+    check_default_columns(&fixture, "Alpine lake.png", 1092.0);
+}
+
+#[cfg(target_os = "macos")]
+fn check_default_columns(fixture: &Fixture, first: &str, width: f32) {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.sort_archive_rows(Column::Ratio, &context);
+    finish_job(&mut workspace);
+    let size = egui::vec2(width, 666.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    for name in [first, "Modified", "Size", "Kind", "Ratio", "100%"] {
+        let (text, clip) =
+            painted_text_rect(&output, name).unwrap_or_else(|| panic!("missing {name}"));
+        assert!(
+            text.left() >= clip.left() && text.right() <= clip.right(),
+            "{name} {text:?} {clip:?}"
+        );
+    }
+}
+
 #[test]
 fn files_can_use_the_spare_space_beside_the_inspector() {
     // At this width the old fixed split stopped Files at 335 points.

@@ -4469,6 +4469,8 @@ impl ArchiveWorkspace {
         }
         self.apply_pending_text_history(ui.ctx());
         let workspace_width = ui.available_width();
+        #[cfg(target_os = "macos")]
+        let automatic_panes = self.sidebar_width == 0.0 && self.inspector_width == 0.0;
         let [files_limits, inspector_limits] =
             side_pane::pane_limits(ui, self.sidebar_width, self.inspector_width);
         let files = side_pane::SidePane::Favorites;
@@ -4507,6 +4509,16 @@ impl ArchiveWorkspace {
         let after_favorites = ui.available_width();
         let inspector = self.inspector(ui, inspector_limits, inspector);
         let archive = ui.available_width();
+        // A fresh profile has no pane preferences. Keep the two widths
+        // automatic until a divider is resized, then save them together.
+        #[cfg(target_os = "macos")]
+        if automatic_panes
+            && files_limits.is_default(self.sidebar_width, ui)
+            && inspector_limits.is_default(self.inspector_width, ui)
+        {
+            self.sidebar_width = 0.0;
+            self.inspector_width = 0.0;
+        }
         // A held collapse is provisional until the pointer is released.
         if !(side_pane::SidePane::Favorites.holds_collapsed_drag(ui)
             || side_pane::SidePane::Inspector.holds_collapsed_drag(ui))
@@ -15333,7 +15345,7 @@ fn table_columns(
     );
     let key = ui.scope_id().with("archive-column-widths");
     let signature = (order, mask, auto_size, view_revision, list_icon_size);
-    let auto_basename_table = auto_size && list_icon_size.is_none() && !cfg!(target_os = "macos");
+    let auto_basename_table = auto_size && list_icon_size.is_none();
     let fit_metadata = auto_basename_table && mask & !Column::DEFAULT_MASK == 0;
     let body_font = typography::regular(METRICS.body);
     let measure = |text: String, font: egui::FontId| {

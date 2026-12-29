@@ -1213,22 +1213,29 @@ func checkPaneReversal(_ window: AXUIElement, path: AXUIElement, count: AXUIElem
         keyLog.append(shortcut)
         try post(code, .maskCommand, measureMotion: true)
     }
+    // The selection text stays the same and only gains space during the
+    // collapse. Read the moving origin first. Four sequential AX round trips
+    // for the two frames can take longer than the entire animation on Intel.
+    func edge(_ sidebar: Bool) throws -> CGFloat {
+        guard let value = attribute(sidebar ? path : count, "AXPosition"),
+              CFGetTypeID(value) == AXValueGetTypeID() else { throw Failure("Lost the path bar") }
+        var point = CGPoint.zero
+        guard AXValueGetValue(value as! AXValue, .cgPoint, &point) else { throw Failure("Lost the divider") }
+        return point.x + (sidebar ? 0 : label.width)
+    }
 
     try toggle()
     while elapsed() < 2500 {
-        guard let a = bounds(path), let b = bounds(count) else { throw Failure("Lost the path during \(shortcut)") }
-        let current = left ? a.minX : b.maxX
-        let opposite = left ? b.maxX : a.minX
+        let current = try edge(left)
         let progress = Double((current - start) / (finish - start))
         let ms = elapsed()
-        try require(abs(fixed - opposite) <= 1.5, "Opposite pane moved during \(shortcut)")
         try require((-0.01...1.01).contains(progress), "\(shortcut) passed an endpoint")
         if samples.isEmpty || progress != last {
             samples.append([ms, Double(current)])
             last = progress
         }
         peak = max(peak, progress)
-        if reversed == nil && progress >= (reduced ? 0.99 : 0.12) {
+        if reversed == nil && (reduced ? progress >= 0.99 : abs(current - start) >= 2) {
             reversed = ms
             try toggle()
         } else if reversed != nil && abs(current - start) <= 1 {
@@ -1237,6 +1244,8 @@ func checkPaneReversal(_ window: AXUIElement, path: AXUIElement, count: AXUIElem
         } else {
             returned = nil
         }
+        let opposite = try edge(!left)
+        try require(abs(fixed - opposite) <= 1.5, "Opposite pane moved during \(shortcut)")
         pause(0.005)
     }
     let trace: [String: Any] = ["shortcut": shortcut, "reduce_motion": reduced,
@@ -1245,13 +1254,18 @@ func checkPaneReversal(_ window: AXUIElement, path: AXUIElement, count: AXUIElem
     report[left ? "sidebar_reversal" : "inspector_reversal"] = trace
     try require(reversed != nil && returned.map { elapsed() - $0 >= 300 } == true,
                 "\(shortcut) did not restore the pane at its original width")
+    guard let endBar = bounds(path), let endLabel = bounds(count),
+          abs(endBar.minX - bar.minX) <= 1, abs(endLabel.maxX - label.maxX) <= 1,
+          abs(endLabel.width - label.width) <= 1 else {
+        throw Failure("Native path or selection changed size after \(shortcut)")
+    }
     try require(archiveWindow().map { CFEqual($0, window) } == true && archiveHasKeyboard(),
                 "\(shortcut) lost the document or keyboard focus")
     if reduced {
         try require(samples.allSatisfy { abs($0[1] - start) <= 1 || abs($0[1] - finish) <= 1 },
                     "Observed intermediate geometry with Reduce Motion")
     } else {
-        try require(peak < 0.99, "Could not observe \(shortcut) reversing before the endpoint")
+        try require(peak > 0 && peak < 0.99, "Could not observe \(shortcut) reversing before the endpoint")
     }
     return trace
 }
@@ -1713,7 +1727,8 @@ func checkWorkspace(_ appearance: String) throws {
               let path = children(window).first(where: { text($0, "AXRole") == "AXList" }),
               let count = children(window).first(where: {
                   text($0, "AXRole") == "AXStaticText" && (text($0, "AXValue") ?? label($0)) == initial
-              }) else { throw Failure("No native path and count controls") }
+              }), let expandedBar = bounds(path), let expandedLabel = bounds(count)
+        else { throw Failure("No native path and count controls") }
         try key(11, .maskCommand, name: "Command-B")
         try key(34, .maskCommand, name: "Command-I")
         _ = try awaitState("The hidden panes still expose controls") {
@@ -1723,6 +1738,15 @@ func checkWorkspace(_ appearance: String) throws {
         var detail = try scene("M04", "Outline", hidden: true)
         guard let bar = bounds(path), let labelFrame = bounds(count) else { throw Failure("No path on collapse") }
         let hidden = (bar.minX, labelFrame.maxX)
+        // Taking the difference between the two native frames cancels
+        // their insets. Never infer the divider position from the image.
+        let files = expandedBar.minX - hidden.0
+        let inspector = hidden.1 - expandedLabel.maxX
+        let center = size.width - files - inspector
+        report["pane_widths_points"] = [files, center, inspector]
+        try require(abs(files - size.width * 0.18) <= 2 && abs(inspector - size.width * 0.33) <= 2
+                    && abs(center - size.width * 0.49) <= 3,
+                    "Default dividers did not follow the window (\(files), \(center), \(inspector))")
         try key(11, .maskCommand, name: "Command-B")
         try key(34, .maskCommand, name: "Command-I")
         _ = try awaitState("The sidebar and Inspector did not return") {

@@ -226,20 +226,34 @@ the native windows, motion preference and keyboard in both appearances.
   uses the [local test store](../../crates/store-macos/test-store/HostTests/Session.swift).
   Two clicks on the same offer in one window must leave a single request.
   The second click explains how to retry. Verify that approval in the open
-  window replaces that message and grants the new level. The
+  window replaces that message and grants the new level. After a canceled
+  purchase, remove only the injected store error and buy Pro again in the
+  same window. Require both the confirmation and the verified grant.
+  An enabled button alone cannot distinguish a cancellation from a pending
+  request. The
   [decline case](../mac-app-store-capabilities.md) has different requirements.
 - M01–M04 and M10–M11 run on a disposable hosted Mac with the verified
   direct package. The [integration script](../../scripts/check_macos_full_integration.sh)
   requests a 1092 × 666 light window with Reduce Motion off and a 900 × 580
   dark window with Reduce Motion on. AppKit saves window frames outside
   portable settings. Confirm both dimensions through Accessibility.
+  At B02, compare the native path and count frames with M04 after hiding
+  the panes. Record the three widths in points. With a fresh profile,
+  expect approximately 18%, 49% and 33% at both sizes. Resizing the
+  window alone must leave pane preferences unset. After a divider drag,
+  both widths survive resizing and restart, subject to available space
+  and rounding to whole points. The [layout tests](../../crates/ui-egui/src/tests/layout.rs)
+  also check the default columns with both panes visible.
   The script restores the runner's original motion preference.
   In each mode the pointer replays use Light appearance, the 200-row
   long Outline fixture and a separate Field notes window with saved
   widths of 230 and 300 points. The run records the drag through collapse
   and reopen, release beyond each edge and the stability of the visible
   selection afterward. The keyboard trace samples the native path control
-  and selection label during a reversal. Accessibility may skip frames.
+  and selection label during a reversal. Read the moving origin first
+  and reverse as soon as it travels two points. Reaching the endpoint
+  before a reversal with normal motion fails the check. Accessibility
+  may skip frames.
   Measure display cadence separately on physical hardware for #693.
 - For M06 the [overflow replay](../../scripts/check_macos_toolbar_overflow.swift)
   opens More with Space, dismisses it with Escape, tabs to the list,

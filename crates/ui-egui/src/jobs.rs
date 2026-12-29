@@ -617,7 +617,7 @@ impl PreparedDocument {
             remember_source,
             recent_archive_bookmark: OnceLock::new(),
         };
-        if !cfg!(target_os = "macos") && document.outline.len() > AUTO_SIZE_SAMPLE_ROWS {
+        if document.outline.len() > AUTO_SIZE_SAMPLE_ROWS {
             document.metadata_samples =
                 MetadataSamples::for_rows(&document, &document.outline, cancel)?;
         }

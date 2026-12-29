@@ -1633,6 +1633,18 @@ Keep the timestamp allowance if more rows exist outside the sample.
 The [seven file previews](../../screenshots/file-views/README.md) show
 these cases on macOS, Windows and Linux.
 
+### Resize a fresh Mac workspace
+
+The [B02 captures](../../screenshots/macos-workspace/README.md) showed
+how retaining the startup widths squeezed the list after AppKit changed
+the window frame. At 1092 points the Size column lost its right edge.
+Use the [Mac workspace proportions](../verification/macos-workspace.md)
+until a user moves a divider. Keep the chosen widths after that. For
+automatic Outline and Flat List columns, measure the standard headers
+and values and reserve the width of Name before allowing horizontal
+scrolling. Keep the full date allowance when the sample is incomplete.
+List keeps the extra width for paths. Manual column widths take priority.
+
 ### Partition names
 
 In the [first disk captures](https://github.com/stokaro/arcforge/actions/runs/49919187240),
