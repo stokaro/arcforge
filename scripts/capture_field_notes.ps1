@@ -187,6 +187,13 @@ print(json.dumps(expected, ensure_ascii=True))
         $start.UseShellExecute = $false
         $start.RedirectStandardError = $true
         $start.Environment['ARCFORGE_PORTABLE_HOME'] = $portable
+        # The x64 Mesa JIT can request instructions unavailable to the ARM64
+        # emulator. Restrict only this capture process to the x64 baseline.
+        if ($target -eq 'x86_64-pc-windows-msvc' -and $manifest.desktop.architecture -eq 'Arm64') {
+            $start.Environment['GALLIUM_OVERRIDE_CPU_CAPS'] = 'sse2'
+            $start.Environment['LP_NATIVE_VECTOR_WIDTH'] = '128'
+            $manifest.capture_driver = 'Mesa x64, SSE2 and 128-bit vectors requested under emulation'
+        }
         $start.ArgumentList.Add($archive)
         $process = [Diagnostics.Process]::Start($start)
         $log = $process.StandardError.ReadToEndAsync()
@@ -413,6 +420,12 @@ print(json.dumps(expected, ensure_ascii=True))
             }
         } catch {
             $manifest.error = $_.Exception.Message
+            if ($process.HasExited) {
+                $manifest.exit_code = '0x{0:x8}' -f $process.ExitCode
+                $event = Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000; StartTime=$process.StartTime} -MaxEvents 8 -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Properties[0].Value -eq 'arcforge.exe' } | Select-Object -First 1
+                if ($event) { $manifest.fault_module = $event.Properties[3].Value }
+            }
             if ($window -ne [IntPtr]::Zero -and -not $process.HasExited) {
                 Save-Scene "$theme-failure"
                 $manifest.visible = @(Find-NamesContaining $window '')
