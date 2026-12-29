@@ -101,6 +101,12 @@ fn every_choice_in_settings_is_saved_and_comes_back_after_a_restart() {
         true,
         &context,
     );
+    toggle(
+        &mut workspace,
+        "Show more options when extracting",
+        true,
+        &context,
+    );
     choose(&mut workspace, "macOS metadata in archives", 1, &context);
     choose(&mut workspace, "ZIP write limits", 2, &context);
     choose(&mut workspace, "Keep the activity log", 1, &context);
@@ -146,6 +152,7 @@ fn every_choice_in_settings_is_saved_and_comes_back_after_a_restart() {
     assert!(settings.show_hidden_files());
     assert!(settings.list_every_volume());
     assert!(settings.leave_out_download_mark());
+    assert!(settings.extraction_options());
     assert_eq!(settings.apple_double(), AppleDoublePolicy::AVAILABLE[1]);
     assert_eq!(settings.zip_write_profile(), ZipWriteProfile::ALL[2]);
     assert_eq!(settings.activity_retention(), ActivityRetention::Last100);

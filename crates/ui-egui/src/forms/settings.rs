@@ -86,6 +86,7 @@ mod key {
     pub const COLUMN_WIDTHS: u16 = 16;
     pub const DOWNLOAD_MARK: u16 = 20;
     pub const MAC_METADATA: u16 = 21;
+    pub const EXTRACTION_OPTIONS: u16 = 22;
     pub const NEW_ARCHIVE_STEPS: u16 = 84;
     pub const WRITE_LIMITS: u16 = 30;
     pub const ENCODING: u16 = 40;
@@ -571,6 +572,12 @@ impl ArchiveWorkspace {
 
     fn extracting_rows(&self) -> Vec<Row> {
         vec![
+            row(
+                key::EXTRACTION_OPTIONS,
+                "Show more options when extracting",
+                "Start each extraction with the file and folder rules visible.",
+                Control::Toggle(self.stored.extraction_options()),
+            ),
             Row {
                 keywords: &["quarantine", "mark of the web", "internet", "security"],
                 ..row(
@@ -970,6 +977,7 @@ impl ArchiveWorkspace {
             key::FOLDERS_IN_FINDER => {
                 self.save_setting(Change::OpenArchivesAsFolders(on), context);
             }
+            key::EXTRACTION_OPTIONS => self.save_setting(Change::ExtractionOptions(on), context),
             key::NEW_ARCHIVE_STEPS => self.save_setting(Change::NewArchiveSteps(on), context),
             key::EVERY_VOLUME => {
                 self.set_every_volume_listed(on);

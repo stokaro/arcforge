@@ -56,6 +56,7 @@ const FOLDERS_FIRST: &str = "folders_first";
 pub const ARCHIVE_COLUMN_SLOTS: usize = u16::BITS as usize;
 pub const MIN_ARCHIVE_COLUMN_WIDTH: u16 = 40;
 pub const MAX_ARCHIVE_COLUMN_WIDTH: u16 = 16_384;
+const EXTRACTION_OPTIONS: &str = "extraction_options";
 const NEW_ARCHIVE_STEPS: &str = "new_archive_steps";
 const ZIP_WRITE_PROFILE: &str = "zip_write_profile";
 const APPLE_DOUBLE: &str = "apple_double";
@@ -524,6 +525,16 @@ fn extensions<'a>(words: impl Iterator<Item = &'a str>) -> Vec<String> {
 }
 
 impl Settings {
+    /// Start a new extraction review with More options open.
+    pub fn extraction_options(&self) -> bool {
+        self.flag(EXTRACTION_OPTIONS, false)
+    }
+
+    pub fn set_extraction_options(&mut self, expanded: bool) {
+        self.values
+            .insert(EXTRACTION_OPTIONS.into(), expanded.into());
+    }
+
     /// Start directly on Files instead of the short New Archive form.
     pub fn new_archive_steps(&self) -> bool {
         self.flag(NEW_ARCHIVE_STEPS, false)

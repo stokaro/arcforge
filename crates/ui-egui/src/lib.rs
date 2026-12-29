@@ -7626,7 +7626,11 @@ impl ArchiveWorkspace {
         };
         self.extraction = ExtractionDialog {
             pane,
-            expanded: keep_name && self.extraction.expanded,
+            expanded: if keep_name {
+                self.extraction.expanded
+            } else {
+                self.stored.extraction_options()
+            },
             open: true,
             preset,
             scope,
@@ -7715,6 +7719,11 @@ impl ArchiveWorkspace {
 
     /// The top-level outputs of extracting `scope`, for the placement.
     fn extraction_top_level(&self, scope: ExtractionScope) -> extract_into::TopLevel {
+        // Result IDs are available only after the preview worker has run
+        // the search and any preset filter. Never substitute selected rows.
+        if scope == ExtractionScope::Results {
+            return extract_into::TopLevel::Nothing;
+        }
         let apple_double = self.extraction_apple_double().without_asking();
         let Some(document) = &self.document else {
             return extract_into::TopLevel::Nothing;

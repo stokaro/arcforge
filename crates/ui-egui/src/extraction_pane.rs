@@ -45,6 +45,7 @@ struct Scope {
     folders: BTreeSet<String>,
     choice: ExtractionScope,
     results: Option<Results>,
+    filter: Option<FilterRules>,
 }
 
 impl Scope {
@@ -54,6 +55,7 @@ impl Scope {
             entries: workspace.selected_entries.clone(),
             folders: workspace.selected_folders.clone(),
             choice,
+            filter: workspace.pane_filter().cloned(),
             results: (choice == ExtractionScope::Results).then(|| Results::current(workspace)),
         }
     }
@@ -63,6 +65,7 @@ impl Scope {
             .document
             .as_ref()
             .is_some_and(|doc| Arc::ptr_eq(doc, &self.document))
+            && workspace.pane_filter() == self.filter.as_ref()
             && !workspace.blocks_selection
             && !workspace.source_changed
             && match self.choice {
@@ -75,6 +78,8 @@ impl Scope {
                 ExtractionScope::Results => {
                     self.results.as_ref() == Some(&Results::current(workspace))
                         && workspace.query == workspace.applied_query
+                        && workspace.folder == workspace.applied_folder
+                        && workspace.show_changes == workspace.applied_show_changes
                 }
             }
     }
@@ -111,9 +116,16 @@ impl Scope {
 struct Target {
     path: PathBuf,
     options: ExtractionOptions,
+    placement_chosen: bool,
+}
+
+enum Checked {
+    Propose(extract_into::TopLevel),
+    Ready(Plan),
 }
 
 struct Plan {
+    top_level: Option<extract_into::TopLevel>,
     selection: ExtractionSelection,
     paths: Vec<String>,
     files: usize,
@@ -126,12 +138,59 @@ struct Plan {
 fn calculate(
     scope: &Scope,
     target: Target,
-    rules: Option<FilterRules>,
     cancel: &CancellationToken,
-) -> Result<Plan, ArchiveError> {
+) -> Result<Checked, ArchiveError> {
     let doc = &scope.document;
     let selection = scope.selection(cancel)?;
-    let (filtered, undecided) = jobs::filtered_selection(doc, selection, rules.as_ref(), cancel)?;
+    let (filtered, undecided) =
+        jobs::filtered_selection(doc, selection, scope.filter.as_ref(), cancel)?;
+    // Search hits, not the selection or the ancestors displayed in Outline,
+    // decide where the outputs belong. The same names also determine which
+    // destinations the scheduler must reserve for a direct extraction.
+    let top_level = match &filtered {
+        ExtractionSelection::ExactEntries(ids)
+            if scope.results.is_some() || scope.filter.is_some() =>
+        {
+            let apple = target.options.apple_double;
+            let metadata = if doc.snapshot.has_apple_double() {
+                extract_into::metadata_folders(doc, apple)
+            } else {
+                BTreeSet::new()
+            };
+            let entries = ids
+                .iter()
+                .filter(|id| !metadata.contains(id))
+                .filter_map(|id| doc.entry(*id))
+                .filter(|entry| extract_into::is_output(doc, entry, apple));
+            let level = if target.options.flatten {
+                let mut files = entries.filter(|entry| !entry.is_directory);
+                match (files.next(), files.next()) {
+                    (None, _) => extract_into::TopLevel::Nothing,
+                    (Some(entry), None) => extract_into::TopLevel::One {
+                        name: entry
+                            .name
+                            .display
+                            .rsplit('/')
+                            .next()
+                            .unwrap_or_default()
+                            .into(),
+                        folder: false,
+                    },
+                    _ => extract_into::TopLevel::Several,
+                }
+            } else {
+                extract_into::top_level(doc, entries.map(|e| e.name.display.as_str()), false, apple)
+            };
+            jobs::check_cancel(cancel)?;
+            if !target.placement_chosen
+                && target.options.placement != level.placement(target.options.flatten)
+            {
+                return Ok(Checked::Propose(level));
+            }
+            Some(level)
+        }
+        _ => None,
+    };
     let (preview, entries) = preview_extraction_outputs(
         &doc.snapshot,
         &filtered,
@@ -175,7 +234,8 @@ fn calculate(
             "{undecided} left out because filter values are missing."
         ));
     }
-    Ok(Plan {
+    Ok(Checked::Ready(Plan {
+        top_level,
         selection: filtered,
         paths,
         files,
@@ -183,7 +243,7 @@ fn calculate(
         bytes: preview.total_bytes,
         conflicts: preview.blocked,
         warnings,
-    })
+    }))
 }
 
 fn describe(root: &std::path::Path, path: &str, action: Option<&OutputAction>) -> String {
@@ -205,7 +265,7 @@ fn describe(root: &std::path::Path, path: &str, action: Option<&OutputAction>) -
 // before its successor starts, even if a decoder is slow to observe Stop.
 struct Read {
     cancel: CancellationToken,
-    reply: mpsc::Receiver<Result<Plan, ArchiveError>>,
+    reply: mpsc::Receiver<Result<Checked, ArchiveError>>,
 }
 
 impl Drop for Read {
@@ -256,7 +316,7 @@ impl Draft {
         self.locked = None;
     }
 
-    fn poll(&mut self, workspace: &ArchiveWorkspace, context: &egui::Context) {
+    fn poll(&mut self, workspace: &mut ArchiveWorkspace, context: &egui::Context) {
         let target = workspace.pane_target();
         if self.target.as_ref() != Some(&target) {
             self.invalidate();
@@ -264,16 +324,33 @@ impl Draft {
         if let Some(read) = &self.running {
             let reply = match read.reply.try_recv() {
                 Err(mpsc::TryRecvError::Empty) => return,
+                _ if read.cancel.is_cancelled() => {
+                    self.running = None;
+                    context.request_repaint();
+                    return;
+                }
                 Err(mpsc::TryRecvError::Disconnected) => Err("Output preview stopped.".to_owned()),
                 Ok(Err(ArchiveError::PasswordRequired { entry_id })) => {
                     self.locked = Some(entry_id);
                     Err("Unlock the archive to preview the output.".into())
                 }
-                Ok(result) => result.map_err(|error| native_path::archive_error(&error)),
+                Ok(Err(error)) => Err(native_path::archive_error(&error)),
+                Ok(Ok(Checked::Propose(level))) => {
+                    workspace.extraction.placement = level.placement(target.options.flatten);
+                    workspace.extraction.top_level = level;
+                    self.running = None;
+                    self.invalidate();
+                    context.request_repaint();
+                    return;
+                }
+                Ok(Ok(Checked::Ready(mut plan))) => {
+                    if let Some(level) = plan.top_level.take() {
+                        workspace.extraction.top_level = level;
+                    }
+                    Ok(plan)
+                }
             };
-            if !read.cancel.is_cancelled() {
-                self.plan = Some(reply);
-            }
+            self.plan = Some(reply);
             self.running = None;
         }
         if self.plan.is_some() {
@@ -282,11 +359,6 @@ impl Draft {
         self.target = Some(target.clone());
         self.locked = None;
         let scope = Arc::clone(&self.scope);
-        let filter = workspace
-            .extraction
-            .preset
-            .as_ref()
-            .and_then(|p| p.used.values.filter.clone());
         let cancel = CancellationToken::new();
         let token = cancel.clone();
         let repaint = context.clone();
@@ -294,7 +366,7 @@ impl Draft {
         match std::thread::Builder::new()
             .name("extraction-preview".into())
             .spawn(move || {
-                let result = calculate(&scope, target, filter, &token);
+                let result = calculate(&scope, target, &token);
                 let _ = sender.send(result);
                 repaint.request_repaint();
             }) {
@@ -456,10 +528,15 @@ impl ArchiveWorkspace {
         }
     }
 
+    fn pane_filter(&self) -> Option<&FilterRules> {
+        self.extraction.preset.as_ref()?.used.values.filter.as_ref()
+    }
+
     fn pane_target(&self) -> Target {
         Target {
             path: self.extraction.target(),
             options: self.effective_extraction_options(),
+            placement_chosen: self.extraction.placement_chosen,
         }
     }
 

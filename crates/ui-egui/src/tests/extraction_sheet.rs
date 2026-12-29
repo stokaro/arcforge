@@ -3603,3 +3603,65 @@ fn windows_pane_pending_delete_is_reviewable_until_undo() {
     assert!(!frame(&mut workspace).contains("Review deletions"));
     assert_eq!(fs::read(&fixture.path).unwrap(), before);
 }
+
+#[test]
+fn windows_result_placement_follows_matching_outputs_not_the_selection() {
+    let fixture = archive(&[(b"Photos/one.txt", b"first"), (b"Other/two.txt", b"second")]);
+    let parent = folder(&fixture);
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    workspace.dispatch_command(WorkspaceCommand::SearchQuery("one".into()), &context);
+    finish_job(&mut workspace);
+    workspace.present_extraction(ExtractionScope::Results, parent.clone(), false);
+    windows_plan(&mut workspace);
+    assert_eq!(workspace.extraction.target(), parent);
+    assert_eq!(
+        workspace.extraction.top_level,
+        TopLevel::One {
+            name: "Photos".into(),
+            folder: true
+        }
+    );
+    workspace.extraction_defaults.flatten = true;
+    windows_plan(&mut workspace);
+    assert_eq!(workspace.extraction.target(), parent);
+    workspace.close_extraction_sheet();
+
+    workspace.dispatch_command(WorkspaceCommand::SearchQuery("txt".into()), &context);
+    finish_job(&mut workspace);
+    workspace.extraction_defaults.flatten = false;
+    workspace.selected_entries.insert(0);
+    workspace.present_extraction(ExtractionScope::Results, parent.clone(), false);
+    windows_plan(&mut workspace);
+    assert_ne!(workspace.extraction.target(), parent);
+    assert_eq!(workspace.extraction.top_level, TopLevel::Several);
+    workspace.extraction.placement = Placement::ExistingDirectory;
+    workspace.extraction.placement_chosen = true;
+    let screen = windows_plan(&mut workspace);
+    assert_eq!(workspace.extraction.target(), parent);
+    assert!(
+        screen.contains("one.txt") && screen.contains("two.txt"),
+        "{screen}"
+    );
+    assert_eq!(fs::read_dir(parent).unwrap().count(), 0);
+}
+
+#[test]
+fn windows_full_extraction_preference_starts_each_new_review_but_browse_keeps_the_current_form() {
+    let fixture = archive(&[(b"one.txt", b"first")]);
+    let parent = folder(&fixture);
+    let mut workspace = open(&fixture);
+    workspace.windows_workspace = true;
+    let settings = fixture.directory.join("settings.json");
+    fs::write(&settings, r#"{"extraction_options":true}"#).unwrap();
+    workspace.stored = arcforge_core::settings::Settings::load(&settings).unwrap();
+    workspace.present_extraction(ExtractionScope::All, parent.clone(), false);
+    assert!(workspace.extraction.expanded);
+    workspace.extraction.expanded = false;
+    workspace.present_extraction(ExtractionScope::All, parent.clone(), true);
+    assert!(!workspace.extraction.expanded);
+    workspace.close_extraction_sheet();
+    workspace.present_extraction(ExtractionScope::All, parent, false);
+    assert!(workspace.extraction.expanded);
+}
