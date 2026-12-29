@@ -64,7 +64,9 @@ public static class ArcForgeDragFixture
             {
                 if (args.Button != MouseButtons.Left)
                     return;
-                var data = new DataObject(DataFormats.FileDrop, new[] { file });
+                string second = Environment.GetEnvironmentVariable("ARCFORGE_FIXTURE_SECOND_ZIP");
+                string[] files = String.IsNullOrEmpty(second) ? new[] { file } : new[] { file, second };
+                var data = new DataObject(DataFormats.FileDrop, files);
                 File.AppendAllText(status, "began" + Environment.NewLine);
                 var result = label.DoDragDrop(data, DragDropEffects.Copy);
                 File.AppendAllText(status, "ended-" + result.ToString().ToLowerInvariant() + Environment.NewLine);

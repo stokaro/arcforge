@@ -272,7 +272,7 @@ public static class ArcForgeDesktop
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flag);
 
-    static void Button(uint flags)
+    public static void Button(uint flags)
     {
         Send(new[] { new Input { Type = 0, Data = new InputUnion { Mouse = new MouseInput { Flags = flags } } } });
     }
