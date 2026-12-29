@@ -128,6 +128,8 @@ mod rewrite_metadata;
 mod self_extracting;
 #[cfg_attr(arcforge_variant = "unpacker-free", path = "sevenz/absent.rs")]
 pub mod sevenz;
+#[cfg(target_os = "macos")]
+mod sharing;
 pub mod source;
 mod source_files;
 mod split_join;
@@ -237,6 +239,8 @@ pub use registry::{
 };
 pub use relocation::{MovedFile, move_file};
 pub use rewrite_metadata::*;
+#[cfg(target_os = "macos")]
+pub use sharing::SavedArchiveFile;
 pub use source::{
     Detection, FileState, HostReader, HostStamp, HostStream, Interpretation, OpenRequest,
     SidecarPolicy, SidecarReference, SourceLocation, TraversalBudget, TraversalLimits,

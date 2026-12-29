@@ -171,6 +171,8 @@ pub(super) struct PreparedDocument {
     pub remember_source: bool,
     #[cfg(target_os = "macos")]
     pub hide_progress_names: bool,
+    #[cfg(target_os = "macos")]
+    pub share_file: Option<arcforge_core::archive::SavedArchiveFile>,
     pub recent_archive_bookmark: OnceLock<(PathBuf, arcforge_core::access::RecentArchiveBookmark)>,
     pub edits: EditHistory,
     pub renamed_count: usize,
@@ -425,6 +427,8 @@ impl PreparedDocument {
         // Header encryption can require walking the entire provider index.
         // Resolve it once here on the worker, never on a progress frame.
         let hide_progress_names = source.names_encrypted() || source.inside_encrypted_layer();
+        #[cfg(target_os = "macos")]
+        let share_file = source.saved_file_for_sharing();
         let remember_source =
             !hide_progress_names && super::preferences::remember_recent_path(source.path());
         // Index the AppleDouble names here, on the worker: the Kind column
@@ -656,6 +660,8 @@ impl PreparedDocument {
             remember_source,
             #[cfg(target_os = "macos")]
             hide_progress_names,
+            #[cfg(target_os = "macos")]
+            share_file,
             recent_archive_bookmark: OnceLock::new(),
         };
         if document.outline.len() > AUTO_SIZE_SAMPLE_ROWS {

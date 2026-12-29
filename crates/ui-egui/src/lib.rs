@@ -159,6 +159,10 @@ mod save_review;
 mod search_composition;
 #[cfg(target_os = "macos")]
 mod selection_overview;
+#[cfg(target_os = "macos")]
+mod sharing;
+#[cfg(target_os = "macos")]
+pub use sharing::ArchiveShare;
 mod shell_failure;
 mod side_pane;
 mod status_announcement;

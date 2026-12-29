@@ -66,6 +66,13 @@ Rust buffer. The macOS calls of the core and the command-line program are in
   [QuickLookUI preview view](https://developer.apple.com/documentation/quicklookui/qlpreviewview) ·
   [Core Graphics PDF document](https://developer.apple.com/documentation/coregraphics/cgpdfdocument)
 
+- The Share action takes one retained, immutable `NSURL` from the worker.
+  The worker requires a [file reference URL](https://developer.apple.com/documentation/foundation/nsurl/filereferenceurl%28%29)
+  and returns its resolved file to the caller for verification. The
+  reference stays in memory. The main thread passes only that URL, which
+  implements `NSPasteboardWriting`, to `NSSharingServicePicker`. The
+  window retains the picker and leaves service selection to the user.
+
 - The custom class subclasses `NSObject`, has no custom `Drop`, and is
   `MainThreadOnly`. Its toolbar delegate methods have the exact signatures in
   pinned objc2-app-kit 0.3.2. It implements no window or application delegate, so

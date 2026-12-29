@@ -206,6 +206,14 @@ arrow key. After the keyboard has been elsewhere, Shift-Tab in the list goes to
 the stop before the list, as it does without the **»** button. The order is the
 same in full screen (#781).
 
+On macOS, **Share** beside Inspector opens the system picker for the whole
+saved archive. Selecting a member leaves that choice unchanged. To send
+one member, extract it first. Save pending edits before sharing. A nested
+archive, a set of volumes or a recovery listing needs its own saved copy.
+The app checks the original file again before opening the picker. Escape
+dismisses it without choosing a service or changing the archive selection.
+The separate **Share → ArcForge** extension takes files into a new archive.
+
 On macOS, **View > Large List Icons** changes the archive list's icons and row
 height while retaining the text size and the application's zoom commands.
 The macOS path bar below the list follows a single selected item. It uses

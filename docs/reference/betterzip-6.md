@@ -198,8 +198,10 @@ animated width; in the Preview-gap variant it remains an independent toolbar
 item. The Inspector/Share group and Search retain a standard AppKit space so
 their glass backgrounds do not merge into one control. The system toolbar
 group reflects the Inspector's open state in its first segment. A toolbar
-click and the View menu use the same workspace command. Share stays disabled
-while its command is unavailable. The separate inspector uses AppKit's large
+click and the View menu use the same workspace command. Share is a momentary
+action in the second segment. AppKit's sharing picker offers the services
+for the saved file URL. The system owns the service list and dismissal,
+and the first segment keeps its selection. The separate inspector uses AppKit's large
 segmented control with the system-selected appearance. Overview places the
 preview directly below the file name. It uses roughly half the remaining pane
 height while reserving space for the property card and closed metadata

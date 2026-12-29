@@ -31,7 +31,7 @@ pub use macos::copy_support_report;
 #[cfg(target_os = "macos")]
 pub use macos::{
     ArchiveDrag, ArchivePathItem, EmbeddedQuickLook, FilePromise, FormWindow, NativeShell,
-    PathIcon, PromiseDelivery, discard_marked_text, disclosure_icons, file_path_icon,
+    PathIcon, PromiseDelivery, ShareFile, discard_marked_text, disclosure_icons, file_path_icon,
     file_type_icon, folder_with_subfolders_icon, generic_file_icon, increase_contrast,
     permits_pdf_preview, persistent_scrollbars, reduce_motion, reveal_files, review_inputs,
     show_alert, supports_native_shell, title_bar_height,
@@ -1181,6 +1181,8 @@ pub enum Command {
     },
     ToggleFavorites,
     ToggleInspector,
+    /// Ask the document owner to recheck the saved archive on a worker.
+    ShareArchive,
     SelectInspectorTab(u8),
     FocusSearch,
     FocusFilesSearch,
@@ -1389,6 +1391,7 @@ pub struct State {
     /// empty for a file (#54).
     pub subtitle: String,
     pub dirty: bool,
+    pub can_share_archive: bool,
     pub can_delete: bool,
     pub can_rename: bool,
     pub can_new_folder: bool,
@@ -1528,6 +1531,7 @@ impl Default for State {
             about_edition: None,
             subtitle: String::new(),
             dirty: false,
+            can_share_archive: false,
             can_delete: false,
             can_rename: false,
             can_new_folder: false,

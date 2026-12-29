@@ -379,6 +379,16 @@ the native windows, motion preference and keyboard in both appearances.
   The [view tests](../../crates/ui-egui/src/tests/views.rs) interrupt an
   automatic read, hide a selected child and cancel a change of lane with a
   different folder waiting in Forward history.
+- I25 uses the selection from D01. Press the Share segment beside
+  Inspector, require two recognizable system services in the new picker
+  and reject any attached sheet. Dismiss with Escape without selecting
+  a service. Require the same document, Overview,
+  all three rows and unchanged source bytes. The [AppKit check](../../crates/platform-macos/tests/form_window/menus.rs)
+  also exercises the disabled, unsaved and saved states. The [workspace tests](../../crates/ui-egui/src/tests/sharing.rs)
+  cover Undo after replacement, opening another document and a reference
+  resolving to the wrong file. A [Foundation test](../../crates/platform-macos/src/macos.rs)
+  renames the original file after the worker finishes, recreates the old
+  path and reads the original bytes through the picker’s reference.
 - B12 runs in both appearances after D01. The [packaged replay](../../scripts/check_macos_keyboard_workflow.swift)
   opens only the private Projects favorite. Type `alpine` in Find, then
   Option-Command-F and `maps` in Search Files. Letters.zip disappears
@@ -809,7 +819,7 @@ the native windows, motion preference and keyboard in both appearances.
 | [I19](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/I.md#i19 "Return an archive from Spotlight") | Package | Managed importer | [macos spotlight check](../../scripts/macos_spotlight_check.py) | [macos dmg](../../screenshots/macos-dmg/) |
 | [I20](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/I.md#i20 "Create and test in Shortcuts") [I21](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/I.md#i21 "Extract into a chosen folder") [I22](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/I.md#i22 "Fail without a hidden password prompt") | Package | Shortcuts without hidden prompts | [check shortcuts vm](../../scripts/check_shortcuts_vm.py) | [native archive workflow](../../screenshots/native-archive-workflow/) |
 | [I23](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/I.md#i23 "Drag ordinary files into a document") [I24](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/I.md#i24 "Choose a local destination from Finder") | Existing | Drag inputs and choose the destination | [disk drop](../../crates/ui-egui/src/tests/disk_drop.rs) | [archive disk drop](../../screenshots/archive-disk-drop/) |
-| [I25](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/I.md#i25 "Share from the archive toolbar") | Package | System sharing with a saved document | [commands](../../crates/ui-egui/src/tests/commands.rs) | [toolbar settings](../../screenshots/toolbar-settings/) |
+| [I25](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/I.md#i25 "Share from the archive toolbar") | Package | System sharing with a saved document | [sharing](../../crates/ui-egui/src/tests/sharing.rs) | [toolbar settings](../../screenshots/toolbar-settings/) |
 
 ## J · Settings, filters and presets
 

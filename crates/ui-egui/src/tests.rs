@@ -13643,6 +13643,8 @@ mod presets;
 mod rar_capture;
 mod recovery;
 mod relocation;
+#[cfg(target_os = "macos")]
+mod sharing;
 mod staged_changes;
 mod support;
 mod system_clipboard;

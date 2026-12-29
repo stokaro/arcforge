@@ -522,6 +522,7 @@ enum Action {
     ExportMessages,
     ShowLevels,
     HelpPrivacyPolicy,
+    ShareArchive,
 }
 
 /// The tags of the View > Sort By and View > Columns items for each
@@ -771,6 +772,7 @@ impl Action {
             123 => Self::ExportMessages,
             124 => Self::ShowLevels,
             125 => Self::HelpPrivacyPolicy,
+            126 => Self::ShareArchive,
             tag if let Some((_, item)) = folder_item(tag) => match item {
                 crate::FolderItem::StopRead => Self::StopFolderRead,
                 _ => Self::ArchiveFolder,
@@ -790,6 +792,7 @@ impl Action {
     fn enabled(self, state: &State) -> bool {
         match self {
             Self::Unavailable => false,
+            Self::ShareArchive => state.can_share_archive && !state.dirty,
             Self::InstallCli | Self::RemoveCli => cli_tool::available(),
             Self::InstallSpotlight | Self::RemoveSpotlight => spotlight::available(),
             Self::NewArchive | Self::Open | Self::CreatePreset => state.can_open,
@@ -1007,6 +1010,7 @@ impl Action {
             Self::GoToEnclosingFolder => Command::GoToEnclosingFolder,
             Self::Favorites => Command::ToggleFavorites,
             Self::Inspector => Command::ToggleInspector,
+            Self::ShareArchive => Command::ShareArchive,
             Self::Search => Command::FocusSearch,
             Self::FilesSearch => Command::FocusFilesSearch,
             Self::PreviousPane => Command::FocusPreviousPane,
@@ -1293,10 +1297,15 @@ define_class!(
         }
 
         // SAFETY: Installed only on the system Inspector/Share group.
-        // Inspector is its only enabled segment.
+        // Share is momentary. Never latch it or change the pane selection.
         #[unsafe(method(toggleGroupedInspector:))]
-        fn toggle_grouped_inspector(&self, _sender: &AnyObject) {
-            self.perform(Action::Inspector);
+        fn toggle_grouped_inspector(&self, sender: &NSToolbarItemGroup) {
+            if sender.isSelectedAtIndex(1) {
+                sender.setSelected_atIndex(false, 1);
+                self.perform(Action::ShareArchive);
+            } else {
+                self.perform(Action::Inspector);
+            }
         }
 
         // SAFETY: Installed only on the Collect/Direct Mode group. The
@@ -2087,7 +2096,7 @@ impl ShellTarget {
                 ],
             ),
             MODE_GROUP => self.modes_toolbar_group(),
-            SHARE => self.button(SHARE, "Share", "square.and.arrow.up", Action::Unavailable),
+            SHARE => self.button(SHARE, "Share", "square.and.arrow.up", Action::ShareArchive),
             SEARCH => self.search_item(),
             INSPECTOR => self.button(INSPECTOR, "Inspector", "sidebar.right", Action::Inspector),
             INSPECTOR_GROUP => self.inspector_toolbar_group(),
@@ -2271,7 +2280,7 @@ impl ShellTarget {
                 "Inspector and Share",
                 &[
                     self.button(INSPECTOR, "Inspector", "info", Action::Inspector),
-                    self.button(SHARE, "Share", "square.and.arrow.up", Action::Unavailable),
+                    self.button(SHARE, "Share", "square.and.arrow.up", Action::ShareArchive),
                 ],
             );
         };
@@ -2296,7 +2305,7 @@ impl ShellTarget {
         group.setVisibilityPriority(NSToolbarItemVisibilityPriorityHigh);
         for (item, (label, action)) in group.subitems().into_iter().zip([
             ("Inspector", Action::Inspector),
-            ("Share", Action::Unavailable),
+            ("Share", Action::ShareArchive),
         ]) {
             item.setTag(action as isize);
             item.setAutovalidates(false);
@@ -3808,6 +3817,16 @@ fn update_toolbar_item(item: &NSToolbarItem, state: &State) {
         return;
     }
     if let Some(action) = Action::from_tag(item.tag()) {
+        if matches!(action, Action::ShareArchive) {
+            let hint = if state.dirty {
+                "Save changes before sharing the archive."
+            } else if state.can_share_archive {
+                "Share the saved archive"
+            } else {
+                "Share requires one saved archive file."
+            };
+            item.setToolTip(Some(&NSString::from_str(hint)));
+        }
         let enabled = if matches!(action, Action::ExtractAll)
             && item.downcast_ref::<NSMenuToolbarItem>().is_some()
         {
@@ -4252,11 +4271,28 @@ fn fit_document_frame(mut frame: NSRect, visible: NSRect) -> NSRect {
     frame
 }
 
+/// A file reference retained from the background check through the picker.
+pub struct ShareFile(Retained<objc2_foundation::NSURL>);
+
+impl ShareFile {
+    /// Return the reference and the file it resolves to for verification
+    /// against the open document, before dispatching to AppKit.
+    pub fn bind(path: &std::path::Path) -> Option<(Self, std::path::PathBuf)> {
+        let url = objc2_foundation::NSURL::from_file_path(path)?.fileReferenceURL()?;
+        if !url.isFileReferenceURL() {
+            return None;
+        }
+        let resolved = url.filePathURL()?.to_file_path()?;
+        Some((Self(url), resolved))
+    }
+}
+
 /// Owns the exact desktop window's native presentation. Main-thread-only by its
 /// retained AppKit objects; construction never dereferences a raw handle.
 pub struct NativeShell {
     quit_route: quit_event::Route,
     quick_look: RefCell<Option<quick_look::QuickLook>>,
+    sharing: RefCell<Option<Retained<objc2_app_kit::NSSharingServicePicker>>>,
     swipe_monitor: Option<Retained<AnyObject>>,
     tab_monitor: Option<Retained<AnyObject>>,
     window: Retained<NSWindow>,
@@ -4744,6 +4780,7 @@ impl NativeShell {
         let shell = Self {
             quit_route,
             quick_look: RefCell::new(None),
+            sharing: RefCell::new(None),
             swipe_monitor,
             tab_monitor,
             window,
@@ -4997,6 +5034,54 @@ impl NativeShell {
         );
         self.files_refresh.setEnabled(refresh_enabled);
         self.files_refresh.setHidden(!show_refresh);
+    }
+
+    /// AppKit supplies services eligible for this URL and handles dismissal.
+    /// Never pick a service on behalf of the user.
+    pub fn show_archive_sharing(&self, file: &ShareFile) -> bool {
+        use objc2_app_kit::NSSharingServicePicker;
+        use objc2_foundation::NSRectEdge;
+        if !self.window.isKeyWindow() || self.window.attachedSheet().is_some() {
+            return false;
+        }
+        let items = NSArray::<AnyObject>::from_slice(&[&*file.0]);
+        // SAFETY: The array contains only a file NSURL, which conforms
+        // to NSPasteboardWriting. AppKit retains the item for the picker.
+        let picker = unsafe {
+            NSSharingServicePicker::initWithItems(NSSharingServicePicker::alloc(), &items)
+        };
+        let anchor = self.toolbar.visibleItems().and_then(|items| {
+            items.into_iter().find_map(|item| {
+                matches!(
+                    item.itemIdentifier().to_string().as_str(),
+                    SHARE | INSPECTOR_GROUP
+                )
+                .then(|| item.view())
+                .flatten()
+            })
+        });
+        // An overflow menu has already closed by the time the check
+        // returns. Anchor its picker to the top of the owning document.
+        let (view, rect) = if let Some(view) = &anchor {
+            (&**view, view.bounds())
+        } else {
+            let bounds = self.render_view.bounds();
+            let top = if self.render_view.isFlipped() {
+                0.
+            } else {
+                bounds.size.height
+            };
+            (
+                &*self.render_view,
+                NSRect::new(
+                    NSPoint::new(bounds.size.width / 2., top),
+                    NSSize::new(1., 1.),
+                ),
+            )
+        };
+        self.sharing.replace(Some(picker.clone()));
+        picker.showRelativeToRect_ofView_preferredEdge(rect, view, NSRectEdge::MinY);
+        true
     }
 
     /// Present the system preview and hold its private file for the item lifetime.
@@ -6095,6 +6180,7 @@ impl NativeShell {
                         || group.isSelectedAtIndex(1)
                         || !inspector.isEnabled()
                         || share.isEnabled()
+                            != Action::ShareArchive.enabled(&self.target.ivars().state.borrow())
                     {
                         return Err(
                             "the native Inspector and Share selection is out of sync".into()
@@ -6874,6 +6960,24 @@ mod tests {
     use objc2_foundation::NSUnderlyingErrorKey;
 
     use super::*;
+
+    #[test]
+    fn share_reference_cannot_follow_a_replacement_after_the_worker_returns() {
+        let folder = tempfile::tempdir().unwrap();
+        let saved = folder.path().join("Saved.zip");
+        let moved = folder.path().join("Moved.zip");
+        std::fs::write(&saved, b"saved document").unwrap();
+        let input = saved.clone();
+        let (file, resolved) = std::thread::spawn(move || ShareFile::bind(&input).unwrap())
+            .join()
+            .unwrap();
+        assert_eq!(std::fs::read(resolved).unwrap(), b"saved document");
+        std::fs::rename(&saved, &moved).unwrap();
+        std::fs::write(&saved, b"unrelated file").unwrap();
+        let target = file.0.filePathURL().unwrap().to_file_path().unwrap();
+        assert_eq!(std::fs::read(target).unwrap(), b"saved document");
+        assert!(file.0.isFileReferenceURL());
+    }
 
     #[test]
     fn installer_menu_offers_one_action_per_component() {

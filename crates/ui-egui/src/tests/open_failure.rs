@@ -994,6 +994,8 @@ fn scan_for_entries_opens_a_read_only_recovered_listing() {
     let document = workspace.document.as_ref().expect("recovered entries");
     assert_eq!(document.snapshot.entries.len(), 2);
     assert_eq!(document.snapshot.capabilities().format.id, "zip-recovered");
+    #[cfg(target_os = "macos")]
+    assert!(!workspace.can_share_archive());
     assert_eq!(document.snapshot.warnings.len(), 1);
     assert!(document.snapshot.warnings[0].contains("recovered from local headers"));
     assert_eq!(workspace.error, None);

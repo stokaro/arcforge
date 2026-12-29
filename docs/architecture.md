@@ -303,6 +303,15 @@ On Windows, attaching the integrated caption compensates for the newly extended 
 
 ## Document generations and background results
 
+On macOS, Share can use one saved file. The preparation worker derives
+its identity from the original host handle or the writer's retained file.
+Undo and Redo must never adopt the file currently occupying a path.
+The sharing worker binds a temporary system file reference and checks
+both its resolved target and the document path against that identity.
+The window discards a late result when the generation, prepared document
+or eligibility changes. The picker receives the reference itself. A
+replacement at the old path cannot take its place while the picker is up.
+
 On macOS, Repair Copy retains the open RAR session while the save panel
 is up. The worker reopens through that session and checks the same file
 handle through publication. A failed open has no session. Its repair

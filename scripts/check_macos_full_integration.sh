@@ -144,7 +144,11 @@ check_workspace() (
     .source_commit == $sha and .appearance == $appearance and .untouched
     and .sidebar_reversal.reduce_motion == $reduced and .inspector_reversal.reduce_motion == $reduced
     and .status == "passed" and .failures == []
-    and (["C20", "B02", "B04", "B05", "B06", "B07", "B02-return", "M04", "M06-search", "C10", "C11", "D01-selection", "B12"] - .frames == [])
+    and (["C20", "B02", "B04", "B05", "B06", "B07", "B02-return", "M04", "M06-search", "C10", "C11", "D01-selection", "I25", "B12"] - .frames == [])
+    and ([.steps[] | select(.ok and (.name | startswith("I25 "))) | .detail] == [{
+      selected: ["Alpine lake.png", "Blue hour.png", "First light.png"],
+      inspector: "Overview", system_services: true, dismissed: true
+    }])
     and ([.steps[] | select(.ok and (.name | startswith("B12 "))) | .detail] == [{
       archive: "alpine", files: "maps", before_refresh: ["Maps.zip"],
       after_refresh: ["Maps.zip", "New maps.zip"], restored: "toolbar search"

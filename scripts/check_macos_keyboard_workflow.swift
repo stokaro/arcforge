@@ -4555,6 +4555,80 @@ func checkWorkspaceBatch() throws {
     }
 }
 
+// Only inspect the new picker surface. A dismissible sheet or the
+// toolbar's own Share button is not evidence that services were offered.
+func sharingServicesVisible(_ frame: CGRect) throws -> Bool {
+    let services: Set<String> = ["airdrop", "mail", "messages", "notes", "reminders",
+                                 "add to notes", "add to photos", "freeform"]
+    func offered(_ lines: [String]) -> Bool {
+        let names = Set(lines.map { $0.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) })
+        return names.intersection(services).count >= 2
+    }
+    let windows = children(appElement, "AXWindows")
+    let visible = windows.flatMap { descendants($0, limit: 900) }.compactMap { node -> String? in
+        guard let rect = bounds(node), frame.contains(CGPoint(x: rect.midX, y: rect.midY)) else { return nil }
+        return label(node) ?? text(node, "AXValue")
+    }
+    if offered(visible) { return true }
+    // AppKit sometimes hosts the picker outside the window's AX tree.
+    // Read only the picker pixels and keep recipient names out of the report.
+    capture("I25-picker", frame: frame)
+    let file = output.appendingPathComponent("I25-picker.png")
+    guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+          let screenshot = CGImageSourceCreateImageAtIndex(source, 0, nil)
+    else { throw Failure("Could not read the sharing picker capture") }
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    try VNImageRequestHandler(cgImage: screenshot, options: [:]).perform([request])
+    return offered((request.results ?? []).compactMap { $0.topCandidates(1).first?.string })
+}
+
+// I25. Only press the toolbar item, never a service. The disposable Mac
+// has no account. Record the picker geometry without listing recipients.
+func dismissSystemSharing() throws -> [String: Any] {
+    let names = ["Alpine lake.png", "Blue hour.png", "First light.png"]
+    guard let owner = archiveWindow(), let area = bounds(owner),
+          let toolbar = children(owner).first(where: { text($0, "AXRole") == "AXToolbar" }),
+          let share = descendants(toolbar).first(where: {
+              ["AXButton", "AXCheckBox", "AXRadioButton", "AXMenuButton", "AXPopUpButton"].contains(text($0, "AXRole") ?? "")
+                  && ["Share", "Share the saved archive"].contains(label($0) ?? "")
+                  && ["true", "1"].contains(text($0, "AXEnabled") ?? "")
+          }),
+          names.allSatisfy(isSelected), selectedPage(appKitControls()) == "Overview" else {
+        throw Failure("No enabled Share item above the selected range")
+    }
+    let before = screenWindows()
+    keyLog.append("AXPress (toolbar Share)")
+    let result = AXUIElementPerformAction(share, "AXPress" as CFString)
+    try require([.success, .cannotComplete].contains(result), "Share rejected AXPress (\(result.rawValue))")
+    let (picker, frame): (Int, CGRect) = try awaitState("Share did not present a system picker") {
+        for (number, window) in screenWindows() where before[number] == nil {
+            guard window["pid"] as? Int == Int(application.processIdentifier),
+                  let spec = window["bounds"] as? [String: Any],
+                  let frame = CGRect(dictionaryRepresentation: spec as CFDictionary),
+                  frame.width >= 160, frame.height >= 80, area.intersects(frame) else { continue }
+            return (number, frame)
+        }
+        return nil
+    }
+    pause(0.5)
+    try require(foreground() && sheets().isEmpty && screenWindows()[picker] != nil,
+                "The sharing picker went away or a sheet opened")
+    capture("I25", frame: area.union(frame))
+    let offered = try sharingServicesVisible(frame)
+    try require(foreground() && sheets().isEmpty && screenWindows()[picker] != nil,
+                "The sharing picker lost focus")
+    try key(Key.escape, name: "Escape (dismiss Share)")
+    _ = try awaitState("Dismissing Share changed the window, pane or selection") {
+        guard screenWindows()[picker] == nil, let current = archiveWindow(), CFEqual(owner, current),
+              archiveHasKeyboard(), sheets().isEmpty, selectedPage(appKitControls()) == "Overview",
+              names.allSatisfy(isSelected) else { return nil as Bool? }
+        return true
+    }
+    try require(offered, "The popover did not offer recognizable system sharing services")
+    return ["dismissed": true, "system_services": offered, "selected": names, "inspector": "Overview"]
+}
+
 // B12. Keep the two search fields populated while refreshing only a
 // disposable pinned directory. No part of the home directory is expanded.
 func checkSidebarSearch(_ project: URL) throws -> [String: Any] {
@@ -4897,6 +4971,9 @@ func checkWorkspace(_ appearance: String) throws {
             [name, "Blue hour.png", "First light.png"].allSatisfy(isSelected) && summary(3) != nil ? true : nil
         }
         return try scene("D01-selection", "Outline", 3)
+    }
+    try step("I25 dismiss the sharing picker without choosing a service") {
+        try dismissSystemSharing()
     }
     try step("B12 search in Files while the archive is filtered") {
         try checkSidebarSearch(project)

@@ -13,6 +13,10 @@ use super::Test;
 
 pub(crate) const TESTS: &[Test] = &[
     (
+        "share_requires_a_saved_archive_and_keeps_inspector_state",
+        share,
+    ),
+    (
         "files_search_fits_beside_refresh_without_losing_the_query",
         files_search,
     ),
@@ -52,10 +56,77 @@ pub(crate) const TESTS: &[Test] = &[
     ),
 ];
 
-/// Move to Trash, Documents, Desktop, Downloads and Edit Places…. The
-/// toolbar's Move menu has them; File > Move To… reaches every folder, and
-/// Settings has the Places page.
-const IN_THE_MOVE_MENU: [isize; 5] = [51, 52, 53, 54, 97];
+/// The Move menu's shortcuts and the toolbar Share picker. File > Move To…
+/// reaches each destination. Settings has the Places page.
+const TOOLBAR_ONLY: [isize; 6] = [51, 52, 53, 54, 97, 126];
+
+fn share(mtm: MainThreadMarker) {
+    use super::pictures;
+    use arcforge_platform_macos::NativeShell;
+    use objc2_app_kit::{NSAppearanceNameAqua, NSApplication, NSToolbarItemGroup};
+    use raw_window_handle::WindowHandle;
+
+    // SAFETY: AppKit's appearance name is immutable on the main thread.
+    let window = pictures::owner(mtm, unsafe { NSAppearanceNameAqua });
+    // SAFETY: The owner retains this view until the shell is dropped.
+    let handle = unsafe { WindowHandle::borrow_raw(pictures::handle(&window)) };
+    let shell = NativeShell::attach_document(&handle, Edition::default(), false, || {}).unwrap();
+    shell.update(&State::default(), [0., 0.]);
+    let group = window
+        .toolbar()
+        .unwrap()
+        .items()
+        .iter()
+        .find(|item| {
+            item.itemIdentifier()
+                .to_string()
+                .ends_with(".inspector-share")
+        })
+        .unwrap()
+        .downcast::<NSToolbarItemGroup>()
+        .unwrap();
+    let button = group.subitems().objectAtIndex(1);
+    assert!(!button.isEnabled());
+    assert_ne!(button.tag(), 0, "Share is still a placeholder");
+    let update = |dirty| {
+        shell.update(
+            &State {
+                can_share_archive: true,
+                inspector_visible: true,
+                dirty,
+                ..State::default()
+            },
+            [0., 0.],
+        )
+    };
+    update(true);
+    assert!(!button.isEnabled());
+    assert!(
+        button
+            .toolTip()
+            .unwrap()
+            .to_string()
+            .contains("Save changes")
+    );
+    update(false);
+    assert!(button.isEnabled());
+    assert!(group.isSelectedAtIndex(0));
+    let app = NSApplication::sharedApplication(mtm);
+    let action = group.action().unwrap();
+    assert_eq!(action, objc2::sel!(toggleGroupedInspector:));
+    let _ = shell.drain_commands();
+    group.setSelected_atIndex(true, 1);
+    // SAFETY: The installed group owns the checked selector. The shell
+    // keeps its target alive. This only enqueues a request, never a service.
+    assert!(unsafe { app.sendAction_to_from(action, group.target().as_deref(), Some(&group)) });
+    assert_eq!(shell.drain_commands(), [Command::ShareArchive]);
+    assert!(group.isSelectedAtIndex(0));
+    assert!(!group.isSelectedAtIndex(1));
+    group.setSelected_atIndex(false, 0);
+    // SAFETY: Same retained target and selector as above.
+    assert!(unsafe { app.sendAction_to_from(action, group.target().as_deref(), Some(&group)) });
+    assert_eq!(shell.drain_commands(), [Command::ToggleInspector]);
+}
 
 fn files_search(mtm: MainThreadMarker) {
     use super::pictures;
@@ -212,10 +283,7 @@ fn restricted_folders(mtm: MainThreadMarker) {
 
 fn every_command(_: MainThreadMarker) {
     let (_, without) = menu_bar_items(Edition::default()).unwrap();
-    assert_eq!(
-        without, IN_THE_MOVE_MENU,
-        "tags of commands without an item"
-    );
+    assert_eq!(without, TOOLBAR_ONLY, "tags of commands without an item");
 }
 
 /// A 13-inch MacBook Air shows 900 points in its default size before 2022
@@ -362,7 +430,7 @@ fn changed_commands(_: MainThreadMarker) {
     };
     let (up, without) = menu_bar_items_after(free, &all).unwrap();
     assert_eq!(up, menu_bar_items(Edition::default()).unwrap().0);
-    assert_eq!(without, IN_THE_MOVE_MENU);
+    assert_eq!(without, TOOLBAR_ONLY);
     let (down, _) = menu_bar_items_after(Edition::default(), &in_the_free_edition).unwrap();
     assert_eq!(down, menu_bar_items(free).unwrap().0);
 }

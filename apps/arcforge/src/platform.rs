@@ -894,6 +894,8 @@ pub(crate) struct NativeShell {
     attempted: bool,
     #[cfg(target_os = "macos")]
     inner: Option<arcforge_platform_macos::NativeShell>,
+    #[cfg(target_os = "macos")]
+    share: Option<arcforge_ui_egui::ArchiveShare<arcforge_platform_macos::ShareFile>>,
     /// The edition that the menus and the toolbar are made for.
     #[cfg(target_os = "macos")]
     offered: Option<arcforge_core::Edition>,
@@ -1333,6 +1335,12 @@ impl NativeShell {
                 for command in shell.drain_commands() {
                     match command {
                         arcforge_platform_macos::Command::FocusSearch => shell.focus_search(),
+                        arcforge_platform_macos::Command::ShareArchive => workspace
+                            .request_macos_share(
+                                context,
+                                &mut self.share,
+                                arcforge_platform_macos::ShareFile::bind,
+                            ),
                         arcforge_platform_macos::Command::LeaveSearch => {
                             shell.focus_workspace_view();
                             workspace.set_native_text_editing(shell.is_editing_text());
@@ -1889,6 +1897,9 @@ impl NativeShell {
                     &native_state(state, workspace, zoom, context.text_edit_focused()),
                     pane_widths,
                 );
+                if let Some(file) = workspace.take_macos_share(&mut self.share) {
+                    shell.show_archive_sharing(&file);
+                }
                 workspace.enter_native_control(context, |control| {
                     shell.focus_control(shell_control(control))
                 });
@@ -3082,6 +3093,7 @@ fn workspace_command(
         Native::SwipeHistory { .. } => return None,
         Native::ToggleFavorites => Workspace::ToggleFavorites,
         Native::ToggleInspector => Workspace::ToggleInspector,
+        Native::ShareArchive => return None,
         Native::SelectInspectorTab(tab) => Workspace::SelectInspectorTab(tab),
         Native::FocusSearch => Workspace::FocusSearch,
         Native::FocusFilesSearch => Workspace::FocusFilesSearch,
@@ -3233,6 +3245,7 @@ fn native_state(
         about_edition: Some(workspace.about_edition()),
         subtitle: state.subtitle,
         dirty: state.dirty,
+        can_share_archive: workspace.can_share_archive(),
         can_delete: state.can_delete,
         can_rename: state.can_rename,
         can_new_folder: state.can_new_folder,
